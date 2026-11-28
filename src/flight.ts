@@ -14,7 +14,7 @@
 // renderer, trails, sound and HUD that read a Player keep working; only the craft's orientation (a
 // quaternion) and the camera are flight-specific.
 import * as THREE from 'three'
-import { MACH } from './config'
+import { MACH, creep } from './config'
 import { groundH } from './terrain'
 import type { Player } from './player'
 import type { Obstacle, World } from './world'
@@ -143,6 +143,8 @@ export class FlightCraft {
   speed = 0
   energy = FLIGHT.energyMax
   energyIdle = 0
+  /** Seconds the throttle (or burner) has been held at its speed: that speed creeps up with it (config.ts, creep). */
+  levelT = 0
   hull = 100
   sinceHurt = 10
   ghost = 0
@@ -210,6 +212,7 @@ export class FlightCraft {
 
   /** Airborne at (x, z), height h above the ground, heading (rad), Mach m. */
   reset(x: number, z: number, heading: number, h = 30, m = 2): void {
+    this.levelT = 0
     this.pos.set(x, groundH(x, z) + h, z)
     this.prev.copy(this.pos)
     this.quat.setFromAxisAngle(AY, heading)
@@ -358,15 +361,26 @@ export class FlightCraft {
     // throttle speed when the energy is gone.
     if (this.cruise > 0) this.speed += (this.cruise - this.speed) * (1 - Math.exp(-2.4 * dt))
     else if (this.sandbox) {
-      // Held off the throttle (a little drag); W and Shift push toward their speeds, never pull back.
+      // Held off the throttle (a little drag); W and Shift push toward their speeds (Mach 8.5 / 12 in the air,
+      // 30 / 80 in space), never pull back — and those speeds creep up for as long as the throttle is held at
+      // them (config.ts, creep): no ceiling. (They were hard stops, with a clamp at 14–85 on top.)
       const boost = 1 + 3 * vac
+      const vB = THREE.MathUtils.lerp(12, 80, vac) * MACH * spdK, vW = THREE.MathUtils.lerp(8.5, 30, vac) * MACH * spdK
+      if ((this.burning || c.throttle) && !c.brake) this.levelT = this.speed >= (this.burning ? vB : vW) - 0.3 * MACH ? this.levelT + dt : this.levelT
+      else this.levelT = 0
+      const lift = creep(this.levelT)
       if (c.brake) this.speed += Math.max(F.brakeMach * MACH - this.speed, -F.decel * 1.6 * boost * dt)
-      else if (this.burning && this.speed < THREE.MathUtils.lerp(12, 80, vac) * MACH * spdK) this.speed += F.accel * 1.5 * boost * dt
-      else if (c.throttle && this.speed < THREE.MathUtils.lerp(8.5, 30, vac) * MACH * spdK) this.speed += F.accel * boost * dt
+      else if (this.burning && this.speed < vB + lift) this.speed += F.accel * 1.5 * boost * dt
+      else if (c.throttle && this.speed < vW + lift) this.speed += F.accel * boost * dt
       this.speed -= this.speed * 0.012 * (1 - vac) * dt
     } else {
       let target = (c.brake ? F.brakeMach : this.burning ? F.burnerMach : c.throttle || c.burner ? F.throttleMach : F.cruiseMach) * MACH
       target *= spdK
+      // A held throttle's speed creeps up for as long as you hold it there (config.ts, creep): no ceiling.
+      const held = (c.throttle || c.burner) && !c.brake
+      if (held) this.levelT = this.speed >= target - 0.3 * MACH ? this.levelT + dt : this.levelT
+      else this.levelT = 0
+      if (held) target += creep(this.levelT)
       // (Off the throttle it recovers at 0.5× — enough to hold a level full-rate turn at cruise, the corner:
       //  at 0.3× any sustained turn bled you to the floor speed, where the turn is worst.)
       const up = this.burning ? F.accel * 1.5 : c.throttle || c.burner ? F.accel : F.accel * 0.5
@@ -377,7 +391,8 @@ export class FlightCraft {
     this.speed -= F.gravity * Math.sin(gamma) * (1 - 0.8 * (this.vac ?? 0)) * dt
     // Drag in manoeuvres: pulling, turning and rolling hard all bleed speed (turns cost, straights pay).
     this.speed -= this.speed * (0.1 * Math.min(1, Math.abs(this.rates.x) / pitchMax) + 0.07 * Math.min(1, Math.abs(this.rates.y) / turnMax) + 0.02 * Math.min(1, Math.abs(this.rates.z) / F.rollRate)) * dt
-    this.speed = THREE.MathUtils.clamp(this.speed, F.floorMach * MACH, Math.max(this.cruise, (this.sandbox ? THREE.MathUtils.lerp(14, 85, this.vac) : F.diveMach) * MACH))
+    // (A floor, never a ceiling: it used to clamp at Mach 6.2 in HUNT and 14–85 in FREE ROAM.)
+    this.speed = Math.max(this.speed, F.floorMach * MACH)
     this.topMach = Math.max(this.topMach, this.mach)
 
     // ── velocity follows the nose ──

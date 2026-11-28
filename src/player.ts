@@ -12,7 +12,7 @@
 //              and costs a little speed; only a truly brutal landing hurts.
 import * as THREE from 'three'
 import { rand } from './rng'
-import { CFG, MACH } from './config'
+import { CFG, MACH, burnShape, creep } from './config'
 import { BIOME, groundH } from './terrain'
 
 /** POLAR SHELF and CINDER: a touch more grip (their long fast sweepers read as icy) — slight, on purpose. */
@@ -77,7 +77,6 @@ export class Player {
   /** Speed multiplier ceiling (AI skill / rubber band). */
   maxMach = CFG.speed.boostMach
   /** The afterburner's hard ceiling (safety only). */
-  capMach = CFG.speed.burnCap
   /** The steering input as it reaches the craft (slew-limited by speed). */
   steerIn = 0
   /** Slew-limit the stick (yours; the AI's steering is already smooth). */
@@ -126,6 +125,8 @@ export class Player {
   /** The burner lit; k = how much of its start kick it had (0–1: it refills over 1.5 s off the burner). */
   onBoostStart: ((k: number) => void) | null = null
   private wasBurn = false
+  /** Seconds the throttle has been held at its speed (or past it): W's level creeps up with it (config.ts, creep). */
+  private atLevelT = 0
   /** Seconds since the burner last burned (its start kick refills over 1.5 s of that). */
   private burnOff = 9
   /** The afterburner is lit this step (steering mostly locked). */
@@ -176,7 +177,7 @@ export class Player {
     this.agl = 0; this.boost = 0; this.brake = 0; this.accel = 0; this.sinceHurt = 10; this.steerIn = 0
     this.gripLoad = 0; this.wake = 0; this.turnMax = 1; this.steerWant = 0
     this.drift = 0
-    this.wasBurn = false; this.burnOff = 9
+    this.wasBurn = false; this.burnOff = 9; this.atLevelT = 0
     this.bankV = this.pitchV = 0
     this.bank = this.pitch = this.prevBank = this.prevPitch = 0
     this.hull = 100
@@ -235,8 +236,9 @@ export class Player {
     const m = this.speed / MACH
 
     // ── speed ──
-    // W accelerates to Mach 6.3. Shift is the afterburner: speed with no ceiling, at the price of the
-    // steering (mostly locked while it burns — the HUD says so).
+    // W pulls you to about Mach 6.3 — a level that creeps up for as long as you hold it there, without end
+    // (config.ts, creep). Shift is the afterburner: far more push, at the price of the steering (mostly locked
+    // while it burns — the HUD says so); it fades past ~Mach 12 but never reaches zero (burnShape).
     // The barrier's half-second of silence pauses the burner's thrust only. (It used to switch the
     // burner off outright: its steering lock let go for exactly that half-second — full authority,
     // half the damping — and the craft snapped across from whatever steer you held; then the burner
@@ -255,6 +257,7 @@ export class Player {
     this.wasBurn = burning
     this.burning = burning
     const boosting = !!c.boost || burning
+    if (!boosting) this.atLevelT = 0 // (let go of the throttle and W's creep starts again from its usual level)
     this.throttle += ((boosting ? 1 : 0) - this.throttle) * Math.min(1, dt * 5)
     this.boost += ((boosting ? (burning ? 1 : 0.6) : 0) - this.boost) * Math.min(1, dt * 6)
     // The brake comes on progressively (~0.3 s), not as a wall.
@@ -266,7 +269,11 @@ export class Player {
     // (The burner includes the throttle and adds to it: it used to replace W, so a Shift launch was
     // slower than a W one — W's pull below Mach 6 is far stronger than the burner's 230 m/s².)
     else if (c.boost || burning) {
-      target = Math.min(S.boostMach, this.maxMach) * MACH
+      // W's level: Mach 6.3, plus a creep that grows for as long as you hold the throttle at it — so held
+      // forever, speed rises forever (no hard cap), while a race's speeds stay what they were.
+      const base = Math.min(S.boostMach, this.maxMach) * MACH
+      this.atLevelT = this.speed >= base - 0.3 * MACH ? this.atLevelT + dt : this.atLevelT
+      target = base + creep(this.atLevelT)
       // Holding W keeps what the afterburner gave you (it never bleeds it away); below Mach 1 the
       // engines are still spooling — a slow start, then they bite.
       // Above it, a light drag (0.04/s): burner speed is something to manage, not a deposit kept all race
@@ -281,7 +288,7 @@ export class Player {
     // The burner's push fades as you near its soft limit (thin air, not a wall); in a slipstream the
     // limit rises — that is how you close on someone faster.
     const soft = S.burnSoft * this.burnMul * (1 + 0.22 * this.draftMul * this.wake)
-    if (thrust) this.speed += S.burnAccel * dt * (this.airborne ? 0.5 : 1) * Math.max(0, 1 - (m / soft) ** 2)
+    if (thrust) this.speed += S.burnAccel * dt * (this.airborne ? 0.5 : 1) * burnShape(m, soft)
     if (!thrust || this.speed < target) this.speed += (target - this.speed) * (1 - Math.exp(-k * dt))
     this.speed -= Math.abs(this.yawRate) * S.turnBleed * this.speed * dt
 
@@ -407,7 +414,6 @@ export class Player {
       // of it; a slide scrubs.)
       this.speed = Math.sqrt(this.speed * this.speed + dl * dl * (ab < peak * 1.4 ? 0.85 : 0.3))
       if (ab > peak && !this.airborne) this.speed *= 1 - Math.min(0.4, (ab - peak) * 0.28) * dt
-      this.speed = Math.min(this.speed, this.capMach * MACH)
       this.slip = beta
       // Grip load for the gauge: 1 = at the limit (the peak slip angle, or the turn rate grip can hold).
       const omegaMax = H.gripK * (1 + A * 0.2) + H.gripQ * hs0 + H.gripLow / Math.max(hs0, 50)

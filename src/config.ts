@@ -18,11 +18,9 @@ export const CFG = {
     coastK: 0.11,
     /** Afterburner target. The barrier sits at 6.0. */
     boostMach: 6.3,
-    /** Afterburner (Shift): constant shove (m/s²) with no target — only a sanity cap (Mach). */
+    /** Afterburner (Shift): constant shove (m/s²) with no target and no cap; it fades past burnSoft (burnShape). */
     burnAccel: 230,
-    /** A safety ceiling only (Mach); the real limit is soft — burnSoft. */
-    burnCap: 40,
-    /** The burner's push fades toward this (Mach, alone in clean air): accel × (1 − (M/soft)²).
+    /** The burner's push fades around this (Mach, alone in clean air): accel × (1 − (M/soft)²), then a tail.
      *  A slipstream raises it ~22% — drafting is how you catch up. */
     burnSoft: 12,
     /** Air brake target. */
@@ -102,4 +100,21 @@ export const CFG = {
     missileTurn: 9,
     fireCooldown: 0.28,
   },
+}
+
+// ── speed with no wall ──
+// There is no top speed. Every throttle pulls toward a usual speed (W: Mach 6.3), but that level creeps up for as
+// long as you hold the throttle at it, without end — so held forever, speed rises forever. A race's speeds stay
+// what they were: speed above the level (from the burner, a dive) still drains back toward it, as before.
+
+/** How far a held throttle's level has crept (m/s) after `t` s at it: +0.35 Mach at 30 s, +0.9 at 5 min, +2.7 at
+ *  an hour — unbounded (t^0.42). */
+export function creep(t: number): number { return 0.085 * MACH * Math.max(0, t) ** 0.42 }
+/** The afterburner's push by Mach, as a share of its full shove: 1 − (m/soft)² as before, but from 97% of
+ *  `soft` a long positive tail instead of zero (the same slope at the joint; ≈ 6 m/s² of 230 at `soft`). */
+export function burnShape(m: number, soft: number): number {
+  const m1 = 0.97 * soft
+  if (m <= m1) return 1 - (m / soft) ** 2
+  const b1 = 1 - 0.97 ** 2, w = 0.06 * soft, p = ((2 * 0.97) / soft) * w / b1
+  return b1 * (1 + (m - m1) / w) ** -p
 }

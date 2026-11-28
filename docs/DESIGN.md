@@ -41,6 +41,13 @@ something you feel, not a number on the HUD.
 - **Shift is the afterburner:** +230 m/s² with no top speed, but the steering is mostly locked
   (18% authority, yaw damped). A banner says AFTERBURNER · STEERING LOCKED, and turns red with
   RELEASE SHIFT TO TURN if you steer against it.
+- **No top speed, anywhere.** W pulls you to its level, about Mach 6.3, and that level creeps up for as long as
+  you hold W there, without end (`creep` in src/config.ts: +0.35 Mach at 30 s, +0.9 at 5 min, +2.7 at an hour).
+  The burner's push fades past about Mach 12 but never reaches zero (`burnShape`). Burner speed above W's level
+  still drains back toward it (0.04/s), so a race's speeds are what they were (autopilot races within a few per
+  cent); only long holds go higher, and held forever, speed rises forever. The same in the air (HUNT, FREE ROAM):
+  each throttle target creeps, a floor speed, no ceiling. (Old input replays — the solver's IDEAL runs, a loaded
+  run file — drift with any physics change; ROGUE, ghosts and the racing line are recorded poses, unaffected.)
 - **W is the throttle.** Off it, you coast down; there's no cruise control. **S brakes hard.** S with
   steer is a trail-brake drift that still scrubs speed. In the air, S dives at +120 m/s².
 - **Adaptive steering:** authority grows ×1.75 by Mach 5, faster than grip does. Sharp turns are
