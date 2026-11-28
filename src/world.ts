@@ -1338,8 +1338,11 @@ class StaticSet {
   private readonly mats: Float32Array
   /** x, z, reach (horizontal radius, generous), height per item. */
   private readonly at: Float32Array
+  /** 1 = not drawn (a spire broken by a crash, until the race restarts). */
+  readonly hidden: Uint8Array
   constructor(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], at: number[]) {
     const n = mats.length
+    this.hidden = new Uint8Array(n)
     this.mats = new Float32Array(n * 16)
     mats.forEach((m, i) => this.mats.set(m.elements, i * 16))
     this.at = Float32Array.from(at)
@@ -1350,6 +1353,7 @@ class StaticSet {
     const n = this.at.length / 4, A = this.at
     this.pair.begin()
     for (let i = 0; i < n; i++) {
+      if (this.hidden[i]) continue
       const dx = A[i * 4] - v.cx, dz = A[i * 4 + 1] - v.cz, reach = A[i * 4 + 2]
       const d = Math.hypot(dx, dz)
       // (Close enough that its shadow may fall into view: kept, seen or not.)
@@ -1461,6 +1465,8 @@ export interface Obstacle {
   big: boolean
   /** A gorge wall (src/canyon.ts): not `big` (a race glances along it), but a mountain all the same. */
   wall?: boolean
+  /** A course rock's index in World's fixed list (≥ 0), so a crash can break it; −1 for anything else. */
+  fixedI?: number
 }
 
 export class World {
@@ -1496,7 +1502,7 @@ export class World {
     if (f) await f(pause)
   }
   /** Fixed rocks (the course's spires): not wrapped, always there. */
-  private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean }[] = []
+  private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean; gone?: boolean; set?: StaticSet; si?: number }[] = []
   spikeMat: THREE.MeshStandardMaterial | null = null
   private fixedProf: Profile = () => 1
   private spireGeo: THREE.BufferGeometry | null = null
@@ -1797,6 +1803,7 @@ export class World {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
     const q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3()
     const mats: THREE.Matrix4[] = [], at: number[] = []
+    const f0 = this.fixed.length
     list.forEach((o, i) => {
       const yaw = (i * 2.399) % 6.283
       const by = groundH(o.x, o.z) - 0.06 * o.h - 3
@@ -1805,6 +1812,7 @@ export class World {
       at.push(o.x, o.z, o.r * 1.8 + o.h * 0.5, o.h)
     })
     const set = new StaticSet(this.spireGeo!, this.mesaMat!, mats, at)
+    for (let k = 0; k < list.length; k++) { this.fixed[f0 + k].set = set; this.fixed[f0 + k].si = k }
     this.statics.push(set)
     this.courseRocks.add(set.node)
   }
@@ -1860,6 +1868,7 @@ export class World {
       if ((it.x - x) ** 2 + (it.z - z) ** 2 < reach * reach) top = Math.max(top, it.by + it.h * it.grow)
     }
     if (this.courseRocks.visible) for (const it of this.fixed) {
+      if (it.gone) continue
       const reach = r + it.r * 2
       if ((it.x - x) ** 2 + (it.z - z) ** 2 < reach * reach) top = Math.max(top, it.by + it.h)
     }
@@ -1873,9 +1882,25 @@ export class World {
     out.length = 0
     for (const w of this.wrapped) w.standing(cx, cz, range, out, minTop)
     if (this.courseRocks.visible) for (const it of this.fixed) {
+      if (it.gone) continue
       if (it.by + it.h > minTop && Math.max(Math.abs(it.x - cx), Math.abs(it.z - cz)) < range + it.r * 2) out.push(it.x, it.z, it.r * 2, it.by + it.h)
     }
   }
+
+  /** Course rock i as placed (x, z, radius, height, base height). */
+  fixedAt(i: number): { x: number; z: number; r: number; h: number; by: number } | undefined { return this.fixed[i] }
+  /** A course spire — not a mesa or a butte — that a hard enough crash can break. */
+  breakable(i: number): boolean { const it = this.fixed[i]; return !!it && !it.gone && it.r < 50 }
+  /** Break course spire i: gone from the scene and from every collision until restoreFixed(). */
+  breakFixed(i: number): { x: number; z: number; r: number; h: number; by: number } | null {
+    const it = this.fixed[i]
+    if (!it || it.gone) return null
+    it.gone = true
+    if (it.set && it.si !== undefined) it.set.hidden[it.si] = 1
+    return it
+  }
+  /** Every broken spire back (a race starts). */
+  restoreFixed(): void { for (const it of this.fixed) if (it.gone) { it.gone = false; if (it.set && it.si !== undefined) it.set.hidden[it.si] = 0 } }
 
   /** Everything standing at a fixed place (course spires, trackside landmarks): for pass-by sounds. */
   get landmarks(): readonly { x: number; z: number; r: number; h: number }[] { return this.fixed }
@@ -1893,6 +1918,7 @@ export class World {
       if (!shapes.has(sk)) shapes.set(sk, landGeometry(g[0].kind, g[0].kind.length * 31 + 7 + g[0].v * 101, g[0].v))
       const { geo, prof } = shapes.get(sk)!
       const mats: THREE.Matrix4[] = [], at: number[] = []
+      const f0 = this.fixed.length
       g.forEach((o) => {
         // (Small blocks may lie tilted or half sunk: toppled pieces, not a row of identical boxes.)
         const by = groundH(o.x, o.z) - (0.06 + (o.sink ?? 0)) * o.h - 3
@@ -1903,6 +1929,7 @@ export class World {
         at.push(o.x, o.z, o.r * 1.8 + o.h * 0.5, o.h)
       })
       const set = new StaticSet(geo, g[0].kind === 'spire' && BIOME === 'ice' ? this.spikeMat! : this.mesaMat!, mats, at)
+      for (let k = 0; k < g.length; k++) { this.fixed[f0 + k].set = set; this.fixed[f0 + k].si = k }
       this.statics.push(set)
       this.courseRocks.add(set.node)
     }
@@ -1989,13 +2016,15 @@ export class World {
         const cr = it.r * w.prof(Math.atan2(lz, lx), Math.max(0, t)) * 0.97
         let o = out[n]
         if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-        o.x = it.x; o.z = it.z; o.cr = cr; o.big = w.big; o.wall = false
+        o.x = it.x; o.z = it.z; o.cr = cr; o.big = w.big; o.wall = false; o.fixedI = -1
         n++
       }
     }
     // CANYON RUN's walls (src/canyon.ts): solid the whole way round.
-    if (this.canyon && this.canyonOn) n = this.canyon.wallsNear(x, z, y, out, n)
-    if (this.courseRocks.visible) for (const it of this.fixed) {
+    if (this.canyon && this.canyonOn) { const n0 = n; n = this.canyon.wallsNear(x, z, y, out, n); for (let k = n0; k < n; k++) out[k].fixedI = -1 }
+    if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {
+      const it = this.fixed[fi]
+      if (it.gone) continue
       const dx = x - it.x, dz = z - it.z
       const reach = range + it.r * 2.3
       if (dx * dx + dz * dz > reach * reach) continue
@@ -2005,7 +2034,7 @@ export class World {
       const cr = it.r * it.prof(Math.atan2(dx * s + dz * c, dx * c - dz * s), Math.max(0, t)) * 0.97
       let o = out[n]
       if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-      o.x = it.x; o.z = it.z; o.cr = cr; o.big = it.big ?? true; o.wall = false
+      o.x = it.x; o.z = it.z; o.cr = cr; o.big = it.big ?? true; o.wall = false; o.fixedI = fi
       n++
     }
     return n

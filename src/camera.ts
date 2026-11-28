@@ -67,6 +67,8 @@ export class ChaseCam {
   private readonly crashVel = new THREE.Vector3()
   private readonly crashRel = new THREE.Vector3()
   private inCrash = false
+  /** The wreck at rest, waiting for its repair or respawn: the crash camera stays on it (main.ts). */
+  holdCrash = false
   private crashCam(dt: number, time: number, _p: Player, at: THREE.Vector3, world: World): void {
     const cam = this.camera
     if (!this.inCrash) {
@@ -155,7 +157,7 @@ export class ChaseCam {
 
   update(dt: number, time: number, p: Player, at: THREE.Vector3, heading: number, world: World, fovMax: number): void {
     const C = CFG.camera
-    if (p.crashing) { this.crashCam(dt, time, p, at, world); return }
+    if (p.crashing || this.holdCrash) { this.crashCam(dt, time, p, at, world); return }
     if (this.inCrash) { this.inCrash = false; this.snap(heading) }
     const s = Math.min(1, p.mach / 6)
     // Yaw target: heading, pulled toward the real direction of travel when sliding.

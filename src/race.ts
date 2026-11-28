@@ -12,6 +12,8 @@ import { bump, Player, type Controls } from './player'
 import type { World } from './world'
 
 export interface Racer {
+  /** Your wreck, at rest or tumbling, waiting for the repair (main.ts: R after a 1.5 s look, or by itself). */
+  waitRepair?: boolean
   name: string
   color: number
   p: Player
@@ -184,6 +186,8 @@ export class Race {
       r.laneT = 0
       r.stuck = 0
       r.respawnT = 0
+      r.waitRepair = false
+      this.holdMe = false
       r.p.maxMach = CFG.speed.boostMach
       // The drag race tops out around Mach 11 (flat out with the burner); elsewhere the usual ceiling.
       r.p.burnMul = 1
@@ -243,14 +247,18 @@ export class Race {
         r.p.step(dt, r.controls, world, true)
         continue
       }
+      // You: a wreck waiting for its repair goes nowhere; the rebuilt ship is held while it reassembles.
+      if (!r.ai && (r.waitRepair || this.holdMe)) { r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx); continue }
       // IMPOSSIBLE rivals live 30% faster than you: the same driving, a faster clock — no line you can fly
       // keeps up with that.
       r.p.step(r.ai && r.p.unwreckable ? dt * 1.3 : dt, r.ai ? r.controls : playerControls, world)
-      if (r.p.hull <= 0 && !r.p.dead && !r.p.crashing) { r.p.dead = true; r.respawnT = 1.6 }
+      if (r.p.hull <= 0 && !r.p.dead && !r.p.crashing) { r.p.dead = true; if (r.ai) r.respawnT = 1.6; else r.waitRepair = true }
       // A wreck that has come to rest: destroyed → the respawn timer; otherwise straight back on the line.
+      // (Yours waits for its repair: main.ts.)
       if (r.p.recovered) {
         r.p.recovered = false
-        if (r.p.dead) r.respawnT = 1.2
+        if (!r.ai) r.waitRepair = true
+        else if (r.p.dead) r.respawnT = 1.2
         else this.respawnNear(r)
       }
       r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
@@ -368,6 +376,14 @@ export class Race {
     }
   }
 
+  /** Your ship held where it is (the repair's reassembly, main.ts). */
+  holdMe = false
+  /** Your repair: back on the line by the wreck — or at the last gate, if it was destroyed. */
+  repair(r: Racer): void {
+    r.waitRepair = false
+    if (r.p.dead || r.p.hull <= 0) this.respawn(r)
+    else this.respawnNear(r)
+  }
   /** After a crash: back on the line just ahead of where it came to rest, rolling. */
   respawnNear(r: Racer): void {
     const c = this.course

@@ -659,6 +659,219 @@ wreckage.onSmoke = (x, y, z, vx, vz) => {
   e.life = 1.2; e.size0 = 1; e.size1 = 6; e.r = 0.07; e.g = 0.06; e.b = 0.055; e.a = 0.55; e.r1 = 3; e.g1 = 3; e.b1 = 3; e.drag = 2
   fx.smoke.emit(e)
 }
+
+// ── what a crash leaves: fires that burn on, the blasts after the first, broken spires and their craters ──
+// (Cheap by design: a fire is a few particles a frame from the pools already there; a crater is one decal of
+//  20×20 cells laid on the ground — no new geometry in the terrain, nothing to compile mid-race.)
+const fires: { x: number; y: number; z: number; t: number; life: number; k: number; fa: number; sa: number }[] = []
+const blasts: { t: number; p: Player; k: number }[] = []
+const brokenRocks: [{ i: number }, number][] = []
+/** A fire on the ground at (x, y, z): low flames and a dark column of smoke, for `life` s, dying down. */
+function addFire(x: number, y: number, z: number, life: number, k: number): void {
+  if (fires.length >= 10) fires.shift()
+  fires.push({ x, y, z, t: 0, life, k, fa: 0, sa: 0 })
+}
+function updateFires(dt: number): void {
+  for (let i = fires.length - 1; i >= 0; i--) {
+    const f = fires[i]
+    f.t += dt
+    if (f.t > f.life) { fires.splice(i, 1); continue }
+    if (camera.position.distanceToSquared(tmp.set(f.x, f.y, f.z)) > 4500 * 4500) continue
+    const fade = 1 - f.t / f.life
+    // Flames: small, dim and many, red-orange — never one white blob (the old wreck fire, at seven times full
+    // red, bloomed the whole screen orange).
+    f.fa += dt * 45 * f.k * fade
+    while (f.fa >= 1) {
+      f.fa--
+      const e = resetE()
+      e.x = f.x + (Math.random() - 0.5) * 7 * f.k; e.y = f.y + Math.random() * 1.5; e.z = f.z + (Math.random() - 0.5) * 7 * f.k
+      e.vx = (Math.random() - 0.5) * 3; e.vy = 5 + Math.random() * 7; e.vz = (Math.random() - 0.5) * 3
+      e.life = 0.35 + Math.random() * 0.35; e.size0 = 1.4 * f.k; e.size1 = 3.2 * f.k
+      e.r = 2.1; e.g = 0.55 + Math.random() * 0.45; e.b = 0.12; e.a = 0.85; e.r1 = 0.9; e.g1 = 0.12; e.b1 = 0.03; e.drag = 1.5; e.grav = -6
+      fx.glow.emit(e)
+    }
+    // Smoke: thick and dark low down, greying as it rises and spreads (a column you see from kilometres off).
+    f.sa += dt * 16 * f.k * (0.35 + 0.65 * fade)
+    while (f.sa >= 1) {
+      f.sa--
+      const e = resetE()
+      e.x = f.x + (Math.random() - 0.5) * 5 * f.k; e.y = f.y + 2 + Math.random() * 2; e.z = f.z + (Math.random() - 0.5) * 5 * f.k
+      e.vx = 3 + (Math.random() - 0.5) * 4; e.vy = 9 + Math.random() * 7; e.vz = (Math.random() - 0.5) * 4
+      e.life = 3 + Math.random() * 2; e.size0 = 3 * f.k; e.size1 = (16 + Math.random() * 10) * f.k
+      e.r = 0.045; e.g = 0.04; e.b = 0.037; e.a = 0.7; e.r1 = 0.35; e.g1 = 0.33; e.b1 = 0.32; e.drag = 0.9; e.grav = -2
+      fx.smoke.emit(e)
+    }
+  }
+  for (let i = blasts.length - 1; i >= 0; i--) {
+    const b = blasts[i]
+    b.t -= dt
+    if (b.t > 0) continue
+    blasts.splice(i, 1)
+    if (!b.p.crashing || camera.position.distanceTo(b.p.pos) > 3000) continue
+    // A blast after the first: fuel catching, on the wreck where it is now, carried along with it.
+    const cv = b.p.crashVel, mine = b.p === player
+    // (Yours: smaller — the crash camera is close, and at full size each one whited out the screen.)
+    fx.explosion(b.p.pos.x + (Math.random() - 0.5) * 3, b.p.pos.y + 1, b.p.pos.z + (Math.random() - 0.5) * 3, cv.x * 0.7, 6, cv.z * 0.7, b.k * (mine ? 0.28 : 1))
+    sparks(b.p.pos.x, b.p.pos.y + 1, b.p.pos.z, cv, 18, 0.9)
+    if (mine) { shake(0.35 * b.k); input.rumble(0.5, 0.4, 120) }
+    sound.bounce(Math.min(1, 0.5 + b.k * 0.4), mine ? 0 : camera.position.distanceTo(b.p.pos))
+  }
+}
+// Craters: a scorched dish and its thrown-out rim where a spire stood, laid on the ground as a decal.
+const craterMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  uniforms: { uSeed: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vec2 q = vUv * 2.0 - 1.0;
+      float ang = atan(q.y, q.x), r = length(q) + 0.05 * sin(ang * 7.0 + 1.1) + 0.035 * sin(ang * 13.0 + 2.3);
+      float dish = 1.0 - smoothstep(0.2, 0.62, r);                     // the scorched floor, darkest in the middle
+      float lip = exp(-pow((r - 0.66) / 0.13, 2.0)) * 0.42;            // the thrown-out rim: soft, a little lighter
+      float rays = pow(0.5 + 0.5 * sin(ang * 23.0 + 2.0 * sin(ang * 5.0)), 6.0) * smoothstep(0.5, 0.66, r) * (1.0 - smoothstep(0.7, 1.0, r));
+      float ash = (1.0 - smoothstep(0.45, 1.0, r)) * 0.45;             // soot spread round it
+      vec3 c = mix(vec3(0.035, 0.026, 0.022), vec3(0.22, 0.15, 0.1), lip / 0.42);
+      float a = max(dish * 0.93, max(lip, max(rays * 0.4, ash)));
+      gl_FragColor = vec4(c, a * (1.0 - smoothstep(0.92, 1.0, r)));
+    }`,
+})
+const craterGroup = new THREE.Group()
+scene.add(craterGroup)
+function addCrater(x: number, z: number, radius: number): void {
+  if (craterGroup.children.length >= 6) { const old = craterGroup.children[0] as THREE.Mesh; craterGroup.remove(old); old.geometry.dispose() }
+  const N = 20, g = new THREE.PlaneGeometry(radius * 2, radius * 2, N, N)
+  g.rotateX(-Math.PI / 2)
+  const pa = g.attributes.position as THREE.BufferAttribute
+  for (let i = 0; i < pa.count; i++) { const px = x + pa.getX(i), pz = z + pa.getZ(i); pa.setXYZ(i, px, groundH(px, pz) + 0.35, pz) }
+  g.computeBoundingSphere()
+  const m = new THREE.Mesh(g, craterMat)
+  m.renderOrder = 1
+  craterGroup.add(m)
+}
+function clearCrashMarks(): void {
+  fires.length = 0; blasts.length = 0
+  stopRepair()
+  for (const c of [...craterGroup.children]) { craterGroup.remove(c); (c as THREE.Mesh).geometry.dispose() }
+  world.restoreFixed()
+  for (const [rk, i] of brokenRocks) rk.i = i
+  brokenRocks.length = 0
+}
+const ROCK_COL: Record<string, [number, number]> = { desert: [0xa25a36, 0x6e3a22], ice: [0xd2e4f2, 0x8fa9c0], lava: [0x3b302c, 0x1e1816], forest: [0x8a877f, 0x5d5a53], jungle: [0x8f8a7c, 0x5a5648] }
+/** A course spire that a crash broke (World.breakFixed already took it out): off the course's own list too
+ *  (the rivals stop steering round it, the minimap stops ringing it), then its pieces and a crater. */
+function spireBroken(fi: number, p: Player): void {
+  const it = world.fixedAt(fi)
+  if (!it) return
+  for (const rk of course.rocks) if (rk.i > -1e8 && Math.abs(rk.x - it.x) < 2 && Math.abs(rk.z - it.z) < 2) { brokenRocks.push([rk, rk.i]); rk.i = -1e9 }
+  const g = groundH(it.x, it.z)
+  addCrater(it.x, it.z, Math.max(28, it.r * 2.2))
+  addFire(it.x, g, it.z, 9, 1.2)
+  if (camera.position.distanceTo(tmp.set(it.x, g, it.z)) > 4000) return
+  const cv = p.crashVel, [c1, c2] = ROCK_COL[BIOME] ?? ROCK_COL.desert
+  // The rock goes the way it was hit: shards flung along the wreck's line, the top coming down after them.
+  wreckage.burst(it.x, g + it.h * 0.25, it.z, cv.x * 0.45, 25, cv.z * 0.45, 26, 110, c1, c2)
+  wreckage.burst(it.x, g + it.h * 0.7, it.z, cv.x * 0.2, 12, cv.z * 0.2, 16, 60, c2, c1)
+  fx.dust(it.x, g, it.z, cv.x * 0.12, cv.z * 0.12, 70, 34 + it.r, 70)
+  fx.dust(it.x, g + it.h * 0.3, it.z, cv.x * 0.25, cv.z * 0.25, 40, 24 + it.r * 0.6, 30)
+  // (A dust ring, faint: the crash's own hot ring is already here — a second, hot and 135 m wide, swept under the
+  // chase camera as the wreck carried on through it and turned the screen gold, then white.)
+  shock.ground(it.x, it.z, 1.1, 0.45)
+  sound.explosion(camera.position.distanceTo(tmp), 1.8)
+}
+
+// ── the repair (races): first a look at the crash, then the ship puts itself back together ──
+// For 1.5 s after a crash R does nothing — you see it. Then R (or, left alone, the wreck at rest a couple of
+// seconds) is the repair: at the respawn point its pieces fly home and the hull closes over 1.5 s, eased in and
+// out; then it is yours. Whatever you are holding by then (W, Shift, a steer) acts at once — the keys are read
+// live, nothing has to be pressed again. (R used to put you back instantly, mid-crash.)
+const REPAIR_LOOK = 1.5, REPAIR_BUILD = 1.5, HOME_N = 26
+// (Two clocks. The look before R works, and its hint, are real time: the crash's slow-mo must not stretch them.
+// Everything that moves the race — R taken, the repair by itself, the reassembly hold — is the simulation's, step
+// by step, with R a recorded input: a run with a crash replays exactly, and the sim-speed tests finish.)
+/** Real time: R is ignored until this runs out. */
+let repairLock = 0
+/** R pressed after the look: taken (and recorded) by the next simulation step. */
+let repairReq = false
+/** Simulation time: since the crash, since the wreck came to rest, into the reassembly (−1: none). */
+let repairSince = 0, repairRest = 0, reassembleT = -1
+let repairDmg = 0, repairHinted = false
+const easeIO = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+// The pieces flying home: the debris' own plates and material (the same shader program — nothing to compile).
+const homeMesh = new THREE.InstancedMesh(wreckage.mesh.geometry, wreckage.mesh.material, HOME_N)
+homeMesh.frustumCulled = false
+homeMesh.count = 0
+homeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+for (let i = 0; i < HOME_N; i++) homeMesh.setColorAt(i, new THREE.Color(0xffffff))
+scene.add(homeMesh)
+const homeFrom = Array.from({ length: HOME_N }, () => new THREE.Vector3()), homeTo = Array.from({ length: HOME_N }, () => new THREE.Vector3())
+const homeSpin = Array.from({ length: HOME_N }, () => new THREE.Vector3()), homeDelay = new Float32Array(HOME_N), homeSize = new Float32Array(HOME_N)
+const _hm = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _he = new THREE.Euler(), _hs = new THREE.Vector3(), _hp = new THREE.Vector3(), _hc = new THREE.Color()
+function startRepair(): void {
+  const me = race.racers[0]
+  repairDmg = Math.min(0.95, 0.4 + player.crashSev * 0.12 + (player.dead || player.hull <= 0 ? 0.15 : 0))
+  // Repaired mid-tumble: the fire stays where the wreck was, not in front of the rebuilt ship.
+  if (player.crashing) addFire(player.pos.x, groundH(player.pos.x, player.pos.z), player.pos.z, 7, 0.9)
+  race.repair(me)
+  race.holdMe = true
+  reassembleT = 0; repairReq = false; repairRest = 0
+  const h = player.heading, fx0 = Math.sin(h), fz0 = Math.cos(h), paint = PAINTS[0]
+  for (let i = 0; i < HOME_N; i++) {
+    // From ahead and the sides (never from behind, past the camera — there a plate filled the screen), 8–24 m
+    // out and up off the ground, home to a place on the hull (the ship's own frame).
+    const a = h + (Math.random() - 0.5) * Math.PI * 1.2, d = 8 + Math.random() * 16
+    homeFrom[i].set(player.pos.x + Math.sin(a) * d, player.pos.y + 1 + Math.random() * 8, player.pos.z + Math.cos(a) * d)
+    const lx = (Math.random() - 0.5) * 3.2, ly = (Math.random() - 0.3) * 0.8, lz = (Math.random() - 0.5) * 4.4
+    homeTo[i].set(player.pos.x + fz0 * lx + fx0 * lz, player.pos.y + 0.6 + ly, player.pos.z - fx0 * lx + fz0 * lz)
+    homeSpin[i].set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14)
+    homeDelay[i] = (i / HOME_N) * 0.35
+    homeSize[i] = 0.35 + Math.random() * 0.45
+    homeMesh.setColorAt(i, _hc.set(i % 3 === 0 ? paint.trim : paint.body))
+  }
+  if (homeMesh.instanceColor) homeMesh.instanceColor.needsUpdate = true
+  homeMesh.count = HOME_N
+  const v = visuals.get(player)!
+  v.lastDust.copy(player.pos)
+  v.wasCrashing = false
+  for (const t of v.trail) t.reset()
+  cam.snap(player.heading)
+}
+function stopRepair(): void { reassembleT = -1; homeMesh.count = 0; race.holdMe = false; repairLock = 0; repairReq = false; repairRest = 0; repairSince = 0 }
+/** The repair in the simulation (60 Hz; a replay repeats it): R (`r`, a recorded input), or by itself 1.2 s after
+ *  the wreck comes to rest or 4.5 s after the crash, never inside the first 1.5 s; then the 1.5 s reassembly,
+ *  your ship held, and the controls back — whatever you are already holding applies on that step. */
+function repairStep(r: boolean): void {
+  if (reassembleT >= 0) {
+    reassembleT += STEP
+    if (reassembleT >= REPAIR_BUILD) { stopRepair(); sound.boostKick() }
+    return
+  }
+  if (!player.crashing && !race.racers[0].waitRepair) return
+  repairSince += STEP
+  if (race.racers[0].waitRepair) repairRest += STEP
+  if (r || (repairSince >= REPAIR_LOOK && (repairRest > 1.2 || repairSince > 4.5))) startRepair()
+}
+/** The repair as seen, every frame: the look before R works (real time), its hint, the pieces flying home
+ *  (between simulation steps, by `alpha`). */
+function updateRepair(dt: number, alpha: number): void {
+  if (mode !== 'race') { if (reassembleT >= 0 || race.holdMe) stopRepair(); return }
+  if (reassembleT < 0) {
+    if (!player.crashing && !race.racers[0].waitRepair) return
+    repairLock = Math.max(0, repairLock - dt)
+    if (repairLock <= 0 && !repairHinted) { repairHinted = true; flash('R · REPAIR') }
+    return
+  }
+  const t = Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)
+  for (let i = 0; i < HOME_N; i++) {
+    const u = THREE.MathUtils.clamp((t - homeDelay[i]) / (1 - homeDelay[i]), 0, 1), e = easeIO(u)
+    _hp.lerpVectors(homeFrom[i], homeTo[i], e)
+    _hp.y += Math.sin(Math.PI * e) * 5
+    _hq.setFromEuler(_he.set(homeSpin[i].x * (1 - e), homeSpin[i].y * (1 - e), homeSpin[i].z * (1 - e)))
+    const k = homeSize[i] * (1 - 0.85 * THREE.MathUtils.smoothstep(e, 0.8, 1))
+    homeMesh.setMatrixAt(i, _hm.compose(_hp, _hq, _hs.set(k, k, k)))
+  }
+  homeMesh.instanceMatrix.needsUpdate = true
+}
 const sound = new Sound()
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
 const input = new Input()
@@ -681,6 +894,8 @@ let hitstop = 0
 let autopilot = params.has('auto')
 /** Tools: scripted controls override the keyboard. */
 let forced: import('./player').Controls | null = null
+/** No hands on the controls (a wreck tumbling on its own). */
+const NO_CONTROL: import('./player').Controls = { steer: 0, strafe: 0, boost: false, burner: false, brake: false }
 let wrongT = 0
 let offT = 0
 let fovMax = CFG.camera.fovMax
@@ -809,7 +1024,7 @@ for (let i = PAINTS.length; i < race.racers.length; i++)
 // The field in every style: each rival its own livery and finish.
 PAINTS.forEach((p, i) => { if (i > 0) { p.livery = (i * 3) % LIVERIES.length; p.finish = (i * 2) % FINISHES.length } })
 const savePaint = () => { try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
-interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean }
+interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
@@ -875,20 +1090,29 @@ race.racers.forEach((r, i) => {
   const paint = PAINTS[i]
   const mine = r.p === player
   r.p.onCrashStart = (sev, destroyed, x, y, z, nx, nz) => {
+    // A spire it broke goes for everyone, seen or not (the race goes on without it).
+    if (r.p.hitFixed >= 0) spireBroken(r.p.hitFixed, r.p)
     const dist = camera.position.distanceTo(r.p.pos)
     if (dist > 3000) return
-    const v = r.p.vel
+    // Everything goes the way the wreck goes: its pieces, sparks and fire carry its velocity after the hit (they
+    // carried the speed before it — a Mach 10 hit sent the debris off at Mach 10 while the wreck stopped short).
+    const v = r.p.crashVel
     sparks(x, y, z, v, Math.round(40 + sev * 60), 1.4)
-    wreckage.burst(r.p.pos.x, r.p.pos.y, r.p.pos.z, v.x, v.y, v.z, Math.round(10 + sev * 10), 60 + sev * 50, paint.body, paint.trim)
+    wreckage.burst(r.p.pos.x, r.p.pos.y, r.p.pos.z, v.x, v.y, v.z, Math.round(12 + sev * 12), 60 + sev * 40, paint.body, paint.trim)
     fx.dust(x, y - 2, z, nx * 50 + v.x * 0.3, nz * 50 + v.z * 0.3, Math.round(18 + sev * 20), 14 + sev * 10, 40)
     // (Your own: smaller — right in front of the chase camera it whited the whole screen out.)
     const ek = mine ? 0.28 : 1
-    fx.explosion(x, y, z, v.x * 0.3, 10, v.z * 0.3, (destroyed ? 2.4 : 1 + sev * 0.5) * ek)
-    fx.explosion(x + nx * 6, y + 4, z + nz * 6, v.x * 0.5, 20, v.z * 0.5, 0.8 * ek)
+    fx.explosion(x, y, z, v.x * 0.5, 10, v.z * 0.5, (destroyed ? 2.4 : 1 + sev * 0.5) * ek)
+    fx.explosion(x + nx * 6, y + 4, z + nz * 6, v.x * 0.7, 20, v.z * 0.7, 0.8 * ek)
+    // Not one blast: the fuel goes up in a few more over the next second and a half, on the wreck as it goes,
+    // and where it hit keeps burning.
+    for (let k = 0; k < 1 + Math.min(3, Math.round(sev)); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: 0.55 + Math.random() * 0.35 })
+    addFire(x, groundH(x, z), z, 6 + sev * 1.5, 0.8 + Math.min(0.6, sev * 0.15))
     shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1), 1.2, true)
     shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)
     sound.wreck(Math.min(1.5, sev), mine ? 0 : dist)
     if (!mine) return
+    repairLock = REPAIR_LOOK; repairReq = false; repairRest = 0; repairSince = 0; repairHinted = false
     flash(destroyed ? 'DESTROYED' : 'WRECKED')
     hitstop = 0.09
     slowmoT = 1.1
@@ -2175,6 +2399,7 @@ function startRace(): void {
   player.announce = true
   spectate = false
   wreckage.clear()
+  clearCrashMarks()
   sound.start()
   sound.revive()
   mode = 'race'
@@ -2227,6 +2452,7 @@ function startHunt(): void {
   player.maxMach = CFG.speed.boostMach
   spectate = false
   wreckage.clear()
+  clearCrashMarks()
   sound.start()
   sound.revive()
   mode = 'hunt'
@@ -2330,6 +2556,7 @@ function startFree(): void {
   player.maxMach = CFG.speed.boostMach
   spectate = false
   wreckage.clear()
+  clearCrashMarks()
   sound.start()
   sound.revive()
   mode = 'free'
@@ -2433,13 +2660,20 @@ function freeHurt(dmg: number): void {
 function freeCrash(): void {
   if (freeWreckT > 0 || freeGhost > 0) return
   const v = freeAir ? flight.vel : player.vel
-  fx.explosion(player.pos.x, player.pos.y + 1, player.pos.z, v.x * 0.4, Math.max(0, v.y) * 0.4 + 10, v.z * 0.4, 2.2)
+  // The wreck tumbles on with its momentum, the crash camera on it, until the respawn. (It used to vanish
+  // where it hit and the view dropped to a still chase camera for two seconds: "the camera doesn't follow".)
+  if (freeAir) { player.prev.copy(flight.prev); player.pos.copy(flight.pos); player.vel.copy(flight.vel); player.heading = Math.atan2(flight.fwd.x, flight.fwd.z) }
+  const hs = Math.hypot(v.x, v.z) || 1
+  player.scrapeAt.copy(player.pos)
+  player.hull = Math.max(1, player.hull)
+  // (The crash's own blast, sized for a camera this close, comes from onCrashStart — a second one here at
+  //  full size whited the screen out for half a second.)
+  player.startCrash(Math.min(4, Math.hypot(v.x, v.y, v.z) / 600), -v.x / hs, -v.z / hs)
   sound.death(); shake(1); slowmoT = Math.max(slowmoT, 1.2); hitstop = Math.max(hitstop, 0.08)
   damageFlash = 1
   flash('WRECKED')
   freeHull = 0
-  freeWreckT = 2
-  player.dead = true
+  freeWreckT = 3
 }
 function freeRespawn(): void {
   const x = freeSafe.ok ? freeSafe.x : player.pos.x, z = freeSafe.ok ? freeSafe.z : player.pos.z
@@ -3211,6 +3445,8 @@ function rebase(): void {
   darts.shift(dx, dz)
   fx.shift(dx, dz)
   wreckage.shift(dx, dz)
+  craterGroup.position.x += dx; craterGroup.position.z += dz
+  for (const f of fires) { f.x += dx; f.z += dz }
   shock.shift(dx, dz)
   freeSafe.x += dx; freeSafe.z += dz
   for (const v of visuals.values()) { for (const t of [...v.trail, ...v.vapour]) t.shift(dx, dz); v.lastDust.x += dx; v.lastDust.z += dz }
@@ -3250,10 +3486,14 @@ function simStep(): void {
     const me = race.racers[0]
     const auto = autopilot || (spectate && me.finished)
     if (auto) race.drive(me, STEP)
+    // R after a crash (the repair): the keyboard's, or the recording's (bit 8) when replaying.
+    let rq = !replayIn && repairReq
+    repairReq = false
     // Replaying a recorded run: its inputs, step by step (see recordInputs).
     if (replayIn && replayAt < replayIn.length / 3) {
       const o = replayAt++ * 3, f = replayIn[o + 2]
       forced = { steer: replayIn[o], strafe: replayIn[o + 1], boost: !!(f & 1), burner: !!(f & 2), brake: !!(f & 4) }
+      rq = !!(f & 8)
     } else if (replayIn) { replayIn = null; forced = null }
     // The controls this step, as the physics gets them: steer and strafe at float32 precision — exactly
     // what the recording stores, so a replay feeds the physics the very same numbers (a float64 steer
@@ -3263,8 +3503,9 @@ function simStep(): void {
     stepCtl.boost = c0.boost; stepCtl.burner = c0.burner; stepCtl.brake = c0.brake
     // Every input of the run, every step from the grid on: steer, strafe, buttons.
     if (race.state === 'grid') gridRec++
-    if (race.state !== 'done' && !me.finished) inputRec.push(stepCtl.steer, stepCtl.strafe, (stepCtl.boost ? 1 : 0) | (stepCtl.burner ? 2 : 0) | (stepCtl.brake ? 4 : 0))
+    if (race.state !== 'done' && !me.finished) inputRec.push(stepCtl.steer, stepCtl.strafe, (stepCtl.boost ? 1 : 0) | (stepCtl.burner ? 2 : 0) | (stepCtl.brake ? 4 : 0) | (rq ? 8 : 0))
     race.step(STEP, stepCtl, world)
+    repairStep(rq)
     if (race.state === 'racing' && !me.finished) {
       if ((ghostStep & 1) === 0) ghostRec.push(player.pos.x, player.pos.y, player.pos.z, player.heading, player.bank, player.pitch)
       ghostStep++
@@ -3302,8 +3543,9 @@ function simStep(): void {
     systemStep()
   } else if (mode === 'free') {
     if (freeWreckT > 0) {
-      // Wrecked: nothing flies until the respawn.
+      // Wrecked: nothing flies until the respawn — only the wreck, tumbling on (src/player.ts crashStep).
       freeWreckT -= STEP
+      if (player.crashing) player.step(STEP, NO_CONTROL, world)
       if (freeWreckT <= 0) freeRespawn()
     } else if (freeAir) {
       if (!flyForced) readFlight()
@@ -3491,17 +3733,28 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // A spin-out is messy: the hull shudders and rocks while it whirls.
   const mess = p.spin > 0 ? Math.min(1, p.spin) : 0
   const wob = mess * (Math.sin(time * 23 + p.pos.x) * 0.1 + Math.sin(time * 37) * 0.06)
-  craft.setChar(p.crashing ? Math.min(1, p.crashT / 0.9) : 0)
+  const mend = isMe && reassembleT >= 0 ? 1 - easeIO(Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)) : 0
+  // A wreck: tumbling, destroyed, or yours at rest until its repair (RACE) or respawn (FREE ROAM) — it stayed a
+  // wreck only while it moved, and lay there clean and white in its own fire.
+  const wreck = p.crashing || p.dead || (isMe && ((mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)))
+  craft.setChar(p.crashing ? Math.min(1, p.crashT / 0.9) : wreck ? 1 : mend)
+  // Torn open where its pieces came away: more the harder it hit, most when destroyed (src/craft.ts); while it
+  // reassembles the holes close as its pieces come home.
+  craft.setDamage(wreck ? Math.min(0.95, 0.4 + p.crashSev * 0.12 + (p.hull <= 0 ? 0.15 : 0)) : repairDmg * mend, time)
+  // Where a wreck comes to rest it burns on.
+  if (v.wasCrashing && !p.crashing && camera.position.distanceTo(p.pos) < 3000) addFire(p.pos.x, groundH(p.pos.x, p.pos.z), p.pos.z, 7, 0.9)
+  v.wasCrashing = p.crashing
   if (isMe) craft.setFrost(mode === 'hunt' || (mode === 'free' && freeAir) ? flight.ice : 0)
-  if (p.crashing) craft.body.rotation.set(p.crashRot.x, p.crashRot.y, p.crashRot.z)
+  // (At rest a wreck keeps the attitude its tumble ended in — it sat back up level, hovering, its engines lit.)
+  if (wreck) craft.body.rotation.set(p.crashRot.x, p.crashRot.y, p.crashRot.z)
   else craft.body.rotation.set(THREE.MathUtils.lerp(p.prevPitch, p.pitch, alpha) + wob * 0.6, 0, -THREE.MathUtils.lerp(p.prevBank, p.bank, alpha) + roll + wob)
   // Suspension squash on landing; a slow float bob on the ground effect.
-  const bob = p.airborne ? 0 : Math.sin(time * 1.9 + p.pos.x * 0.001) * 0.16 + Math.sin(time * 3.1) * 0.05
+  const bob = p.airborne || wreck ? 0 : Math.sin(time * 1.9 + p.pos.x * 0.001) * 0.16 + Math.sin(time * 3.1) * 0.05
   craft.body.position.y = -p.squash * 0.55 + bob
   craft.body.scale.set(1 + p.squash * 0.04, 1 - p.squash * 0.1, 1)
   craft.root.updateMatrixWorld(true)
   craft.lod(camera.position)
-  const throttle = p.dead || p.crashing ? 0 : 0.3 + 0.7 * p.throttle
+  const throttle = wreck ? 0 : 0.3 + 0.7 * p.throttle
   craft.setFlames(throttle, p.boost, time + (isMe ? 0 : p.pos.x * 0.01))
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
   if (!isMe) { const rc = rivalCols.get(p); if (rc) craft.setFlameTint(rc, 0.55) }
@@ -3726,7 +3979,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       const f = resetE()
       f.x = tmp.x + (v.lastDust.x - tmp.x) * u; f.y = tmp.y + 0.5 + (v.lastDust.y - tmp.y) * u; f.z = tmp.z + (v.lastDust.z - tmp.z) * u
       f.vx = (Math.random() - 0.5) * 8; f.vy = 6 + Math.random() * 6; f.vz = (Math.random() - 0.5) * 8
-      f.life = 0.3 + Math.random() * 0.2; f.size0 = 3; f.size1 = 7.5; f.r = 7; f.g = 2.6 + Math.random(); f.b = 0.7; f.a = 0.8; f.drag = 2.5
+      // (Dim and red-orange: at r 7 / g 3 this stream bloomed the whole screen orange behind the crash camera.)
+      f.life = 0.3 + Math.random() * 0.25; f.size0 = 2; f.size1 = 5; f.r = 2.4; f.g = 0.6 + Math.random() * 0.5; f.b = 0.15; f.a = 0.85; f.r1 = 0.8; f.g1 = 0.1; f.b1 = 0.02; f.drag = 2.5
       fx.glow.emit(f)
     }
   }
@@ -3886,6 +4140,7 @@ function frame(now: number): void {
     if (r.p.dead && !v.wasDead && r.ai && camera.position.distanceTo(r.p.pos) < 3000) {
       fx.explosion(r.p.pos.x, r.p.pos.y + 1, r.p.pos.z, r.p.vel.x * 0.6, 8, r.p.vel.z * 0.6, 1.6)
       sound.explosion(camera.position.distanceTo(r.p.pos), 1.5)
+      addFire(r.p.pos.x, groundH(r.p.pos.x, r.p.pos.z), r.p.pos.z, 8, 1)
     }
     v.wasDead = r.p.dead
     v.craft.root.visible = !r.p.dead
@@ -3946,7 +4201,9 @@ function frame(now: number): void {
     camera.updateProjectionMatrix()
   } else if (mode === 'race' && spectate && race.racers[0].finished) {
     cam.cinematic(realDt, time, player, renderPos, heading)
-  } else if ((mode === 'hunt' || (mode === 'free' && freeAir)) && !player.dead) {
+  } else if ((mode === 'hunt' || (mode === 'free' && freeAir && freeWreckT <= 0)) && !player.dead && !player.crashing) {
+    // (A FREE ROAM wreck stays on the crash camera until it respawns: once it stopped tumbling, the flight camera
+    // took it back still rolled as the craft was — after an inverted dive, the wreck at rest upside down.)
     flightQ.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
     flightPunch *= Math.exp(-realDt * 4)
     // Turbulence shakes the view a little (more with ice on); "reduce shake" in settings cuts it.
@@ -3961,6 +4218,7 @@ function frame(now: number): void {
     proj.copy(flight.pos).addScaledVector(flight.fwd, 800).project(camera)
     const hm = $('#hitmark'); hm.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`; hm.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight}px`
   } else {
+    cam.holdCrash = (mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)
     cam.update(realDt, time, player, renderPos, heading, world, fovMax)
   }
 
@@ -3987,6 +4245,8 @@ function frame(now: number): void {
   fx.camVel.copy(player.vel)
   fx.update(dt)
   wreckage.update(dt)
+  updateFires(dt)
+  updateRepair(realDt, alpha)
   shock.update(dt)
   for (const v of visuals.values()) { for (const t of v.trail) t.build(camera.position); for (const t of v.vapour) t.build(camera.position) }
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
@@ -4819,6 +5079,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && mode === 'race' && race.state === 'racing') {
     const me = race.racers[0]
     if (!me.finished) {
+      // After a crash R is the repair — not before you have seen it (1.5 s), never mid-reassembly.
+      if (player.crashing || me.waitRepair) { if (repairLock <= 0) repairReq = true; return }
+      if (reassembleT >= 0) return
       race.respawn(me)
       const v = visuals.get(player)!
       v.lastDust.copy(player.pos)
@@ -4854,6 +5117,9 @@ scene.traverse((o) => {
 })
 const wreckCount = wreckage.mesh.count
 ;wreckage.mesh.count = 1
+// (The crash's own: a crater decal and the repair's homing pieces — linked here, not at a first crash mid-race.)
+addCrater(player.pos.x, player.pos.z + 40, 20)
+;homeMesh.count = 1
 bootMark('pre-compile')
 /**
  * Compile every material in `root`, hidden ones too (three compiles only what is visible: the space
@@ -4954,6 +5220,8 @@ bootMark('map')
 for (const o of hidden) o.visible = false
 for (const o of culled) o.frustumCulled = true
 ;wreckage.mesh.count = wreckCount
+for (const c of [...craterGroup.children]) { craterGroup.remove(c); (c as THREE.Mesh).geometry.dispose() }
+;homeMesh.count = 0
 renderer.clear()
 post.render(0.016)
 bootMark('warm'); loadBar.style.width = '100%'
@@ -4991,7 +5259,7 @@ if (window.parent !== window) {
 
 // Test hooks for tools/.
 // ── savestates (tests): every primitive, vector and plain sub-object of an object, copied and put back ──
-type SimSnap = { p: Record<string, unknown>; race: Record<string, unknown>; racers: { r: Record<string, unknown>; p: Record<string, unknown>; c: Record<string, unknown> }[]; rng: number; runTime: number; missedCount: number; time: number }
+type SimSnap = { p: Record<string, unknown>; race: Record<string, unknown>; racers: { r: Record<string, unknown>; p: Record<string, unknown>; c: Record<string, unknown> }[]; rng: number; runTime: number; missedCount: number; time: number; repair: number[] }
 function snapObj(o: object): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(o)) {
@@ -5033,8 +5301,8 @@ const g = {
   sunShadow, LOD,
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */
-  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls } })), rng: rngState(), runTime, missedCount, time }),
-  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c) }); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; world.update(player.pos, 0, undefined, player.vel) },
+  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls } })), rng: rngState(), runTime, missedCount, time, repair: [repairSince, repairRest, reassembleT] }),
+  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c) }); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, repairRest, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
   prof: () => profSummary(), profReset: () => { profLog.length = 0 },
   snapCam: () => { cam.snap(player.heading) },
   /** Tests: run the simulation `sec` seconds as fast as it goes (no frames drawn). */

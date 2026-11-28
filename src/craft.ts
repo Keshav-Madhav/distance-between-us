@@ -44,6 +44,40 @@ const FLAME_COLS: [[number, number, number], [number, number, number]][] = [
 ]
 const HOT_COLS: [number, number, number][] = [[1.5, 0.42, 0.1], [0.3, 0.7, 1.8], [0.4, 1.5, 0.4], [1.2, 0.35, 1.6], [1.6, 1.6, 1.7]]
 
+/** Crash damage, in the ship's own space: torn holes where pieces came away (value noise over the hull, cut
+ *  at a threshold set by uDmg), scorched round them, the torn rims glowing and flickering. Every lit part of the
+ *  detailed ship carries it from the start (compiled at boot with the rest — a first crash links nothing);
+ *  at uDmg 0 it is one branch. */
+type DmgU = { uDmg: { value: number }; uDmgSeed: { value: THREE.Vector3 }; uDmgT: { value: number } }
+const DMG_GLSL = `
+uniform float uDmg; uniform vec3 uDmgSeed; uniform float uDmgT;
+varying vec3 vDmgP;
+float dmgHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float dmgNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(dmgHash(i), dmgHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(dmgHash(i + vec3(0.0, 1.0, 0.0)), dmgHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(dmgHash(i + vec3(0.0, 0.0, 1.0)), dmgHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(dmgHash(i + vec3(0.0, 1.0, 1.0)), dmgHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}`
+function damagePatch(m: THREE.Material, u: DmgU): void {
+  const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => 'dmg-' + prevKey()
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    Object.assign(sh.uniforms, u)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDmgP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDmgP = position;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DMG_GLSL).replace('#include <dithering_fragment>', `#include <dithering_fragment>
+      if (uDmg > 0.001) {
+        float n = dmgNoise(vDmgP * 3.5 + uDmgSeed) * 0.68 + dmgNoise(vDmgP * 9.0 + uDmgSeed.zxy) * 0.32;
+        float cut = n - (1.0 - 0.48 * uDmg);
+        if (cut > 0.0) discard;
+        float edge = smoothstep(-0.05, 0.0, cut);
+        float scorch = smoothstep(-0.24, 0.0, cut) * min(1.0, uDmg * 1.4);
+        gl_FragColor.rgb *= 1.0 - 0.88 * scorch;
+        gl_FragColor.rgb += vec3(2.4, 0.62, 0.1) * edge * (0.65 + 0.35 * sin(uDmgT * 21.0 + n * 47.0)) * min(1.0, uDmg * 2.0);
+      }`)
+  }
+}
+
 /** Liveries drawn on the paint in the ship's own space (x across, y up, z nose-forward). */
 function liveryPatch(m: THREE.MeshPhysicalMaterial, u: { uLiv: { value: number }; uLivC: { value: THREE.Color }; uLivC2: { value: THREE.Color } }): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
@@ -235,6 +269,7 @@ export class Craft {
     }
     for (const m of Object.values(mats)) patchStandard(m as THREE.MeshStandardMaterial)
     liveryPatch(mats.paint as THREE.MeshPhysicalMaterial, this.livU)
+    for (const m of Object.values(mats)) damagePatch(m, this.dmgU)
     this.charMats = [mats.paint, mats.trim, mats.metal].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
@@ -416,6 +451,13 @@ export class Craft {
   private readonly charMats: { m: THREE.MeshStandardMaterial; base: THREE.Color }[] = []
   private char = 0
   private frost = 0
+  private readonly dmgU: DmgU = { uDmg: { value: 0 }, uDmgSeed: { value: new THREE.Vector3() }, uDmgT: { value: 0 } }
+  /** Crash damage 0–1 (torn holes, scorch, glowing rims); a fresh crash gets a fresh pattern. */
+  setDamage(d: number, t: number): void {
+    if (d > 0 && this.dmgU.uDmg.value === 0) this.dmgU.uDmgSeed.value.set(Math.random() * 50, Math.random() * 50, Math.random() * 50)
+    this.dmgU.uDmg.value = d
+    this.dmgU.uDmgT.value = t
+  }
   /** Scorch the paint toward soot (0 clean … 1 burnt). */
   setChar(a: number): void {
     if (Math.abs(a - this.char) < 0.01) return

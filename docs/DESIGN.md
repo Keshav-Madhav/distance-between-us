@@ -32,8 +32,9 @@ something you feel, not a number on the HUD.
   tag, a trail in its own colour, and an engine glow visible at range. They hold lanes,
   swing out to pass, slow for bends their speed can't hold, and are rubber-banded mildly.
 - **Contact:** racers bump (a capped shove, sparks and a clang). Rock walls deflect you: a glancing
-  hit scrapes and keeps your speed, a head-on hit stops you. Wrecked racers respawn at their last
-  gate (R does this on demand) and pass through others as ghosts for 2.5 s.
+  hit scrapes and keeps your speed, a head-on hit stops you. Wrecked rivals respawn at their last
+  gate and pass through others as ghosts for 2.5 s; you get the repair (see Crashes). R takes you back
+  to the last gate on demand, and is the repair after a crash.
 - Position, lap, time, penalties, live standings with gaps, wrong-way and off-course warnings, and a
   results table at the end.
 
@@ -87,13 +88,28 @@ A hard hit into rock (more than 300 m/s into it) isn't a deflection, it's a wrec
 - **Momentum:** the craft keeps its tangential momentum, bounces off weakly, and is thrown low.
 - **Tumble:** it cartwheels at rates set by the impact, bounces (each bounce kicks the tumble, and
   throws dust, sparks and fragments), then grinds along the sand to a stop.
+- **Through a spire:** a head-on hit into a course spire faster than about Mach 3.5 (severity over 2)
+  shatters it. The spire is gone from the scene and from every collision, the rivals' line and the
+  minimap until the race restarts, and the wreck carries on through at about half its speed. Air drag
+  slows it before it lands. Mesas, buttes and canyon walls are too big to break.
 - **Visuals:** it burns and trails thick smoke, and real hull fragments in its paint scheme fly off
-  with their own physics.
+  with their own physics. The hull itself tears open where they came away (holes with glowing edges,
+  scorch), more the harder it hit; it stays a wreck at rest, lying as it landed, engines dark. The
+  first blast is followed by a few more on the wreck over about 1.5 s. Where it hit, a scorched
+  crater (at most six at a time) keeps burning: low flames and dark smoke columns.
 - **Feel:** slow motion with a muffled mix and a layered crash sound (sub thud, crunch, metal ring,
   debris clatter).
-- **Crash cam:** it holds an offset from the wreck, behind and to one side.
-- **After:** back on the line just ahead, ghosted for 2.5 s. A racer-on-racer T-bone at a closing
-  speed of 700 m/s+ wrecks both.
+- **Crash cam:** it holds an offset from the wreck, behind and to one side, and stays on it until
+  the repair (RACE) or the respawn (FREE ROAM).
+- **After (rivals):** back on the line just ahead, ghosted for 2.5 s. A racer-on-racer T-bone at a
+  closing speed of 700 m/s+ wrecks both.
+- **After (you), the repair:** for 1.5 s you watch the crash and R does nothing. This runs on real
+  time, so the crash slow-mo doesn't stretch it. Then "R · REPAIR" shows. R repairs, even
+  mid-tumble; left alone the wreck repairs 1.2 s after it comes to rest, or 4.5 s after the crash at
+  the latest. The ship goes back on the line by the wreck, or to the last gate if destroyed. Its
+  pieces fly home over 1.5 s (eased) while it is held, then the controls are back. Whatever you are
+  already holding applies on that step. Everything except the 1.5 s look runs in the 60 Hz
+  simulation, and R is recorded as input bit 8, so a run with a crash replays exactly.
 
 ## Flight
 Ground effect holds the craft over dunes. A crest that would strip more than 45 m/s of climb within

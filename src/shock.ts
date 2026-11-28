@@ -19,15 +19,18 @@ interface Ring {
   ground: boolean
 }
 
-const vert = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+const vert = 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 const frag = /* glsl */ `
-  uniform float uA; uniform vec3 uColor; uniform float uEdge; varying vec2 vUv;
+  uniform float uA; uniform vec3 uColor; uniform float uEdge; uniform float uNear; varying vec2 vUv; varying vec3 vW;
   void main() {
     // RingGeometry uv: radial from the inside (x) — a bright leading edge, a soft wake inside.
     float r = vUv.y;
     float edge = smoothstep(uEdge, 1.0, r) * (1.0 - smoothstep(0.96, 1.0, r));
     float wake = smoothstep(0.0, 1.0, r) * 0.25;
-    gl_FragColor = vec4(uColor * (edge + wake) * uA, 1.0);
+    // A ground ring fades where it is near the camera: seen from just above (a wreck carried on through its own
+    // blast, the camera with it) its band filled the screen as a sheet of gold. The far side still reads as a ring.
+    float near = mix(1.0, smoothstep(12.0, 70.0, distance(cameraPosition, vW)), uNear);
+    gl_FragColor = vec4(uColor * (edge + wake) * uA * near, 1.0);
   }`
 
 export class Shock {
@@ -41,7 +44,7 @@ export class Shock {
     for (let i = 0; i < N; i++) {
       const mat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-        uniforms: { uA: { value: 0 }, uColor: { value: new THREE.Color() }, uEdge: { value: 0.75 } },
+        uniforms: { uA: { value: 0 }, uColor: { value: new THREE.Color() }, uEdge: { value: 0.75 }, uNear: { value: 0 } },
         vertexShader: vert, fragmentShader: frag,
       })
       const g = new THREE.RingGeometry(0.6, 1, 64, 1)
@@ -74,6 +77,7 @@ export class Shock {
     r.mesh.quaternion.copy(this.q.setFromUnitVectors(this.z, this.d))
     r.mat.uniforms.uColor.value.setRGB(1.6, 1.7, 1.9).multiplyScalar(strength)
     r.mat.uniforms.uEdge.value = 0.8
+    r.mat.uniforms.uNear.value = 0
     r.mesh.visible = true
   }
 
@@ -87,6 +91,7 @@ export class Shock {
     if (hot) r.mat.uniforms.uColor.value.setRGB(3, 1.4, 0.5).multiplyScalar(strength)
     else r.mat.uniforms.uColor.value.setRGB(1.4, 0.95, 0.6).multiplyScalar(strength)
     r.mat.uniforms.uEdge.value = 0.55
+    r.mat.uniforms.uNear.value = 1
     r.mesh.visible = true
   }
 

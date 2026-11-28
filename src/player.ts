@@ -125,6 +125,11 @@ export class Player {
   /** The burner lit; k = how much of its start kick it had (0–1: it refills over 1.5 s off the burner). */
   onBoostStart: ((k: number) => void) | null = null
   private wasBurn = false
+  /** The last crash: how hard (sev), whether it broke the rock and carried on through, and which course
+   *  rock that was (World's fixed index, −1 none) — main.ts shatters it and scales the ship's damage by sev. */
+  crashSev = 0
+  crashThrough = false
+  hitFixed = -1
   /** Seconds the throttle has been held at its speed (or past it): W's level creeps up with it (config.ts, creep). */
   private atLevelT = 0
   /** Seconds since the burner last burned (its start kick refills over 1.5 s of that). */
@@ -177,7 +182,7 @@ export class Player {
     this.agl = 0; this.boost = 0; this.brake = 0; this.accel = 0; this.sinceHurt = 10; this.steerIn = 0
     this.gripLoad = 0; this.wake = 0; this.turnMax = 1; this.steerWant = 0
     this.drift = 0
-    this.wasBurn = false; this.burnOff = 9; this.atLevelT = 0
+    this.wasBurn = false; this.burnOff = 9; this.atLevelT = 0; this.crashSev = 0; this.crashThrough = false; this.hitFixed = -1
     this.bankV = this.pitchV = 0
     this.bank = this.pitch = this.prevBank = this.prevPitch = 0
     this.hull = 100
@@ -627,8 +632,10 @@ export class Player {
    * is thrown into the air and cartwheels — pitch, roll and yaw at rates set by how hard it was —
    * then bounces and grinds along the sand until it stops. (nx, nz): away from the obstacle.
    */
-  startCrash(sev: number, nx: number, nz: number): void {
+  startCrash(sev: number, nx: number, nz: number, through = false): void {
     if (this.crashing || this.dead) return
+    this.crashSev = sev
+    this.crashThrough = through
     // Off the rock, not back up the track: the tangential part carries on, a share of the original
     // momentum skids it round the obstacle, the normal part bounces weakly. Low and fast — it
     // cartwheels and grinds along the sand rather than flying.
@@ -642,6 +649,13 @@ export class Player {
     if (Math.hypot(tx, tz) < sp * 0.3) { const sd = rand() < 0.5 ? 1 : -1; cx += -nz * sd * sp * 0.25; cz += nx * sd * sp * 0.25 }
     const ch = Math.hypot(cx, cz)
     if (ch > 650) { cx *= 650 / ch; cz *= 650 / ch }
+    // Through a spire it broke: most of the momentum carries on the way it was going (half the speed, a few
+    // degrees off line) — the wreck, its pieces and its fire all go on together. (A rock that stood stops you:
+    // the bounce above, capped.)
+    if (through) {
+      const a = (rand() - 0.5) * 0.25, c = Math.cos(a), s = Math.sin(a)
+      cx = (vx * c - vz * s) * 0.5; cz = (vx * s + vz * c) * 0.5
+    }
     this.crashVel.set(cx, 8 + Math.min(20, sev * 7), cz)
     const k = Math.min(1.6, 0.5 + sev)
     const r = () => (rand() < 0.5 ? -1 : 1) * (0.6 + rand() * 0.6)
@@ -687,7 +701,13 @@ export class Player {
       this.crashW.multiplyScalar(Math.exp(-2.6 * dt))
       this.crashRot.x *= Math.exp(-2 * dt)
       this.crashRot.z += (Math.round(this.crashRot.z / Math.PI) * Math.PI - this.crashRot.z) * Math.min(1, dt * 2)
-    } else this.crashW.multiplyScalar(Math.exp(-0.25 * dt))
+    } else {
+      this.crashW.multiplyScalar(Math.exp(-0.25 * dt))
+      // A tumbling wreck in the air: drag growing with the square of its speed (it barely matters below the
+      // old 650 m/s; through a broken spire at Mach 5 it is what slows the wreck before it lands).
+      const f = 1 / (1 + 1.2e-4 * hs * dt)
+      cv.x *= f; cv.z *= f
+    }
     this.crashRot.addScaledVector(this.crashW, dt)
     // Rock still stops a wreck.
     const n = world.near(this.pos.x, this.pos.z, this.pos.y, 20, this.cobs)
@@ -782,7 +802,13 @@ export class Player {
       // (Only a real hit: more than 300 m/s into the rock. A shallow one at Mach 5 scrapes.)
       if (o.big && sev > 0.5 && this.ghost <= 0 && !this.unwreckable && !this.onRockFree) {
         this.scrapeAt.set(o.x + nx * o.cr, this.pos.y - 0.5, o.z + nz * o.cr)
-        this.startCrash(sev, nx, nz)
+        // Hard enough (over ~1,200 m/s into it, Mach 3.5) a course spire does not survive it: it shatters and
+        // the wreck carries on through where it stood. (A mesa or a butte stays.)
+        const fi = o.fixedI ?? -1
+        const through = fi >= 0 && sev > 2 && world.breakable(fi)
+        if (through) world.breakFixed(fi)
+        this.hitFixed = through ? fi : -1
+        this.startCrash(sev, nx, nz, through)
         return
       }
       // Nose follows the new direction part of the way (a deflection, not a snap).
