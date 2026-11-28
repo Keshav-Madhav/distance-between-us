@@ -98,7 +98,9 @@ export class Rounds {
 }
 
 // (assistDeg was 2: on the keys the nose spent ~3% of a fight inside it. 4.5° makes a steady pass pay.)
-export const CANNON = { rate: 12, speed: 2600, life: 0.9, heatMax: 3, lockout: 1.2, cool: 1.5, assistDeg: 4.5 }
+// (assistDeg 4.5, caught within 3× of it, until 2026-11-28: "have autoaim for gun, not too op but easier". Now the
+//  rounds bend up to 7.5° onto the lead point, once it is within 18° of the nose — aim still matters.)
+export const CANNON = { rate: 12, speed: 2600, life: 0.9, heatMax: 3, lockout: 1.2, cool: 1.5, assistDeg: 7.5, assistCatch: 2.4 }
 
 export class Cannon {
   heat = 0
@@ -121,7 +123,7 @@ export class Cannon {
       // Aim assist: bend toward the lead point when it is within a couple of degrees of the nose.
       if (target && leadDir(p, target, C.speed, _r)) {
         const ang = _d.angleTo(_r), max = (C.assistDeg * Math.PI) / 180
-        if (ang < max * 3) _d.lerp(_r, Math.min(1, max / Math.max(ang, 1e-6))).normalize()
+        if (ang < max * C.assistCatch) _d.lerp(_r, Math.min(1, max / Math.max(ang, 1e-6))).normalize()
       }
       _v.copy(p.vel).addScaledVector(_d, C.speed)
       _s.copy(p.pos).addScaledVector(p.right, 2.2 * this.side).addScaledVector(p.fwd, 5)

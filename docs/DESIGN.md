@@ -48,8 +48,14 @@ something you feel, not a number on the HUD.
   burner off, the engine alone can't hold the speed: air drag (∝ v², `dragK`, 0.3 of real air — a gentler slowdown)
   pulls you back toward the level, like a car whose roof rocket has burnt out (Mach 8.5 → 8.0 in 10 s, 7.4 in 30 s).
   So a race's speeds are what they were (autopilot races within a few per cent); only long holds go higher, and
-  held forever, speed rises forever. The same in the air (HUNT, FREE ROAM):
-  each throttle target creeps, a floor speed, no ceiling. (Old input replays — the solver's IDEAL runs, a loaded
+  held forever, speed rises forever. FREE ROAM's flight: each throttle target creeps, a floor speed,
+  no ceiling. **HUNT** has no target speeds. Held, the throttle pushes fully (140 m/s², the burner
+  210) up to Mach 3.4 (the burner Mach 5), then tapers without ever reaching zero:
+  a / (1 + ((M − base)/w)^1.6), with w 0.55 for W and 0.8 for the burner. Held straight, W reaches
+  Mach 4.1 at 5 s, 5.3 at 20 s and 6.5 at a minute; the burner 6.3 at 10 s and 7.4 at a minute,
+  its energy gone by then. In a full-rate turn the turn's drag wins past about Mach 3.8, so a fight
+  stays near the corner speed, and pointed straight you can always run. Off the throttle you settle
+  to cruise, Mach 2.4. (Old input replays — the solver's IDEAL runs, a loaded
   run file — drift with any physics change; ROGUE, ghosts and the racing line are recorded poses, unaffected.)
 - **W is the throttle.** Off it, you coast down; there's no cruise control. **S brakes hard.** S with
   steer is a trail-brake drift that still scrubs speed. In the air, S dives at +120 m/s².
@@ -181,7 +187,8 @@ hard ones. Jumps last about 2–3 s and reach about 50–60 m at Mach 3.
 | Air brake (in the air: dive) | S / ↓ | LT |
 | Back to the last gate; after a crash, the repair (HUNT: the next craft) | R | Y / △ |
 | Restart | Shift+R | |
-| Fire (Hunt) | Space / click | A |
+| Fire (Hunt): the cannon / missiles (hold to paint, release) | click or J / F or K | RB / LB |
+| The controls card | H | Back / View |
 | Settings (quality, FOV, volume, shake) | Esc | |
 | Debug overlay / feel GUI | ` / G | |
 

@@ -28,6 +28,10 @@ export class Input {
   private padY = false
   private padYWas = false
   takeRepair(): boolean { const y = this.padY; this.padY = false; return y }
+  /** Back / View on a pad: the controls card (H's job). */
+  private padBack = false
+  private padBackWas = false
+  takeHelp(): boolean { const b = this.padBack; this.padBack = false; return b }
   /** The cursor (HUNT steers toward it): position in px, and when it last moved (s). */
   mouseX = 0
   mouseY = 0
@@ -89,6 +93,9 @@ export class Input {
       const y = !!p.buttons[3]?.pressed
       if (y && !this.padYWas) this.padY = true
       this.padYWas = y
+      const bk = !!p.buttons[8]?.pressed
+      if (bk && !this.padBackWas) this.padBack = true
+      this.padBackWas = bk
       const rx = dz(p.axes[2] ?? 0)
       if (rx !== 0) strafe = rx
     }

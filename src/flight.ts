@@ -381,17 +381,24 @@ export class FlightCraft {
       else if (c.throttle && this.speed < vW + lift) this.speed += F.accel * boost * dt
       this.speed -= this.speed * 0.012 * (1 - vac) * dt
     } else {
-      let target = (c.brake ? F.brakeMach : this.burning ? F.burnerMach : c.throttle || c.burner ? F.throttleMach : F.cruiseMach) * MACH
-      target *= spdK
-      // A held throttle's speed creeps up for as long as you hold it there (config.ts, creep): no ceiling.
+      // HUNT. Held, the throttle pushes: full (as it always did) up to its speed — Mach 3.4, the burner 5 — then
+      // less and less the faster you go, never nothing: a fight stays near the corner speed, and pointed
+      // straight you keep gaining, slowly, to run (Mach 4.4 W adds ~40 m/s², 6.4 ~9, 8 ~4.5; the burner at
+      // 7 ~39, 10 ~11, until its energy runs out). No ceiling. (Was a target speed per key plus a slow creep —
+      // "speeds too low… keep speed unbound but reduce acceleration as it rises", 2026-11-28.) Off it, back
+      // toward cruise; the brake toward its own speed.
       const held = (c.throttle || c.burner) && !c.brake
-      if (held) this.levelT = this.speed >= target - 0.3 * MACH ? this.levelT + dt : this.levelT
-      else this.levelT = 0
-      if (held) target += creep(this.levelT)
-      // (Off the throttle it recovers at 0.5× — enough to hold a level full-rate turn at cruise, the corner:
-      //  at 0.3× any sustained turn bled you to the floor speed, where the turn is worst.)
-      const up = this.burning ? F.accel * 1.5 : c.throttle || c.burner ? F.accel : F.accel * 0.5
-      this.speed += THREE.MathUtils.clamp(target - this.speed, -F.decel * dt * (c.brake ? 1.6 : 0.25), up * dt)
+      this.levelT = 0
+      if (held) {
+        const m = this.speed / (MACH * spdK)
+        const base = this.burning ? F.burnerMach : F.throttleMach, a0 = this.burning ? F.accel * 1.5 : F.accel, w = this.burning ? 0.8 : 0.55
+        this.speed += (m <= base ? a0 : a0 / (1 + ((m - base) / w) ** 1.6)) * dt
+      } else {
+        const target = (c.brake ? F.brakeMach : F.cruiseMach) * MACH * spdK
+        // (Off the throttle it recovers at 0.5× — enough to hold a level full-rate turn at cruise, the corner:
+        //  at 0.3× any sustained turn bled you to the floor speed, where the turn is worst.)
+        this.speed += THREE.MathUtils.clamp(target - this.speed, -F.decel * dt * (c.brake ? 1.6 : 0.25), F.accel * 0.5 * dt)
+      }
     }
     // Climbing costs, diving gains; turning bleeds a little.
     const gamma = Math.asin(THREE.MathUtils.clamp(this.vel.y / Math.max(1, this.vel.length()), -1, 1))

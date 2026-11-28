@@ -690,3 +690,13 @@ session scratchpad):
 
 The autopilot's kills went from 0.5 to 2.0 a minute.
 
+## Aim, speed and the controls card (2026-11-28)
+
+- **Aim assist:** the cannon's rounds bend up to 7.5° onto the lead point once it's within 18° of the
+  nose. It was 4.5°, caught within 13.5°. The gold ring turns red when the nose is close enough for
+  the assist to put the rounds there.
+- **Speed:** there are no target speeds any more; the throttle's push tapers with speed instead (see
+  DESIGN.md, Throttle).
+- **The controls card** (H, or Back on a pad) shows at the start of every HUNT for 14 s, whatever the
+  tips setting. Before, it showed only with tips off, and each tip shows once, ever.
+

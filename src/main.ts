@@ -1980,8 +1980,45 @@ const arrowEl = $('#arrow'), arrowLbl = $('#arrowlbl')
 const flashEl = $('#flash')
 const warnEl = $('#warn')
 const hintsEl = $('#hints')
-const RACE_HINTS = hintsEl.innerHTML
-const FLY_HINTS = ['<b>MOUSE · J</b>CANNON · <b>F</b> HOLD TO LOCK, RELEASE TO FIRE MISSILES', '<b>A D · ← →</b>TURN (THE CRAFT BANKS ITSELF)', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>W · S</b>THROTTLE · AIR BRAKE · <b>SHIFT</b> BURNER', '<b>Q E</b>ROLL', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW'].map((h) => `<div>${h}</div>`).join('')
+const ctlHintEl = $('#ctlhint')
+// The controls card: every mode's, on a pad its buttons. It shows as each mode starts (whatever the tips setting:
+// "controls unknown to even me, new user won't know", 2026-11-28), and H — Back on a pad — pins it open or shut.
+const rows = (a: string[]): string => a.map((h) => `<div>${h}</div>`).join('')
+const HINTS = {
+  race: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>AFTERBURNER: NO TOP SPEED · STEERING LOCKS', '<b>A D</b>STEER', '<b>Q E</b>STRAFE', '<b>S + STEER</b>BREAK TRACTION: DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP GAUGE</b>PAST THE LINE YOU SLIDE · RED: COUNTERSTEER', '<b>COUNTERSTEER</b>CATCH A SLIDE · STEER IN THE AIR TO LAND STRAIGHT', '<b>S IN THE AIR</b>DIVE', '<b>R</b>BACK TO THE LAST GATE · AFTER A CRASH, THE REPAIR']),
+  racePad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>AFTERBURNER: NO TOP SPEED · STEERING LOCKS', '<b>LEFT STICK</b>STEER', '<b>RIGHT STICK</b>STRAFE', '<b>LT + STEER</b>BREAK TRACTION: DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP GAUGE</b>PAST THE LINE YOU SLIDE · RED: COUNTERSTEER', '<b>LT IN THE AIR</b>DIVE', '<b>Y</b>BACK TO THE LAST GATE · AFTER A CRASH, THE REPAIR']),
+  hunt: rows(['<b>MOUSE · J</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>F (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>A D</b>TURN (THE CRAFT BANKS ITSELF)', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>W · S</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>SHIFT</b>BURNER (SPENDS THE ENERGY BAR)', '<b>R</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
+  huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
+  free: '', system: '',
+}
+let hintsKey: 'race' | 'hunt' | 'free' | 'system' = 'race'
+let hintsT = 0, hintsPinned = false, hintsPad = false
+function hintsHtml(): string {
+  const k = hintsKey, pad = input.usingPad
+  return k === 'race' ? (pad ? HINTS.racePad : HINTS.race) : k === 'hunt' ? (pad ? HINTS.huntPad : HINTS.hunt) : HINTS[k]
+}
+/** The card for this mode, for `sec` seconds (or until H, if pinned). */
+function showHints(key: typeof hintsKey, sec: number): void {
+  hintsKey = key; hintsPad = input.usingPad
+  hintsEl.innerHTML = hintsHtml()
+  hintsT = sec
+  hintsEl.style.opacity = '0.88'
+}
+function toggleHints(): void {
+  hintsPinned = !hintsPinned
+  hintsEl.innerHTML = hintsHtml(); hintsPad = input.usingPad
+  hintsT = 0
+  hintsEl.style.opacity = hintsPinned ? '0.88' : '0'
+}
+function updateHints(dt: number): void {
+  const play = mode !== 'title' && !overlay
+  ctlHintEl.style.display = play ? 'block' : 'none'
+  if (play) ctlHintEl.innerHTML = `<b>${input.usingPad ? 'BACK' : 'H'}</b> · CONTROLS`
+  if (input.takeHelp() && play) toggleHints()
+  const on = hintsPinned || hintsT > 0
+  if (on && hintsPad !== input.usingPad) { hintsPad = input.usingPad; hintsEl.innerHTML = hintsHtml() }
+  if (hintsT > 0 && !hintsPinned) { hintsT -= dt; if (hintsT <= 0) hintsEl.style.opacity = '0' }
+}
 const debugEl = $('#debug')
 const raceEl = $('#race')
 const standEl = $('#stand')
@@ -2664,10 +2701,7 @@ function startRace(): void {
   mini.classList.add('on')
   scoreEl.style.display = 'none'
   reticle.style.display = 'none'
-  hintsEl.innerHTML = RACE_HINTS
-  // (With tips on, the controls arrive one at a time as tips: the full list only when they are off.)
-  hintsEl.style.opacity = tips.enabled ? '0' : '0.85'
-  setTimeout(() => (hintsEl.style.opacity = '0'), 9000)
+  showHints('race', 12)
 }
 
 function startHunt(): void {
@@ -2705,10 +2739,8 @@ function startHunt(): void {
   rings.hide()
   rings.passed = 0; rings.missed = 0; rings.sets = 0
   rounds.clear(); cannon.reset(); missiles.reset(); darts.clear(); waveT = 3; huntWave = 0; kills = 0; huntDone = false; craftLeft = 3; chain = 1; chainT = 0; waveAge = 0; huntLost = false; huntNextReq = false; huntWreck = null; cam.endCrash()
-  hintsEl.innerHTML = FLY_HINTS
+  showHints('hunt', 14)
   document.body.classList.add('flying')
-  hintsEl.style.opacity = tips.enabled ? '0' : '0.85'
-  setTimeout(() => (hintsEl.style.opacity = '0'), 10000)
   resetVisuals()
   for (const r of race.racers) if (r.ai) visuals.get(r.p)!.craft.root.visible = false
   visuals.get(player)!.lastDust.copy(player.pos)
@@ -2831,9 +2863,8 @@ function startFree(): void {
   scoreEl.style.display = ''
   $('#score .lab').textContent = 'CRYSTALS'
   reticle.style.display = 'none'
-  hintsEl.innerHTML = FREE_HINTS
-  hintsEl.style.opacity = '0.85'
-  setTimeout(() => { if (mode === 'free') hintsEl.style.opacity = '0' }, 12000)
+  HINTS.free = FREE_HINTS
+  showHints('free', 12)
 }
 /** Into the air: the hover craft becomes the flying one, the nose along the travel (pitched to the
  *  climb it left the ground with). Space at speed — or `auto`, off a real cliff: then, until you touch
@@ -3104,7 +3135,8 @@ const _sv = new THREE.Vector3(), _sn = new THREE.Vector3()
 function startSystem(): void {
   startFree()
   // The system's own controls (the world's card talked about crystals and climbing to orbit).
-  hintsEl.innerHTML = ['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE HIGHER YOU ARE)', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE'].map((h) => `<div>${h}</div>`).join('')
+  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE HIGHER YOU ARE)', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE'])
+  showHints('system', 12)
   // Out here the ship is lit by the star, not by a sky: its reflections of the world's sky turned it
   // flat white.
   for (const v of visuals.values()) v.craft.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'envMapIntensity' in m) m.envMapIntensity = Math.min(m.envMapIntensity, 0.22) })
@@ -4552,6 +4584,7 @@ function frame(now: number): void {
   pieces.update(dt)
   updateHulks(dt)
   if (input.takeRepair() && !paused && !overlay) pressR()
+  updateHints(realDt)
   updateFires(dt)
   updateCrater(dt, time)
   updateRepair(realDt, alpha)
@@ -5079,6 +5112,8 @@ function updateHud(dt: number, slow: boolean): void {
         proj.copy(tmp2).project(camera)
         pip.style.display = proj.z < 1 ? 'block' : 'none'
         pip.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`; pip.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight}px`
+        // Red: the nose is close enough that the cannon's assist puts the rounds on it — fire.
+        pip.classList.toggle('hot', tmp2.sub(flight.pos).angleTo(flight.fwd) < (CANNON.assistDeg * Math.PI) / 180)
       } else pip.style.display = 'none'
     } else pip.style.display = 'none'
     // Low and sinking fast: PULL UP.
@@ -5382,6 +5417,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Enter') startRace()
     return
   }
+  if (e.code === 'KeyH') { toggleHints(); return }
   if (mode === 'free') return
   if (e.code === 'KeyR' && e.shiftKey) { if (mode === 'race') startRace(); else startHunt(); return }
   if (e.code === 'KeyR') pressR()

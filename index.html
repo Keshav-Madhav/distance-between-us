@@ -87,6 +87,9 @@
   #hints { position: absolute; left: 2vw; bottom: 22vh; width: 360px; padding: 8px 12px; font-size: 9.5px; letter-spacing: 0.12em; line-height: 1.75; background: rgba(8,10,14,0.66); border-left: 2px solid var(--hot); border-radius: 3px; opacity: 0; transition: opacity 1s; pointer-events: none; }
   #hints > div { display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
   #hints b { color: #ffc48e; }
+  /* The way to the controls, always there in play (H / a pad's Back pins the card open). */
+  #ctlhint { position: absolute; left: 2vw; bottom: calc(22vh - 24px); font-size: 9.5px; letter-spacing: 0.22em; color: rgba(255,244,234,0.55); text-shadow: 0 1px 6px rgba(0,0,0,0.6); pointer-events: none; display: none; }
+  #ctlhint b { color: #ffc48e; font-weight: 700; }
   .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: opacity 0.7s; }
   .screen.hide, #pause.hide { opacity: 0; pointer-events: none; }
   #title { background: radial-gradient(ellipse at 50% 60%, rgba(0,0,0,0) 30%, rgba(10,4,2,0.55) 100%); justify-content: flex-start; padding-top: 9vh; }
@@ -391,6 +394,9 @@
   body.flying #game { cursor: none; }
   #pipper { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #ffd23a; border-radius: 50%; display: none; pointer-events: none; box-shadow: 0 0 8px rgba(255,200,40,0.6); }
   #pipper::after { content: ''; position: absolute; left: 8px; top: 8px; width: 2px; height: 2px; background: #ffd23a; }
+  /* On it: the nose is close enough that the cannon's assist puts the rounds there — fire. */
+  #pipper.hot { border-color: #ff4a2a; box-shadow: 0 0 12px rgba(255,80,40,0.95), inset 0 0 6px rgba(255,80,40,0.6); }
+  #pipper.hot::after { background: #ff4a2a; }
   #paintbox { position: absolute; left: 0; top: 0; width: 28vh; height: 28vh; margin: -14vh 0 0 -14vh; border: 1.5px dashed rgba(255,110,60,0.8); display: none; pointer-events: none; }
   /* Tips: one quiet line low on the left, fading in and out. */
   #tip { position: absolute; left: 0; right: 0; margin-inline: auto; top: calc(15vh + 28px); width: max-content; max-width: min(520px, calc(100vw - 6vw - 500px)); /* (clear of the standings on both sides, at any width; centred by margins: the built CSS dropped translate) */ padding: 8px 12px; font-size: 13px; letter-spacing: 0.03em; line-height: 1.45; color: #fff4ea; background: rgba(8,10,14,0.72); border-left: 2px solid var(--hot); opacity: 0; transform: translateY(6px); transition: opacity 0.4s, transform 0.4s; pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,0.6); }
@@ -532,6 +538,7 @@
   <div id="burn"></div>
   <div id="gmark"><div class="d"></div><div class="t"></div></div>
   <div id="tip"></div>
+  <div id="ctlhint"></div>
   <div id="aimring"></div><div id="velmark"></div><div id="pipper"></div><div id="paintbox"></div><div id="hitmark"></div><div id="lockwarn"><i></i><b>MISSILE LOCK</b></div><div id="dmgarc"></div>
   <div id="gmark2"><div class="d"></div></div>
   <div id="tags"></div>
