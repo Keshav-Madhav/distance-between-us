@@ -659,3 +659,34 @@ Each is answerable with a pick. My lean is marked.
 6. **Speed band.** The main risk to aiming. A) Fights at Mach 2.4–3.4, burner to 5, dives to 6
    (lean: readable, still fast) · B) Fights at Mach 4–6 like the race (rawer, much harder to aim,
    enemies must be bigger) · C) A, then try B as an APEX difficulty once the rest is built.
+
+## Enemy pilots (2026-11-28)
+
+The darts, lancers and interceptors flew like turrets. They saw you instantly, reversed a turn within
+a frame, and the interceptor out-turned you (1.3 rad/s against your best of 1.1) while also out-running
+your throttle. Playtest: "impossible to beat, they are sticking too close always on my tail and ultra
+responsive". Now each one flies like a pilot (src/hunt/enemies.ts, PILOT):
+
+- **Reaction:** it steers for where it saw you, a moment ago: 0.45 s for a dart, 0.6 for a lancer,
+  0.35 for an interceptor. Dodging (a break when hit, the weave when you're on its tail) is a reflex
+  and happens at once.
+- **Turn inertia:** its turn rate builds at 2.5 × its top rate per second, about 0.4 s to full, and
+  unwinds before a reversal. A reversal makes it overshoot.
+- **It gives up a tail:** after holding you in its sights from behind (within 1.5 km, a 12° cone) for
+  3 s (3.5 for an interceptor), it breaks away and extends for 1.8 s, then comes round again.
+- **Interceptor turn 0.95:** a hard turn at cruise speed beats it; it's still faster in a straight line.
+- **Dart bursts scatter 0.02**, was 0.012.
+
+With one on your tail, measured as the share of 10 s it held you in its gun cone (shake.mjs, in the
+session scratchpad):
+
+| Move | Dart before | Dart after | Interceptor before | Interceptor after |
+|---|---|---|---|---|
+| Hard turn | 9% | 40% | 67% | 9% |
+| Reversals | 20% | 25% | 32% | 9% |
+| Turn + brake snaps | 42% | 11% | 51% | 8% |
+| Climb | 56% | 14% | 68% | 11% |
+| Burner straight | 69% | 69% | 69% | 69% |
+
+The autopilot's kills went from 0.5 to 2.0 a minute.
+

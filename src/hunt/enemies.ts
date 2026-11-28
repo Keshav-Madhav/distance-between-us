@@ -17,7 +17,18 @@ export const KINDS: Record<Kind, { hp: number; minMach: number; maxMach: number;
   // Head-on jouster: slow to turn, lines up from ahead, glows, fires a beam down its nose.
   lancer: { hp: 6, minMach: 2.4, maxMach: 2.8, turn: 0.6, points: 150, scale: 1.35, glow: [6, 3.2, 0.4] },
   // Comes from behind, faster than your throttle: locks you, fires two homing missiles.
-  interceptor: { hp: 6, minMach: 3.0, maxMach: 3.8, turn: 1.3, points: 300, scale: 1.15, glow: [3.2, 1.0, 6] },
+  // (Turn 1.3 until 2026-11-28 — over your best (1.1 near cruise) and faster too: nothing shook one off. Under it
+  //  now: turn hard at cruise and it goes wide; run with the burner and it falls back.)
+  interceptor: { hp: 6, minMach: 3.0, maxMach: 3.8, turn: 0.95, points: 300, scale: 1.15, glow: [3.2, 1.0, 6] },
+}
+/** A pilot, not a turret (2026-11-28 — "sticking too close, always on my tail, ultra responsive"): each sees
+ *  where you went only after a moment (`react`, s), rolls into a turn before it pulls (full rate in ~0.4 s, and a
+ *  reversal unwinds first — so a reversal makes it overshoot), and gives up a tail it has held `tail` s: it breaks
+ *  away, extends, and comes round again. */
+const PILOT: Record<Kind, { react: number; tail: number }> = {
+  dart: { react: 0.45, tail: 3 },
+  lancer: { react: 0.6, tail: 3 },
+  interceptor: { react: 0.35, tail: 3.5 },
 }
 export const LANCE = { range: 2600, charge: 1.2, fire: 0.5, width: 16, dmg: 25, cooldown: 6 }
 export const SEEKER = { lockTime: 2, speedPlus: 650, turn: 1.7, life: 6, dmg: 15, radius: 14, cooldown: 8 }
@@ -59,6 +70,12 @@ export class Dart implements Target {
   commit = false
   /** The weave's clock while you are on its tail. */
   jinkT = 0
+  /** What it is steering for, as it has seen it (the want, lagged by its reaction time). */
+  readonly aim = new THREE.Vector3()
+  /** Its turn: an angular velocity (rad/s, world axis) that builds and unwinds at a limited rate. */
+  readonly w = new THREE.Vector3()
+  /** How long it has held you in its sights from behind (it breaks off past PILOT.tail). */
+  tailT = 0
   hit(dmg: number, dir: THREE.Vector3): void {
     if (!this.alive) return
     const fwd = _a.copy(this.vel).normalize()
@@ -147,6 +164,7 @@ export class Darts {
     free.forEach((d, i) => {
       d.kind = kind; d.charge = 0; d.beamT = 0; d.lockT = 0; d.special = 3 + Math.random() * 2
       d.alive = true; d.dummy = false; d.killed = false; d.commit = false; d.jinkT = 0; d.hp = KINDS[kind].hp; d.breakT = 0; d.burstLeft = 0; d.fireCd = 1.5 + Math.random() * 2
+      d.aim.set(0, 0, 0); d.w.set(0, 0, 0); d.tailT = 0
       d.leader = i === 0 || kind !== 'dart' ? null : lead
       const k = Math.ceil(i / 2), side = i % 2 ? 1 : -1
       d.slot.set(side * 70 * k, 0, -60 * k)
@@ -164,7 +182,9 @@ export class Darts {
       const fwd = _a.copy(d.vel).normalize()
       // Where it wants to go.
       const want = _b
-      if (d.breakT > 0) { d.breakT -= dt; want.copy(d.breakDir) }
+      // (Dodging is a reflex, not a read of you: a break or the weave goes in at once.)
+      let reflex = false
+      if (d.breakT > 0) { d.breakT -= dt; want.copy(d.breakDir); reflex = true }
       else if (d.leader?.alive && !d.commit) {
         // Hold the slot: a point beside and behind the leader, in the leader's frame.
         const lf = _c.copy(d.leader.vel).normalize()
@@ -193,11 +213,31 @@ export class Darts {
           _s.crossVectors(fwd, UP)
           if (_s.lengthSq() < 1e-6) _s.set(1, 0, 0)
           want.copy(fwd).addScaledVector(_s.normalize(), 0.3 * Math.sin(d.jinkT * 0.8)).normalize()
+          reflex = true
         } else {
           // Pursue: aim a little ahead of where you will be — but once you are behind it (just after a
           // pass) or it has been called in, straight at you: the lead point then lies even further back
           // and it came round late and wide.
           want.copy(me.pos).addScaledVector(me.vel, behind || d.commit ? 0 : 0.8).sub(d.pos).normalize()
+        }
+      }
+      // What it sees of that: a moment late (its reaction). A break is a reflex — straight away.
+      want.normalize()
+      if (d.aim.lengthSq() < 0.5 || reflex) d.aim.copy(want)
+      else d.aim.lerp(want, 1 - Math.exp(-dt / PILOT[d.kind].react)).normalize()
+      want.copy(d.aim)
+      // Held you in its sights from behind long enough: it breaks off and extends, then comes round again.
+      if (!d.leader?.alive || d.commit) {
+        const to = _c.subVectors(me.pos, d.pos), dist = to.length()
+        const onTail = dist < 1500 && to.dot(me.fwd) > 0 && to.dot(fwd) > dist * Math.cos(0.21)
+        d.tailT = onTail ? d.tailT + dt : Math.max(0, d.tailT - dt * 0.5)
+        if (d.tailT > PILOT[d.kind].tail && d.breakT <= 0) {
+          d.tailT = 0
+          d.breakT = 1.8
+          d.breakDir.crossVectors(fwd, UP)
+          if (d.breakDir.lengthSq() < 1e-6) d.breakDir.set(1, 0, 0)
+          d.breakDir.normalize().multiplyScalar(Math.random() < 0.5 ? -1 : 1).addScaledVector(fwd, 0.6).addScaledVector(UP, 0.25).normalize()
+          want.copy(d.breakDir)
         }
       }
       // Keep clear of the ground and rock ahead.
@@ -206,12 +246,22 @@ export class Darts {
       const floor = Math.max(top, groundH(d.pos.x, d.pos.z)) + 90
       if (d.pos.y + fwd.y * look < floor) want.y = Math.max(want.y, 0.7)
       want.normalize()
-      // Turn toward it at a limited rate.
+      // Turn toward it: the turn rate it asks for (proportional near the target, capped), reached at a limited
+      // angular acceleration — rolling in, and unwinding before a reversal.
       const ang = fwd.angleTo(want)
       const K = KINDS[d.kind]
-      const maxTurn = K.turn * dt * (d.breakT > 0 ? 1.4 : 1)
+      const rateMax = K.turn * (d.breakT > 0 ? 1.4 : 1)
+      _s.crossVectors(fwd, want)
+      if (_s.lengthSq() < 1e-8) _s.set(0, 0, 0)
+      else _s.normalize().multiplyScalar(Math.min(rateMax, ang * 2.5))
+      const acc = K.turn * 2.5 * (d.breakT > 0 ? 1.4 : 1) * dt
+      _c.subVectors(_s, d.w)
+      const cl = _c.length()
+      if (cl > acc) _c.multiplyScalar(acc / cl)
+      d.w.add(_c)
       const before = fwd.clone()
-      turnToward(fwd, want, ang, maxTurn)
+      const wl = d.w.length()
+      if (wl > 1e-6) fwd.applyAxisAngle(_c.copy(d.w).divideScalar(wl), wl * dt).normalize()
       // Bank into the turn (for drawing).
       const turnSide = before.cross(fwd).y
       d.bank += (THREE.MathUtils.clamp(-turnSide * 40, -1.2, 1.2) - d.bank) * Math.min(1, dt * 4)
@@ -242,7 +292,8 @@ export class Darts {
           const shooter: Shooter = { pos: d.pos, vel: d.vel, fwd, right: _c.crossVectors(fwd, UP).normalize(), up: UP }
           const dir = leadDir(shooter, me, DART.roundSpeed, new THREE.Vector3()) ?? fwd.clone()
           // A little scatter: the lead is not perfect.
-          dir.x += (Math.random() - 0.5) * 0.012; dir.y += (Math.random() - 0.5) * 0.012; dir.z += (Math.random() - 0.5) * 0.012
+          // (0.012 until 2026-11-28.)
+          dir.x += (Math.random() - 0.5) * 0.02; dir.y += (Math.random() - 0.5) * 0.02; dir.z += (Math.random() - 0.5) * 0.02
           rounds.spawn(d.pos.clone().addScaledVector(fwd, 14), d.vel.clone().addScaledVector(dir.normalize(), DART.roundSpeed), DART.roundLife, false, DART.dmg)
           this.onFire?.(d.pos)
         }
@@ -376,15 +427,6 @@ export class Darts {
 /** Swing unit vector fwd toward want by at most maxTurn (rad); ang is the angle between them. A true
  *  rotation: lerping two near-opposite vectors barely turned at all — a Dart just past you flew on
  *  for seconds before it began to come round. Dead astern it turns level, about the world's up. */
-const _ax = new THREE.Vector3()
-function turnToward(fwd: THREE.Vector3, want: THREE.Vector3, ang: number, maxTurn: number): void {
-  if (ang < 1e-5) return
-  if (maxTurn >= ang) { fwd.copy(want); return }
-  _ax.crossVectors(fwd, want)
-  if (_ax.lengthSq() < 1e-6) { _ax.copy(UP); if (Math.abs(fwd.y) > 0.95) _ax.set(1, 0, 0) }
-  fwd.applyAxisAngle(_ax.normalize(), maxTurn).normalize()
-}
-
 /** Merge non-indexed position-only geometries. */
 function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const pos: number[] = []

@@ -172,6 +172,12 @@ export class FlightCraft {
    *  into the face (m/s), its normal, and whether it was solid (a landform or a gorge wall, not a
    *  boulder) — instead of HUNT's damage. */
   onRock: ((impact: number, nx: number, nz: number, solid: boolean) => void) | null = null
+  /** HUNT's rules (main.ts): the ground and rock are real. Into the ground faster than 150 m/s, or a face
+   *  faster than 500, the craft is lost; under that, the damage grows with the impact. (Before 2026-11-28 a dive
+   *  into the ground cost 20 at most and a head-on hit on rock 45 — "crashing does so little damage".) */
+  huntRules = false
+  /** The hit that took the craft (HUNT: the game leaves a crater for a fatal dive), until the next reset. */
+  lethal: { kind: 'ground' | 'rock'; speed: number } | null = null
   /** This step met the ground (it was put back on it), and the velocity it came in with. */
   groundHit = false
   readonly impactVel = new THREE.Vector3()
@@ -225,6 +231,7 @@ export class FlightCraft {
     this.hull = 100
     this.ghost = 0
     this.rockGrace = 0
+    this.lethal = null
     this.brakeT = 0
     this.rates.set(0, 0, 0); this.omega.set(0, 0, 0)
     this.topMach = 0
@@ -442,10 +449,16 @@ export class FlightCraft {
     this.groundHit = this.agl < 3
     if (this.agl < 3) {
       this.impactVel.copy(this.vel)
-      const descent = -this.vel.y
+      // (Into the ground along its slope: a dune's face met level counts, not just the fall.)
+      const e = 4, gx = (this.ground(this.pos.x + e, this.pos.z) - this.ground(this.pos.x - e, this.pos.z)) / (2 * e), gz = (this.ground(this.pos.x, this.pos.z + e) - this.ground(this.pos.x, this.pos.z - e)) / (2 * e)
+      const into = (this.vel.x * gx + this.vel.z * gz - this.vel.y) / Math.sqrt(1 + gx * gx + gz * gz)
+      const descent = this.huntRules ? into : -this.vel.y
       this.pos.y = g + 3
       if (this.vel.y < 0) this.vel.y = 0
-      if (this.ghost <= 0 && descent > 40) this.hurt(descent > 220 ? 20 : 4, 'ground')
+      if (this.ghost <= 0 && descent > 40) {
+        if (this.huntRules) this.hurt(descent > 150 ? 999 : 5 + (descent - 40) * 0.5, 'ground', descent)
+        else this.hurt(descent > 220 ? 20 : 4, 'ground')
+      }
       this.agl = 3
     }
     // Hard ceiling.
@@ -480,8 +493,10 @@ export class FlightCraft {
       const impact = -vn
       if (this.onRock) { if (impact > 0) this.onRock(impact, nx, nz, o.big || !!o.wall) }
       else if (impact > F.rockSafe && this.ghost <= 0 && this.rockGrace <= 0) {
-        // ~10 at a 20° glance at cruise, ~35 head-on at Mach 2.4, 45 at most.
-        this.hurt(Math.min(45, 6 + (impact - F.rockSafe) * 0.05), 'rock')
+        // ~10 at a 20° glance at cruise, ~35 head-on at Mach 2.4, 45 at most. HUNT: 15 at a graze, 60 at 500 m/s
+        // into the face, and past that the craft is lost (head-on at cruise is 820).
+        if (this.huntRules) this.hurt(impact > 500 ? 999 : 15 + (impact - F.rockSafe) * 0.18, 'rock', impact)
+        else this.hurt(Math.min(45, 6 + (impact - F.rockSafe) * 0.05), 'rock')
         this.rockGrace = F.rockGrace
       }
     }
@@ -539,8 +554,9 @@ export class FlightCraft {
     this.sinceHurt = 0
   }
 
-  private hurt(dmg: number, kind: 'ground' | 'rock'): void {
+  private hurt(dmg: number, kind: 'ground' | 'rock', speed = 0): void {
     if (this.invincible) { this.onHit?.(0, kind); return }
+    if (dmg >= this.hull) this.lethal = { kind, speed }
     this.hull -= dmg
     this.sinceHurt = 0
     this.ghost = dmg >= 30 ? 1.5 : 0.25

@@ -24,6 +24,10 @@ export class Input {
   fire = false
   private steerS = 0
   usingPad = false
+  /** Y / △ on a pad: the repair after a crash, the next craft in HUNT — R's job (latched until taken). */
+  private padY = false
+  private padYWas = false
+  takeRepair(): boolean { const y = this.padY; this.padY = false; return y }
   /** The cursor (HUNT steers toward it): position in px, and when it last moved (s). */
   mouseX = 0
   mouseY = 0
@@ -82,6 +86,9 @@ export class Input {
       if (p.buttons[2]?.pressed) burner = true // X: afterburner
       if (lt > 0.3) brake = true
       if (p.buttons[0]?.pressed || p.buttons[5]?.pressed) fire = true
+      const y = !!p.buttons[3]?.pressed
+      if (y && !this.padYWas) this.padY = true
+      this.padYWas = y
       const rx = dz(p.axes[2] ?? 0)
       if (rx !== 0) strafe = rx
     }

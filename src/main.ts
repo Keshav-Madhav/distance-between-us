@@ -973,7 +973,7 @@ function updateRepair(dt: number, alpha: number): void {
   if (reassembleT < 0) {
     if (!player.crashing && !race.racers[0].waitRepair) return
     repairLock = Math.max(0, repairLock - dt)
-    if (repairLock <= 0 && !repairHinted) { repairHinted = true; flash('R · REPAIR') }
+    if (repairLock <= 0 && !repairHinted) { repairHinted = true; flash(`${input.usingPad ? 'Y' : 'R'} · REPAIR`) }
     return
   }
   const t = Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)
@@ -1602,8 +1602,9 @@ function huntSpawn(x0: number, z0: number, h0: number, awayFromCourse = true): v
 let autoFire = false
 let huntDone = false
 let craftLeft = 3
-/** A craft just lost (HUNT): seconds of watching it go down before the next one; and its core, followed. */
-let huntLostT = 0
+/** A craft just lost (HUNT): you watch it go down (1.5 s before R works), then the next craft is yours to call —
+ *  R, or Y on a pad. (It used to come by itself, at once.) Its core, followed by the camera. */
+let huntLost = false, huntLook = 0, huntNextReq = false, huntHintT = 0
 let huntWreck: THREE.Object3D | null = null
 let chain = 1, chainT = 0, waveAge = 0, chainDecay = 0
 let lockBeepT = 0
@@ -1898,6 +1899,35 @@ function landDust(p: Player, impact: number): void {
   }
 }
 
+/** HUNT: the next craft, called (R / Y) after one was lost. */
+function huntNext(): void {
+  huntLost = false; huntNextReq = false
+  huntSpawn(flight.pos.x, flight.pos.z, Math.atan2(flight.fwd.x, flight.fwd.z), false)
+  flight.ghost = 3
+  flight.syncTo(player)
+  fcam.snap()
+  cam.endCrash()
+  huntWreck = null
+  for (const t of visuals.get(player)!.trail) t.reset()
+  // (What the lost one left goes with it: the crater sinks, its fires die down.)
+  if (crater.on) crater.sink = 1.5
+  for (const f of fires) f.life = Math.min(f.life, f.t + 1.5)
+}
+/** R — or Y on a pad: in a race, back to the last gate, or after a crash the repair (not before you have seen it,
+ *  1.5 s, never mid-reassembly); in HUNT, the next craft once one is lost. */
+function pressR(): void {
+  if (mode === 'hunt') { if (huntLost && huntLook <= 0) huntNextReq = true; return }
+  if (mode !== 'race' || race.state !== 'racing') return
+  const me = race.racers[0]
+  if (me.finished) return
+  if (player.crashing || me.waitRepair) { if (repairLock <= 0) repairReq = true; return }
+  if (reassembleT >= 0) return
+  race.respawn(me)
+  const v = visuals.get(player)!
+  v.lastDust.copy(player.pos)
+  for (const t of v.trail) t.reset()
+  cam.snap(player.heading)
+}
 function die(): void {
   if (player.dead) return
   player.dead = true
@@ -2298,6 +2328,7 @@ function toTitle(): void {
   spectate = false
   $('#over').classList.add('hide')
   mode = 'title'
+  flight.huntRules = false
   player.raceRules = false
   world.courseOn = true; course.group.visible = true
   document.body.classList.remove('flying')
@@ -2597,6 +2628,7 @@ function startRace(): void {
   sound.start()
   sound.revive()
   mode = 'race'
+  flight.huntRules = false
   // (A race's rules: rock spares only a slow touch, a spin at speed can trip into a crash — src/player.ts.)
   for (const r of race.racers) r.p.raceRules = true
   overlay = false
@@ -2652,6 +2684,7 @@ function startHunt(): void {
   sound.start()
   sound.revive()
   mode = 'hunt'
+  flight.huntRules = true
   player.raceRules = false
   overlay = false
   frostAhead()
@@ -2669,7 +2702,7 @@ function startHunt(): void {
   // (The rings were phase 1's sandbox; the hunt is the waves now. tools/flight.mjs still lays them.)
   rings.hide()
   rings.passed = 0; rings.missed = 0; rings.sets = 0
-  rounds.clear(); cannon.reset(); missiles.reset(); darts.clear(); waveT = 3; huntWave = 0; kills = 0; huntDone = false; craftLeft = 3; chain = 1; chainT = 0; waveAge = 0; huntLostT = 0; huntWreck = null; cam.endCrash()
+  rounds.clear(); cannon.reset(); missiles.reset(); darts.clear(); waveT = 3; huntWave = 0; kills = 0; huntDone = false; craftLeft = 3; chain = 1; chainT = 0; waveAge = 0; huntLost = false; huntNextReq = false; huntWreck = null; cam.endCrash()
   hintsEl.innerHTML = FLY_HINTS
   document.body.classList.add('flying')
   hintsEl.style.opacity = tips.enabled ? '0' : '0.85'
@@ -2757,6 +2790,7 @@ function startFree(): void {
   sound.start()
   sound.revive()
   mode = 'free'
+  flight.huntRules = false
   player.raceRules = false
   overlay = false
   frostAhead()
@@ -3718,17 +3752,14 @@ function simStep(): void {
     }
     if (race.state !== 'grid') runTime += STEP
   } else if (mode === 'hunt') {
-    // A craft just lost: a moment to watch it go down (nothing flies, nothing can hit you), then the next.
-    if (huntLostT > 0) {
-      huntLostT -= STEP
-      if (huntLostT <= 0) {
-        huntSpawn(flight.pos.x, flight.pos.z, Math.atan2(flight.fwd.x, flight.fwd.z), false)
-        flight.ghost = 3
-        flight.syncTo(player)
-        fcam.snap()
-        cam.endCrash()
-        huntWreck = null
-        for (const t of visuals.get(player)!.trail) t.reset()
+    // A craft just lost: you watch it go down (nothing flies, nothing can hit you); the next craft when you call
+    // it. (The autopilot — the tests — calls it as soon as it may.)
+    if (huntLost) {
+      huntLook = Math.max(0, huntLook - STEP)
+      if (huntLook <= 0) {
+        huntHintT -= STEP
+        if (huntHintT <= 0) { flash(`${input.usingPad ? 'Y' : 'R'} · NEXT CRAFT`); huntHintT = 2.2 }
+        if (huntNextReq || autopilot) huntNext()
       }
     } else {
     // Flight: the controls (keys, stick), the craft, mirrored into the Player.
@@ -3741,7 +3772,7 @@ function simStep(): void {
     runTop = Math.max(runTop, flight.topMach)
     rings.step(player)
     huntCombatStep()
-    if (flight.hull <= 0 && !player.dead && huntLostT <= 0) {
+    if (flight.hull <= 0 && !player.dead && !huntLost) {
       // Three craft a run: losing one is a respawn up in the air (a moment of grace), not the end.
       craftLeft--
       // The craft blown apart where it was: its nose, wings, tail and core, burnt, scattering with its speed
@@ -3749,10 +3780,12 @@ function simStep(): void {
       // straight there, you never saw your own go).
       huntWreck = pieces.shatter(myCraft, flight.vel, 26, 7)
       wreckage.burst(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.5, flight.vel.y * 0.5, flight.vel.z * 0.5, 22, 70, PAINTS[0].body, PAINTS[0].trim)
+      // Into the ground: a crater where it went in (gone with the next craft).
+      if (flight.lethal?.kind === 'ground') addCrater(flight.pos.x, flight.pos.z, 12 + Math.min(4, flight.lethal.speed / 150) * 4)
       if (craftLeft > 0) {
         fx.explosion(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.4, flight.vel.y * 0.4, flight.vel.z * 0.4, 1.4)
         sound.death(); shake(0.8)
-        huntLostT = 1.4
+        huntLost = true; huntLook = 1.5; huntNextReq = false; huntHintT = 0
         flight.ghost = 99
         flash(`CRAFT LOST · ${craftLeft} LEFT`)
         damageFlash = 1
@@ -4408,7 +4441,7 @@ function frame(now: number): void {
     }
     v.wasDead = r.p.dead
     // (HUNT's craft lost for good is blown apart — its pieces are the wreck: src/hullbreak.ts shatter.)
-    v.craft.root.visible = !((r.p.dead || huntLostT > 0) && mode === 'hunt')
+    v.craft.root.visible = !((r.p.dead || huntLost) && mode === 'hunt')
     if (!r.p.dead && v.wasHidden) { v.lastDust.copy(r.p.pos); for (const t of v.trail) t.reset() }
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
@@ -4466,7 +4499,7 @@ function frame(now: number): void {
     camera.updateProjectionMatrix()
   } else if (mode === 'race' && spectate && race.racers[0].finished) {
     cam.cinematic(realDt, time, player, renderPos, heading)
-  } else if (mode === 'hunt' && huntWreck && (huntLostT > 0 || player.dead)) {
+  } else if (mode === 'hunt' && huntWreck && (huntLost || player.dead)) {
     // HUNT, a craft lost: the crash camera on its core, going down.
     cam.holdCrash = true
     cam.update(realDt, time, player, huntWreck.position, heading, world, fovMax)
@@ -4516,6 +4549,7 @@ function frame(now: number): void {
   wreckage.update(dt)
   pieces.update(dt)
   updateHulks(dt)
+  if (input.takeRepair() && !paused && !overlay) pressR()
   updateFires(dt)
   updateCrater(dt, time)
   updateRepair(realDt, alpha)
@@ -5348,19 +5382,7 @@ addEventListener('keydown', (e) => {
   }
   if (mode === 'free') return
   if (e.code === 'KeyR' && e.shiftKey) { if (mode === 'race') startRace(); else startHunt(); return }
-  if (e.code === 'KeyR' && mode === 'race' && race.state === 'racing') {
-    const me = race.racers[0]
-    if (!me.finished) {
-      // After a crash R is the repair — not before you have seen it (1.5 s), never mid-reassembly.
-      if (player.crashing || me.waitRepair) { if (repairLock <= 0) repairReq = true; return }
-      if (reassembleT >= 0) return
-      race.respawn(me)
-      const v = visuals.get(player)!
-      v.lastDust.copy(player.pos)
-      for (const t of v.trail) t.reset()
-      cam.snap(player.heading)
-    }
-  }
+  if (e.code === 'KeyR') pressR()
 })
 // The first input of any kind starts the sound (browsers allow audio only after one): a key counts
 // too — the menu stayed silent for anyone who never clicked.

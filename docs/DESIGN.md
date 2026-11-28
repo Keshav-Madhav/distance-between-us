@@ -136,7 +136,13 @@ only a real hit wrecks: more than 300 m/s into a big rock.
 - **HUNT:** a shot-down enemy doesn't just pop. Its plates fly, and its hulk falls burning,
   tumbling, trailing fire and smoke, and blows up where it hits the ground. Your lost craft is blown
   apart where it was: nose, wings, tail and core, scorched copies that share the same programs,
-  scattering with its speed and falling for about 7 s. The next craft goes on whole.
+  scattering with its speed and falling for about 7 s. The crash camera follows its core down. After
+  1.5 s, "R · NEXT CRAFT" (Y on a pad): the next craft is yours to call. It used to come by itself
+  at once, kilometres off, so you never saw yours go. Nothing flies or can hit you while you wait.
+- **HUNT, the ground and rock are real:** more than 150 m/s into the ground (along its slope) or
+  500 m/s into a rock face loses the craft, and a dive into the ground leaves a crater that sinks
+  with the next craft. Under that, damage grows with the impact: 5–60 from the ground, 15–60 from
+  rock. It used to be 20 at most from the ground and 45 from rock.
 - **Crash cam:** it holds an offset from the wreck, behind and to one side, and stays on it until
   the repair (RACE) or the respawn (FREE ROAM). Through a spire, it swings out ahead of the wreck,
   higher and wider, and looks back along its path at the blast and the crater. It never goes
@@ -172,7 +178,7 @@ hard ones. Jumps last about 2–3 s and reach about 50–60 m at Mach 3.
 | Steer | A D / ← → | left stick |
 | Strafe / dodge | Q E (double-tap dodges) | right stick / LB, B |
 | Air brake (in the air: dive) | S / ↓ | LT |
-| Back to the last gate | R | |
+| Back to the last gate; after a crash, the repair (HUNT: the next craft) | R | Y / △ |
 | Restart | Shift+R | |
 | Fire (Hunt) | Space / click | A |
 | Settings (quality, FOV, volume, shake) | Esc | |
