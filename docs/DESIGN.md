@@ -152,8 +152,8 @@ only a real hit wrecks: more than 300 m/s into a big rock.
 - **After (you), the repair:** for 1.5 s you watch the crash and R does nothing. This runs on real
   time, so the crash slow-mo doesn't stretch it. Then "R · REPAIR" shows. R repairs, even
   mid-tumble; left alone the wreck repairs about 3 s after the crash (2.3 s of
-  simulation time: the crash's slow-mo stretches the first second), even mid-tumble at
-  the latest. The ship goes back on the line by the wreck, or to the last gate if destroyed. Its
+  simulation time: the crash's slow-mo stretches the first second), even mid-tumble.
+  The ship goes back on the line by the wreck, or to the last gate if destroyed. Its
   ship flies from where the wreck lay to the line over an arc, righting itself, and its torn pieces
   and plates fly home onto it as it goes. Each piece goes back on the hull as it arrives. All of
   this takes 1.5 s, eased in and out. The camera eases from the crash camera to the chase camera.
