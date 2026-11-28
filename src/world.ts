@@ -1334,6 +1334,13 @@ interface Placed {
   h0?: number
   r0?: number
 }
+/** A placed item with every field there from the start, numbers as numbers. (Fields added later, at different
+ *  moments — vx, bx, h0… — gave the items of one set different hidden shapes: the per-frame stores of x, z and
+ *  grow went generic and boxed a number each, ~136 KB of garbage a frame. Audit, 2026-11-28.) NaN where the code
+ *  asks "not yet". */
+function newPlaced(ox: number, oz: number, r: number, h: number, yaw: number, sink = 0): Placed {
+  return { ox, oz, r, h, yaw, x: 0, z: 0, by: 0, grow: 1, vx: NaN, vz: NaN, vetoed: false, sink, bx: NaN, bz: NaN, h0: h, r0: r }
+}
 
 const TMP_DIR = new THREE.Vector3()
 const LV: LodView = { cx: 0, cz: 0, vx: 0, vz: 0 }
@@ -1367,7 +1374,8 @@ class StaticSet {
     for (let i = 0; i < n; i++) {
       if (this.hidden[i]) continue
       const dx = A[i * 4] - v.cx, dz = A[i * 4 + 1] - v.cz, reach = A[i * 4 + 2]
-      const d = Math.hypot(dx, dz)
+      // (sqrt, not Math.hypot: hypot allocated on every call here — once per item per frame.)
+      const d = Math.sqrt(dx * dx + dz * dz)
       // (Close enough that its shadow may fall into view: kept, seen or not.)
       if (d > Math.min(1000, 150 + A[i * 4 + 3] * 5) + reach && (dx * fx + dz * fz) / d < cosHalf - reach / d) continue
       this.pair.put(this.mats, i * 16, lodFade(dx, dz, reach, v))
@@ -1426,7 +1434,7 @@ class Wrapped {
       // (MONSOON drew 6M triangles of forest, half of it behind the camera.)
       const dx = x - cx, dz = z - cz, reach = it.r * 1.8 + it.h * 0.5
       if (cheb > Math.min(1000, 150 + it.h * 5) + it.r) {
-        const d = Math.hypot(dx, dz)
+        const d = Math.sqrt(dx * dx + dz * dz)
         if ((dx * fx + dz * fz) / d < cosHalf - (it.r * 1.8 + it.h) / d) continue
       }
       const sy = it.h * it.grow
@@ -1699,7 +1707,7 @@ export class World {
             }
           }
           if (!ok) continue
-          const it: Placed = { ox, oz, r: rad, h, yaw: r() * 6.28, x: 0, z: 0, by: 0, grow: 1 }
+          const it: Placed = newPlaced(ox, oz, rad, h, r() * 6.28)
           ws[v].items.push(it)
           all.push(it)
           maxR = Math.max(maxR, rad)
@@ -1734,7 +1742,7 @@ export class World {
         const ox = r() * 6000
         const oz = r() * 6000
         const rad = 3 + Math.pow(r(), 2) * 9
-        bw.items.push({ ox, oz, r: rad, h: rad, yaw: r() * 6.28, x: 0, z: 0, by: 0, grow: 1 })
+        bw.items.push(newPlaced(ox, oz, rad, rad, r() * 6.28))
       }
       bw.finish()
       this.wrapped.push(bw)
@@ -1773,7 +1781,8 @@ export class World {
             let h = sentinel ? 120 + r() * 80 : spike ? (JUNGLE ? 110 + r() * 80 : zone === 'forest' ? 45 + r() * 95 : 20 + r() * 40) * (q === 0 ? 1 : 0.55 + r() * 0.45) : GREEN ? rad * (1.3 + r() * 0.8) : (10 + r() * 16) * sc
             if (LAVA && (spike || sentinel)) { h *= 0.3; rad *= 1.5 }
             const kind = spike || sentinel ? 1 : 0
-            ws[kind * 3 + Math.floor(r() * 2.999)].items.push({ ox: (cx + Math.cos(a) * d + TILE) % TILE, oz: (cz + Math.sin(a) * d + TILE) % TILE, r: rad, h, yaw: r() * 6.28, x: 0, z: 0, by: 0, grow: 1, sink: spike || sentinel ? 0 : r() * 0.35 })
+            const wi = kind * 3 + Math.floor(r() * 2.999), ox = (cx + Math.cos(a) * d + TILE) % TILE, oz = (cz + Math.sin(a) * d + TILE) % TILE, yaw = r() * 6.28
+            ws[wi].items.push(newPlaced(ox, oz, rad, h, yaw, spike || sentinel ? 0 : r() * 0.35))
           }
         }
         for (const w of ws) { w.finish(); this.wrapped.push(w); this.group.add(w.node); await pause() }
@@ -1844,8 +1853,9 @@ export class World {
     // (BLUE HOLLOW: over its roof, the roof's ice is ground).
     if (this.canyon && this.canyonOn) top = Math.max(top, this.canyon.surface(x, z, y))
     for (let wi = 0; wi < this.wrapped.length; wi++) {
-      const w = this.wrapped[wi]
-      for (const it of w.items) {
+      const w = this.wrapped[wi], items = w.items
+      for (let ii = 0; ii < items.length; ii++) {
+        const it = items[ii]
         if (it.grow < 0.5) continue
         const hh = it.h * it.grow
         // (Linear, ~1:1.1: a curved skirt was gentle at the foot and a wall at the lip — 90 m in one step.)
@@ -1876,15 +1886,24 @@ export class World {
   topAt(x: number, z: number, r: number): number {
     let top = groundH(x, z)
     if (this.canyon && this.canyonOn) top = Math.max(top, this.canyon.topNear(x, z, r))
-    for (const w of this.wrapped) for (const it of w.items) {
-      if (it.grow < 0.03) continue
-      const reach = r + it.r * 1.8
-      if ((it.x - x) ** 2 + (it.z - z) ** 2 < reach * reach) top = Math.max(top, it.by + it.h * it.grow)
+    // (Indexed loops in these per-step queries: a for…of made an iterator object per set per call — garbage
+    //  that added up to a GC every few frames. Audit, 2026-11-28.)
+    for (let wi = 0; wi < this.wrapped.length; wi++) {
+      const items = this.wrapped[wi].items
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i]
+        if (it.grow < 0.03) continue
+        const reach = r + it.r * 1.8
+        const dx = it.x - x, dz = it.z - z
+        if (dx * dx + dz * dz < reach * reach) top = Math.max(top, it.by + it.h * it.grow)
+      }
     }
-    if (this.courseRocks.visible) for (const it of this.fixed) {
+    if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {
+      const it = this.fixed[fi]
       if (it.gone) continue
       const reach = r + it.r * 2
-      if ((it.x - x) ** 2 + (it.z - z) ** 2 < reach * reach) top = Math.max(top, it.by + it.h)
+      const dx = it.x - x, dz = it.z - z
+      if (dx * dx + dz * dz < reach * reach) top = Math.max(top, it.by + it.h)
     }
     return top
   }
@@ -1894,8 +1913,9 @@ export class World {
    *  top is over minTop. */
   standingAround(cx: number, cz: number, range: number, out: number[], minTop = -Infinity): void {
     out.length = 0
-    for (const w of this.wrapped) w.standing(cx, cz, range, out, minTop)
-    if (this.courseRocks.visible) for (const it of this.fixed) {
+    for (let wi = 0; wi < this.wrapped.length; wi++) this.wrapped[wi].standing(cx, cz, range, out, minTop)
+    if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {
+      const it = this.fixed[fi]
       if (it.gone) continue
       if (it.by + it.h > minTop && Math.max(Math.abs(it.x - cx), Math.abs(it.z - cz)) < range + it.r * 2) out.push(it.x, it.z, it.r * 2, it.by + it.h)
     }
@@ -1983,7 +2003,7 @@ export class World {
     const sm = this.sky.material as THREE.ShaderMaterial
     sm.uniforms.uTime.value = time
     sm.uniforms.uCloudOff.value.set(time * 14, time * 5)
-    for (const r of this.rings) r.snap.value.set(Math.round(cam.x / r.step) * r.step, Math.round(cam.z / r.step) * r.step)
+    for (let i = 0; i < this.rings.length; i++) { const r = this.rings[i]; r.snap.value.set(Math.round(cam.x / r.step) * r.step, Math.round(cam.z / r.step) * r.step) }
     if (this.farLand) this.farLand.visible = MOUND_U.uLandBox.value.w > 0.5
 
     let fx = 0, fz = 0, cosHalf = -2
@@ -1999,8 +2019,8 @@ export class World {
     }
     const lv = LV
     lv.cx = cam.x; lv.cz = cam.z; lv.vx = vel?.x ?? 0; lv.vz = vel?.z ?? 0
-    for (const w of this.wrapped) w.update(lv, fx, fz, cosHalf)
-    if (this.courseRocks.visible) for (const st of this.statics) st.update(lv, fx, fz, cosHalf)
+    for (let i = 0; i < this.wrapped.length; i++) this.wrapped[i].update(lv, fx, fz, cosHalf)
+    if (this.courseRocks.visible) for (let i = 0; i < this.statics.length; i++) this.statics[i].update(lv, fx, fz, cosHalf)
     this.ground.uTime.value = time
     AUR_T.value = time
   }
@@ -2013,8 +2033,9 @@ export class World {
   near(x: number, z: number, y: number, range: number, out: Obstacle[]): number {
     let n = 0
     for (let wi = 0; wi < this.wrapped.length; wi++) {
-      const w = this.wrapped[wi]
-      for (const it of w.items) {
+      const w = this.wrapped[wi], items = w.items
+      for (let ii = 0; ii < items.length; ii++) {
+        const it = items[ii]
         if (it.grow < 0.5) continue
         const dx = x - it.x
         const dz = z - it.z

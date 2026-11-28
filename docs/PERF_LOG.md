@@ -47,3 +47,44 @@ nearest 60 (72 on 144 Hz). Checked on a virtual 144/120/165/60 Hz clock: renders
 Measured on the M5 Pro the CPU-slowed (×4) race barely moves (the M5's GPU is not the bottleneck); `tools/stutter.mjs`
 prints each spike with what caused it (program links, uploads, GC, the game's own sections) — no mid-race shader
 programs were linked on any world.
+
+## 2026-11-28 — audit after the crash, HUNT and race-rule work (9 commits on ac68d7f)
+
+A/B against `origin/main` (ac68d7f), both production builds, M5 Pro, one run at a time, interleaved.
+
+**Regressions the day's work had brought, fixed:**
+- Boot +146 ms ("models"). The hull regions (what a crash tears off) were computed for the whole fleet on the main
+  thread at load, all nine piece meshes per model with them. Now a lookup table for the zig-zag cuts (each vertex's
+  four cuts evaluated once, not ~20 sines). The regions are primed a part at a time in idle callbacks after boot,
+  and a crash before that does them on the spot. Pieces are built the first time they're torn off. The models
+  phase is back to 29–66 ms (was 29–65); boot medians are level.
+- A wreck kept its detailed model at any range: one 1.7 km off was 80k triangles and 14 draws for ~9 px. Now
+  1.6× the far LOD. Torn-off pieces had no LOD at all; now they're not drawn past the same range (their smoke
+  still is).
+- The "H · CONTROLS" label was rewritten in the DOM every frame; now only on a change.
+
+**Improvements beyond the baseline:**
+
+| | before | after |
+|---|---|---|
+| garbage in a race (heap sampler, greenway, LOW) | 74.7 MB/s | 10.3 MB/s |
+| GCs in 20 s of a race (sprint / greenway, LOW 1080p) | 98 / 135 | 36 / 31 |
+| `world.update()` per frame (greenway) | 175 KB garbage, 119 µs | 23 KB, 34 µs |
+| `world.near()` / `topAt()` per call | 10.3 / 11.3 µs | 5.2 / 6.4 µs |
+| a race's simulation step (10 racers; greenway / frostline) | 329–353 / 197–200 µs | 169–178 / 89–94 µs |
+
+- The causes: the wrapped scenery items gained fields at different moments (vx, bx, h0…), so the items of one set
+  had different hidden shapes and the per-frame stores of x, z and grow boxed a number each. All items are now made
+  with every field (`newPlaced`). `for…of` loops in the per-step queries and in `LodPair.end()` (a literal of
+  tuples a set a frame) made iterators. `Math.hypot` allocated on every call in the step code and the per-item
+  loops; it's now `sqrt` / `hyp()`. `course.tangent()` returned a new array a call; it now returns a shared tuple
+  per index, built once (readonly).
+- Frame cost, frozen at the green light (identical scenes, the same draws and triangles): HIGH equal within
+  noise on all five worlds, LOW no regression. Through a real Mach 10 crash (JS a frame), new is equal or lower
+  despite the pieces, crater and fires. HUNT's frame sections are equal (1.2 vs 1.3 ms median JS). Its live fps
+  in longbench was lower because the autopilot now kills 4× as often: more explosions and hulks on screen.
+- No leaks: crash → repair → restart and HUNT kill → loss → next craft, five cycles. Geometries, textures,
+  programs and scene objects are flat after the first cycle (pieces are built and cached once); the heap moves
+  +0.8 MB over four cycles.
+- Shipped JS +12 KB gzipped (+2.6%). Programs 78 → 80 (the crater bowl and its scorch, compiled at boot: about
+  +10 ms of compile here, more on Windows/ANGLE).

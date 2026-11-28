@@ -18,6 +18,8 @@ import { BIOME, groundH } from './terrain'
 /** POLAR SHELF and CINDER: a touch more grip (their long fast sweepers read as icy) — slight, on purpose. */
 const WORLD_GRIP = BIOME === 'desert' ? 1 : 1.1
 import type { Obstacle, World } from './world'
+/** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
+const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 
 export interface Controls {
   steer: number // -1 left … 1 right
@@ -207,7 +209,7 @@ export class Player {
 
   /** Set the horizontal velocity (x, z): re-split into speed along the heading + lateral slide. */
   setHorizontal(vx: number, vz: number): void {
-    if (this.spin > 0 || this.recover > 0) { this.spinVx = vx; this.spinVz = vz; this.speed = Math.hypot(vx, vz); return }
+    if (this.spin > 0 || this.recover > 0) { this.spinVx = vx; this.spinVz = vz; this.speed = hyp(vx, vz); return }
     this.speed = Math.max(0, vx * this.fwd.x + vz * this.fwd.z)
     this.lateral = vx * this.right.x + vz * this.right.z - this.side
   }
@@ -346,7 +348,7 @@ export class Player {
       // speed and it flips. Countersteer catches it. A held, controlled slide charges a drift boost.
       const A = this.assist
       const ab0 = Math.abs(Math.atan2(this.lateral, Math.max(this.speed, 1)))
-      const hs0 = Math.hypot(this.speed, this.lateral)
+      const hs0 = hyp(this.speed, this.lateral)
       const peak = H.slipPeak
       const curveOf = (ab: number) => (ab < peak ? 0.35 + (0.65 * ab) / peak : Math.max(H.slideFloor, 1 - (ab - peak) * 1.3))
       let curve = curveOf(ab0)
@@ -452,7 +454,7 @@ export class Player {
     // ── ground effect / flight ──
     const g0 = this.ground(this.pos.x, this.pos.z)
     const ax = this.vel.x, az = this.vel.z
-    const hs = Math.hypot(ax, az) || 1
+    const hs = hyp(ax, az) || 1
     const ux = ax / hs, uz = az / hs
     // Slope along the direction of travel, here and 40 m on.
     const gA = this.ground(this.pos.x + ux * 20, this.pos.z + uz * 20)
@@ -575,7 +577,7 @@ export class Player {
     this.spinVz = this.fwd.z * this.speed + this.right.z * lat
     // The violent one in a race (fast, far past the spin angle, or landed crooked at speed): it does not roll and
     // land — an edge digs in and it goes over, a crash.
-    if (flip && this.raceRules && !this.unwreckable) { const hs = Math.hypot(this.spinVx, this.spinVz); this.trip(hs, hs * 0.8); return }
+    if (flip && this.raceRules && !this.unwreckable) { const hs = hyp(this.spinVx, this.spinVz); this.trip(hs, hs * 0.8); return }
     this.spin = 3
     this.spinTime = 0
     this.drift = 0
@@ -632,7 +634,7 @@ export class Player {
       if (this.recover <= 0 || Math.abs(dh) < 0.04) this.recover = 0
     }
     this.updateAxes()
-    const hs = Math.hypot(this.spinVx, this.spinVz)
+    const hs = hyp(this.spinVx, this.spinVz)
     this.speed = hs
     this.lateral = 0
     this.side = 0
@@ -666,12 +668,12 @@ export class Player {
     const vx = this.vel.x, vz = this.vel.z
     const vn = vx * nx + vz * nz
     const tx = vx - vn * nx, tz = vz - vn * nz
-    const sp = Math.hypot(vx, vz) || 1
+    const sp = hyp(vx, vz) || 1
     let cx = tx * 0.6 + (vx / sp) * sp * 0.22 - Math.min(vn, 0) * 0.25 * nx + nx * 35
     let cz = tz * 0.6 + (vz / sp) * sp * 0.22 - Math.min(vn, 0) * 0.25 * nz + nz * 35
     // Head-on, the tangential part is ~0: glance it off to one side instead of straight back.
-    if (Math.hypot(tx, tz) < sp * 0.3) { const sd = rand() < 0.5 ? 1 : -1; cx += -nz * sd * sp * 0.25; cz += nx * sd * sp * 0.25 }
-    const ch = Math.hypot(cx, cz)
+    if (hyp(tx, tz) < sp * 0.3) { const sd = rand() < 0.5 ? 1 : -1; cx += -nz * sd * sp * 0.25; cz += nx * sd * sp * 0.25 }
+    const ch = hyp(cx, cz)
     if (ch > 650) { cx *= 650 / ch; cz *= 650 / ch }
     // Through a spire it broke: most of the momentum carries on the way it was going (half the speed, a few
     // degrees off line) — the wreck, its pieces and its fire all go on together. (A rock that stood stops you:
@@ -717,7 +719,7 @@ export class Player {
         this.onBounce?.(impact)
       } else { cv.y = Math.max(cv.y, 0); this.crashGround = true }
     }
-    const hs = Math.hypot(cv.x, cv.z)
+    const hs = hyp(cv.x, cv.z)
     if (this.crashGround) {
       // Grinding along the sand: friction on the speed and on the spin; it settles flat.
       const f = Math.exp(-1.5 * dt)
@@ -737,7 +739,7 @@ export class Player {
     const n = world.near(this.pos.x, this.pos.z, this.pos.y, 20, this.cobs)
     for (let i = 0; i < n; i++) {
       const o = this.cobs[i]
-      const dx = this.pos.x - o.x, dz = this.pos.z - o.z, d = Math.hypot(dx, dz)
+      const dx = this.pos.x - o.x, dz = this.pos.z - o.z, d = hyp(dx, dz)
       if (d >= o.cr + 2) continue
       const nx = dx / (d || 1), nz = dz / (d || 1)
       // (At most 25 m a step: coming down onto a landform from above put the wreck deep inside it, and
@@ -782,7 +784,7 @@ export class Player {
     // Swept: at Mach 8+ a step is longer than a spire is wide. Walk the step in 12 m samples and stop
     // at the first one inside rock, then resolve there.
     const sx = this.pos.x - this.prev.x, sz = this.pos.z - this.prev.z
-    const len = Math.hypot(sx, sz)
+    const len = hyp(sx, sz)
     if (len > 12) {
       const steps = Math.ceil(len / 12)
       const n0 = world.near(this.prev.x + sx / 2, this.prev.z + sz / 2, this.pos.y, len / 2 + 40, this.obs)
@@ -791,7 +793,7 @@ export class Player {
           const x = this.prev.x + (sx * k) / steps, z = this.prev.z + (sz * k) / steps
           for (let i = 0; i < n0; i++) {
             const o = this.obs[i]
-            if (Math.hypot(x - o.x, z - o.z) < o.cr + 2.6) { this.pos.x = x; this.pos.z = z; break outer }
+            if (hyp(x - o.x, z - o.z) < o.cr + 2.6) { this.pos.x = x; this.pos.z = z; break outer }
           }
         }
       }
@@ -801,7 +803,7 @@ export class Player {
       const o = this.obs[i]
       const dx = this.pos.x - o.x
       const dz = this.pos.z - o.z
-      const d = Math.hypot(dx, dz)
+      const d = hyp(dx, dz)
       const rr = o.cr + 2.6
       if (d >= rr) continue
       const nx = dx / (d || 1)
@@ -816,7 +818,7 @@ export class Player {
       if (vn >= 0) continue
       const e = o.big ? 0.25 : 0.35
       const tx = vx - vn * nx, tz = vz - vn * nz
-      const tl = Math.hypot(tx, tz)
+      const tl = hyp(tx, tz)
       // Friction: proportional to how hard you hit.
       const fr = Math.max(0, 1 - (o.big ? 0.9 : 0.5) * (-vn) / Math.max(tl + -vn, 1))
       const nvx = tx * fr - e * vn * nx
@@ -851,11 +853,11 @@ export class Player {
       this.heading += dh * (this.onRockFree ? 1 : o.big ? 0.65 : 0.3)
       this.updateAxes()
       // IMPOSSIBLE rivals slide along the rock at full speed (only its direction changes).
-      if (this.unwreckable) { const sp0 = Math.hypot(this.vel.x, this.vel.z), k = sp0 / Math.max(1, Math.hypot(nvx, nvz)); this.setHorizontal(nvx * k, nvz * k) }
+      if (this.unwreckable) { const sp0 = hyp(this.vel.x, this.vel.z), k = sp0 / Math.max(1, hyp(nvx, nvz)); this.setHorizontal(nvx * k, nvz * k) }
       else this.setHorizontal(nvx, nvz)
       this.yawRate *= 0.3
       // (A race: clipping the rock at speed — it survived, just — kicks the tail out: a spin-out.)
-      if (this.raceRules && -vn > 35 && Math.hypot(nvx, nvz) > 600 && !this.unwreckable) this.startSpin(false)
+      if (this.raceRules && -vn > 35 && hyp(nvx, nvz) > 600 && !this.unwreckable) this.startSpin(false)
       this.scrape = Math.min(1, this.scrape + 0.5 + sev)
       this.scrapeAt.set(o.x + nx * o.cr, this.pos.y - 0.5, o.z + nz * o.cr)
       if (sev > 0.02 || !o.big) this.onCrash?.(sev, o.big, this.scrapeAt.x, this.scrapeAt.y, this.scrapeAt.z, nx, nz)

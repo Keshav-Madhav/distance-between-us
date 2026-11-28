@@ -9,7 +9,7 @@ import { startLand } from './landjob'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE } from './config'
 import { World, prebuildLand } from './world'
-import { primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
+import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE } from './particles'
 import { Trail } from './trails'
@@ -2010,10 +2010,12 @@ function toggleHints(): void {
   hintsT = 0
   hintsEl.style.opacity = hintsPinned ? '0.88' : '0'
 }
+let ctlHintShown = ''
 function updateHints(dt: number): void {
   const play = mode !== 'title' && !overlay
-  ctlHintEl.style.display = play ? 'block' : 'none'
-  if (play) ctlHintEl.innerHTML = `<b>${input.usingPad ? 'BACK' : 'H'}</b> · CONTROLS`
+  // (Written only when it changes: a DOM write a frame restyles the page every frame — audit, 2026-11-28.)
+  const want = play ? `<b>${input.usingPad ? 'BACK' : 'H'}</b> · CONTROLS` : ''
+  if (want !== ctlHintShown) { ctlHintShown = want; ctlHintEl.style.display = play ? 'block' : 'none'; if (play) ctlHintEl.innerHTML = want }
   if (input.takeHelp() && play) toggleHints()
   const on = hintsPinned || hintsT > 0
   if (on && hintsPad !== input.usingPad) { hintsPad = input.usingPad; hintsEl.innerHTML = hintsHtml() }
@@ -4581,7 +4583,7 @@ function frame(now: number): void {
   fx.camVel.copy(player.vel)
   fx.update(dt)
   wreckage.update(dt)
-  pieces.update(dt)
+  pieces.update(dt, camera.position)
   updateHulks(dt)
   if (input.takeRepair() && !paused && !overlay) pressR()
   updateHints(realDt)
@@ -5334,7 +5336,7 @@ function drawMini(): void {
   const edge = (side: number, a: number, b: number) => {
     g.beginPath()
     for (let i = a; i <= b; i++) {
-      const [tx, tz] = course.tangent(i), o = course.gateHalf * side
+      const t = course.tangent(i), tx = t[0], tz = t[1], o = course.gateHalf * side
       const x = SX(course.px[i] + tz * o, course.pz[i] - tx * o), y = SY(course.px[i] + tz * o, course.pz[i] - tx * o)
       if (i === a) g.moveTo(x, y); else g.lineTo(x, y)
     }
@@ -5559,6 +5561,8 @@ craterOff()
 renderer.clear()
 post.render(0.016)
 bootMark('warm'); loadBar.style.width = '100%'
+// The fleet's hull regions (what a crash can tear off), while the page idles — not mid-race at a rival's crash.
+primeHullRegions([...visuals.values()].map((v) => v.craft.model))
 $('#loading').classList.add('hide')
 $('#title').classList.remove('hide')
 requestAnimationFrame((t) => { last = t; frame(t) })

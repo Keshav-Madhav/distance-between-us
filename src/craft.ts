@@ -141,7 +141,7 @@ const _rime = new THREE.Color(0xdcecf7)
 /** Each model's merged geometry, built once and shared by every craft flying it (ten racers rebuilt
  *  the same lofts: 760 ms of a world switch). Built in a worker (primeModels) so the page keeps
  *  drawing; built here if it is asked for first. Materials stay per craft (paint). */
-interface ModelGeo { hi: [string, THREE.BufferGeometry][]; lo: [string, THREE.BufferGeometry][]; spec: ModelArrays['spec']; cut: HullCut; pieces: HullPiece[] }
+interface ModelGeo { hi: [string, THREE.BufferGeometry][]; lo: [string, THREE.BufferGeometry][]; spec: ModelArrays['spec']; cut: HullCut; pieces: HullPiece[]; regions: boolean }
 const MODEL_CACHE = new Map<number, ModelGeo>()
 
 // ── the hull's regions: what a crash can tear off ──
@@ -157,93 +157,135 @@ export const PIECE = { NOSE: 1 << 0, TIP_L: 1 << 1, TIP_R: 1 << 2, WING_L: (1 <<
 export const PIECES = [PIECE.NOSE, PIECE.TIP_L, PIECE.TIP_R, PIECE.WING_L, PIECE.WING_R, PIECE.TAIL, PIECE.ROOT_L, PIECE.ROOT_R, PIECE.CORE]
 interface HullCut { noseZ: number; rearZ: number; outX: number; inX: number }
 interface HullPiece { mask: number; pivot: THREE.Vector3; parts: [string, THREE.BufferGeometry][]; radius: number }
-/** A torn line wanders: each cut zig-zags along its length (−1…1; a ship's cuts are its own, the same each time). */
-const jag = (t: number): number => 0.55 * Math.sin(t) + 0.3 * Math.sin(2.7 * t + 1.3) + 0.15 * Math.sin(6.1 * t + 0.4)
-/** The cuts where they are at this point: nose and tail across the ship (by x), the wing cuts along it (by z). */
-const cutNose = (c: HullCut, x: number): number => c.noseZ + 0.5 * jag(x * 1.7)
-const cutRear = (c: HullCut, x: number): number => c.rearZ + 0.4 * jag(x * 2.1 + 4)
-const cutOut = (c: HullCut, z: number, x: number): number => c.outX + 0.34 * jag(z * 1.9 + (x < 0 ? 5 : 0))
-const cutIn = (c: HullCut, z: number, x: number): number => c.inX + 0.26 * jag(z * 2.3 + (x < 0 ? 9 : 2))
-function regionOf(c: HullCut, x: number, z: number): number {
-  if (z > cutNose(c, x)) return REGION.NOSE
+/** A torn line wanders: each cut zig-zags along its length (−1…1; a ship's cuts are its own, the same each time).
+ *  (A table, linearly read: three sines a call, ~20 calls a vertex, ~150k vertices a fleet were +146 ms of boot.) */
+const JAG_R = 48, JAG_N = 4096
+const JAG = Float32Array.from({ length: JAG_N + 1 }, (_, i) => { const t = (i / JAG_N) * 2 * JAG_R - JAG_R; return 0.55 * Math.sin(t) + 0.3 * Math.sin(2.7 * t + 1.3) + 0.15 * Math.sin(6.1 * t + 0.4) })
+const jag = (t: number): number => {
+  const u = Math.min(JAG_N - 1e-6, Math.max(0, ((t + JAG_R) / (2 * JAG_R)) * JAG_N)), i = u | 0
+  return JAG[i] + (JAG[i + 1] - JAG[i]) * (u - i)
+}
+/** The four cuts where they pass a point: nose and tail across the ship (by x), the wing cuts along it (by z, each
+ *  side its own). */
+const _cuts = new Float32Array(4)
+function cutsAt(c: HullCut, x: number, z: number): Float32Array {
+  _cuts[0] = c.noseZ + 0.5 * jag(x * 1.7)
+  _cuts[1] = c.rearZ + 0.4 * jag(x * 2.1 + 4)
+  _cuts[2] = c.outX + 0.34 * jag(z * 1.9 + (x < 0 ? 5 : 0))
+  _cuts[3] = c.inX + 0.26 * jag(z * 2.3 + (x < 0 ? 9 : 2))
+  return _cuts
+}
+function classify(x: number, z: number, k: Float32Array): number {
+  if (z > k[0]) return REGION.NOSE
   const ax = Math.abs(x)
-  if (ax > cutOut(c, z, x)) return x < 0 ? REGION.TIP_L : REGION.TIP_R
-  if (ax > cutIn(c, z, x)) return x < 0 ? REGION.WING_L : REGION.WING_R
-  if (z < cutRear(c, x)) return REGION.TAIL
+  if (ax > k[2]) return x < 0 ? REGION.TIP_L : REGION.TIP_R
+  if (ax > k[3]) return x < 0 ? REGION.WING_L : REGION.WING_R
+  if (z < k[1]) return REGION.TAIL
   return REGION.CORE
 }
-/** Each vertex: its triangle's region, and the nearest cut to another region — which, and how far (m). */
-function hullRegions(hi: [string, THREE.BufferGeometry][]): { cut: HullCut; pieces: HullPiece[] } {
+function regionOf(c: HullCut, x: number, z: number): number { return classify(x, z, cutsAt(c, x, z)) }
+/** Where a hull is cut: by its own size (its bounds). */
+function hullCut(hi: [string, THREE.BufferGeometry][]): HullCut {
   let hx = 0, z0 = 1e9, z1 = -1e9
   for (const [, g] of hi) {
     const p = g.attributes.position.array as Float32Array
     for (let i = 0; i < p.length; i += 3) { hx = Math.max(hx, Math.abs(p[i])); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]) }
   }
   const len = z1 - z0
-  const cut: HullCut = { noseZ: z1 - 0.2 * len, rearZ: z0 + 0.17 * len, outX: 0.6 * hx, inX: 0.33 * hx }
-  // Each cut as it runs past a point: which axis it crosses, and where.
-  const planes: [0 | 2, (x: number, z: number) => number][] = [
-    [2, (x) => cutNose(cut, x)], [2, (x) => cutRear(cut, x)],
-    [0, (_x, z) => cutOut(cut, z, 1)], [0, (_x, z) => -cutOut(cut, z, -1)],
-    [0, (_x, z) => cutIn(cut, z, 1)], [0, (_x, z) => -cutIn(cut, z, -1)],
-  ]
-  const regs = new Map<THREE.BufferGeometry, Float32Array>()
-  for (const [, g] of hi) {
+  return { noseZ: z1 - 0.2 * len, rearZ: z0 + 0.17 * len, outX: 0.6 * hx, inX: 0.33 * hx }
+}
+/** Each vertex: its triangle's region, and the nearest cut to another region — which, and how far (m). Done for a
+ *  model the first time one of its ships loses a piece (~5 ms, in the crash's hit-stop): until then the hull's
+ *  shader reads the attribute's default, which changes nothing — at boot it was 25–150 ms for the fleet. The pieces
+ *  themselves are built when first torn off (buildPiece): most never are. */
+function ensureRegions(G: ModelGeo): void {
+  if (G.regions) return
+  G.regions = true
+  for (const [, g] of G.hi) regionPart(G, g)
+}
+/** One part's regions (skipped if done — primeHullRegions does them a part at a time while the page idles). */
+function regionPart(G: ModelGeo, g: THREE.BufferGeometry): void {
+  if (g.attributes.aReg) return
+  const cut = G.cut
+  {
     const p = g.attributes.position.array as Float32Array, n = p.length / 3
     const a = new Float32Array(n * 3)
     for (let t = 0; t < n; t += 3) {
       const o = t * 3
-      const r = regionOf(cut, (p[o] + p[o + 3] + p[o + 6]) / 3, (p[o + 2] + p[o + 5] + p[o + 8]) / 3)
+      const cx = (p[o] + p[o + 3] + p[o + 6]) / 3, cz = (p[o + 2] + p[o + 5] + p[o + 8]) / 3
+      const r = classify(cx, cz, cutsAt(cut, cx, cz))
       for (let v = t; v < t + 3; v++) {
         const x = p[v * 3], z = p[v * 3 + 2]
+        const k = cutsAt(cut, x, z)
         let nb = -1, nd = 0.6
-        const rv = regionOf(cut, x, z)
+        const rv = classify(x, z, k)
         if (rv !== r) { nb = rv; nd = 0 }
-        else for (const [ax, atF] of planes) {
-          const at = atF(x, z)
-          const d = Math.abs((ax === 0 ? x : z) - at)
-          if (d >= nd) continue
-          const s = (ax === 0 ? x : z) < at ? 1 : -1
-          const r2 = ax === 0 ? regionOf(cut, at + s * 0.01, z) : regionOf(cut, x, at + s * 0.01)
-          if (r2 !== r) { nb = r2; nd = d }
+        else {
+          // Each cut's distance, and what lies just across it (the same cuts: a hair's step changes them nothing).
+          const ax = Math.abs(x), sx = x < 0 ? -1 : 1
+          const dN = Math.abs(z - k[0]), dR = Math.abs(z - k[1]), dO = Math.abs(ax - k[2]), dI = Math.abs(ax - k[3])
+          if (dN < nd) { const r2 = classify(x, z < k[0] ? k[0] + 0.01 : k[0] - 0.01, k); if (r2 !== r) { nb = r2; nd = dN } }
+          if (dR < nd) { const r2 = classify(x, z < k[1] ? k[1] + 0.01 : k[1] - 0.01, k); if (r2 !== r) { nb = r2; nd = dR } }
+          if (dO < nd) { const r2 = classify(sx * (ax < k[2] ? k[2] + 0.01 : k[2] - 0.01), z, k); if (r2 !== r) { nb = r2; nd = dO } }
+          if (dI < nd) { const r2 = classify(sx * (ax < k[3] ? k[3] + 0.01 : k[3] - 0.01), z, k); if (r2 !== r) { nb = r2; nd = dI } }
         }
         a[v * 3] = r; a[v * 3 + 1] = nb; a[v * 3 + 2] = nd
       }
     }
     g.setAttribute('aReg', new THREE.BufferAttribute(a, 3))
-    regs.set(g, a)
   }
-  // The pieces: each one's triangles out of every part, about its own centre.
-  const pieces = PIECES.map((mask): HullPiece => {
-    const parts: [string, Float32Array, Float32Array, Float32Array][] = []
-    const c = new THREE.Vector3()
-    let cn = 0
-    for (const [key, g] of hi) {
-      const p = g.attributes.position.array as Float32Array, nm = g.attributes.normal.array as Float32Array, a = regs.get(g)!
-      const keep: number[] = []
-      for (let t = 0; t < p.length / 3; t += 3) if (mask & (1 << a[t * 3])) keep.push(t)
-      if (!keep.length) continue
-      const P = new Float32Array(keep.length * 9), N = new Float32Array(keep.length * 9), A = new Float32Array(keep.length * 9)
-      keep.forEach((t, k) => {
-        P.set(p.subarray(t * 3, t * 3 + 9), k * 9); N.set(nm.subarray(t * 3, t * 3 + 9), k * 9); A.set(a.subarray(t * 3, t * 3 + 9), k * 9)
-        for (let v = 0; v < 3; v++) { A[k * 9 + v * 3] += 8; c.x += P[k * 9 + v * 3]; c.y += P[k * 9 + v * 3 + 1]; c.z += P[k * 9 + v * 3 + 2]; cn++ }
-      })
-      parts.push([key, P, N, A])
-    }
-    c.divideScalar(Math.max(1, cn))
-    let radius = 0.5
-    const geos = parts.map(([key, P, N, A]): [string, THREE.BufferGeometry] => {
-      for (let i = 0; i < P.length; i += 3) { P[i] -= c.x; P[i + 1] -= c.y; P[i + 2] -= c.z; radius = Math.max(radius, Math.hypot(P[i], P[i + 1], P[i + 2])) }
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.BufferAttribute(P, 3))
-      g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
-      g.setAttribute('aReg', new THREE.BufferAttribute(A, 3))
-      g.computeBoundingSphere()
-      return [key, g]
+}
+/** The fleet's hull regions, a part at a time while the page is idle (after boot): so a rival's first crash in a
+ *  race does not stop the frame to compute them (a 12.7 ms step, measured — audit, 2026-11-28). A crash before
+ *  this is done still gets them, on the spot (ensureRegions). */
+export function primeHullRegions(models: number[]): void {
+  const jobs: [ModelGeo, THREE.BufferGeometry][] = []
+  for (const m of new Set(models)) { const G = MODEL_CACHE.get(m); if (G && !G.regions) for (const [, g] of G.hi) jobs.push([G, g]) }
+  const idle: (f: () => void) => void = typeof requestIdleCallback === 'function' ? (f) => requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(f, 60)
+  const next = (): void => {
+    const job = jobs.shift()
+    if (!job) return
+    regionPart(job[0], job[1])
+    if (job[0].hi.every(([, g]) => g.attributes.aReg)) job[0].regions = true
+    idle(next)
+  }
+  idle(next)
+}
+/** A piece (a PIECE mask): its triangles out of every part, about its own centre — built the first time any ship
+ *  of this model loses it, then kept. */
+function buildPiece(G: ModelGeo, mask: number): HullPiece {
+  const hit = G.pieces.find((q) => q.mask === mask)
+  if (hit) return hit
+  ensureRegions(G)
+  const parts: [string, Float32Array, Float32Array, Float32Array][] = []
+  const c = new THREE.Vector3()
+  let cn = 0
+  for (const [key, g] of G.hi) {
+    const p = g.attributes.position.array as Float32Array, nm = g.attributes.normal.array as Float32Array, a = g.attributes.aReg.array as Float32Array
+    const keep: number[] = []
+    for (let t = 0; t < p.length / 3; t += 3) if (mask & (1 << a[t * 3])) keep.push(t)
+    if (!keep.length) continue
+    const P = new Float32Array(keep.length * 9), N = new Float32Array(keep.length * 9), A = new Float32Array(keep.length * 9)
+    keep.forEach((t, k) => {
+      P.set(p.subarray(t * 3, t * 3 + 9), k * 9); N.set(nm.subarray(t * 3, t * 3 + 9), k * 9); A.set(a.subarray(t * 3, t * 3 + 9), k * 9)
+      for (let v = 0; v < 3; v++) { A[k * 9 + v * 3] += 8; c.x += P[k * 9 + v * 3]; c.y += P[k * 9 + v * 3 + 1]; c.z += P[k * 9 + v * 3 + 2]; cn++ }
     })
-    return { mask, pivot: c, parts: geos, radius }
+    parts.push([key, P, N, A])
+  }
+  c.divideScalar(Math.max(1, cn))
+  let radius = 0.5
+  const geos = parts.map(([key, P, N, A]): [string, THREE.BufferGeometry] => {
+    for (let i = 0; i < P.length; i += 3) { P[i] -= c.x; P[i + 1] -= c.y; P[i + 2] -= c.z; radius = Math.max(radius, Math.hypot(P[i], P[i + 1], P[i + 2])) }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3))
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
+    g.setAttribute('aReg', new THREE.BufferAttribute(A, 3))
+    g.computeBoundingSphere()
+    return [key, g]
   })
-  return { cut, pieces }
+  const piece = { mask, pivot: c, parts: geos, radius }
+  G.pieces.push(piece)
+  return piece
 }
 function fromArrays(m: ModelArrays): ModelGeo {
   const geo = ([key, p, n]: [string, Float32Array, Float32Array]): [string, THREE.BufferGeometry] => {
@@ -254,7 +296,7 @@ function fromArrays(m: ModelArrays): ModelGeo {
     return [key, g]
   }
   const hi = m.hi.map(geo)
-  return { hi, lo: m.lo.map(geo), spec: m.spec, ...hullRegions(hi) }
+  return { hi, lo: m.lo.map(geo), spec: m.spec, cut: hullCut(hi), pieces: [], regions: false }
 }
 function modelGeo(model: number): ModelGeo {
   let m = MODEL_CACHE.get(model)
@@ -599,6 +641,7 @@ export class Craft {
   private numGone: boolean[] = []
   setGone(mask: number): void {
     if (mask === this.gone) return
+    if (mask) ensureRegions(modelGeo(this.model))
     this.gone = mask
     this.dmgU.uGone.value = mask
     const cut = modelGeo(this.model).cut
@@ -607,8 +650,8 @@ export class Craft {
   /** A torn-off piece as an object of its own: the hull's very triangles and materials, about the piece's
    *  centre (`pivot`, in the ship's frame). */
   makePiece(mask: number, burnt = false): { group: THREE.Group; pivot: THREE.Vector3; radius: number } | null {
-    const P = modelGeo(this.model).pieces.find((q) => q.mask === mask)
-    if (!P || !P.parts.length) return null
+    const P = buildPiece(modelGeo(this.model), mask)
+    if (!P.parts.length) return null
     const mats = burnt ? this.burntMats() : this.mats
     const group = new THREE.Group()
     for (const [key, g] of P.parts) group.add(new THREE.Mesh(g, mats[key]))
@@ -663,10 +706,13 @@ export class Craft {
   }
 
   /** Detail by distance from the camera. */
-  /** `keepHi`: the detailed ship at any range (a wreck: the far one has no damage, no torn-off parts). */
+  /** `keepHi`: a wreck keeps the detailed ship a little further out (the far one has no damage, no torn-off parts)
+   *  — 1.6× the usual range, not any range: a wreck 1.7 km off is ~9 px, and its full detail was 80k triangles
+   *  and 14 draws of nothing (audit, 2026-11-28). */
   lod(cam: THREE.Vector3, keepHi = false): void {
     const d2 = this.root.position.distanceToSquared(cam)
-    const far = !keepHi && d2 > CRAFT_LOD.far * CRAFT_LOD.far
+    const reach = CRAFT_LOD.far * (keepHi ? 1.6 : 1)
+    const far = d2 > reach * reach
     // (Each part its own draw — ~12 a ship, 120 of a frame's ~230 — even kilometres out, a pixel tall.)
     this.hi.visible = !far
     this.numbers.forEach((n, i) => { n.visible = d2 < LOD_DIST * LOD_DIST && !this.numGone[i] })

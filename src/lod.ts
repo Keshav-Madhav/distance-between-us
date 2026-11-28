@@ -26,7 +26,7 @@ export interface LodView { cx: number; cz: number; vx: number; vz: number }
 /** The score over the threshold: < 0.8 twin, 0.8-1.25 twin/full crossfade, full, and from 3.2 to
  *  4.8 full/close-up crossfade, above it the close-up form (refined). */
 export function lodFade(dx: number, dz: number, reach: number, v: LodView): number {
-  const d = Math.max(1, Math.hypot(dx, dz) - reach * 0.5)
+  const d = Math.max(1, Math.sqrt(dx * dx + dz * dz) - reach * 0.5)
   const w = Math.abs(v.vx * dz - v.vz * dx) / (d * d)
   return reach / d / (1 + w * TAU) / LOD_THRESHOLD
 }
@@ -142,6 +142,15 @@ export function triCount(g: THREE.BufferGeometry): number {
  * A full shape and its twin as two instanced meshes, filled each frame: `put` writes one instance
  * into whichever the fade asks for (both inside the crossfade band).
  */
+/** One of a pair's meshes after a frame's puts: its count, drawn or not, the written range uploaded. */
+function fin(m: THREE.InstancedMesh, k: number, keep: THREE.InstancedBufferAttribute): void {
+  m.count = k
+  // (Nothing to draw: not drawn at all — an empty instanced mesh still cost a program bind and every
+  // uniform upload each frame, in the main pass and both shadow passes.)
+  m.visible = k > 0
+  m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, k * 16); m.instanceMatrix.needsUpdate = true
+  keep.clearUpdateRanges(); keep.addUpdateRange(0, k); keep.needsUpdate = true
+}
 export class LodPair {
   readonly node = new THREE.Group()
   readonly hi: THREE.InstancedMesh
@@ -232,14 +241,9 @@ export class LodPair {
     }
   }
   end(): void {
-    for (const [m, k, keep] of [[this.hi, this.kh, this.keepHi], [this.lo, this.kl, this.keepLo], [this.up, this.ku, this.keepUp]] as const) {
-      m.count = k
-      // (Nothing to draw: not drawn at all — an empty instanced mesh still cost a program bind and every
-      // uniform upload each frame, in the main pass and both shadow passes.)
-      m.visible = k > 0
-      m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, k * 16); m.instanceMatrix.needsUpdate = true
-      keep.clearUpdateRanges(); keep.addUpdateRange(0, k); keep.needsUpdate = true
-    }
+    // (Three calls, not a loop over a literal of tuples: that built four arrays and an iterator per set per
+    //  frame — dozens of sets — garbage enough for a GC every few frames. Audit, 2026-11-28.)
+    fin(this.hi, this.kh, this.keepHi); fin(this.lo, this.kl, this.keepLo); fin(this.up, this.ku, this.keepUp)
     this.upShadow.count = this.ku; this.upShadow.visible = this.ku > 0
     this.hiShadow.count = this.kh; this.hiShadow.visible = this.kh > 0
   }

@@ -10,6 +10,8 @@ import { CFG, MACH } from './config'
 import { Course } from './course'
 import { bump, Player, type Controls } from './player'
 import type { World } from './world'
+/** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
+const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 
 export interface Racer {
   /** Your wreck, at rest or tumbling, waiting for the repair (main.ts: R after a 1.5 s look, or by itself). */
@@ -210,7 +212,7 @@ export class Race {
     // it — 19 km "behind" a racer who had only just crossed).
     if (r.finished) return 1e12 - r.finishTime * 1000
     const c = this.course.cps[Math.min(r.next, this.K - 1)]
-    const d = Math.hypot(r.p.pos.x - c.x, r.p.pos.z - c.z)
+    const d = hyp(r.p.pos.x - c.x, r.p.pos.z - c.z)
     return r.passed * (this.course.length / this.K) - d
   }
 
@@ -388,7 +390,7 @@ export class Race {
   respawnNear(r: Racer): void {
     const c = this.course
     const i = Math.min(c.n - 1, c.nearest(r.p.pos.x, r.p.pos.z, r.idx) + 6)
-    const [tx, tz] = c.tangent(i)
+    const _tx = c.tangent(i), tx = _tx[0], tz = _tx[1]
     const hull = r.p.hull
     // A lane clear of every spire in the next 2 km (so a respawn never lands you straight back on one).
     let lat = r.ai ? (rand() - 0.5) * 120 : 0
@@ -436,7 +438,7 @@ export class Race {
     // (Headings wrap: the short way round between the two samples.)
     let dh = R[b + 3] - R[a + 3]; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI
     p.heading = R[a + 3] + dh * u; p.bank = L(4); p.pitch = L(5)
-    const sp = Math.hypot(R[b] - R[a], R[b + 2] - R[a + 2]) / ROGUE_DT
+    const sp = hyp(R[b] - R[a], R[b + 2] - R[a + 2]) / ROGUE_DT
     p.speed = sp
     p.vel.set(Math.sin(p.heading) * p.speed, 0, Math.cos(p.heading) * p.speed)
   }
@@ -484,7 +486,7 @@ export class Race {
     lane = THREE.MathUtils.clamp(lane, -laneLim, laneLim)
     const horizon = r.idx + Math.round((p.speed * 3.5 + 400) / 40)
     // Where it actually is across the line (right = +).
-    const [t0x, t0z] = c.tangent(r.idx)
+    const _t0x = c.tangent(r.idx), t0x = _t0x[0], t0z = _t0x[1]
     const myLat = (p.pos.x - c.px[r.idx]) * -t0z + (p.pos.z - c.pz[r.idx]) * t0x
     let aimI = -1
     for (const rk of this.course.rocks) {
@@ -535,7 +537,7 @@ export class Race {
     const autoFin = !r.ai && finNear && !c.def.drag && aimI < 0
     if (autoFin) {
       const gi = nextGate.i, j = Math.min(n - 1, gi + 10)
-      const [gx, gz] = c.tangent(gi)
+      const _gx = c.tangent(gi), gx = _gx[0], gz = _gx[1]
       // (How far the line 400 m past the gate sits off the gate's own heading: ~0 on a straight, ~50 m
       // through CIRCUIT's 1.7 km bend there.)
       const inside = (c.px[j] - c.px[gi]) * -gz + (c.pz[j] - c.pz[gi]) * gx
@@ -549,7 +551,7 @@ export class Race {
     // Looking 0.45 s ahead across CIRCUIT's S-bend at the finish pointed the craft along the next bend's
     // heading, 0.2 rad off the line it was on — at Mach 5 it crossed 300 m sideways in the last km.)
     const look = Math.min(n - 1, r.idx + Math.round((p.speed * (autoFin ? 0.1 : 0.45) + 60) / 40))
-    const [tx, tz] = c.tangent(look)
+    const _tx = c.tangent(look), tx = _tx[0], tz = _tx[1]
     const lineH = Math.atan2(tx, tz)
     const cte = lane - myLat
     const want = lineH - Math.atan2((autoFin ? 5 : 3) * cte, p.speed + 60)
@@ -558,7 +560,7 @@ export class Race {
     void aimI
     // The stick asks for a turn rate (Player.turnMax at full lock), as yours does: the line's own turn
     // here (feed-forward) plus a correction toward the heading wanted.
-    const [t2x, t2z] = c.tangent(Math.min(n - 1, look + 6))
+    const _t2x = c.tangent(Math.min(n - 1, look + 6)), t2x = _t2x[0], t2z = _t2x[1]
     let lineTurn = Math.atan2(t2x, t2z) - lineH
     lineTurn = Math.atan2(Math.sin(lineTurn), Math.cos(lineTurn))
     const yawWant = (lineTurn / 240) * p.speed + err * 3.6
@@ -566,9 +568,9 @@ export class Race {
     // Bends ahead: how much the line turns over the next ~2.5 s.
     // The sharpest the line turns, per km, over the next ~3 s: what speed it can be taken at.
     let bend = 0
-    const [ax, az] = c.tangent(r.idx)
+    const _ax = c.tangent(r.idx), ax = _ax[0], az = _ax[1]
     for (let s = 10; s <= Math.round((p.speed * 3) / 40) + 10; s += 10) {
-      const [bx, bz] = c.tangent(Math.min(n - 1, r.idx + s))
+      const _bx = c.tangent(Math.min(n - 1, r.idx + s)), bx = _bx[0], bz = _bx[1]
       bend = Math.max(bend, Math.acos(THREE.MathUtils.clamp(ax * bx + az * bz, -1, 1)) / (s * 0.04))
     }
     // Turn radius at speed v is v / yawMax; the line's radius is 1 / bend (km⁻¹ → m).

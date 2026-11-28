@@ -7,7 +7,7 @@
 // respawns elsewhere has its pieces shrink away.
 import * as THREE from 'three'
 import { groundH } from './terrain'
-import { PIECE, type Craft } from './craft'
+import { CRAFT_LOD, PIECE, type Craft } from './craft'
 
 /** At most this many at once (the oldest goes): each is a few draws. */
 const MAX = 12
@@ -95,9 +95,13 @@ export class HullPieces {
     return true
   }
 
-  update(dt: number): void {
+  /** `cam`: pieces past a wreck's detail range (1.6× the ships' far LOD) are not drawn — a few pixels each, a
+   *  ship's worth of triangles and ~8 draws apiece at any range (audit, 2026-11-28). Their smoke still shows. */
+  update(dt: number, cam: THREE.Vector3): void {
+    const reach = CRAFT_LOD.far * 1.6
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]
+      p.obj.visible = p.obj.position.distanceToSquared(cam) < reach * reach
       if (p.homing) continue
       if (p.loose && p.shrink === 0) { p.life -= dt; if (p.life <= 0) p.shrink = 0.45 }
       if (p.shrink > 0) {

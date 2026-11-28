@@ -11,6 +11,8 @@ const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
 const CURT = BIOME === 'ice' ? [1.3, 0.6, 0.15] : [0.2, 1.4, 2.0]
 import { patchStandard, SKY_FOG_ONLY } from './shaders'
+/** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
+const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 
 const STEP = 40
 const ROAD_SURFACE = false
@@ -181,7 +183,7 @@ export const DRAG: CourseDef = {
 /** A loop's length (m), measured along the path. */
 function loopLength(f: (u: number) => [number, number]): number {
   let L = 0, [px, pz] = f(0)
-  for (let i = 1; i <= 8000; i++) { const [x, z] = f(i / 8000); L += Math.hypot(x - px, z - pz); px = x; pz = z }
+  for (let i = 1; i <= 8000; i++) { const [x, z] = f(i / 8000); L += hyp(x - px, z - pz); px = x; pz = z }
   return L
 }
 
@@ -816,7 +818,7 @@ export class Course {
     let total = 0
     const seg: number[] = []
     for (let i = 0; i < M - 1; i++) {
-      const d = Math.hypot(raw[i + 1][0] - raw[i][0], raw[i + 1][1] - raw[i][1])
+      const d = hyp(raw[i + 1][0] - raw[i][0], raw[i + 1][1] - raw[i][1])
       seg.push(d)
       total += d
     }
@@ -846,7 +848,7 @@ export class Course {
     // The race distance along the line (not z): find the finish by walking the arc. (A loop: one lap,
     // the finish back on the start line.)
     let lapLen = 0
-    if (def.loop) { let [px0, pz0] = def.loop(0); for (let i = 1; i <= 8000; i++) { const [x, z] = def.loop(i / 8000); lapLen += Math.hypot(x - px0, z - pz0); px0 = x; pz0 = z } }
+    if (def.loop) { let [px0, pz0] = def.loop(0); for (let i = 1; i <= 8000; i++) { const [x, z] = def.loop(i / 8000); lapLen += hyp(x - px0, z - pz0); px0 = x; pz0 = z } }
     const finishI = Math.min(n - 1, startI + Math.round((def.loop ? lapLen * (def.laps ?? 1) : RACE * 1.02) / STEP))
     this.finishI = finishI
     const raceLen = (finishI - startI) * STEP
@@ -934,10 +936,10 @@ export class Course {
         const [tx, tz] = this.tangent(i)
         const x = this.px[i] - tz * lat, z = this.pz[i] + tx * lat
         const r = 18 + rnd() * 22
-        if (this.cps.some((c) => Math.hypot(c.x - x, c.z - z) < 500)) continue
-        if (this.pads.some((p) => Math.hypot(p.x - x, p.z - z) < 400)) continue
+        if (this.cps.some((c) => hyp(c.x - x, c.z - z) < 500)) continue
+        if (this.pads.some((p) => hyp(p.x - x, p.z - z) < 400)) continue
         let nearMound = false
-        for (let m = 0; m < mounds.length; m += 4) if (Math.hypot(mounds[m] - x, mounds[m + 1] - z) < mounds[m + 3] * 1.6 + 80) nearMound = true
+        for (let m = 0; m < mounds.length; m += 4) if (hyp(mounds[m] - x, mounds[m + 1] - z) < mounds[m + 3] * 1.6 + 80) nearMound = true
         if (nearMound) continue
         // (Full height: these are the intentional obstacles — they are meant to look dangerous. Only the
         // decorative spires and poles near the track are kept short.)
@@ -1370,13 +1372,22 @@ export class Course {
     return mesh
   }
 
-  tangent(i: number): [number, number] {
+  /** The line's direction at index i. (One tuple per index, built once and shared — read it, never change it:
+   *  a fresh array a call was garbage at every AI step and every minimap point. Audit, 2026-11-28.) */
+  tangent(i: number): readonly [number, number] {
     const n = this.n
-    const a = Math.max(0, Math.min(n - 1, i - 2)), b = Math.max(0, Math.min(n - 1, i + 2))
-    const dx = this.px[b] - this.px[a], dz = this.pz[b] - this.pz[a]
-    const l = Math.hypot(dx, dz) || 1
-    return [dx / l, dz / l]
+    if (!this.tans) {
+      this.tans = []
+      for (let k = 0; k < n; k++) {
+        const a = Math.max(0, Math.min(n - 1, k - 2)), b = Math.max(0, Math.min(n - 1, k + 2))
+        const dx = this.px[b] - this.px[a], dz = this.pz[b] - this.pz[a]
+        const l = Math.sqrt(dx * dx + dz * dz) || 1
+        this.tans.push([dx / l, dz / l])
+      }
+    }
+    return this.tans[Math.max(0, Math.min(n - 1, i))] ?? this.tans[0]
   }
+  private tans: (readonly [number, number])[] | null = null
 
   /** Nearest polyline index to (x, z), searched around `hint` (or everywhere when hint < 0). */
   nearest(x: number, z: number, hint: number): number {

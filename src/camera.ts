@@ -10,6 +10,8 @@ import { CFG } from './config'
 import { groundH } from './terrain'
 import type { Player } from './player'
 import type { Obstacle, World } from './world'
+/** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
+const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 
 class Spring {
   v = 0
@@ -81,7 +83,7 @@ export class ChaseCam {
       this.crashDir.set(Math.sin(this.yaw.x), 0, Math.cos(this.yaw.x))
       // Through a spire it carries on, fast: then out ahead of it, looking back — the wreck tumbling at you,
       // the blast and the crater it left behind it. (From behind, the crater was under and then behind you.)
-      const cv = p.crashVel, ch = Math.hypot(cv.x, cv.z)
+      const cv = p.crashVel, ch = hyp(cv.x, cv.z)
       this.lookBack = p.crashThrough && ch > 50
       if (this.lookBack) this.crashDir.set(-cv.x / ch, 0, -cv.z / ch)
       this.crashRel.copy(cam.position).sub(at)
@@ -110,7 +112,7 @@ export class ChaseCam {
     const n = world.near(this.crashPos.x, this.crashPos.z, this.crashPos.y, 6, this.obs)
     for (let i = 0; i < n; i++) {
       const o = this.obs[i]
-      for (let k = 0; k < 8 && Math.hypot(this.crashPos.x - o.x, this.crashPos.z - o.z) < o.cr + 3; k++) this.crashPos.lerp(at, 0.25)
+      for (let k = 0; k < 8 && hyp(this.crashPos.x - o.x, this.crashPos.z - o.z) < o.cr + 3; k++) this.crashPos.lerp(at, 0.25)
     }
     this.crashPos.y = Math.max(this.crashPos.y, groundH(this.crashPos.x, this.crashPos.z) + 2)
     cam.position.copy(this.crashPos)
@@ -179,7 +181,7 @@ export class ChaseCam {
     if (this.inCrash) { this.inCrash = false; this.snap(heading) }
     const s = Math.min(1, p.mach / 6)
     // Yaw target: heading, pulled toward the real direction of travel when sliding.
-    const hv = Math.hypot(p.vel.x, p.vel.z)
+    const hv = hyp(p.vel.x, p.vel.z)
     let travel = hv > 30 ? Math.atan2(p.vel.x, p.vel.z) : heading
     let dt0 = travel - heading
     dt0 = Math.atan2(Math.sin(dt0), Math.cos(dt0))
@@ -207,7 +209,7 @@ export class ChaseCam {
     for (let i = 0; i < n; i++) {
       const o = this.obs[i]
       for (let k = 0; k < 8; k++) {
-        const d = Math.hypot(_pos.x - o.x, _pos.z - o.z)
+        const d = hyp(_pos.x - o.x, _pos.z - o.z)
         if (d > o.cr + 3) break
         _pos.lerp(at, 0.25)
       }
