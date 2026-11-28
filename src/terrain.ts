@@ -5,6 +5,9 @@ import { DataTexture, FloatType, NearestFilter, RedFormat, Vector4 } from 'three
  *  to the planet's curvature), w the far
  *  mountain ring gone (0…1). Zero (a material without it) = nothing changes. */
 export const WORLD_FADE = { uWorldFade: { value: new Vector4() } }
+/** Your crash's crater (main.ts): x, z, the radius of the hole in the ground, on (1). The ground is cut away
+ *  there (its bowl, a mesh of its own, drawn in its place) and the scatter cleared round it. */
+export const CRATER_U = { uCrater: { value: new Vector4() } }
 
 /** The course this page was loaded for (a switch is a reload): picks the light and the world. */
 const COURSE_ID: string = (() => {

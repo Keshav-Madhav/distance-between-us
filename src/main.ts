@@ -9,7 +9,8 @@ import { startLand } from './landjob'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE } from './config'
 import { World, prebuildLand } from './world'
-import { primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, type Paint } from './craft'
+import { primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
+import { HullPieces } from './hullbreak'
 import { Fx, resetE } from './particles'
 import { Trail } from './trails'
 import { Player } from './player'
@@ -18,7 +19,7 @@ import { FLIGHT, FlightCam, FlightCraft, type FlightControls, FLY_LEVEL, UP_REF 
 import { Shards } from './shards'
 import { Rings } from './rings'
 import { Tips } from './tips'
-import { markCasters, SunShadow } from './shadow'
+import { CASTER_LAYER, markCasters, SunShadow } from './shadow'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
@@ -28,7 +29,7 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, DUST, GREEN, groundH, landOn, setLand, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DUST, GREEN, groundH, landOn, setLand, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { PLANETS, StarSystem, STAR_R } from './system'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
@@ -659,6 +660,32 @@ wreckage.onSmoke = (x, y, z, vx, vz) => {
   e.life = 1.2; e.size0 = 1; e.size1 = 6; e.r = 0.07; e.g = 0.06; e.b = 0.055; e.a = 0.55; e.r1 = 3; e.g1 = 3; e.b1 = 3; e.drag = 2
   fx.smoke.emit(e)
 }
+// The hull's own pieces, torn off in a crash (src/hullbreak.ts): smoking as they go.
+const pieces = new HullPieces()
+scene.add(pieces.group)
+pieces.onSmoke = (x, y, z, vx, vz) => {
+  if (Math.random() > 0.5) return
+  const e = resetE()
+  e.x = x; e.y = y; e.z = z; e.vx = vx * 0.2; e.vy = 5; e.vz = vz * 0.2
+  e.life = 1.6; e.size0 = 1.2; e.size1 = 7; e.r = 0.05; e.g = 0.045; e.b = 0.04; e.a = 0.6; e.r1 = 2.4; e.g1 = 2.3; e.b1 = 2.2; e.drag = 2
+  fx.smoke.emit(e)
+}
+/** A crash tears whole pieces off the hull: the side that hit (or the nose, head on) and more the harder it hit. */
+function tearHull(p: Player, sev: number, nx: number, nz: number, destroyed: boolean): void {
+  const craft = visuals.get(p)!.craft
+  // The side that hit: toward the rock, −n; in the ship's frame +x is (cos h, −sin h).
+  const h = p.heading, lx = -(nx * Math.cos(h) - nz * Math.sin(h)), headOn = Math.abs(lx) < 0.35
+  const L = headOn ? Math.random() < 0.5 : lx < 0
+  const tip = L ? PIECE.TIP_L : PIECE.TIP_R, wing = L ? PIECE.WING_L : PIECE.WING_R, other = L ? PIECE.TIP_R : PIECE.TIP_L
+  const list = destroyed || sev >= 3.5 ? [PIECE.NOSE, wing, other, PIECE.TAIL] : sev >= 2 ? [PIECE.NOSE, wing, other] : sev >= 0.9 ? [PIECE.NOSE, tip] : [headOn ? PIECE.NOSE : tip]
+  for (const m of list) pieces.tear(craft, m, p.crashVel, 12 + sev * 8)
+}
+/** A hard bounce of a wreck can take one more. */
+function tearMore(p: Player): void {
+  const craft = visuals.get(p)!.craft
+  const order = [PIECE.TIP_L, PIECE.TIP_R, PIECE.TAIL, PIECE.NOSE, PIECE.ROOT_L, PIECE.ROOT_R].sort(() => Math.random() - 0.5)
+  for (const m of order) if (pieces.tear(craft, m, p.crashVel, 14)) return
+}
 
 // ── what a crash leaves: fires that burn on, the blasts after the first, broken spires and their craters ──
 // (Cheap by design: a fire is a few particles a frame from the pools already there; a crater is one decal of
@@ -717,42 +744,115 @@ function updateFires(dt: number): void {
     sound.bounce(Math.min(1, 0.5 + b.k * 0.4), mine ? 0 : camera.position.distanceTo(b.p.pos))
   }
 }
-// Craters: a scorched dish and its thrown-out rim where a spire stood, laid on the ground as a decal.
+// Craters: the ground blown out where your crash broke a spire (or met the ground hard in FREE ROAM). A bowl
+// with its rim thrown up, drawn as the ground itself (World.groundLook: its own rock in the steep walls, scree on
+// the slopes), the ground cut away over it (CRATER_U) and the scatter cleared round it; soot over it, the floor
+// glowing at first and cooling. Visual only, and only until your repair: it sinks back level as the ship
+// rebuilds, and then nothing is left drawing. One at a time.
+const CR_U = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.78, 0.86, 0.93, 1, 1.06, 1.13, 1.22, 1.33, 1.46, 1.6, 1.76, 2]
+const CR_N = 56, CR_V = CR_U.length * CR_N
+const craterGeo = new THREE.BufferGeometry()
+{
+  const idx: number[] = []
+  craterGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CR_V * 3), 3).setUsage(THREE.DynamicDrawUsage))
+  craterGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(CR_V * 3), 3).setUsage(THREE.DynamicDrawUsage))
+  craterGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(CR_V * 2), 2))
+  for (let i = 0; i < CR_U.length - 1; i++) for (let j = 0; j < CR_N; j++) {
+    const a = i * CR_N + j, b = i * CR_N + ((j + 1) % CR_N), c = (i + 1) * CR_N + j, d = (i + 1) * CR_N + ((j + 1) % CR_N)
+    idx.push(a, b, c, b, d, c)
+  }
+  craterGeo.setIndex(idx)
+}
+const craterBowl = new THREE.Mesh(craterGeo, world.craterLook())
 const craterMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-  uniforms: { uSeed: { value: 0 } },
+  uniforms: { uA: { value: 0 }, uHot: { value: 0 }, uT: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */ `
+    uniform float uA; uniform float uHot; uniform float uT;
     varying vec2 vUv;
+    float cHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float cNoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), f.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
     void main() {
+      // (|q| is 1 at the mesh's edge, twice the crater's radius out; its rim is at 0.5.)
       vec2 q = vUv * 2.0 - 1.0;
-      float ang = atan(q.y, q.x), r = length(q) + 0.05 * sin(ang * 7.0 + 1.1) + 0.035 * sin(ang * 13.0 + 2.3);
-      float dish = 1.0 - smoothstep(0.2, 0.62, r);                     // the scorched floor, darkest in the middle
-      float lip = exp(-pow((r - 0.66) / 0.13, 2.0)) * 0.42;            // the thrown-out rim: soft, a little lighter
-      float rays = pow(0.5 + 0.5 * sin(ang * 23.0 + 2.0 * sin(ang * 5.0)), 6.0) * smoothstep(0.5, 0.66, r) * (1.0 - smoothstep(0.7, 1.0, r));
-      float ash = (1.0 - smoothstep(0.45, 1.0, r)) * 0.45;             // soot spread round it
-      vec3 c = mix(vec3(0.035, 0.026, 0.022), vec3(0.22, 0.15, 0.1), lip / 0.42);
-      float a = max(dish * 0.93, max(lip, max(rays * 0.4, ash)));
-      gl_FragColor = vec4(c, a * (1.0 - smoothstep(0.92, 1.0, r)));
+      float ang = atan(q.y, q.x), r = length(q) + 0.03 * sin(ang * 7.0 + 1.1) + 0.02 * sin(ang * 13.0 + 2.3);
+      float bed = 1.0 - smoothstep(0.08, 0.4, r);                       // the floor: blackest
+      float wall = 1.0 - smoothstep(0.36, 0.53, r);                     // soot up the walls, the rock through it
+      float rays = pow(0.5 + 0.5 * sin(ang * 23.0 + 2.0 * sin(ang * 5.0)), 6.0) * smoothstep(0.5, 0.56, r) * (1.0 - smoothstep(0.62, 0.95, r));
+      float ash = (1.0 - smoothstep(0.5, 0.9, r)) * 0.3;
+      vec3 c = vec3(0.035, 0.028, 0.024);
+      float a = max(max(bed * 0.82, wall * 0.45), max(rays * 0.45, ash));
+      // Fresh, the floor still glows in molten patches, cooling to black (from the edges in).
+      float mol = cNoise(q * 14.0 + vec2(uT * 0.3, 0.0)) * 0.65 + cNoise(q * 37.0 - vec2(0.0, uT * 0.5)) * 0.35;
+      float glow = smoothstep(0.62, 0.9, mol + uHot * 0.35 - r * 2.2) * uHot * (1.0 - smoothstep(0.06, 0.22, r));
+      c += vec3(1.5, 0.32, 0.05) * glow;
+      a = max(a, glow);
+      gl_FragColor = vec4(c, a * uA * (1.0 - smoothstep(0.92, 1.0, r)));
     }`,
 })
-const craterGroup = new THREE.Group()
-scene.add(craterGroup)
-function addCrater(x: number, z: number, radius: number): void {
-  if (craterGroup.children.length >= 6) { const old = craterGroup.children[0] as THREE.Mesh; craterGroup.remove(old); old.geometry.dispose() }
-  const N = 20, g = new THREE.PlaneGeometry(radius * 2, radius * 2, N, N)
-  g.rotateX(-Math.PI / 2)
-  const pa = g.attributes.position as THREE.BufferAttribute
-  for (let i = 0; i < pa.count; i++) { const px = x + pa.getX(i), pz = z + pa.getZ(i); pa.setXYZ(i, px, groundH(px, pz) + 0.35, pz) }
-  g.computeBoundingSphere()
-  const m = new THREE.Mesh(g, craterMat)
-  m.renderOrder = 1
-  craterGroup.add(m)
+const craterScorch = new THREE.Mesh(craterGeo, craterMat)
+for (const m of [craterBowl, craterScorch]) { m.frustumCulled = false; m.visible = false; scene.add(m) }
+craterScorch.renderOrder = 1
+const crater = { on: false, x: 0, z: 0, R: 0, k: 0, grow: true, hot: 0, sink: 0, dirty: false, px: new Float32Array(CR_V), pz: new Float32Array(CR_V), gh: new Float32Array(CR_V), prof: new Float32Array(CR_V) }
+/** Blow a crater of radius `R` (its rim) at (x, z): it opens over ~0.3 s, behind the blast. */
+function addCrater(x: number, z: number, R: number): void {
+  Object.assign(crater, { on: true, x, z, R, k: 0, grow: true, hot: 1, sink: 0, dirty: true })
+  const ph = [0, 0, 0, 0].map(() => Math.random() * 6.283)
+  const uv = craterGeo.attributes.uv as THREE.BufferAttribute
+  // Depth 0.3 R below the ground, the rim 0.08 R above it, the thrown-out rock thinning to nothing at 2 R
+  // (a little under the ground at its edge: the ground wins there, no seam).
+  const Hr = 0.08 * R, T = 0.3 * R + Hr
+  for (let i = 0; i < CR_U.length; i++) for (let j = 0; j < CR_N; j++) {
+    const v = i * CR_N + j, th = (j / CR_N) * Math.PI * 2, u = CR_U[i]
+    const m = 1 + 0.045 * Math.sin(3 * th + ph[0]) + 0.025 * Math.sin(7 * th + ph[1]), r = u * R * m
+    const px = x + r * Math.cos(th), pz = z + r * Math.sin(th)
+    crater.px[v] = px; crater.pz[v] = pz; crater.gh[v] = groundH(px, pz)
+    const h = u <= 1 ? T * (u * u - 1) + Hr : (Hr * (1 / u ** 3 - 0.125)) / 0.875 - 0.45 * THREE.MathUtils.smoothstep(u, 1.7, 2)
+    // Rubble: lumps in the floor, the walls and the rim, fewer out on the thrown-out rock.
+    const rough = (Math.sin(th * 11 + ph[2] + u * 7) * 0.5 + Math.sin(th * 23 + u * 13 + ph[3]) * 0.3) * 0.035 * R * (1 - THREE.MathUtils.smoothstep(u, 1.25, 1.9))
+    crater.prof[v] = h + (u > 0 ? rough : 0)
+    uv.setXY(v, (px - x) / (4 * R) + 0.5, (pz - z) / (4 * R) + 0.5)
+  }
+  uv.needsUpdate = true
+  CRATER_U.uCrater.value.set(x, z, R * 1.02, 0)
+}
+function craterOff(): void {
+  crater.on = false
+  craterBowl.visible = craterScorch.visible = false
+  CRATER_U.uCrater.value.w = 0
+}
+/** The crater sinking back level (k 1 → 0): with your repair, or after FREE ROAM's respawn. */
+function craterSink(k: number): void { if (crater.on) { crater.grow = false; crater.k = k; crater.dirty = true } }
+function updateCrater(dt: number, t: number): void {
+  if (!crater.on) return
+  if (crater.grow && crater.k < 1) { crater.k = Math.min(1, crater.k + dt / 0.3); crater.dirty = true }
+  if (crater.sink > 0) { crater.sink = Math.max(0, crater.sink - dt); craterSink(easeIO(crater.sink / 1.5)) }
+  if (!crater.grow && crater.k <= 0.003) { craterOff(); return }
+  crater.hot = Math.max(0, crater.hot - dt / 4)
+  const k = crater.grow ? 1 - (1 - crater.k) ** 3 : crater.k
+  if (crater.dirty) {
+    crater.dirty = false
+    const pa = craterGeo.attributes.position as THREE.BufferAttribute
+    for (let v = 0; v < CR_V; v++) pa.setXYZ(v, crater.px[v], crater.gh[v] + k * crater.prof[v], crater.pz[v])
+    pa.needsUpdate = true
+    craterGeo.computeVertexNormals()
+  }
+  craterMat.uniforms.uA.value = Math.min(1, k * 1.5)
+  craterMat.uniforms.uHot.value = crater.hot * k
+  craterMat.uniforms.uT.value = t
+  const on = k > 0.01
+  craterBowl.visible = craterScorch.visible = on
+  CRATER_U.uCrater.value.w = on ? 1 : 0
 }
 function clearCrashMarks(): void {
   fires.length = 0; blasts.length = 0
   stopRepair()
-  for (const c of [...craterGroup.children]) { craterGroup.remove(c); (c as THREE.Mesh).geometry.dispose() }
+  pieces.clear()
+  craterOff()
   world.restoreFixed()
   for (const [rk, i] of brokenRocks) rk.i = i
   brokenRocks.length = 0
@@ -765,7 +865,7 @@ function spireBroken(fi: number, p: Player): void {
   if (!it) return
   for (const rk of course.rocks) if (rk.i > -1e8 && Math.abs(rk.x - it.x) < 2 && Math.abs(rk.z - it.z) < 2) { brokenRocks.push([rk, rk.i]); rk.i = -1e9 }
   const g = groundH(it.x, it.z)
-  addCrater(it.x, it.z, Math.max(28, it.r * 2.2))
+  if (p === player) addCrater(it.x, it.z, THREE.MathUtils.clamp(it.r * 1.4 + p.crashSev * 2.5, 16, 34))
   addFire(it.x, g, it.z, 9, 1.2)
   if (camera.position.distanceTo(tmp.set(it.x, g, it.z)) > 4000) return
   const cv = p.crashVel, [c1, c2] = ROCK_COL[BIOME] ?? ROCK_COL.desert
@@ -807,22 +907,30 @@ scene.add(homeMesh)
 const homeFrom = Array.from({ length: HOME_N }, () => new THREE.Vector3()), homeTo = Array.from({ length: HOME_N }, () => new THREE.Vector3())
 const homeSpin = Array.from({ length: HOME_N }, () => new THREE.Vector3()), homeDelay = new Float32Array(HOME_N), homeSize = new Float32Array(HOME_N)
 const _hm = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _he = new THREE.Euler(), _hs = new THREE.Vector3(), _hp = new THREE.Vector3(), _hc = new THREE.Color()
+/** The wreck as it was drawn when the repair began: the ship flies from here to the line. */
+const repFromPos = new THREE.Vector3(), repFromRootQ = new THREE.Quaternion(), repFromBodyQ = new THREE.Quaternion()
+const _rq = new THREE.Quaternion(), _rp = new THREE.Vector3()
 function startRepair(): void {
   const me = race.racers[0]
+  const mc = visuals.get(player)!.craft
+  repFromPos.copy(mc.root.position); repFromRootQ.copy(mc.root.quaternion); repFromBodyQ.copy(mc.body.quaternion)
+  camBlendStart()
   repairDmg = Math.min(0.95, 0.4 + player.crashSev * 0.12 + (player.dead || player.hull <= 0 ? 0.15 : 0))
   // Repaired mid-tumble: the fire stays where the wreck was, not in front of the rebuilt ship.
   if (player.crashing) addFire(player.pos.x, groundH(player.pos.x, player.pos.z), player.pos.z, 7, 0.9)
   race.repair(me)
   race.holdMe = true
   reassembleT = 0; repairReq = false; repairRest = 0
-  const h = player.heading, fx0 = Math.sin(h), fz0 = Math.cos(h), paint = PAINTS[0]
+  pieces.beginHome(mc)
+  // (What the crash left goes with it: its fires die down as the ship rebuilds, the crater sinks — updateRepair.)
+  for (const f of fires) f.life = Math.min(f.life, f.t + 1.5)
+  const paint = PAINTS[0]
   for (let i = 0; i < HOME_N; i++) {
-    // From ahead and the sides (never from behind, past the camera — there a plate filled the screen), 8–24 m
-    // out and up off the ground, home to a place on the hull (the ship's own frame).
-    const a = h + (Math.random() - 0.5) * Math.PI * 1.2, d = 8 + Math.random() * 16
-    homeFrom[i].set(player.pos.x + Math.sin(a) * d, player.pos.y + 1 + Math.random() * 8, player.pos.z + Math.cos(a) * d)
-    const lx = (Math.random() - 0.5) * 3.2, ly = (Math.random() - 0.3) * 0.8, lz = (Math.random() - 0.5) * 4.4
-    homeTo[i].set(player.pos.x + fz0 * lx + fx0 * lz, player.pos.y + 0.6 + ly, player.pos.z - fx0 * lx + fz0 * lz)
+    // The small plates: up off the ground round the wreck, 6–22 m out, home to a place on the hull (its own frame)
+    // as the ship flies — the big pieces come back the same way (src/hullbreak.ts).
+    const a = Math.random() * Math.PI * 2, d = 6 + Math.random() * 16
+    homeFrom[i].set(repFromPos.x + Math.sin(a) * d, repFromPos.y + 1 + Math.random() * 8, repFromPos.z + Math.cos(a) * d)
+    homeTo[i].set((Math.random() - 0.5) * 3.2, 0.6 + (Math.random() - 0.3) * 0.8, (Math.random() - 0.5) * 4.4)
     homeSpin[i].set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14)
     homeDelay[i] = (i / HOME_N) * 0.35
     homeSize[i] = 0.35 + Math.random() * 0.45
@@ -836,7 +944,13 @@ function startRepair(): void {
   for (const t of v.trail) t.reset()
   cam.snap(player.heading)
 }
-function stopRepair(): void { reassembleT = -1; homeMesh.count = 0; race.holdMe = false; repairLock = 0; repairReq = false; repairRest = 0; repairSince = 0 }
+function stopRepair(): void {
+  if (reassembleT >= 0) craterOff()
+  reassembleT = -1; homeMesh.count = 0; race.holdMe = false; repairLock = 0; repairReq = false; repairRest = 0; repairSince = 0
+  // (Whole again, whatever is still out — a piece that never made it home pops back rather than staying gone.)
+  const mc = visuals.get(player)?.craft
+  if (mc) { pieces.clear(mc); mc.setGone(0) }
+}
 /** The repair in the simulation (60 Hz; a replay repeats it): R (`r`, a recorded input), or by itself 1.2 s after
  *  the wreck comes to rest or 4.5 s after the crash, never inside the first 1.5 s; then the 1.5 s reassembly,
  *  your ship held, and the controls back — whatever you are already holding applies on that step. */
@@ -862,9 +976,12 @@ function updateRepair(dt: number, alpha: number): void {
     return
   }
   const t = Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)
+  const mc = visuals.get(player)!.craft
+  pieces.home(mc, t)
+  craterSink(1 - easeIO(t))
   for (let i = 0; i < HOME_N; i++) {
     const u = THREE.MathUtils.clamp((t - homeDelay[i]) / (1 - homeDelay[i]), 0, 1), e = easeIO(u)
-    _hp.lerpVectors(homeFrom[i], homeTo[i], e)
+    _hp.lerpVectors(homeFrom[i], _hs.copy(homeTo[i]).applyMatrix4(mc.body.matrixWorld), e)
     _hp.y += Math.sin(Math.PI * e) * 5
     _hq.setFromEuler(_he.set(homeSpin[i].x * (1 - e), homeSpin[i].y * (1 - e), homeSpin[i].z * (1 - e)))
     const k = homeSize[i] * (1 - 0.85 * THREE.MathUtils.smoothstep(e, 0.8, 1))
@@ -1024,7 +1141,7 @@ for (let i = PAINTS.length; i < race.racers.length; i++)
 // The field in every style: each rival its own livery and finish.
 PAINTS.forEach((p, i) => { if (i > 0) { p.livery = (i * 3) % LIVERIES.length; p.finish = (i * 2) % FINISHES.length } })
 const savePaint = () => { try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
-interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean }
+interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
@@ -1061,6 +1178,7 @@ for (const [i, r] of race.racers.entries()) {
   }
 }
 const myCraft = visuals.get(player)!.craft
+pieces.protect = myCraft
 // Your best run's ghost (every race mode): its own craft in your ship, see-through, never simulated.
 const ghostP = new Player()
 {
@@ -1094,6 +1212,7 @@ race.racers.forEach((r, i) => {
     if (r.p.hitFixed >= 0) spireBroken(r.p.hitFixed, r.p)
     const dist = camera.position.distanceTo(r.p.pos)
     if (dist > 3000) return
+    if (dist < 1500) tearHull(r.p, sev, nx, nz, destroyed)
     // Everything goes the way the wreck goes: its pieces, sparks and fire carry its velocity after the hit (they
     // carried the speed before it — a Mach 10 hit sent the debris off at Mach 10 while the wreck stopped short).
     const v = r.p.crashVel
@@ -1129,6 +1248,7 @@ race.racers.forEach((r, i) => {
     fx.dust(r.p.pos.x, g, r.p.pos.z, r.p.vel.x * 0.3, r.p.vel.z * 0.3, Math.round(6 + impact / 4), 8 + impact * 0.2, 20 + impact * 0.3)
     sparks(r.p.pos.x, g + 0.5, r.p.pos.z, r.p.vel, Math.round(impact / 2), 0.8)
     if (impact > 25) wreckage.burst(r.p.pos.x, g + 1, r.p.pos.z, r.p.vel.x, 5, r.p.vel.z, 3, 35, paint.body, paint.trim)
+    if (impact > 30 && r.p.crashing && dist < 1500 && Math.random() < 0.4) tearMore(r.p)
     // Each hard bounce: a fresh burst of fire and a ring in the sand.
     if (impact > 18) { fx.explosion(r.p.pos.x, g + 2, r.p.pos.z, r.p.vel.x * 0.4, 6, r.p.vel.z * 0.4, 0.35 + impact / 120); shock.ground(r.p.pos.x, r.p.pos.z, 0.25 + impact / 200, 0.7, true) }
     sound.bounce(Math.min(1, impact / 60), mine ? 0 : dist)
@@ -2657,7 +2777,7 @@ function freeHurt(dmg: number): void {
 }
 /** Wrecked: the explosion, the craft gone, and in two seconds a fresh one in the air where you last
  *  were safe. No lives, no game over — FREE ROAM is for trying things. */
-function freeCrash(): void {
+function freeCrash(ground = false): void {
   if (freeWreckT > 0 || freeGhost > 0) return
   const v = freeAir ? flight.vel : player.vel
   // The wreck tumbles on with its momentum, the crash camera on it, until the respawn. (It used to vanish
@@ -2674,11 +2794,16 @@ function freeCrash(): void {
   flash('WRECKED')
   freeHull = 0
   freeWreckT = 3
+  // Into the ground hard enough: a crater where it hit (gone again after the respawn).
+  const sp = Math.hypot(v.x, v.y, v.z)
+  if (ground && sp > 350) addCrater(player.pos.x, player.pos.z, 10 + Math.min(4, sp / 600) * 5)
 }
 function freeRespawn(): void {
   const x = freeSafe.ok ? freeSafe.x : player.pos.x, z = freeSafe.ok ? freeSafe.z : player.pos.z
   const h = freeSafe.ok ? freeSafe.h : player.heading
   player.reset(x, z, h, 2) // (clears the wreck: dead, spinning, crashing)
+  if (crater.on) crater.sink = 1.5
+  for (const f of fires) f.life = Math.min(f.life, f.t + 1.5)
   takeOff(0, true)
   // Up in the air, Mach 2, level: the glide brings you down from there.
   flight.reset(x, z, h, 0, 2)
@@ -2715,7 +2840,7 @@ function freeGround(): void {
   if (vn > 100) freeEvent('ground', vn, dive)
   // (Not flying by choice — an automatic handover gliding you down — the hover catches any touch, as it
   //  does a hop: a W-only drive never hurts.)
-  if (freeGhost <= 0 && !freeAuto && ((vn > 700 && dive > Math.PI / 4) || vn > 1600)) { freeCrash(); return }
+  if (freeGhost <= 0 && !freeAuto && ((vn > 700 && dive > Math.PI / 4) || vn > 1600)) { freeCrash(true); return }
   if (vn > 200 && !freeAuto) {
     freeHurt((vn - 200) * 0.2)
     flight.speed *= 0.85
@@ -3445,7 +3570,10 @@ function rebase(): void {
   darts.shift(dx, dz)
   fx.shift(dx, dz)
   wreckage.shift(dx, dz)
-  craterGroup.position.x += dx; craterGroup.position.z += dz
+  pieces.shift(dx, dz)
+  repFromPos.x += dx; repFromPos.z += dz
+  for (const h of homeFrom) { h.x += dx; h.z += dz }
+  if (crater.on) { crater.x += dx; crater.z += dz; for (let v = 0; v < CR_V; v++) { crater.px[v] += dx; crater.pz[v] += dz } crater.dirty = true; CRATER_U.uCrater.value.x += dx; CRATER_U.uCrater.value.y += dz }
   for (const f of fires) { f.x += dx; f.z += dz }
   shock.shift(dx, dz)
   freeSafe.x += dx; freeSafe.z += dz
@@ -3737,6 +3865,14 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // A wreck: tumbling, destroyed, or yours at rest until its repair (RACE) or respawn (FREE ROAM) — it stayed a
   // wreck only while it moved, and lay there clean and white in its own fire.
   const wreck = p.crashing || p.dead || (isMe && ((mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)))
+  const repairing = isMe && reassembleT >= 0
+  // Whole again (a rival's respawn, FREE ROAM's, a restart): the hull back, its pieces shrink away where they lie.
+  if (craft.gone && !wreck && !repairing) { pieces.release(craft); craft.setGone(0) }
+  // (Pieces gone, your ship casts no sun shadow — the shadow pass would draw the whole hull: the blob stays.)
+  if (isMe) {
+    const cast = !craft.gone
+    if (cast !== v.casting) { v.casting = cast; if (cast) markCasters(craft.root); else craft.root.traverse((o) => o.layers.disable(CASTER_LAYER)) }
+  }
   craft.setChar(p.crashing ? Math.min(1, p.crashT / 0.9) : wreck ? 1 : mend)
   // Torn open where its pieces came away: more the harder it hit, most when destroyed (src/craft.ts); while it
   // reassembles the holes close as its pieces come home.
@@ -3748,18 +3884,29 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (At rest a wreck keeps the attitude its tumble ended in — it sat back up level, hovering, its engines lit.)
   if (wreck) craft.body.rotation.set(p.crashRot.x, p.crashRot.y, p.crashRot.z)
   else craft.body.rotation.set(THREE.MathUtils.lerp(p.prevPitch, p.pitch, alpha) + wob * 0.6, 0, -THREE.MathUtils.lerp(p.prevBank, p.bank, alpha) + roll + wob)
+  // The repair: the ship flies from where the wreck lay to its place on the line, over an arc, righting itself
+  // on the way — eased in and out (it used to vanish there and appear here).
+  if (repairing) {
+    const e = easeIO(Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD))
+    _rp.copy(craft.root.position)
+    const d = Math.hypot(_rp.x - repFromPos.x, _rp.z - repFromPos.z)
+    craft.root.position.lerpVectors(repFromPos, _rp, e)
+    craft.root.position.y += Math.sin(Math.PI * e) * Math.min(30, 3 + d * 0.05)
+    _rq.copy(craft.root.quaternion); craft.root.quaternion.slerpQuaternions(repFromRootQ, _rq, e)
+    _rq.copy(craft.body.quaternion); craft.body.quaternion.slerpQuaternions(repFromBodyQ, _rq, e)
+  }
   // Suspension squash on landing; a slow float bob on the ground effect.
   const bob = p.airborne || wreck ? 0 : Math.sin(time * 1.9 + p.pos.x * 0.001) * 0.16 + Math.sin(time * 3.1) * 0.05
   craft.body.position.y = -p.squash * 0.55 + bob
   craft.body.scale.set(1 + p.squash * 0.04, 1 - p.squash * 0.1, 1)
   craft.root.updateMatrixWorld(true)
   craft.lod(camera.position)
-  const throttle = wreck ? 0 : 0.3 + 0.7 * p.throttle
+  const throttle = wreck || repairing ? 0 : 0.3 + 0.7 * p.throttle
   craft.setFlames(throttle, p.boost, time + (isMe ? 0 : p.pos.x * 0.01))
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
   if (!isMe) { const rc = rivalCols.get(p); if (rc) craft.setFlameTint(rc, 0.55) }
   else craft.setDriftTint(p.drift >= 2 ? 2 : 1, isMe && p.drift >= 0.9 && !p.burning ? Math.min(1, (p.drift - 0.9) * 4) * (0.75 + 0.25 * Math.sin(time * 30)) : 0)
-  if (p.dead) return
+  if (p.dead || repairing) return
   const near = camera.position.distanceToSquared(tmp) < 1500 * 1500
   for (let i = 0; i < v.trail.length; i++) {
     nozzleW.copy(craft.nozzles[v.trail.length === 1 ? 1 : i]).applyMatrix4(craft.body.matrixWorld)
@@ -4245,7 +4392,9 @@ function frame(now: number): void {
   fx.camVel.copy(player.vel)
   fx.update(dt)
   wreckage.update(dt)
+  pieces.update(dt)
   updateFires(dt)
+  updateCrater(dt, time)
   updateRepair(realDt, alpha)
   shock.update(dt)
   for (const v of visuals.values()) { for (const t of v.trail) t.build(camera.position); for (const t of v.vapour) t.build(camera.position) }
@@ -5119,6 +5268,8 @@ const wreckCount = wreckage.mesh.count
 ;wreckage.mesh.count = 1
 // (The crash's own: a crater decal and the repair's homing pieces — linked here, not at a first crash mid-race.)
 addCrater(player.pos.x, player.pos.z + 40, 20)
+;crater.k = 1
+updateCrater(0, 0)
 ;homeMesh.count = 1
 bootMark('pre-compile')
 /**
@@ -5220,7 +5371,7 @@ bootMark('map')
 for (const o of hidden) o.visible = false
 for (const o of culled) o.frustumCulled = true
 ;wreckage.mesh.count = wreckCount
-for (const c of [...craterGroup.children]) { craterGroup.remove(c); (c as THREE.Mesh).geometry.dispose() }
+craterOff()
 ;homeMesh.count = 0
 renderer.clear()
 post.render(0.016)
@@ -5339,7 +5490,9 @@ const g = {
     tier, detail: detailCut, scale: renderScale, dyn: +dynScale.toFixed(2), px: [renderer.domElement.width, renderer.domElement.height], hull: Math.round(player.hull), air: player.airborne, agl: +player.agl.toFixed(1),
     place: race.racers[0].place, crashing: player.crashing, burning: player.burning, slip: +(player.slip * 57.3).toFixed(1), spin: +player.spin.toFixed(2), drift: +player.drift.toFixed(2), yaw: +player.yawRate.toFixed(2), lap: race.lapOf(race.racers[0]), passed: race.racers[0].passed, race: race.state, particles: fx.glow.count + fx.smoke.count,
   }),
-  player, race, course, combat, flight, fc, CFG, world, scene, camera, post, fx, input, wreckage, shards, scatter,
+  player, race, course, combat, flight, fc, CFG, world, scene, camera, post, fx, input, wreckage, shards, scatter, myCraft, hullPieces: pieces,
+  /** Tests: the crater (on, how far open 0–1, radius, the ground's hole on). */
+  craterState: () => ({ on: crater.on, k: +crater.k.toFixed(3), R: Math.round(crater.R), hole: CRATER_U.uCrater.value.w }),
   spaceOff: (v: boolean) => { spaceOff = v },
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },

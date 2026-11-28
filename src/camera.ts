@@ -67,14 +67,21 @@ export class ChaseCam {
   private readonly crashVel = new THREE.Vector3()
   private readonly crashRel = new THREE.Vector3()
   private inCrash = false
+  /** This crash went through a spire: the camera out ahead of the wreck, looking back along its path. */
+  private lookBack = false
   /** The wreck at rest, waiting for its repair or respawn: the crash camera stays on it (main.ts). */
   holdCrash = false
-  private crashCam(dt: number, time: number, _p: Player, at: THREE.Vector3, world: World): void {
+  private crashCam(dt: number, time: number, p: Player, at: THREE.Vector3, world: World): void {
     const cam = this.camera
     if (!this.inCrash) {
       this.inCrash = true
       // Behind the line it was travelling, and off to one side: you see the hit and the tumble.
       this.crashDir.set(Math.sin(this.yaw.x), 0, Math.cos(this.yaw.x))
+      // Through a spire it carries on, fast: then out ahead of it, looking back — the wreck tumbling at you,
+      // the blast and the crater it left behind it. (From behind, the crater was under and then behind you.)
+      const cv = p.crashVel, ch = Math.hypot(cv.x, cv.z)
+      this.lookBack = p.crashThrough && ch > 50
+      if (this.lookBack) this.crashDir.set(-cv.x / ch, 0, -cv.z / ch)
       this.crashRel.copy(cam.position).sub(at)
       this.crashVel.set(0, 0, 0)
     }
@@ -83,9 +90,12 @@ export class ChaseCam {
     // A slow orbit round the wreck while it tumbles.
     this.crashDir.applyAxisAngle(_up, dt * 0.45)
     const side = _tmp.set(this.crashDir.z, 0, -this.crashDir.x)
-    const want = _pos.copy(this.crashDir).multiplyScalar(-22).addScaledVector(side, 12)
-    want.y = 5
-    const w = 2.4
+    // (Looking back: higher and wider, quicker there — the crater is a bowl on the ground behind the wreck, seen
+    //  only from above it, and only for the second or so before the wreck has left it far behind.)
+    const lb = this.lookBack
+    const want = _pos.copy(this.crashDir).multiplyScalar(lb ? -26 : -22).addScaledVector(side, lb ? 16 : 12)
+    want.y = lb ? 11 : 5
+    const w = lb ? 3.4 : 2.4
     for (const k of ['x', 'y', 'z'] as const) {
       const d = this.crashRel[k] - want[k]
       const tmp = (this.crashVel[k] + w * d) * dt
@@ -94,6 +104,12 @@ export class ChaseCam {
       this.crashVel[k] = (this.crashVel[k] - w * tmp) * e
     }
     this.crashPos.copy(at).add(this.crashRel)
+    // Never inside rock (another spire beside the wreck's path): in toward the wreck until clear.
+    const n = world.near(this.crashPos.x, this.crashPos.z, this.crashPos.y, 6, this.obs)
+    for (let i = 0; i < n; i++) {
+      const o = this.obs[i]
+      for (let k = 0; k < 8 && Math.hypot(this.crashPos.x - o.x, this.crashPos.z - o.z) < o.cr + 3; k++) this.crashPos.lerp(at, 0.25)
+    }
     this.crashPos.y = Math.max(this.crashPos.y, groundH(this.crashPos.x, this.crashPos.z) + 2)
     cam.position.copy(this.crashPos)
     cam.up.set(0, 1, 0)

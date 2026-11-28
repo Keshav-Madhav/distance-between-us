@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import { refined, swapLater } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
-import { BIOME, MOUND_U, TERRAIN_GLSL } from './terrain'
+import { BIOME, CRATER_U, MOUND_U, TERRAIN_GLSL } from './terrain'
 
 type Build = () => THREE.BufferGeometry
 interface Kind { name: string; build: Build; cell: number; grid: number; density: number; scale: [number, number]; glow?: boolean; tilt?: number; seed: number; where?: 'land' | 'river'; near?: number; far?: boolean; debris?: boolean }
@@ -328,6 +328,7 @@ export class Scatter {
       s.uniforms.uScatOn = this.on
       Object.assign(s.uniforms, kU)
       Object.assign(s.uniforms, MOUND_U)
+      s.uniforms.uCrater = CRATER_U.uCrater
       const head = `${TERRAIN_GLSL}
 attribute vec2 aCell;
 uniform vec2 uScatCam;
@@ -341,6 +342,7 @@ uniform vec4 uTrackBox;
 uniform float uTrackOn;
 uniform float uNearAdd;
 uniform vec4 uK1, uK2, uK3, uK4;
+uniform vec4 uCrater;
 float scHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 vec3 scPos; float scS; float scA; float scT;`
       const place = `{
@@ -359,6 +361,8 @@ vec3 scPos; float scS; float scA; float scT;`
         float keep = step(h1, dens) * (1.0 - smoothstep(uScatR * 0.72, uScatR * 0.96, d)) * uScatOn;
         if (uK4.x > 0.5) keep *= uK4.x < 1.5 ? 1.0 - step(uNearR, d) : step(uNearR, d);
         if (uK3.y > 0.5) keep *= 1.0 - smoothstep(0.25, 0.6, wear.r);
+        // (Blown away round a crater: main.ts.)
+        if (uCrater.w > 0.5 && length(xz - uCrater.xy) < uCrater.z * 1.4) keep = 0.0;
         if (uK3.w > 0.5) keep *= 1.0 - smoothstep(0.05, 0.4, wear.b); // (tall ones only outside the corridor)
         // View cull (see update): the instance's angular half-width widens the cone a little.
         { vec2 dv = xz - uScatC; float dl = length(dv);

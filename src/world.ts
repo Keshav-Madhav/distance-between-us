@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE } from './config'
-import { BIOME, groundBase, groundH, LIGHT, MOUND_U, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, CRATER_U, groundBase, groundH, LIGHT, MOUND_U, SUN_DIR, WORLD_FADE } from './terrain'
 import { ICE_VARIANTS, iceGeometry } from './ice'
 import { LAVA_VARIANTS, lavaGeometry } from './lava'
 import { FOREST_VARIANTS, forestGeometry } from './forest'
@@ -373,7 +373,7 @@ const RING2_C = { value: new THREE.Vector2() }
 function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     defines: mode ? { LAND_MODE: mode } : {},
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, uSnap: snap, uDrop: { value: drop }, tRock: TEX.tRock, uRing2C: RING2_C },
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, uSnap: snap, uDrop: { value: drop }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
@@ -399,6 +399,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 w = position;
           vN = normalize(normal);
           vH = w.y; vLand = 60.0; vRiver = 0.0;
+          #if LAND_MODE == 5
+          // A crater's bowl (main.ts): the ground's own cover, its wear too, on the floor and the thrown-out rim —
+          // the land's rock and scree only in the steep walls. (As land all over, the whole bowl read as a
+          // brighter patch laid on the ground.)
+          vLand = 60.0 * smoothstep(0.88, 0.68, vN.y);
+          #endif
           float d = length(w.xz - cameraPosition.xz);
           w.y -= uWorldFade.z * d * d / ${(2 * PLANET_R).toFixed(1)};
           vW = w;
@@ -473,7 +479,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       ${FBMT_GLSL}
       uniform vec4 uTrackBox;
       uniform float uTrackOn;
-      #if defined(LAND_MODE) && LAND_MODE >= 3
+      #if defined(LAND_MODE) && LAND_MODE >= 3 && LAND_MODE != 5
       #define uTrackOn 0.0
       #endif
       varying vec3 vW;
@@ -483,6 +489,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vLand;
       uniform sampler2D tRock;
       uniform vec2 uRing2C;
+      uniform vec4 uCrater;
       ${SPACE_FN}
       // The coordinate along an upright face (m), from four upright planes 45 degrees apart — the one the face
       // is most nearly in mostly, each pointed the same way along it. (From two planes, on a face turned half-way
@@ -500,6 +507,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       }
       void main() {
         if (worldCutGround(vW, gl_FragCoord.xy)) discard;
+        #if !defined(LAND_MODE) || LAND_MODE < 3
+        // A crater (main.ts): the ground cut away under its rim, its bowl drawn there. (The shader already
+        // discards, for the climb to space: no early depth test is lost by a second.)
+        if (uCrater.w > 0.5) { vec2 cq = vW.xz - uCrater.xy; if (dot(cq, cq) < uCrater.z * uCrater.z) discard; }
+        #endif
         vec2 p = vW.xz;
         vec3 n = normalize(vN);
         float h0 = vH;
@@ -1516,6 +1528,8 @@ export class World {
   private ringMidLow: THREE.Mesh | null = null
   /** A material that draws a mesh of its own as this world's ground (its look; the mesh's own heights). */
   groundLook(): THREE.ShaderMaterial { return terrainMaterial(this.ground, { value: new THREE.Vector2() }, 0, 3) }
+  /** A crater's bowl (main.ts): its own mesh drawn as the ground, worn track and all; rock in its steep walls. */
+  craterLook(): THREE.ShaderMaterial { return terrainMaterial(this.ground, { value: new THREE.Vector2() }, 0, 5) }
   /** The ground's look for the gorge's arches: rock all over, the world's cap on top. */
   archLook(): THREE.ShaderMaterial { return terrainMaterial(this.ground, { value: new THREE.Vector2() }, 0, 4) }
   /** Ask every wrapped item's veto again (the gorge's land has arrived: what may stand where has changed). */

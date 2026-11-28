@@ -92,22 +92,45 @@ A hard hit into rock (more than 300 m/s into it) isn't a deflection, it's a wrec
   shatters it. The spire is gone from the scene and from every collision, the rivals' line and the
   minimap until the race restarts, and the wreck carries on through at about half its speed. Air drag
   slows it before it lands. Mesas, buttes and canyon walls are too big to break.
-- **Visuals:** it burns and trails thick smoke, and real hull fragments in its paint scheme fly off
-  with their own physics. The hull itself tears open where they came away (holes with glowing edges,
-  scorch), more the harder it hit; it stays a wreck at rest, lying as it landed, engines dark. The
-  first blast is followed by a few more on the wreck over about 1.5 s. Where it hit, a scorched
-  crater (at most six at a time) keeps burning: low flames and dark smoke columns.
+- **Torn apart:** every hull is cut into the same regions by its own size (src/craft.ts): the nose,
+  each wing's tip and inner part, the tail, the core. A crash tears whole regions off. The impact
+  side's wing, or the nose head-on, goes first; harder hits take the nose, a whole wing, the other
+  tip and the tail. A hard bounce can take one more. A torn region collapses out of the hull in the
+  vertex shader, so the silhouette changes at no cost. It flies off as a piece of its own
+  (src/hullbreak.ts): the same triangles and materials, the wreck's velocity plus a kick outward,
+  tumbling, slowed harder by the air than the wreck, bouncing and skidding to rest, smoking. The
+  cuts zig-zag. Along them the hull and the piece are torn: a ragged edge, charred back, glowing.
+  Pieces are capped at 12, and yours are never the ones dropped. Your ship casts no sun shadow
+  while it has pieces off, since the shadow pass would draw the whole hull.
+- **Visuals:** it burns and trails thick smoke, and small plates in its paint scheme fly off with
+  their own physics. The hull is holed and scorched, more the harder it hit. It stays a wreck at
+  rest, lying as it landed, engines dark. The first blast is followed by a few more on the wreck
+  over about 1.5 s.
+- **Crater (yours):** where you broke a spire, or met the ground hard in FREE ROAM, the ground is
+  blown out. It's a radial bowl mesh, 0.3 R deep, with its rim thrown up 0.08 R and rubble out to
+  2 R. It is drawn as the ground itself (LAND_MODE 5: the ground's cover and track wear on the
+  floor and rim, the land's rock in the steep walls). The terrain is cut away over it, through the
+  shader's existing discard (CRATER_U), and the scatter is cleared round it. Soot lies over it,
+  and the floor glows molten at first and cools. It opens in about 0.3 s behind the blast. It's
+  visual only, one at a time, and lasts until your repair: it sinks back level as the ship
+  rebuilds, or after FREE ROAM's respawn, and then draws nothing. Fires die down with the repair
+  too.
 - **Feel:** slow motion with a muffled mix and a layered crash sound (sub thud, crunch, metal ring,
   debris clatter).
 - **Crash cam:** it holds an offset from the wreck, behind and to one side, and stays on it until
-  the repair (RACE) or the respawn (FREE ROAM).
+  the repair (RACE) or the respawn (FREE ROAM). Through a spire, it swings out ahead of the wreck,
+  higher and wider, and looks back along its path at the blast and the crater. It never goes
+  inside rock.
 - **After (rivals):** back on the line just ahead, ghosted for 2.5 s. A racer-on-racer T-bone at a
   closing speed of 700 m/s+ wrecks both.
 - **After (you), the repair:** for 1.5 s you watch the crash and R does nothing. This runs on real
   time, so the crash slow-mo doesn't stretch it. Then "R · REPAIR" shows. R repairs, even
   mid-tumble; left alone the wreck repairs 1.2 s after it comes to rest, or 4.5 s after the crash at
   the latest. The ship goes back on the line by the wreck, or to the last gate if destroyed. Its
-  pieces fly home over 1.5 s (eased) while it is held, then the controls are back. Whatever you are
+  ship flies from where the wreck lay to the line over an arc, righting itself, and its torn pieces
+  and plates fly home onto it as it goes. Each piece goes back on the hull as it arrives. All of
+  this takes 1.5 s, eased in and out. The camera eases from the crash camera to the chase camera.
+  Then the controls are back. Whatever you are
   already holding applies on that step. Everything except the 1.5 s look runs in the 60 Hz
   simulation, and R is recorded as input bit 8, so a run with a crash replays exactly.
 

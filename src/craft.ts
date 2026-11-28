@@ -48,7 +48,7 @@ const HOT_COLS: [number, number, number][] = [[1.5, 0.42, 0.1], [0.3, 0.7, 1.8],
  *  at a threshold set by uDmg), scorched round them, the torn rims glowing and flickering. Every lit part of the
  *  detailed ship carries it from the start (compiled at boot with the rest — a first crash links nothing);
  *  at uDmg 0 it is one branch. */
-type DmgU = { uDmg: { value: number }; uDmgSeed: { value: THREE.Vector3 }; uDmgT: { value: number } }
+type DmgU = { uDmg: { value: number }; uDmgSeed: { value: THREE.Vector3 }; uDmgT: { value: number }; uGone: { value: number } }
 const DMG_GLSL = `
 uniform float uDmg; uniform vec3 uDmgSeed; uniform float uDmgT;
 varying vec3 vDmgP;
@@ -58,14 +58,36 @@ float dmgNoise(vec3 x) {
   return mix(mix(mix(dmgHash(i), dmgHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(dmgHash(i + vec3(0.0, 1.0, 0.0)), dmgHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
              mix(mix(dmgHash(i + vec3(0.0, 0.0, 1.0)), dmgHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(dmgHash(i + vec3(0.0, 1.0, 1.0)), dmgHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
 }`
+/** The hull's regions torn away (src/hullbreak.ts): every triangle carries its region (aReg.x; a flying piece's
+ *  own copy 8 + region), the region across the nearest cut and how far that cut is (aReg.y, aReg.z). A region
+ *  gone (a bit of uGone) collapses to a point — the silhouette loses it, at no cost; the hull along the cut, and
+ *  the piece along its own, is torn: ragged, charred, the edge glowing. */
+const GONE_VERT = `
+      {
+        int gm = int(uGone + 0.5), own = int(aReg.x + 0.5);
+        if (own < 8 && ((gm >> own) & 1) == 1) transformed = vec3(0.0);
+        vTorn = 0.0;
+        if (gm > 0 && aReg.y > -0.5) {
+          bool nbGone = ((gm >> int(aReg.y + 0.5)) & 1) == 1;
+          if (own < 8 ? nbGone : !nbGone) vTorn = 1.0 - smoothstep(0.0, 0.6, aReg.z);
+        }
+      }`
 function damagePatch(m: THREE.Material, u: DmgU): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
   m.customProgramCacheKey = () => 'dmg-' + prevKey()
   m.onBeforeCompile = (sh, r) => {
     prev(sh, r)
     Object.assign(sh.uniforms, u)
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDmgP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDmgP = position;')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DMG_GLSL).replace('#include <dithering_fragment>', `#include <dithering_fragment>
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDmgP;\nattribute vec3 aReg;\nuniform float uGone;\nvarying float vTorn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDmgP = position;' + GONE_VERT)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DMG_GLSL + '\nvarying float vTorn;').replace('#include <dithering_fragment>', `#include <dithering_fragment>
+      if (vTorn > 0.001) {
+        // Torn off here: a ragged edge (cut by noise, not along the triangles), charred back from it, glowing.
+        float tn = dmgNoise(vDmgP * 7.0 + uDmgSeed) * 0.75 + dmgNoise(vDmgP * 19.0 + uDmgSeed.yzx) * 0.25;
+        float tt = vTorn * (0.55 + 0.75 * tn);
+        if (tt > 0.92) discard;
+        gl_FragColor.rgb *= 1.0 - 0.92 * smoothstep(0.15, 0.6, tt);
+        gl_FragColor.rgb += vec3(2.4, 0.62, 0.1) * smoothstep(0.72, 0.92, tt) * (0.65 + 0.35 * sin(uDmgT * 19.0 + tn * 41.0));
+      }
       if (uDmg > 0.001) {
         float n = dmgNoise(vDmgP * 3.5 + uDmgSeed) * 0.68 + dmgNoise(vDmgP * 9.0 + uDmgSeed.zxy) * 0.32;
         float cut = n - (1.0 - 0.48 * uDmg);
@@ -75,6 +97,17 @@ function damagePatch(m: THREE.Material, u: DmgU): void {
         gl_FragColor.rgb *= 1.0 - 0.88 * scorch;
         gl_FragColor.rgb += vec3(2.4, 0.62, 0.1) * edge * (0.65 + 0.35 * sin(uDmgT * 21.0 + n * 47.0)) * min(1.0, uDmg * 2.0);
       }`)
+  }
+}
+
+/** The unlit parts (lights, hot metal, neon): the gone regions only. */
+function gonePatch(m: THREE.Material, u: DmgU): void {
+  const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => 'gone-' + prevKey()
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    Object.assign(sh.uniforms, u)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aReg;\nuniform float uGone;\nvarying float vTorn;').replace('#include <begin_vertex>', '#include <begin_vertex>' + GONE_VERT)
   }
 }
 
@@ -108,8 +141,109 @@ const _rime = new THREE.Color(0xdcecf7)
 /** Each model's merged geometry, built once and shared by every craft flying it (ten racers rebuilt
  *  the same lofts: 760 ms of a world switch). Built in a worker (primeModels) so the page keeps
  *  drawing; built here if it is asked for first. Materials stay per craft (paint). */
-interface ModelGeo { hi: [string, THREE.BufferGeometry][]; lo: [string, THREE.BufferGeometry][]; spec: ModelArrays['spec'] }
+interface ModelGeo { hi: [string, THREE.BufferGeometry][]; lo: [string, THREE.BufferGeometry][]; spec: ModelArrays['spec']; cut: HullCut; pieces: HullPiece[] }
 const MODEL_CACHE = new Map<number, ModelGeo>()
+
+// ── the hull's regions: what a crash can tear off ──
+// Every ship is cut the same way, by its own size: the nose (front fifth), each wing's outer part (past 60% of
+// the half-span) and inner part (33–60%: with the side engine where it has one), the tail (the back sixth, in
+// the middle), the core. A crash takes whole regions — the silhouette changes — and each comes away as a piece
+// of the very same triangles (main.ts flies it, src/hullbreak.ts).
+export const REGION = { NOSE: 0, TIP_L: 1, TIP_R: 2, WING_L: 3, WING_R: 4, TAIL: 5, CORE: 7 } as const
+/** The pieces a crash can tear off, as region masks (x < 0 is _L). A wing is its tip and its inner part. */
+export const PIECE = { NOSE: 1 << 0, TIP_L: 1 << 1, TIP_R: 1 << 2, WING_L: (1 << 1) | (1 << 3), WING_R: (1 << 2) | (1 << 4), TAIL: 1 << 5, ROOT_L: 1 << 3, ROOT_R: 1 << 4 } as const
+/** (ROOT_*: a wing's inner part alone, for a second hit after its tip has gone.) */
+export const PIECES = [PIECE.NOSE, PIECE.TIP_L, PIECE.TIP_R, PIECE.WING_L, PIECE.WING_R, PIECE.TAIL, PIECE.ROOT_L, PIECE.ROOT_R]
+interface HullCut { noseZ: number; rearZ: number; outX: number; inX: number }
+interface HullPiece { mask: number; pivot: THREE.Vector3; parts: [string, THREE.BufferGeometry][]; radius: number }
+/** A torn line wanders: each cut zig-zags along its length (−1…1; a ship's cuts are its own, the same each time). */
+const jag = (t: number): number => 0.55 * Math.sin(t) + 0.3 * Math.sin(2.7 * t + 1.3) + 0.15 * Math.sin(6.1 * t + 0.4)
+/** The cuts where they are at this point: nose and tail across the ship (by x), the wing cuts along it (by z). */
+const cutNose = (c: HullCut, x: number): number => c.noseZ + 0.5 * jag(x * 1.7)
+const cutRear = (c: HullCut, x: number): number => c.rearZ + 0.4 * jag(x * 2.1 + 4)
+const cutOut = (c: HullCut, z: number, x: number): number => c.outX + 0.34 * jag(z * 1.9 + (x < 0 ? 5 : 0))
+const cutIn = (c: HullCut, z: number, x: number): number => c.inX + 0.26 * jag(z * 2.3 + (x < 0 ? 9 : 2))
+function regionOf(c: HullCut, x: number, z: number): number {
+  if (z > cutNose(c, x)) return REGION.NOSE
+  const ax = Math.abs(x)
+  if (ax > cutOut(c, z, x)) return x < 0 ? REGION.TIP_L : REGION.TIP_R
+  if (ax > cutIn(c, z, x)) return x < 0 ? REGION.WING_L : REGION.WING_R
+  if (z < cutRear(c, x)) return REGION.TAIL
+  return REGION.CORE
+}
+/** Each vertex: its triangle's region, and the nearest cut to another region — which, and how far (m). */
+function hullRegions(hi: [string, THREE.BufferGeometry][]): { cut: HullCut; pieces: HullPiece[] } {
+  let hx = 0, z0 = 1e9, z1 = -1e9
+  for (const [, g] of hi) {
+    const p = g.attributes.position.array as Float32Array
+    for (let i = 0; i < p.length; i += 3) { hx = Math.max(hx, Math.abs(p[i])); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]) }
+  }
+  const len = z1 - z0
+  const cut: HullCut = { noseZ: z1 - 0.2 * len, rearZ: z0 + 0.17 * len, outX: 0.6 * hx, inX: 0.33 * hx }
+  // Each cut as it runs past a point: which axis it crosses, and where.
+  const planes: [0 | 2, (x: number, z: number) => number][] = [
+    [2, (x) => cutNose(cut, x)], [2, (x) => cutRear(cut, x)],
+    [0, (_x, z) => cutOut(cut, z, 1)], [0, (_x, z) => -cutOut(cut, z, -1)],
+    [0, (_x, z) => cutIn(cut, z, 1)], [0, (_x, z) => -cutIn(cut, z, -1)],
+  ]
+  const regs = new Map<THREE.BufferGeometry, Float32Array>()
+  for (const [, g] of hi) {
+    const p = g.attributes.position.array as Float32Array, n = p.length / 3
+    const a = new Float32Array(n * 3)
+    for (let t = 0; t < n; t += 3) {
+      const o = t * 3
+      const r = regionOf(cut, (p[o] + p[o + 3] + p[o + 6]) / 3, (p[o + 2] + p[o + 5] + p[o + 8]) / 3)
+      for (let v = t; v < t + 3; v++) {
+        const x = p[v * 3], z = p[v * 3 + 2]
+        let nb = -1, nd = 0.6
+        const rv = regionOf(cut, x, z)
+        if (rv !== r) { nb = rv; nd = 0 }
+        else for (const [ax, atF] of planes) {
+          const at = atF(x, z)
+          const d = Math.abs((ax === 0 ? x : z) - at)
+          if (d >= nd) continue
+          const s = (ax === 0 ? x : z) < at ? 1 : -1
+          const r2 = ax === 0 ? regionOf(cut, at + s * 0.01, z) : regionOf(cut, x, at + s * 0.01)
+          if (r2 !== r) { nb = r2; nd = d }
+        }
+        a[v * 3] = r; a[v * 3 + 1] = nb; a[v * 3 + 2] = nd
+      }
+    }
+    g.setAttribute('aReg', new THREE.BufferAttribute(a, 3))
+    regs.set(g, a)
+  }
+  // The pieces: each one's triangles out of every part, about its own centre.
+  const pieces = PIECES.map((mask): HullPiece => {
+    const parts: [string, Float32Array, Float32Array, Float32Array][] = []
+    const c = new THREE.Vector3()
+    let cn = 0
+    for (const [key, g] of hi) {
+      const p = g.attributes.position.array as Float32Array, nm = g.attributes.normal.array as Float32Array, a = regs.get(g)!
+      const keep: number[] = []
+      for (let t = 0; t < p.length / 3; t += 3) if (mask & (1 << a[t * 3])) keep.push(t)
+      if (!keep.length) continue
+      const P = new Float32Array(keep.length * 9), N = new Float32Array(keep.length * 9), A = new Float32Array(keep.length * 9)
+      keep.forEach((t, k) => {
+        P.set(p.subarray(t * 3, t * 3 + 9), k * 9); N.set(nm.subarray(t * 3, t * 3 + 9), k * 9); A.set(a.subarray(t * 3, t * 3 + 9), k * 9)
+        for (let v = 0; v < 3; v++) { A[k * 9 + v * 3] += 8; c.x += P[k * 9 + v * 3]; c.y += P[k * 9 + v * 3 + 1]; c.z += P[k * 9 + v * 3 + 2]; cn++ }
+      })
+      parts.push([key, P, N, A])
+    }
+    c.divideScalar(Math.max(1, cn))
+    let radius = 0.5
+    const geos = parts.map(([key, P, N, A]): [string, THREE.BufferGeometry] => {
+      for (let i = 0; i < P.length; i += 3) { P[i] -= c.x; P[i + 1] -= c.y; P[i + 2] -= c.z; radius = Math.max(radius, Math.hypot(P[i], P[i + 1], P[i + 2])) }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3))
+      g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
+      g.setAttribute('aReg', new THREE.BufferAttribute(A, 3))
+      g.computeBoundingSphere()
+      return [key, g]
+    })
+    return { mask, pivot: c, parts: geos, radius }
+  })
+  return { cut, pieces }
+}
 function fromArrays(m: ModelArrays): ModelGeo {
   const geo = ([key, p, n]: [string, Float32Array, Float32Array]): [string, THREE.BufferGeometry] => {
     const g = new THREE.BufferGeometry()
@@ -118,7 +252,8 @@ function fromArrays(m: ModelArrays): ModelGeo {
     g.computeBoundingSphere()
     return [key, g]
   }
-  return { hi: m.hi.map(geo), lo: m.lo.map(geo), spec: m.spec }
+  const hi = m.hi.map(geo)
+  return { hi, lo: m.lo.map(geo), spec: m.spec, ...hullRegions(hi) }
 }
 function modelGeo(model: number): ModelGeo {
   let m = MODEL_CACHE.get(model)
@@ -275,6 +410,7 @@ export class Craft {
     mats.glow = this.glow
     mats.hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.42, 0.1) })
     mats.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(paint.trim).multiplyScalar(2.4) })
+    for (const k of ['glow', 'hot', 'neon']) gonePatch(mats[k], this.dmgU)
 
     this.mats = mats
     this.farLit.envMap = env
@@ -361,6 +497,9 @@ export class Craft {
     }
     for (const f of this.flames) { this.body.remove(f); f.geometry.dispose() }
     this.numbers = []
+    this.numGone = []
+    this.gone = 0
+    this.dmgU.uGone.value = 0
     this.flames = []
     const G = modelGeo(model)
     const spec = G.spec
@@ -451,7 +590,27 @@ export class Craft {
   private readonly charMats: { m: THREE.MeshStandardMaterial; base: THREE.Color }[] = []
   private char = 0
   private frost = 0
-  private readonly dmgU: DmgU = { uDmg: { value: 0 }, uDmgSeed: { value: new THREE.Vector3() }, uDmgT: { value: 0 } }
+  private readonly dmgU: DmgU = { uDmg: { value: 0 }, uDmgSeed: { value: new THREE.Vector3() }, uDmgT: { value: 0 }, uGone: { value: 0 } }
+  /** The regions torn off (bits of REGION): gone from the hull — the silhouette with them — and a racing
+   *  number on one goes too. */
+  gone = 0
+  private numGone: boolean[] = []
+  setGone(mask: number): void {
+    if (mask === this.gone) return
+    this.gone = mask
+    this.dmgU.uGone.value = mask
+    const cut = modelGeo(this.model).cut
+    this.numGone = this.numbers.map((n) => !!(mask & (1 << regionOf(cut, n.position.x, n.position.z))))
+  }
+  /** A torn-off piece as an object of its own: the hull's very triangles and materials, about the piece's
+   *  centre (`pivot`, in the ship's frame). */
+  makePiece(mask: number): { group: THREE.Group; pivot: THREE.Vector3; radius: number } | null {
+    const P = modelGeo(this.model).pieces.find((q) => q.mask === mask)
+    if (!P || !P.parts.length) return null
+    const group = new THREE.Group()
+    for (const [key, g] of P.parts) group.add(new THREE.Mesh(g, this.mats[key]))
+    return { group, pivot: P.pivot, radius: P.radius }
+  }
   /** Crash damage 0–1 (torn holes, scorch, glowing rims); a fresh crash gets a fresh pattern. */
   setDamage(d: number, t: number): void {
     if (d > 0 && this.dmgU.uDmg.value === 0) this.dmgU.uDmgSeed.value.set(Math.random() * 50, Math.random() * 50, Math.random() * 50)
@@ -482,7 +641,7 @@ export class Craft {
     const far = d2 > CRAFT_LOD.far * CRAFT_LOD.far
     // (Each part its own draw — ~12 a ship, 120 of a frame's ~230 — even kilometres out, a pixel tall.)
     this.hi.visible = !far
-    for (const n of this.numbers) n.visible = d2 < LOD_DIST * LOD_DIST
+    this.numbers.forEach((n, i) => { n.visible = d2 < LOD_DIST * LOD_DIST && !this.numGone[i] })
     this.lo.visible = far
   }
 
