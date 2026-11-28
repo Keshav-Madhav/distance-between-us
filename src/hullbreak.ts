@@ -7,7 +7,7 @@
 // respawns elsewhere has its pieces shrink away.
 import * as THREE from 'three'
 import { groundH } from './terrain'
-import type { Craft } from './craft'
+import { PIECE, type Craft } from './craft'
 
 /** At most this many at once (the oldest goes): each is a few draws. */
 const MAX = 12
@@ -33,6 +33,9 @@ interface Piece {
   /** Going away (s left; 0: not). */
   shrink: number
   smoke: number
+  /** Cut loose for good (HUNT's craft lost): burnt, nothing to do with the hull any more, gone after `life` s. */
+  loose: boolean
+  life: number
 }
 
 export class HullPieces {
@@ -44,20 +47,34 @@ export class HullPieces {
   onSmoke: ((x: number, y: number, z: number, vx: number, vz: number) => void) | null = null
 
   /** Pieces of `craft` still off it. */
-  count(craft: Craft): number { let n = 0; for (const p of this.list) if (p.craft === craft) n++; return n }
+  count(craft: Craft): number { let n = 0; for (const p of this.list) if (p.craft === craft && !p.loose) n++; return n }
 
   /** Tear piece `mask` (a PIECE) off `craft` as it is drawn now: away with velocity `vel` (the wreck's) and a
    *  kick of about `kick` m/s outward from the hull, tumbling. False if this hull has no such piece. */
   tear(craft: Craft, mask: number, vel: THREE.Vector3, kick: number): boolean {
     if (craft.gone & mask) return false
-    const made = craft.makePiece(mask)
+    return this.add(craft, mask, vel, kick, false, 0)
+  }
+  /** The whole ship blown apart where it is drawn now — nose, wings, tail and core, burnt — while the ship itself
+   *  goes on whole (HUNT: the next craft). The pieces fly `life` s, then shrink away. */
+  /** Returns the core's piece (the camera can follow it down), if the hull has one. */
+  shatter(craft: Craft, vel: THREE.Vector3, kick: number, life: number): THREE.Object3D | null {
+    let core: THREE.Object3D | null = null
+    for (const m of [PIECE.CORE, PIECE.NOSE, PIECE.WING_L, PIECE.WING_R, PIECE.TAIL]) {
+      // (The core: less kick — the heavy middle carries on the way it was going.)
+      if (this.add(craft, m, vel, m === PIECE.CORE ? kick * 0.3 : kick, true, life * (0.8 + Math.random() * 0.4)) && m === PIECE.CORE) core = this.list[this.list.length - 1].obj
+    }
+    return core
+  }
+  private add(craft: Craft, mask: number, vel: THREE.Vector3, kick: number, loose: boolean, life: number): boolean {
+    const made = craft.makePiece(mask, loose)
     if (!made) return false
     if (this.list.length >= MAX) {
-      const i = this.list.findIndex((q) => q.craft !== this.protect)
-      const q = this.list[Math.max(0, i)]
-      // (A rival's piece dropped mid-flight: its hull keeps the gap until it respawns, as it would anyway.)
-      this.drop(Math.max(0, i))
-      if (q.craft === craft) return false
+      // The oldest that is loose or not yours. (A rival's dropped mid-flight: its hull keeps the gap until it
+      // respawns, as it would anyway.)
+      const i = this.list.findIndex((q) => q.loose || q.craft !== this.protect)
+      if (i < 0) return false
+      this.drop(i)
     }
     craft.body.updateMatrixWorld()
     craft.body.matrixWorld.decompose(_p, _q, _s)
@@ -68,11 +85,13 @@ export class HullPieces {
     _v.copy(made.pivot).applyQuaternion(_q)
     _v.y = 0
     const l = _v.length() || 1, out = kick * (0.6 + Math.random() * 0.8), f = 0.8 + Math.random() * 0.35
-    const vel0 = new THREE.Vector3(vel.x * f + (_v.x / l) * out, Math.max(0, vel.y) * 0.5 + 6 + Math.random() * 14, vel.z * f + (_v.z / l) * out)
+    // (Loose, in the air: it keeps the craft's climb or dive; torn off a wreck on the ground, it is thrown up.)
+    const vy = loose ? vel.y * f + 4 + Math.random() * 10 : Math.max(0, vel.y) * 0.5 + 6 + Math.random() * 14
+    const vel0 = new THREE.Vector3(vel.x * f + (_v.x / l) * out, vy, vel.z * f + (_v.z / l) * out)
     const w = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(4 + Math.random() * 10)
-    this.list.push({ craft, mask, obj, pivot: made.pivot, radius: made.radius, vel: vel0, w, rest: false, homing: false, fromP: new THREE.Vector3(), fromQ: new THREE.Quaternion(), delay: 0, shrink: 0, smoke: 0 })
+    this.list.push({ craft, mask, obj, pivot: made.pivot, radius: made.radius, vel: vel0, w, rest: false, homing: false, fromP: new THREE.Vector3(), fromQ: new THREE.Quaternion(), delay: 0, shrink: 0, smoke: 0, loose, life })
     this.group.add(obj)
-    craft.setGone(craft.gone | mask)
+    if (!loose) craft.setGone(craft.gone | mask)
     return true
   }
 
@@ -80,6 +99,7 @@ export class HullPieces {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]
       if (p.homing) continue
+      if (p.loose && p.shrink === 0) { p.life -= dt; if (p.life <= 0) p.shrink = 0.45 }
       if (p.shrink > 0) {
         p.shrink -= dt
         p.obj.scale.setScalar(Math.max(0.001, p.shrink / 0.45))
@@ -115,7 +135,7 @@ export class HullPieces {
   /** The repair begins: every piece of `craft` sets off home from where it lies. */
   beginHome(craft: Craft): void {
     for (const p of this.list) {
-      if (p.craft !== craft) continue
+      if (p.craft !== craft || p.loose) continue
       p.homing = true; p.shrink = 0
       p.obj.scale.setScalar(1)
       p.fromP.copy(p.obj.position); p.fromQ.copy(p.obj.quaternion)
@@ -142,11 +162,11 @@ export class HullPieces {
   }
   /** `craft` is whole again elsewhere (a rival's respawn): its pieces shrink away where they lie. */
   release(craft: Craft): void {
-    for (const p of this.list) if (p.craft === craft && !p.shrink) { p.shrink = 0.45; p.homing = false }
+    for (const p of this.list) if (p.craft === craft && !p.loose && !p.shrink) { p.shrink = 0.45; p.homing = false }
   }
   /** Every piece of `craft` gone at once (its repair ended), or everyone's. */
   clear(craft?: Craft): void {
-    for (let i = this.list.length - 1; i >= 0; i--) if (!craft || this.list[i].craft === craft) this.drop(i)
+    for (let i = this.list.length - 1; i >= 0; i--) if (!craft || (this.list[i].craft === craft && !this.list[i].loose)) this.drop(i)
   }
   shift(dx: number, dz: number): void {
     for (const p of this.list) { p.obj.position.x += dx; p.obj.position.z += dz; p.fromP.x += dx; p.fromP.z += dz }

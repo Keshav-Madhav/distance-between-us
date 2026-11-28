@@ -907,13 +907,14 @@ scene.add(homeMesh)
 const homeFrom = Array.from({ length: HOME_N }, () => new THREE.Vector3()), homeTo = Array.from({ length: HOME_N }, () => new THREE.Vector3())
 const homeSpin = Array.from({ length: HOME_N }, () => new THREE.Vector3()), homeDelay = new Float32Array(HOME_N), homeSize = new Float32Array(HOME_N)
 const _hm = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _he = new THREE.Euler(), _hs = new THREE.Vector3(), _hp = new THREE.Vector3(), _hc = new THREE.Color()
-/** The wreck as it was drawn when the repair began: the ship flies from here to the line. */
-const repFromPos = new THREE.Vector3(), repFromRootQ = new THREE.Quaternion(), repFromBodyQ = new THREE.Quaternion()
 const _rq = new THREE.Quaternion(), _rp = new THREE.Vector3()
+const _lp = new THREE.Vector3(), _lq = new THREE.Quaternion(), _lb = new THREE.Quaternion()
 function startRepair(): void {
   const me = race.racers[0]
-  const mc = visuals.get(player)!.craft
-  repFromPos.copy(mc.root.position); repFromRootQ.copy(mc.root.quaternion); repFromBodyQ.copy(mc.body.quaternion)
+  const mv = visuals.get(player)!, mc = mv.craft
+  // The ship flies from the wreck as it was last drawn to the line.
+  mv.rep = { t: 0, dur: REPAIR_BUILD, pos: mc.root.position.clone(), rootQ: mc.root.quaternion.clone(), bodyQ: mc.body.quaternion.clone() }
+  const repFromPos = mv.rep.pos
   camBlendStart()
   repairDmg = Math.min(0.95, 0.4 + player.crashSev * 0.12 + (player.dead || player.hull <= 0 ? 0.15 : 0))
   // Repaired mid-tumble: the fire stays where the wreck was, not in front of the rebuilt ship.
@@ -948,8 +949,8 @@ function stopRepair(): void {
   if (reassembleT >= 0) craterOff()
   reassembleT = -1; homeMesh.count = 0; race.holdMe = false; repairLock = 0; repairReq = false; repairRest = 0; repairSince = 0
   // (Whole again, whatever is still out — a piece that never made it home pops back rather than staying gone.)
-  const mc = visuals.get(player)?.craft
-  if (mc) { pieces.clear(mc); mc.setGone(0) }
+  const mv = visuals.get(player), mc = mv?.craft
+  if (mc) { pieces.clear(mc); mc.setGone(0); mv!.rep = undefined }
 }
 /** The repair in the simulation (60 Hz; a replay repeats it): R (`r`, a recorded input), or by itself 1.2 s after
  *  the wreck comes to rest or 4.5 s after the crash, never inside the first 1.5 s; then the 1.5 s reassembly,
@@ -977,7 +978,6 @@ function updateRepair(dt: number, alpha: number): void {
   }
   const t = Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)
   const mc = visuals.get(player)!.craft
-  pieces.home(mc, t)
   craterSink(1 - easeIO(t))
   for (let i = 0; i < HOME_N; i++) {
     const u = THREE.MathUtils.clamp((t - homeDelay[i]) / (1 - homeDelay[i]), 0, 1), e = easeIO(u)
@@ -1141,7 +1141,9 @@ for (let i = PAINTS.length; i < race.racers.length; i++)
 // The field in every style: each rival its own livery and finish.
 PAINTS.forEach((p, i) => { if (i > 0) { p.livery = (i * 3) % LIVERIES.length; p.finish = (i * 2) % FINISHES.length } })
 const savePaint = () => { try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
-interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean }
+/** A repair's flight home: from the wreck as last drawn (yours on the simulation's clock, a rival's on its own). */
+interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Quaternion; bodyQ: THREE.Quaternion }
+interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
@@ -1342,6 +1344,70 @@ const cannon = new Cannon()
 const missiles = new Missiles()
 const darts = new Darts()
 scene.add(rounds.mesh, missiles.mesh, darts.mesh, darts.glow, darts.beams, darts.seekerMesh)
+// Shot down (HUNT): not a puff — the dart falls burning, tumbling, trailing fire and smoke, its plates flying,
+// and blows up where it hits the ground. Its own shape and material (the same program, nothing to compile).
+const HULK_N = 10
+const hulkMesh = new THREE.InstancedMesh(darts.mesh.geometry, darts.mesh.material, HULK_N)
+hulkMesh.frustumCulled = false
+hulkMesh.count = 0
+scene.add(hulkMesh)
+const hulks: { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; s: number; t: number; fa: number; sa: number }[] = []
+const _hk = new THREE.Quaternion(), _hv = new THREE.Vector3(), _hM = new THREE.Matrix4(), _hS = new THREE.Vector3()
+function addHulk(d: { pos: THREE.Vector3; vel: THREE.Vector3; kind: Kind }): void {
+  if (hulks.length >= HULK_N) hulks.shift()
+  const q = new THREE.Quaternion().setFromUnitVectors(_hv.set(0, 0, 1), tmp3.copy(d.vel).normalize())
+  const w = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 4)
+  hulks.push({ p: d.pos.clone(), v: d.vel.clone().multiplyScalar(0.7).add(_hv.set(0, 15, 0)), q, w, s: KINDS[d.kind].scale, t: 0, fa: 0, sa: 0 })
+}
+function updateHulks(dt: number): void {
+  if (mode !== 'hunt') { hulks.length = 0; hulkMesh.count = 0; return }
+  let n = 0
+  for (let i = hulks.length - 1; i >= 0; i--) {
+    const h = hulks[i]
+    h.t += dt
+    h.v.y -= 32 * dt
+    h.v.multiplyScalar(1 / (1 + 6e-4 * h.v.length() * dt))
+    h.p.addScaledVector(h.v, dt)
+    const wl = h.w.length()
+    h.q.premultiply(_hk.setFromAxisAngle(_hv.copy(h.w).divideScalar(wl), wl * dt))
+    const g = groundH(h.p.x, h.p.z), far = camera.position.distanceToSquared(h.p) > 6000 * 6000
+    // Down: it blows up where it hits, and burns there a while.
+    if (h.p.y < g + 3 || h.t > 12) {
+      hulks.splice(i, 1)
+      if (!far) {
+        fx.explosion(h.p.x, Math.max(h.p.y, g + 2), h.p.z, h.v.x * 0.2, 12, h.v.z * 0.2, 1.3)
+        if (h.p.y < g + 3) { addFire(h.p.x, g, h.p.z, 7, 0.9); shock.ground(h.p.x, h.p.z, 0.6, 0.6, true) }
+        sound.explosion(camera.position.distanceTo(h.p), 0.8, 0)
+      }
+      continue
+    }
+    if (!far) {
+      // Its trail: fire close behind it, dark smoke streaming off.
+      h.fa += dt * 40
+      while (h.fa >= 1) {
+        h.fa--
+        const e = resetE()
+        e.x = h.p.x + (Math.random() - 0.5) * 2; e.y = h.p.y + (Math.random() - 0.5) * 2; e.z = h.p.z + (Math.random() - 0.5) * 2
+        e.vx = h.v.x * 0.3; e.vy = h.v.y * 0.3 + 4; e.vz = h.v.z * 0.3
+        e.life = 0.3 + Math.random() * 0.25; e.size0 = 2.2; e.size1 = 4.5
+        e.r = 2.1; e.g = 0.6 + Math.random() * 0.4; e.b = 0.12; e.a = 0.85; e.r1 = 0.9; e.g1 = 0.12; e.b1 = 0.03; e.drag = 2
+        fx.glow.emit(e)
+      }
+      h.sa += dt * 22
+      while (h.sa >= 1) {
+        h.sa--
+        const e = resetE()
+        e.x = h.p.x; e.y = h.p.y; e.z = h.p.z; e.vx = h.v.x * 0.15; e.vy = 3; e.vz = h.v.z * 0.15
+        e.life = 2.4 + Math.random(); e.size0 = 2.5; e.size1 = 14 + Math.random() * 8
+        e.r = 0.045; e.g = 0.04; e.b = 0.037; e.a = 0.65; e.r1 = 0.3; e.g1 = 0.29; e.b1 = 0.28; e.drag = 1.2
+        fx.smoke.emit(e)
+      }
+    }
+    hulkMesh.setMatrixAt(n++, _hM.compose(h.p, h.q, _hS.set(h.s, h.s, h.s)))
+  }
+  hulkMesh.count = n
+  hulkMesh.instanceMatrix.needsUpdate = true
+}
 darts.onCharge = (d) => { sound.charge(d.pos.distanceTo(flight.pos)) }
 darts.onLockOn = () => { sound.beep(false) }
 darts.onLaunch = (d) => { if (d.kind === 'lancer') { sound.cannon(d.pos.distanceTo(flight.pos)); shake(0.2) } else { sound.missile(); warn('MISSILES', 'TURN HARD · AIR BRAKE TO SHAKE THEM'); warnT = 1.6 } }
@@ -1409,6 +1475,10 @@ function huntCombatStep(): void {
     score += pts
     pop(`+${pts}  ${d.kind.toUpperCase()}${d.rearHit ? ' · ENGINE' : ''}${chain > 1 ? ` · CHAIN ×${chain.toFixed(2)}` : ''}`)
     fx.explosion(d.pos.x, d.pos.y, d.pos.z, d.vel.x * 0.5, d.vel.y * 0.5, d.vel.z * 0.5, 1.4)
+    // Its plates fly, and the hulk goes down burning.
+    wreckage.burst(d.pos.x, d.pos.y, d.pos.z, d.vel.x * 0.6, d.vel.y * 0.6, d.vel.z * 0.6, 10, 45, 0x2a2d33, 0x8a2414)
+    sparks(d.pos.x, d.pos.y, d.pos.z, d.vel, 30, 1.2)
+    addHulk(d)
     sound.explosion(d.pos.distanceTo(flight.pos), 1, 0)
     hitstop = 0.04
     hitMark(true)
@@ -1532,6 +1602,9 @@ function huntSpawn(x0: number, z0: number, h0: number, awayFromCourse = true): v
 let autoFire = false
 let huntDone = false
 let craftLeft = 3
+/** A craft just lost (HUNT): seconds of watching it go down before the next one; and its core, followed. */
+let huntLostT = 0
+let huntWreck: THREE.Object3D | null = null
 let chain = 1, chainT = 0, waveAge = 0, chainDecay = 0
 let lockBeepT = 0
 /** HUNT's waves: [kind, how many] groups, and a banner for a new arrival. */
@@ -2225,6 +2298,7 @@ function toTitle(): void {
   spectate = false
   $('#over').classList.add('hide')
   mode = 'title'
+  player.raceRules = false
   world.courseOn = true; course.group.visible = true
   document.body.classList.remove('flying')
   rings.hide()
@@ -2523,6 +2597,8 @@ function startRace(): void {
   sound.start()
   sound.revive()
   mode = 'race'
+  // (A race's rules: rock spares only a slow touch, a spin at speed can trip into a crash — src/player.ts.)
+  for (const r of race.racers) r.p.raceRules = true
   overlay = false
   combat.enabled = false
   combat.reset()
@@ -2576,6 +2652,7 @@ function startHunt(): void {
   sound.start()
   sound.revive()
   mode = 'hunt'
+  player.raceRules = false
   overlay = false
   frostAhead()
   player.reset()
@@ -2592,7 +2669,7 @@ function startHunt(): void {
   // (The rings were phase 1's sandbox; the hunt is the waves now. tools/flight.mjs still lays them.)
   rings.hide()
   rings.passed = 0; rings.missed = 0; rings.sets = 0
-  rounds.clear(); cannon.reset(); missiles.reset(); darts.clear(); waveT = 3; huntWave = 0; kills = 0; huntDone = false; craftLeft = 3; chain = 1; chainT = 0; waveAge = 0
+  rounds.clear(); cannon.reset(); missiles.reset(); darts.clear(); waveT = 3; huntWave = 0; kills = 0; huntDone = false; craftLeft = 3; chain = 1; chainT = 0; waveAge = 0; huntLostT = 0; huntWreck = null; cam.endCrash()
   hintsEl.innerHTML = FLY_HINTS
   document.body.classList.add('flying')
   hintsEl.style.opacity = tips.enabled ? '0' : '0.85'
@@ -2680,6 +2757,7 @@ function startFree(): void {
   sound.start()
   sound.revive()
   mode = 'free'
+  player.raceRules = false
   overlay = false
   frostAhead()
   combat.enabled = false
@@ -3568,16 +3646,16 @@ function rebase(): void {
   rounds.shift(dx, dz)
   missiles.shift(dx, dz)
   darts.shift(dx, dz)
+  for (const h of hulks) { h.p.x += dx; h.p.z += dz }
   fx.shift(dx, dz)
   wreckage.shift(dx, dz)
   pieces.shift(dx, dz)
-  repFromPos.x += dx; repFromPos.z += dz
   for (const h of homeFrom) { h.x += dx; h.z += dz }
   if (crater.on) { crater.x += dx; crater.z += dz; for (let v = 0; v < CR_V; v++) { crater.px[v] += dx; crater.pz[v] += dz } crater.dirty = true; CRATER_U.uCrater.value.x += dx; CRATER_U.uCrater.value.y += dz }
   for (const f of fires) { f.x += dx; f.z += dz }
   shock.shift(dx, dz)
   freeSafe.x += dx; freeSafe.z += dz
-  for (const v of visuals.values()) { for (const t of [...v.trail, ...v.vapour]) t.shift(dx, dz); v.lastDust.x += dx; v.lastDust.z += dz }
+  for (const v of visuals.values()) { for (const t of [...v.trail, ...v.vapour]) t.shift(dx, dz); v.lastDust.x += dx; v.lastDust.z += dz; if (v.rep) { v.rep.pos.x += dx; v.rep.pos.z += dz } }
 }
 
 /** The menu's flight: your ship flat out down the course (the AI's line round the spires), never
@@ -3640,26 +3718,42 @@ function simStep(): void {
     }
     if (race.state !== 'grid') runTime += STEP
   } else if (mode === 'hunt') {
+    // A craft just lost: a moment to watch it go down (nothing flies, nothing can hit you), then the next.
+    if (huntLostT > 0) {
+      huntLostT -= STEP
+      if (huntLostT <= 0) {
+        huntSpawn(flight.pos.x, flight.pos.z, Math.atan2(flight.fwd.x, flight.fwd.z), false)
+        flight.ghost = 3
+        flight.syncTo(player)
+        fcam.snap()
+        cam.endCrash()
+        huntWreck = null
+        for (const t of visuals.get(player)!.trail) t.reset()
+      }
+    } else {
     // Flight: the controls (keys, stick), the craft, mirrored into the Player.
     if (!flyForced) readFlight()
     if (autopilot) huntAutopilot()
     flight.step(STEP, fc, world)
     airTick()
     flight.syncTo(player)
+    }
     runTop = Math.max(runTop, flight.topMach)
     rings.step(player)
     huntCombatStep()
-    if (flight.hull <= 0 && !player.dead) {
+    if (flight.hull <= 0 && !player.dead && huntLostT <= 0) {
       // Three craft a run: losing one is a respawn up in the air (a moment of grace), not the end.
       craftLeft--
+      // The craft blown apart where it was: its nose, wings, tail and core, burnt, scattering with its speed
+      // and falling — the camera follows its core down for a moment (the next craft spawns kilometres off:
+      // straight there, you never saw your own go).
+      huntWreck = pieces.shatter(myCraft, flight.vel, 26, 7)
+      wreckage.burst(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.5, flight.vel.y * 0.5, flight.vel.z * 0.5, 22, 70, PAINTS[0].body, PAINTS[0].trim)
       if (craftLeft > 0) {
-        fx.explosion(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.4, flight.vel.y * 0.4, flight.vel.z * 0.4, 2.2)
+        fx.explosion(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.4, flight.vel.y * 0.4, flight.vel.z * 0.4, 1.4)
         sound.death(); shake(0.8)
-        huntSpawn(flight.pos.x, flight.pos.z, Math.atan2(flight.fwd.x, flight.fwd.z), false)
-        flight.ghost = 3
-        flight.syncTo(player)
-        fcam.snap()
-        for (const t of visuals.get(player)!.trail) t.reset()
+        huntLostT = 1.4
+        flight.ghost = 99
         flash(`CRAFT LOST · ${craftLeft} LEFT`)
         damageFlash = 1
       } else die()
@@ -3839,6 +3933,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   const v = visuals.get(p)!
   const craft = v.craft
   if (!craft.root.visible) return
+  // (As last drawn — where a wreck was, before a respawn moves it.)
+  _lp.copy(craft.root.position); _lq.copy(craft.root.quaternion); _lb.copy(craft.body.quaternion)
   tmp.lerpVectors(p.prev, p.pos, alpha)
   let dh = p.heading - p.prevHeading
   dh = Math.atan2(Math.sin(dh), Math.cos(dh))
@@ -3861,11 +3957,25 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // A spin-out is messy: the hull shudders and rocks while it whirls.
   const mess = p.spin > 0 ? Math.min(1, p.spin) : 0
   const wob = mess * (Math.sin(time * 23 + p.pos.x) * 0.1 + Math.sin(time * 37) * 0.06)
-  const mend = isMe && reassembleT >= 0 ? 1 - easeIO(Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)) : 0
   // A wreck: tumbling, destroyed, or yours at rest until its repair (RACE) or respawn (FREE ROAM) — it stayed a
   // wreck only while it moved, and lay there clean and white in its own fire.
   const wreck = p.crashing || p.dead || (isMe && ((mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)))
-  const repairing = isMe && reassembleT >= 0
+  // A rival back on the line (its respawn is instant: the race's): within sight it flies there from its wreck as
+  // yours does, its pieces homing — a picture only, the race already has it on the line.
+  if (!isMe && v.wasWreck && !wreck && mode === 'race' && craft.gone && camera.position.distanceToSquared(p.pos) < 1500 * 1500) {
+    v.rep = { t: 0, dur: 1.2, pos: _lp.clone(), rootQ: _lq.clone(), bodyQ: _lb.clone() }
+    pieces.beginHome(craft)
+  }
+  v.wasWreck = wreck
+  if (!isMe && v.rep && (v.rep.t >= v.rep.dur || wreck)) { v.rep = undefined; pieces.clear(craft); craft.setGone(0) }
+  // The repair's progress, 0–1 (−1: none): yours on the simulation's clock, a rival's on its own.
+  let rt = -1
+  if (v.rep) {
+    if (!isMe) { v.rep.t += dt; rt = Math.min(1, v.rep.t / v.rep.dur) }
+    else if (reassembleT >= 0) rt = Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)
+  }
+  const repairing = rt >= 0
+  const mend = repairing ? 1 - easeIO(rt) : 0
   // Whole again (a rival's respawn, FREE ROAM's, a restart): the hull back, its pieces shrink away where they lie.
   if (craft.gone && !wreck && !repairing) { pieces.release(craft); craft.setGone(0) }
   // (Pieces gone, your ship casts no sun shadow — the shadow pass would draw the whole hull: the blob stays.)
@@ -3876,9 +3986,10 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   craft.setChar(p.crashing ? Math.min(1, p.crashT / 0.9) : wreck ? 1 : mend)
   // Torn open where its pieces came away: more the harder it hit, most when destroyed (src/craft.ts); while it
   // reassembles the holes close as its pieces come home.
-  craft.setDamage(wreck ? Math.min(0.95, 0.4 + p.crashSev * 0.12 + (p.hull <= 0 ? 0.15 : 0)) : repairDmg * mend, time)
-  // Where a wreck comes to rest it burns on.
-  if (v.wasCrashing && !p.crashing && camera.position.distanceTo(p.pos) < 3000) addFire(p.pos.x, groundH(p.pos.x, p.pos.z), p.pos.z, 7, 0.9)
+  craft.setDamage(wreck ? Math.min(0.95, 0.4 + p.crashSev * 0.12 + (p.hull <= 0 ? 0.15 : 0)) : (isMe ? repairDmg : 0.6) * mend, time)
+  // Where a wreck comes to rest it burns on. (Where it was last drawn: a rival's respawn has already moved it, and
+  // the fire went up on the line.)
+  if (v.wasCrashing && !p.crashing && camera.position.distanceTo(_lp) < 3000) addFire(_lp.x, groundH(_lp.x, _lp.z), _lp.z, 7, 0.9)
   v.wasCrashing = p.crashing
   if (isMe) craft.setFrost(mode === 'hunt' || (mode === 'free' && freeAir) ? flight.ice : 0)
   // (At rest a wreck keeps the attitude its tumble ended in — it sat back up level, hovering, its engines lit.)
@@ -3887,20 +3998,23 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // The repair: the ship flies from where the wreck lay to its place on the line, over an arc, righting itself
   // on the way — eased in and out (it used to vanish there and appear here).
   if (repairing) {
-    const e = easeIO(Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD))
+    const e = easeIO(rt), R = v.rep!
     _rp.copy(craft.root.position)
-    const d = Math.hypot(_rp.x - repFromPos.x, _rp.z - repFromPos.z)
-    craft.root.position.lerpVectors(repFromPos, _rp, e)
+    const d = Math.hypot(_rp.x - R.pos.x, _rp.z - R.pos.z)
+    craft.root.position.lerpVectors(R.pos, _rp, e)
     craft.root.position.y += Math.sin(Math.PI * e) * Math.min(30, 3 + d * 0.05)
-    _rq.copy(craft.root.quaternion); craft.root.quaternion.slerpQuaternions(repFromRootQ, _rq, e)
-    _rq.copy(craft.body.quaternion); craft.body.quaternion.slerpQuaternions(repFromBodyQ, _rq, e)
+    _rq.copy(craft.root.quaternion); craft.root.quaternion.slerpQuaternions(R.rootQ, _rq, e)
+    _rq.copy(craft.body.quaternion); craft.body.quaternion.slerpQuaternions(R.bodyQ, _rq, e)
   }
   // Suspension squash on landing; a slow float bob on the ground effect.
   const bob = p.airborne || wreck ? 0 : Math.sin(time * 1.9 + p.pos.x * 0.001) * 0.16 + Math.sin(time * 3.1) * 0.05
   craft.body.position.y = -p.squash * 0.55 + bob
   craft.body.scale.set(1 + p.squash * 0.04, 1 - p.squash * 0.1, 1)
   craft.root.updateMatrixWorld(true)
-  craft.lod(camera.position)
+  // (A wreck, or one rebuilding, keeps its detailed shape at any range: the far one is whole.)
+  craft.lod(camera.position, wreck || repairing)
+  // Its pieces home onto it as drawn now.
+  if (repairing) pieces.home(craft, rt)
   const throttle = wreck || repairing ? 0 : 0.3 + 0.7 * p.throttle
   craft.setFlames(throttle, p.boost, time + (isMe ? 0 : p.pos.x * 0.01))
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
@@ -4284,13 +4398,17 @@ function frame(now: number): void {
     const v = visuals.get(r.p)!
     if (r.ai && mode !== 'race') { v.craft.root.visible = false; continue }
     // Wrecked: a fireball, then hidden until the respawn (visibility always follows the state).
-    if (r.p.dead && !v.wasDead && r.ai && camera.position.distanceTo(r.p.pos) < 3000) {
-      fx.explosion(r.p.pos.x, r.p.pos.y + 1, r.p.pos.z, r.p.vel.x * 0.6, 8, r.p.vel.z * 0.6, 1.6)
+    // Destroyed: a fireball, and what was still on it goes too — the core lies there burning until the respawn.
+    // (It used to vanish in the fireball.)
+    if (r.p.dead && !v.wasDead && camera.position.distanceTo(r.p.pos) < 3000) {
+      fx.explosion(r.p.pos.x, r.p.pos.y + 1, r.p.pos.z, r.p.vel.x * 0.6, 8, r.p.vel.z * 0.6, r.ai ? 1.6 : 0.6)
       sound.explosion(camera.position.distanceTo(r.p.pos), 1.5)
       addFire(r.p.pos.x, groundH(r.p.pos.x, r.p.pos.z), r.p.pos.z, 8, 1)
+      if (camera.position.distanceTo(r.p.pos) < 1500) for (const m of [PIECE.NOSE, PIECE.WING_L, PIECE.WING_R, PIECE.TIP_L, PIECE.TIP_R, PIECE.ROOT_L, PIECE.ROOT_R, PIECE.TAIL]) pieces.tear(v.craft, m, r.p.vel, 22)
     }
     v.wasDead = r.p.dead
-    v.craft.root.visible = !r.p.dead
+    // (HUNT's craft lost for good is blown apart — its pieces are the wreck: src/hullbreak.ts shatter.)
+    v.craft.root.visible = !((r.p.dead || huntLostT > 0) && mode === 'hunt')
     if (!r.p.dead && v.wasHidden) { v.lastDust.copy(r.p.pos); for (const t of v.trail) t.reset() }
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
@@ -4348,6 +4466,10 @@ function frame(now: number): void {
     camera.updateProjectionMatrix()
   } else if (mode === 'race' && spectate && race.racers[0].finished) {
     cam.cinematic(realDt, time, player, renderPos, heading)
+  } else if (mode === 'hunt' && huntWreck && (huntLostT > 0 || player.dead)) {
+    // HUNT, a craft lost: the crash camera on its core, going down.
+    cam.holdCrash = true
+    cam.update(realDt, time, player, huntWreck.position, heading, world, fovMax)
   } else if ((mode === 'hunt' || (mode === 'free' && freeAir && freeWreckT <= 0)) && !player.dead && !player.crashing) {
     // (A FREE ROAM wreck stays on the crash camera until it respawns: once it stopped tumbling, the flight camera
     // took it back still rolled as the craft was — after an inverted dive, the wreck at rest upside down.)
@@ -4393,6 +4515,7 @@ function frame(now: number): void {
   fx.update(dt)
   wreckage.update(dt)
   pieces.update(dt)
+  updateHulks(dt)
   updateFires(dt)
   updateCrater(dt, time)
   updateRepair(realDt, alpha)

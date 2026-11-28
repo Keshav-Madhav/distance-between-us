@@ -129,6 +129,9 @@ export class Player {
    *  rock that was (World's fixed index, −1 none) — main.ts shatters it and scales the ship's damage by sev. */
   crashSev = 0
   crashThrough = false
+  /** A race's rules (main.ts sets them): rock is unforgiving — only a slow touch survives it — and a spin-out at
+   *  speed can trip and flip into a crash. (FREE ROAM and the menu keep the old leniency.) */
+  raceRules = false
   hitFixed = -1
   /** Seconds the throttle has been held at its speed (or past it): W's level creeps up with it (config.ts, creep). */
   private atLevelT = 0
@@ -518,7 +521,8 @@ export class Player {
         const lb = Math.abs(Math.atan2(this.lateral, Math.max(this.speed, 1)))
         if (this.spin <= 0 && this.recover <= 0 && this.tumble <= 0 && this.airTime > 0.3) {
           if (lb > 1.15 + this.assist * 0.3 && hs > 700) this.startSpin(true)
-          else if (lb > 0.62 + this.assist * 0.3) this.startSpin(false)
+          // (0.62 until 2026-11-28: a little crooked now bites too.)
+          else if (lb > 0.5 + this.assist * 0.3) this.startSpin(false)
         }
       }
     }
@@ -564,11 +568,14 @@ export class Player {
   recover = 0
   private spinTime = 0
 
-  private startSpin(flip: boolean): void {
-    if (this.spin > 0 || this.recover > 0) return
+  startSpin(flip: boolean): void {
+    if (this.spin > 0 || this.recover > 0 || this.crashing) return
     const lat = this.lateral + this.side
     this.spinVx = this.fwd.x * this.speed + this.right.x * lat
     this.spinVz = this.fwd.z * this.speed + this.right.z * lat
+    // The violent one in a race (fast, far past the spin angle, or landed crooked at speed): it does not roll and
+    // land — an edge digs in and it goes over, a crash.
+    if (flip && this.raceRules && !this.unwreckable) { const hs = Math.hypot(this.spinVx, this.spinVz); this.trip(hs, hs * 0.8); return }
     this.spin = 3
     this.spinTime = 0
     this.drift = 0
@@ -587,6 +594,17 @@ export class Player {
       this.sinceHurt = 0
     }
     this.onSpin?.(flip)
+  }
+
+  /** Tripped in a spin: sliding sideways at `vLat` m/s an edge digs into the ground and it flips over — a crash
+   *  that carries on the way it was sliding, tumbling (as through a spire: half the speed). */
+  private trip(hs: number, vLat: number): void {
+    const tx = this.spinVx / (hs || 1), tz = this.spinVz / (hs || 1)
+    this.vel.set(this.spinVx, this.vy, this.spinVz)
+    this.scrapeAt.set(this.pos.x + tx * 3, this.pos.y - 0.5, this.pos.z + tz * 3)
+    this.hitFixed = -1
+    this.spin = 0; this.recover = 0
+    this.startCrash(Math.min(4, 0.3 + (vLat / 600) * 0.7), -tx, -tz, true)
   }
 
   /** The spin-out itself: the hull whirls, the travel carries on and scrubs, control comes back. */
@@ -620,6 +638,12 @@ export class Player {
     this.side = 0
     let sl = travel - this.heading
     sl = Math.atan2(Math.sin(sl), Math.cos(sl))
+    // A race: sliding sideways fast, an edge can catch and it flips — the faster the slide, the likelier (about one
+    // spin in three at Mach 3 sideways, nearly every one at Mach 6). The simulation's own dice: replays repeat it.
+    if (this.raceRules && this.spin > 0 && !this.airborne && !this.unwreckable) {
+      const vLat = hs * Math.abs(Math.sin(sl))
+      if (vLat > 650 && rand() < ((vLat - 650) / 1100) * dt) { this.trip(hs, vLat); return }
+    }
     this.slip = -sl
     this.gripLoad = 0
     this.spinRisk = this.spin > 0 ? 1 : 0
@@ -798,9 +822,11 @@ export class Player {
       const nvx = tx * fr - e * vn * nx
       const nvz = tz * fr - e * vn * nz
       const sev = -vn / 600
-      // Hard into rock: not a deflection — a wreck.
-      // (Only a real hit: more than 300 m/s into the rock. A shallow one at Mach 5 scrapes.)
-      if (o.big && sev > 0.5 && this.ghost <= 0 && !this.unwreckable && !this.onRockFree) {
+      // Hard into rock: not a deflection — a wreck. Off the race, only a real hit: more than 300 m/s into a big
+      // rock (a shallow one at Mach 5 scrapes; walls and trackside blocks only ever glance you off). In a race
+      // (raceRules) anything but a slow touch: 80 m/s into a rock, 110 into a gorge wall, 200 into a block.
+      const lim = this.raceRules ? (o.big ? 80 : o.wall ? 110 : 200) : o.big ? 300 : Infinity
+      if (-vn > lim && this.ghost <= 0 && !this.unwreckable && !this.onRockFree) {
         this.scrapeAt.set(o.x + nx * o.cr, this.pos.y - 0.5, o.z + nz * o.cr)
         // Hard enough (over ~1,200 m/s into it, Mach 3.5) a course spire does not survive it: it shatters and
         // the wreck carries on through where it stood. (A mesa or a butte stays.)
@@ -828,6 +854,8 @@ export class Player {
       if (this.unwreckable) { const sp0 = Math.hypot(this.vel.x, this.vel.z), k = sp0 / Math.max(1, Math.hypot(nvx, nvz)); this.setHorizontal(nvx * k, nvz * k) }
       else this.setHorizontal(nvx, nvz)
       this.yawRate *= 0.3
+      // (A race: clipping the rock at speed — it survived, just — kicks the tail out: a spin-out.)
+      if (this.raceRules && -vn > 35 && Math.hypot(nvx, nvz) > 600 && !this.unwreckable) this.startSpin(false)
       this.scrape = Math.min(1, this.scrape + 0.5 + sev)
       this.scrapeAt.set(o.x + nx * o.cr, this.pos.y - 0.5, o.z + nz * o.cr)
       if (sev > 0.02 || !o.big) this.onCrash?.(sev, o.big, this.scrapeAt.x, this.scrapeAt.y, this.scrapeAt.z, nx, nz)
@@ -867,6 +895,10 @@ export function bump(a: Player, b: Player, onHit: (a: Player, b: Player, severit
   b.vel.x += _n.x * j; b.vel.z += _n.z * j
   const sev = -rel / 400
   if (sev > 0.15) { const d = Math.min(12, sev * 3); a.hull -= d; b.hull -= d }
+  // A hard side-swipe (a race): the one hit on its flank, at speed, spins out — the other is shoved.
+  if (sev > 0.3) for (const [p, s] of [[a, -1], [b, 1]] as const) {
+    if (p.raceRules && !p.unwreckable && p.speed > 400 && Math.abs(_n.x * s * p.right.x + _n.z * s * p.right.z) > 0.6) p.startSpin(false)
+  }
   a.sinceHurt = b.sinceHurt = 0
   onHit(a, b, sev, (a.pos.x + b.pos.x) / 2, (a.pos.y + b.pos.y) / 2, (a.pos.z + b.pos.z) / 2)
   // A real T-bone at a closing speed of 700 m/s+: both go down.

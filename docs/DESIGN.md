@@ -71,12 +71,19 @@ momentum.
   of slip. Speed makes it easier; the brake and crooked landings are how you lose it.
 - **Brake + steer** is a trail-brake: grip halves and the speed mostly stays. That's how you start a
   drift on purpose.
-- **A controlled slide (10°–65°) charges a drift boost.** Straighten out to release it: +Mach 0.6 at
+- **A controlled slide (10°–57°) charges a drift boost.** Straighten out to release it: +Mach 0.6 at
   level 1, +Mach 1.1 at level 2 (orange). Hold the slide too long and you lose the charge, then spin.
-- **Past 66° of slip at speed you spin out** and lose control for about 1.2 s with heavy scrub. Spin
-  above 1,150 m/s and you **flip**: two rolls, a hop, −22 hull, −38% speed.
+- **Past 57° of slip at speed you spin out** (plus 20° per unit of assist), and lose control for
+  about 1.2 s with heavy scrub. Spin above 1,150 m/s and you **flip**: two rolls, a hop, −22 hull,
+  −38% speed. In a race the flip is a crash instead: an edge digs in and the ship goes over.
+- **In a race, more spins out** than a trail-brake: clipping rock at speed (survived, over 600 m/s),
+  a hard side-swipe on your flank (closing over 120 m/s), and a slightly crooked landing (29° off).
+- **A spin at speed can trip (races):** sliding sideways faster than 650 m/s, an edge can catch and
+  flip the ship into a crash. The faster the slide, the likelier: a hazard of (v − 650)/1100 per
+  second, rolled on the simulation's own dice so replays repeat it. The wreck carries on the way it
+  was sliding, at half speed.
 - **Air control:** in the air the fins give 40% of ground grip and self-align, so steering bends your
-  path as well as the nose. You still have to land roughly straight: more than about 43° off spins you out (Low assist), and more than about 74° at speed flips you. An in-air readout
+  path as well as the nose. You still have to land roughly straight: more than about 36° off spins you out (Low assist), and more than about 74° at speed flips you (a crash, in a race). An in-air readout
   shows how far off the nose is.
 - **Steering assist** (Esc): Off, Low (default, 0.45) or High. Assist adds grip and self-align, plus a
   little automatic countersteer. The AI drives on High.
@@ -84,7 +91,10 @@ momentum.
   of 34 m/s².
 
 ## Crashes
-A hard hit into rock (more than 300 m/s into it) isn't a deflection, it's a wreck:
+A hard hit into rock isn't a deflection, it's a wreck. **In a race, rock spares only a slow touch:**
+over 80 m/s into a rock, 110 into a gorge wall or 200 into a trackside block wrecks you. Racer-to-
+racer bumps still only shove, unless it's a T-bone (below). Outside races (FREE ROAM, the menu),
+only a real hit wrecks: more than 300 m/s into a big rock.
 - **Momentum:** the craft keeps its tangential momentum, bounces off weakly, and is thrown low.
 - **Tumble:** it cartwheels at rates set by the impact, bounces (each bounce kicks the tumble, and
   throws dust, sparks and fragments), then grinds along the sand to a stop.
@@ -117,6 +127,16 @@ A hard hit into rock (more than 300 m/s into it) isn't a deflection, it's a wrec
   too.
 - **Feel:** slow motion with a muffled mix and a layered crash sound (sub thud, crunch, metal ring,
   debris clatter).
+- **Destroyed:** a fireball, and everything still on the hull is torn off. The core lies there
+  burning until the respawn. (It used to vanish in the fireball.)
+- **Rivals** tear apart the same way within 1.5 km of you. A rival's respawn is instant in the race,
+  but within sight it is drawn flying home from its wreck as yours does, its pieces homing, over
+  1.2 s (a picture only). Further off, its pieces shrink away. A wreck keeps its detailed model at
+  any range, since the far model has no damage.
+- **HUNT:** a shot-down enemy doesn't just pop. Its plates fly, and its hulk falls burning,
+  tumbling, trailing fire and smoke, and blows up where it hits the ground. Your lost craft is blown
+  apart where it was: nose, wings, tail and core, scorched copies that share the same programs,
+  scattering with its speed and falling for about 7 s. The next craft goes on whole.
 - **Crash cam:** it holds an offset from the wreck, behind and to one side, and stays on it until
   the repair (RACE) or the respawn (FREE ROAM). Through a spire, it swings out ahead of the wreck,
   higher and wider, and looks back along its path at the blast and the crater. It never goes

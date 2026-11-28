@@ -57,7 +57,8 @@ export const CFG = {
     /** Slip angle of peak grip (rad); grip left when fully sliding; slip that spins you out. */
     slipPeak: 0.16,
     slideFloor: 0.42,
-    spinSlip: 1.15,
+    // (1.15 until 2026-11-28: a spin-out only ever came from braking hard into a turn — now a little sooner.)
+    spinSlip: 1.0,
     /** Grip multiplier under the air brake (a trail-brake starts a drift). */
     driftBrakeGrip: 0.85,
     /** Gusts: sideways buffeting at speed (m/s²) and a little yaw (rad/s²). */

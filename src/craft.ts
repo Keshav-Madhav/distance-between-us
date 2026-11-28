@@ -151,9 +151,10 @@ const MODEL_CACHE = new Map<number, ModelGeo>()
 // of the very same triangles (main.ts flies it, src/hullbreak.ts).
 export const REGION = { NOSE: 0, TIP_L: 1, TIP_R: 2, WING_L: 3, WING_R: 4, TAIL: 5, CORE: 7 } as const
 /** The pieces a crash can tear off, as region masks (x < 0 is _L). A wing is its tip and its inner part. */
-export const PIECE = { NOSE: 1 << 0, TIP_L: 1 << 1, TIP_R: 1 << 2, WING_L: (1 << 1) | (1 << 3), WING_R: (1 << 2) | (1 << 4), TAIL: 1 << 5, ROOT_L: 1 << 3, ROOT_R: 1 << 4 } as const
-/** (ROOT_*: a wing's inner part alone, for a second hit after its tip has gone.) */
-export const PIECES = [PIECE.NOSE, PIECE.TIP_L, PIECE.TIP_R, PIECE.WING_L, PIECE.WING_R, PIECE.TAIL, PIECE.ROOT_L, PIECE.ROOT_R]
+export const PIECE = { NOSE: 1 << 0, TIP_L: 1 << 1, TIP_R: 1 << 2, WING_L: (1 << 1) | (1 << 3), WING_R: (1 << 2) | (1 << 4), TAIL: 1 << 5, ROOT_L: 1 << 3, ROOT_R: 1 << 4, CORE: 1 << 7 } as const
+/** (ROOT_*: a wing's inner part alone, for a second hit after its tip has gone. CORE: only when a ship is blown
+ *  apart whole — HUNT's craft lost — never torn off a hull that stays.) */
+export const PIECES = [PIECE.NOSE, PIECE.TIP_L, PIECE.TIP_R, PIECE.WING_L, PIECE.WING_R, PIECE.TAIL, PIECE.ROOT_L, PIECE.ROOT_R, PIECE.CORE]
 interface HullCut { noseZ: number; rearZ: number; outX: number; inX: number }
 interface HullPiece { mask: number; pivot: THREE.Vector3; parts: [string, THREE.BufferGeometry][]; radius: number }
 /** A torn line wanders: each cut zig-zags along its length (−1…1; a ship's cuts are its own, the same each time). */
@@ -481,6 +482,7 @@ export class Craft {
     ;(m.neon as THREE.MeshBasicMaterial).color.set(p.trim).multiplyScalar(2.4)
     for (const c of this.charMats) c.base.copy(c.m.color)
     this.char = -1
+    if (this.burnt) { for (const m of Object.values(this.burnt)) m.dispose(); this.burnt = null }
     this.numMat.map?.dispose()
     this.numMat.map = numberTexture(p.number, '#' + new THREE.Color(p.trim).getHexString())
     this.numMat.needsUpdate = true
@@ -604,18 +606,43 @@ export class Craft {
   }
   /** A torn-off piece as an object of its own: the hull's very triangles and materials, about the piece's
    *  centre (`pivot`, in the ship's frame). */
-  makePiece(mask: number): { group: THREE.Group; pivot: THREE.Vector3; radius: number } | null {
+  makePiece(mask: number, burnt = false): { group: THREE.Group; pivot: THREE.Vector3; radius: number } | null {
     const P = modelGeo(this.model).pieces.find((q) => q.mask === mask)
     if (!P || !P.parts.length) return null
+    const mats = burnt ? this.burntMats() : this.mats
     const group = new THREE.Group()
-    for (const [key, g] of P.parts) group.add(new THREE.Mesh(g, this.mats[key]))
+    for (const [key, g] of P.parts) group.add(new THREE.Mesh(g, mats[key]))
     return { group, pivot: P.pivot, radius: P.radius }
+  }
+  /** Charred, holed copies of this ship's materials, for pieces cut loose from it for good (HUNT's craft lost:
+   *  the ship flies on whole, its wreck falls burnt). Copies with the same patches: the same programs, nothing to
+   *  compile — only their own uniforms. */
+  private burnt: Record<string, THREE.Material> | null = null
+  private readonly burntU: DmgU = { uDmg: { value: 0.62 }, uDmgSeed: { value: new THREE.Vector3(7, 19, 31) }, uDmgT: { value: 0 }, uGone: { value: 0 } }
+  private burntMats(): Record<string, THREE.Material> {
+    if (!this.burnt) {
+      const set: Record<string, THREE.Material> = {}
+      for (const [k, m] of Object.entries(this.mats)) {
+        const c = m.clone()
+        if (GLOW_KEYS.has(k)) { (c as THREE.MeshBasicMaterial).color.multiplyScalar(0.08); gonePatch(c, this.burntU) }
+        else {
+          patchStandard(c as THREE.MeshStandardMaterial)
+          if (k === 'paint') liveryPatch(c as THREE.MeshPhysicalMaterial, this.livU)
+          damagePatch(c, this.burntU)
+          if (k === 'paint' || k === 'trim' || k === 'metal') (c as THREE.MeshStandardMaterial).color.lerp(_soot, 0.85)
+        }
+        set[k] = c
+      }
+      this.burnt = set
+    }
+    return this.burnt
   }
   /** Crash damage 0–1 (torn holes, scorch, glowing rims); a fresh crash gets a fresh pattern. */
   setDamage(d: number, t: number): void {
     if (d > 0 && this.dmgU.uDmg.value === 0) this.dmgU.uDmgSeed.value.set(Math.random() * 50, Math.random() * 50, Math.random() * 50)
     this.dmgU.uDmg.value = d
     this.dmgU.uDmgT.value = t
+    this.burntU.uDmgT.value = t
   }
   /** Scorch the paint toward soot (0 clean … 1 burnt). */
   setChar(a: number): void {
@@ -636,9 +663,10 @@ export class Craft {
   }
 
   /** Detail by distance from the camera. */
-  lod(cam: THREE.Vector3): void {
+  /** `keepHi`: the detailed ship at any range (a wreck: the far one has no damage, no torn-off parts). */
+  lod(cam: THREE.Vector3, keepHi = false): void {
     const d2 = this.root.position.distanceToSquared(cam)
-    const far = d2 > CRAFT_LOD.far * CRAFT_LOD.far
+    const far = !keepHi && d2 > CRAFT_LOD.far * CRAFT_LOD.far
     // (Each part its own draw — ~12 a ship, 120 of a frame's ~230 — even kilometres out, a pixel tall.)
     this.hi.visible = !far
     this.numbers.forEach((n, i) => { n.visible = d2 < LOD_DIST * LOD_DIST && !this.numGone[i] })

@@ -71,6 +71,8 @@ export class ChaseCam {
   private lookBack = false
   /** The wreck at rest, waiting for its repair or respawn: the crash camera stays on it (main.ts). */
   holdCrash = false
+  /** Done with a crash the normal update never saw end (HUNT's flight camera takes over): the next starts fresh. */
+  endCrash(): void { this.inCrash = false }
   private crashCam(dt: number, time: number, p: Player, at: THREE.Vector3, world: World): void {
     const cam = this.camera
     if (!this.inCrash) {
