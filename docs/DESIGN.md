@@ -43,9 +43,11 @@ something you feel, not a number on the HUD.
   RELEASE SHIFT TO TURN if you steer against it.
 - **No top speed, anywhere.** W pulls you to its level, about Mach 6.3, and that level creeps up for as long as
   you hold W there, without end (`creep` in src/config.ts: +0.35 Mach at 30 s, +0.9 at 5 min, +2.7 at an hour).
-  The burner's push fades past about Mach 12 but never reaches zero (`burnShape`). Burner speed above W's level
-  still drains back toward it (0.04/s), so a race's speeds are what they were (autopilot races within a few per
-  cent); only long holds go higher, and held forever, speed rises forever. The same in the air (HUNT, FREE ROAM):
+  The burner's push fades past about Mach 12 but never reaches zero (`burnShape`). Above W's level with the
+  burner off, the engine alone can't hold the speed: air drag (∝ v², `dragK`, 0.3 of real air — a gentler slowdown)
+  pulls you back toward the level, like a car whose roof rocket has burnt out (Mach 8.5 → 8.0 in 10 s, 7.4 in 30 s).
+  So a race's speeds are what they were (autopilot races within a few per cent); only long holds go higher, and
+  held forever, speed rises forever. The same in the air (HUNT, FREE ROAM):
   each throttle target creeps, a floor speed, no ceiling. (Old input replays — the solver's IDEAL runs, a loaded
   run file — drift with any physics change; ROGUE, ghosts and the racing line are recorded poses, unaffected.)
 - **W is the throttle.** Off it, you coast down; there's no cruise control. **S brakes hard.** S with

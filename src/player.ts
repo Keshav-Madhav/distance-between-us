@@ -265,6 +265,7 @@ export class Player {
     // W is the throttle. Off it, you coast down (air and sand drag); there is no cruise control.
     let target = 0
     let k = S.coastK
+    let overLevel = false
     if (this.brake > 0.02 && !this.airborne && !boosting) { target = S.brakeMach * MACH; k = S.brakeK * this.brake * (Math.abs(c.steer) > 0.5 ? 0.45 : 1) }
     // (The burner includes the throttle and adds to it: it used to replace W, so a Shift launch was
     // slower than a W one — W's pull below Mach 6 is far stronger than the burner's 230 m/s².)
@@ -274,11 +275,12 @@ export class Player {
       const base = Math.min(S.boostMach, this.maxMach) * MACH
       this.atLevelT = this.speed >= base - 0.3 * MACH ? this.atLevelT + dt : this.atLevelT
       target = base + creep(this.atLevelT)
-      // Holding W keeps what the afterburner gave you (it never bleeds it away); below Mach 1 the
-      // engines are still spooling — a slow start, then they bite.
-      // Above it, a light drag (0.04/s): burner speed is something to manage, not a deposit kept all race
-      // (it decided races by 25 s, and the AI's speed ceiling did nothing).
-      k = this.speed > target ? 0.04 : S.boostK * (0.32 + 0.68 * THREE.MathUtils.smoothstep(m, 0.55, 1.15))
+      // Below Mach 1 the engines are still spooling — a slow start, then they bite.
+      k = S.boostK * (0.32 + 0.68 * THREE.MathUtils.smoothstep(m, 0.55, 1.15))
+      // Above the level (the burner's extra, or a downhill) the engine alone cannot hold it: air drag wins and you
+      // slow back toward the level, as a car with a spent roof rocket would — burner speed is something to
+      // manage, not a deposit kept all race. (It was a fixed 4%-a-second drain; now drag, growing with v².)
+      overLevel = this.speed > target
     }
     // (In the air there is nothing to push against: the engines only hold speed.)
     if (this.airborne) k *= 0.35
@@ -289,7 +291,8 @@ export class Player {
     // limit rises — that is how you close on someone faster.
     const soft = S.burnSoft * this.burnMul * (1 + 0.22 * this.draftMul * this.wake)
     if (thrust) this.speed += S.burnAccel * dt * (this.airborne ? 0.5 : 1) * burnShape(m, soft)
-    if (!thrust || this.speed < target) this.speed += (target - this.speed) * (1 - Math.exp(-k * dt))
+    if (overLevel && !thrust) this.speed -= S.dragK * (this.speed * this.speed - target * target) * (this.airborne ? 0.35 : 1) * dt
+    else if (!thrust || this.speed < target) this.speed += (target - this.speed) * (1 - Math.exp(-k * dt))
     this.speed -= Math.abs(this.yawRate) * S.turnBleed * this.speed * dt
 
     // ── the barrier (the player only) ──

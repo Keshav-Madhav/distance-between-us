@@ -23,6 +23,11 @@ export const CFG = {
     /** The burner's push fades around this (Mach, alone in clean air): accel × (1 − (M/soft)²), then a tail.
      *  A slipstream raises it ~22% — drafting is how you catch up. */
     burnSoft: 12,
+    /** Air drag (per metre: decel = dragK·v²) when only the engine pushes above its level — after the burner,
+     *  holding W. Real air, for the speeds the game's engine and burner settle at (W ~6.3, burner ~12), would be
+     *  1.59e-5; this is 0.3 of it, a gentler slowdown (user: "slower retardation than realistic"). Mach 8.5 →
+     *  8.0 in 10 s, 7.4 in 30 s (the old fixed drain: 7.8, 7.0). */
+    dragK: 4.8e-6,
     /** Air brake target. */
     brakeMach: 0.12,
     /** Approach rate toward the target, 1/s. Exponential, so the first second kicks hardest. */
