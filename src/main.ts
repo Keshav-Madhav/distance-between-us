@@ -886,6 +886,9 @@ function spireBroken(fi: number, p: Player): void {
 // out; then it is yours. Whatever you are holding by then (W, Shift, a steer) acts at once — the keys are read
 // live, nothing has to be pressed again. (R used to put you back instantly, mid-crash.)
 const REPAIR_LOOK = 1.5, REPAIR_BUILD = 1.5, HOME_N = 26
+/** Left alone, the repair comes by itself this long after the crash, in simulation time: ~3 s as you see it (the
+ *  crash's slow-mo runs its first real second at about half a simulation second). The user's pick, 2026-11-28. */
+const REPAIR_AUTO = 2.3
 // (Two clocks. The look before R works, and its hint, are real time: the crash's slow-mo must not stretch them.
 // Everything that moves the race — R taken, the repair by itself, the reassembly hold — is the simulation's, step
 // by step, with R a recorded input: a run with a crash replays exactly, and the sim-speed tests finish.)
@@ -894,7 +897,7 @@ let repairLock = 0
 /** R pressed after the look: taken (and recorded) by the next simulation step. */
 let repairReq = false
 /** Simulation time: since the crash, since the wreck came to rest, into the reassembly (−1: none). */
-let repairSince = 0, repairRest = 0, reassembleT = -1
+let repairSince = 0, reassembleT = -1
 let repairDmg = 0, repairHinted = false
 const easeIO = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 // The pieces flying home: the debris' own plates and material (the same shader program — nothing to compile).
@@ -921,7 +924,7 @@ function startRepair(): void {
   if (player.crashing) addFire(player.pos.x, groundH(player.pos.x, player.pos.z), player.pos.z, 7, 0.9)
   race.repair(me)
   race.holdMe = true
-  reassembleT = 0; repairReq = false; repairRest = 0
+  reassembleT = 0; repairReq = false
   pieces.beginHome(mc)
   // (What the crash left goes with it: its fires die down as the ship rebuilds, the crater sinks — updateRepair.)
   for (const f of fires) f.life = Math.min(f.life, f.t + 1.5)
@@ -947,14 +950,14 @@ function startRepair(): void {
 }
 function stopRepair(): void {
   if (reassembleT >= 0) craterOff()
-  reassembleT = -1; homeMesh.count = 0; race.holdMe = false; repairLock = 0; repairReq = false; repairRest = 0; repairSince = 0
+  reassembleT = -1; homeMesh.count = 0; race.holdMe = false; repairLock = 0; repairReq = false; repairSince = 0
   // (Whole again, whatever is still out — a piece that never made it home pops back rather than staying gone.)
   const mv = visuals.get(player), mc = mv?.craft
   if (mc) { pieces.clear(mc); mc.setGone(0); mv!.rep = undefined }
 }
-/** The repair in the simulation (60 Hz; a replay repeats it): R (`r`, a recorded input), or by itself 1.2 s after
- *  the wreck comes to rest or 4.5 s after the crash, never inside the first 1.5 s; then the 1.5 s reassembly,
- *  your ship held, and the controls back — whatever you are already holding applies on that step. */
+/** The repair in the simulation (60 Hz; a replay repeats it): R (`r`, a recorded input), or by itself ~3 s after the
+ *  crash (REPAIR_AUTO — mid-tumble if it is still rolling); then the 1.5 s reassembly, your ship held, and the
+ *  controls back — whatever you are already holding applies on that step. */
 function repairStep(r: boolean): void {
   if (reassembleT >= 0) {
     reassembleT += STEP
@@ -963,8 +966,7 @@ function repairStep(r: boolean): void {
   }
   if (!player.crashing && !race.racers[0].waitRepair) return
   repairSince += STEP
-  if (race.racers[0].waitRepair) repairRest += STEP
-  if (r || (repairSince >= REPAIR_LOOK && (repairRest > 1.2 || repairSince > 4.5))) startRepair()
+  if (r || repairSince >= REPAIR_AUTO) startRepair()
 }
 /** The repair as seen, every frame: the look before R works (real time), its hint, the pieces flying home
  *  (between simulation steps, by `alpha`). */
@@ -1233,7 +1235,7 @@ race.racers.forEach((r, i) => {
     shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)
     sound.wreck(Math.min(1.5, sev), mine ? 0 : dist)
     if (!mine) return
-    repairLock = REPAIR_LOOK; repairReq = false; repairRest = 0; repairSince = 0; repairHinted = false
+    repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
     flash(destroyed ? 'DESTROYED' : 'WRECKED')
     hitstop = 0.09
     slowmoT = 1.1
@@ -5597,8 +5599,8 @@ const g = {
   sunShadow, LOD,
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */
-  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls } })), rng: rngState(), runTime, missedCount, time, repair: [repairSince, repairRest, reassembleT] }),
-  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c) }); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, repairRest, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
+  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls } })), rng: rngState(), runTime, missedCount, time, repair: [repairSince, reassembleT] }),
+  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c) }); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
   prof: () => profSummary(), profReset: () => { profLog.length = 0 },
   snapCam: () => { cam.snap(player.heading) },
   /** Tests: run the simulation `sec` seconds as fast as it goes (no frames drawn). */
