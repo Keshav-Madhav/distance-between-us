@@ -165,3 +165,17 @@ GPU process, ~280 draws); three.js's per-draw overhead (~0.7 ms JS); `world.near
   this would save ~1 %).
 - The bug hunt caught the trail set's first fixed size (24): THE DRAG fields 20 racers (25 trails). Sized from
   the field now, the per-trail values in the texture (no uniform-array limit).
+
+### 60 vs 120 on a 120 Hz screen (headed Chrome, the M5's own display, greenway, 1280×720)
+
+- Uncapped (120 fps): 69.5 % of a core, the whole browser. Capped at 60: 43.5–47 %. A third less, not half:
+  the sound and the browser's own baseline don't scale with frames.
+- Nothing else ran at the screen's rate except a hidden screen's CSS animation: the title's and results'
+  blinking prompt kept ticking under `.screen.hide` (opacity 0) — a style update every refresh, whatever the
+  frame cap. Paused while hidden (`animation-play-state`). Cheap in Chrome (it spares fully transparent
+  content); other browsers may not spare it.
+- Tried and dropped: asking for the next frame only after the refreshes a cap skips (a timer, then
+  requestAnimationFrame) — at a 1 fps cap it measured the same as asking every refresh (empty callbacks cost
+  under 1 % of a core), and it let a slot slip now and then.
+- Test hook: `__g.capTest(ms)` forces a cap (headless runs at 60 Hz). It trips AUTO's step-down in that
+  profile: measure with a fresh one.

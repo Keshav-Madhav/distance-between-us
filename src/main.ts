@@ -4353,7 +4353,10 @@ let lastRaf = performance.now()
 let autoMisses = 0, autoFrames = 0
 /** This race's frames and misses: a race held cleanly lets the next try one step faster (once a session). */
 let paceRaceFrames = 0, paceRaceMiss = 0, paceTriedUp = false
+/** Tests: a frame cap forced, ms (headless Chrome runs at 60 Hz: a 120 Hz screen's 60 cap can't happen there). */
+let testCapMs = 0
 function frameCap(): number {
+  if (testCapMs > 0) return testCapMs
   const refresh = refreshMs
   if (refresh > 12) return 0 // a 60 Hz screen: every refresh
   if (settings.fps === '60') return refresh * Math.max(1, Math.round(16.67 / refresh))
@@ -5662,6 +5665,8 @@ const g = {
   prof: () => profSummary(), profReset: () => { profLog.length = 0 },
   snapCam: () => { cam.snap(player.heading) },
   /** Tests: run the simulation `sec` seconds as fast as it goes (no frames drawn). */
+  /** Tests: force a frame cap (ms; 0: none). */
+  capTest: (ms: number) => { testCapMs = ms },
   fastSim: (sec: number) => {
     const n = Math.round(sec / STEP)
     for (let i = 0; i < n; i++) { simStep(); if (i % 15 === 0) world.update(player.pos, 0, undefined, player.vel) }
