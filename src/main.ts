@@ -1088,6 +1088,8 @@ const race = new Race(course, player, {
   },
   gate(r, lapDone, missed) {
     if (r.p !== player) return
+    // (An ORBIT race: the ring flown through throws out its flash.)
+    if (race.isAir && !missed) airTrack?.flash(r.passed - 1)
     if (missed) { /* the speed cut and its effects: missedGate() */ }
     sound.gate(lapDone || r.passed === race.K - 1)
     if (r.passed > 1) pop(`GATE ${r.passed - 1}/${race.K - 2}  ·  ${fmtLap(race.clock + r.penalty)}`)
@@ -4668,6 +4670,9 @@ function frame(now: number): void {
     // The burner pulls the view back; navigating to far targets (ORBIT, up in space) lifts it over the craft.
     fcam.kick = flight.burning ? 1 : 0
     fcam.lift = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 20000, 80000) : 0
+    // An ORBIT race: the view widens with orbital speed, and the air's heat buffets it.
+    fcam.orbit = mode === 'race' && race.isAir
+    if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2))
     fcam.update(realDt, renderPos, flightQ, flight.vel, flight.mach, fovMax, flightPunch, flight.omega)
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
     if (dmgT > 0) { dmgT -= realDt; if (dmgT <= 0) $('#dmgarc').style.opacity = '0' }
@@ -4691,6 +4696,8 @@ function frame(now: number): void {
 
   const me = race.racers[0]
   course.update(mode === 'race' ? me.next : -1, time, false)
+  // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
+  if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt)
   course.group.visible = (mode === 'race' || mode === 'title') && !IN_SYSTEM
   if (canyonMesh) { world.canyonOn = !!course.def.gorge || mode === 'free' || mode === 'hunt'; canyonMesh.visible = world.canyonOn; landOn(world.canyonOn) }
   WATER_T.value = time

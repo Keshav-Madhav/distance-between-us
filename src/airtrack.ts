@@ -20,6 +20,105 @@ export interface Curtain {
 export interface Chunk { x: number; y: number; z: number; r: number; i: number }
 
 const MAX_CURTAINS = 8
+
+/** A gate: a thick ring of light. Dashes chase round it (fast on the next one), four strobes at its quarters
+ *  blink, its tube's edges glow. Kind: 0 ahead, 1 the next, 2 the one after, 3 the finish, 4 passed, 5 the
+ *  finish when it is next. */
+const RING_VERT = /* glsl */ `
+  attribute float aKind;
+  varying vec2 vUv; varying float vK; varying vec3 vN; varying vec3 vV;
+  void main() {
+    vUv = uv; vK = aKind;
+    mat4 m = modelMatrix * instanceMatrix;
+    vec4 mv = viewMatrix * m * vec4(position, 1.0);
+    vN = normalize(mat3(viewMatrix) * mat3(m) * normal); vV = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }`
+const RING_FRAG = /* glsl */ `
+  uniform float uT;
+  varying vec2 vUv; varying float vK; varying vec3 vN; varying vec3 vV;
+  void main() {
+    float k = vK;
+    vec3 col = k > 4.5 ? vec3(6.0, 3.0, 0.5) : k > 3.5 ? vec3(0.22, 0.3, 0.38) : k > 2.5 ? vec3(3.2, 1.6, 0.35) : k > 1.5 ? vec3(0.5, 1.7, 2.7) : k > 0.5 ? vec3(0.7, 3.4, 5.6) : vec3(0.75, 0.9, 1.15);
+    bool hot = k > 0.5 && k < 1.5 || k > 4.5;
+    // Dashes chasing round the ring.
+    float d = fract(vUv.x * 48.0 - uT * (hot ? 2.2 : 0.35));
+    float dash = smoothstep(0.0, 0.06, d) * smoothstep(0.62, 0.5, d);
+    // The tube's edges (seen edge-on, a ring of light).
+    float rim = pow(1.0 - abs(dot(vN, vV)), 1.6);
+    // Four strobes at its quarters.
+    float q = fract(vUv.x * 4.0 + 0.002), qd = min(q, 1.0 - q);
+    float strobe = smoothstep(0.012, 0.0, qd) * (hot ? step(0.45, fract(uT * 1.6)) : 0.35);
+    vec3 c = col * (0.22 + 0.5 * rim + 0.85 * dash * (0.5 + 0.5 * rim)) + vec3(3.5, 4.0, 4.5) * strobe;
+    gl_FragColor = vec4(c, 1.0);
+  }`
+/** The next ring's membrane: a faint field across it — ripples running inward, spokes, brighter to its rim. */
+const MEMB_FRAG = /* glsl */ `
+  uniform float uT; uniform vec3 uCol; varying vec2 vP;
+  void main() {
+    float r = length(vP);
+    float ripple = pow(0.5 + 0.5 * sin(r * 30.0 + uT * 7.0), 8.0);
+    float spokes = pow(abs(sin(atan(vP.y, vP.x) * 12.0 + uT * 0.4)), 60.0);
+    float a = (0.025 + 0.11 * ripple + 0.05 * spokes) * (0.25 + 0.75 * smoothstep(0.35, 1.0, r)) * smoothstep(1.0, 0.96, r);
+    gl_FragColor = vec4(uCol * a, 1.0);
+  }`
+/** Streaks: a quad stretched along a direction by uLen (m), a set width, glowing across, faded at its ends.
+ *  The corridor's beacons (along the line, pulses racing on ahead) and the dust round you (along your travel). */
+const STREAK_VERT = /* glsl */ `
+  attribute vec3 aPos; attribute vec3 aDir; attribute float aPh;
+  uniform float uLen, uT, uDust, uBox; uniform vec3 uVel;
+  varying vec2 vQ; varying float vA;
+  void main() {
+    vec3 wp = aPos, dir = aDir;
+    float fade = 1.0;
+    if (uDust > 0.5) {
+      // Dust: a box of it round the camera, wrapped as you fly — always round you.
+      vec3 rel = (fract(aPos - cameraPosition / uBox) - 0.5) * uBox;
+      wp = cameraPosition + rel;
+      dir = -normalize(uVel + vec3(0.0, 1e-3, 0.0));
+      fade = smoothstep(uBox * 0.5, uBox * 0.3, length(rel)) * smoothstep(40.0, 130.0, length(rel));
+    }
+    vec4 c4 = viewMatrix * vec4(wp, 1.0);
+    vec3 c = c4.xyz, d = normalize(mat3(viewMatrix) * dir);
+    float dist = length(c);
+    vec3 side = normalize(cross(d, c / max(dist, 1e-3)) + vec3(1e-4));
+    float w = uDust > 0.5 ? max(0.6, dist * 0.0024) : max(45.0, dist * 0.0022);
+    vec3 p = c + d * (position.y * uLen) + side * (position.x * w);
+    vQ = position.xy;
+    // Beacons: pulses racing on along the course, far ones faded out.
+    float pulse = uDust > 0.5 ? 1.0 : 0.35 + 0.65 * pow(0.5 + 0.5 * sin(aPh * 0.55 - uT * 10.0), 10.0);
+    vA = fade * pulse * (uDust > 0.5 ? 1.0 : smoothstep(90000.0, 20000.0, dist));
+    gl_Position = projectionMatrix * vec4(p, 1.0);
+  }`
+const STREAK_FRAG = /* glsl */ `
+  uniform vec3 uCol; uniform float uA;
+  varying vec2 vQ; varying float vA;
+  void main() {
+    float across = exp(-vQ.x * vQ.x * 9.0), along = smoothstep(0.5, 0.15, abs(vQ.y));
+    float a = across * along * vA * uA;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(uCol * a, 1.0);
+  }`
+function streakMesh(n: number, setup: (pos: Float32Array, dir: Float32Array, ph: Float32Array) => void, dust: boolean): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0]), 3))
+  g.setIndex([0, 1, 2, 2, 1, 3])
+  const pos = new Float32Array(n * 3), dir = new Float32Array(n * 3), ph = new Float32Array(n)
+  setup(pos, dir, ph)
+  g.setAttribute('aPos', new THREE.InstancedBufferAttribute(pos, 3))
+  g.setAttribute('aDir', new THREE.InstancedBufferAttribute(dir, 3))
+  g.setAttribute('aPh', new THREE.InstancedBufferAttribute(ph, 1))
+  g.instanceCount = n
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uLen: { value: 200 }, uT: { value: 0 }, uDust: { value: dust ? 1 : 0 }, uBox: { value: 900 }, uVel: { value: new THREE.Vector3(0, 0, 1) }, uCol: { value: new THREE.Color(1, 1, 1) }, uA: { value: 1 } },
+    vertexShader: STREAK_VERT, fragmentShader: STREAK_FRAG,
+  })
+  const mesh = new THREE.Mesh(g, mat)
+  mesh.frustumCulled = false
+  mesh.renderOrder = 5
+  return { mesh, mat }
+}
 /** How much a curtain's fold throws you on (m/s), over how long (s). */
 export const FOLD_BOOST = 4 * 343, FOLD_TIME = 0.45
 
@@ -28,29 +127,80 @@ export class AirTrack {
   readonly curtains: Curtain[] = []
   readonly chunks: Chunk[] = []
   private readonly rings: THREE.InstancedMesh
-  private readonly col = new THREE.Color()
+  private readonly kinds: THREE.InstancedBufferAttribute
+  private readonly ringMat: THREE.ShaderMaterial
+  private readonly membrane: THREE.Mesh
+  private readonly membMat: THREE.ShaderMaterial
+  /** A ring flown through: a ring of light thrown out from it, fading. */
+  private readonly flashRing: THREE.Mesh
+  private flashT = -1
+  private readonly corridor: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial }
+  private readonly dust: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial }
 
   constructor(readonly course: Course) {
     const c = course, py = c.py!, R = c.ringR, K = c.cps.length
-    // ── the gates: rings standing across the line (their axis along it, level) ──
-    const tor = new THREE.TorusGeometry(1, 0.022, 10, 180)
-    this.rings = new THREE.InstancedMesh(tor, new THREE.MeshBasicMaterial({ color: 0xffffff }), K)
+    // ── the gates: rings of light standing across the line (their axis along it, level) ──
+    const tor = new THREE.TorusGeometry(1, 0.03, 12, 240)
+    this.kinds = new THREE.InstancedBufferAttribute(new Float32Array(K), 1)
+    tor.setAttribute('aKind', this.kinds)
+    this.ringMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 } }, vertexShader: RING_VERT, fragmentShader: RING_FRAG })
+    this.rings = new THREE.InstancedMesh(tor, this.ringMat, K)
     this.rings.frustumCulled = false
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(R, R, R), p = new THREE.Vector3()
     for (let k = 0; k < K; k++) {
       const g = c.cps[k]
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(g.tx, g.tz))
       this.rings.setMatrixAt(k, m.compose(p.set(g.x, g.y, g.z), q, s))
-      this.rings.setColorAt(k, this.col.setRGB(1, 1, 1))
     }
     this.group.add(this.rings)
+    // The next ring's membrane, and the flash a ring gives as you go through.
+    this.membMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uT: { value: 0 }, uCol: { value: new THREE.Color(0.5, 2.2, 3.4) } },
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: MEMB_FRAG,
+    })
+    this.membrane = new THREE.Mesh(new THREE.CircleGeometry(1, 96), this.membMat)
+    this.membrane.scale.setScalar(R); this.membrane.frustumCulled = false; this.membrane.renderOrder = 6
+    this.flashRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 6, 160), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 4, 6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
+    this.flashRing.visible = false; this.flashRing.frustumCulled = false
+    this.group.add(this.membrane, this.flashRing)
 
-    // ── the curtains: between the gates of the curtain section (u 0.04–0.24), one every other gap ──
+    // ── the corridor: beacons on four rails at the rings' rim (top, bottom, either side), every 800 m — the
+    //    rings' strobes carried on between them; streaked by your speed, pulses racing on ahead ──
+    {
+      const every = 20, n0 = Math.floor((c.finishI - c.startI) / every), N = n0 * 4
+      this.corridor = streakMesh(N, (pos, dir, ph) => {
+        for (let j = 0; j < n0; j++) {
+          const i = c.startI + j * every, t = c.tangent(i), i2 = Math.min(c.n - 1, i + 1)
+          const slope = (py[i2] - py[i]) / 40
+          const L = Math.hypot(1, slope)
+          for (let r = 0; r < 4; r++) {
+            const o = (j * 4 + r), a = (r * Math.PI) / 2
+            const lat = Math.cos(a) * R, up = Math.sin(a) * R
+            pos[o * 3] = c.px[i] - t[1] * lat; pos[o * 3 + 1] = py[i] + up; pos[o * 3 + 2] = c.pz[i] + t[0] * lat
+            dir[o * 3] = t[0] / L; dir[o * 3 + 1] = slope / L; dir[o * 3 + 2] = t[1] / L
+            ph[o] = j
+          }
+        }
+      }, false)
+      this.corridor.mat.uniforms.uCol.value.setRGB(1.0, 2.8, 3.8)
+      this.group.add(this.corridor.mesh)
+    }
+    // ── the dust: streaks round you, along your travel — the near field that shows the speed ──
+    {
+      let ds = 4242
+      const dr = () => ((ds = (ds * 16807) % 2147483647) / 2147483647)
+      this.dust = streakMesh(600, (pos) => { for (let j = 0; j < pos.length; j++) pos[j] = dr() }, true)
+      this.group.add(this.dust.mesh)
+    }
+
+    // ── the curtains: one in each gap between the gates of the curtain section (u 0.04–0.24) ──
     const u0 = (i: number) => (i - c.startI) / (c.finishI - c.startI)
     let k = 0
     for (let g = 0; g < K - 1 && this.curtains.length < MAX_CURTAINS; g++) {
       const i = Math.round((c.cps[g].i + c.cps[g + 1].i) / 2), u = u0(i)
-      if (u < 0.04 || u > 0.24 || g % 2 === 1) continue
+      if (u < 0.04 || u > 0.24) continue
       const [tx, tz] = c.tangent(i)
       // The fold sits above the line or below it, in turn: you climb or dip to catch it.
       const hf = py[i] + (k % 2 === 0 ? -6000 : 6000)
@@ -95,17 +245,48 @@ export class AirTrack {
   }
 
   /** Light the rings: the next bright and pulsing, the one after dimmer, the finish gold, passed ones faint. */
-  update(next: number, time: number): void {
-    const K = this.course.cps.length, pulse = 0.75 + 0.25 * Math.sin(time * 6)
+  /** Each frame: the rings lit (the next, the one after, the finish, passed), the next one's membrane, a pass's
+   *  flash; the corridor's streaks as long as your speed draws them; the dust along your travel (orange in the air). */
+  update(next: number, time: number, vel: THREE.Vector3, rho: number, dt: number): void {
+    const c = this.course, K = c.cps.length, kd = this.kinds.array as Float32Array
+    let dirty = false
     for (let k = 0; k < K; k++) {
-      if (k === K - 1) this.col.setRGB(6, 3.2, 0.6).multiplyScalar(k === next ? pulse * 1.3 : 0.6)
-      else if (k === next) this.col.setRGB(0.6, 3.6, 5.5).multiplyScalar(pulse)
-      else if (k === next + 1) this.col.setRGB(0.4, 1.6, 2.6)
-      else if (k < next) this.col.setRGB(0.25, 0.32, 0.4)
-      else this.col.setRGB(0.9, 1.0, 1.2)
-      this.rings.setColorAt(k, this.col)
+      const v = k === K - 1 ? (k === next ? 5 : 3) : k === next ? 1 : k === next + 1 ? 2 : k < next ? 4 : 0
+      if (kd[k] !== v) { kd[k] = v; dirty = true }
     }
-    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true
+    if (dirty) this.kinds.needsUpdate = true
+    this.ringMat.uniforms.uT.value = time
+    const g = c.cps[next]
+    this.membrane.visible = !!g
+    if (g) {
+      this.membrane.position.set(g.x, g.y, g.z)
+      this.membrane.rotation.set(0, Math.atan2(g.tx, g.tz), 0)
+      this.membMat.uniforms.uT.value = time
+      this.membMat.uniforms.uCol.value.setRGB(...((next === K - 1 ? [3.4, 1.7, 0.3] : [0.5, 2.2, 3.4]) as [number, number, number]))
+    }
+    if (this.flashT >= 0) {
+      this.flashT += dt
+      const u = this.flashT / 0.7
+      if (u >= 1) { this.flashT = -1; this.flashRing.visible = false }
+      else { this.flashRing.scale.setScalar(c.ringR * (1 + 0.9 * u)); (this.flashRing.material as THREE.MeshBasicMaterial).opacity = (1 - u) * (1 - u) }
+    }
+    const sp = vel.length()
+    this.corridor.mat.uniforms.uT.value = time
+    this.corridor.mat.uniforms.uLen.value = Math.min(900, Math.max(80, sp * 0.045))
+    const dm = this.dust.mat.uniforms
+    dm.uVel.value.copy(vel); dm.uLen.value = Math.min(160, Math.max(15, sp * 0.011))
+    const hotK = Math.min(1, rho * 6)
+    dm.uCol.value.setRGB(0.7 + 2.3 * hotK, 0.85 + 0.25 * hotK, 1.15 - 0.85 * hotK)
+    dm.uA.value = 0.28 + 0.22 * Math.min(1, sp / 12000) + 0.5 * hotK
+  }
+  /** Flown through ring k: its flash. */
+  flash(k: number): void {
+    const g = this.course.cps[k]
+    if (!g) return
+    this.flashRing.position.set(g.x, g.y, g.z)
+    this.flashRing.rotation.set(0, Math.atan2(g.tx, g.tz), 0)
+    this.flashRing.visible = true
+    this.flashT = 0
   }
 
   /** The fold of a curtain crossed between `a` and `b` this step (its index), or −1. */

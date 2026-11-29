@@ -733,9 +733,10 @@ export const AURORA: CourseDef = {
     return [AUR_A * w * Math.cos(th), AUR_B * w * Math.sin(th)]
   },
   air: { alt: AURORA_ALT, ringR: 2500 },
+  // (64 km between rings — ~6 s at its speeds: "a little easier", the player, 2026-11-29; was 36 km.)
   // (The rings' radius: the map draws the lane this wide.)
   gateHalf: 2500,
-  gateEvery: 36000,
+  gateEvery: 64000,
   jumps: [],
   whoops: [],
   padEvery: 9000,

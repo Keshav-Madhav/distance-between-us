@@ -683,6 +683,8 @@ export class FlightCam {
    *  craft, so what the nose is on shows above it instead of behind it. */
   lift = 0
   private liftS = 0
+  /** An ORBIT race: the field of view follows orbital speed (Mach 16 → 38), not the air's Mach 1 → 5. */
+  orbit = false
   /** How far ahead along a turn the view looks (s of the nose's swing). */
   static readonly LEAD = 0.42
   private readonly omS = new THREE.Vector3()
@@ -739,7 +741,8 @@ export class FlightCam {
       cam.rotateY((Math.sin(t * 6.3 + 0.9) * 0.6 + Math.sin(t * 9.7 + 2.3) * 0.4) * kk)
     }
     const s = THREE.MathUtils.clamp((mach - 1) / 4, 0, 1)
-    cam.fov += (72 + (fovMax - 72) * s + 6 * k + punch - cam.fov) * (1 - Math.exp(-dt * 3))
+    const want = this.orbit ? 70 + (fovMax + 12 - 70) * THREE.MathUtils.smoothstep(mach, 16, 38) : 72 + (fovMax - 72) * s
+    cam.fov += (want + 6 * k + punch - cam.fov) * (1 - Math.exp(-dt * 3))
     cam.updateProjectionMatrix()
   }
 }
