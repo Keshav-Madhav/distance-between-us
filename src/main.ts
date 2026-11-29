@@ -5069,7 +5069,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // Who is just ahead and just behind, in seconds at your speed.
       const ahead = standRows[myP - 2], behind = standRows[myP]
       const sec = (a: Racer, b: Racer) => ((race.progress(a) - race.progress(b)) / Math.max(300, player.speed)).toFixed(2)
-      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} +${sec(ahead, me)}</span>` : '')
+      // (A rival already finished: its progress is a finisher's sort key, not a distance — "+105578565.55".)
+      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} ${ahead.finished ? 'FINISHED' : '+' + sec(ahead, me)}</span>` : '')
       setHtml($('#gap-b'), behind && !me.finished ? `<span class="dn">▼ ${behind.name} −${sec(me, behind)}</span>` : '')
     }
     // Section banners as you enter each (course 2), and a warning ~3 s before a hairpin.

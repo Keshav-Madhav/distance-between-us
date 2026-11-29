@@ -366,7 +366,8 @@ export const SPACE_FN = /* glsl */ `
               if (abs(s) > C.x || hy < B.x || hy > B.y) continue;
               float u = (hy - B.x) / (B.y - B.x);
               float rays = 0.55 + 0.45 * fbmT(vec2(s * 0.09 + float(k) * 7.0, uTime * 0.04));
-              float body = smoothstep(0.0, 0.07, u) * exp(-u * 2.4) * rays * smoothstep(C.x, C.x * 0.7, abs(s));
+              // (Soft top and ends: cut hard, a curtain seen from across the loop read as a slab.)
+              float body = smoothstep(0.0, 0.07, u) * exp(-u * 2.4) * smoothstep(1.0, 0.7, u) * rays * smoothstep(C.x, C.x * 0.7, abs(s));
               float fold = exp(-pow((hy - B.z) / B.w, 2.0)) * smoothstep(C.x, C.x * 0.6, abs(s));
               vec3 cA = mix(vec3(0.15, 1.0, 0.45), vec3(0.8, 0.22, 0.95), smoothstep(0.3, 0.9, u));
               float grazing = min(4.0, 1.0 / max(abs(dn), 0.08));
