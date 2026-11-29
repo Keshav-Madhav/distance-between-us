@@ -88,3 +88,59 @@ A/B against `origin/main` (ac68d7f), both production builds, M5 Pro, one run at 
   +0.8 MB over four cycles.
 - Shipped JS +12 KB gzipped (+2.6%). Programs 78 → 80 (the crater bowl and its scorch, compiled at boot: about
   +10 ms of compile here, more on Windows/ANGLE).
+
+## 2026-11-29 — "too CPU heavy, use the GPU": the whole browser's CPU, not just the game's JS
+
+The player sees Activity Monitor: every process of the browser. Measured that way (`ps` over the browser's
+process tree, production builds, headless Chrome, greenway HIGH, a live race at 60 fps; the player's 120 Hz
+screen doubles every per-frame part), a race was **56–61 % of a core**: the GPU process ~28 % (Chrome turns each
+draw call into Metal commands and paints the page's changed pixels there), the page's renderer ~29 %. Main-thread
+JS was only ~15 % of that.
+
+**Where it went** (ablations, then a Chrome trace of the GPU process's slices a frame):
+- HUD hidden: 57 → 35 %. All WebGL drawing stopped: only → 42 %. The page's overlay cost more than the 3D.
+- The HUD's numbers and markers changed every frame: speed, timer, distances, tag positions. Each change is a
+  repaint in the GPU process, and HUNT's markers moved by `left`/`top`, re-laying out the page each frame.
+- The minimap was a 2D canvas redrawn every frame (stroked paths, a dash, two blurred glows): 0.4 ms of GPU-process
+  CPU a frame on its own (paint 1.04 → 0.64 ms with its drawing stubbed).
+- The sound: 7–9.5 % of a core in the renderer (same page, sound on vs suspended), much of it silent voices.
+
+**Changed:**
+- HUD: changing numbers rewritten 20×/s (`hudTxtT`), not every frame. Moving markers (tags, gate diamonds, edge
+  arrow and label, HUNT's aim ring, velocity cross, pipper, paint box, lock, hit mark) are compositor layers
+  (`will-change: transform`) moved by whole-pixel transforms (`moveTo`/`moveTag`). The grip, energy, heat and lock
+  bars scale instead of resizing. Score, gaps and race panel are written only on a change.
+- Minimap on the GPU (`src/minimap.ts`): the course's edges and centre line are ribbons built once per course and
+  placed by the shader; spires, gates, racers, your arrow, the panel and the strip are one instanced draw of SDF
+  shapes (fill, stroke, glow). Same look as the canvas, sharper on Retina. 4 draws; programs compiled at boot.
+- Sound: silent voices are cut out of the graph (`Gate`: afterburner, slide, sizzle, brake, lock, scrape, breath,
+  the generated bass and pads under a recorded score, rival engines out of earshot) — cut after 3 s asked for
+  silence and reading quiet, rejoined before any audible level. Per-frame params re-aimed only on a change (`aim`).
+- Earlier the same day (render CPU, −28 %): every light on every layer (the shadow and map passes' different light
+  sets had made three.js re-pick programs each pass); the shadow pass sorts by instancing; one `updateMatrixWorld`
+  a frame (`matrixWorldAutoUpdate = false`); each ship casts one merged shadow proxy (ship shadow draws 132 → 15,
+  same triangles); far ships' flames hidden.
+
+**A/B against the pushed build (bfbf599), interleaved, same sitting:**
+
+| | pushed | now |
+|---|---|---|
+| whole browser, race (3 pairs) | 56 / 61 / 57 % | 50 / 50 / 50 % |
+| GPU process | 27–30 % | 21 % |
+| GPU process main thread, ms a frame (trace) | 2.88–2.92 | 2.13–2.19 |
+| …of which painting the page (HUD, canvas) | 1.45–1.48 | 0.69–0.70 |
+| renderer main thread, ms a frame | 2.96 | 2.58–2.64 |
+| render CPU per pass: main / near shadow / far / map (ms) | 0.60 / 0.32 / 0.155 / 0.085 | 0.43 / 0.25 / 0.105 / 0.025 |
+| sound gates, renderer CPU (same page, alternating) | open 26.5–29.3 % | gated 23.0–25.3 % |
+
+- Bug hunt 52/52. Programs 83 → 85 (the minimap's two, at boot). Fixed on the way: since 5c8858a the gate
+  diamond and its "GATE n · distance" label sat on the gate after next (over the small second diamond), and the
+  edge arrow pointed there — `proj` held the second gate by then. Checked numerically: diamond x = next gate's x.
+- Short windows (≤ 640 px tall): the minimap scales with the height and the controls card sits right, under the
+  standings — at 960×540 it covered the map's foot, the arrow label and the gate split.
+- Tools (scratchpad): `cputotal.mjs` (whole-browser CPU by process, `ABL=` ablations), `gputrace.mjs` (trace
+  self-time by slice; `BRIEF=1`), `muts.mjs` (DOM mutations a frame), `threadcpu.mjs` (renderer CPU by phase in one
+  page, `STEPS=`). Measure total CPU this way: per-thread `ps -M` rows can't be matched across snapshots.
+
+**Next levers:** the sound's always-on voices (~7 %, constant); WebGL command processing (~1.1 ms a frame in the
+GPU process, ~280 draws); three.js's per-draw overhead (~0.7 ms JS); `world.near()` (0.16 ms).

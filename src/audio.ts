@@ -57,8 +57,56 @@ const WORLD_LIST: Record<string, string[]> = {
 
 export interface RivalVoice { dist: number; closing: number; pan: number; mach: number }
 
+/** setTargetAtTime, skipped when the target is (within 0.2%) the one already set. The update re-aims ~45
+ *  params a frame, nearly all at the value of the frame before: each was a call here and an automation
+ *  event for the audio thread to insert and walk. (Only for params nothing else schedules.) */
+const aimed = new WeakMap<AudioParam, number>()
+function aim(p: AudioParam, v: number, t: number, tc: number): void {
+  const o = aimed.get(p)
+  if (o !== undefined && Math.abs(v - o) <= Math.max(1e-5, Math.abs(o) * 0.002)) return
+  aimed.set(p, v); p.setTargetAtTime(v, t, tc)
+}
+
+/** A voice taken out of the graph while it is silent. A playing source costs the audio thread its whole
+ *  chain every render quantum at gain 0 too — and in a race the afterburner, slide, sizzle, brake, lock,
+ *  scrape and breath voices, the generated bass and pads (silent under a recorded score) and rival engines
+ *  out of earshot are silent most or all of the time: the sound took ~8% of a core (measured 2026-11-29).
+ *  `out` is the voice's last node before the shared bus: cut there, nothing upstream of it is pulled. Its
+ *  gain is told every level it is set to (`level`, before setting it): anything audible joins it again
+ *  first, and it is cut only once asked for silence and gone quiet — it leaves at silence and comes back
+ *  from silence, so there is no click. */
+class Gate {
+  private on = true
+  private want = false
+  /** Audio time until which it was asked to sound (a scheduled note's tail). */
+  private until = 0
+  /** Audio time it was first asked for silence (−1: it is asked to sound). */
+  private quietSince = -1
+  constructor(private readonly gain: GainNode, private readonly out: AudioNode, private readonly to: (AudioNode | AudioParam)[]) {}
+  /** Its gain is about to be set to `v` (at audio time `at`, sounding at least `hold` s). */
+  level(v: number, at = 0, hold = 0): void {
+    if (v > 1e-4) {
+      this.want = true; this.until = Math.max(this.until, at + hold)
+      if (!this.on) { this.on = true; for (const d of this.to) this.out.connect(d as AudioNode) }
+    } else this.want = false
+  }
+  /** Once a frame: cut it once it has been asked for silence for 3 s and reads quiet. (The wait as well as
+   *  the reading: a browser whose gain reading jumped to the target would otherwise cut a fade short.) */
+  check(now: number): void {
+    if (this.want) { this.quietSince = -1; return }
+    if (this.quietSince < 0) this.quietSince = now
+    if (this.on && now > this.until && now - this.quietSince > 3 && Math.abs(this.gain.gain.value) < 1e-4) { this.on = false; this.out.disconnect() }
+  }
+}
+
 export class Sound {
   private ctx: AudioContext | null = null
+  /** The voices cut out while silent (Gate). */
+  private readonly gates: Gate[] = []
+  private gBurn!: Gate; private gSlide!: Gate; private gSizzle!: Gate; private gBreath!: Gate; private gBrake!: Gate
+  private gLock!: Gate; private gBass!: Gate; private gPad!: Gate; private gScrape: Gate | null = null; private gBurnS: Gate | null = null
+  private readonly gRival: Gate[] = []
+  private gated(gain: GainNode, out: AudioNode, ...to: (AudioNode | AudioParam)[]): Gate { const g = new Gate(gain, out, to); this.gates.push(g); return g }
   private master!: GainNode
   private duck!: GainNode
   private lowpass!: BiquadFilterNode
@@ -230,6 +278,7 @@ export class Sound {
     const burnAM = ctx.createGain(); burnAM.gain.value = 1
     wob(burnAM.gain, 3, 0.22) // fast flutter: a flame, not a fan
     this.burnG.connect(burnAM).connect(this.eng)
+    this.gBurn = this.gated(this.burnG, burnAM, this.eng)
     this.burnRoarF = ctx.createBiquadFilter(); this.burnRoarF.type = 'lowpass'; this.burnRoarF.frequency.value = 900; this.burnRoarF.Q.value = 0.5
     wob(this.burnRoarF.frequency, 1.2, 260)
     const sat = drive(2.4)
@@ -258,10 +307,12 @@ export class Sound {
     const slideAM = ctx.createGain(); slideAM.gain.value = 1
     wob(slideAM.gain, 2.5, 0.45)
     loop(this.brown).connect(this.slideF).connect(slideAM).connect(this.slideG).connect(this.sfx)
+    this.gSlide = this.gated(this.slideG, this.slideG, this.sfx)
     this.sizzleF = ctx.createBiquadFilter(); this.sizzleF.type = 'bandpass'; this.sizzleF.frequency.value = 2000; this.sizzleF.Q.value = 2.2
     this.sizzleG = ctx.createGain(); this.sizzleG.gain.value = 0
     const cr2 = ctx.createBufferSource(); cr2.buffer = this.crackle; cr2.loop = true; cr2.playbackRate.value = 1.7; cr2.start(0, Math.random() * 3)
     cr2.connect(this.sizzleF).connect(this.sizzleG).connect(this.sfx)
+    this.gSizzle = this.gated(this.sizzleG, this.sizzleG, this.sfx)
     // World.
     this.windF = ctx.createBiquadFilter(); this.windF.type = 'lowpass'; this.windF.frequency.value = 600
     const windH = ctx.createBiquadFilter(); windH.type = 'highpass'; windH.frequency.value = 160
@@ -273,13 +324,16 @@ export class Sound {
     this.breathF = ctx.createBiquadFilter(); this.breathF.type = 'bandpass'; this.breathF.frequency.value = 1300; this.breathF.Q.value = 1.4
     this.breathG = ctx.createGain(); this.breathG.gain.value = 0
     loop(this.noise).connect(this.breathF).connect(this.breathG).connect(this.sfx)
+    this.gBreath = this.gated(this.breathG, this.breathG, this.sfx)
     const brakeF = ctx.createBiquadFilter(); brakeF.type = 'bandpass'; brakeF.frequency.value = 2400; brakeF.Q.value = 6
     this.brakeG = ctx.createGain(); this.brakeG.gain.value = 0
     loop(this.noise).connect(brakeF).connect(this.brakeG).connect(this.eng)
+    this.gBrake = this.gated(this.brakeG, this.brakeG, this.eng)
     this.lockOsc = ctx.createOscillator(); this.lockOsc.type = 'square'; this.lockOsc.frequency.value = 1760
     this.lockG = ctx.createGain(); this.lockG.gain.value = 0
     const lockF = ctx.createBiquadFilter(); lockF.type = 'lowpass'; lockF.frequency.value = 3500
     this.lockOsc.connect(lockF).connect(this.lockG).connect(this.sfx); this.lockOsc.start()
+    this.gLock = this.gated(this.lockG, this.lockG, this.sfx)
     // Rivals: three voices.
     for (let i = 0; i < 3; i++) {
       const o = ctx.createOscillator(); o.type = 'sawtooth'
@@ -294,6 +348,7 @@ export class Sound {
       o.connect(f); o2.connect(f); f.connect(g).connect(p).connect(this.eng)
       o.start(); o2.start()
       this.rivalV.push({ o, o2, f, g, p })
+      this.gRival.push(this.gated(g, p, this.eng))
     }
 
     // ── music ──
@@ -307,6 +362,7 @@ export class Sound {
     const bassLfoG = ctx.createGain(); bassLfoG.gain.value = 220
     bassLfo.connect(bassLfoG).connect(this.bassF.frequency); bassLfo.start()
     this.bassF.connect(drive(2.2)).connect(this.bassG).connect(this.music)
+    this.gBass = this.gated(this.bassG, this.bassG, this.music)
     this.arpF = ctx.createBiquadFilter(); this.arpF.type = 'lowpass'; this.arpF.frequency.value = 1200; this.arpF.Q.value = 5
     // Ping-pong delay on the arp.
     const dl = ctx.createDelay(1); dl.delayTime.value = STEP * 3
@@ -325,6 +381,7 @@ export class Sound {
     padF.connect(this.padG)
     this.padG.connect(this.music)
     this.padG.connect(this.verbIn)
+    this.gPad = this.gated(this.padG, this.padG, this.music, this.verbIn)
     this.nextStep = ctx.currentTime + 0.1
     this.trackBus = ctx.createGain(); this.trackBus.gain.value = 0.9
     this.trackBus.connect(this.music)
@@ -469,6 +526,7 @@ export class Sound {
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400
       lp.connect(this.eng)
       this.burnS = this.loopSrc(eng, lp, 0)
+      this.gBurnS = this.gated(this.burnS.g, this.burnS.g, lp)
     }
     const wind = await this.load('wind-loop')
     if (wind) this.windS = this.loopSrc(wind, this.eng, 0)
@@ -630,79 +688,91 @@ export class Sound {
     const k = 0.06
     const live = alive ? 1 : 0
     const burn = burning && alive ? 1 : 0
-    this.rumbleG.gain.setTargetAtTime(live * (0.32 + 0.35 * boost + 0.3 * burn), t, k)
-    this.rumbleF.frequency.setTargetAtTime(110 + 150 * s + 120 * boost, t, k)
-    this.roarG.gain.setTargetAtTime(live * (0.1 + 0.32 * s + 0.25 * boost) * (0.35 + 0.65 * air), t, k)
-    this.roarF.frequency.setTargetAtTime(240 + 1400 * s + 500 * boost, t, k)
+    aim(this.rumbleG.gain, live * (0.32 + 0.35 * boost + 0.3 * burn), t, k)
+    aim(this.rumbleF.frequency, 110 + 150 * s + 120 * boost, t, k)
+    aim(this.roarG.gain, live * (0.1 + 0.32 * s + 0.25 * boost) * (0.35 + 0.65 * air), t, k)
+    aim(this.roarF.frequency, 240 + 1400 * s + 500 * boost, t, k)
     const f0 = 36 + 72 * s + 22 * boost
-    this.toneA.frequency.setTargetAtTime(f0, t, k)
-    this.toneB.frequency.setTargetAtTime(f0 * 1.006, t, k)
-    this.toneF.frequency.setTargetAtTime(240 + 900 * s + 800 * boost, t, k)
-    this.toneG.gain.setTargetAtTime(live * (0.06 + 0.07 * boost), t, k)
-    this.whine.frequency.setTargetAtTime(560 + 2700 * s * s, t, k)
-    this.whine2.frequency.setTargetAtTime(1130 + 5200 * s * s, t, k)
-    this.whineG.gain.setTargetAtTime(live * (0.004 + 0.042 * Math.min(1, s * s * s)), t, k)
-    this.burnG.gain.setTargetAtTime(burn * 0.7, t, burn ? 0.06 : 0.18)
-    this.burnSub.frequency.setTargetAtTime(32 + mach * 2, t, 0.1)
-    this.burnRoarF.frequency.setTargetAtTime(600 + 140 * Math.min(10, mach), t, 0.2)
-    this.crackleG.gain.setTargetAtTime((burn * 3.2 + live * boost * 0.4) * (0.25 + 0.75 * air), t, 0.04)
+    aim(this.toneA.frequency, f0, t, k)
+    aim(this.toneB.frequency, f0 * 1.006, t, k)
+    aim(this.toneF.frequency, 240 + 900 * s + 800 * boost, t, k)
+    aim(this.toneG.gain, live * (0.06 + 0.07 * boost), t, k)
+    aim(this.whine.frequency, 560 + 2700 * s * s, t, k)
+    aim(this.whine2.frequency, 1130 + 5200 * s * s, t, k)
+    aim(this.whineG.gain, live * (0.004 + 0.042 * Math.min(1, s * s * s)), t, k)
+    this.gBurn.level(burn * 0.7)
+    aim(this.burnG.gain, burn * 0.7, t, burn ? 0.06 : 0.18)
+    aim(this.burnSub.frequency, 32 + mach * 2, t, 0.1)
+    aim(this.burnRoarF.frequency, 600 + 140 * Math.min(10, mach), t, 0.2)
+    aim(this.crackleG.gain, (burn * 3.2 + live * boost * 0.4) * (0.25 + 0.75 * air), t, 0.04)
     // (Quieter: "the wind passing noise is too much" — 2026-11-21.)
     // (+ the gusts of high-altitude turbulence: the wind layer swells and ebbs with it — flight icing, flight.ts AIR.)
     const gust = this.gust * (0.6 + 0.4 * Math.sin(t * 1.7) * Math.sin(t * 0.63 + 1))
-    this.windG.gain.setTargetAtTime((0.03 + 0.22 * Math.pow(Math.min(1, s), 1.5) + 0.18 * gust) * air, t, k)
+    aim(this.windG.gain, (0.03 + 0.22 * Math.pow(Math.min(1, s), 1.5) + 0.18 * gust) * air, t, k)
     // Recorded layers: the roar's pitch rides the speed; the burner is the same roar, deeper and fat.
     if (this.engS) {
-      this.engS.src.playbackRate.setTargetAtTime(0.62 + 0.09 * Math.min(10, mach) + 0.08 * boost, t, 0.08)
+      aim(this.engS.src.playbackRate, 0.62 + 0.09 * Math.min(10, mach) + 0.08 * boost, t, 0.08)
       // (Leads the engine now: at 0.22 it sat 7-10 dB under the synth tone, inaudible.)
-      this.engS.g.gain.setTargetAtTime(live * (0.55 + 0.6 * boost + 0.25 * Math.min(1, s)), t, 0.08)
+      aim(this.engS.g.gain, live * (0.55 + 0.6 * boost + 0.25 * Math.min(1, s)), t, 0.08)
     }
     if (this.burnS) {
-      this.burnS.src.playbackRate.setTargetAtTime(0.45 + 0.04 * Math.min(10, mach), t, 0.1)
-      this.burnS.g.gain.setTargetAtTime(burn * 1.4, t, burn ? 0.05 : 0.2)
+      aim(this.burnS.src.playbackRate, 0.45 + 0.04 * Math.min(10, mach), t, 0.1)
+      this.gBurnS?.level(burn * 1.4)
+      aim(this.burnS.g.gain, burn * 1.4, t, burn ? 0.05 : 0.2)
     }
     if (this.windS) {
-      this.windS.src.playbackRate.setTargetAtTime(0.75 + 0.5 * Math.min(1, s), t, 0.2)
-      this.windS.g.gain.setTargetAtTime(live * 0.16 * Math.pow(Math.min(1.2, s), 1.4) * air, t, 0.15)
+      aim(this.windS.src.playbackRate, 0.75 + 0.5 * Math.min(1, s), t, 0.2)
+      aim(this.windS.g.gain, live * 0.16 * Math.pow(Math.min(1.2, s), 1.4) * air, t, 0.15)
     }
-    this.windF.frequency.setTargetAtTime(500 + 8500 * Math.min(1, s * s), t, k)
-    this.brakeG.gain.setTargetAtTime(live * brake * 0.26, t, 0.03)
+    aim(this.windF.frequency, 500 + 8500 * Math.min(1, s * s), t, k)
+    this.gBrake.level(live * brake * 0.26)
+    aim(this.brakeG.gain, live * brake * 0.26, t, 0.03)
     this.breathT += dt * (0.75 + 0.6 * Math.min(1, s))
     const br = Math.max(0, Math.sin(this.breathT * Math.PI)) ** 2
-    this.breathG.gain.setTargetAtTime(live * Math.max(0, (mach - 3.7) / 2) * br * 0.08, t, 0.05)
-    this.breathF.frequency.setTargetAtTime(this.breathT % 2 < 1 ? 1400 : 900, t, 0.1)
+    const bv = live * Math.max(0, (mach - 3.7) / 2) * br * 0.08
+    this.gBreath.level(bv)
+    aim(this.breathG.gain, bv, t, 0.05)
+    aim(this.breathF.frequency, this.breathT % 2 < 1 ? 1400 : 900, t, 0.1)
     // Rivals: Doppler (closing speed against sound), distance, pan.
     for (let i = 0; i < 3; i++) {
       const v = this.rivalV[i]
       const r = rivals[i]
-      if (!r || !alive) { v.g.gain.setTargetAtTime(0, t, 0.1); continue }
+      if (!r || !alive) { this.gRival[i].level(0); aim(v.g.gain, 0, t, 0.1); continue }
       const dop = Math.min(2.2, Math.max(0.45, 343 / Math.max(80, 343 - Math.max(-600, Math.min(260, r.closing)))))
       const base = (40 + 60 * Math.min(1, r.mach / 6)) * dop
-      v.o.frequency.setTargetAtTime(base, t, 0.05)
-      v.o2.frequency.setTargetAtTime(base * 1.5, t, 0.05)
-      v.f.frequency.setTargetAtTime(500 + 2500 * Math.min(1, 120 / Math.max(r.dist, 20)), t, 0.05)
-      v.g.gain.setTargetAtTime(0.32 / (1 + (r.dist / 60) ** 1.5), t, 0.04)
-      v.p.pan.setTargetAtTime(Math.max(-1, Math.min(1, r.pan)), t, 0.04)
+      aim(v.o.frequency, base, t, 0.05)
+      aim(v.o2.frequency, base * 1.5, t, 0.05)
+      aim(v.f.frequency, 500 + 2500 * Math.min(1, 120 / Math.max(r.dist, 20)), t, 0.05)
+      const rv = 0.32 / (1 + (r.dist / 60) ** 1.5)
+      this.gRival[i].level(rv)
+      aim(v.g.gain, rv, t, 0.04)
+      aim(v.p.pan, Math.max(-1, Math.min(1, r.pan)), t, 0.04)
     }
     if (locked) {
+      this.gLock.level(0.045)
       this.lockOsc.frequency.setTargetAtTime(1980, t, 0.01)
       this.lockG.gain.setTargetAtTime(0.045, t, 0.01)
     } else if (lockProg > 0) {
       this.lockBeepT -= dt
       if (this.lockBeepT <= 0) {
         this.lockBeepT = 0.16 - lockProg * 0.11
+        this.gLock.level(0.05, t, 0.1)
         this.lockOsc.frequency.setValueAtTime(900 + lockProg * 900, t)
         this.lockG.gain.cancelScheduledValues(t)
         this.lockG.gain.setValueAtTime(0.05, t)
         this.lockG.gain.setTargetAtTime(0, t + 0.04, 0.01)
       }
-    } else this.lockG.gain.setTargetAtTime(0, t, 0.02)
+    } else { this.gLock.level(0); this.lockG.gain.setTargetAtTime(0, t, 0.02) }
     this.sectionT += dt
     this.intensity += ((this.section === 'title' || this.section === 'outro' ? 0.2 : Math.max(Math.min(1, mach / 5), heat)) - this.intensity) * Math.min(1, dt * 0.8)
-    this.arpF.frequency.setTargetAtTime(600 + 5200 * this.intensity, t, 0.2)
-    this.padG.gain.setTargetAtTime(this.tracksOn ? 0 : this.section === 'break' || this.section === 'outro' || this.section === 'title' ? 0.07 : 0.035, t, 0.5)
+    aim(this.arpF.frequency, 600 + 5200 * this.intensity, t, 0.2)
+    const pv = this.tracksOn ? 0 : this.section === 'break' || this.section === 'outro' || this.section === 'title' ? 0.07 : 0.035
+    this.gPad.level(pv)
+    aim(this.padG.gain, pv, t, 0.5)
     // The recorded track: quieter in a wreck (the filter does the rest), softer on the menu.
-    if (this.trackBus) this.trackBus.gain.setTargetAtTime(this.section === 'break' ? 0.55 : this.section === 'title' || this.section === 'outro' ? 0.7 : 0.9, t, 0.3)
+    if (this.trackBus) aim(this.trackBus.gain, this.section === 'break' ? 0.55 : this.section === 'title' || this.section === 'outro' ? 0.7 : 0.9, t, 0.3)
     this.schedule()
+    for (const g of this.gates) g.check(t)
   }
 
   // ───────────────────────── music ─────────────────────────
@@ -718,7 +788,7 @@ export class Sound {
   }
 
   private playStep(i: number, t: number): void {
-    if (this.tracksOn && this.section !== 'build') { this.bassG.gain.setTargetAtTime(0, t, 0.1); return }
+    if (this.tracksOn && this.section !== 'build') { this.gBass.level(0); this.bassG.gain.setTargetAtTime(0, t, 0.1); return }
     const s = i % 16
     const bar = Math.floor(i / 16) % 8
     const sec = this.section
@@ -734,7 +804,7 @@ export class Sound {
       if (s === 0 && bar % 2 === 0) this.kick(t, 0.5)
       if (s % 4 === 2) this.hat(t, 0.05, 0.03)
       if (sec === 'outro' && s % 2 === 0) this.pluck(t, mtof(ch[(s / 2) % 4] + 12), 0.04)
-      this.bassG.gain.setTargetAtTime(0, t, 0.2)
+      this.gBass.level(0); this.bassG.gain.setTargetAtTime(0, t, 0.2)
       return
     }
     if (sec === 'build') {
@@ -742,13 +812,13 @@ export class Sound {
       if (s % 4 === 0) this.kick(t, 0.8)
       const roll = this.sectionT < 1.7 ? 4 : this.sectionT < 2.6 ? 2 : 1
       if (s % roll === 0) this.snare(t, 0.25 + Math.min(0.6, this.sectionT * 0.18))
-      this.bassG.gain.setTargetAtTime(0, t, 0.1)
+      this.gBass.level(0); this.bassG.gain.setTargetAtTime(0, t, 0.1)
       return
     }
     if (sec === 'break') {
       if (s === 0) this.kick(t, 0.6)
       if (s % 2 === 0) this.hat(t, 0.04, 0.03)
-      this.bassG.gain.setTargetAtTime(0.12, t, 0.1)
+      this.gBass.level(0.12, t, 0.5); this.bassG.gain.setTargetAtTime(0.12, t, 0.1)
       if (s % 4 === 0) this.pluck(t, mtof(ch[(s / 4) % 4] + 12), 0.05)
       return
     }
@@ -761,7 +831,7 @@ export class Sound {
     if (sec === 'final' && s % 4 === 2) this.hat(t, 0.07, 0.25)
     if (s === 0 && bar === 0 && full) this.cymbal(t, 0.25)
     const gate = [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1][s]
-    this.bassG.gain.setTargetAtTime(gate ? 0.3 : 0.1, t, 0.01)
+    this.gBass.level(0.3, t, 0.5); this.bassG.gain.setTargetAtTime(gate ? 0.3 : 0.1, t, 0.01)
     const order = [0, 1, 2, 3, 2, 1, 3, 2]
     this.pluck(t, mtof(ch[order[s % 8]] + (s >= 8 ? 12 : 0)), 0.06 * Math.min(1, I * 1.4 + 0.2))
     // The lead hook, in the drop and the final stretch.
@@ -788,6 +858,7 @@ export class Sound {
     o.start(t); o.stop(t + 0.4)
     // The click on top.
     this.burst(t, 0.015, 'highpass', 3000, 2000, 0.25 * v, 0.5, this.music)
+    this.gBass.level(0.28, t, 0.5)
     this.bassG.gain.setValueAtTime(0.04, t)
     this.bassG.gain.setTargetAtTime(0.28, t + 0.05, 0.06)
   }
@@ -1055,10 +1126,13 @@ export class Sound {
   slide(level: number, charge: number, spinYaw: number): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime
-    this.slideG.gain.setTargetAtTime(level * 1.4, t, 0.05)
-    this.slideF.frequency.setTargetAtTime(500 + level * 900, t, 0.08)
-    this.sizzleG.gain.setTargetAtTime(level > 0 && charge > 0.1 ? 0.8 + charge * 3 : 0, t, 0.06)
-    this.sizzleF.frequency.setTargetAtTime(1400 + charge * 4200, t, 0.1)
+    this.gSlide.level(level * 1.4)
+    aim(this.slideG.gain, level * 1.4, t, 0.05)
+    aim(this.slideF.frequency, 500 + level * 900, t, 0.08)
+    const sz = level > 0 && charge > 0.1 ? 0.8 + charge * 3 : 0
+    this.gSizzle.level(sz)
+    aim(this.sizzleG.gain, sz, t, 0.06)
+    aim(this.sizzleF.frequency, 1400 + charge * 4200, t, 0.1)
     // Spinning: the engine note wows with the rotation (the exhaust swings toward and away from you).
     this.toneWob.gain.setTargetAtTime(spinYaw ? 9 + Math.min(220, Math.abs(spinYaw) * 40) : 9, t, 0.05)
   }
@@ -1262,8 +1336,10 @@ export class Sound {
       this.scrapeG = this.ctx.createGain(); this.scrapeG.gain.value = 0
       const n = this.ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; n.start()
       n.connect(f).connect(am).connect(this.scrapeG).connect(this.sfx)
+      this.gScrape = this.gated(this.scrapeG, this.scrapeG, this.sfx)
     }
-    this.scrapeG.gain.setTargetAtTime(Math.min(1, level) * 0.45, this.ctx.currentTime, 0.03)
+    this.gScrape!.level(Math.min(1, level) * 0.45)
+    aim(this.scrapeG.gain, Math.min(1, level) * 0.45, this.ctx.currentTime, 0.03)
   }
 
   death(): void {

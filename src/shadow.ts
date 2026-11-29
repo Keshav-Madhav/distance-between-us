@@ -71,6 +71,8 @@ float sunShadow(vec3 w) {
 }
 `
 
+const byInstancing = (a: { object: THREE.Object3D; z: number; id: number }, b: { object: THREE.Object3D; z: number; id: number }): number =>
+  ((a.object as THREE.InstancedMesh).isInstancedMesh ? 1 : 0) - ((b.object as THREE.InstancedMesh).isInstancedMesh ? 1 : 0) || a.z - b.z || a.id - b.id
 export class SunShadow {
   private readonly rt: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget]
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 30000)
@@ -122,6 +124,9 @@ export class SunShadow {
     renderer.autoClear = true
     renderer.setClearColor(0x000000, 0)
     scene.overrideMaterial = this.mat
+    // (Instanced casters together, then the rest: one override material over both kinds switched its program at each
+    //  change between them — ~6 lookups a frame. Audit, 2026-11-29.)
+    renderer.setOpaqueSort(byInstancing)
     for (let k = 0; k < 2; k++) {
       if (k === 1 && !far) continue
       const half = k === 0 ? 180 : 2600
@@ -145,6 +150,7 @@ export class SunShadow {
       renderer.render(scene, cam)
     }
     scene.overrideMaterial = prevOv
+    renderer.setOpaqueSort(null)
     renderer.setRenderTarget(prevRT)
     renderer.setClearColor(cc, ca)
     renderer.autoClear = auto

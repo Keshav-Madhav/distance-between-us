@@ -19,7 +19,8 @@ import { FLIGHT, FlightCam, FlightCraft, type FlightControls, FLY_LEVEL, UP_REF 
 import { Shards } from './shards'
 import { Rings } from './rings'
 import { Tips } from './tips'
-import { CASTER_LAYER, markCasters, SunShadow } from './shadow'
+import { markCasters, SunShadow } from './shadow'
+import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
@@ -332,6 +333,9 @@ renderer.toneMapping = THREE.NoToneMapping
 }
 
 const scene = new THREE.Scene()
+// (World matrices once a frame, by the frame loop — three updated the whole scene graph again in every render() of it:
+//  the near and far shadow passes, the main pass, the minimap. Audit, 2026-11-29.)
+scene.matrixWorldAutoUpdate = false
 const camera = new THREE.PerspectiveCamera(CFG.camera.fovBase, innerWidth / innerHeight, 0.3, 60000)
 
 // The course: ?course=<id>, else the last one picked on the title screen. (Switching course rebuilds
@@ -1269,6 +1273,9 @@ const enemyEls = Array.from({ length: 14 }, () => {
   $('#tags').appendChild(d)
   return d
 })
+/** Where each enemy tag sits this frame, and whose it is (its text is rewritten at once for a new one). */
+const enemyX = new Float32Array(enemyEls.length), enemyY = new Float32Array(enemyEls.length)
+const enemyWho: unknown[] = new Array(enemyEls.length).fill(null)
 const tagPlaced: { d: HTMLElement; x: number; y: number; dist: number; far: boolean; stacked?: boolean }[] = []
 const tagEls = race.racers.filter((r) => r.ai).map((r) => {
   const d = document.createElement('div')
@@ -3669,6 +3676,10 @@ let orbitYaw = -0.65, orbitPitch = 0.12, orbitKey = 0, orbitKeyP = 0
   })
 }
 let hudT = 0
+/** The HUD's changing numbers (speed, distances) are rewritten 20 times a second, not every frame: each
+ *  rewrite repaints its text — on a 120 Hz screen that was 120 repaints a second of digits no one can read
+ *  that fast, and the HUD's repaints cost the browser more CPU than all of the 3D drawing (2026-11-29). */
+let hudTxtT = 0
 /** SHOW FPS: the last 300 frame times (ms), redrawn four times a second. */
 let fpsBoxT = 0, fpsHead = 0, fpsN = 0
 const fpsRing = new Float32Array(300), fpsSorted = new Float32Array(300)
@@ -4047,11 +4058,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   const mend = repairing ? 1 - easeIO(rt) : 0
   // Whole again (a rival's respawn, FREE ROAM's, a restart): the hull back, its pieces shrink away where they lie.
   if (craft.gone && !wreck && !repairing) { pieces.release(craft); craft.setGone(0) }
-  // (Pieces gone, your ship casts no sun shadow — the shadow pass would draw the whole hull: the blob stays.)
-  if (isMe) {
-    const cast = !craft.gone
-    if (cast !== v.casting) { v.casting = cast; if (cast) markCasters(craft.root); else craft.root.traverse((o) => o.layers.disable(CASTER_LAYER)) }
-  }
+  // (Pieces gone, no sun shadow: Craft.setGone hides the ship's shadow proxy — the blob stays.)
   craft.setChar(p.crashing ? Math.min(1, p.crashT / 0.9) : wreck ? 1 : mend)
   // Torn open where its pieces came away: more the harder it hit, most when destroyed (src/craft.ts); while it
   // reassembles the holes close as its pieces come home.
@@ -4554,7 +4561,8 @@ function frame(now: number): void {
     if (dmgT > 0) { dmgT -= realDt; if (dmgT <= 0) $('#dmgarc').style.opacity = '0' }
     // Hit marker sits on the nose.
     proj.copy(flight.pos).addScaledVector(flight.fwd, 800).project(camera)
-    const hm = $('#hitmark'); hm.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`; hm.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight}px`
+    // (A kill's bigger X: the scale its class gave, now that the transform is written here.)
+    const hm = $('#hitmark'); moveTo(hm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight, hm.classList.contains('kill') ? ' scale(1.4)' : '')
   } else {
     cam.holdCrash = (mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)
     cam.update(realDt, time, player, renderPos, heading, world, fovMax)
@@ -4764,9 +4772,11 @@ function frame(now: number): void {
   // (Far map on odd frames, the minimap on even ones: both every other frame, never the same frame —
   // landing together made every second frame the heavy one.)
   pm('uniforms+sound')
+  // (Space first — it can move the star's light and the space layer — then every world matrix once, for every pass.)
+  updateSpace()
+  scene.updateMatrixWorld()
   sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)
   pm('shadow')
-  updateSpace()
   post.render(realDt)
   pm('render')
   if (freezeWanted) {
@@ -4782,11 +4792,12 @@ function frame(now: number): void {
   fpsBox(lastMs, realDt)
   inputView()
   raceLine.update(settings.line && mode === 'race' && !overlay, race.racers[0].idx, time)
-  hudT -= realDt
-  updateHud(realDt, hudT <= 0)
+  hudT -= realDt; hudTxtT -= realDt
+  updateHud(realDt, hudT <= 0, hudTxtT <= 0)
   pm('hud')
   profEnd()
   if (hudT <= 0) hudT = 0.1
+  if (hudTxtT <= 0) hudTxtT = 0.05
   input.consume()
 }
 
@@ -4796,14 +4807,21 @@ function setText(el: Element, v: string): void { if (el.textContent !== v) el.te
 function setHtml(el: Element & { _h?: string }, v: string): void { if (el._h !== v) { el._h = v; el.innerHTML = v } }
 function setCls(el: Element, v: string): void { if (el.className !== v) el.className = v }
 /** A screen marker moved by transform (no layout), anchored as its CSS anchors it. */
-function moveTag(el: HTMLElement, x: number, y: number): void { el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)` }
-function updateHud(dt: number, slow: boolean): void {
+function moveTag(el: HTMLElement, x: number, y: number): void { el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)` }
+/** A screen marker centred by its CSS margins, moved by transform: each is its own compositor layer
+ *  (will-change), so moving it repaints nothing — left/top re-laid out the page every frame. Whole pixels:
+ *  a layer at a fractional offset draws its text soft. */
+function moveTo(el: HTMLElement, x: number, y: number, extra = ''): void { el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${extra}` }
+/** This frame rewrites the HUD's changing numbers (see hudTxtT); read by helpers updateHud calls. */
+let hudTxt = true
+function updateHud(dt: number, slow: boolean, txt: boolean): void {
+  hudTxt = txt
   if (mode === 'title') return
   const m = player.mach
   // Above the air Mach means nothing: the big number becomes km/s.
   // Mach is the readout; under it the speed as a traveller reads it — km/h, then km/s past 10,000 km/h,
   // then the fraction of light speed past 10,000 km/s (and CRUISE when cruising).
-  {
+  if (txt) {
     const v = player.speed, kmh = v * 3.6, kms = v / 1000
     // (In space — ORBIT, or up out of a world's air — the big number is km/s: it read MACH 8,198.)
     const inSpace = !!system || (mode === 'free' && space.vac > 0.5)
@@ -4841,7 +4859,8 @@ function updateHud(dt: number, slow: boolean): void {
   const gg = $('#grip')
   const load = player.gripLoad
   gg.style.opacity = mode === 'race' ? (player.airborne ? '0.35' : '1') : '0'
-  ;(gg.querySelector('i') as HTMLElement).style.width = `${Math.min(100, (load / 1.6) * 100)}%`
+  // (Scaled, not sized: a width change re-laid out and repainted the bar and its glow every frame.)
+  ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, load / 1.6).toFixed(3)})`
   // (With the burner's lock in the same string: set apart, it was wiped and re-added every frame.)
   setCls(gg, (player.spin > 0 || player.recover > 0 ? 'spin' : player.spinRisk > 0.55 ? 'danger' : load > 1 ? 'slide' : load > 0.8 ? 'edge' : '') + (player.burning && mode === 'race' ? ' locked' : ''))
   setText(gg.querySelector('span')!, player.spin > 0 ? 'SPIN' : player.spinRisk > 0.55 ? 'CATCH IT' : load > 1 ? 'SLIDING' : 'GRIP')
@@ -4860,7 +4879,8 @@ function updateHud(dt: number, slow: boolean): void {
   driftLvl = lvl
   // (FREE ROAM's own hull, out of 300; none in ORBIT.)
   const hullPct = mode === 'free' ? (freeHull / FREE_HULL) * 100 : player.hull
-  hullFill.style.width = `${Math.max(0, hullPct)}%`
+  const hw = `${Math.max(0, hullPct).toFixed(1)}%`
+  if (hullFill.style.width !== hw) hullFill.style.width = hw
   hullEl.classList.toggle('low', hullPct < 35)
   // (Only on a change: a style write every frame.)
   const hullDisp = mode === 'free' && system ? 'none' : ''
@@ -4881,7 +4901,7 @@ function updateHud(dt: number, slow: boolean): void {
     const me = race.racers[0]
     if (slow && resultsOpen && !overEl.classList.contains('hide')) renderResults()
     if (slow) {
-      $('#r-pos').innerHTML = `${me.place}<small>/${race.racers.length}</small>`
+      setHtml($('#r-pos'), `${me.place}<small>/${race.racers.length}</small>`)
       // An overtake is an event: P3 → P2 pops (held a moment, so a jostle doesn't spam it), the box flashes.
       // (Only once the new place has held 0.9 s: side by side with a rival, P2/P3 swapped every few
       // frames and the label never left the screen.)
@@ -4896,8 +4916,8 @@ function updateHud(dt: number, slow: boolean): void {
         box.classList.remove('gain', 'lose'); void box.offsetWidth; box.classList.add(me.place < lastPlace ? 'gain' : 'lose')
         lastPlace = me.place; posHold = 0
       }
-      $('#r-lap').innerHTML = `${(race.toGo(me) / 1000).toFixed(1)}<small> KM</small>`
-      $('#r-pen').textContent = ''
+      setHtml($('#r-lap'), `${(race.toGo(me) / 1000).toFixed(1)}<small> KM</small>`)
+      setText($('#r-pen'), '')
       // Rows built once; each tick only changes text that actually changed (no innerHTML re-parse,
       // no style recalc of the whole panel).
       // (Places are 0 until the race has ticked once: nothing to list yet.)
@@ -4921,10 +4941,9 @@ function updateHud(dt: number, slow: boolean): void {
       // Who is just ahead and just behind, in seconds at your speed.
       const ahead = standRows[myP - 2], behind = standRows[myP]
       const sec = (a: Racer, b: Racer) => ((race.progress(a) - race.progress(b)) / Math.max(300, player.speed)).toFixed(2)
-      $('#gap-a').innerHTML = ahead && !me.finished ? `<span class="up">▲ ${ahead.name} +${sec(ahead, me)}</span>` : ''
-      $('#gap-b').innerHTML = behind && !me.finished ? `<span class="dn">▼ ${behind.name} −${sec(me, behind)}</span>` : ''
+      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} +${sec(ahead, me)}</span>` : '')
+      setHtml($('#gap-b'), behind && !me.finished ? `<span class="dn">▼ ${behind.name} −${sec(me, behind)}</span>` : '')
     }
-    drawMini()
     // Section banners as you enter each (course 2), and a warning ~3 s before a hairpin.
     const kmIn = course.pz[me.idx] / 1000
     const secs = course.def.sections
@@ -4936,7 +4955,9 @@ function updateHud(dt: number, slow: boolean): void {
         if (course.curv[i] > 1 / 1250) { if (player.mach > 3.2) warn('HAIRPIN', 'BRAKE · S'); pinUntil = i + 80; break }
       }
     }
-    setText($('#r-time'), fmtLap(me.finished ? me.finishTime : race.clock + me.penalty))
+    // (The clock reads to the millisecond — new every frame, and the race panel repainted with it: at the HUD's
+    //  text rate; the final time at once.)
+    if (txt || me.finished) setText($('#r-time'), fmtLap(me.finished ? me.finishTime : race.clock + me.penalty))
     const [tx, tz] = course.tangent(me.idx)
     const along = player.vel.x * tx + player.vel.z * tz
     wrongT = race.state === 'racing' && !player.crashing && player.ghost <= 0 && along < -0.3 * player.speed && player.speed > 100 ? wrongT + dt : 0
@@ -4997,11 +5018,16 @@ function updateHud(dt: number, slow: boolean): void {
     const g2 = $('#gmark2')
     const g2on = !me.finished && me.next + 1 < course.cps.length && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95
     g2.style.display = g2on ? 'block' : 'none'
-    if (g2on) g2.style.transform = `translate(${(proj.x * 0.5 + 0.5) * innerWidth}px, ${(-proj.y * 0.5 + 0.5) * innerHeight}px)`
+    if (g2on) moveTo(g2, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
+    // The next gate's own position again, for its diamond and the edge arrow: proj held the gate after it
+    // by here, so since the second marker came in (5c8858a) the diamond and its label sat on the gate after
+    // next, and the arrow pointed there.
+    proj.set(c.x, groundH(c.x, c.z) + 70, c.z).project(camera)
     if (gon) {
-      gm.style.transform = `translate(${(proj.x * 0.5 + 0.5) * innerWidth}px, ${(-proj.y * 0.5 + 0.5) * innerHeight}px)`
+      moveTo(gm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
       gm.classList.toggle('fin', me.next === 0 || me.next === race.K - 1)
-      setText(gm.querySelector('.t')!, `${me.next === 0 ? 'START' : me.next === race.K - 1 ? 'FINISH' : 'GATE ' + me.next} · ${gd < 1000 ? Math.round(gd) + ' M' : (gd / 1000).toFixed(1) + ' KM'}`)
+      const gt = gm.querySelector('.t')!
+      if (txt || !gt.textContent) setText(gt, `${me.next === 0 ? 'START' : me.next === race.K - 1 ? 'FINISH' : 'GATE ' + me.next} · ${gd < 1000 ? Math.round(gd) + ' M' : (gd / 1000).toFixed(1) + ' KM'}`)
     }
     arrowTo(proj, me.finished ? '' : `${me.next === 0 ? 'START' : me.next === race.K - 1 ? 'FINISH' : 'GATE ' + me.next} · ${(Math.hypot(c.x - player.pos.x, c.z - player.pos.z) / 1000).toFixed(1)} KM`)
     lockEl.style.display = 'none'
@@ -5053,11 +5079,12 @@ function updateHud(dt: number, slow: boolean): void {
     for (const { d } of tagEls) d.style.display = 'none'
     $('#gmark').style.display = 'none'
     $('#gmark2').style.display = 'none'
-    scoreNum.textContent = String(score)
-    scoreSub.innerHTML = `${chain > 1 ? `<b style="color:#ffd23a">CHAIN ×${chain.toFixed(2)}</b><br/>` : ''}WAVE ${Math.min(huntWave, HUNT_WAVES.length)} / ${HUNT_WAVES.length} · ${kills} DOWN<br/>ALT ${flight.agl < 10000 ? Math.round(flight.agl) + ' M' : (flight.agl / 1000).toFixed(1) + ' KM'}${iceTxt()} · ${fmtTime(runTime)}`
+    setText(scoreNum, String(score))
+    if (txt) setHtml(scoreSub, `${chain > 1 ? `<b style="color:#ffd23a">CHAIN ×${chain.toFixed(2)}</b><br/>` : ''}WAVE ${Math.min(huntWave, HUNT_WAVES.length)} / ${HUNT_WAVES.length} · ${kills} DOWN<br/>ALT ${flight.agl < 10000 ? Math.round(flight.agl) + ' M' : (flight.agl / 1000).toFixed(1) + ' KM'}${iceTxt()} · ${fmtTime(runTime)}`)
     // The HUNT HUD: bars and pips, not text.
-    ;($('#hhud .en i') as HTMLElement).style.width = `${flight.energy}%`
-    const ht = $('#hhud .ht'); (ht.firstElementChild as HTMLElement).style.width = `${cannon.lockout > 0 ? 100 : (cannon.heat / 3) * 100}%`
+    // (The bars scale: a width change re-laid out and repainted each with its glow every frame.)
+    ;($('#hhud .en i') as HTMLElement).style.transform = `scaleX(${(flight.energy / 100).toFixed(3)})`
+    const ht = $('#hhud .ht'); (ht.firstElementChild as HTMLElement).style.transform = `scaleX(${cannon.lockout > 0 ? 1 : (cannon.heat / 3).toFixed(3)})`
     ht.classList.toggle('hot', cannon.lockout > 0 || cannon.heat > 2.2); $('#hhud .vent').classList.toggle('on', cannon.lockout > 0)
     const pipBox = $('#hhud .pips')
     if (pipBox.childElementCount !== 6) pipBox.innerHTML = '<i></i>'.repeat(6)
@@ -5071,7 +5098,7 @@ function updateHud(dt: number, slow: boolean): void {
       proj.copy(v).project(camera)
       const on = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && !player.dead
       el.style.display = on ? 'block' : 'none'
-      if (on) { el.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`; el.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight}px` }
+      if (on) moveTo(el, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
       return on
     }
     // The aim ring: where the keys are taking the nose.
@@ -5082,7 +5109,7 @@ function updateHud(dt: number, slow: boolean): void {
     if (nr) {
       tmp2.set(nr.x, nr.y, nr.z)
       const dist = tmp2.distanceTo(flight.pos)
-      if (place(gmEl, tmp2)) { (gmEl.querySelector('.t') as HTMLElement).textContent = `RING ${rings.next + 1} · ${(dist / 1000).toFixed(1)} KM`; (arrowEl.style.display = arrowLbl.style.display = 'none') }
+      if (place(gmEl, tmp2)) { const t = gmEl.querySelector('.t')!; if (txt || !t.textContent) setText(t, `RING ${rings.next + 1} · ${(dist / 1000).toFixed(1)} KM`); (arrowEl.style.display = arrowLbl.style.display = 'none') }
       else { proj.copy(tmp2).project(camera); arrowTo(proj, `RING ${rings.next + 1} · ${(dist / 1000).toFixed(1)} KM`) }
     } else gmEl.style.display = 'none'
     // Enemy markers: a chevron over each on screen (gold for runners), the nearest runner off screen.
@@ -5095,13 +5122,16 @@ function updateHud(dt: number, slow: boolean): void {
       if (dist < nearD) { nearD = dist; nearRun = d.pos }
       proj.copy(d.pos).project(camera)
       if (proj.z >= 1 || Math.abs(proj.x) > 1 || Math.abs(proj.y) > 1 || ei >= enemyEls.length) continue
-      const el = enemyEls[ei++]
+      const el = enemyEls[ei]
+      const wasOn = el.style.display === 'block' && enemyWho[ei] === d
+      enemyWho[ei] = d
       el.style.display = 'block'
-      el.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`
-      el.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight - 8}px`
+      enemyX[ei] = (proj.x * 0.5 + 0.5) * innerWidth; enemyY[ei] = (-proj.y * 0.5 + 0.5) * innerHeight - 8
+      moveTag(el, enemyX[ei], enemyY[ei]); ei++
       const locked = missiles.locks.includes(d)
       el.classList.toggle('run', locked)
-      el.firstElementChild!.textContent = `${locked ? 'LOCK · ' : ''}${d.kind === 'dart' ? '' : d.kind.toUpperCase() + ' '}${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
+      // (Its distance at the HUD's text rate; a lock, or a tag just shown or now on another dart, at once.)
+      if (txt || !wasOn || locked !== el.firstElementChild!.textContent!.startsWith('LOCK')) setText(el.firstElementChild!, `${locked ? 'LOCK · ' : ''}${d.kind === 'dart' ? '' : d.kind.toUpperCase() + ' '}${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`)
     }
     if (nearRun) { proj.copy(nearRun).project(camera); if (proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1) nearRun = null }
     // The pipper: where to put the nose so the cannon meets the target near it.
@@ -5113,7 +5143,7 @@ function updateHud(dt: number, slow: boolean): void {
         tmp2.copy(nt.pos).addScaledVector(nt.vel, tt).addScaledVector(flight.vel, -tt)
         proj.copy(tmp2).project(camera)
         pip.style.display = proj.z < 1 ? 'block' : 'none'
-        pip.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`; pip.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight}px`
+        moveTo(pip, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
         // Red: the nose is close enough that the cannon's assist puts the rounds on it — fire.
         pip.classList.toggle('hot', tmp2.sub(flight.pos).angleTo(flight.fwd) < (CANNON.assistDeg * Math.PI) / 180)
       } else pip.style.display = 'none'
@@ -5125,15 +5155,15 @@ function updateHud(dt: number, slow: boolean): void {
     // Locked by an interceptor: a red bar that fills, top centre.
     const lw = $('#lockwarn')
     lw.style.display = darts.lockWarn > 0.05 && !player.dead ? 'block' : 'none'
-    if (darts.lockWarn > 0.05) (lw.firstElementChild as HTMLElement).style.width = `${Math.min(100, darts.lockWarn * 100)}%`
+    if (darts.lockWarn > 0.05) (lw.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, darts.lockWarn).toFixed(3)})`
     // The paint box while painting.
     const pb = $('#paintbox')
     pb.style.display = missiles.painting && !player.dead ? 'block' : 'none'
-    if (missiles.painting) { proj.copy(flight.pos).addScaledVector(flight.fwd, 1000).project(camera); pb.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`; pb.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight}px` }
+    if (missiles.painting) { proj.copy(flight.pos).addScaledVector(flight.fwd, 1000).project(camera); moveTo(pb, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
     // Overlapping tags: the later one hides its text (only its chevron stays).
     for (let i = 0; i < ei; i++) {
       const A = enemyEls[i]; let hide = false
-      for (let j = 0; j < i; j++) { const B = enemyEls[j]; if (Math.abs(parseFloat(A.style.left) - parseFloat(B.style.left)) < 70 && Math.abs(parseFloat(A.style.top) - parseFloat(B.style.top)) < 18) { hide = true; break } }
+      for (let j = 0; j < i; j++) if (Math.abs(enemyX[i] - enemyX[j]) < 70 && Math.abs(enemyY[i] - enemyY[j]) < 18) { hide = true; break }
       ;(A.firstElementChild as HTMLElement).style.visibility = hide ? 'hidden' : ''
     }
     for (; ei < enemyEls.length; ei++) enemyEls[ei].style.display = 'none'
@@ -5145,10 +5175,11 @@ function updateHud(dt: number, slow: boolean): void {
         const x = (proj.x * 0.5 + 0.5) * innerWidth + Math.sin(time * 31) * wob
         const y = (-proj.y * 0.5 + 0.5) * innerHeight + Math.cos(time * 27) * wob
         lockEl.style.display = 'block'
-        lockEl.style.transform = `translate(${x}px, ${y}px)`
+        moveTo(lockEl, x, y)
         lockEl.style.setProperty('--s', String(1.7 - combat.lockProgress * 0.9))
         lockEl.classList.toggle('locked', combat.locked)
-        ;(lockEl.querySelector('.t') as HTMLElement).textContent = combat.locked ? (t.kind === 'core' ? 'CORE · LOCKED' : 'LOCKED') : `${(t.pos.distanceTo(player.pos) / 1000).toFixed(1)} KM`
+        const lt = lockEl.querySelector('.t')!
+        if (txt || combat.locked || !lt.textContent || lt.textContent.startsWith('L') || lt.textContent.startsWith('C')) setText(lt, combat.locked ? (t.kind === 'core' ? 'CORE · LOCKED' : 'LOCKED') : `${(t.pos.distanceTo(player.pos) / 1000).toFixed(1)} KM`)
       } else lockEl.style.display = 'none'
     } else lockEl.style.display = 'none'
     if (nearRun && !player.dead) {
@@ -5178,15 +5209,15 @@ function arrowTo(p: THREE.Vector3, label: string): void {
   const a = Math.atan2(y, x)
   const ex = Math.cos(a) * 0.86, ey = Math.sin(a) * 0.8
   arrowEl.style.display = 'block'
-  arrowEl.style.left = `${(ex * 0.5 + 0.5) * innerWidth - 14}px`
-  arrowEl.style.top = `${(-ey * 0.5 + 0.5) * innerHeight - 13}px`
-  arrowEl.style.transform = `rotate(${Math.PI / 2 - a}rad)`
+  moveTo(arrowEl, (ex * 0.5 + 0.5) * innerWidth - 14, (-ey * 0.5 + 0.5) * innerHeight - 13, ` rotate(${(Math.PI / 2 - a).toFixed(3)}rad)`)
   // The label stays level (it turned with the arrow: vertical text down the screen edges), just inside
   // the arrow toward the middle, and out of the map and standings' boxes.
+  const wasOn = arrowLbl.style.display === 'block'
   arrowLbl.style.display = 'block'
   // (Measured only when the text changes: a size read after this frame's style writes forced a layout
-  // every frame — cheap in Chrome, not in Firefox.)
-  if (arrowLbl.textContent !== label) { arrowLbl.textContent = label; arrowLblW = arrowLbl.offsetWidth }
+  // every frame — cheap in Chrome, not in Firefox. Rewritten at the HUD's text rate, or at once when it
+  // first shows.)
+  if (arrowLbl.textContent !== label && (hudTxt || !wasOn)) { arrowLbl.textContent = label; arrowLblW = arrowLbl.offsetWidth }
   const lw = arrowLblW || 120, lh = 14
   const px = (ex * 0.5 + 0.5) * innerWidth, py = (-ey * 0.5 + 0.5) * innerHeight
   // (Stepped in by half its own width: at the right edge it sat under its own arrow.)
@@ -5196,7 +5227,7 @@ function arrowTo(p: THREE.Vector3, label: string): void {
     const r = rectOf(el)
     if (r.width && lx < r.right + 8 && lx + lw > r.left - 8 && ly < r.bottom + 8 && ly + lh > r.top - 8) ly = r.bottom + 12
   }
-  arrowLbl.style.left = `${lx}px`; arrowLbl.style.top = `${ly}px`
+  moveTo(arrowLbl, lx, ly)
 }
 
 // Map (top left): a wide top-down window of the course — 1.5 km behind you to 7 km ahead, the line
@@ -5217,12 +5248,14 @@ let arrowLblW = 0
   const ro = new ResizeObserver(drop)
   ro.observe(mini); ro.observe(standEl)
 }
-const miniCtx = mini.getContext('2d')!
 const MW = mini.width, MH = mini.height
 const MAP_H = MH - 56
 const WIN_BACK = 1500, WIN_AHEAD = 7000
 const mk = (MAP_H - 24) / (WIN_BACK + WIN_AHEAD)
 const mapView = { cx: 0, cz: 0, kk: mk, ang: 0, fx: 0, fz: 1, init: false }
+/** The map's drawing — track lines, spires, gates, racers, your arrow, the panel and strip — on the GPU
+ *  (src/minimap.ts): the 2D canvas it replaced was the HUD's costliest repaint. #mini stays as its box. */
+const miniGL = new MiniMapGL(course, MW, MH, MAP_H, course.rocks.length + course.cps.length * 3 + 64)
 const mapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 30000)
 mapCam.up.set(0, 0, 1) // screen up = +z (the way the course runs), screen right = −x (your right)
 const mapRT = new THREE.WebGLRenderTarget((MW - 16) >> 1, MAP_H >> 1, { type: THREE.HalfFloatType })
@@ -5252,7 +5285,12 @@ const overEl = $('#over'), pauseEl = $('#pause')
 /** The real top-down render under the map overlay: an orthographic camera straight down. */
 function renderMap(): void {
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
-  if (mode !== 'race' || !mini.classList.contains('on') || !settings.map || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide')) return
+  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide')) return
+  mapViewStep()
+  if (settings.map) renderMapImage()
+  drawMini()
+}
+function renderMapImage(): void {
   if (!mapLayersSet) {
     mapLayersSet = true
     for (const o of world.group.children) {
@@ -5301,96 +5339,67 @@ function blitMap(): void {
   renderer.autoClear = auto
 }
 
-const DASH = [10, 9], NODASH: number[] = []
-function drawMini(): void {
-  const g = miniCtx
-  g.clearRect(0, 0, MW, MH)
-  // (The map itself is a real top-down render, drawn underneath this canvas: renderMap().)
-  g.fillStyle = 'rgba(12,7,5,0.55)'
-  g.beginPath(); g.roundRect(2, MAP_H + 12, MW - 4, MH - MAP_H - 14, 14); g.fill()
-  g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 3
-  g.beginPath(); g.roundRect(6, 6, MW - 12, MAP_H + 4, 14); g.stroke()
+// The map's colours, as the canvas drew them.
+const MC = {
+  panel: rgba(12, 7, 5, 0.55), frame: rgba(255, 255, 255, 0.22), rock: rgba(255, 110, 60, 0.9), ring: rgba(0, 0, 0, 0.75),
+  gateNext: rgbHex(0x5fe6ff), gateAfter: rgba(95, 230, 255, 0.45), gateFin: rgbHex(0xff7a1a), gate: rgba(255, 255, 255, 0.35),
+  me: rgbHex(0xff6a1a), white: rgbHex(0xffffff), strip: rgba(255, 255, 255, 0.25), stripOn: rgbHex(0xff7a1a), tick: rgba(255, 255, 255, 0.45),
+}
+/** Each racer colour as RGBA, made once (racers are made anew each race). */
+const rgbaOf = new Map<number, ReturnType<typeof rgbHex>>()
+const racerRGBA = (c: number) => { let v = rgbaOf.get(c); if (!v) rgbaOf.set(c, v = rgbHex(c)); return v }
+/** Where the map looks this frame. Heading-up, true top-down: screen-up is the line's direction just ahead
+ *  (eased, so the map turns smoothly through bends — any course shape, loops included); your right-hand
+ *  side is right. The window runs 1.5 km behind you to 7 km ahead. */
+function mapViewStep(): void {
   const me = race.racers[0]
-  // Heading-up, true top-down: screen-up is the line's direction just ahead (eased, so the map turns
-  // smoothly through bends — any course shape, loops included); your right-hand side is right.
   const [t1x, t1z] = course.tangent(me.idx), [t2x, t2z] = course.tangent(Math.min(course.n - 1, me.idx + 30))
   const want = Math.atan2(t1x + t2x, t1z + t2z)
   if (!mapView.init) { mapView.ang = want; mapView.init = true }
   mapView.ang += Math.atan2(Math.sin(want - mapView.ang), Math.cos(want - mapView.ang)) * Math.min(1, lastMs / 1000 * 2.5)
-  const fx = Math.sin(mapView.ang), fz = Math.cos(mapView.ang), rx = -fz, rz = fx
-  const kk = mk
+  const fx = Math.sin(mapView.ang), fz = Math.cos(mapView.ang)
   const ahead = (WIN_AHEAD - WIN_BACK) / 2
-  const cx = player.pos.x + fx * ahead, cz = player.pos.z + fz * ahead
-  const SX = (x: number, z: number) => MW / 2 + ((x - cx) * rx + (z - cz) * rz) * kk
-  const SY = (x: number, z: number) => 8 + MAP_H / 2 - ((x - cx) * fx + (z - cz) * fz) * kk
+  mapView.cx = player.pos.x + fx * ahead; mapView.cz = player.pos.z + fz * ahead
+  mapView.kk = mk; mapView.fx = fx; mapView.fz = fz
+}
+/** The map's drawing this frame, on the GPU (src/minimap.ts), in its old canvas's order: the panel, the
+ *  track's edges and centre line, the spires (a thin ring round each: the render shows the rock, the ring
+ *  makes it pop at this size), the gate bars, the rivals, you; along the bottom, the whole sprint as a strip
+ *  with everyone on it. */
+function drawMini(): void {
+  const me = race.racers[0]
   const i0 = Math.max(0, me.idx - Math.round(WIN_BACK / 40) - 10), i1 = Math.min(course.n - 1, me.idx + Math.round((WIN_AHEAD * 1.6) / 40))
-  g.save()
-  g.beginPath(); g.roundRect(8, 8, MW - 16, MAP_H, 14); g.clip()
-  // The track: a band the course's width (at least 7 px), outlined dark so it reads on any ground,
-  // bright ahead of you and dimmer behind, with a centre line.
-  const trace = (a: number, b: number) => { g.beginPath(); for (let i = a; i <= b; i++) { const x = SX(course.px[i], course.pz[i]), y = SY(course.px[i], course.pz[i]); if (i === a) g.moveTo(x, y); else g.lineTo(x, y) } }
-  g.lineJoin = 'round'; g.lineCap = 'round'
-  // (No painted band over it any more: the top-down render underneath shows the course as it is — the
-  // worn floor, its grooves, the lava seams, the river — with only its edges and centre line drawn.)
   const me0 = Math.max(i0, Math.min(i1, me.idx))
-  const edge = (side: number, a: number, b: number) => {
-    g.beginPath()
-    for (let i = a; i <= b; i++) {
-      const t = course.tangent(i), tx = t[0], tz = t[1], o = course.gateHalf * side
-      const x = SX(course.px[i] + tz * o, course.pz[i] - tx * o), y = SY(course.px[i] + tz * o, course.pz[i] - tx * o)
-      if (i === a) g.moveTo(x, y); else g.lineTo(x, y)
-    }
-  }
-  for (const side of [1, -1]) {
-    edge(side, i0, i1); g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 3.5; g.stroke()
-    edge(side, i0, me0); g.strokeStyle = 'rgba(255,240,225,0.3)'; g.lineWidth = 1.5; g.stroke()
-    edge(side, me0, i1); g.strokeStyle = 'rgba(255,240,225,0.75)'; g.lineWidth = 1.5; g.stroke()
-  }
-  trace(me0, i1); g.strokeStyle = 'rgba(255,170,90,0.95)'; g.lineWidth = 1.6; g.setLineDash(DASH); g.stroke(); g.setLineDash(NODASH)
-  // Spires: a thin ring round each (the render shows the rock; the ring makes it pop at this size).
+  const m = miniGL, kk = mapView.kk
+  m.begin(mapView, i0, i1, me0)
+  m.box(MW / 2, MAP_H + 12 + (MH - MAP_H - 14) / 2, (MW - 4) / 2, (MH - MAP_H - 14) / 2, 14, MC.panel)
+  m.box(MW / 2, 6 + (MAP_H + 4) / 2, (MW - 12) / 2, (MAP_H + 4) / 2, 14, NONE_RGBA, 3, MC.frame)
   for (const rk of course.rocks) {
     if (rk.i < i0 || rk.i > i1) continue
-    const x = SX(rk.x, rk.z), y = SY(rk.x, rk.z)
-    g.strokeStyle = 'rgba(255,110,60,0.9)'; g.lineWidth = 2
-    g.beginPath(); g.arc(x, y, Math.max(6, rk.r * 1.8 * kk) + 2, 0, Math.PI * 2); g.stroke()
+    m.capsule(rk.x, rk.z, rk.x, rk.z, Math.max(6, rk.r * 1.8 * kk) + 2, NONE_RGBA, true, 2, MC.rock)
   }
-  mapView.cx = cx; mapView.cz = cz; mapView.kk = kk; mapView.fx = fx; mapView.fz = fz
+  const gh = course.gateHalf
   for (let k = 0; k < course.cps.length; k++) {
     const c = course.cps[k]
     if (c.i < i0 || c.i > i1) continue
-    const gh = course.gateHalf
-    const ax = SX(c.x + c.tz * gh, c.z - c.tx * gh), ay = SY(c.x + c.tz * gh, c.z - c.tx * gh)
-    const bx = SX(c.x - c.tz * gh, c.z + c.tx * gh), by = SY(c.x - c.tz * gh, c.z + c.tx * gh)
-    const fin = k === 0 || k === course.cps.length - 1
-    g.strokeStyle = k === me.next ? '#5fe6ff' : k === me.next + 1 ? 'rgba(95,230,255,0.45)' : fin ? '#ff7a1a' : 'rgba(255,255,255,0.35)'
-    g.lineWidth = k === me.next ? 5 : 3
-    if (k === me.next) { g.shadowColor = '#5fe6ff'; g.shadowBlur = 12 }
-    g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke()
-    g.shadowBlur = 0
+    const fin = k === 0 || k === course.cps.length - 1, next = k === me.next
+    m.capsule(c.x + c.tz * gh, c.z - c.tx * gh, c.x - c.tz * gh, c.z + c.tx * gh, next ? 2.5 : 1.5,
+      next ? MC.gateNext : k === me.next + 1 ? MC.gateAfter : fin ? MC.gateFin : MC.gate, true, 0, NONE_RGBA, next ? 12 : 0, MC.gateNext)
   }
   for (const r of race.racers) {
     if (!r.ai || r.p.dead) continue
-    const x = SX(r.p.pos.x, r.p.pos.z), y = SY(r.p.pos.x, r.p.pos.z)
-    g.fillStyle = hex(r.color)
-    g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineWidth = 2.5
-    g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill(); g.stroke()
+    m.capsule(r.p.pos.x, r.p.pos.z, r.p.pos.x, r.p.pos.z, 7, racerRGBA(r.color), true, 2.5, MC.ring)
   }
-  const px = SX(player.pos.x, player.pos.z), py = SY(player.pos.x, player.pos.z)
-  g.translate(px, py); g.rotate(Math.PI - (player.heading - mapView.ang))
-  g.shadowColor = '#ff6a1a'; g.shadowBlur = 14
-  g.fillStyle = '#ff6a1a'; g.strokeStyle = '#fff'; g.lineWidth = 2.5
-  g.beginPath(); g.moveTo(0, 15); g.lineTo(9, -10); g.lineTo(0, -5); g.lineTo(-9, -10); g.closePath(); g.fill(); g.stroke()
-  g.restore()
+  m.arrow(player.pos.x, player.pos.z, Math.PI - (player.heading - mapView.ang), MC.me, 2.5, MC.white, 14, MC.me)
   const sy = MH - 24, sx0 = 24, sx1 = MW - 24
   const span = course.finishI - course.startI
   const xAt = (i: number) => sx0 + ((Math.max(course.startI, Math.min(course.finishI, i)) - course.startI) / span) * (sx1 - sx0)
-  g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(sx0, sy); g.lineTo(sx1, sy); g.stroke()
-  g.strokeStyle = '#ff7a1a'; g.beginPath(); g.moveTo(sx0, sy); g.lineTo(xAt(me.idx), sy); g.stroke()
-  for (const c of course.cps) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillRect(xAt(c.i) - 1, sy - 6, 2, 12) }
-  for (const r of race.racers) {
-    g.fillStyle = r.ai ? hex(r.color) : '#ffffff'
-    g.beginPath(); g.arc(xAt(r.idx), sy, r.ai ? 5 : 7, 0, Math.PI * 2); g.fill()
-  }
+  m.capsule(sx0, sy, sx1, sy, 2.5, MC.strip, false)
+  m.capsule(sx0, sy, xAt(me.idx), sy, 2.5, MC.stripOn, false)
+  for (const c of course.cps) m.box(xAt(c.i), sy, 1, 6, 0, MC.tick)
+  for (const r of race.racers) m.capsule(xAt(r.idx), sy, xAt(r.idx), sy, r.ai ? 5 : 7, r.ai ? racerRGBA(r.color) : MC.white, false)
+  const rc = rectOf(mini)
+  m.render(renderer, rc.left, innerHeight - rc.bottom, rc.width, rc.height)
 }
 
 // ───────────────────────── keys ─────────────────────────
@@ -5533,7 +5542,7 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
 // …and the real chain once, scaled below 1 and at 1: the upscale pass first runs when dynamic resolution
 // kicks in (from Mach 1.5), and the variants the stand-in scene above compiled were not the ones the
 // chain draws — a 518 ms stall 1.3 s into every race.
-post.setScale(0.8); post.render(0); post.setScale(1); post.render(0)
+scene.updateMatrixWorld(); post.setScale(0.8); post.render(0); post.setScale(1); post.render(0)
 bootMark('compile')
 {
   const gl = renderer.getContext()
@@ -5548,7 +5557,7 @@ bootMark('compile')
 // frame of uploads stalled the world on screen for ~300 ms).
 // (First draws used to be sliced here, behind a running world, by drawing the scene to the screen — which
 // compiled screen variants nothing else used. compileAll's slices above upload everything already.)
-post.render(0.016)
+scene.updateMatrixWorld(); post.render(0.016)
 bootMark('post1')
 renderer.setRenderTarget(mapRT); renderer.render(scene, mapCam); renderer.setRenderTarget(null)
 mapQuad.render(renderer)
@@ -5559,7 +5568,8 @@ for (const o of culled) o.frustumCulled = true
 craterOff()
 ;homeMesh.count = 0
 renderer.clear()
-post.render(0.016)
+scene.updateMatrixWorld(); post.render(0.016)
+miniGL.warm(renderer)
 bootMark('warm'); loadBar.style.width = '100%'
 // The fleet's hull regions (what a crash can tear off), while the page idles — not mid-race at a rival's crash.
 primeHullRegions([...visuals.values()].map((v) => v.craft.model))
@@ -5632,10 +5642,10 @@ const g = {
   skipCountdown: () => { race.countdown = 0.01 },
   /** Tests: stop the simulation (no pause UI) and draw single frames on demand, for exact A/B diffs. */
   hold: (v: boolean) => { paused = v },
-  draw: () => { post.render(0) },
+  draw: () => { scene.updateMatrixWorld(); post.render(0) },
   /** Tests: a whole frame's drawing as the loop does it — the sun's shadow maps, then the scene and passes. */
   // (The minimap too, as a real frame draws it: without it a re-drawn frame showed the map's panel see-through.)
-  drawFrame: () => { sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); post.render(0); renderMap() },
+  drawFrame: () => { scene.updateMatrixWorld(); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); post.render(0); renderMap() },
   sunShadow, LOD,
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */
@@ -5678,6 +5688,7 @@ const g = {
     place: race.racers[0].place, crashing: player.crashing, burning: player.burning, slip: +(player.slip * 57.3).toFixed(1), spin: +player.spin.toFixed(2), drift: +player.drift.toFixed(2), yaw: +player.yawRate.toFixed(2), lap: race.lapOf(race.racers[0]), passed: race.racers[0].passed, race: race.state, particles: fx.glow.count + fx.smoke.count,
   }),
   player, race, course, combat, flight, fc, CFG, world, scene, camera, post, fx, input, wreckage, shards, scatter, myCraft, hullPieces: pieces,
+  miniGL,
   /** Tests: the crater (on, how far open 0–1, radius, the ground's hole on). */
   craterState: () => ({ on: crater.on, k: +crater.k.toFixed(3), R: Math.round(crater.R), hole: CRATER_U.uCrater.value.w }),
   spaceOff: (v: boolean) => { spaceOff = v },

@@ -8,6 +8,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
+import { CASTER_LAYER } from './shadow'
 import { buildModelArrays, type ModelArrays } from './shipbuild'
 import { GLB_MODELS, loadShipGlb } from './glbship'
 
@@ -547,7 +548,8 @@ export class Craft {
     this.flames = []
     const G = modelGeo(model)
     const spec = G.spec
-    for (const [key, g] of G.hi) this.hi.add(new THREE.Mesh(g, this.mats[key]))
+    // (The detailed parts cast no sun shadow themselves: the ship's one merged shadow proxy does — buildFar.)
+    for (const [key, g] of G.hi) { const m = new THREE.Mesh(g, this.mats[key]); m.userData.noCast = true; this.hi.add(m) }
     spec.nozzles.forEach(([x, y], i) => this.nozzles[i].set(x, y, spec.nozzleZ - 0.1))
     const [wx, wy, wz] = spec.wingtip
     this.wingtips[0].set(-wx, wy, wz); this.wingtips[1].set(wx, wy, wz)
@@ -579,6 +581,8 @@ export class Craft {
   private farLit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.5, envMapIntensity: 1.3 })
   private farGlow = new THREE.MeshBasicMaterial({ vertexColors: true })
   private farParts: { geo: THREE.BufferGeometry; spans: [string, number, number][] }[] = []
+  /** The ship's sun-shadow caster (see buildFar). */
+  private shadow: THREE.Mesh | null = null
   /** The far ship: every part merged into one lit and one glowing mesh, each part's colour per vertex. The
    *  merged shape is built once per model and shared (11 ships merged their own copies at every boot,
    *  ~24 ms on the main thread); each ship adds only its colours. */
@@ -613,8 +617,20 @@ export class Craft {
       geo.setIndex(base.index)
       geo.boundingSphere = base.boundingSphere ?? (base.computeBoundingSphere(), base.boundingSphere)
       geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(base.attributes.position.count * 3), 3))
-      this.lo.add(new THREE.Mesh(geo, glowing ? this.farGlow : this.farLit))
+      const lm = new THREE.Mesh(geo, glowing ? this.farGlow : this.farLit)
+      lm.userData.noCast = true
+      this.lo.add(lm)
       this.farParts.push({ geo, spans })
+      // The sun-shadow proxy: the whole hull merged, one draw on the casters' layer only (never in the view). Each
+      // detailed part cast on its own — ~13 shadow draws a ship near you, 132 at a race's start; and the glowing
+      // bits cast too. (Audit, 2026-11-29.)
+      if (!glowing) {
+        if (this.shadow) this.body.remove(this.shadow)
+        this.shadow = new THREE.Mesh(geo, this.farLit)
+        this.shadow.layers.set(CASTER_LAYER)
+        this.shadow.visible = !this.gone
+        this.body.add(this.shadow)
+      }
     }
     this.farColours()
   }
@@ -644,6 +660,8 @@ export class Craft {
     if (mask) ensureRegions(modelGeo(this.model))
     this.gone = mask
     this.dmgU.uGone.value = mask
+    // (A hull with parts torn off casts no sun shadow — the proxy is the whole ship; the blob stays.)
+    if (this.shadow) this.shadow.visible = mask === 0
     const cut = modelGeo(this.model).cut
     this.numGone = this.numbers.map((n) => !!(mask & (1 << regionOf(cut, n.position.x, n.position.z))))
   }
@@ -717,6 +735,8 @@ export class Craft {
     this.hi.visible = !far
     this.numbers.forEach((n, i) => { n.visible = d2 < LOD_DIST * LOD_DIST && !this.numGone[i] })
     this.lo.visible = far
+    // (Far off, no flame meshes — two draws a ship for a few pixels; the engine glints carry the engines there.)
+    for (const f of this.flames) f.visible = !far
   }
 
   setFlames(throttle: number, boost: number, time: number): void {

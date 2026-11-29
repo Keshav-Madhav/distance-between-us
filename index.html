@@ -21,22 +21,22 @@
   #bar i { width: 46px; height: 6px; background: rgba(255,255,255,0.14); transform: skewX(-20deg); transition: background 0.1s; }
   #bar i.on { background: var(--hot); box-shadow: 0 0 10px var(--hot); }
   #bar i.on.white { background: #fff; box-shadow: 0 0 14px #fff; }
-  .tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); font-size: 9px; font-weight: 700; letter-spacing: 0.18em; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,0.7); display: none; }
+  .tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); will-change: transform; font-size: 9px; font-weight: 700; letter-spacing: 0.18em; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,0.7); display: none; }
   .tag i { display: block; width: 0; height: 0; margin: 3px auto 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 9px solid var(--c); filter: drop-shadow(0 0 4px var(--c)); }
   .tag span { color: var(--c); }
   .tag.far span { display: none; }
   .tag.far i { border-left-width: 4px; border-right-width: 4px; border-top-width: 5px; filter: none; }
-  #gmark { position: absolute; left: 0; top: 0; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; display: none; }
+  #gmark { position: absolute; left: 0; top: 0; will-change: transform; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; display: none; }
   #gmark .d { position: absolute; inset: 0; border: 2px solid #5fe6ff; transform: rotate(45deg); box-shadow: 0 0 9px #5fe6ff; }
   #gmark.fin .d { border-color: #ff7a1a; box-shadow: 0 0 12px #ff7a1a; }
   #gmark .t { position: absolute; top: 23px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.25em; font-weight: 700; white-space: nowrap; color: #bff4ff; text-shadow: 0 1px 6px rgba(0,0,0,0.7); }
-  .etag { position: absolute; transform: translate(-50%, -100%); font-size: 10px; font-weight: 700; letter-spacing: 0.15em; color: #ff5a4a; text-align: center; white-space: nowrap; display: none; text-shadow: 0 1px 6px rgba(0,0,0,0.7); }
+  .etag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); will-change: transform; font-size: 10px; font-weight: 700; letter-spacing: 0.15em; color: #ff5a4a; text-align: center; white-space: nowrap; display: none; text-shadow: 0 1px 6px rgba(0,0,0,0.7); }
   .etag i { display: block; width: 0; height: 0; margin: 2px auto 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #ff3b30; filter: drop-shadow(0 0 4px #ff3b30); }
   .etag.run { color: #ffd24a; } .etag.run i { border-top-color: #ffc21a; filter: drop-shadow(0 0 5px #ffc21a); }
-  #gmark2 { position: absolute; left: 0; top: 0; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; display: none; opacity: 0.55; }
+  #gmark2 { position: absolute; left: 0; top: 0; will-change: transform; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; display: none; opacity: 0.55; }
   #gmark2 .d { position: absolute; inset: 0; border: 1.5px solid #5fe6ff; transform: rotate(45deg); }
   #grip { width: 300px; height: 8px; margin: 0 auto 8px; background: rgba(255,255,255,0.1); transform: skewX(-20deg); position: relative; transition: opacity 0.3s; }
-  #grip i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #59f08c; box-shadow: 0 0 8px #59f08c; transition: background 0.1s; }
+  #grip i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: 0 50%; will-change: transform; background: #59f08c; box-shadow: 0 0 8px #59f08c; transition: background 0.1s; }
   #grip b { position: absolute; left: 62.5%; top: -4px; bottom: -4px; width: 2px; background: #fff; }
   #grip span { position: absolute; right: 100%; margin-right: 12px; top: -4px; font-size: 10px; letter-spacing: 0.3em; transform: skewX(20deg); white-space: nowrap; }
   #grip.edge i { background: #ffd84a; box-shadow: 0 0 8px #ffd84a; }
@@ -65,12 +65,12 @@
   #score .num { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
   #score .sub { font-size: 13px; opacity: 0.75; letter-spacing: 0.2em; margin-top: 2px; }
   #reticle { position: absolute; left: 50%; top: 52%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 1.5px solid rgba(255,255,255,0.55); border-radius: 50%; }
-  #lock { position: absolute; left: 0; top: 0; width: 56px; height: 56px; margin: -28px 0 0 -28px; display: none; }
-  #lock .d { position: absolute; inset: 0; border: 2px solid var(--red); transform: rotate(45deg) scale(var(--s, 1.6)); transition: transform 0.06s; box-shadow: 0 0 12px rgba(255,40,40,0.7); }
+  #lock { position: absolute; left: 0; top: 0; will-change: transform; width: 56px; height: 56px; margin: -28px 0 0 -28px; display: none; }
+  #lock .d { position: absolute; inset: 0; will-change: transform; border: 2px solid var(--red); transform: rotate(45deg) scale(var(--s, 1.6)); transition: transform 0.06s; box-shadow: 0 0 12px rgba(255,40,40,0.7); }
   #lock.locked .d { background: rgba(255,40,40,0.18); border-width: 3px; }
   #lock .t { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.3em; color: var(--red); white-space: nowrap; font-weight: 700; }
-  #arrow { position: absolute; width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent; border-bottom: 26px solid var(--red); display: none; filter: drop-shadow(0 0 8px var(--red)); }
-  #arrowlbl { position: absolute; display: none; color: #ff8a7a; font-size: 11px; letter-spacing: 0.3em; font-weight: 700; white-space: nowrap; background: rgba(8,10,14,0.72); padding: 3px 8px; border-left: 2px solid var(--red); } /* (a plate: red on CINDER's red-black ground was invisible) */
+  #arrow { position: absolute; left: 0; top: 0; will-change: transform; width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent; border-bottom: 26px solid var(--red); display: none; filter: drop-shadow(0 0 8px var(--red)); }
+  #arrowlbl { position: absolute; left: 0; top: 0; will-change: transform; display: none; color: #ff8a7a; font-size: 11px; letter-spacing: 0.3em; font-weight: 700; white-space: nowrap; background: rgba(8,10,14,0.72); padding: 3px 8px; border-left: 2px solid var(--red); } /* (a plate: red on CINDER's red-black ground was invisible) */
   #arrow .t { display: none; }
   #arrow .t.keep { position: absolute; top: 30px; left: 50%; transform: translateX(-50%); color: var(--red); font-size: 11px; letter-spacing: 0.3em; font-weight: 700; white-space: nowrap; }
   #flash { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); font-size: 34px; font-weight: 700; letter-spacing: 0.3em; opacity: 0; text-shadow: 0 0 30px rgba(255,150,60,0.9); white-space: nowrap; }
@@ -237,7 +237,14 @@
   #stand div.me { background: rgba(255,106,26,0.32); font-weight: 700; }
   #stand span.g { opacity: 0.7; font-variant-numeric: tabular-nums; }
   #count { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); font-size: 140px; font-weight: 700; opacity: 0; text-shadow: 0 0 40px rgba(255,120,40,0.8); }
-  #mini { position: absolute; left: 2vw; top: 3vh; width: 220px; height: 350px; display: none; }
+  #mini { position: absolute; left: 2vw; top: 3vh; height: min(350px, 50vh); width: auto; aspect-ratio: 220 / 350; display: none; }
+  /* (Short windows: the map scales with the height — at 540 px it was two thirds of the screen — and the
+     controls card tightens and moves to the right, under the standings and above the pause button: on the
+     left it covered the map's foot, the edge arrow's label and the gate split.) */
+  @media (max-height: 640px) {
+    #hints, body:not(.flying) #hints { left: auto; right: 2vw; bottom: calc(5vh + 44px); width: 320px; font-size: 8.5px; line-height: 1.5; padding: 6px 10px; border-left: none; border-right: 2px solid var(--hot); }
+    #hints > div { grid-template-columns: 78px 1fr; }
+  }
   #mini.on { display: block; }
   #res { margin-top: 24px; font-size: 16px; letter-spacing: 0.14em; border-collapse: collapse; }
   #res td { padding: 5px 16px; text-align: left; }
@@ -391,27 +398,27 @@
     #title:not(.hunt) .plan #tp-info { display: none; }
   }
   /* HUNT flight: where you aim (a ring), where you are actually going (a small cross). */
-  #aimring { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 1.5px solid rgba(255,255,255,0.75); border-radius: 50%; display: none; pointer-events: none; box-shadow: 0 0 8px rgba(0,0,0,0.4); }
-  #velmark { position: absolute; left: 0; top: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px; display: none; pointer-events: none; }
+  #aimring { position: absolute; left: 0; top: 0; will-change: transform; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 1.5px solid rgba(255,255,255,0.75); border-radius: 50%; display: none; pointer-events: none; box-shadow: 0 0 8px rgba(0,0,0,0.4); }
+  #velmark { position: absolute; left: 0; top: 0; will-change: transform; width: 14px; height: 14px; margin: -7px 0 0 -7px; display: none; pointer-events: none; }
   #velmark::before, #velmark::after { content: ''; position: absolute; background: #7dff9a; }
   #velmark::before { left: 6px; top: 0; width: 2px; height: 14px; } #velmark::after { top: 6px; left: 0; height: 2px; width: 14px; }
   body.flying #game { cursor: none; }
-  #pipper { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #ffd23a; border-radius: 50%; display: none; pointer-events: none; box-shadow: 0 0 8px rgba(255,200,40,0.6); }
+  #pipper { position: absolute; left: 0; top: 0; will-change: transform; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #ffd23a; border-radius: 50%; display: none; pointer-events: none; box-shadow: 0 0 8px rgba(255,200,40,0.6); }
   #pipper::after { content: ''; position: absolute; left: 8px; top: 8px; width: 2px; height: 2px; background: #ffd23a; }
   /* On it: the nose is close enough that the cannon's assist puts the rounds there — fire. */
   #pipper.hot { border-color: #ff4a2a; box-shadow: 0 0 12px rgba(255,80,40,0.95), inset 0 0 6px rgba(255,80,40,0.6); }
   #pipper.hot::after { background: #ff4a2a; }
-  #paintbox { position: absolute; left: 0; top: 0; width: 28vh; height: 28vh; margin: -14vh 0 0 -14vh; border: 1.5px dashed rgba(255,110,60,0.8); display: none; pointer-events: none; }
+  #paintbox { position: absolute; left: 0; top: 0; will-change: transform; width: 28vh; height: 28vh; margin: -14vh 0 0 -14vh; border: 1.5px dashed rgba(255,110,60,0.8); display: none; pointer-events: none; }
   /* Tips: one quiet line low on the left, fading in and out. */
   #tip { position: absolute; left: 0; right: 0; margin-inline: auto; top: calc(15vh + 28px); width: max-content; max-width: min(520px, calc(100vw - 6vw - 500px)); /* (clear of the standings on both sides, at any width; centred by margins: the built CSS dropped translate) */ padding: 8px 12px; font-size: 13px; letter-spacing: 0.03em; line-height: 1.45; color: #fff4ea; background: rgba(8,10,14,0.72); border-left: 2px solid var(--hot); opacity: 0; transform: translateY(6px); transition: opacity 0.4s, transform 0.4s; pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,0.6); }
   #tip.on { opacity: 1; transform: none; }
   body.warning #tip.on { opacity: 0; } /* (a warning or callout owns the top while it shows) */
   #tip .kc, #pause .kc { display: inline-block; padding: 0 5px; margin: 0 1px; border: 1px solid rgba(255,255,255,0.4); border-radius: 3px; font-size: 11px; line-height: 1.45; }
   /* HUNT feedback: a hit marker on the nose (white on a hit, gold on a kill); a red arc toward fire. */
-  #hitmark { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; opacity: 0; pointer-events: none; transition: opacity 0.18s; }
+  #hitmark { position: absolute; left: 0; top: 0; will-change: transform; width: 30px; height: 30px; margin: -15px 0 0 -15px; opacity: 0; pointer-events: none; transition: opacity 0.18s; }
   #hitmark::before, #hitmark::after { content: ''; position: absolute; left: 14px; top: -4px; width: 2px; height: 38px; background: currentColor; }
   #hitmark::before { transform: rotate(45deg); } #hitmark::after { transform: rotate(-45deg); }
-  #hitmark { color: #fff; } #hitmark.kill { color: #ffd23a; transform: scale(1.4); }
+  #hitmark { color: #fff; } #hitmark.kill { color: #ffd23a; } /* (its scale(1.4): main.ts, with the position) */
   #dmgarc { position: absolute; left: 50%; top: 50%; width: 46vh; height: 46vh; margin: -23vh 0 0 -23vh; border-radius: 50%; border: 6px solid transparent; border-top-color: rgba(255,50,30,0.85); opacity: 0; pointer-events: none; transition: opacity 0.5s; filter: blur(1px); }
   /* A world switch: the last frame, frozen, drifts in slowly while the next world loads behind the
      menu — a compositor animation (transform only), smooth whatever the main thread is doing. */
@@ -451,7 +458,7 @@
   @keyframes freezeDrift { from { transform: scale(1); } to { transform: scale(1.07); } }
   @media (prefers-reduced-motion: reduce) { #freeze.on { animation: none; } }
   #lockwarn { position: absolute; left: 50%; top: 22vh; width: 220px; margin-left: -110px; height: 22px; display: none; border: 1px solid #ff3a2a; background: rgba(40,0,0,0.4); pointer-events: none; animation: lockblink 0.3s steps(2) infinite; }
-  #lockwarn i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255,58,42,0.55); }
+  #lockwarn i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: 0 50%; will-change: transform; background: rgba(255,58,42,0.55); }
   #lockwarn b { position: relative; display: block; text-align: center; line-height: 22px; font-size: 12px; letter-spacing: 0.3em; color: #fff; }
   @keyframes lockblink { 50% { border-color: rgba(255,58,42,0.3); } }
   #title .paints .opts { gap: 4px; }
@@ -469,7 +476,7 @@
   #hhud .row { display: flex; align-items: center; gap: 10px; height: 18px; }
   #hhud .lab { width: 74px; font-size: 10px; letter-spacing: 0.24em; opacity: 0.8; text-align: right; }
   #hhud .bar { flex: 1; height: 6px; background: rgba(255,255,255,0.14); transform: skewX(-20deg); }
-  #hhud .bar i { display: block; height: 100%; width: 100%; transition: width 0.1s; }
+  #hhud .bar i { display: block; height: 100%; width: 100%; transition: transform 0.1s; transform-origin: 0 50%; will-change: transform; }
   #hhud .en i { background: #5fe6ff; box-shadow: 0 0 8px #5fe6ff; }
   #hhud .ht i { background: #ffb02a; }
   #hhud .ht.hot i { background: #ff3b30; box-shadow: 0 0 10px #ff3b30; }

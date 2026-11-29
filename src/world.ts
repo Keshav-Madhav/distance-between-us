@@ -1793,6 +1793,10 @@ export class World {
     this.sunLight.position.set(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2])
     this.group.add(this.sunLight)
     this.group.add(this.sunLight.target)
+    // (On every layer: each pass — the shadow camera sees only casters, the minimap only its layer — gathers the
+    //  lights its camera can see, and a different set from the last pass made every lit material look its program
+    //  up again: ~15 lookups a frame. Audit, 2026-11-29.)
+    this.sunLight.layers.enableAll()
     // Fill: the sky from above, the ground's bounce from below — shaded rock was pitch black with the
     // sun the only light (a mesa's far face read as a hole cut in the view).
     {
@@ -1802,6 +1806,7 @@ export class World {
       this.hemi = new THREE.HemisphereLight(sky, ground, k)
       this.hemiK = k
       this.group.add(this.hemi)
+      this.hemi.layers.enableAll()
     }
   }
 
