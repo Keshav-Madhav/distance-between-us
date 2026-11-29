@@ -11,6 +11,7 @@ const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
 const CURT = BIOME === 'ice' ? [1.3, 0.6, 0.15] : [0.2, 1.4, 2.0]
 import { patchStandard, SKY_FOG_ONLY } from './shaders'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 
@@ -1244,7 +1245,16 @@ export class Course {
           gl_FragColor = vec4(c, 1.0);
         }`,
     })
-    for (const p of this.pads) this.group.add(this.padMesh(p))
+    // (All the pads one mesh, one draw: each was its own, never culled — 15 draws a frame on greenway for one
+    //  material whose vertices are already in the world. Audit, 2026-11-29.)
+    if (this.pads.length) {
+      const parts = this.pads.map((p) => this.padGeo(p))
+      const mesh = new THREE.Mesh(mergeGeometries(parts), this.padMat)
+      for (const g of parts) g.dispose()
+      mesh.frustumCulled = false
+      mesh.renderOrder = 1
+      this.group.add(mesh)
+    }
   }
 
   /**
@@ -1353,7 +1363,7 @@ export class Course {
   }
 
   /** A strip 60 × 140 m draped on the terrain. */
-  private padMesh(p: Pad): THREE.Mesh {
+  private padGeo(p: Pad): THREE.BufferGeometry {
     const g = new THREE.PlaneGeometry(60, 140, 6, 14)
     g.rotateX(-Math.PI / 2)
     const pos = g.attributes.position as THREE.BufferAttribute
@@ -1366,10 +1376,7 @@ export class Course {
       const z = p.z - lx * s + lz * c
       pos.setXYZ(i, x, groundH(x, z) + 0.35, z)
     }
-    const mesh = new THREE.Mesh(g, this.padMat)
-    mesh.frustumCulled = false
-    mesh.renderOrder = 1
-    return mesh
+    return g
   }
 
   /** The line's direction at index i. (One tuple per index, built once and shared — read it, never change it:

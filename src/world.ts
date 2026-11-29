@@ -1408,6 +1408,58 @@ class Wrapped {
     this.pair = new LodPair(this.geo, this.mat, this.items.length)
     this.node = this.pair.node
   }
+
+  // near()'s index. Every copy update() makes of an item stands at its place in the tile (ox, oz) plus whole
+  // tiles, so bucketed by that place modulo the tile, an item never changes cell: built once. A query looks
+  // in the cells round its point (modulo the tile too) and gets every item that can be within reach, in index
+  // order — near() then tests them exactly as it tested all of them, so it finds the same, in the same order
+  // (the simulation stays deterministic). near() had scanned every item of every set for each of ~30 calls a
+  // step: the game's costliest function (0.17 ms a frame, 2026-11-29).
+  private gridG = 0
+  private gridCell = 0
+  private cellStart: Int32Array | null = null
+  private cellItems: Int32Array | null = null
+  /** The largest radius an item has (heightK only ever shrinks one). */
+  maxR = 0
+  private buildGrid(): void {
+    const T = this.tile, n = this.items.length
+    const G = Math.max(1, Math.min(256, Math.floor(T / 150))), cell = T / G
+    const cellOf = new Int32Array(n), start = new Int32Array(G * G + 1)
+    let maxR = 0
+    for (let i = 0; i < n; i++) {
+      const it = this.items[i]
+      const gx = Math.min(G - 1, Math.floor((((it.ox % T) + T) % T) / cell))
+      const gz = Math.min(G - 1, Math.floor((((it.oz % T) + T) % T) / cell))
+      cellOf[i] = gx + gz * G
+      start[cellOf[i] + 1]++
+      maxR = Math.max(maxR, it.r, it.r0 ?? 0)
+    }
+    for (let c = 0; c < G * G; c++) start[c + 1] += start[c]
+    const items = new Int32Array(n), fill = start.slice(0, G * G)
+    for (let i = 0; i < n; i++) items[fill[cellOf[i]]++] = i
+    this.gridG = G; this.gridCell = cell; this.cellStart = start; this.cellItems = items; this.maxR = maxR
+  }
+  /** The indices of the items that can stand within `R` of (x, z), ascending, into `out`; −1: look at all. */
+  candidates(x: number, z: number, R: number, out: Int32Array): number {
+    if (!this.cellStart || this.cellItems!.length !== this.items.length) this.buildGrid()
+    const G = this.gridG, cell = this.gridCell, start = this.cellStart!, items = this.cellItems!
+    const gx0 = Math.floor((x - R) / cell), gx1 = Math.floor((x + R) / cell)
+    const gz0 = Math.floor((z - R) / cell), gz1 = Math.floor((z + R) / cell)
+    // (A set of a few big formations, or a wide query: the cells would outnumber its items — scan them all.)
+    const nx = gx1 - gx0 + 1, nz = gz1 - gz0 + 1
+    if (nx >= G || nz >= G || nx * nz * 4 > this.items.length) return -1
+    let k = 0
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const row = (((gz % G) + G) % G) * G
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const c = row + (((gx % G) + G) % G)
+        for (let j = start[c]; j < start[c + 1]; j++) out[k++] = items[j]
+      }
+    }
+    // Back into index order (a few at most: insertion sort, in place — a subarray view a call was garbage).
+    for (let i = 1; i < k; i++) { const v = out[i]; let j = i - 1; while (j >= 0 && out[j] > v) { out[j + 1] = out[j]; j-- } out[j + 1] = v }
+    return k
+  }
   update(v: LodView, fx = 0, fz = 0, cosHalf = -2): void {
     const pair = this.pair!, cx = v.cx, cz = v.cz, m = TMP_M
     const T = this.tile
@@ -1514,6 +1566,8 @@ export class World {
   }
   private readonly rings: { mesh: THREE.Mesh; snap: { value: THREE.Vector2 }; step: number }[] = []
   private readonly wrapped: Wrapped[] = []
+  /** near()'s candidate list (Wrapped.candidates). */
+  private nearBuf = new Int32Array(0)
   private populateFn: ((pause: () => Promise<void>) => Promise<void>) | null = null
   /** Place the world's shapes (see the constructor): once, straight after it, before anything else asks. */
   async populate(pause: () => Promise<void> = () => Promise.resolve()): Promise<void> {
@@ -2039,8 +2093,11 @@ export class World {
     let n = 0
     for (let wi = 0; wi < this.wrapped.length; wi++) {
       const w = this.wrapped[wi], items = w.items
-      for (let ii = 0; ii < items.length; ii++) {
-        const it = items[ii]
+      if (this.nearBuf.length < items.length) this.nearBuf = new Int32Array(items.length)
+      // (Only the items the set's grid says can reach: +1 m against rounding at a cell's edge.)
+      const buf = this.nearBuf, k = w.candidates(x, z, range + w.maxR * 2.3 + 1, buf), all = k < 0
+      for (let ci = 0, cn = all ? items.length : k; ci < cn; ci++) {
+        const it = items[all ? ci : buf[ci]]
         if (it.grow < 0.5) continue
         const dx = x - it.x
         const dz = z - it.z

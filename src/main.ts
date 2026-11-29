@@ -12,7 +12,7 @@ import { World, prebuildLand } from './world'
 import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE } from './particles'
-import { Trail } from './trails'
+import { Trail, Trails } from './trails'
 import { Player } from './player'
 import { Combat } from './combat'
 import { FLIGHT, FlightCam, FlightCraft, type FlightControls, FLY_LEVEL, UP_REF } from './flight'
@@ -1149,6 +1149,10 @@ PAINTS.forEach((p, i) => { if (i > 0) { p.livery = (i * 3) % LIVERIES.length; p.
 const savePaint = () => { try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
 /** A repair's flight home: from the wreck as last drawn (yours on the simulation's clock, a rival's on its own). */
 interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Quaternion; bodyQ: THREE.Quaternion }
+/** Every ship's trails: drawn on the GPU, two draws for all of them (src/trails.ts). */
+// (One each for the rivals; yours three and two vapour; the ghost one.)
+const trails = new Trails(race.racers.length + 5)
+scene.add(trails.group)
 interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
@@ -1166,18 +1170,16 @@ for (const [i, r] of race.racers.entries()) {
     // (Rivals' a touch longer and brighter: clearly told apart at a glance, not a laser show.)
     // (Rivals' short: kilometre-long coloured ribbons on the ground read as painted lanes.)
     // (A touch more of both — "a little more prominent, just slight": ~20% longer, wider and brighter.)
-    const t = new Trail(r.ai ? 34 : 64, r.ai ? new THREE.Color(r.color).multiplyScalar(2.2) : new THREE.Color(1.85, 0.58, 0.14), true, r.ai ? 0.85 : 1.0)
+    const t = trails.add(r.ai ? 34 : 64, r.ai ? new THREE.Color(r.color).multiplyScalar(2.2) : new THREE.Color(1.85, 0.58, 0.14), true, r.ai ? 0.85 : 1.0)
     // (Rivals' thinner: on the dark worlds their wide ribbons lay on the ground like painted lanes.)
     t.width = r.ai ? 0.53 : 0.48
     trail.push(t)
-    scene.add(t.mesh)
   }
   const vapour: Trail[] = []
   if (!r.ai) for (let k = 0; k < 2; k++) {
-    const t = new Trail(40, new THREE.Color(1, 1, 1), false, 0.6)
+    const t = trails.add(40, new THREE.Color(1, 1, 1), false, 0.6)
     t.width = 0.25
     vapour.push(t)
-    scene.add(t.mesh)
   }
   visuals.set(r.p, { craft, trail, vapour, lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
   if (r.ai) {
@@ -1193,9 +1195,8 @@ const ghostP = new Player()
   const craft = new Craft(env, { ...PAINTS[0] }, shipPick)
   craft.root.visible = false
   scene.add(craft.root)
-  const t = new Trail(40, new THREE.Color(0.5, 0.85, 1.3), true, 0.8)
+  const t = trails.add(40, new THREE.Color(0.5, 0.85, 1.3), true, 0.8)
   t.width = 0.4
-  scene.add(t.mesh)
   visuals.set(ghostP, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
   craft.root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined
@@ -1648,6 +1649,12 @@ function dmgFrom(vel: THREE.Vector3): void {
   dmgT = 0.6
 }
 let directorOn = true
+/** Instanced pools that are often empty (HUNT's darts, rounds and missiles in a race; the wreckage between
+ *  crashes): hidden while empty. three.js skips an empty instanced draw only after binding its program,
+ *  uniforms and buffers — commands for the GPU process every frame, for nothing (9 in a race, 2026-11-29).
+ *  (Only in the frame loop: the boot's warm-up render still compiles their programs.) */
+const pools: THREE.InstancedMesh[] = [...combat.pools, darts.mesh, darts.glow, darts.beams, darts.seekerMesh, rounds.mesh, missiles.mesh, wreckage.mesh, homeMesh, hulkMesh]
+function hideEmptyPools(): void { for (const m of pools) m.visible = m.count > 0 }
 
 // The sandbox course: rings through the sky.
 const rings = new Rings()
@@ -4599,7 +4606,7 @@ function frame(now: number): void {
   updateCrater(dt, time)
   updateRepair(realDt, alpha)
   shock.update(dt)
-  for (const v of visuals.values()) { for (const t of v.trail) t.build(camera.position); for (const t of v.vapour) t.build(camera.position) }
+  trails.update()
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
   sound.slide(mode === 'title' || player.airborne ? 0 : player.drifting ? 0.4 + Math.min(0.6, Math.abs(player.slip)) : 0, player.drift / 2.6, player.spin > 0 ? player.yawRate : 0)
 
@@ -4774,6 +4781,7 @@ function frame(now: number): void {
   pm('uniforms+sound')
   // (Space first — it can move the star's light and the space layer — then every world matrix once, for every pass.)
   updateSpace()
+  hideEmptyPools()
   scene.updateMatrixWorld()
   sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)
   pm('shadow')

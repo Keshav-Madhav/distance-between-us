@@ -127,6 +127,8 @@ export class Combat {
   readonly drones: Drone[] = []
   private readonly missiles: Missile[] = []
   private readonly shots: Shot[] = []
+  /** Its instanced pools (main.ts hides each while it is empty). */
+  readonly pools: THREE.InstancedMesh[]
   private readonly hullMesh: THREE.InstancedMesh
   private readonly glowMesh: THREE.InstancedMesh
   private readonly missileMesh: THREE.InstancedMesh
@@ -209,6 +211,7 @@ export class Combat {
     this.orbMesh.frustumCulled = false
     this.orbMesh.count = 0
     this.group.add(this.boltMesh, this.orbMesh)
+    this.pools = [this.hullMesh, this.glowMesh, this.missileMesh, this.boltMesh, this.orbMesh]
     for (let i = 0; i < 80; i++) this.shots.push({ on: false, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, orb: false })
   }
 

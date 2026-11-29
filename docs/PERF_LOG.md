@@ -144,3 +144,24 @@ JS was only ~15 % of that.
 
 **Next levers:** the sound's always-on voices (~7 %, constant); WebGL command processing (~1.1 ms a frame in the
 GPU process, ~280 draws); three.js's per-draw overhead (~0.7 ms JS); `world.near()` (0.16 ms).
+
+### Same day, second pass: draw calls and the collision query
+
+- A frame's draws 180 → 144 (the main view 113 → 78): the 15 boost pads are one mesh (one material, vertices
+  already in the world); instanced pools while empty are hidden (`hideEmptyPools`: HUNT's darts, rounds and
+  missiles and the wreckage pools were set up every frame in a race — three.js skips an empty instanced draw
+  only after binding its program, uniforms and buffers); the trails are on the GPU (`src/trails.ts`: every
+  trail's ring of points a texture row, the strip turned, aged and faded in the vertex shader — 15–25 draws
+  and 2 uploads each became 2 draws and one texture). Same look, checked side by side.
+- `world.near()` (the costliest JS function): a grid per wrapped set over each item's place within the tile
+  (static: every copy is that place plus whole tiles), cells looked up modulo the tile, candidates sorted back
+  into index order. 27k random and on-item queries on three courses: identical results, same order. Per query:
+  greenway 6.4 → 2.8 µs, sprint 3.0 → 2.3, frostline 3.9 → 3.7 (its few big formations still scan).
+- Measured: page JS 1.62 → 1.52 ms a frame; the whole browser not measurably different (below this meter's
+  ±3 points). The GPU process's time is not set by the draw count: about half is Chrome's own command handling,
+  much of the rest Apple's driver setting up render passes (~12 a frame, the bloom chain most of them).
+- Tried and left: audio params at k-rate (−1.9 points, but a fast oscillator sweep like the kick's could step
+  audibly); folding bloom's composite and blend into the final pass (the whole post chain is 4–9 % of a core;
+  this would save ~1 %).
+- The bug hunt caught the trail set's first fixed size (24): THE DRAG fields 20 racers (25 trails). Sized from
+  the field now, the per-trail values in the texture (no uniform-array limit).
