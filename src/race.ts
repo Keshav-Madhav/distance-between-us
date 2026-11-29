@@ -10,8 +10,11 @@ import { CFG, MACH } from './config'
 import { Course } from './course'
 import { bump, Player, type Controls } from './player'
 import type { World } from './world'
+import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
+import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
+const _aim = new THREE.Vector3()
 
 export interface Racer {
   /** Your wreck, at rest or tumbling, waiting for the repair (main.ts: R after a 1.5 s look, or by itself). */
@@ -46,6 +49,15 @@ export interface Racer {
   aimLane?: number
   /** DUEL at IMPOSSIBLE: ROGUE — this racer replays the no-rules optimal run instead of driving. */
   replay?: Float32Array | null
+  /** An ORBIT race (course.def.air): its flight craft (yours is main.ts's), its pilot's controls, its lane's
+   *  height (m, with `lane` across), a curtain fold's boost still to come (s) and the last curtain taken. */
+  fl?: FlightCraft
+  fc?: FlightControls
+  laneY?: number
+  foldT?: number
+  foldLast?: number
+  /** Curtain folds taken this race. */
+  folds?: number
 }
 
 /** ROGUE's recording: from the start (race clock 0), every 2 sim steps: x, y, z, heading, bank, pitch. */
@@ -88,6 +100,10 @@ export interface RaceEvents {
   missedGate?(r: Racer, wide: boolean): void
   /** Crossed the finish line beside the finish gate: it does not count — back through it. */
   missedFinish?(r: Racer): void
+  /** An ORBIT race: a racer burnt up in the air, or met the debris. */
+  wrecked?(r: Racer, kind: 'heat' | 'debris' | 'ground' | 'rock'): void
+  /** An ORBIT race: a racer took a curtain's fold (its boost). */
+  fold?(r: Racer): void
 }
 
 
@@ -129,9 +145,15 @@ export class Race {
   private boostHeldSince = -1
   readonly K: number
   private readonly order: Racer[] = []
+  /** An ORBIT race (course.def.air): flown, not driven — every racer a flight craft. */
+  readonly isAir: boolean
+  /** Its curtains and debris (main.ts sets it) and your controls this step. */
+  air: AirTrack | null = null
+  meFc: FlightControls | null = null
 
   constructor(readonly course: Course, readonly player: Player, private readonly ev: RaceEvents) {
     this.K = course.cps.length
+    this.isAir = !!course.def.air
     this.racers.push(this.make('YOU', 0xffffff, player, false, 0))
     const n = (course.def.racers ?? 10) - 1
     ROSTER.slice(0, n).forEach(([name, color], i) => {
@@ -142,7 +164,14 @@ export class Race {
       p.assist = 0.6
       this.racers.push(this.make(name, color, p, true, n > 9 ? 0.78 + (i % 10) * 0.045 : 0.72 + i * 0.05))
     })
+    // The rivals' flight craft (yours: setMeFlight).
+    if (this.isAir) for (const r of this.racers) if (r.ai) {
+      r.fl = new FlightCraft(); r.fl.orbitRules = true
+      r.fc = { pitch: 0, turn: 0, roll: 0, throttle: true, brake: false, burner: false, aim: new THREE.Vector3(0, 0, 1) }
+    }
   }
+  /** An ORBIT race: your flight craft (main.ts's), flown by your controls (meFc). */
+  setMeFlight(f: FlightCraft): void { this.racers[0].fl = f; f.orbitRules = true }
 
   private make(name: string, color: number, p: Player, ai: boolean, skill: number): Racer {
     return {
@@ -195,6 +224,26 @@ export class Race {
       r.p.burnMul = 1
       r.p.draftMul = r.ai ? 1 : 1.7
     })
+    // An ORBIT race: the grid holds station in the air behind the start ring — rows 700 m apart, staggered up
+    // and down — and goes at GO, launched at orbital speed.
+    if (this.isAir) {
+      const g0 = c.cps[0], wide = this.racers.length > 10, cols = wide ? 4 : 2, mine = wide ? 9 : 5
+      this.racers.forEach((r, k) => {
+        const f = r.fl
+        if (!f) return
+        const slot = k === 0 ? mine : k <= mine ? k - 1 : k
+        const row = Math.floor(slot / cols), col = slot % cols
+        const back = 900 + row * 700, side = wide ? (col - 1.5) * 520 : (col === 0 ? -1 : 1) * 420, up = (row % 2 ? 1 : -1) * 160
+        const x = g0.x - g0.tx * back + g0.tz * side, z = g0.z - g0.tz * back - g0.tx * side
+        f.reset(x, z, heading, 0, 0)
+        f.pos.y = g0.y + up; f.prev.copy(f.pos); f.vel.set(0, 0, 0); f.speed = 0
+        f.orbitRules = true
+        f.syncTo(r.p)
+        r.idx = c.nearest(x, z, -1)
+        r.lane = Math.max(-1200, Math.min(1200, -side * 1.6)); r.laneY = up * 2
+        r.foldT = 0; r.foldLast = -1; r.folds = 0
+      })
+    }
     this.state = 'grid'
     this.clock = 0
     this.countdown = 4.4 // (0.8 s more: the menu was still fading over the first count)
@@ -217,6 +266,7 @@ export class Race {
   }
 
   step(dt: number, playerControls: Controls, world: World): void {
+    if (this.isAir) { this.stepAir(dt, world); return }
     if (this.state === 'grid') {
       this.countdown -= dt
       const n = Math.ceil(this.countdown)
@@ -383,6 +433,7 @@ export class Race {
   /** Your repair: back on the line by the wreck — or at the last gate, if it was destroyed. */
   repair(r: Racer): void {
     r.waitRepair = false
+    if (this.isAir) { this.respawnAir(r); return }
     if (r.p.dead || r.p.hull <= 0) this.respawn(r)
     else this.respawnNear(r)
   }
@@ -408,6 +459,7 @@ export class Race {
 
   /** Back on the line at the last gate passed (crashed out, or the R key). */
   respawn(r: Racer): void {
+    if (this.isAir) { this.respawnAir(r); return }
     const c = this.course.cps[Math.max(0, Math.min(this.K - 1, r.next - 1))]
     const heading = Math.atan2(c.tx, c.tz)
     const off = r.ai ? (rand() - 0.5) * 80 : 0
@@ -417,6 +469,184 @@ export class Race {
     r.respawnT = 0
     r.stuck = 0
     r.p.ghost = 2.5
+  }
+
+  // ───────────────────────── ORBIT races ─────────────────────────
+
+  /** An ORBIT race's step: the grid held in the air, then every racer flown (yours by your controls, the rest
+   *  by their pilots); the curtains' folds, the debris, burning up; the rings; places. */
+  private stepAir(dt: number, world: World): void {
+    const me = this.racers[0], mc = this.meFc
+    if (this.state === 'grid') {
+      this.countdown -= dt
+      const n = Math.ceil(this.countdown)
+      if (n !== this.lastCount && n >= 1 && n <= 3) { this.ev.countdown(n); this.lastCount = n }
+      if (mc && (mc.throttle || mc.burner)) { if (this.boostHeldSince < 0) this.boostHeldSince = this.countdown } else this.boostHeldSince = -1
+      for (const r of this.racers) { const f = r.fl!; f.prev.copy(f.pos); f.syncTo(r.p) }
+      if (this.countdown <= 0) {
+        this.state = 'racing'
+        const perfect = this.boostHeldSince >= 0 && this.boostHeldSince < 0.5
+        const early = this.boostHeldSince >= 1.2
+        // Launched along the line at orbital speed: the perfect start a little more, too early a little less.
+        for (const r of this.racers) {
+          const f = r.fl!
+          f.speed = (r.ai ? 21.5 + r.skill * 2 : perfect ? 24.5 : early ? 19 : 22) * MACH
+          f.vel.copy(f.fwd).multiplyScalar(f.speed)
+        }
+        this.ev.go(perfect)
+      }
+      return
+    }
+    this.clock += dt
+    for (const r of this.racers) {
+      const f = r.fl!
+      // A wreck (yours waiting for its repair, a rival's before its respawn) carries on along its path, falling.
+      if (r.respawnT > 0 || (!r.ai && r.waitRepair)) {
+        f.prev.copy(f.pos)
+        f.vel.y -= ORBIT_F.gravity * dt
+        f.vel.multiplyScalar(1 - Math.min(0.5, 0.04 + 40 * orbitAir(f.pos.y)) * dt)
+        f.pos.addScaledVector(f.vel, dt)
+        f.syncTo(r.p); r.p.dead = true; r.p.hull = 0
+        if (r.ai) { r.respawnT -= dt; if (r.respawnT <= 0) this.respawnAir(r) }
+        r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
+        continue
+      }
+      // Yours, rebuilt and held while it reassembles (main.ts).
+      if (!r.ai && this.holdMe) { f.prev.copy(f.pos); f.syncTo(r.p); continue }
+      const c = r.ai ? this.pilot(r) : mc!
+      f.step(r.ai && r.p.unwreckable ? dt * 1.3 : dt, c, world)
+      if (this.air) {
+        // A curtain's fold: thrown on (once a curtain).
+        const j = this.air.foldCrossed(f.prev, f.pos)
+        if (j >= 0 && j !== r.foldLast) { r.foldLast = j; r.foldT = FOLD_TIME; r.folds = (r.folds ?? 0) + 1; this.ev.fold?.(r) }
+        if ((r.foldT ?? 0) > 0) {
+          const k = Math.min(dt, r.foldT!)
+          f.speed += (FOLD_BOOST * k) / FOLD_TIME; f.vel.setLength(f.speed)
+          r.foldT! -= dt
+        }
+        // The ice: a chunk met is a wreck.
+        if (!f.lethal && f.ghost <= 0 && this.air.chunkHit(f.prev, f.pos, r.idx, 7)) { f.lethal = { kind: 'debris', speed: f.speed }; f.hull = 0 }
+      }
+      f.syncTo(r.p)
+      if (f.lethal && !r.p.dead) {
+        r.p.dead = true; r.p.hull = 0
+        this.ev.wrecked?.(r, f.lethal.kind)
+        if (r.ai) r.respawnT = 1.6
+        else r.waitRepair = true
+      }
+      r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
+      this.gatesAir(r)
+    }
+    this.order.length = 0
+    for (const r of this.racers) { r.prog = this.progress(r); this.order.push(r) }
+    this.order.sort((a, b) => b.prog - a.prog)
+    for (let i = 0; i < this.order.length; i++) this.order[i].place = i + 1
+    if (me.finished && this.state === 'racing') this.state = 'done'
+  }
+
+  /** The rings: crossing a gate's plane through its ring (within ringR of its centre — across and up). A miss
+   *  or a skip costs speed as on the ground; the finish must be flown through. */
+  private gatesAir(r: Racer): void {
+    if (r.finished) return
+    const p = r.p, R = this.course.ringR, f = r.fl!
+    for (const ahead of [0, 1]) {
+      const k = r.next + ahead
+      if (k >= this.K) continue
+      const c = this.course.cps[k]
+      const s0 = (p.prev.x - c.x) * c.tx + (p.prev.z - c.z) * c.tz
+      const s1 = (p.pos.x - c.x) * c.tx + (p.pos.z - c.z) * c.tz
+      if (!(s0 < 0 && s1 >= 0)) continue
+      // Where it crossed (between the two steps): across, and up.
+      const u = -s0 / (s1 - s0)
+      const x = p.prev.x + (p.pos.x - p.prev.x) * u, y = p.prev.y + (p.pos.y - p.prev.y) * u, z = p.prev.z + (p.pos.z - p.prev.z) * u
+      const off = hyp((x - c.x) * c.tz - (z - c.z) * c.tx, y - c.y)
+      if (off > 40000) continue
+      const wide = off > R
+      if (k === this.K - 1 && wide && !(r.ai && !r.replay)) { if (ahead === 0) this.ev.missedFinish?.(r); continue }
+      const missed = wide || ahead === 1
+      for (let q = 0; q < ahead + 1; q++) {
+        r.passed++
+        r.next++
+        if (r.passed === 1) r.lapStart = this.clock + r.penalty
+        this.ev.gate(r, false, missed && q === 0)
+        if (r.passed >= this.K) {
+          r.finished = true
+          r.finishTime = this.clock + r.penalty
+          r.lastLap = r.bestLap = r.finishTime
+          this.ev.finish(r)
+          return
+        }
+      }
+      if (missed) { f.speed *= 0.6; f.vel.setLength(f.speed); p.speed = f.speed; this.ev.missedGate?.(r, wide && ahead === 0) }
+      return
+    }
+    // A rival well past its next ring without crossing it: counted as missed.
+    while (r.ai && r.next < this.K - 1 && r.idx > this.course.cps[r.next].i + 60 && r.idx < this.course.cps[r.next].i + 3000) {
+      r.passed++
+      r.next++
+      this.ev.gate(r, false, true)
+    }
+  }
+
+  /** Back at the last ring passed, along the line, at Mach 20, a moment's grace (no heat, no debris). */
+  respawnAir(r: Racer): void {
+    const c = this.course.cps[Math.max(0, Math.min(this.K - 1, r.next - 1))]
+    const f = r.fl!
+    const off = r.ai ? (rand() - 0.5) * 1200 : 0
+    f.reset(c.x + c.tx * 600 + c.tz * off, c.z + c.tz * 600 - c.tx * off, Math.atan2(c.tx, c.tz), 0, 20)
+    f.pos.y = c.y; f.prev.copy(f.pos)
+    f.orbitRules = true
+    f.ghost = 2.5
+    f.syncTo(r.p)
+    r.p.dead = false; r.p.hull = 100
+    r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, c.i)
+    r.respawnT = 0; r.stuck = 0; r.foldT = 0
+  }
+
+  /** A rival's (or the autopilot's) flying: along the line ahead in its own lane — across and up, well inside
+   *  the rings — for the better pilots up or down to a curtain's fold; the throttle always, the burner while
+   *  there is energy and nothing hot ahead, the retro when the air ahead would burn it at this speed. */
+  pilot(r: Racer): FlightControls {
+    const c = this.course, f = r.fl!, fc = r.fc ?? (r.fc = { pitch: 0, turn: 0, roll: 0, throttle: true, brake: false, burner: false, aim: new THREE.Vector3(0, 0, 1) })
+    const py = c.py!, n = c.n, i = r.idx
+    const j = Math.min(n - 1, i + Math.round(Math.min(18000, Math.max(6000, f.speed * 1.15)) / 40))
+    const t = c.tangent(j), tx = t[0], tz = t[1]
+    let ty = py[j] + (r.laneY ?? 0)
+    if (this.air && r.skill > 0.8) {
+      for (const cu of this.air.curtains) if (cu.i > i && cu.i - i < 22000 / 40) { ty = cu.hf; break }
+    }
+    const lx = r.lane
+    _aim.set(c.px[j] - tz * lx, ty, c.pz[j] + tx * lx)
+    // The ice ahead (the next ~4 s): a chunk near the path pushes the aim off it, away from the chunk.
+    if (this.air) {
+      const reach = Math.round((f.speed * 4) / 40)
+      for (const h of this.air.chunks) {
+        if (h.i < i || h.i > i + reach) continue
+        // The chunk's nearest point on the segment from here to the aim.
+        const ex = _aim.x - f.pos.x, ey = _aim.y - f.pos.y, ez = _aim.z - f.pos.z, L = ex * ex + ey * ey + ez * ez
+        const u = L > 0 ? Math.min(1, Math.max(0, ((h.x - f.pos.x) * ex + (h.y - f.pos.y) * ey + (h.z - f.pos.z) * ez) / L)) : 0
+        const dx = f.pos.x + ex * u - h.x, dy = f.pos.y + ey * u - h.y, dz = f.pos.z + ez * u - h.z
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz), clear = h.r + 350
+        if (d < clear) { const k = (clear - d) / Math.max(1, d) / Math.max(0.15, u); _aim.x += dx * k; _aim.y += dy * k; _aim.z += dz * k }
+      }
+    }
+    fc.aim!.set(_aim.x - f.pos.x, _aim.y - f.pos.y, _aim.z - f.pos.z).normalize()
+    // The air ahead: its lowest point in the next ~8 s, and the speed that holds even there (heat ∝ ρv³). The
+    // better pilots run a little over it and let the heat build — braking only when it has.
+    let hMin = Infinity
+    for (let k = i; k < Math.min(n, i + Math.round((f.speed * 8) / 40)); k += 25) hMin = Math.min(hMin, py[k])
+    const rho = orbitAir(hMin)
+    const sk = Math.min(1, r.skill)
+    const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk) : Infinity
+    // Its pace: the better pilots hold the throttle nearer its full speed and spend the burner more freely; the
+    // course's level and the RIVALS setting on top (as on the ground).
+    const lvl = (c.def.aiLevel ?? 0) + this.aiBoost
+    const top = (ORBIT_F.throttleMach * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH
+    fc.throttle = f.speed < Math.min(safe, top)
+    fc.brake = f.speed > safe * 1.05 || f.heat > 0.4 + 0.28 * sk
+    fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * MACH) && f.heat < 0.25
+    fc.turn = 0; fc.pitch = 0; fc.roll = 0
+    return fc
   }
 
   // ───────────────────────── AI ─────────────────────────

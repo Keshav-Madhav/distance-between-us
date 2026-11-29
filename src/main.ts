@@ -21,6 +21,7 @@ import { Rings } from './rings'
 import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
+import { AirTrack, makePlasma } from './airtrack'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
@@ -36,7 +37,7 @@ import { PLANETS, StarSystem, STAR_R } from './system'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
-import { centerline, Course, COURSES, LAPS, medals } from './course'
+import { centerline, Course, COURSES, LAPS, medals, type CourseDef } from './course'
 import { Race, type Racer } from './race'
 import { RaceLine } from './raceline'
 import { ChaseCam } from './camera'
@@ -300,7 +301,7 @@ addEventListener('message', (e) => {
     swapPending = null; freezeWanted = false
     if (frozen) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) }
     // (Its menu picks back to its own course: it had picked the world it left for, so picking that again did nothing.)
-    pickedCourse = COURSES.indexOf(course.def); pickedWorld = biomeOf(course.def.id)
+    pickedCourse = COURSES.indexOf(course.def); pickedWorld = menuWorldOf(course.def)
     showCourse()
     dormant = false; sound.fadeIn(0.3)
     if (e.data.go === true || e.data.go === '1') startRace()
@@ -358,7 +359,12 @@ const WORLDS = [
   { id: 'jungle', name: 'MONSOON', blurb: 'Rainforest under mist' },
   { id: 'space', name: 'ORBIT', blurb: 'The star and its worlds' },
 ] as const
-let pickedWorld: Biome = biomeOf(courseDef.id)
+/** The world a course is listed under: its own — but an ORBIT race (built over a world, flown up in orbit)
+ *  is ORBIT's. */
+const menuWorldOf = (d: CourseDef): Biome => (d.air ? 'space' : biomeOf(d.id))
+/** ORBIT's courses as the menu offers them: the system to fly (FREE ROAM), or its races. */
+const inMenuWorld = (d: CourseDef, w: Biome, m: string): boolean => menuWorldOf(d) === w && (w !== 'space' || (m === 'race') === !!d.air)
+let pickedWorld: Biome = menuWorldOf(courseDef)
 /** ORBIT (src/system.ts) is loaded: the star system, not a world's ground. */
 const IN_SYSTEM = BIOME === 'space'
 const bestKey = (id: string) => `dbu-best-${id}`
@@ -951,6 +957,7 @@ function startRepair(): void {
   v.wasCrashing = false
   for (const t of v.trail) t.reset()
   cam.snap(player.heading)
+  if (race.isAir) fcam.snap()
 }
 function stopRepair(): void {
   if (reassembleT >= 0) craterOff()
@@ -1053,6 +1060,32 @@ const huntObs: import('./world').Obstacle[] = []
 
 bootMark('pre-race')
 const race = new Race(course, player, {
+  /** An ORBIT race: burnt up in the air, or into the debris — a fireball where it went, its hull torn open;
+   *  the wreck carries on along its path (race.ts), yours waiting for its repair. */
+  wrecked(r, kind) {
+    const mine = r.p === player, near = mine || camera.position.distanceToSquared(r.p.pos) < 60000 * 60000
+    if (near) {
+      fx.explosion(r.p.pos.x, r.p.pos.y, r.p.pos.z, r.p.vel.x * 0.5, r.p.vel.y * 0.5, r.p.vel.z * 0.5, mine ? 1.6 : 1.1)
+      const craft = visuals.get(r.p)!.craft
+      for (const m of [PIECE.NOSE, PIECE.TIP_L, PIECE.TIP_R, PIECE.TAIL]) pieces.tear(craft, m, r.p.vel, 40)
+      sound.wreck(1.2, mine ? 0 : camera.position.distanceTo(r.p.pos))
+    }
+    if (!mine) return
+    repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
+    flash(kind === 'heat' ? 'BURNT UP' : 'WRECKED')
+    hitstop = 0.09; slowmoT = 1.1; sound.slowmo(1)
+    shake(1); damageFlash = 1; impactPulse = 1
+    input.rumble(1, 1, 500)
+  },
+  /** An ORBIT race: through a curtain's fold — thrown on. */
+  fold(r) {
+    if (r.p !== player) return
+    pop('AURORA  ·  +MACH 4', 'posmsg')
+    sound.boostKick()
+    cam.punch += 4
+    shake(0.2)
+    impactPulse = Math.max(impactPulse, 0.5)
+  },
   gate(r, lapDone, missed) {
     if (r.p !== player) return
     if (missed) { /* the speed cut and its effects: missedGate() */ }
@@ -1153,7 +1186,7 @@ interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Q
 // (One each for the rivals; yours three and two vapour; the ghost one.)
 const trails = new Trails(race.racers.length + 5)
 scene.add(trails.group)
-interface Visual { craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
+interface Visual { plasma?: ReturnType<typeof makePlasma>; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
@@ -1181,7 +1214,10 @@ for (const [i, r] of race.racers.entries()) {
     t.width = 0.25
     vapour.push(t)
   }
-  visuals.set(r.p, { craft, trail, vapour, lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
+  // An ORBIT race: the plasma sheath each craft wears when the air heats it.
+  const plasma = course.def.air ? makePlasma() : undefined
+  if (plasma) craft.body.add(plasma.mesh)
+  visuals.set(r.p, { craft, trail, vapour, plasma, lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
   if (r.ai) {
     r.p.onCrash = (sev, big, x, y, z) => { if (camera.position.distanceTo(r.p.pos) < 800) sparks(x, y, z, r.p.vel, big ? 30 : 10, 0.7 + sev) }
     r.p.onLand = (impact) => { if (camera.position.distanceTo(r.p.pos) < 700) landDust(r.p, impact) }
@@ -1686,6 +1722,18 @@ const flight = new FlightCraft()
 const flightQ = new THREE.Quaternion()
 const fcam = new FlightCam(camera)
 const fc: FlightControls = { pitch: 0, turn: 0, roll: 0, throttle: false, brake: false, burner: false, aim: null }
+/** An ORBIT race (docs/ORBIT-RACE.md): its rings, curtains and debris (src/airtrack.ts); your craft flies it. The
+ *  view reaches far: rings 36 km apart, curtains 160 km tall. */
+const airTrack = course.def.air ? new AirTrack(course) : null
+if (airTrack) {
+  scene.add(airTrack.group)
+  race.air = airTrack
+  race.setMeFlight(flight)
+  camera.far = 2.5e6; camera.updateProjectionMatrix()
+}
+/** An ORBIT race: each racer's flight craft by its Player (drawing: the whole attitude, the heat). */
+const airFl = new Map<Player, FlightCraft>()
+if (airTrack) for (const r of race.racers) if (r.fl) airFl.set(r.p, r.fl)
 flight.onHit = (dmg, kind) => { damageFlash = Math.min(1, damageFlash + dmg / 40); shake(Math.min(1, dmg / 30)); sound.bounce(Math.min(1, dmg / 30)); if (dmg >= 30) flash(kind === 'ground' ? 'GROUND' : 'ROCK') }
 // The ice locked a control (flight.ts AIR): say which, and the way out.
 flight.onFreeze = (axis) => {
@@ -1943,6 +1991,7 @@ function pressR(): void {
   v.lastDust.copy(player.pos)
   for (const t of v.trail) t.reset()
   cam.snap(player.heading)
+  if (race.isAir) fcam.snap()
 }
 function die(): void {
   if (player.dead) return
@@ -1966,7 +2015,8 @@ let missedCount = 0, burnHeld = 0
 const tipCtx: import('./tips').TipCtx = { mode: 'title', course: '', t: 0, km: 0, mach: 0, burning: false, burnHeld: 0, wake: 0, drifting: false, slip: 0, spin: false, airborne: false, hull: 100, missed: 0, place: 1, lap: 1, dartNear: false, darts: 0, kills: 0, overheat: false, agl: 0 }
 function updateTips(dt: number): void {
   const c = tipCtx
-  if (mode === 'title' || mode === 'free') { tips.hide(); return }
+  // (An ORBIT race: none of the ground's tips apply — the controls card says what it needs.)
+  if (mode === 'title' || mode === 'free' || (mode === 'race' && race.isAir)) { tips.hide(); return }
   if (paused || overlay || player.dead || (mode === 'race' && race.state === 'grid')) return
   burnHeld = player.burning ? burnHeld + dt : 0
   const me = race.racers[0]
@@ -2004,12 +2054,15 @@ const HINTS = {
   hunt: rows(['<b>MOUSE · J</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>F (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>A D</b>TURN (THE CRAFT BANKS ITSELF)', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>W · S</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>SHIFT</b>BURNER (SPENDS THE ENERGY BAR)', '<b>R</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   free: '', system: '',
+  // An ORBIT race (docs/ORBIT-RACE.md): flown — and height, heat and the aurora are the race.
+  orbit: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>BURNER (SPENDS ENERGY)', '<b>A D</b>TURN', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>S</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, YOU BURN UP', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>R</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
+  orbitPad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>BURNER (SPENDS ENERGY)', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN', '<b>RIGHT STICK</b>ROLL', '<b>LT</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, YOU BURN UP', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>Y</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
 }
-let hintsKey: 'race' | 'hunt' | 'free' | 'system' = 'race'
+let hintsKey: 'race' | 'hunt' | 'free' | 'system' | 'orbit' = 'race'
 let hintsT = 0, hintsPinned = false, hintsPad = false
 function hintsHtml(): string {
   const k = hintsKey, pad = input.usingPad
-  return k === 'race' ? (pad ? HINTS.racePad : HINTS.race) : k === 'hunt' ? (pad ? HINTS.huntPad : HINTS.hunt) : HINTS[k]
+  return k === 'race' ? (pad ? HINTS.racePad : HINTS.race) : k === 'hunt' ? (pad ? HINTS.huntPad : HINTS.hunt) : k === 'orbit' ? (pad ? HINTS.orbitPad : HINTS.orbit) : HINTS[k]
 }
 /** The card for this mode, for `sec` seconds (or until H, if pinned). */
 function showHints(key: typeof hintsKey, sec: number): void {
@@ -2072,27 +2125,28 @@ function showCourse(): void {
       if (w.id === pickedWorld || w.id === 'space') return
       let last: string | null = null
       try { last = localStorage.getItem('dbu-course-' + w.id) } catch { /* blocked */ }
-      const c = COURSES.find((x) => x.id === last && biomeOf(x.id) === w.id) ?? COURSES.find((x) => biomeOf(x.id) === w.id)
+      const c = COURSES.find((x) => x.id === last && inMenuWorld(x, w.id, menuMode)) ?? COURSES.find((x) => inMenuWorld(x, w.id, menuMode))
       if (c) prewarmSoon(c.id)
     }
     el.onpointerleave = () => clearTimeout(warmT)
     el.onclick = () => {
-      // ORBIT is somewhere to fly, not to race: picking it switches to FREE ROAM.
-      if (w.id === 'space' && menuMode !== 'free') { menuMode = 'free'; showCourse() }
+      // ORBIT is somewhere to fly, and to race (its ORBIT races) — not to HUNT: picking it from HUNT switches to
+      // FREE ROAM.
+      if (w.id === 'space' && menuMode === 'hunt') { menuMode = 'free'; showCourse() }
       if (pickedWorld === w.id) return
       pickedWorld = w.id
       // Back to the course last raced in that world, else its first.
       let last: string | null = null
       try { last = localStorage.getItem('dbu-course-' + w.id) } catch { /* blocked */ }
-      const i = COURSES.findIndex((c) => c.id === last && biomeOf(c.id) === w.id)
-      pickedCourse = i >= 0 ? i : COURSES.findIndex((c) => biomeOf(c.id) === w.id)
+      const i = COURSES.findIndex((c) => c.id === last && inMenuWorld(c, w.id, menuMode))
+      pickedCourse = i >= 0 ? i : COURSES.findIndex((c) => inMenuWorld(c, w.id, menuMode))
       // A world is built at load (its sky, ground and landforms compile in): the next one boots
       // behind this menu and cross-fades in (swapTo).
       showCourse()
       swapTo(COURSES[pickedCourse].id, false)
       return
     }
-    const n = COURSES.filter((c) => biomeOf(c.id) === w.id).length
+    const n = COURSES.filter((c) => menuWorldOf(c) === w.id).length
     el.tabIndex = 0
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click() } }
     el.innerHTML = `<i class="sun"></i><i class="hz"></i><b>${w.name}</b><small>${w.blurb}</small>`
@@ -2118,7 +2172,7 @@ function showCourse(): void {
   COURSES.forEach((d, i) => {
     const el = cards.children[i] as HTMLElement, b = bestOf(d.id)
     el.classList.toggle('on', i === pickedCourse)
-    el.style.display = biomeOf(d.id) === pickedWorld ? '' : 'none'
+    el.style.display = inMenuWorld(d, pickedWorld, 'race') ? '' : 'none'
     // (Blurbs are written as tags in capitals: shown as a sentence.)
     const words = d.blurb.split(' · ').map((t) => t.toLowerCase())
     const line = words.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.'
@@ -2408,8 +2462,13 @@ function toTitle(): void {
 for (const b of $('#title').querySelectorAll<HTMLButtonElement>('.tabs button')) b.onclick = () => {
   menuMode = b.dataset.mode as 'race' | 'hunt' | 'free'
   try { sessionStorage.setItem('dbu-mode', menuMode) } catch { /* blocked */ }
-  // RACE or HUNT from ORBIT: down to RED MESA (there is nothing to race out there).
-  if (menuMode !== 'free' && pickedWorld === 'space') { pickedWorld = 'desert'; pickedCourse = 0; showCourse(); swapTo(COURSES[0].id, false); return }
+  // HUNT from ORBIT: down to RED MESA (nothing to hunt out there). RACE there: its ORBIT races; FREE ROAM there: the
+  // system — whichever the page is not, it swaps to.
+  if (menuMode === 'hunt' && pickedWorld === 'space') { pickedWorld = 'desert'; pickedCourse = 0; showCourse(); swapTo(COURSES[0].id, false); return }
+  if (pickedWorld === 'space' && !inMenuWorld(COURSES[pickedCourse], 'space', menuMode)) {
+    pickedCourse = COURSES.findIndex((c) => inMenuWorld(c, 'space', menuMode))
+    showCourse(); swapTo(COURSES[pickedCourse].id, false); return
+  }
   showCourse()
 }
 $('#ship-prev').onclick = () => pickShip(-1)
@@ -2704,6 +2763,13 @@ function startRace(): void {
   { const v = visuals.get(ghostP)!; v.craft.root.visible = false; for (const t of v.trail) t.reset() }
   for (const r of race.racers) visuals.get(r.p)!.lastDust.copy(r.p.pos)
   cam.snap(player.heading)
+  // An ORBIT race: your craft flies (orbit rules, nothing of FREE ROAM's or HUNT's), the flight camera.
+  if (race.isAir) {
+    flight.huntRules = false; flight.sandbox = false; flight.unbound = false; flight.cruise = 0; flight.orbitRules = true
+    flight.invincible = false; flight.ghost = 0
+    fcam.snap()
+  }
+  document.body.classList.toggle('orbitrace', race.isAir)
   runTime = 0
   damageFlash = 0
   slowmoT = 0
@@ -2717,7 +2783,7 @@ function startRace(): void {
   mini.classList.add('on')
   scoreEl.style.display = 'none'
   reticle.style.display = 'none'
-  showHints('race', 12)
+  showHints(race.isAir ? 'orbit' : 'race', 12)
 }
 
 function startHunt(): void {
@@ -3408,13 +3474,15 @@ function updateSpace(): void {
     return
   }
   const alt = camera.position.y
-  const on = mode === 'free' && alt > 2500 && !spaceOff
+  // (FREE ROAM up high, and an ORBIT race — which is all up high.)
+  const upHigh = mode === 'free' || (mode === 'race' && race.isAir)
+  const on = upHigh && alt > 2500 && !spaceOff
   post.setSpace(on)
   const sm = (world.sky.material as THREE.ShaderMaterial).uniforms
   const wf = WORLD_FADE.uWorldFade.value
   world.sky.visible = !on
   // The cloud layer: painted on the sky from below, a real deck from just under it upward.
-  const deckK = mode === 'free' && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) : 0
+  const deckK = upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) : 0
   sm.uCloudFade.value = 1 - deckK
   world.deck.visible = deckK > 0
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
@@ -3774,11 +3842,40 @@ function titleStep(): void {
 }
 let titleRev = false
 const titleCtl = { steer: 0, boost: true, burner: false, brake: false, strafe: 0 }
+/** An ORBIT race's step: your flight controls (the keys, a recording's, or the pilot's on autopilot) — recorded
+ *  as turn, pitch and the buttons (W 1, Shift 2, S 4, R 8, E 16, Q 32) — then the race, the repair. */
+function airSimStep(me: import('./race').Racer, auto: boolean): void {
+  let rq = !replayIn && repairReq
+  repairReq = false
+  if (replayIn && replayAt < replayIn.length / 3) {
+    const o = replayAt++ * 3, f = replayIn[o + 2]
+    fc.turn = replayIn[o]; fc.pitch = replayIn[o + 1]
+    fc.throttle = !!(f & 1); fc.burner = !!(f & 2); fc.brake = !!(f & 4); fc.roll = (f & 16 ? 1 : 0) - (f & 32 ? 1 : 0); fc.aim = null
+    rq = !!(f & 8)
+  } else {
+    if (replayIn) { replayIn = null; forced = null }
+    if (!flyForced) readFlight()
+    // (At float32, as recorded: a replay feeds the physics the very same numbers.)
+    fc.turn = Math.fround(fc.turn); fc.pitch = Math.fround(fc.pitch)
+  }
+  const mc = auto ? race.pilot(me) : fc
+  race.meFc = mc
+  if (race.state === 'grid') gridRec++
+  if (race.state !== 'done' && !me.finished) inputRec.push(mc.turn, mc.pitch, (mc.throttle ? 1 : 0) | (mc.burner ? 2 : 0) | (mc.brake ? 4 : 0) | (rq ? 8 : 0) | (mc.roll > 0 ? 16 : 0) | (mc.roll < 0 ? 32 : 0))
+  race.step(STEP, stepCtl, world)
+  repairStep(rq)
+  if (race.state === 'racing' && !me.finished) {
+    if ((ghostStep & 1) === 0) ghostRec.push(player.pos.x, player.pos.y, player.pos.z, player.heading, player.bank, player.pitch)
+    ghostStep++
+  }
+  if (race.state !== 'grid') runTime += STEP
+}
 function simStep(): void {
   if (mode === 'title') { titleStep(); return }
   if (mode === 'race') {
     const me = race.racers[0]
     const auto = autopilot || (spectate && me.finished)
+    if (race.isAir) { airSimStep(me, auto); return }
     if (auto) race.drive(me, STEP)
     // R after a crash (the repair): the keyboard's, or the recording's (bit 8) when replaying.
     let rq = !replayIn && repairReq
@@ -4008,7 +4105,7 @@ let flyForced = false
 
 /** Draw one racer's craft, flames, trails and dust. */
 /** Flying this frame (HUNT, or FREE ROAM in the air — not ORBIT): the flight camera and speed cues. */
-function flyingNow(): boolean { return !system && (mode === 'hunt' || (mode === 'free' && freeAir)) }
+function flyingNow(): boolean { return !system && (mode === 'hunt' || (mode === 'free' && freeAir) || (mode === 'race' && race.isAir)) }
 /** Tests: the flight speed cues (motes, wisps) on or off, for frame-cost A/B. */
 let speedFx = true
 const _upv = new THREE.Vector3()
@@ -4029,8 +4126,11 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   v.heading = heading
   craft.root.position.copy(tmp)
   craft.root.rotation.set(0, heading, 0)
-  // Flying (HUNT): the craft's whole orientation, interpolated — loops and rolls included.
-  if ((mode === 'hunt' || (mode === 'free' && freeAir)) && isMe) craft.root.quaternion.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
+  // Flying (HUNT): the craft's whole orientation, interpolated — loops and rolls included. (An ORBIT race: every
+  // racer's, from its own flight craft; its plasma sheath as hot as it is.)
+  const afl = mode === 'race' && race.isAir ? airFl.get(p) : undefined
+  if (afl) { craft.root.quaternion.slerpQuaternions(afl.prevQuat, afl.quat, alpha); v.plasma?.set(p.dead ? 0 : afl.heat, time) }
+  else if ((mode === 'hunt' || (mode === 'free' && freeAir)) && isMe) craft.root.quaternion.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
   // Just touched down from flight: the hull eases from its flying attitude onto the hover.
   else if (isMe && landBlend > 0) {
     landBlend = Math.max(0, landBlend - dt)
@@ -4076,7 +4176,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   v.wasCrashing = p.crashing
   if (isMe) craft.setFrost(mode === 'hunt' || (mode === 'free' && freeAir) ? flight.ice : 0)
   // (At rest a wreck keeps the attitude its tumble ended in — it sat back up level, hovering, its engines lit.)
-  if (wreck) craft.body.rotation.set(p.crashRot.x, p.crashRot.y, p.crashRot.z)
+  if (wreck && afl) craft.body.rotation.set(time * 2.3 + p.pos.x * 1e-3, time * 1.1, time * 3.4) // (an ORBIT wreck tumbles on along its path)
+  else if (wreck) craft.body.rotation.set(p.crashRot.x, p.crashRot.y, p.crashRot.z)
   else craft.body.rotation.set(THREE.MathUtils.lerp(p.prevPitch, p.pitch, alpha) + wob * 0.6, 0, -THREE.MathUtils.lerp(p.prevBank, p.bank, alpha) + roll + wob)
   // The repair: the ship flies from where the wreck lay to its place on the line, over an arc, righting itself
   // on the way — eased in and out (it used to vanish there and appear here).
@@ -4550,13 +4651,14 @@ function frame(now: number): void {
     camera.lookAt(renderPos.x - tmp.x * 0.4, renderPos.y + 1.6, renderPos.z - tmp.z * 0.4)
     camera.fov = 42
     camera.updateProjectionMatrix()
-  } else if (mode === 'race' && spectate && race.racers[0].finished) {
+  } else if (mode === 'race' && spectate && race.racers[0].finished && !race.isAir) {
     cam.cinematic(realDt, time, player, renderPos, heading)
   } else if (mode === 'hunt' && huntWreck && (huntLost || player.dead)) {
     // HUNT, a craft lost: the crash camera on its core, going down.
     cam.holdCrash = true
     cam.update(realDt, time, player, huntWreck.position, heading, world, fovMax)
-  } else if ((mode === 'hunt' || (mode === 'free' && freeAir && freeWreckT <= 0)) && !player.dead && !player.crashing) {
+  } else if (((mode === 'hunt' || (mode === 'free' && freeAir && freeWreckT <= 0)) && !player.dead && !player.crashing) || (mode === 'race' && race.isAir)) {
+    // (An ORBIT race: always the flight camera — a wreck carries on along its path, and the camera with it.)
     // (A FREE ROAM wreck stays on the crash camera until it respawns: once it stopped tumbling, the flight camera
     // took it back still rolled as the craft was — after an inverted dive, the wreck at rest upside down.)
     flightQ.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
@@ -4611,7 +4713,9 @@ function frame(now: number): void {
   shock.update(dt)
   trails.update()
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
-  sound.slide(mode === 'title' || player.airborne ? 0 : player.drifting ? 0.4 + Math.min(0.6, Math.abs(player.slip)) : 0, player.drift / 2.6, player.spin > 0 ? player.yawRate : 0)
+  // (An ORBIT race: the air's heat is the hiss — the scour and its sizzle rising with it.)
+  if (mode === 'race' && race.isAir) { const ht = player.dead ? 0 : flight.heat; sound.slide(ht > 0.08 ? 0.15 + ht * 0.7 : 0, ht, 0) }
+  else sound.slide(mode === 'title' || player.airborne ? 0 : player.drifting ? 0.4 + Math.min(0.6, Math.abs(player.slip)) : 0, player.drift / 2.6, player.spin > 0 ? player.yawRate : 0)
 
   pm('fx+trails')
   world.update(camera.position, time, camera, mode === 'title' ? undefined : player.vel)
@@ -4823,6 +4927,8 @@ function moveTag(el: HTMLElement, x: number, y: number): void { el.style.transfo
  *  (will-change), so moving it repaints nothing — left/top re-laid out the page every frame. Whole pixels:
  *  a layer at a fractional offset draws its text soft. */
 function moveTo(el: HTMLElement, x: number, y: number, extra = ''): void { el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${extra}` }
+/** Where a gate's diamond hangs: over the gate on the ground; at an ORBIT race's ring, its centre. */
+const gateY = (c: import('./course').Checkpoint): number => (race.isAir ? c.y : groundH(c.x, c.z) + 70)
 /** This frame rewrites the HUD's changing numbers (see hudTxtT); read by helpers updateHud calls. */
 let hudTxt = true
 function updateHud(dt: number, slow: boolean, txt: boolean): void {
@@ -4848,6 +4954,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         : kms < 10000 ? `${kms < 100 ? kms.toFixed(2) : Math.round(kms).toLocaleString('en')} KM/S`
           : `${(v / 2.998e8).toFixed(v < 2.998e7 ? 3 : 2)} × LIGHT SPEED`
     }
+    // (An ORBIT race: km/s, and how high — height is speed there.)
+    if (mode === 'race' && race.isAir) sub = `${kms.toFixed(2)} KM/S · ${Math.round(player.pos.y / 1000)} KM UP`
     setText(kmsEl, mode === 'free' && flight.cruise > 0 ? `CRUISE · ${sub}` : sub)
   }
   for (let i = 0; i < 6; i++) {
@@ -4869,17 +4977,26 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
   // Grip gauge: how much of the grip you are using; past the line you are sliding, red is a spin.
   const gg = $('#grip')
   const load = player.gripLoad
+  if (mode === 'race' && race.isAir) {
+    // An ORBIT race: the gauge is the HEAT — the top of the air; full, you burn up.
+    const ht = player.dead ? 0 : flight.heat
+    gg.style.opacity = '1'
+    ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, ht).toFixed(3)})`
+    setCls(gg, ht > 0.8 ? 'danger' : ht > 0.55 ? 'slide' : ht > 0.3 ? 'edge' : '')
+    setText(gg.querySelector('span')!, ht > 0.8 ? 'BURNING' : 'HEAT')
+  } else {
   gg.style.opacity = mode === 'race' ? (player.airborne ? '0.35' : '1') : '0'
   // (Scaled, not sized: a width change re-laid out and repainted the bar and its glow every frame.)
   ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, load / 1.6).toFixed(3)})`
   // (With the burner's lock in the same string: set apart, it was wiped and re-added every frame.)
   setCls(gg, (player.spin > 0 || player.recover > 0 ? 'spin' : player.spinRisk > 0.55 ? 'danger' : load > 1 ? 'slide' : load > 0.8 ? 'edge' : '') + (player.burning && mode === 'race' ? ' locked' : ''))
   setText(gg.querySelector('span')!, player.spin > 0 ? 'SPIN' : player.spinRisk > 0.55 ? 'CATCH IT' : load > 1 ? 'SLIDING' : 'GRIP')
+  }
   // The afterburner: say plainly that the steering is locked, and say it louder if you try to turn.
   const bn = $('#burn')
   const fighting = player.burning && Math.abs(player.steerWant) > 0.3
   // (Not in the air: HUNT's Shift is a throttle and steering stays free.)
-  bn.style.display = player.burning && mode !== 'hunt' && !(mode === 'free' && freeAir) ? 'block' : 'none'
+  bn.style.display = player.burning && mode !== 'hunt' && !(mode === 'free' && freeAir) && !(mode === 'race' && race.isAir) ? 'block' : 'none'
   setCls(bn, fighting ? 'fight' : '')
   setHtml(bn, fighting ? 'RELEASE <b>SHIFT</b> TO TURN' : 'AFTERBURNER · <b>STEERING LOCKED</b>')
   // In a wake: the camera shakes with it.
@@ -5018,14 +5135,14 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     }
     const c = course.cps[Math.min(me.next, course.cps.length - 1)]
     // The next gate: a diamond on it when on screen (with distance), the edge arrow when not.
-    proj.set(c.x, groundH(c.x, c.z) + 70, c.z).project(camera)
+    proj.set(c.x, gateY(c), c.z).project(camera)
     const gm = $('#gmark')
     const gd = Math.hypot(c.x - player.pos.x, c.z - player.pos.z)
     const gon = !me.finished && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95 && gd > 150
     gm.style.display = gon ? 'block' : 'none'
     // …and the gate after it, smaller and fainter: where the next turn goes.
     const c2 = course.cps[Math.min(me.next + 1, course.cps.length - 1)]
-    proj.set(c2.x, groundH(c2.x, c2.z) + 70, c2.z).project(camera)
+    proj.set(c2.x, gateY(c2), c2.z).project(camera)
     const g2 = $('#gmark2')
     const g2on = !me.finished && me.next + 1 < course.cps.length && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95
     g2.style.display = g2on ? 'block' : 'none'
@@ -5033,7 +5150,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // The next gate's own position again, for its diamond and the edge arrow: proj held the gate after it
     // by here, so since the second marker came in (5c8858a) the diamond and its label sat on the gate after
     // next, and the arrow pointed there.
-    proj.set(c.x, groundH(c.x, c.z) + 70, c.z).project(camera)
+    proj.set(c.x, gateY(c), c.z).project(camera)
     if (gon) {
       moveTo(gm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
       gm.classList.toggle('fin', me.next === 0 || me.next === race.K - 1)
@@ -5261,7 +5378,8 @@ let arrowLblW = 0
 }
 const MW = mini.width, MH = mini.height
 const MAP_H = MH - 56
-const WIN_BACK = 1500, WIN_AHEAD = 7000
+// (An ORBIT race: 50 km behind to 330 km ahead — ~35 s at its speeds, as the ground's window is.)
+const WIN_BACK = course.def.air ? 50000 : 1500, WIN_AHEAD = course.def.air ? 330000 : 7000
 const mk = (MAP_H - 24) / (WIN_BACK + WIN_AHEAD)
 const mapView = { cx: 0, cz: 0, kk: mk, ang: 0, fx: 0, fz: 1, init: false }
 /** The map's drawing — track lines, spires, gates, racers, your arrow, the panel and strip — on the GPU
@@ -5298,7 +5416,8 @@ function renderMap(): void {
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
   if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide')) return
   mapViewStep()
-  if (settings.map) renderMapImage()
+  // (Not in an ORBIT race: the ground at that scale, from 4 km up, is nothing.)
+  if (settings.map && !race.isAir) renderMapImage()
   drawMini()
 }
 function renderMapImage(): void {
@@ -5701,7 +5820,7 @@ const g = {
     place: race.racers[0].place, crashing: player.crashing, burning: player.burning, slip: +(player.slip * 57.3).toFixed(1), spin: +player.spin.toFixed(2), drift: +player.drift.toFixed(2), yaw: +player.yawRate.toFixed(2), lap: race.lapOf(race.racers[0]), passed: race.racers[0].passed, race: race.state, particles: fx.glow.count + fx.smoke.count,
   }),
   player, race, course, combat, flight, fc, CFG, world, scene, camera, post, fx, input, wreckage, shards, scatter, myCraft, hullPieces: pieces,
-  miniGL,
+  miniGL, airTrack,
   /** Tests: the crater (on, how far open 0–1, radius, the ground's hole on). */
   craterState: () => ({ on: crater.on, k: +crater.k.toFixed(3), R: Math.round(crater.R), hole: CRATER_U.uCrater.value.w }),
   spaceOff: (v: boolean) => { spaceOff = v },

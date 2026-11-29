@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core'
 import { calm } from './loadguard.mjs'
 const port = process.argv[2] ?? '4495', BASE = `http://localhost:${port}/`
 const ONLY = process.env.ONLY?.split(',')
-const COURSES = ['sprint', 'dry-river', 'drag', 'circuit', 'oval', 'canyon', 'frostline', 'icefall', 'whiteout', 'icecave', 'caldera', 'faultline', 'obsidian', 'magma', 'greenway', 'riverrun', 'timberline', 'whitewater', 'mistriver', 'understory']
+const COURSES = ['sprint', 'dry-river', 'drag', 'circuit', 'oval', 'canyon', 'frostline', 'icefall', 'whiteout', 'icecave', 'caldera', 'faultline', 'obsidian', 'magma', 'greenway', 'riverrun', 'timberline', 'whitewater', 'mistriver', 'understory', 'aurora']
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] })
 const fails = [], passes = []
 const IGNORE = [/GPU stall due to ReadPixels/, /Autoplay/, /AudioContext was not allowed/, /favicon/]
@@ -87,7 +87,7 @@ for (const c of COURSES) await scenario(`race:${c}`, async () => {
   return pg
 })
 // 3. Sub-modes and rival levels.
-for (const [c, o] of [['oval', { sub: 'trial' }], ['canyon', { sub: 'duel' }], ['sprint', { level: -0.7 }], ['caldera', { level: 4.5 }], ['greenway', { level: 4.5, sub: 'duel' }]]) await scenario(`modes:${c}:${JSON.stringify(o)}`, async () => {
+for (const [c, o] of [['oval', { sub: 'trial' }], ['canyon', { sub: 'duel' }], ['sprint', { level: -0.7 }], ['caldera', { level: 4.5 }], ['greenway', { level: 4.5, sub: 'duel' }], ['aurora', { sub: 'duel' }]]) await scenario(`modes:${c}:${JSON.stringify(o)}`, async () => {
   const pg = await page(`?course=${c}&fixed=1`)
   const r = await raceToEnd(pg.p, o); check(r, c); pg.note = `P${r.place} ${r.time.toFixed(2)} s`
   return pg

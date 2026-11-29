@@ -13,7 +13,7 @@
 import * as THREE from 'three'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
 import { SKY_GLSL_SHARED } from './sky'
-import { BIOME, MOUND_U, SKY, SUN_DIR, TERRAIN_GLSL } from './terrain'
+import { BIOME, MOUND_U, SKY, SUN_DIR, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
 
 /** Earth-sized: at 10 km the horizon is nearly flat, at 150 km a gentle arc (a 600 km planet read as a toy globe). */
 export const PLANET_R = 6_371_000
@@ -79,12 +79,24 @@ const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(5)).join(', ')})`
  *  sky, through the atmosphere. Shared: the flat world's ground blends into exactly this at its rim, so
  *  where it dissolves the two sides are the same pixels (no seam). Needs uCloudOff, uTime, tNoise,
  *  TERRAIN_GLSL (riverAt) and fbmT declared by the host. */
-export const SPACE_U = { uSpAlt: { value: 0 }, uSpCamXZ: { value: new THREE.Vector2() }, uSunView: { value: 0 }, uSkyM: { value: new THREE.Matrix3() } }
+export const SPACE_U = {
+  uSpAlt: { value: 0 }, uSpCamXZ: { value: new THREE.Vector2() }, uSunView: { value: 0 }, uSkyM: { value: new THREE.Matrix3() },
+  // An ORBIT race's aurora (src/airtrack.ts): its curtains hung across the course — where, how tall, the fold, the
+  // wave (km) — and how much of the world's own drifting aurora stays behind them (1 elsewhere).
+  uCurtN: { value: 0 },
+  uCurtA: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+  uCurtB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+  uCurtC: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+  uAurBg: { value: 1 },
+}
 export const SPACE_FN = /* glsl */ `
         uniform float uSpAlt;
         uniform vec2 uSpCamXZ;
         uniform float uSunView;
         uniform mat3 uSkyM; // this world's directions → the star system's (the shared sky)
+        uniform int uCurtN;
+        uniform vec4 uCurtA[8], uCurtB[8], uCurtC[8];
+        uniform float uAurBg;
         const float SP_R = ${(PLANET_R / 1000).toFixed(1)};
         const float SP_RA = ${((PLANET_R + ATMO_TOP) / 1000).toFixed(1)};
         const float SP_RC = SP_R + 2.6;
@@ -238,14 +250,14 @@ export const SPACE_FN = /* glsl */ `
             // Cloud shadows: the cover 2.6 km up, along the sun.
             float shade = 1.0 - 0.28 * cloudAt(xz + SP_SUN.xz / max(SP_SUN.y, 0.08) * 2600.0);
             // Light from the sky dome itself (twilight worlds are lit by it, not left black).
-            vec3 skyL = vec3(0.55, 0.7, 1.0) * ${LOOK.sun.toFixed(1)} * ${BIOME === 'ice' ? '0.03' : '0.004'} * (0.3 + smoothstep(-0.1, 0.3, dot(n, SP_SUN)));
+            vec3 skyL = vec3(0.55, 0.7, 1.0) * ${LOOK.sun.toFixed(1)} * ${BIOME === 'ice' ? (AURORA_NIGHT ? '0.007' : '0.03') : '0.004'} * (0.3 + smoothstep(-0.1, 0.3, dot(n, SP_SUN)));
             // (Ice catches even a 2° sun: a grazing floor on the light — snow scatters it everywhere.)
-            ${BIOME === 'ice' ? 'sunN = max(sunN, 0.22 * smoothstep(-0.05, 0.1, dot(n, SP_SUN)));' : ''}
+            ${BIOME === 'ice' ? `sunN = max(sunN, ${AURORA_NIGHT ? '0.04' : '0.22'} * smoothstep(-0.05, 0.1, dot(n, SP_SUN)));` : ''}
             // Ambient: the light the ground's own shader gives it (sky fill, bounce, CINDER's lava glow) —
             // without it the planet beyond the flat world went black where the ground was lit.
             back = gc * (lit * sunN * shade + skyL + ${v3(LOOK.amb)});
             // (Snow is lit by the whole sky, not the low sun: the same cold ambient the ground's snow has.)
-            ${BIOME === 'ice' ? 'back += gc * vec3(0.38, 0.44, 0.58) * 0.6;' : ''}
+            ${BIOME === 'ice' ? `back += gc * vec3(0.38, 0.44, 0.58) * ${AURORA_NIGHT ? '0.1' : '0.6'};` : ''}
             // Sun glint off water, close in (rivers, lakes).
             float wet = smoothstep(0.35, 0.7, riverAt(xz)) * (1.0 - smoothstep(12000.0, 24000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(6.0, 14.0, uSpAlt));
             back += lit * 2.0 * pow(max(dot(reflect(d, n), SP_SUN), 0.0), 120.0) * max(wet * (1.0 - smoothstep(4.0, 12.0, gP.x)), spLake);
@@ -269,7 +281,7 @@ export const SPACE_FN = /* glsl */ `
                 vec3 pc = o + d * gc.x, nc = normalize(pc);
                 float cl = cloudAt(sptoWorld(nc));
                 float sc = max(dot(nc, SP_SUN), 0.0);
-                vec3 ccol = ${v3(LOOK.cloud)} * (spsunTrans(pc) * ${LOOK.sun.toFixed(1)} * 0.05 * (0.35 + 0.65 * sc) + vec3(${BIOME === 'ice' ? '0.35, 0.4, 0.52' : '0.015'}));
+                vec3 ccol = ${v3(LOOK.cloud)} * (spsunTrans(pc) * ${LOOK.sun.toFixed(1)} * 0.05 * (0.35 + 0.65 * sc) + vec3(${BIOME === 'ice' ? (AURORA_NIGHT ? '0.06, 0.075, 0.11' : '0.35, 0.4, 0.52') : '0.015'}));
                 back = mix(back, ccol, cl * 0.95);
               }
             }
@@ -333,7 +345,32 @@ export const SPACE_FN = /* glsl */ `
                 vec3 c = mix(vec3(0.15, 1.0, 0.45), vec3(0.85, 0.2, 0.55), smoothstep(0.45, 1.0, u)) * exp(-u * 2.2);
                 em += c * curtain * fold * feet * dsA;
               }
-              col += em * 0.006 * night;
+              col += em * 0.006 * night * uAurBg;
+            }
+            // An ORBIT race's curtains (src/airtrack.ts): thin sheets hung across the course, each met where the
+            // ray crosses it (its wave followed by two corrections), its light the sheet's depth over the crossing
+            // angle — green at the foot, violet above, fine rays, and the bright fold that is the boost. (Flat:
+            // within a few hundred km the planet's curve moves them a few km — the rings are flat too.)
+            vec2 o2 = uSpCamXZ * 0.001;
+            for (int k = 0; k < 8; k++) {
+              if (k >= uCurtN) break;
+              vec4 A = uCurtA[k], B = uCurtB[k], C = uCurtC[k];
+              vec2 cc = A.xy, nn = A.zw, tt = vec2(nn.y, -nn.x);
+              float dn = dot(d.xz, nn);
+              if (abs(dn) < 1e-4) continue;
+              float t = dot(cc - o2, nn) / dn;
+              for (int it = 0; it < 2; it++) { vec2 q = o2 + d.xz * t - cc; t -= (dot(q, nn) - C.y * sin(dot(q, tt) / C.z + C.w)) / dn; }
+              if (t <= 0.0 || (ground && t > gP.x)) continue;
+              vec2 q = o2 + d.xz * t - cc;
+              float s = dot(q, tt), hy = h + d.y * t;
+              if (abs(s) > C.x || hy < B.x || hy > B.y) continue;
+              float u = (hy - B.x) / (B.y - B.x);
+              float rays = 0.55 + 0.45 * fbmT(vec2(s * 0.09 + float(k) * 7.0, uTime * 0.04));
+              float body = smoothstep(0.0, 0.07, u) * exp(-u * 2.4) * rays * smoothstep(C.x, C.x * 0.7, abs(s));
+              float fold = exp(-pow((hy - B.z) / B.w, 2.0)) * smoothstep(C.x, C.x * 0.6, abs(s));
+              vec3 cA = mix(vec3(0.15, 1.0, 0.45), vec3(0.8, 0.22, 0.95), smoothstep(0.3, 0.9, u));
+              float grazing = min(4.0, 1.0 / max(abs(dn), 0.08));
+              col += (cA * body * 0.3 + vec3(0.7, 1.6, 0.95) * fold * (1.4 + 0.4 * sin(uTime * 3.0 + s * 0.3))) * grazing * 0.22 * max(night, 0.35);
             }
           }` : ''}
           return col;

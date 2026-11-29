@@ -80,6 +80,10 @@ export interface CourseDef {
   /** Gate width (half, m) and tower height × (default 260, 1). */
   gateHalf?: number
   gateTall?: number
+  /** An ORBIT race (docs/ORBIT-RACE.md): flown, not driven. The line is the ground track; `alt` its height
+   *  (m) at a fraction u (0 … 1) of the lap. The gates are rings at that height (radius `ringR`, default
+   *  2.5 km); no mounds, pads, spires, pylons or towers. Its menu world is ORBIT. */
+  air?: { alt: (u: number) => number; ringR?: number }
 }
 
 const ramp8 = (z: number) => (z <= 0 ? 0 : z >= 8000 ? 1 : (z / 8000) ** 2 * (3 - (2 * z) / 8000))
@@ -702,6 +706,45 @@ export const ORBIT: CourseDef = {
   sections: [],
 }
 
+/** AURORA — the first ORBIT race (docs/ORBIT-RACE.md): one lap of POLAR SHELF's auroral oval, 250 km up at
+ *  the start, 1,423 km round. The curtains (u 0.03–0.25, 250 → 200 km, a gentle slalom), the dive (to
+ *  99 km), the skim (95–103 km in the top of the air, heading into the dawn), the climb (out through the
+ *  ice debris, back to 250 km). Sections are fractions u of the lap; the ellipse runs counter-clockwise. */
+const AUR_A = 262000, AUR_B = 188000
+const smooth01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+export const AURORA_ALT = (u: number): number => {
+  // The curtains: down from 250 to 200 km with a slow swell; the dive to 96; the skim's ripple; the climb.
+  const curt = 250000 - 50000 * smooth01(0.03, 0.25, u) + 6000 * Math.sin(u * Math.PI * 2 * 22) * smooth01(0.03, 0.06, u) * (1 - smooth01(0.22, 0.25, u))
+  // (The skim ripples 95–103 km: its dips are the hot spots — about Mach 26 holds even at 95, 34 at 103.)
+  const dive = 200000 - 101000 * smooth01(0.25, 0.48, u)
+  const skim = 99000 - 4000 * Math.sin((u - 0.48) * Math.PI * 2 * 12.5)
+  const climb = 99000 + 151000 * smooth01(0.72, 0.97, u)
+  return u < 0.25 ? curt : u < 0.48 ? dive : u < 0.72 ? skim : climb
+}
+export const AURORA: CourseDef = {
+  id: 'aurora',
+  name: 'AURORA',
+  blurb: 'LOW ORBIT · THROUGH THE AURORA · SKIM THE AIR · 1,420 KM',
+  km: 1423,
+  loop: (u) => {
+    const th = u * Math.PI * 2
+    // A slalom through the curtains: the radius breathes ±3% there, nowhere else.
+    const w = 1 + 0.03 * Math.sin(th * 14) * smooth01(0.035, 0.06, u) * (1 - smooth01(0.22, 0.245, u))
+    return [AUR_A * w * Math.cos(th), AUR_B * w * Math.sin(th)]
+  },
+  air: { alt: AURORA_ALT, ringR: 2500 },
+  // (The rings' radius: the map draws the lane this wide.)
+  gateHalf: 2500,
+  gateEvery: 36000,
+  jumps: [],
+  whoops: [],
+  padEvery: 9000,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 127,
+  sections: [],
+}
+
 /** Medal times (s) for a course: its whole race distance at average speeds of Mach 6.6 / 5.9 / 5.2
  *  (gold, silver, bronze); the drag at 9.6 / 8.6 / 7.6. */
 /**
@@ -711,6 +754,9 @@ export const ORBIT: CourseDef = {
  * fixed average Mach per course, blind to how hard the course is: a bronze 11 s ahead of the field.)
  */
 export const MEDAL_H: Record<string, number> = {'sprint': 87.43, 'dry-river': 46.02, 'drag': 51.86, 'circuit': 79.1, 'oval': 68.5, 'canyon': 35.18, 'frostline': 80.75, 'icefall': 67.55, 'whiteout': 39.17, 'caldera': 72.41, 'faultline': 51.37, 'obsidian': 63.58, 'greenway': 73.61, 'riverrun': 44.39, 'timberline': 59.51, 'mistriver': 40.94, 'understory': 62.26, 'icecave': 45.3, 'magma': 34.43, 'whitewater': 33.04}
+// AURORA (the first ORBIT race): the calibrated field's winner, ~150 s (tools: scratchpad aurfield, 2026-11-29) — to
+// re-tune from human runs.
+MEDAL_H.aurora = 150
 /**
  * Each course's IDEAL time: the fastest run a human could input (WASD + Shift, every key held >= 0.1 s, every
  * gate, on the track) — found by tools/optruns/solver, bench-verified, the RACING LINE in public/lines/.
@@ -741,7 +787,7 @@ export function medals(d: CourseDef): [number, number, number] {
  * weave more the faster it goes, so at 2.02 HARD came out slower than NORMAL.
  */
 export const AI_LEVEL: Record<string, number> = {'sprint': 0, 'dry-river': 1.25, 'drag': 0, 'circuit': 0.72, 'oval': -0.09, 'canyon': 2.2, 'frostline': 0.43, 'icefall': -0.06, 'whiteout': -0.13, 'caldera': 0.27, 'faultline': -0.34, 'obsidian': 0.76, 'greenway': -0.18, 'riverrun': 0.23, 'timberline': 0.23, 'mistriver': 0.31, 'understory': 0.76, 'icecave': 0.72, 'magma': 0.6, 'whitewater': 0.76}
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, ORBIT]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 
@@ -755,6 +801,8 @@ export function centerline(def: CourseDef): { xs: number[]; zs: number[] } {
 
 export interface Checkpoint {
   x: number; z: number
+  /** An ORBIT race's ring height (m); 0 on the ground. */
+  y: number
   tx: number; tz: number
   /** Polyline index. */
   i: number
@@ -774,6 +822,10 @@ export class Course {
   readonly rocks: { x: number; z: number; r: number; h: number; i: number; lat: number }[] = []
   /** The jump ramps and whoops (x, z, height, radius, …), as laid: for tools (tools/perfectdrive.mjs). */
   mounds: number[] = []
+  /** An ORBIT race's height (m) at every point of the line (null on the ground). */
+  readonly py: Float64Array | null = null
+  /** An ORBIT race's gate ring radius (m). */
+  readonly ringR: number = 0
   readonly group = new THREE.Group()
   /** Polyline indices of the start and finish lines (the line runs on past both). */
   readonly startI: number
@@ -785,15 +837,15 @@ export class Course {
   readonly gateTall: number
   /** How sharply the line turns at each index (rad per metre). */
   readonly curv: Float32Array
-  private readonly beamMesh: THREE.InstancedMesh
-  private readonly towerLights: THREE.InstancedMesh
-  private readonly curtain: THREE.Mesh
-  private readonly curtainMat: THREE.ShaderMaterial
-  private readonly padMat: THREE.ShaderMaterial
+  private readonly beamMesh!: THREE.InstancedMesh
+  private readonly towerLights!: THREE.InstancedMesh
+  private readonly curtain!: THREE.Mesh
+  private readonly curtainMat!: THREE.ShaderMaterial
+  private readonly padMat!: THREE.ShaderMaterial
   /** Two light pillars into the sky over the next gate: visible from kilometres away. */
   private readonly pillars: THREE.Mesh[] = []
-  private readonly pillarMat: THREE.ShaderMaterial
-  private readonly pillarMat2: THREE.ShaderMaterial
+  private readonly pillarMat!: THREE.ShaderMaterial
+  private readonly pillarMat2!: THREE.ShaderMaterial
   private readonly col = new THREE.Color()
 
   constructor(def: CourseDef = SPRINT) {
@@ -801,18 +853,23 @@ export class Course {
     this.gateHalf = def.gateHalf ?? GATE_HALF
     this.gateTall = def.gateTall ?? 1
     // A 3 km run-up holds the grid; a 6 km run-off past the finish.
-    const RUNUP = 3000, RACE = def.km * 1000, RUNOFF = 6000
+    // (An ORBIT race's grid stands kilometres back, its rows 700 m apart: 25 km of run-up, 30 of run-off.)
+    const RUNUP = def.air ? 25000 : 3000, RACE = def.km * 1000, RUNOFF = def.air ? 30000 : 6000
     const raw: [number, number][] = []
+    /** (An ORBIT race: each raw point's lap fraction, unwrapped — its height comes from it.) */
+    const rawU: number[] = []
     // A loop: the path from a little before u = 0 (the grid) round past u = 1 (the run-off carries on
     // into the first bends). An open course: x(z) from the run-up to the run-off.
     let rawStart = 0
     if (def.loop) {
       const f = def.loop, laps = def.laps ?? 1, u0 = -RUNUP / RACE, u1 = laps + RUNOFF / RACE
-      const N = Math.ceil((RACE * laps + RUNUP + RUNOFF) / 5)
+      // (Every 5 m for the ground's tight bends; an ORBIT race's lap is 1,400 km of gentle curve: every 50.)
+      const N = Math.ceil((RACE * laps + RUNUP + RUNOFF) / (def.air ? 50 : 5))
       for (let i = 0; i <= N; i++) {
         const u = u0 + ((u1 - u0) * i) / N
         if (u < 0) rawStart = i + 1
         raw.push(f(((u % 1) + 1) % 1))
+        rawU.push(u)
       }
     } else for (let z = -RUNUP; z <= RACE + RUNOFF; z += 5) raw.push([def.xAt!(z), z])
     const M = raw.length
@@ -828,6 +885,7 @@ export class Course {
     this.length = n * STEP
     this.px = new Float64Array(n)
     this.pz = new Float64Array(n)
+    const pu = def.air && def.loop ? new Float64Array(n) : null
     let acc = 0, j = 0
     for (let k = 0; k < n; k++) {
       const target = k * STEP
@@ -836,6 +894,13 @@ export class Course {
       const p = raw[j], q = raw[j + 1]
       this.px[k] = p[0] + (q[0] - p[0]) * u
       this.pz[k] = p[1] + (q[1] - p[1]) * u
+      if (pu) pu[k] = rawU[j] + (rawU[j + 1] - rawU[j]) * u
+    }
+    if (def.air) {
+      const py = new Float64Array(n), A = def.air.alt
+      for (let k = 0; k < n; k++) py[k] = A(pu ? ((pu[k] % 1) + 1) % 1 : Math.min(1, Math.max(0, this.pz[k] / RACE)))
+      this.py = py
+      this.ringR = def.air.ringR ?? 2500
     }
     // Arc-length index of a distance (m) from the start line.
     let startI = 0
@@ -890,12 +955,13 @@ export class Course {
     const K = gi.length
     for (const i of gi) {
       const [tx, tz] = this.tangent(i)
-      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i })
+      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0 })
     }
 
     // Jumps: big mounds on the line, a few beside it (a choice of line); a few runs of whoops.
+    // (An ORBIT race has none of the ground's things: no mounds, pads or spires.)
     const mounds: number[] = []
-    const clear = (i: number) => i > startI + 75 && i < finishI - 50
+    const clear = (i: number) => i > startI + 75 && i < finishI - 50 && !def.air
     def.jumps.forEach((f, k) => {
       const i = at(f * raceLen)
       if (!clear(i)) return
@@ -915,7 +981,7 @@ export class Course {
     this.mounds = mounds
 
     // Boost pads, every ~9 km, alternating sides.
-    for (let k = 0, m = 4000; m < raceLen - 3000; k++, m += def.padEvery + ((k * 2711) % 2000)) {
+    for (let k = 0, m = 4000; !def.air && m < raceLen - 3000; k++, m += def.padEvery + ((k * 2711) % 2000)) {
       const i = at(m)
       const off = k % 3 === 0 ? 0 : k % 3 === 1 ? 70 : -70
       const [tx, tz] = this.tangent(i)
@@ -928,7 +994,7 @@ export class Course {
       let seed = def.seed
       const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
       let i = startI + Math.round(4000 / STEP)
-      while (i < finishI - 40) {
+      while (!def.air && i < finishI - 40) {
         const gap = def.spireGap(this.pz[i] / 1000)
         if (!gap) { i += Math.round(500 / STEP); continue }
         i += Math.round((gap[0] + rnd() * (gap[1] - gap[0])) / STEP)
@@ -964,6 +1030,8 @@ export class Course {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
     for (let i = 0; i < n; i++) { x0 = Math.min(x0, this.px[i]); x1 = Math.max(x1, this.px[i]); z0 = Math.min(z0, this.pz[i]); z1 = Math.max(z1, this.pz[i]) }
     this.box = { x0, x1, z0, z1 }
+    // (An ORBIT race: its gates and the rest are drawn by src/airtrack.ts — none of the ground's.)
+    if (def.air) return
 
     // ── gates ──
     const dark = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.45, metalness: 0.8 })
@@ -1262,6 +1330,8 @@ export class Course {
    * ~250 m), G = scorch lanes (broken streaks from a thousand exhausts). Box = (minX, minZ, w, h).
    */
   wearTexture(): { tex: THREE.Texture; box: THREE.Vector4 } {
+    // (An ORBIT race wears no ground.)
+    if (this.def.air) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return { tex: t, box: new THREE.Vector4(0, 0, 1, 1) } }
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
     for (let i = 0; i < this.n; i++) { x0 = Math.min(x0, this.px[i]); x1 = Math.max(x1, this.px[i]); z0 = Math.min(z0, this.pz[i]); z1 = Math.max(z1, this.pz[i]) }
     const m = 700
@@ -1450,6 +1520,7 @@ export class Course {
 
   /** Light the gates: `next` bright (pulsing), the finish orange, the rest dim. */
   update(next: number, time: number, finalLap: boolean): void {
+    if (this.def.air) return
     const K = this.cps.length
     for (let k = 0; k < K; k++) {
       const isNext = k === next

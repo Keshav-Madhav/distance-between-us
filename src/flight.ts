@@ -101,6 +101,32 @@ export const AIR = {
   turbFull: 11000,
 }
 
+/** An ORBIT race (docs/ORBIT-RACE.md): low orbit, 80–300 km up. W holds orbital speed, Shift pushes past
+ *  it on energy; off the throttle it coasts (vacuum). Gravity in full — height is speed. Below ~140 km
+ *  the top of the air: drag ∝ ρv², heat ∝ ρv³ (orbitAir), and at full heat the craft burns up. */
+export const ORBIT_F = {
+  throttleMach: 30,
+  burnerMach: 42,
+  /** Never slower (no stalling in orbit). */
+  floorMach: 8,
+  /** Thrust (m/s²) up to the throttle's / burner's speed (the burner 1.5×), tapering past it. */
+  accel: 220,
+  /** The retro brake (m/s²). */
+  retro: 260,
+  /** m/s² along the path: diving gains, climbing costs (real g is ~9; a little more, so height tells). */
+  gravity: 12,
+  /** Drag: ρ v² × this (m/s²) — ~60 m/s² at 95 km and Mach 30, ~250 at 85 km. */
+  drag: 4.5e-6,
+  /** Heat a second: ρ v³ × this, less the cooling — at 95 km Mach 24 holds even, Mach 30 burns in ~4 s;
+   *  at 90 km about Mach 20 holds even. */
+  heatK: 2.0e-12,
+  cool: 0.16,
+  /** Speed lost a second at a full pull, as a share (the air's 10% is too much for a vacuum). */
+  turnBleed: 0.2,
+}
+/** The air's density at height y (m), relative to 80 km (scale height 7 km); none above 140 km. */
+export function orbitAir(y: number): number { return y > 140000 ? 0 : Math.exp(-(y - 80000) / 7000) }
+
 export interface FlightControls {
   /** Keyboard / pad: −1 … 1 (pitch: + climbs; turn: + right). */
   pitch: number
@@ -177,7 +203,7 @@ export class FlightCraft {
    *  into the ground cost 20 at most and a head-on hit on rock 45 — "crashing does so little damage".) */
   huntRules = false
   /** The hit that took the craft (HUNT: the game leaves a crater for a fatal dive), until the next reset. */
-  lethal: { kind: 'ground' | 'rock'; speed: number } | null = null
+  lethal: { kind: 'ground' | 'rock' | 'heat' | 'debris'; speed: number } | null = null
   /** This step met the ground (it was put back on it), and the velocity it came in with. */
   groundHit = false
   readonly impactVel = new THREE.Vector3()
@@ -198,6 +224,12 @@ export class FlightCraft {
   unbound = false
   /** ORBIT's cruise: a speed the craft eases to (m/s; 0 = off), above every other limit. */
   cruise = 0
+  /** An ORBIT race (ORBIT_F): orbital speeds, gravity in full, no ice, no ground or rock, the top of the air. */
+  orbitRules = false
+  /** Heat from the air (ORBIT race): 0 … 1, and at 1 the craft burns up. */
+  heat = 0
+  /** The air's density here (orbitAir), relative to 80 km. */
+  rho = 0
   /** The air (AIR): how thin (0 … 1), the ice on the craft (0 … 1), the turbulence (0 … 1), how far
    *  under the speed that holds height (0 … 1: mushing). */
   thin = 0
@@ -236,6 +268,7 @@ export class FlightCraft {
     this.rates.set(0, 0, 0); this.omega.set(0, 0, 0)
     this.topMach = 0
     this.ice = 0; this.frozen = 0; this.frozenT = 0; this.freezeCd = 0; this.mush = 0
+    this.heat = 0; this.rho = 0
     // (The freeze die and the turbulence clock too: kept across resets, a replay or fast-sim test that
     //  reset the craft met different freezes and gusts depending on what had flown before it.)
     this.seed = 12345; this.airT = 0
@@ -366,7 +399,14 @@ export class FlightCraft {
     const vac = this.vac
     // Off the throttle the speed creeps toward cruise; Shift pushes hard (energy), or toward the
     // throttle speed when the energy is gone.
-    if (this.cruise > 0) this.speed += (this.cruise - this.speed) * (1 - Math.exp(-2.4 * dt))
+    if (this.orbitRules) {
+      // W up to orbital speed, Shift past it (both tapering beyond, never a wall), S the retro; off them, a
+      // coast — the air below 140 km, climbs and turns are all that slow you.
+      const O = ORBIT_F, m = this.speed / MACH
+      if (c.brake) this.speed = Math.max(O.floorMach * MACH, this.speed - O.retro * dt)
+      else if (this.burning) this.speed += (m <= O.burnerMach ? 1.5 * O.accel : (1.5 * O.accel) / (1 + ((m - O.burnerMach) / 2) ** 1.6)) * dt
+      else if (c.throttle) this.speed += (m <= O.throttleMach ? O.accel : O.accel / (1 + ((m - O.throttleMach) / 1.5) ** 1.6)) * dt
+    } else if (this.cruise > 0) this.speed += (this.cruise - this.speed) * (1 - Math.exp(-2.4 * dt))
     else if (this.sandbox) {
       // Held off the throttle (a little drag); W and Shift push toward their speeds (Mach 8.5 / 12 in the air,
       // 30 / 80 in space), never pull back — and those speeds creep up for as long as the throttle is held at
@@ -402,11 +442,21 @@ export class FlightCraft {
     }
     // Climbing costs, diving gains; turning bleeds a little.
     const gamma = Math.asin(THREE.MathUtils.clamp(this.vel.y / Math.max(1, this.vel.length()), -1, 1))
-    this.speed -= F.gravity * Math.sin(gamma) * (1 - 0.8 * (this.vac ?? 0)) * dt
+    this.speed -= (this.orbitRules ? ORBIT_F.gravity : F.gravity * (1 - 0.8 * (this.vac ?? 0))) * Math.sin(gamma) * dt
     // Drag in manoeuvres: pulling, turning and rolling hard all bleed speed (turns cost, straights pay).
-    this.speed -= this.speed * (0.1 * Math.min(1, Math.abs(this.rates.x) / pitchMax) + 0.07 * Math.min(1, Math.abs(this.rates.y) / turnMax) + 0.02 * Math.min(1, Math.abs(this.rates.z) / F.rollRate)) * dt
+    this.speed -= this.speed * (this.orbitRules ? ORBIT_F.turnBleed : 1) * (0.1 * Math.min(1, Math.abs(this.rates.x) / pitchMax) + 0.07 * Math.min(1, Math.abs(this.rates.y) / turnMax) + 0.02 * Math.min(1, Math.abs(this.rates.z) / F.rollRate)) * dt
     // (A floor, never a ceiling: it used to clamp at Mach 6.2 in HUNT and 14–85 in FREE ROAM.)
-    this.speed = Math.max(this.speed, F.floorMach * MACH)
+    this.speed = Math.max(this.speed, (this.orbitRules ? ORBIT_F.floorMach : F.floorMach) * MACH)
+    // The top of the air (ORBIT race): drag, and heat that builds with speed³ — at 1, burnt up. (Never while
+    // a respawn's grace lasts.)
+    if (this.orbitRules) {
+      const v = this.speed
+      this.rho = orbitAir(this.pos.y)
+      this.speed = Math.max(ORBIT_F.floorMach * MACH, v - ORBIT_F.drag * this.rho * v * v * dt)
+      this.heat = Math.max(0, this.heat + (ORBIT_F.heatK * this.rho * v * v * v - ORBIT_F.cool) * dt)
+      if (this.ghost > 0) this.heat = Math.min(this.heat, 0.95)
+      else if (this.heat >= 1 && !this.lethal) { this.lethal = { kind: 'heat', speed: v }; this.hull = 0 }
+    }
     this.topMach = Math.max(this.topMach, this.mach)
 
     // ── velocity follows the nose ──
@@ -438,6 +488,8 @@ export class FlightCraft {
     // ── the ground: a soft cushion from 70 m that eases the nose up and kills the sink (never a snap),
     //    then a scrape; only a real nose-dive into it hurts. (It used to yank the nose 0.5 rad in one
     //    step and take 35 hull for any shallow dive — three skims ended the run: "the reset".) ──
+    // (An ORBIT race: no ground or rock to meet — the air burns you up long before.)
+    if (this.orbitRules) { this.agl = this.pos.y; this.ghost = Math.max(0, this.ghost - dt); return }
     const g = this.ground(this.pos.x, this.pos.z)
     this.agl = this.pos.y - g
     this.sinking = this.vel.y < -30 && this.agl < 250 + -this.vel.y * 2.5
@@ -523,9 +575,10 @@ export class FlightCraft {
     this.freezeCd = Math.max(0, this.freezeCd - dt)
     // (0 in vacuum, FREE ROAM — set from the height above the ground, as before.)
     this.vac = this.sandbox ? S(this.agl, 20000, 70000) : 0
-    if (this.unbound) {
+    if (this.unbound || this.orbitRules) {
       this.thin = 0; this.turb = 0; this.mush = 0; this.frozen = 0; this.frozenT = 0
       this.ice *= Math.exp(-0.6 * dt)
+      if (this.orbitRules) this.vac = 1
       return
     }
     const alt = this.pos.y, airK = 1 - this.vac
