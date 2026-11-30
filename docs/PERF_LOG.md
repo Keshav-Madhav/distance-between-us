@@ -224,6 +224,10 @@ What changed (every tier unless marked):
 | SPRINT | 284–302 ms | 188–196 ms (−31–38%) | 209 ms |
 | MONSOON | 357–361 ms | 299–312 ms (−13–16%) | 318 ms |
 
-MONSOON is still the heaviest world (groves and canopy are most of it). Boot: unchanged (shader compile 265–370 ms in
+MONSOON is still the heaviest world, and it is all vertices (the same cost at a quarter of the pixels). A second
+pass for it, LOW only: the canopy's crowns and the bushes built of octahedra, not icosahedra (168 vertices a prop, not
+420 — flatter and wider, or the crowns read as diamonds, a coniferous canopy), and the shapes' near twin at 45% of their
+triangles. Canopy 44 → 22 ms of the frame (alternating ablation, same run); the bushes 164k → 66k vertices, though the
+scatter's measured cost barely moved — under SwiftShader it does not follow its vertex count. Boot: unchanged (shader compile 265–370 ms in
 both builds on repeat loads; the first load of a new build is cold). CPU at 4× throttle: p50 4.1 → 4.9 ms, p99 5.9 →
 7.8 ms (the two placement passes' render calls) — well inside the frame.

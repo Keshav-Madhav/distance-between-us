@@ -127,14 +127,15 @@ export function simplified(g: THREE.BufferGeometry, keep = 0.3): Promise<THREE.B
   return p
 }
 const midCache = new Map<THREE.BufferGeometry, Promise<THREE.BufferGeometry>>()
-/** LOW's near form of `g`: ~60% of its triangles, welded (indexed) — built off the main thread when first asked. */
+/** LOW's near form of `g`: ~45% of its triangles, welded (indexed) — built off the main thread when first asked.
+ *  (At 60% MONSOON's groves were still 0.8 M triangle corners a frame on LOW.) */
 export function simplifiedMid(g: THREE.BufferGeometry): Promise<THREE.BufferGeometry> {
   let p = midCache.get(g)
-  if (!p) midCache.set(g, (p = job('simplify', g, 0.6, () => simplifiedRaw(g, 0.6)).then((r) => r ?? g)))
+  if (!p) midCache.set(g, (p = job('simplify', g, 0.45, () => simplifiedRaw(g, 0.45)).then((r) => r ?? g)))
   return p
 }
 const pairs: LodPair[] = []
-/** LOW (or the governor's lightest detail): every shape's full form drawn as its 60% twin (LodPair.applyMid). */
+/** LOW (or the governor's lightest detail): every shape's full form drawn as its 45% twin (LodPair.applyMid). */
 export function setLodMid(on: boolean): void {
   if (LOD.mid === on) return
   LOD.mid = on
@@ -182,7 +183,7 @@ export class LodPair {
   private hiFull: THREE.BufferGeometry | null = null
   private hiMid: THREE.BufferGeometry | null = null
   private midAsked = false
-  /** LOW: the full form's slot draws the 60% twin (the full shapes of MONSOON's groves are 15–23k vertices each,
+  /** LOW: the full form's slot draws the 45% twin (the full shapes of MONSOON's groves are 15–23k vertices each,
    *  non-indexed: on a weak GPU, a third of its frame). Asked for the first time it is built; until then, full. */
   applyMid(): void {
     if (!this.hiFull) return

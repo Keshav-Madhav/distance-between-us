@@ -3881,6 +3881,7 @@ function applyDetail(): void {
   scatter.nearOn = (t.near ?? true) && d < 1
   world.setTerrainLow(tier === 'low' || d >= 3)
   setLodMid(tier === 'low' || d >= 3)
+  scatter.setLow(tier === 'low' || d >= 3)
   // (Each detailed ship is ~12 draws: at a race start the whole field is near — 120 draws on LOW.)
   CRAFT_LOD.far = tier === 'low' || d >= 3 ? 180 : d >= 2 ? 350 : 600
 }

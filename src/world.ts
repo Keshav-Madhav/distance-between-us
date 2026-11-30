@@ -1109,44 +1109,56 @@ function pebbles(count: number, tile: number): THREE.InstancedMesh {
  */
 function canopy(count: number, tile: number, shared: GroundUniforms, wind: { value: number }): THREE.InstancedMesh {
   const r = rng(91)
-  // One crown: seven lumps — a broad spreading base and a domed top (a few trunks carry wide crowns).
-  const parts: THREE.BufferGeometry[] = []
+  // One crown: seven lumps — a broad spreading base and a domed top (a few trunks carry wide crowns). (The same
+  // random sequence for both shapes: LOW's lumps are octahedra — 168 vertices, not 420; their normals point out
+  // from each lump's centre either way, so the mass shades as round. MONSOON's canopy was 0.9 M vertices a frame.)
+  const lumps: [number, number, number, number, number][] = []
   for (let k = 0; k < 7; k++) {
-    const g = new THREE.IcosahedronGeometry(1, 0)
-    // The centre lump, five around it spreading wide and low, one high on top.
     const ring = k >= 1 && k <= 5
     const a = (k / 5) * 6.28 + r() * 0.5, d = ring ? 0.55 + r() * 0.2 : 0
     const sc = k === 0 ? 0.7 : ring ? 0.45 + r() * 0.12 : 0.5
-    g.scale(sc, sc * (ring ? 0.6 : 0.8), sc)
-    g.translate(Math.cos(a) * d, k === 0 ? 0.1 : ring ? 0.0 + r() * 0.15 : 0.45, Math.sin(a) * d)
-    parts.push(g.toNonIndexed())
+    lumps.push([sc, ring ? 0.6 : 0.8, Math.cos(a) * d, k === 0 ? 0.1 : ring ? 0.0 + r() * 0.15 : 0.45, Math.sin(a) * d])
   }
-  const geo = new THREE.BufferGeometry()
-  const pos: number[] = [], nrm: number[] = []
-  // Each lump's normals point out from its own centre (a soft round mass, not crystal facets).
-  for (let k = 0; k < parts.length; k++) {
-    const pa = parts[k].attributes.position.array as Float32Array
-    let cx = 0, cy = 0, cz = 0
-    for (let i = 0; i < pa.length; i += 3) { cx += pa[i]; cy += pa[i + 1]; cz += pa[i + 2] }
-    const nv = pa.length / 3; cx /= nv; cy /= nv; cz /= nv
-    for (let i = 0; i < pa.length; i += 3) {
-      pos.push(pa[i], pa[i + 1], pa[i + 2])
-      const dx = pa[i] - cx, dy = pa[i + 1] - cy, dz = pa[i + 2] - cz, l = Math.hypot(dx, dy, dz) || 1
-      nrm.push(dx / l, dy / l, dz / l)
+  const crown = (oct: boolean): THREE.BufferGeometry => {
+    const parts: THREE.BufferGeometry[] = []
+    for (const [sc, sy, x, y, z] of lumps) {
+      // (LOW's octahedra flatter and wider: as tall as the icosahedra they read as diamonds — a pointed, coniferous
+      //  canopy, not MONSOON's broad round crowns.)
+      const g = oct ? new THREE.OctahedronGeometry(1, 0) : new THREE.IcosahedronGeometry(1, 0)
+      if (oct) g.scale(1.25, 0.72, 1.25).rotateY(0.785)
+      g.scale(sc, sc * sy, sc)
+      g.translate(x, y, z)
+      parts.push(g.toNonIndexed())
     }
+    const geo = new THREE.BufferGeometry()
+    const pos: number[] = [], nrm: number[] = []
+    // Each lump's normals point out from its own centre (a soft round mass, not crystal facets).
+    for (let k = 0; k < parts.length; k++) {
+      const pa = parts[k].attributes.position.array as Float32Array
+      let cx = 0, cy = 0, cz = 0
+      for (let i = 0; i < pa.length; i += 3) { cx += pa[i]; cy += pa[i + 1]; cz += pa[i + 2] }
+      const nv = pa.length / 3; cx /= nv; cy /= nv; cz /= nv
+      for (let i = 0; i < pa.length; i += 3) {
+        pos.push(pa[i], pa[i + 1], pa[i + 2])
+        const dx = pa[i] - cx, dy = pa[i + 1] - cy, dz = pa[i + 2] - cz, l = Math.hypot(dx, dy, dz) || 1
+        nrm.push(dx / l, dy / l, dz / l)
+      }
+    }
+    const trunkFlag: number[] = new Array(pos.length / 3).fill(0)
+    // The trunk: a thin column, y 0…1 (the shader stretches it from the ground to the crown's base).
+    {
+      const t = new THREE.CylinderGeometry(0.7, 1, 1, 6, 1, true).toNonIndexed()
+      t.translate(0, 0.5, 0)
+      const ta = t.attributes.position.array as Float32Array, tn = t.attributes.normal.array as Float32Array
+      for (let i = 0; i < ta.length; i++) { pos.push(ta[i]); nrm.push(tn[i]) }
+      for (let i = 0; i < ta.length / 3; i++) trunkFlag.push(1)
+    }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+    geo.setAttribute('aTrunk', new THREE.Float32BufferAttribute(trunkFlag, 1))
+    return geo
   }
-  const trunkFlag: number[] = new Array(pos.length / 3).fill(0)
-  // The trunk: a thin column, y 0…1 (the shader stretches it from the ground to the crown's base).
-  {
-    const t = new THREE.CylinderGeometry(0.7, 1, 1, 6, 1, true).toNonIndexed()
-    t.translate(0, 0.5, 0)
-    const ta = t.attributes.position.array as Float32Array, tn = t.attributes.normal.array as Float32Array
-    for (let i = 0; i < ta.length; i++) { pos.push(ta[i]); nrm.push(tn[i]) }
-    for (let i = 0; i < ta.length / 3; i++) trunkFlag.push(1)
-  }
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
-  geo.setAttribute('aTrunk', new THREE.Float32BufferAttribute(trunkFlag, 1))
+  const geo = crown(false)
   const mat = new THREE.ShaderMaterial({
     uniforms: { uTile: { value: tile }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, uWind: wind, uLeaf: { value: 1 }, ...MOUND_U, ...WORLD_FADE },
     vertexShader: /* glsl */ `
@@ -1275,6 +1287,8 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   }
   mesh.count = i
   mesh.frustumCulled = false
+  mesh.userData.full = geo
+  mesh.userData.low = crown(true)
   if (placeSupported()) {
     // The crowns' own places (unwrapped) and heights, for the placement pass.
     const H = Math.ceil(i / 64), d = new Float32Array(64 * H * 4)
@@ -2268,7 +2282,7 @@ export class World {
     this.ground.uDetail.value = low ? 0 : 1
     // (LOW: a third of the pebbles — they are placed at random, so the first third are a third as dense.)
     if (this.pebbles) this.pebbles.count = low ? 600 : 1800
-    if (this.canopy) (this.canopy.material as THREE.ShaderMaterial).uniforms.uLeaf.value = low ? 0 : 1
+    if (this.canopy) { (this.canopy.material as THREE.ShaderMaterial).uniforms.uLeaf.value = low ? 0 : 1; this.canopy.geometry = low ? this.canopy.userData.low : this.canopy.userData.full }
     if (this.ringMid) this.ringMid.visible = !low
     if (this.ringNear) this.ringNear.visible = !low
     if (this.ringNearLow) this.ringNearLow.visible = low

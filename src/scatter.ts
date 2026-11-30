@@ -13,7 +13,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
 import { BIOME, CRATER_U, MOUND_U, MOUNTAIN_PAGE, TERRAIN_GLSL } from './terrain'
 
-type Build = () => THREE.BufferGeometry
+/** A prop's shape; `low`, a lighter one for LOW (setLow). */
+type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry }
 interface Kind { name: string; build: Build; cell: number; grid: number; density: number; scale: [number, number]; glow?: boolean; tilt?: number; seed: number; where?: 'land' | 'river'; near?: number; far?: boolean; debris?: boolean }
 
 const col = (g: THREE.BufferGeometry, c: [number, number, number], vary = 0): THREE.BufferGeometry => {
@@ -54,15 +55,17 @@ const fern = (c: [number, number, number]): Build => () => {
   g.computeVertexNormals()
   return g
 }
-const bush = (c: [number, number, number], r: number, h: number): Build => () => {
+const bushOf = (c: [number, number, number], r: number, h: number, oct: boolean) => () => {
   // A loose clump of lumpy blobs (reads soft: something you fly straight through).
   const gs: THREE.BufferGeometry[] = []
   for (let i = 0; i < 7; i++) {
-    const a = i * 2.1, d = r * (0.3 + 0.25 * (i % 3) / 2)
-    gs.push(col(new THREE.IcosahedronGeometry(r * (0.38 + 0.12 * (i % 3)), 0).translate(Math.cos(a) * d, h * (0.3 + 0.12 * (i % 4)), Math.sin(a) * d), c, 0.35))
+    const a = i * 2.1, d = r * (0.3 + 0.25 * (i % 3) / 2), rr = r * (0.38 + 0.12 * (i % 3))
+    gs.push(col((oct ? new THREE.OctahedronGeometry(rr * 1.1, 0) : new THREE.IcosahedronGeometry(rr, 0)).translate(Math.cos(a) * d, h * (0.3 + 0.12 * (i % 4)), Math.sin(a) * d), c, 0.35))
   }
   return merge(gs)
 }
+// (LOW: its blobs octahedra — 168 vertices, not 420: MONSOON's bushes were 164k vertices a frame on LOW.)
+const bush = (c: [number, number, number], r: number, h: number): Build => Object.assign(bushOf(c, r, h, false), { low: bushOf(c, r, h, true) })
 const dryBush = (): Build => () => {
   // Desert scrub: a tangle of thin grey-brown twigs.
   const gs: THREE.BufferGeometry[] = []
@@ -315,6 +318,8 @@ export class Scatter {
     // One copy of the shape, drawn once per cell (instanced): the cell offset is a per-instance attribute.
     const g = new THREE.InstancedBufferGeometry()
     for (const name of ['position', 'normal', 'color']) g.setAttribute(name, base.attributes[name])
+    // (LOW's lighter shape, when the kind has one: swapped in by setLow — not the near twin, refined after boot.)
+    if (k.build.low && !near) { const lo = clean(k.build.low()); this.lows.push({ g, full: base, low: lo }) }
     g.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2))
     g.instanceCount = n
     const R = (k.cell * k.grid) / 2
@@ -550,6 +555,14 @@ vec3 scPos; float scS; float scA; float scT;`
    * Each instance outside that cone (and past ~40 m, so nothing vanishes beside you in a snap turn)
    * is collapsed in the vertex shader before the terrain lookup: per-instance view culling on the GPU.
    */
+  private readonly lows: { g: THREE.InstancedBufferGeometry; full: THREE.BufferGeometry; low: THREE.BufferGeometry }[] = []
+  private isLow = false
+  /** LOW: the kinds that have a lighter shape draw it. */
+  setLow(low: boolean): void {
+    if (low === this.isLow) return
+    this.isLow = low
+    for (const l of this.lows) { const src = low ? l.low : l.full; for (const name of ['position', 'normal', 'color']) l.g.setAttribute(name, src.attributes[name]) }
+  }
   /** The quality tier's say: the field's reach (instances go as its square) and the refined near ring. */
   rangeK = 1
   nearOn = true
