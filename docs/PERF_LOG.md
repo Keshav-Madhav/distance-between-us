@@ -179,3 +179,51 @@ GPU process, ~280 draws); three.js's per-draw overhead (~0.7 ms JS); `world.near
   under 1 % of a core), and it let a slot slip now and then.
 - Test hook: `__g.capTest(ms)` forces a cap (headless runs at 60 Hz). It trips AUTO's step-down in that
   profile: measure with a fresh one.
+
+## 2026-11-30 — "weak devices struggle; a game like this should be much lighter"
+
+Measured where a weak machine spends a frame before changing anything:
+- **GPU** — SwiftShader (the software GPU: cost follows the real vertex and pixel work) at LOW, 1280×720, a frozen race
+  frame, each feature toggled off and on alternately five times and medians compared (scratchpad `ablate2.mjs`; the
+  old A-B-A ablation's baseline swung 260–525 ms with the machine's load). Run again at 640×360 to split vertex work
+  (stays) from pixel work (scales).
+- **CPU** — the game's own per-section profile (`?prof`) and a CDP sampling profile under a 4× CPU throttle: 60 fps
+  held, JS ~5 ms a frame, no hot spot. Weak machines are GPU-bound.
+- **Work counts** — vertices and draws per object and per pass (a hook on `renderBufferDirect`).
+
+FROSTLINE at LOW, before: the near terrain ring 35% (pixels: its fragment shader), all terrain 46%, scatter 16% and
+pebbles 13% (vertices), the course's meshes 12% (vertices), post 9%. MONSOON: ~3.5 M vertices a frame on LOW (canopy
+0.9 M, groves 1.1 M, ...).
+
+What changed (every tier unless marked):
+- **The pylons** (1,182 on FROSTLINE, every one drawn every frame, in the view and again in the map): only those
+  from 2 km behind you to 8 km ahead (`Course.cullTo`), rewritten when the window gains or loses one.
+- **Placement passes** (`src/placepass.ts`, `Scatter.place`): the scatter's props and MONSOON's canopy crowns placed
+  themselves in every vertex — hashes, the wear map, the rivers, the terrain height, 420 times for a shrub, 456 for
+  a crown. Each instance is placed once a frame into a small float texture (one draw), the vertices read it with one
+  fetch; out-of-reach instances skip all their vertex work. Off where float targets cannot be drawn to (the old
+  path). Checked pixel for pixel: the same props.
+- **Pebbles**: past 520 m (60% of their tile) no terrain lookup; LOW a third as many.
+- **The map's ground**: its own 80 m grid on layer 1 (16.6k vertices), not the view's three rings (the 12.5 m one's
+  66k among them) every other frame.
+- **Terrain, LOW** (`uDetail`, a uniform — no recompile on a tier change): no third sand scale, gravel texture,
+  fine variation, near relief, wind ridges or grain — about half the ground's ~25 texture reads a pixel. Every tier:
+  the clay and the ice's cracks read only where a riverbed or bare ice is. A 25 m near ring (a quarter of the
+  vertices; the shortest ground wave is 444 m: the mesh strays < 0.1 m, ~1 m on the steepest jump mound).
+- **LOW**: the shapes' full forms drawn as a 60% welded twin (`setLodMid`, built in the workers when first asked —
+  MONSOON's groves are 15–23k non-indexed vertices each); no close-up surface grain; no canopy leaf noise.
+- **Resolution on 1× screens**: under ~1.1 drawn pixels per screen pixel (any tier on a 1× screen, LOW anywhere) the
+  post's floor was 1 — the speed LOD and the governor's trim were off on exactly the weak machines. Now down to
+  0.7 (LOW), 0.8 (MEDIUM), 0.85.
+
+**Result** (SwiftShader, LOW, 1280×720, frozen frame, best of 2–3, A/B interleaved; ±20 ms between runs):
+
+| | before | after, same resolution | after, at speed (speed LOD) |
+|---|---|---|---|
+| FROSTLINE | 221–238 ms | 118–141 ms (−37–47%) | 132 ms |
+| SPRINT | 284–302 ms | 188–196 ms (−31–38%) | 209 ms |
+| MONSOON | 357–361 ms | 299–312 ms (−13–16%) | 318 ms |
+
+MONSOON is still the heaviest world (groves and canopy are most of it). Boot: unchanged (shader compile 265–370 ms in
+both builds on repeat loads; the first load of a new build is cold). CPU at 4× throttle: p50 4.1 → 4.9 ms, p99 5.9 →
+7.8 ms (the two placement passes' render calls) — well inside the frame.

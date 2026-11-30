@@ -46,6 +46,7 @@ export async function prebuildLand(pause: () => Promise<void>): Promise<void> {
 import { FBMT_GLSL, NOISE_TEX, patchStandard, TEX, WORLD_GLSL } from './shaders'
 import { SHADOW_GLSL, SHADOW_U } from './shadow'
 import { LodPair, lodFade, patchLodDither, type LodView } from './lod'
+import { PlacePass, placeSupported } from './placepass'
 import type { Canyon } from './canyon'
 
 export function rng(seed: number): () => number {
@@ -366,6 +367,9 @@ export interface GroundUniforms {
   uAurT: { value: number }
   uTrackBox: { value: THREE.Vector4 }
   uTrackOn: { value: number }
+  /** 1 the ground's full detail; 0 LOW's (setTerrainLow): the fine layers a weak GPU paid for and its 0.75
+   *  resolution cannot show — a uniform, so a tier change recompiles nothing. */
+  uDetail: { value: number }
 }
 
 /** The middle ring's centre. */
@@ -481,6 +485,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       ${FBMT_GLSL}
       uniform vec4 uTrackBox;
       uniform float uTrackOn;
+      uniform float uDetail;
       #if defined(LAND_MODE) && LAND_MODE >= 3 && LAND_MODE != 5
       #define uTrackOn 0.0
       #endif
@@ -532,7 +537,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 s1 = texture2D(tSand, p / 26.0, bias).rgb;
         // Up close, bump the light from the sand texture itself (ripples and grains catch the sun).
         float nearB = 1.0 - smoothstep(60.0, 260.0, length(vW - cameraPosition));
-        if (nearB > 0.0) {
+        if (nearB > 0.0 && uDetail > 0.5) {
           float l0 = dot(s1, vec3(0.33));
           float lx = dot(texture2D(tSand, (p + vec2(0.35, 0.0)) / 26.0, bias).rgb, vec3(0.33));
           float lz = dot(texture2D(tSand, (p + vec2(0.0, 0.35)) / 26.0, bias).rgb, vec3(0.33));
@@ -546,19 +551,29 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (The fine tiling fades out with distance: from the air it made a moire grid.)
         // A third, much larger rotated scale mixed in by noise, and slow light/dark drifts: from the air
         // the 170 m tile still lined up into a diagonal grid to the horizon.
-        vec3 s3 = texture2D(tSand, vec2(p.y, -p.x) / 1130.0 + 0.71, bias * 0.3).rgb;
-        vec3 sFar = mix(s2, s3, smoothstep(0.32, 0.68, fbmT(p * 0.00045 + 1.7)));
-        sFar *= 0.86 + 0.28 * fbmT(p * 0.00062 + 8.3);
+        // (LOW: the third scale, the gravel's own texture and the finest variation left out — on a weak GPU the
+        //  ground's ~25 texture reads a pixel were a third of the frame; at LOW's resolution they don't show.)
+        vec3 sFar = s2;
+        float gm;
+        vec3 grav;
+        if (uDetail > 0.5) {
+          vec3 s3 = texture2D(tSand, vec2(p.y, -p.x) / 1130.0 + 0.71, bias * 0.3).rgb;
+          sFar = mix(s2, s3, smoothstep(0.32, 0.68, fbmT(p * 0.00045 + 1.7)));
+          sFar *= 0.86 + 0.28 * fbmT(p * 0.00062 + 8.3);
+          gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + fbmT(p * 0.03) * 0.32);
+          grav = texture2D(tGravel, rot * p / 9.0, bias).rgb;
+        } else {
+          gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + 0.16);
+          grav = s2 * vec3(0.62, 0.6, 0.58);
+        }
         vec3 sandT = mix(s1, sFar, mix(0.4, 1.0, smoothstep(140.0, 800.0, length(vW - cameraPosition))));
-        float gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + fbmT(p * 0.03) * 0.32);
-        vec3 grav = texture2D(tGravel, rot * p / 9.0, bias).rgb;
-        vec3 clayT = texture2D(tClay, p / 13.0, bias).rgb;
         vec3 alb = mix(sandT, grav, gm * 0.85);
-        alb = mix(alb, clayT * vec3(1.0, 0.92, 0.85), river);
+        // (The clay only where a riverbed is: a texture read every pixel for the few that are.)
+        if (river > 0.004) alb = mix(alb, texture2D(tClay, p / 13.0, bias).rgb * vec3(1.0, 0.92, 0.85), river);
         float big = fbmT(p * 0.0011 + 3.1) * 0.64 + fbmT(p * 0.004 + 5.7) * 0.42;
         alb *= mix(vec3(1.0), vec3(0.78, 0.55, 0.5), smoothstep(0.45, 0.75, big) * 0.7);
         alb *= mix(vec3(1.0), vec3(1.12, 1.1, 1.05), smoothstep(3.0, 12.0, h0) * 0.6);
-        alb *= 0.9 + 0.21 * fbmT(p * 0.03 + 1.7);
+        if (uDetail > 0.5) alb *= 0.9 + 0.21 * fbmT(p * 0.03 + 1.7);
         // Big slow patches (rotated, a much larger scale): no repeating pattern shows from the air.
         alb *= 0.84 + 0.32 * fbmT(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.00025 + 13.0);
         #ifdef BIOME_ICE
@@ -569,24 +584,29 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (Ripple contrast fades with distance: far sastrugi only made moire.)
           float rk = mix(0.15, 0.02, smoothstep(80.0, 700.0, length(vW - cameraPosition))) * (1.0 - min(0.8, uSpeed));
           // Sastrugi: long wind-carved ridges, all one way, sharp on the lee side.
-          vec2 wd = vec2(0.8, 0.6);
-          float along = dot(p, wd), across = dot(p, vec2(-wd.y, wd.x));
-          float sg = fract(across / (7.0 + 5.0 * fbmT(p * 0.002)) + 0.4 * fbmT(vec2(along * 0.004, across * 0.01)));
-          float sas = smoothstep(0.0, 0.7, sg) * (1.0 - smoothstep(0.7, 0.78, sg)) * smoothstep(0.35, 0.7, fbmT(vec2(along * 0.0015, across * 0.004) + 7.0));
-          // A second set crossing at an angle where the wind veered.
-          vec2 wd2 = vec2(0.26, 0.97);
-          float sg2 = fract(dot(p, vec2(-wd2.y, wd2.x)) / (9.0 + 6.0 * fbmT(p * 0.0017 + 3.0)) + 0.5 * fbmT(p * 0.003));
-          float sas2 = smoothstep(0.0, 0.7, sg2) * (1.0 - smoothstep(0.7, 0.78, sg2)) * smoothstep(0.55, 0.8, fbmT(p * 0.0012 + 2.0));
-          sas = max(sas, sas2);
-          // (Fine ridges shimmer into stripes far off and at speed: they fade with both.)
-          sas *= (1.0 - smoothstep(150.0, 900.0, length(vW - cameraPosition))) * (1.0 - min(1.0, uSpeed * 0.9));
+          // (Only near, slow enough and not on LOW: they fade out by 900 m and at speed anyway — 7 reads a pixel.)
+          float sas = 0.0;
+          float sasK = (1.0 - smoothstep(150.0, 900.0, length(vW - cameraPosition))) * (1.0 - min(1.0, uSpeed * 0.9));
+          if (sasK > 0.0 && uDetail > 0.5) {
+            vec2 wd = vec2(0.8, 0.6);
+            float along = dot(p, wd), across = dot(p, vec2(-wd.y, wd.x));
+            float sg = fract(across / (7.0 + 5.0 * fbmT(p * 0.002)) + 0.4 * fbmT(vec2(along * 0.004, across * 0.01)));
+            sas = smoothstep(0.0, 0.7, sg) * (1.0 - smoothstep(0.7, 0.78, sg)) * smoothstep(0.35, 0.7, fbmT(vec2(along * 0.0015, across * 0.004) + 7.0));
+            // A second set crossing at an angle where the wind veered.
+            vec2 wd2 = vec2(0.26, 0.97);
+            float sg2 = fract(dot(p, vec2(-wd2.y, wd2.x)) / (9.0 + 6.0 * fbmT(p * 0.0017 + 3.0)) + 0.5 * fbmT(p * 0.003));
+            float sas2 = smoothstep(0.0, 0.7, sg2) * (1.0 - smoothstep(0.7, 0.78, sg2)) * smoothstep(0.55, 0.8, fbmT(p * 0.0012 + 2.0));
+            // (Fine ridges shimmer into stripes far off and at speed: they fade with both.)
+            sas = max(sas, sas2) * sasK;
+          }
           vec3 snow = vec3(0.84, 0.89, 0.97) * (1.0 - rk * 0.5 + rk * lumS) * (1.0 - 0.12 * sas) * (0.94 + 0.12 * fbmT(p * 0.0011 + 3.1));
           vec3 rockI = vec3(0.26, 0.29, 0.36) * (0.85 + 0.3 * dot(grav, vec3(0.333)));
           alb = mix(snow, rockI, gm * 0.5);
-          float cr = smoothstep(0.014, 0.0, abs(fbmT(p * 0.012) - 0.47)) + 0.6 * smoothstep(0.009, 0.0, abs(fbmT(p * 0.05 + 4.0) - 0.47));
-          vec3 ice = mix(vec3(0.05, 0.11, 0.16), vec3(0.72, 0.86, 0.95), min(1.0, cr));
           // Wind-polished blue ice: bare patches out on the snowfield (they mirror the sky like the lakes).
           float pol = smoothstep(0.6, 0.66, fbmT(p * 0.0007 + 21.0)) * (1.0 - river);
+          // (The cracks only where there is ice to crack: two reads every pixel for the few that are.)
+          float cr = river + pol > 0.004 ? smoothstep(0.014, 0.0, abs(fbmT(p * 0.012) - 0.47)) + 0.6 * smoothstep(0.009, 0.0, abs(fbmT(p * 0.05 + 4.0) - 0.47)) : 0.0;
+          vec3 ice = mix(vec3(0.05, 0.11, 0.16), vec3(0.72, 0.86, 0.95), min(1.0, cr));
           #ifdef MOUNTAIN
           // (Not on the massif — nor its frozen streams: up a mountain they read as blue blots and glassy lakes, and a
           //  lake reads as flat; on the map the strongest contrast there was, the gates' own colour.)
@@ -689,7 +709,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // Fine grain right under you: a fifth-scale octave of the ground texture, close in only — the
         // speed blur has something to smear, and the ground reads as rushing past.
         float nearG = 1.0 - smoothstep(25.0, 150.0, length(vW - cameraPosition));
-        if (nearG > 0.0) alb *= 1.0 + (dot(texture2D(tSand, p / 5.0, bias).rgb, vec3(0.333)) - 0.45) * 0.4 * nearG;
+        if (nearG > 0.0 && uDetail > 0.5) alb *= 1.0 + (dot(texture2D(tSand, p / 5.0, bias).rgb, vec3(0.333)) - 0.45) * 0.4 * nearG;
         // The gorge's land (src/land.ts) is this ground: on its steep faces, its own rock — never the ground's
         // sand or snow or grass stretched up a cliff; on its moderate slopes scree (rounded slopes in strata
         // read as zebra stripes); gentle land keeps the ground's own cover.
@@ -1027,6 +1047,9 @@ function pebbles(count: number, tile: number): THREE.InstancedMesh {
         float s = length(m[0]);
         // Shrink into the sand with distance: sub-pixel rocks only shimmer.
         float k = 1.0 - smoothstep(220.0, 520.0, length(o.xz - cameraPosition.xz));
+        // (Past 520 m: gone — and no terrain lookup, the costly part, for the ~60% of the tile that is. On a weak
+        //  GPU the pebbles were an eighth of the frame.)
+        if (k <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vTint = 0.0; return; }
         o.y = groundH(o.xz) - 0.2 * s - (1.0 - k) * s;
         vec3 w = o + m * position * max(k, 0.001);
         vW = w;
@@ -1125,7 +1148,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
   geo.setAttribute('aTrunk', new THREE.Float32BufferAttribute(trunkFlag, 1))
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTile: { value: tile }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, uWind: wind, ...MOUND_U, ...WORLD_FADE },
+    uniforms: { uTile: { value: tile }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, uWind: wind, uLeaf: { value: 1 }, ...MOUND_U, ...WORLD_FADE },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform float uTile;
@@ -1139,7 +1162,22 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
       varying float vTint;
       varying float vUp;
       varying float vTrunk;
+      #ifdef CAN_TEX
+      uniform highp sampler2D tCanP;
+      #endif
       void main() {
+        #ifdef CAN_TEX
+        // Placed once this frame (World.placeCanopy): where the crown stands, the ground under it (already sunk
+        // when it is being dropped out), how much of it is kept. Out of reach: nothing at all.
+        vec4 P = texelFetch(tCanP, ivec2(gl_InstanceID % 64, gl_InstanceID / 64), 0);
+        float k = P.w;
+        if (k <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vNw = vec3(0.0, 1.0, 0.0); vTint = 0.0; vUp = 0.0; vTrunk = 0.0; return; }
+        vec3 o = vec3(P.x, 0.0, P.z);
+        mat3 m = mat3(instanceMatrix);
+        float h = length(m[1]);
+        float lift = 48.0 + 26.0 * hash12(instanceMatrix[3].xz + 3.7);
+        float g = P.y;
+        #else
         vec3 o = instanceMatrix[3].xyz;
         o.xz += uTile * floor((cameraPosition.xz - o.xz) / uTile + 0.5);
         mat3 m = mat3(instanceMatrix);
@@ -1154,6 +1192,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         // Tall trees: an open forest — few trunks, each holding a huge crown 48-74 m above the floor (you see in under it).
         float lift = 48.0 + 26.0 * hash12(instanceMatrix[3].xz + 3.7);
         float g = groundH(o.xz) - (1.0 - k) * (lift + h * 1.5);
+        #endif
         o.y = g + lift + h * 0.55;
         vec3 lp = position;
         vec3 w;
@@ -1181,6 +1220,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
       varying float vTint;
       varying float vUp;
       varying float vTrunk;
+      uniform float uLeaf;
       float cvn(vec3 p) {
         vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         float a = mix(hash12(i.xz + i.y * 17.0), hash12(i.xz + vec2(1.0, 0.0) + i.y * 17.0), f.x);
@@ -1195,6 +1235,8 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         float dist = length(vW - cameraPosition);
         float near = 1.0 - smoothstep(300.0, 1400.0, dist);
         float l1 = 0.5, l2 = 0.5;
+        // (Not on LOW: sixteen hashes a pixel over most of MONSOON's screen, a fifth of a weak GPU's frame.)
+        near *= uLeaf;
         if (near > 0.0) { l1 = cvn(vW * 0.16); l2 = cvn(vW * 0.55 + 7.0); }
         vec3 n = normalize(vNw + near * vec3(l1 - 0.5, 0.0, l2 - 0.5) * 1.1);
         vec3 alb = mix(vec3(0.02, 0.065, 0.025), vec3(0.085, 0.17, 0.045), vTint);
@@ -1233,6 +1275,39 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   }
   mesh.count = i
   mesh.frustumCulled = false
+  if (placeSupported()) {
+    // The crowns' own places (unwrapped) and heights, for the placement pass.
+    const H = Math.ceil(i / 64), d = new Float32Array(64 * H * 4)
+    for (let j = 0; j < i; j++) { mesh.getMatrixAt(j, mm); mm.decompose(v, q, sv); d[j * 4] = v.x; d[j * 4 + 1] = v.z; d[j * 4 + 2] = sv.y }
+    const inst = new THREE.DataTexture(d, 64, H, THREE.RGBAFormat, THREE.FloatType)
+    inst.needsUpdate = true
+    const pass = new PlacePass(64, H, /* glsl */ `
+      precision highp float;
+      ${WORLD_GLSL}
+      uniform highp sampler2D tInst;
+      uniform float uTile;
+      uniform vec3 uCam;
+      uniform sampler2D tTrack;
+      uniform vec4 uTrackBox;
+      uniform float uTrackOn;
+      void main() {
+        ivec2 ti = ivec2(gl_FragCoord.xy);
+        vec4 I = texelFetch(tInst, ti, 0);
+        vec2 o = I.xy;
+        o += uTile * floor((uCam.xz - o) / uTile + 0.5);
+        float k = 1.0 - smoothstep(uTile * 0.36, uTile * 0.48, length(o - uCam.xz));
+        vec2 tuv = (o - uTrackBox.xy) / uTrackBox.zw;
+        float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
+        k *= 1.0 - smoothstep(0.16, 0.3, road);
+        if (k > 0.0) k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o));
+        float lift = 48.0 + 26.0 * hash12(I.xy + 3.7);
+        float g = k > 0.0 ? groundH(o) - (1.0 - k) * (lift + I.z * 1.5) : 0.0;
+        gl_FragColor = vec4(o.x, g, o.y, I.z > 0.0 ? k : 0.0);
+      }`, { tInst: { value: inst }, uTile: mat.uniforms.uTile, uCam: { value: new THREE.Vector3() }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, ...MOUND_U, ...WORLD_FADE })
+    mat.defines = { CAN_TEX: 1 }
+    mat.uniforms.tCanP = { value: pass.texture }
+    mesh.userData.place = pass
+  }
   return mesh
 }
 
@@ -1638,6 +1713,7 @@ export class World {
     uAurT: AUR_T,
     uTrackBox: { value: new THREE.Vector4(0, 0, 1, 1) },
     uTrackOn: { value: 0 },
+    uDetail: { value: 1 },
   }
   private readonly rings: { mesh: THREE.Mesh; snap: { value: THREE.Vector2 }; step: number }[] = []
   private readonly wrapped: Wrapped[] = []
@@ -1654,6 +1730,24 @@ export class World {
   private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean; gone?: boolean; set?: StaticSet; si?: number }[] = []
   spikeMat: THREE.MeshStandardMaterial | null = null
   private fixedProf: Profile = () => 1
+  private pebbles: THREE.InstancedMesh | null = null
+  private canopy: THREE.InstancedMesh | null = null
+  /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
+  placeCanopy(renderer: THREE.WebGLRenderer, cam: THREE.Vector3): void {
+    const c = this.canopy, pass = c?.userData.place as PlacePass | undefined
+    if (!c || !pass || !c.visible || !this.group.visible) return
+    ;(pass.mat.uniforms.uCam.value as THREE.Vector3).copy(cam)
+    pass.render(renderer)
+  }
+  private ringNear: THREE.Mesh | null = null
+  private ringNearLow: THREE.Mesh | null = null
+  /** The map's ground (see the constructor) and its centre. */
+  mapGround: THREE.Mesh | null = null
+  private readonly mapSnap = { value: new THREE.Vector2() }
+  /** Centre the map's ground on (x, z) — snapped to two of its cells, as the rings are, so it does not swim. */
+  mapGroundAt(x: number, z: number): void { this.mapSnap.value.set(Math.round(x / 160) * 160, Math.round(z / 160) * 160) }
+  /** The view's terrain rings (not the map's). */
+  isRing(o: THREE.Object3D): boolean { return this.rings.some((r) => r.mesh === o) }
   private seracM: THREE.MeshStandardMaterial | null = null
   /** A mountain's seracs' ice (src/icefall.ts): the glaciers' own, paler, snow-capped. */
   seracMat(): THREE.MeshStandardMaterial {
@@ -1708,6 +1802,19 @@ export class World {
       this.rings.push({ mesh, snap, step: step * 2 })
       this.group.add(mesh)
       if (step === 60) this.ringMid = mesh
+      if (step === 12.5) this.ringNear = mesh
+    }
+    {
+      // LOW's near ring: the same 1.6 km at 25 m, a quarter of the vertices. (The ground's shortest wave is 444 m:
+      // across 25 m the mesh strays under 0.1 m from it, ~1 m on the steepest jump mound; each vertex runs the
+      // whole height function three times, and the 12.5 m ring was a third of a weak GPU's frame.)
+      const snap = { value: new THREE.Vector2() }
+      const mesh = new THREE.Mesh(ringGeometry(25, 128, 0), terrainMaterial(this.ground, snap, 0, 0))
+      mesh.frustumCulled = false
+      mesh.visible = false
+      this.ringNearLow = mesh
+      this.rings.push({ mesh, snap, step: 50 })
+      this.group.add(mesh)
     }
     {
       // (Its own snap: snapped to its own 240 m, and sunk 3 m, not 1.2: its coarser cells must stay under the
@@ -1732,10 +1839,20 @@ export class World {
       this.rings.push({ mesh, snap, step: 2400 })
       this.group.add(mesh)
     }
-    this.group.add(pebbles(1800, 1500))
+    this.pebbles = pebbles(1800, 1500)
+    this.group.add(this.pebbles)
+    // The map's own ground (main.ts renderMap: layer 1 only): one 10 km grid at 80 m round the map's centre. (It drew
+    // the view's rings — the 12.5 m one's 66k vertices among them — every other frame for a 212 × 322 px panel.)
+    {
+      const mesh = new THREE.Mesh(ringGeometry(80, 128, 0), terrainMaterial(this.ground, this.mapSnap, 0, 0))
+      mesh.frustumCulled = false
+      mesh.layers.set(1)
+      this.mapGround = mesh
+      this.group.add(mesh)
+    }
     this.deck = cloudDeck((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 })
     this.group.add(this.deck)
-    if (BIOME === 'jungle') this.group.add(canopy(2000, 4400, this.ground, AUR_T))
+    if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
 
     const mesaMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, flatShading: true })
     const ICE = BIOME === 'ice', LAVA = BIOME === 'lava', FOREST = BIOME === 'forest' || BIOME === 'jungle', JUNGLE = BIOME === 'jungle'
@@ -2148,7 +2265,13 @@ export class World {
   /** `vel`: the camera's velocity (motion-aware LOD, src/lod.ts). */
   /** LOW: the middle terrain ring at a quarter of its triangles. */
   setTerrainLow(low: boolean): void {
+    this.ground.uDetail.value = low ? 0 : 1
+    // (LOW: a third of the pebbles — they are placed at random, so the first third are a third as dense.)
+    if (this.pebbles) this.pebbles.count = low ? 600 : 1800
+    if (this.canopy) (this.canopy.material as THREE.ShaderMaterial).uniforms.uLeaf.value = low ? 0 : 1
     if (this.ringMid) this.ringMid.visible = !low
+    if (this.ringNear) this.ringNear.visible = !low
+    if (this.ringNearLow) this.ringNearLow.visible = low
     if (this.ringMidLow) this.ringMidLow.visible = low
   }
   update(cam: THREE.Vector3, time: number, view?: THREE.PerspectiveCamera, vel?: THREE.Vector3): void {

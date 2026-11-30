@@ -34,7 +34,7 @@ export function lodFade(dx: number, dz: number, reach: number, v: LodView): numb
  * The quality tier's say over every LodPair: the score is scaled by `bias` (under 1: lighter shapes
  * nearer) and the refined close-up form can be switched off (weaker GPUs: it is ~16× the triangles).
  */
-export const LOD = { bias: 1, up: true, cut: 0 }
+export const LOD = { bias: 1, up: true, cut: 0, mid: false }
 // (`cut`: a score under which a shape is not drawn at all — a speck — dithered out over cut … 1.6 × cut.)
 const band = (a: number, lo: number, hi: number) => (a >= hi ? 1 : a <= lo ? 0 : (a - lo) / (hi - lo))
 
@@ -126,6 +126,20 @@ export function simplified(g: THREE.BufferGeometry, keep = 0.3): Promise<THREE.B
   if (!p) cache.set(g, (p = job('simplify', g, keep, () => simplifiedRaw(g, keep)).then((r) => r ?? g)))
   return p
 }
+const midCache = new Map<THREE.BufferGeometry, Promise<THREE.BufferGeometry>>()
+/** LOW's near form of `g`: ~60% of its triangles, welded (indexed) — built off the main thread when first asked. */
+export function simplifiedMid(g: THREE.BufferGeometry): Promise<THREE.BufferGeometry> {
+  let p = midCache.get(g)
+  if (!p) midCache.set(g, (p = job('simplify', g, 0.6, () => simplifiedRaw(g, 0.6)).then((r) => r ?? g)))
+  return p
+}
+const pairs: LodPair[] = []
+/** LOW (or the governor's lightest detail): every shape's full form drawn as its 60% twin (LodPair.applyMid). */
+export function setLodMid(on: boolean): void {
+  if (LOD.mid === on) return
+  LOD.mid = on
+  for (const p of pairs) p.applyMid()
+}
 /**
  * Swapping a finished shape in uploads it to the GPU on the next draw: at most one a frame (the frame
  * loop calls `drainSwaps`), so a batch of results landing together is not one long frame.
@@ -164,7 +178,23 @@ export class LodPair {
   private kh = 0
   private kl = 0
   private ku = 0
+  private readonly src: THREE.BufferGeometry
+  private hiFull: THREE.BufferGeometry | null = null
+  private hiMid: THREE.BufferGeometry | null = null
+  private midAsked = false
+  /** LOW: the full form's slot draws the 60% twin (the full shapes of MONSOON's groves are 15–23k vertices each,
+   *  non-indexed: on a weak GPU, a third of its frame). Asked for the first time it is built; until then, full. */
+  applyMid(): void {
+    if (!this.hiFull) return
+    if (LOD.mid && !this.midAsked) {
+      this.midAsked = true
+      void simplifiedMid(this.src).then((g) => swapLater(() => { if (g === this.src) return; const v = view(g); v.setAttribute('aKeep', this.keepHi); this.hiMid = v; this.applyMid() }))
+    }
+    this.hi.geometry = LOD.mid && this.hiMid ? this.hiMid : this.hiFull
+  }
   constructor(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number) {
+    this.src = geo
+    pairs.push(this)
     const n = Math.max(1, capacity)
     const make = (g: THREE.BufferGeometry, keep: THREE.InstancedBufferAttribute) => {
       g.setAttribute('aKeep', keep)
@@ -179,6 +209,8 @@ export class LodPair {
     this.keepLo = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage)
     this.keepUp = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage)
     this.hi = make(view(geo), this.keepHi)
+    this.hiFull = this.hi.geometry
+    if (LOD.mid) this.applyMid()
     // The close-up form, built off the boot path (until then it draws the full shape).
     this.up = make(view(geo), this.keepUp)
     void refined(geo).then((g) => swapLater(() => { const r = view(g); r.setAttribute('aKeep', this.keepUp); this.up.geometry = r }))

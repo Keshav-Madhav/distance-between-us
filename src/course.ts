@@ -957,6 +957,11 @@ export class Course {
   /** How sharply the line turns at each index (rad per metre). */
   readonly curv: Float32Array
   private readonly beamMesh!: THREE.InstancedMesh
+  /** The pylons and their lit tips, every one's matrix (the meshes draw only a window of them: see cullTo). */
+  private pyAll: Float32Array | null = null
+  private pyIdx: Int32Array | null = null
+  private pyMeshes: THREE.InstancedMesh[] = []
+  private pyWin = [-1, -1]
   private readonly towerLights!: THREE.InstancedMesh
   private readonly curtain!: THREE.Mesh
   private readonly curtainMat!: THREE.ShaderMaterial
@@ -1289,6 +1294,14 @@ export class Course {
       }
     }
     for (const im of [pylons, tips]) { im.frustumCulled = false; im.count = pi; this.group.add(im) }
+    // (Every pylon's matrix kept; only those near you drawn — cullTo. All 1,182 of FROSTLINE's were drawn every
+    //  frame, in the view and again in the map: on a weak GPU a tenth of the frame, for posts 7 m tall that are
+    //  sub-pixel past a few km.)
+    this.pyAll = Float32Array.from((pylons.instanceMatrix.array as Float32Array).subarray(0, pi * 16))
+    this.pyIdx = new Int32Array(pi)
+    { let k = 0; for (let i = 0; i < n; i += pylonEvery) { this.pyIdx[k++] = i; this.pyIdx[k++] = i } }
+    this.pyCol = Float32Array.from((tips.instanceColor!.array as Float32Array).subarray(0, pi * 3))
+    this.pyMeshes = [pylons, tips]
     // CINDER: the route's edges were lost on its dark ash floor in the haze (pylons every 320 m read as
     // a few specks). Low glowing markers every 80 m along both edges — amber left, white right, like the
     // pylon tips — so the edges stream past.
@@ -1654,6 +1667,29 @@ export class Course {
   }
 
   /** Light the gates: `next` bright (pulsing), the finish orange, the rest dim. */
+  private pyCol: Float32Array | null = null
+  /** Draw the pylons from 2 km behind course index `i` to 8 km ahead of it (and the map's window: it shows less). */
+  cullTo(i: number): void {
+    const A = this.pyAll, I = this.pyIdx
+    if (!A || !I) return
+    const lo = i - 50, hi = i + 200
+    // (Rewritten only when the window gains or loses a pylon: every 320 m.)
+    let a = 0, b = I.length
+    while (a < I.length && I[a] < lo) a++
+    b = a
+    while (b < I.length && I[b] <= hi) b++
+    if (a === this.pyWin[0] && b === this.pyWin[1]) return
+    this.pyWin[0] = a; this.pyWin[1] = b
+    for (const im of this.pyMeshes) {
+      const M = im.instanceMatrix.array as Float32Array
+      M.set(A.subarray(a * 16, b * 16), 0)
+      im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, (b - a) * 16); im.instanceMatrix.needsUpdate = true
+      if (im.instanceColor && this.pyCol) { (im.instanceColor.array as Float32Array).set(this.pyCol.subarray(a * 3, b * 3), 0); im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, (b - a) * 3); im.instanceColor.needsUpdate = true }
+      im.count = b - a
+      im.visible = b > a
+    }
+  }
+
   update(next: number, time: number, finalLap: boolean): void {
     if (this.def.air) return
     const K = this.cps.length

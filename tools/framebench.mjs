@@ -23,6 +23,7 @@ async function one(port, c) {
     window.requestAnimationFrame = (cb) => window.__freeze ? (held.push(cb), 0) : raf(cb)
     window.__thaw = () => { window.__freeze = false; for (const cb of held.splice(0)) raf(cb) }
   })
+  if (process.env.SCALE) await p.addInitScript((s) => { window.__scale = s }, process.env.SCALE)
   await p.goto(`http://localhost:${port}/?course=${c}&q=${Q}&fixed=1`)
   await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 })
   if (CPU > 1) { const cdp = await ctx.newCDPSession(p); await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU }) }
@@ -32,6 +33,8 @@ async function one(port, c) {
     // Real frames first so lazy work (shader compiles, LOD settles, idle queues) is done.
     g.hold(false); await new Promise((r) => setTimeout(r, 2500)); g.hold(true)
     await new Promise((r) => setTimeout(r, 300)); window.__freeze = true; await new Promise((r) => setTimeout(r, 100))
+    // SCALE=1: the scene drawn at the tier's whole resolution (no speed LOD or governor trim) — builds compared pixel for pixel.
+    if (window.__scale) g.post.setScale(+window.__scale)
     const gl = g.renderer.getContext(), px = new Uint8Array(4); let best = 1e9
     for (let r = 0; r < 8; r++) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = performance.now(); for (let i = 0; i < 30; i++) (g.drawFrame ?? g.draw)(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); best = Math.min(best, (performance.now() - t) / 30) }
     // CPU: the same draws, timed without waiting for the GPU (submission only).

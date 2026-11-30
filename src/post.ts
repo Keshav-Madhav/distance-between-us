@@ -249,8 +249,12 @@ export class Post {
     this.final.uniforms.uAspect.value = w / h
     this.final.uniforms.uTexel.value.set(1 / (w * pixelRatio), 1 / (h * pixelRatio))
     this.full.set(Math.max(1, Math.floor(w * pixelRatio)), Math.max(1, Math.floor(h * pixelRatio)))
-    this.floor = Math.min(1, Math.max(0.55, 1.1 / pixelRatio))
+    // (Below ~1.1 drawn pixels per screen pixel — a 1x screen on any tier, or LOW anywhere — the floor was 1: the
+    //  speed LOD and the governor's trim were off on exactly the weak machines. There, down to `minScale`.)
+    this.floor = 1.1 / pixelRatio > 1 ? this.minScale : Math.max(0.55, 1.1 / pixelRatio)
   }
+  /** The floor on a screen already drawn under ~1.1 pixels per pixel (main.ts, by tier). */
+  minScale = 0.85
 
   /** Fraction of the full resolution the scene is drawn at this frame (floor … 1). */
   setScale(s: number): void { this.scale = Math.min(1, Math.max(this.floor, s)) }

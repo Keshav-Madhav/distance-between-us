@@ -281,8 +281,20 @@ export class Scatter {
   private readonly track: { tTrack: { value: THREE.Texture | null }; uTrackBox: { value: THREE.Vector4 }; uTrackOn: { value: number } }
   /** Extra lens clearance for big props, growing with speed (m). */
   private readonly nearAdd = { value: 0 }
-  constructor(track: { tTrack: { value: THREE.Texture | null }; uTrackBox: { value: THREE.Vector4 }; uTrackOn: { value: number } }) {
+  /** The placement pass (place): each cell of every kind placed once a frame into a float texture, read by the
+   *  props' vertices with one fetch. (Each vertex of each prop placed its prop again — hashes, the wear map, the
+   *  rivers, the terrain: a shrub's 420 vertices did it 420 times. On a weak GPU the scatter was a sixth of the frame.)
+   *  Off where float targets cannot be drawn to: the vertices place themselves, as before. */
+  private readonly tex: boolean
+  private readonly slots: { kU: Record<string, { value: THREE.Vector4 }>; grid: number; row: number; lod: { radius: { value: number }; cell: number } }[] = []
+  private readonly tScatP = { value: null as THREE.Texture | null }
+  private placeRT: THREE.WebGLRenderTarget | null = null
+  private placeMesh: THREE.Mesh | null = null
+  private readonly placeScene = new THREE.Scene()
+  private readonly placeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  constructor(track: { tTrack: { value: THREE.Texture | null }; uTrackBox: { value: THREE.Vector4 }; uTrackOn: { value: number } }, floatTargets = false) {
     this.track = track
+    this.tex = floatTargets
     // (Code ships with the same kind set per world: one material per kind keeps the shaders' seeds apart.)
     for (const k of KINDS[MOUNTAIN_PAGE ? 'mountain' : BIOME] ?? []) {
       this.group.add(this.mesh(k))
@@ -323,6 +335,7 @@ export class Scatter {
     const noEdge = river || !!k.debris
     const wornClear = !(k.debris || (river && k.name !== 'reeds'))
     const kU = {
+      uScatG: { value: new THREE.Vector2(k.grid, 0) },
       uK1: { value: new THREE.Vector4(k.cell, k.seed, k.density, k.tilt ?? 0) },
       uK2: { value: new THREE.Vector4(k.scale[0], k.scale[1], k.scale[1] * 3, nearOf(k)) },
       // noEdge, wornClear, river mode (0 keep off rivers, 1 only on rivers, 2 anywhere — POLAR SHELF's are frozen), far-only
@@ -330,9 +343,16 @@ export class Scatter {
       // near part (0 none, 1 the refined near ring, 2 a solid kind's main field: skips that ring), bigger lens clearance at speed
       uK4: { value: new THREE.Vector4(near ? 1 : SOLID.has(k.name) && !k.glow ? 2 : 0, BIGNEAR(k) ? 1 : 0, 0, 0) },
     }
+    // (Its row in the placement texture: the kind's own; a near twin shares its kind's.)
+    if (!near) {
+      const row = this.slots.reduce((a, q) => a + q.grid, 0)
+      kU.uScatG.value.y = row
+      this.slots.push({ kU: kU as unknown as Record<string, { value: THREE.Vector4 }>, grid: k.grid, row, lod: { radius, cell: k.cell } })
+    } else kU.uScatG.value.y = this.slots[this.slots.length - 1].row
     const prev = mat.onBeforeCompile
     mat.onBeforeCompile = (s, r) => {
       prev.call(mat, s, r)
+      if (this.tex) s.uniforms.tScatP = this.tScatP
       s.uniforms.uScatCam = this.cam
       s.uniforms.uScatR = radius
       s.uniforms.uScatC = centre
@@ -356,7 +376,9 @@ uniform vec4 uTrackBox;
 uniform float uTrackOn;
 uniform float uNearAdd;
 uniform vec4 uK1, uK2, uK3, uK4;
+uniform vec2 uScatG;
 uniform vec4 uCrater;
+${this.tex ? 'uniform highp sampler2D tScatP;' : ''}
 float scHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 vec3 scPos; float scS; float scA; float scT;`
       const place = `{
@@ -393,9 +415,25 @@ vec3 scPos; float scS; float scA; float scT;`
         float nearD = uK2.w + uK4.y * uNearAdd;
         scS *= smoothstep(nearD, nearD + 16.0, distance(scPos, cameraPosition));
       }`
+      // The placement pass's result for this cell (place): where, and how big before the field's edge, the near
+      // ring and the lens are applied — those are this mesh's own.
+      const placeTex = `{
+        float cellM = uK1.x, sd = uK1.y;
+        vec2 c = floor(uScatC / cellM) + aCell;
+        vec4 P = texelFetch(tScatP, ivec2(floor(aCell + uScatG.x * 0.5 + 0.5)) + ivec2(0, int(uScatG.y)), 0);
+        float d = length(P.xz - uScatC);
+        float keep = (1.0 - smoothstep(uScatR * 0.72, uScatR * 0.96, d)) * uScatOn;
+        if (uK4.x > 0.5) keep *= uK4.x < 1.5 ? 1.0 - step(uNearR, d) : step(uNearR, d);
+        scS = P.w * keep;
+        scA = scHash(c * 1.7 + sd + 5.1) * 6.2832;
+        scT = (scHash(c * 0.73 + sd + 9.7) - 0.5) * uK1.w;
+        scPos = P.xyz;
+        float nearD = uK2.w + uK4.y * uNearAdd;
+        scS *= smoothstep(nearD, nearD + 16.0, distance(scPos, cameraPosition));
+      }`
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\n${head}`)
-        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${place}\n{ float ca = cos(scA), sa = sin(scA); objectNormal.xz = mat2(ca, -sa, sa, ca) * objectNormal.xz; }`)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${this.tex ? placeTex : place}\n{ float ca = cos(scA), sa = sin(scA); objectNormal.xz = mat2(ca, -sa, sa, ca) * objectNormal.xz; }`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           float ca = cos(scA), sa = sin(scA);
@@ -406,7 +444,7 @@ vec3 scPos; float scS; float scA; float scT;`
         }`)
       if (k.glow) {
         // (Basic material has no beginnormal include before begin_vertex in every three version: place it here too.)
-        s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `${place}\n#include <begin_vertex>`)
+        s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `${this.tex ? placeTex : place}\n#include <begin_vertex>`)
       }
     }
     if (!k.glow) {
@@ -419,12 +457,91 @@ vec3 scPos; float scS; float scA; float scT;`
         s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${lift.toFixed(2)};`)
       }
     }
-    mat.customProgramCacheKey = () => `scatter-${BIOME}${k.glow ? '-glow' : ''}`
+    mat.customProgramCacheKey = () => `scatter-${BIOME}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}`
     const m = new THREE.Mesh(g, mat)
     m.frustumCulled = false
     m.renderOrder = 0
     if (near) this.nears[this.nears.length - 1].mesh = m
     return m
+  }
+
+  /**
+   * The placement pass: every kind's cells round the camera placed once — whether a prop stands there, where, how
+   * big, the terrain under it — into one float texture (a block of rows per kind, one draw for all of them); the
+   * props' vertices read it (placeTex). Only the cells the field can reach this frame are worked (the rest of each
+   * block returns at once). Call after update(), before the frame is drawn.
+   */
+  place(renderer: THREE.WebGLRenderer): void {
+    if (!this.tex || !this.group.visible) return
+    const N = this.slots.length
+    if (!this.placeRT) {
+      const W = Math.max(...this.slots.map((q) => q.grid)), H = this.slots.reduce((a, q) => a + q.grid, 0)
+      this.placeRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false })
+      this.tScatP.value = this.placeRT.texture
+      const arr = () => ({ value: Array.from({ length: N }, () => new THREE.Vector4()) })
+      const mat = new THREE.ShaderMaterial({
+        defines: { NK: N },
+        uniforms: { uKA: arr(), uKB: arr(), uKC: arr(), uKD: arr(), uKG: arr(), uScatC: this.cam, uScatView: this.view, tTrack: this.track.tTrack, uTrackBox: this.track.uTrackBox, uTrackOn: this.track.uTrackOn, uCrater: CRATER_U.uCrater, ...MOUND_U },
+        vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          ${TERRAIN_GLSL}
+          uniform vec4 uKA[NK], uKB[NK], uKC[NK], uKD[NK], uKG[NK];
+          uniform vec2 uScatC;
+          uniform vec3 uScatView;
+          uniform sampler2D tTrack;
+          uniform vec4 uTrackBox;
+          uniform float uTrackOn;
+          uniform vec4 uCrater;
+          float scHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+          void main() {
+            vec2 fc = floor(gl_FragCoord.xy);
+            int k = 0;
+            for (int i = 1; i < NK; i++) if (fc.y >= uKG[i].y) k = i;
+            vec4 K1 = uKA[k], K2 = uKB[k], K3 = uKC[k], G = uKG[k];
+            vec2 aCell = vec2(fc.x, fc.y - G.y) - G.x * 0.5;
+            // (Past the field's reach this frame — or past the kind's own block: nothing.)
+            if (fc.x >= G.x || max(abs(aCell.x + 0.5), abs(aCell.y + 0.5)) > G.z) { gl_FragColor = vec4(0.0, -1e4, 0.0, 0.0); return; }
+            float cellM = K1.x, sd = K1.y;
+            vec2 c = floor(uScatC / cellM) + aCell;
+            float h1 = scHash(c + sd), h2 = scHash(c * 1.7 + sd + 5.1), h3 = scHash(c * 0.73 + sd + 9.7);
+            vec2 xz = (c + vec2(h2, h3)) * cellM;
+            vec2 wuv = (xz - uTrackBox.xy) / uTrackBox.zw;
+            vec3 wear = (uTrackOn > 0.01 && wuv.x > 0.0 && wuv.y > 0.0 && wuv.x < 1.0 && wuv.y < 1.0) ? texture2D(tTrack, wuv).rgb : vec3(0.0);
+            float edge = K3.x > 0.5 ? 0.0 : smoothstep(0.02, 0.15, wear.r) * (1.0 - smoothstep(0.25, 0.6, wear.r));
+            float dens = K3.x > 0.5 ? K1.z : min(0.95, K1.z * (1.0 + 2.0 * edge));
+            float keep = step(h1, dens);
+            if (K3.y > 0.5) keep *= 1.0 - smoothstep(0.25, 0.6, wear.r);
+            if (uCrater.w > 0.5 && length(xz - uCrater.xy) < uCrater.z * 1.4) keep = 0.0;
+            if (K3.w > 0.5) keep *= 1.0 - smoothstep(0.05, 0.4, wear.b);
+            { vec2 dv = xz - uScatC; float dl = length(dv);
+              if (dl > 40.0 && dot(dv, uScatView.xy) < (uScatView.z - K2.z / dl) * dl) keep = 0.0; }
+            if (keep > 0.0) {
+              if (K3.z < 0.5) keep *= 1.0 - smoothstep(0.08, 0.2, riverAt(xz));
+              else if (K3.z < 1.5) keep *= smoothstep(0.25, 0.45, riverAt(xz));
+            }
+            float scS = mix(K2.x, K2.y, fract(h1 * 13.7)) * keep * (1.0 + 0.7 * edge * (1.0 - K3.w));
+            gl_FragColor = vec4(xz.x, keep > 0.0 ? groundH(xz) - 0.04 : -1e4, xz.y, scS);
+          }`,
+      })
+      this.placeMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat)
+      this.placeMesh.frustumCulled = false
+      this.placeScene.add(this.placeMesh)
+    }
+    const u = (this.placeMesh!.material as THREE.ShaderMaterial).uniforms
+    for (let i = 0; i < N; i++) {
+      const q = this.slots[i]
+      u.uKA.value[i].copy(q.kU.uK1.value); u.uKB.value[i].copy(q.kU.uK2.value); u.uKC.value[i].copy(q.kU.uK3.value); u.uKD.value[i].copy(q.kU.uK4.value)
+      // (Its reach this frame in cells — the field's radius or the near ring's, whichever is wider — and a margin.)
+      const reach = Math.max(q.lod.radius.value, this.nearR.value) / q.lod.cell + 2
+      u.uKG.value[i].set(q.grid, q.row, Math.min(q.grid / 2, reach), 0)
+    }
+    const prev = renderer.getRenderTarget(), auto = renderer.autoClear
+    renderer.autoClear = false
+    renderer.setRenderTarget(this.placeRT)
+    renderer.render(this.placeScene, this.placeCam)
+    renderer.setRenderTarget(prev)
+    renderer.autoClear = auto
   }
 
   /** Follow the camera; hidden in space and when the world fades out. */

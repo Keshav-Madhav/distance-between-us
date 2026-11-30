@@ -25,13 +25,14 @@ import { AirTrack, makeHeads, makePlasma } from './airtrack'
 import { mountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
 import { seracField, seracGeometry, seracProf } from './icefall'
+import { placeSupported, setFloatTargets } from './placepass'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
 import { Input } from './input'
 import { Post } from './post'
 import { Scatter } from './scatter'
-import { LOD, drainSwaps } from './lod'
+import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { BIOME, biomeOf, type Biome, CRATER_U, DUST, GREEN, groundH, LAND, landH, landOn, setLand, SUN_DIR, WORLD_FADE } from './terrain'
@@ -321,6 +322,8 @@ loadBar.style.width = '10%'
 // ───────────────────────── renderer ─────────────────────────
 const canvas = $<HTMLCanvasElement>('#game')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true })
+// (Placement passes — src/placepass.ts — where float targets can be drawn to: before the world builds its shaders.)
+setFloatTargets(renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float'))
 renderer.info.autoReset = false
 // (Shader error checks off in a release build: on a program's first use they read its log, which forces
 // the driver to finish it there and then — a stall mid-race. Development builds keep them.)
@@ -658,7 +661,8 @@ if (BIOME !== 'desert') {
 }
 scene.add(world.group)
 // Near-field scatter: harmless ground clutter round the camera (pebbles, grass, scrub, mounds, vents, flags).
-const scatter = new Scatter(world.ground)
+// (Its placement pass needs float render targets: WebGL2 with EXT_color_buffer_float, nearly every GPU.)
+const scatter = new Scatter(world.ground, placeSupported())
 const _cf = new THREE.Vector3()
 /** The camera's look direction flattened onto the ground (unit, or zero looking straight down). */
 function camFwdFlat(): THREE.Vector3 {
@@ -3165,6 +3169,8 @@ const FREE_HINTS = ['<b>W · SHIFT</b>THROTTLE · BURNER (GROUND AND AIR)', '<b>
 function camBlendStart(): void { camFromOff.subVectors(camera.position, renderPos); camFromQ.copy(camera.quaternion); camBlend = 1 }
 /** AVALANCHE's intro is on (the grid, before the count): its shot, then the swing round behind you. */
 let avIntro = false
+/** The snow bar's last fill (%). */
+let avalK = -1
 const _ip = new THREE.Vector3(), _id = new THREE.Vector3(), _id2 = new THREE.Vector3(), _idC = new THREE.Vector3()
 const _iCc = new THREE.Vector3(), _iQc = new THREE.Quaternion(), _iL = [0, 0, 0, 0]
 const ease3 = (k: number) => k * k * (3 - 2 * k)
@@ -3874,11 +3880,15 @@ function applyDetail(): void {
   scatter.rangeK = (t.scatter ?? 1) * (d >= 3 ? 0.6 : d >= 2 ? 0.8 : 1)
   scatter.nearOn = (t.near ?? true) && d < 1
   world.setTerrainLow(tier === 'low' || d >= 3)
+  setLodMid(tier === 'low' || d >= 3)
   // (Each detailed ship is ~12 draws: at a race start the whole field is near — 120 draws on LOW.)
   CRAFT_LOD.far = tier === 'low' || d >= 3 ? 180 : d >= 2 ? 350 : 600
 }
 function applyTier(): void {
   const t = TIERS[tier]
+  // (Where the scene is already drawn under ~1.1 pixels per screen pixel: how far the speed LOD and the governor may
+  //  still take it — LOW furthest, a weak machine's first relief.)
+  post.minScale = tier === 'low' ? 0.7 : tier === 'medium' ? 0.8 : 0.85
   post.setSamples(t.samples)
   post.bloom.enabled = t.bloom
   fx.smoke.density = t.density
@@ -5074,6 +5084,8 @@ function frame(now: number): void {
 
   const me = race.racers[0]
   course.curtainK = avIntro ? 1 - THREE.MathUtils.smoothstep(race.countdown, 3, 3 + AVAL_SETTLE) : 1
+  // (The pylons near you only — the camera is never far from your ship on a course.)
+  course.cullTo(me.idx)
   course.update(mode === 'race' ? me.next : -1, time, false)
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
@@ -5092,7 +5104,9 @@ function frame(now: number): void {
     document.body.classList.toggle('avalbar', Number.isFinite(gap))
     if (Number.isFinite(gap)) {
       setText(av.querySelector('span')!, `AVALANCHE  ${gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'}`)
-      ;(av.querySelector('b') as HTMLElement).style.setProperty('--k', `${Math.round(100 * (1 - THREE.MathUtils.smoothstep(gap, 300, 6000)))}%`)
+      // (Written only when it changes: a style write a frame restyles the HUD every frame.)
+      const kk = Math.round(100 * (1 - THREE.MathUtils.smoothstep(gap, 300, 6000)))
+      if (kk !== avalK) { avalK = kk; (av.querySelector('b') as HTMLElement).style.setProperty('--k', `${kk}%`) }
       av.classList.toggle('near', gap < 2500 && gap >= 900)
       av.classList.toggle('close', gap < 900)
     }
@@ -5145,6 +5159,8 @@ function frame(now: number): void {
   pm('fx+trails')
   world.update(camera.position, time, camera, mode === 'title' ? undefined : player.vel)
   scatter.update(camera.position, !scatterForceOff && BIOME !== 'space' && WORLD_FADE.uWorldFade.value.y < 0.5 && camera.position.y - groundH(camera.position.x, camera.position.z) < 2500, mode === 'title' ? 0 : player.mach, ...viewCone())
+  scatter.place(renderer)
+  world.placeCanopy(renderer, camera.position)
   pm('world+scatter')
   updateTips(realDt)
   const G = world.ground
@@ -5211,7 +5227,8 @@ function frame(now: number): void {
     dynScale += (want - dynScale) * Math.min(1, realDt * 2.5)
     post.setScale(dynScale)
   }
-  DETAIL_U.uDetail.value = mode === 'title' ? 1 : 1 - THREE.MathUtils.smoothstep(player.mach, 1.5, 5)
+  // (Not on LOW: nine noise lookups a pixel on every rock and prop near you, a grain its resolution cannot show.)
+  DETAIL_U.uDetail.value = tier === 'low' ? 0 : mode === 'title' ? 1 : 1 - THREE.MathUtils.smoothstep(player.mach, 1.5, 5)
   P.uSharpen.value = settings.sharp + Math.min(0.6, (1 - renderScale * dynScale) * 0.9)
   // (VERDANT a stop under: its pale grass and bright sky washed out, the craft lost in the bloom.)
   // BLUE HOLLOW: under the roof the day outside is a glow at the cave mouths, not light on everything — the
@@ -5959,7 +5976,8 @@ function renderMapImage(): void {
     mapLayersSet = true
     for (const o of world.group.children) {
       const m = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined
-      if (o === world.sky || o === world.hills || m?.uniforms?.uTile) continue
+      // (Not the view's terrain rings: the map has its own ground — world.mapGround, on layer 1 alone.)
+      if (o === world.sky || o === world.hills || m?.uniforms?.uTile || world.isRing(o) || o === world.mapGround) continue
       o.layers.enable(1)
     }
     course.group.traverse((o) => {
@@ -5980,6 +5998,7 @@ function renderMapImage(): void {
   mapCam.up.set(mapView.fx, 0, mapView.fz)
   // (Above the highest ground there is: AVALANCHE's ridges stand over 5 km, and at 4 km the map was cut off black.)
   mapCam.position.set(mapView.cx, MOUNTAIN ? 9000 : 4000, mapView.cz)
+  world.mapGroundAt(mapView.cx, mapView.cz)
   mapCam.lookAt(mapView.cx, 0, mapView.cz)
   mapCam.updateProjectionMatrix()
   renderer.setRenderTarget(mapRT)
