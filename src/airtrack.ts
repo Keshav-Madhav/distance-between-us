@@ -26,17 +26,17 @@ const MAX_CURTAINS = 8
  *  finish when it is next. */
 const RING_VERT = /* glsl */ `
   attribute float aKind;
-  varying vec2 vUv; varying float vK; varying vec3 vN; varying vec3 vV;
+  varying vec2 vUv; varying float vK; varying vec3 vN; varying vec3 vV; varying float vD;
   void main() {
     vUv = uv; vK = aKind;
     mat4 m = modelMatrix * instanceMatrix;
     vec4 mv = viewMatrix * m * vec4(position, 1.0);
-    vN = normalize(mat3(viewMatrix) * mat3(m) * normal); vV = normalize(-mv.xyz);
+    vN = normalize(mat3(viewMatrix) * mat3(m) * normal); vV = normalize(-mv.xyz); vD = length(mv.xyz);
     gl_Position = projectionMatrix * mv;
   }`
 const RING_FRAG = /* glsl */ `
   uniform float uT;
-  varying vec2 vUv; varying float vK; varying vec3 vN; varying vec3 vV;
+  varying vec2 vUv; varying float vK; varying vec3 vN; varying vec3 vV; varying float vD;
   void main() {
     float k = vK;
     vec3 col = k > 4.5 ? vec3(6.0, 3.0, 0.5) : k > 3.5 ? vec3(0.22, 0.3, 0.38) : k > 2.5 ? vec3(3.2, 1.6, 0.35) : k > 1.5 ? vec3(0.5, 1.7, 2.7) : k > 0.5 ? vec3(0.7, 3.4, 5.6) : vec3(0.75, 0.9, 1.15);
@@ -44,23 +44,25 @@ const RING_FRAG = /* glsl */ `
     // Dashes chasing round the ring.
     float d = fract(vUv.x * 48.0 - uT * (hot ? 2.2 : 0.35));
     float dash = smoothstep(0.0, 0.06, d) * smoothstep(0.62, 0.5, d);
-    // The tube's edges (seen edge-on, a ring of light).
-    float rim = pow(1.0 - abs(dot(vN, vV)), 1.6);
+    // The tube's edges (seen edge-on, a ring of light). (Clamped: a far ring's tube is under a pixel, its varyings
+    // read off the triangle, and pow() of a hair under zero is NaN — every far ring drew as a black dotted circle.)
+    float rim = pow(clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 1.6);
     // Four strobes at its quarters.
     float q = fract(vUv.x * 4.0 + 0.002), qd = min(q, 1.0 - q);
     float strobe = smoothstep(0.012, 0.0, qd) * (hot ? step(0.45, fract(uT * 1.6)) : 0.35);
     vec3 c = col * (0.22 + 0.5 * rim + 0.85 * dash * (0.5 + 0.5 * rim)) + vec3(3.5, 4.0, 4.5) * strobe;
-    gl_FragColor = vec4(c, 1.0);
+    // (Faded close to the eye: flown past near its rim, the tube filled the view in a cyan blaze.)
+    gl_FragColor = vec4(c * smoothstep(150.0, 2200.0, vD), 1.0);
   }`
 /** The next ring's membrane: a faint field across it — ripples running inward, spokes, brighter to its rim. */
 const MEMB_FRAG = /* glsl */ `
-  uniform float uT; uniform vec3 uCol; varying vec2 vP;
+  uniform float uT; uniform vec3 uCol; uniform float uA; varying vec2 vP;
   void main() {
     float r = length(vP);
     float ripple = pow(0.5 + 0.5 * sin(r * 30.0 + uT * 7.0), 8.0);
     float spokes = pow(abs(sin(atan(vP.y, vP.x) * 12.0 + uT * 0.4)), 60.0);
     float a = (0.025 + 0.11 * ripple + 0.05 * spokes) * (0.25 + 0.75 * smoothstep(0.35, 1.0, r)) * smoothstep(1.0, 0.96, r);
-    gl_FragColor = vec4(uCol * a, 1.0);
+    gl_FragColor = vec4(uCol * a * uA, 1.0);
   }`
 /** Streaks: a quad stretched along a direction by uLen (m), a set width, glowing across, faded at its ends.
  *  The corridor's beacons (along the line, pulses racing on ahead) and the dust round you (along your travel). */
@@ -143,7 +145,9 @@ export class AirTrack {
     const tor = new THREE.TorusGeometry(1, 0.03, 12, 240)
     this.kinds = new THREE.InstancedBufferAttribute(new Float32Array(K), 1)
     tor.setAttribute('aKind', this.kinds)
-    this.ringMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 } }, vertexShader: RING_VERT, fragmentShader: RING_FRAG })
+    // (Light, added — never a solid tube: opaque, the far rings' dim gaps between dashes drew dark dashed
+    //  circles over the aurora.)
+    this.ringMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 } }, vertexShader: RING_VERT, fragmentShader: RING_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
     this.rings = new THREE.InstancedMesh(tor, this.ringMat, K)
     this.rings.frustumCulled = false
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(R, R, R), p = new THREE.Vector3()
@@ -156,7 +160,7 @@ export class AirTrack {
     // The next ring's membrane, and the flash a ring gives as you go through.
     this.membMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uT: { value: 0 }, uCol: { value: new THREE.Color(0.5, 2.2, 3.4) } },
+      uniforms: { uT: { value: 0 }, uA: { value: 1 }, uCol: { value: new THREE.Color(0.5, 2.2, 3.4) } },
       vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: MEMB_FRAG,
     })
@@ -195,12 +199,12 @@ export class AirTrack {
       this.group.add(this.dust.mesh)
     }
 
-    // ── the curtains: one in each gap between the gates of the curtain section (u 0.04–0.24) ──
+    // ── the curtains: one in each gap between the gates of the course's curtain sections ──
     const u0 = (i: number) => (i - c.startI) / (c.finishI - c.startI)
     let k = 0
     for (let g = 0; g < K - 1 && this.curtains.length < MAX_CURTAINS; g++) {
       const i = Math.round((c.cps[g].i + c.cps[g + 1].i) / 2), u = u0(i)
-      if (u < 0.04 || u > 0.24) continue
+      if (!(c.def.air?.curtainU ?? []).some(([a, b]) => u >= a && u <= b)) continue
       const [tx, tz] = c.tangent(i)
       // The fold sits above the line or below it, in turn: you climb or dip to catch it.
       const hf = py[i] + (k % 2 === 0 ? -6000 : 6000)
@@ -218,10 +222,11 @@ export class AirTrack {
       U.uCurtC.value[j].set(t.half / 1000, t.amp / 1000, t.wave / 1000, t.ph)
     })
 
-    // ── the debris: a broken station's ice strewn along the climb (u 0.80–0.92) ──
+    // ── the debris: a broken station's ice strewn along the course's ice section ──
     let seed = 99173
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    for (let i = c.startI + Math.round(0.8 * (c.finishI - c.startI)); i < c.startI + 0.92 * (c.finishI - c.startI); i += 30) {
+    const [iu0, iu1] = c.def.air?.iceU ?? [2, 2]
+    for (let i = c.startI + Math.round(iu0 * (c.finishI - c.startI)); i < c.startI + iu1 * (c.finishI - c.startI); i += 30) {
       for (let n = rnd() < 0.5 ? 1 : 2; n > 0; n--) {
         const [tx, tz] = c.tangent(i)
         // Most well off the line (scenery that rushes past); some across it (to dodge).
@@ -247,7 +252,7 @@ export class AirTrack {
   /** Light the rings: the next bright and pulsing, the one after dimmer, the finish gold, passed ones faint. */
   /** Each frame: the rings lit (the next, the one after, the finish, passed), the next one's membrane, a pass's
    *  flash; the corridor's streaks as long as your speed draws them; the dust along your travel (orange in the air). */
-  update(next: number, time: number, vel: THREE.Vector3, rho: number, dt: number): void {
+  update(next: number, time: number, vel: THREE.Vector3, rho: number, dt: number, eye?: THREE.Vector3): void {
     const c = this.course, K = c.cps.length, kd = this.kinds.array as Float32Array
     let dirty = false
     for (let k = 0; k < K; k++) {
@@ -262,6 +267,10 @@ export class AirTrack {
       this.membrane.position.set(g.x, g.y, g.z)
       this.membrane.rotation.set(0, Math.atan2(g.tx, g.tz), 0)
       this.membMat.uniforms.uT.value = time
+      // (Faded out as the eye nears its plane: going through, the disc filled the screen for a frame — a cyan
+      //  flash at every ring.)
+      const dp = eye ? Math.abs((eye.x - g.x) * g.tx + (eye.z - g.z) * g.tz) : 1e9
+      this.membMat.uniforms.uA.value = THREE.MathUtils.smoothstep(dp, 200, 3000)
       this.membMat.uniforms.uCol.value.setRGB(...((next === K - 1 ? [3.4, 1.7, 0.3] : [0.5, 2.2, 3.4]) as [number, number, number]))
     }
     if (this.flashT >= 0) {
@@ -347,7 +356,7 @@ export function makePlasma(): { mesh: THREE.Mesh; set: (heat: number, time: numb
     fragmentShader: /* glsl */ `
       uniform float uHeat, uT; varying vec3 vN; varying vec3 vV; varying float vZ;
       void main() {
-        float rim = pow(1.0 - abs(dot(vN, vV)), 3.5);
+        float rim = pow(clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 3.5);
         // Brightest at the nose, fading down the trailing shock; flickering, streaming.
         float nose = smoothstep(-0.45, 0.75, vZ);
         float fl = 0.75 + 0.25 * sin(uT * 41.0 + vZ * 11.0) * sin(uT * 27.0 - vZ * 5.0);
@@ -368,5 +377,47 @@ export function makePlasma(): { mesh: THREE.Mesh; set: (heat: number, time: numb
       mat.uniforms.uHeat.value = heat
       mat.uniforms.uT.value = time
     },
+  }
+}
+
+/** An ORBIT race's rivals seen from afar: a glowing head on each, a few pixels across at any range — at 10 km/s
+ *  half a second's gap is 5 km, where a ship is less than a pixel ("no rival ever appears on screen"). Faded
+ *  out within a kilometre or so, where the ship itself shows. */
+export function makeHeads(n: number): { points: THREE.Points; set(i: number, p: THREE.Vector3, col: THREE.Color, a: number): void; done(): void } {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 4)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('aCol', new THREE.BufferAttribute(col, 4))
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aCol; uniform float uPx; varying vec4 vCol;
+      void main() {
+        vCol = aCol;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        // (Larger close by, never under 7 px.)
+        gl_PointSize = uPx * clamp(9000.0 / max(1.0, -mv.z), 7.0, 16.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec4 vCol;
+      void main() {
+        vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q);
+        if (r > 1.0) discard;
+        float core = exp(-r * 9.0), halo = exp(-r * 2.6) * 0.45;
+        gl_FragColor = vec4((vCol.rgb * halo + vec3(1.0) * core) * vCol.a, 1.0);
+      }`,
+  })
+  const points = new THREE.Points(g, mat)
+  points.frustumCulled = false
+  points.renderOrder = 5
+  return {
+    points,
+    set(i, p, c, a) {
+      pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z
+      col[i * 4] = c.r * 1.6; col[i * 4 + 1] = c.g * 1.6; col[i * 4 + 2] = c.b * 1.6; col[i * 4 + 3] = a
+    },
+    done() { g.attributes.position.needsUpdate = true; g.attributes.aCol.needsUpdate = true },
   }
 }

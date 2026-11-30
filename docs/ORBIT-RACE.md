@@ -19,53 +19,81 @@ the curved limb, the star), and is listed under ORBIT in the menu (`menuWorldOf`
 under its own light (`aurora` in terrain.ts): the sun ~4° under the horizon, so the planet below is night,
 the aurora shows over the whole course, and the star stands over the limb when the skim turns toward it.
 
-## AURORA: one lap of the auroral oval (1,423 km, ~2:25)
+## AURORA: one lap of the auroral oval (1,423 km, ~2:15)
 Aurorae hang in an oval round the pole, so the course is a loop — an ellipse 262 × 188 km round the world's
-origin (which keeps every position as close to it as the ground courses are). Sections by lap fraction u:
+origin, flown counter-clockwise from its flattest side. Every bend and slope is gentle enough to fly: its
+tightest turn is 135 km round, the dive's and the climb's curves ~47 km. (The first version had a ±3% slalom
+through the curtains and ±4–6 km ripples in height that needed 50–280 g to follow: no pilot could, the AI
+missed rings and the autopilot was told OFF COURSE. "The turns are unnecessary", the player, 2026-11-29.)
+Sections by lap fraction u:
 
 1. **The grid** — 250 km up: ten craft holding station behind the start ring, rows 700 m apart. At GO they
-   are launched along the line at orbital speed (about Mach 22; a perfect start, Mach 24.5).
-2. **The curtains** (u 0.03–0.25, 250 → 200 km, a gentle slalom) — four curtains of the aurora hung across
-   the course. Each is a wavy sheet 140 km across and 160 km tall; its bright fold, ±6 km off the line
-   (above, then below), is the boost: fly through it and it throws you on (+Mach 4).
-3. **The dive** (u 0.25–0.48, to 99 km) — altitude into speed.
-4. **The skim** (u 0.48–0.72, 95–103 km, rippling) — in the top of the air, heading into the dawn. Its dips
-   are the hot spots: about Mach 26 holds even at 95 km, Mach 34 at 103. Full heat burns you up.
-5. **The climb** (u 0.72–0.97, back to 250 km) — through a broken station's ice (u 0.80–0.92): ~250 chunks,
-   most well off the line (scenery that rushes past), some across it. Meeting one wrecks you.
+   are thrown to orbital speed in 1.2 s, from Mach 8 (about Mach 22; a perfect start, Mach 24.5).
+2. **The curtains** (u 0.04–0.25, 250 → 220 km) — four curtains of the aurora hung across the course. Each is a
+   wavy sheet 140 km across and 160 km tall; its bright fold, ±6 km off the line (above, then below), is the
+   boost: fly through it and it throws you on (+Mach 4).
+3. **The dive** (u 0.25–0.38, to 100 km in ~15 s, up to ~45°) — altitude into speed: about Mach 2.5.
+4. **The skim** (u 0.38–0.52) — one long dip to 95 km in the top of the air, heading into the dawn. About Mach
+   26 holds even at its bottom; ride the rings' top edge (2.5 km higher, the air 30% thinner) to carry more.
+5. **The climb** (u 0.52–0.66, back to 240 km).
+6. **The ice** (u 0.67–0.86) — a broken station's ~350 chunks, most well off the line (scenery that rushes
+   past), some across it. Meeting one wrecks you.
+7. **The last curtains** (u 0.87–0.98) — two more folds for the run to the finish ring.
 
 ## How it plays
 - **Flight, not hover:** the HUNT / FREE ROAM flight model under `orbitRules` (src/flight.ts `ORBIT_F`).
   W pushes toward Mach 30, Shift toward Mach 42 on energy; past those the thrust tapers. Off the throttle
   you coast (vacuum). S is a retro brake. A/D turn, Space / C nose up / down, Q/E roll.
-- **Gravity, full strength** along the path (12 m/s²): diving gains, climbing costs.
+- **Gravity** along the path, 70 m/s² — far over real g, so height tells at 10 km/s (at 12 the dive was worth
+  Mach 0.3 and the dial fell while it dove).
 - **The air:** density ρ(h) = e^-(h−80 km)/7 km below 140 km. Drag ρv²; heat ρv³ minus cooling. The HUD's
-  GRIP gauge is the HEAT gauge (BURNING near full); the plasma sheath glows round the nose; the hiss rises.
-- **Rings:** 2.5 km in radius, the next lit. Missing one costs 40% of your speed, as on the ground; only the
-  finish must be flown through.
+  GRIP gauge is the HEAT gauge (HOT, OVERHEAT); the plasma sheath glows with the heating itself (ρv³ against
+  the cooling), so it shows the moment you meet the air. Full heat is an OVERHEAT, not a wreck: no burner and
+  the speed shed hard (420 m/s²) until it cools to 0.7 ("burnt up shouldn't happen in orbit", the player).
+- **Rings:** 2.5 km in radius, the next lit, 64 km apart. Missing one costs 40% of your speed, as on the
+  ground; only the finish must be flown through.
 - **Rivals:** nine, each its own flight craft, flown by `Race.pilot`: along the line in its own lane, up or
-  down to a curtain's fold (the better pilots), off a chunk in its path, the throttle held to a pace its
-  skill sets, the burner while there is energy and nothing hot ahead, the retro when the air ahead would
-  burn it at this speed. Deterministic (no Math.random): replays and ghosts hold.
-- **Crashes:** burning up or a chunk wrecks you — a fireball, the hull torn — and the wreck carries on along
-  its path, falling. The race's repair (R after a look, or by itself) flies you home to the last ring at
-  Mach 20 with a moment's grace.
+  down to a curtain's fold (the better pilots), round the first chunk in its path (aimed beside it, the turn
+  ×4), the throttle held to a pace its skill sets, the burner while there is energy and nothing hot ahead,
+  the retro when the air ahead would heat it past its limit. Deterministic (no Math.random): replays and
+  ghosts hold. Each wears a glowing head a few pixels across at any range, and a long bright trail.
+- **Crashes:** a chunk wrecks you — a fireball, the hull torn — and the wreck carries on along its path,
+  falling. The race's repair (R after a look, or by itself) flies you home to the last ring at Mach 20 with a
+  moment's grace.
+- **ROGUE** (`tools/airrogue.mjs`): the no-rules fastest run the search finds — a pilot of a few numbers (how
+  far ahead it aims, how high it rides each section's rings, the heat it lets build, how far ahead it judges
+  the heat before burning or braking, the folds) tuned by coordinate descent on whole races from savestates.
+  ~118 s against the field's ~135. DUEL at IMPOSSIBLE replays it (public/lines/aurora-rogue.json, with its
+  attitude); tools/rendrun.mjs INPUTS=tools/optruns/aurora-airrogue-inputs.json renders it.
+- **Medals:** `MEDAL_H.aurora` = 140 s: gold ≈ the field's winner on NORMAL.
+
+## The menu
+On an ORBIT race's page the title shows the ship gliding the oval at 250 km, the planet's night and the aurora
+below. Its map is the oval coloured by height (violet in the vacuum → red in the hot air), the curtains as green
+bars, the ice dotted beside it, and under it the height along the lap with the hot air shaded; its stats are
+the length, rings, racers, height range and curtains.
+
+## Sound
+Vacuum: no wind, the rivals silent, the turbine's whine a third. The engine follows the keys, not the dial (every
+pitch tops out by Mach 12: at Mach 30 it screamed at the synth's ceiling) — a low hum on the coast, a rise on W,
+the burner deeper. The air comes back as the wind's roar in the skim. AUTO music: the orbit playlist (SPACE
+BATTLE first), changing by thirds like the ground's; a track picked in SETTINGS plays everywhere.
 
 ## Built on what's there
 - **course.ts:** `CourseDef.air = { alt(u), ringR }`; the polyline is the ground track and `py` its height;
   gates are rings at height (`Checkpoint.y`). No mounds, pads, spires, pylons, towers or wear.
-- **race.ts:** `isAir`: `stepAir` (the grid held in the air, flight craft stepped, folds, debris, burning
-  up), `gatesAir` (through the ring, across and up), `respawnAir`, `pilot`. Places, gaps, timing and the
+- **race.ts:** `isAir`: `stepAir` (the grid held in the air, the launch, flight craft stepped, folds, debris, ROGUE's
+  playback), `gatesAir` (through the ring, across and up), `respawnAir`, `pilot`. Places, gaps, timing and the
   finish are the ground's (progress along the ground track).
-- **airtrack.ts:** the rings, the curtains (their data, and the boost test), the debris and its swept
-  collision test, the plasma sheath.
+- **airtrack.ts:** the rings (additive light), the curtains (their data, and the boost test), the debris and
+  its swept collision test, the plasma sheath, the rivals' heads. The course's `air.curtainU` / `air.iceU` say
+  where the curtains hang and the ice lies.
 - **space.ts:** draws the race's curtains — each met where the view ray crosses its sheet — and dims the
   world's own drifting aurora behind them (`uCurtN…`, `uAurBg`). The space pass is on for an ORBIT race.
 - **main.ts:** `airSimStep` (your flight controls, recorded as turn, pitch and buttons: W 1, Shift 2, S 4,
   R 8, E 16, Q 32), the flight camera, every craft drawn with its flight attitude, the HEAT gauge, km/s and
   height in the speed line, the minimap's 50 / 330 km window (no ground image), the controls card, the
   camera's far plane at 2,500 km.
-- Medals: `MEDAL_H.aurora` = 150 s, the calibrated field's winner — to re-tune from human runs.
 - Tests: tools/bughunt.mjs boots and races AURORA, and races its DUEL.
 
 ## Next

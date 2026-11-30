@@ -371,7 +371,18 @@ export const SPACE_FN = /* glsl */ `
               float fold = exp(-pow((hy - B.z) / B.w, 2.0)) * smoothstep(C.x, C.x * 0.6, abs(s));
               vec3 cA = mix(vec3(0.15, 1.0, 0.45), vec3(0.8, 0.22, 0.95), smoothstep(0.3, 0.9, u));
               float grazing = min(4.0, 1.0 / max(abs(dn), 0.08));
-              col += (cA * body * 0.3 + vec3(0.7, 1.6, 0.95) * fold * (1.4 + 0.4 * sin(uTime * 3.0 + s * 0.3))) * grazing * 0.22 * max(night, 0.35);
+              // (Faded within a few km: flying through one, every ray met it close and at a slant, and the whole
+              //  screen washed pale green for half a second, the next ring lost in it.)
+              // (From 12 km in: flying through the fold you are inside its band, ±3.5 km tall — at 3 km off it still
+              //  covered the screen. The HUD marks the fold from there.)
+              float nearK = smoothstep(1.5, 12.0, t);
+              // (…and dimmed while the eye is within its wave: inside its folds the sheet stands all round at a
+              //  slant, km off, and washed the view green-white for a fifth of a second.)
+              nearK *= mix(0.12, 1.0, smoothstep(C.y + 1.0, C.y + 9.0, abs(dot(o2 - cc, nn))));
+              // The fold: a bright, pulsing seam, whiter at its heart — the boost, picked out from the sheet.
+              float pulse = 0.75 + 0.25 * sin(uTime * 5.0 - abs(s) * 0.15);
+              vec3 seam = mix(vec3(0.35, 1.9, 1.3), vec3(1.6, 2.4, 2.0), fold * fold) * fold * pulse * 1.6;
+              col += (cA * body * 0.3 + seam) * grazing * 0.22 * max(night, 0.35) * nearK;
             }
           }` : ''}
           return col;

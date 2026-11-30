@@ -113,14 +113,18 @@ export const ORBIT_F = {
   accel: 220,
   /** The retro brake (m/s²). */
   retro: 260,
-  /** m/s² along the path: diving gains, climbing costs (real g is ~9; a little more, so height tells). */
-  gravity: 12,
+  /** m/s² along the path: diving gains, climbing costs. Far over real g (~9): at 10 km/s, 9 m/s² made AURORA's
+   *  110 km dive worth Mach 0.3 — the dial fell while it dove ("diving gains speed", the card said). 70: about
+   *  Mach 2.5 down the dive, and a climb you pay for. */
+  gravity: 70,
   /** Drag: ρ v² × this (m/s²) — ~60 m/s² at 95 km and Mach 30, ~250 at 85 km. */
   drag: 4.5e-6,
   /** Heat a second: ρ v³ × this, less the cooling — at 95 km Mach 24 holds even, Mach 30 burns in ~4 s;
    *  at 90 km about Mach 20 holds even. */
   heatK: 2.0e-12,
   cool: 0.16,
+  /** OVERHEAT (heat at 1): speed shed (m/s²) until it cools to 0.7. */
+  overheatShed: 420,
   /** Speed lost a second at a full pull, as a share (the air's 10% is too much for a vacuum). */
   turnBleed: 0.2,
 }
@@ -226,10 +230,15 @@ export class FlightCraft {
   cruise = 0
   /** An ORBIT race (ORBIT_F): orbital speeds, gravity in full, no ice, no ground or rock, the top of the air. */
   orbitRules = false
-  /** Heat from the air (ORBIT race): 0 … 1, and at 1 the craft burns up. */
+  /** Heat from the air (ORBIT race): 0 … 1. At 1, OVERHEAT: no burner and the speed shed hard until it cools
+   *  to 0.7 — not burning up ("burnt up shouldn't happen when the race is in orbit", the player, 2026-11-29). */
   heat = 0
+  overheat = false
   /** The air's density here (orbitAir), relative to 80 km. */
   rho = 0
+  /** The air's heating now against the cooling (ORBIT race): 1 holds even, above it the heat climbs. The plasma
+   *  sheath glows with this, not the heat stored — it shows the moment you meet the air. */
+  get flux(): number { return this.orbitRules ? (ORBIT_F.heatK * this.rho * this.speed ** 3) / ORBIT_F.cool : 0 }
   /** The air (AIR): how thin (0 … 1), the ice on the craft (0 … 1), the turbulence (0 … 1), how far
    *  under the speed that holds height (0 … 1: mushing). */
   thin = 0
@@ -268,7 +277,7 @@ export class FlightCraft {
     this.rates.set(0, 0, 0); this.omega.set(0, 0, 0)
     this.topMach = 0
     this.ice = 0; this.frozen = 0; this.frozenT = 0; this.freezeCd = 0; this.mush = 0
-    this.heat = 0; this.rho = 0
+    this.heat = 0; this.rho = 0; this.overheat = false
     // (The freeze die and the turbulence clock too: kept across resets, a replay or fast-sim test that
     //  reset the craft met different freezes and gusts depending on what had flown before it.)
     this.seed = 12345; this.airT = 0
@@ -391,7 +400,7 @@ export class FlightCraft {
     // ── speed ──
     this.throttle = c.throttle
     this.braking = c.brake
-    this.burning = c.burner && (this.energy > 0.5 || this.sandbox)
+    this.burning = c.burner && (this.energy > 0.5 || this.sandbox) && !this.overheat
     if (this.burning && !this.sandbox) { this.energy = Math.max(0, this.energy - F.burnDrain * dt); this.energyIdle = 0 }
     else { this.energyIdle += dt; if (this.energyIdle > 0.8) this.energy = Math.min(F.energyMax, this.energy + F.energyRefill * dt) }
     // (FREE ROAM: up into space — src/space.ts; the limit is far beyond where the air ends.)
@@ -453,9 +462,10 @@ export class FlightCraft {
       const v = this.speed
       this.rho = orbitAir(this.pos.y)
       this.speed = Math.max(ORBIT_F.floorMach * MACH, v - ORBIT_F.drag * this.rho * v * v * dt)
-      this.heat = Math.max(0, this.heat + (ORBIT_F.heatK * this.rho * v * v * v - ORBIT_F.cool) * dt)
-      if (this.ghost > 0) this.heat = Math.min(this.heat, 0.95)
-      else if (this.heat >= 1 && !this.lethal) { this.lethal = { kind: 'heat', speed: v }; this.hull = 0 }
+      this.heat = Math.min(1, Math.max(0, this.heat + (ORBIT_F.heatK * this.rho * v * v * v - ORBIT_F.cool) * dt))
+      if (this.heat >= 1) this.overheat = true
+      else if (this.overheat && this.heat < 0.7) this.overheat = false
+      if (this.overheat) this.speed = Math.max(ORBIT_F.floorMach * MACH, this.speed - ORBIT_F.overheatShed * dt)
     }
     this.topMach = Math.max(this.topMach, this.mach)
 

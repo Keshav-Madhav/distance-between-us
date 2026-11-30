@@ -83,7 +83,9 @@ export interface CourseDef {
   /** An ORBIT race (docs/ORBIT-RACE.md): flown, not driven. The line is the ground track; `alt` its height
    *  (m) at a fraction u (0 … 1) of the lap. The gates are rings at that height (radius `ringR`, default
    *  2.5 km); no mounds, pads, spires, pylons or towers. Its menu world is ORBIT. */
-  air?: { alt: (u: number) => number; ringR?: number }
+  /** An ORBIT race: the height (m) at lap fraction u, the rings' radius, where the aurora's curtains hang (one
+   *  in each gap between rings in these ranges of u) and where the ice is strewn. */
+  air?: { alt: (u: number) => number; ringR?: number; curtainU?: [number, number][]; iceU?: [number, number] }
 }
 
 const ramp8 = (z: number) => (z <= 0 ? 0 : z >= 8000 ? 1 : (z / 8000) ** 2 * (3 - (2 * z) / 8000))
@@ -707,19 +709,21 @@ export const ORBIT: CourseDef = {
 }
 
 /** AURORA — the first ORBIT race (docs/ORBIT-RACE.md): one lap of POLAR SHELF's auroral oval, 250 km up at
- *  the start, 1,423 km round. The curtains (u 0.03–0.25, 250 → 200 km, a gentle slalom), the dive (to
- *  99 km), the skim (95–103 km in the top of the air, heading into the dawn), the climb (out through the
- *  ice debris, back to 250 km). Sections are fractions u of the lap; the ellipse runs counter-clockwise. */
+ *  the start, 1,423 km round, flown counter-clockwise from the flattest side of the ellipse. The curtains
+ *  (u 0.04–0.25, 250 → 220 km), the dive (to 100 km in ~15 s), the skim (u 0.38–0.52: one long dip to 95 km in
+ *  the top of the air, heading into the dawn), the climb (to 240 km), the ice (u 0.66–0.86), two last curtains
+ *  and the finish. Every bend and slope is gentle enough to fly: the ellipse's tightest turn is 135 km round,
+ *  the dive's and the climb's ~47 km (they were a ±3% slalom and ±4–6 km ripples that needed 50–280 g to
+ *  follow, which no pilot could — "the turns are unnecessary, even the AI can't follow them", 2026-11-29). */
 const AUR_A = 262000, AUR_B = 188000
 const smooth01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 export const AURORA_ALT = (u: number): number => {
-  // The curtains: down from 250 to 200 km with a slow swell; the dive to 96; the skim's ripple; the climb.
-  const curt = 250000 - 50000 * smooth01(0.03, 0.25, u) + 6000 * Math.sin(u * Math.PI * 2 * 22) * smooth01(0.03, 0.06, u) * (1 - smooth01(0.22, 0.25, u))
-  // (The skim ripples 95–103 km: its dips are the hot spots — about Mach 26 holds even at 95, 34 at 103.)
-  const dive = 200000 - 101000 * smooth01(0.25, 0.48, u)
-  const skim = 99000 - 4000 * Math.sin((u - 0.48) * Math.PI * 2 * 12.5)
-  const climb = 99000 + 151000 * smooth01(0.72, 0.97, u)
-  return u < 0.25 ? curt : u < 0.48 ? dive : u < 0.72 ? skim : climb
+  if (u < 0.25) return 250000 - 30000 * smooth01(0.04, 0.25, u)
+  if (u < 0.38) return 220000 - 120000 * smooth01(0.25, 0.38, u)
+  // (The skim: one dip, 100 → 95 → 100 km, level at both ends — about Mach 26 holds even at its bottom.)
+  if (u < 0.52) return 100000 - 2500 * (1 - Math.cos(((u - 0.38) / 0.14) * Math.PI * 2))
+  if (u < 0.66) return 100000 + 140000 * smooth01(0.52, 0.66, u)
+  return 240000 + 10000 * smooth01(0.66, 0.86, u)
 }
 export const AURORA: CourseDef = {
   id: 'aurora',
@@ -727,12 +731,10 @@ export const AURORA: CourseDef = {
   blurb: 'LOW ORBIT · THROUGH THE AURORA · SKIM THE AIR · 1,420 KM',
   km: 1423,
   loop: (u) => {
-    const th = u * Math.PI * 2
-    // A slalom through the curtains: the radius breathes ±3% there, nowhere else.
-    const w = 1 + 0.03 * Math.sin(th * 14) * smooth01(0.035, 0.06, u) * (1 - smooth01(0.22, 0.245, u))
-    return [AUR_A * w * Math.cos(th), AUR_B * w * Math.sin(th)]
+    const th = Math.PI / 2 + u * Math.PI * 2
+    return [AUR_A * Math.cos(th), AUR_B * Math.sin(th)]
   },
-  air: { alt: AURORA_ALT, ringR: 2500 },
+  air: { alt: AURORA_ALT, ringR: 2500, curtainU: [[0.04, 0.245], [0.87, 0.975]], iceU: [0.67, 0.86] },
   // (64 km between rings — ~6 s at its speeds: "a little easier", the player, 2026-11-29; was 36 km.)
   // (The rings' radius: the map draws the lane this wide.)
   gateHalf: 2500,
@@ -755,9 +757,9 @@ export const AURORA: CourseDef = {
  * fixed average Mach per course, blind to how hard the course is: a bronze 11 s ahead of the field.)
  */
 export const MEDAL_H: Record<string, number> = {'sprint': 87.43, 'dry-river': 46.02, 'drag': 51.86, 'circuit': 79.1, 'oval': 68.5, 'canyon': 35.18, 'frostline': 80.75, 'icefall': 67.55, 'whiteout': 39.17, 'caldera': 72.41, 'faultline': 51.37, 'obsidian': 63.58, 'greenway': 73.61, 'riverrun': 44.39, 'timberline': 59.51, 'mistriver': 40.94, 'understory': 62.26, 'icecave': 45.3, 'magma': 34.43, 'whitewater': 33.04}
-// AURORA (the first ORBIT race): the calibrated field's winner, ~150 s (tools: scratchpad aurfield, 2026-11-29) — to
-// re-tune from human runs.
-MEDAL_H.aurora = 150
+// AURORA (the first ORBIT race): gold about the field's winner on NORMAL (~135 s), the ROGUE run (tools/airrogue.mjs)
+// ~13% under it — to re-tune from human runs. (The smoothed course, 2026-11-29; it was 150 on the old slalom.)
+MEDAL_H.aurora = 140
 /**
  * Each course's IDEAL time: the fastest run a human could input (WASD + Shift, every key held >= 0.1 s, every
  * gate, on the track) — found by tools/optruns/solver, bench-verified, the RACING LINE in public/lines/.

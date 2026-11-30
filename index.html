@@ -35,6 +35,12 @@
   .etag.run { color: #ffd24a; } .etag.run i { border-top-color: #ffc21a; filter: drop-shadow(0 0 5px #ffc21a); }
   #gmark2 { position: absolute; left: 0; top: 0; will-change: transform; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; display: none; opacity: 0.55; }
   #gmark2 .d { position: absolute; inset: 0; border: 1.5px solid #5fe6ff; transform: rotate(45deg); }
+  /* An ORBIT race: the next curtain's fold — the boost — where the line crosses it. */
+  #foldmark { position: absolute; left: 0; top: 0; will-change: transform; display: none; pointer-events: none; }
+  #foldmark .b { position: absolute; left: -26px; top: -3px; width: 52px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, transparent, #7dffc0 30%, #eafff4 50%, #7dffc0 70%, transparent); box-shadow: 0 0 12px #5dffa8; animation: foldp 0.9s ease-in-out infinite; }
+  #foldmark .t { position: absolute; left: 0; top: 9px; transform: translateX(-50%); font: 600 10px/1 "Chakra Petch", system-ui, sans-serif; letter-spacing: 0.14em; color: #9dffd0; white-space: nowrap; text-shadow: 0 0 6px rgba(0,0,0,0.8); }
+  @keyframes foldp { 50% { opacity: 0.55; } }
+  @media (prefers-reduced-motion: reduce) { #foldmark .b { animation: none; } }
   #grip { width: 300px; height: 8px; margin: 0 auto 8px; background: rgba(255,255,255,0.1); transform: skewX(-20deg); position: relative; transition: opacity 0.3s; }
   #grip i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: 0 50%; will-change: transform; background: #59f08c; box-shadow: 0 0 8px #59f08c; transition: background 0.1s; }
   #grip b { position: absolute; left: 62.5%; top: -4px; bottom: -4px; width: 2px; background: #fff; }
@@ -555,6 +561,7 @@
   <div id="ctlhint"></div>
   <div id="aimring"></div><div id="velmark"></div><div id="pipper"></div><div id="paintbox"></div><div id="hitmark"></div><div id="lockwarn"><i></i><b>MISSILE LOCK</b></div><div id="dmgarc"></div>
   <div id="gmark2"><div class="d"></div></div>
+  <div id="foldmark"><div class="b"></div><div class="t">+MACH 4</div></div>
   <div id="tags"></div>
   <canvas id="mini" width="440" height="700"></canvas>
   <div id="score"><div class="lab">SCORE</div><div class="num">0</div><div class="sub">0 DOWN · 0:00</div></div>

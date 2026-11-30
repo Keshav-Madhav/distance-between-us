@@ -8,8 +8,8 @@
 // one small texture. Same strip, same formulas as before.
 import * as THREE from 'three'
 
-/** Points a trail can hold; a row of the texture is those, then the trail's own three texels. */
-const MAXN = 64, W = MAXN + 3
+/** Points a trail can hold; a row of the texture is those, then the trail's own four texels. */
+const MAXN = 64, W = MAXN + 4
 
 const VERT = /* glsl */ `
   uniform highp sampler2D uPts;
@@ -19,9 +19,11 @@ const VERT = /* glsl */ `
     // position: (trail, point i, side ±1).
     int k = int(position.x + 0.5);
     float i = position.y;
-    // The trail's own texels: (head, len, n, clock), (colour, strength), (width, max age).
+    // The trail's own texels: (head, len, n, clock), (colour, strength), (width, max age, near fade from, to),
+    // (its least width per metre away).
     vec4 A = texelFetch(uPts, ivec2(${MAXN}, k), 0);
-    vec2 C = texelFetch(uPts, ivec2(${MAXN + 2}, k), 0).xy;
+    vec4 C = texelFetch(uPts, ivec2(${MAXN + 2}, k), 0);
+    float wMin = texelFetch(uPts, ivec2(${MAXN + 3}, k), 0).x;
     float head = A.x, len = A.y, n = A.z, clock = A.w;
     vCol = texelFetch(uPts, ivec2(${MAXN + 1}, k), 0);
     if (vCol.a <= 0.01 || len <= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vFade = 0.0; return; }
@@ -35,12 +37,13 @@ const VERT = /* glsl */ `
     vec3 side = normalize(cross(cameraPosition - a.xyz, t));
     float age = (clock - a.w) / C.y;
     float u = i / (n - 1.0);
-    float w = C.x * (1.0 + u * 2.5);
+    float w = max(C.x * (1.0 + u * 2.5), wMin * length(a.xyz - cameraPosition));
     float f = i < len ? max(0.0, 1.0 - max(age, u)) : 0.0;
     vec3 p = a.xyz + side * (w * position.z);
     // Seen end-on from the chase camera a ribbon would cover the whole lower screen: it fades out close
-    // to the eye and reads as a streak only further back.
-    vFade = f * smoothstep(14.0, 70.0, length(p - cameraPosition));
+    // to the eye and reads as a streak only further back. (An ORBIT race's rivals: from 300 m to 3 km — their
+    // ribbons, wide to be seen from far off, swept the screen as green and white wedges at the launch.)
+    vFade = f * smoothstep(C.z, C.w, length(p - cameraPosition));
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`
 const frag = (additive: boolean) => /* glsl */ `
@@ -55,6 +58,10 @@ export class Trail {
   /** Intensity this frame (0 hides it). */
   strength = 1
   width = 0.6
+  /** Near the eye it fades out: fully gone at `near[0]` m, whole from `near[1]`. */
+  readonly near: [number, number] = [14, 70]
+  /** Never narrower than this per metre away (0: no floor) — a ribbon still seen kilometres off. */
+  minW = 0
   head = 0
   len = 0
   /** Its own clock: the sum of the steps it was pushed with (a point's age is the clock since it was laid). */
@@ -63,10 +70,23 @@ export class Trail {
 
   reset(): void { this.len = 0 }
 
-  push(p: THREE.Vector3, dt: number): void {
+  /** A new point at p. With `gap` (m): a point only every `gap` of travel — the newest rides along with the
+   *  craft until then (an ORBIT race: 64 points a frame apart drew 5 km of a 9 km/s craft's trail; spaced, 14). */
+  push(p: THREE.Vector3, dt: number, gap = 0): void {
     this.clock += dt
+    const d = this.set.data
+    if (gap > 0 && this.len > 1) {
+      const q = (this.k * W + ((this.head - 1 + this.n) % this.n)) * 4
+      const dx = p.x - d[q], dy = p.y - d[q + 1], dz = p.z - d[q + 2]
+      if (dx * dx + dy * dy + dz * dz < gap * gap) {
+        const o = (this.k * W + this.head) * 4
+        d[o] = p.x; d[o + 1] = p.y; d[o + 2] = p.z; d[o + 3] = this.clock
+        this.set.dirty = true
+        return
+      }
+    }
     this.head = (this.head + 1) % this.n
-    const d = this.set.data, o = (this.k * W + this.head) * 4
+    const o = (this.k * W + this.head) * 4
     d[o] = p.x; d[o + 1] = p.y; d[o + 2] = p.z; d[o + 3] = this.clock
     this.len = Math.min(this.n, this.len + 1)
     this.set.dirty = true
@@ -143,7 +163,8 @@ export class Trails {
       const o = (t.k * W + MAXN) * 4
       d[o] = t.head; d[o + 1] = t.len; d[o + 2] = t.n; d[o + 3] = t.clock
       d[o + 4] = t.color.r; d[o + 5] = t.color.g; d[o + 6] = t.color.b; d[o + 7] = t.strength
-      d[o + 8] = t.width; d[o + 9] = t.maxAge
+      d[o + 8] = t.width; d[o + 9] = t.maxAge; d[o + 10] = t.near[0]; d[o + 11] = t.near[1]
+      d[o + 12] = t.minW
     }
     this.tex.needsUpdate = true
     this.dirty = false

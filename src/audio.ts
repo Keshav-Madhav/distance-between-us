@@ -53,6 +53,8 @@ const WORLD_LIST: Record<string, string[]> = {
   lava: ['hot-roadway', 'darkness-road', 'fever-stadium', 'hyperflight', 'neon-circuit'],
   forest: ['cool-city', 'sky-blue-street', 'hyperflight', 'drive', 'cool-highway'],
   jungle: ['darkness-road', 'sky-trance', 'cool-city', 'hyperflight', 'neon-circuit'],
+  // (An ORBIT race: its own score, changing by thirds like the ground's — it was SPACE ADVENTURE start to finish.)
+  orbit: ['space-battle', 'space-adventure', 'hyperflight', 'sky-trance'],
 }
 
 export interface RivalVoice { dist: number; closing: number; pan: number; mach: number }
@@ -546,7 +548,8 @@ export class Sound {
 
   /** Which course is loaded (its AUTO track). */
   setCourse(id: string, world = 'desert'): void {
-    this.courseTrack = COURSE_TRACK[id] ?? 'neon-circuit'
+    this.courseTrack = COURSE_TRACK[id] ?? (world === 'orbit' ? 'space-battle' : 'neon-circuit')
+    this.orbitRace = world === 'orbit'
     // The course's own track first, then the world's others (more music per race: it changes by thirds).
     const list = WORLD_LIST[world] ?? WORLD_LIST.desert
     this.playlist = [this.courseTrack, ...list.filter((t) => t !== this.courseTrack)]
@@ -554,6 +557,8 @@ export class Sound {
     this.refreshMusic()
   }
   private playlist: string[] = ['neon-circuit']
+  /** The loaded course is an ORBIT race: up there the whole time, its playlist is its score (not SPACE_TRACK). */
+  private orbitRace = false
   private plIdx = 0
   /** How far through the race (0 … 1): the score moves to the next track at each third. */
   setRaceProgress(f: number): void {
@@ -575,7 +580,13 @@ export class Sound {
     const id = this.musicChoice === 'auto' ? (this.playlist[this.plIdx % this.playlist.length] ?? this.courseTrack) : this.musicChoice
     const tr = TRACKS[id] ?? TRACKS['neon-circuit']
     const sec = this.section
-    const want = this.inSpace && sec !== 'title' && sec !== 'outro' ? SPACE_TRACK : sec === 'title' || sec === 'outro' ? MENU_TRACK : sec === 'build' ? null : sec === 'final' && tr.climax ? tr.climax : tr.file
+    // A track picked in SETTINGS plays everywhere: the menu, space and every race (its climax for the final stretch).
+    // (Only AUTO chooses by place: the menu had its own track and space its own, so a pick was only ever heard in a
+    //  ground race — from the menu, or in ORBIT, every pick played the very same music.)
+    const picked = this.musicChoice !== 'auto'
+    const want = sec === 'build' ? null
+      : picked ? (sec === 'final' && tr.climax ? tr.climax : tr.file)
+        : this.inSpace && !this.orbitRace && sec !== 'title' && sec !== 'outro' ? SPACE_TRACK : sec === 'title' || sec === 'outro' ? MENU_TRACK : sec === 'final' && tr.climax ? tr.climax : tr.file
     void this.playFile(want)
   }
 
@@ -699,7 +710,8 @@ export class Sound {
     aim(this.toneG.gain, live * (0.06 + 0.07 * boost), t, k)
     aim(this.whine.frequency, 560 + 2700 * s * s, t, k)
     aim(this.whine2.frequency, 1130 + 5200 * s * s, t, k)
-    aim(this.whineG.gain, live * (0.004 + 0.042 * Math.min(1, s * s * s)), t, k)
+    // (The turbine's whine is the air's: in vacuum a third of it.)
+    aim(this.whineG.gain, live * (0.004 + 0.042 * Math.min(1, s * s * s)) * (0.33 + 0.67 * air), t, k)
     this.gBurn.level(burn * 0.7)
     aim(this.burnG.gain, burn * 0.7, t, burn ? 0.06 : 0.18)
     aim(this.burnSub.frequency, 32 + mach * 2, t, 0.1)
@@ -729,7 +741,7 @@ export class Sound {
     aim(this.brakeG.gain, live * brake * 0.26, t, 0.03)
     this.breathT += dt * (0.75 + 0.6 * Math.min(1, s))
     const br = Math.max(0, Math.sin(this.breathT * Math.PI)) ** 2
-    const bv = live * Math.max(0, (mach - 3.7) / 2) * br * 0.08
+    const bv = live * Math.max(0, (mach - 3.7) / 2) * br * 0.08 * air
     this.gBreath.level(bv)
     aim(this.breathG.gain, bv, t, 0.05)
     aim(this.breathF.frequency, this.breathT % 2 < 1 ? 1400 : 900, t, 0.1)
