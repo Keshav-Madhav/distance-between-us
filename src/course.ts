@@ -839,7 +839,9 @@ export const AVALANCHE: CourseDef = {
   // The icefall's towers (the seracs), and a few on the terraces.
   // (Spaced for Mach 10–11: at 0.5–1.3 km the whole field wrecked in the icefall. None on the terraces: off their
   //  steps you fly kilometres, and a tower there was a crash in mid-air.)
-  spireGap: (zk) => (zk >= 72 && zk < 110 ? [1800, 3800] : null),
+  // (From 80 km: off the icefall's rollover (70–74 km) the field flies ~6 km, and three rivals flew into a serac at
+  //  76 km — in the air they hold their nose on their travel, they cannot weave.)
+  spireGap: (zk) => (zk >= 80 && zk < 110 ? [1800, 3800] : null),
   rockGateP: 0.12,
   seed: 211,
   wear: 0.35,
@@ -1131,7 +1133,11 @@ export class Course {
         const lat = (rnd() * 2 - 1) * 170
         const [tx, tz] = this.tangent(i)
         const x = this.px[i] - tz * lat, z = this.pz[i] + tx * lat
-        const r = 18 + rnd() * 22
+        // (A mountain's are seracs: broad blocks of glacier ice, 230–370 m tall and about as wide — src/icefall.ts. As
+        //  spires 70–180 m they were lost against kilometre walls ("the icefall needs real ice", the terrain critic);
+        //  as 90 m-wide towers 370 m tall, they read as chimneys.)
+        const big = !!def.mountain
+        const r = big ? 85 + rnd() * 45 : 18 + rnd() * 22
         if (this.cps.some((c) => hyp(c.x - x, c.z - z) < 500)) continue
         if (this.pads.some((p) => hyp(p.x - x, p.z - z) < 400)) continue
         let nearMound = false
@@ -1139,13 +1145,13 @@ export class Course {
         if (nearMound) continue
         // (Full height: these are the intentional obstacles — they are meant to look dangerous. Only the
         // decorative spires and poles near the track are kept short.)
-        this.rocks.push({ x, z, r, h: 70 + rnd() * 110, i, lat })
+        this.rocks.push({ x, z, r, h: big ? 230 + rnd() * 140 : 70 + rnd() * 110, i, lat })
         // Now and then a rock gate: a second spire across the line, leaving a slot to thread.
         if (rnd() < def.rockGateP && Math.abs(lat) < 120) {
           const gap = 120 + rnd() * 60
           const lat2 = lat + (lat > 0 ? -1 : 1) * (gap + r * 2)
-          const r2 = 18 + rnd() * 16
-          this.rocks.push({ x: this.px[i] - tz * lat2, z: this.pz[i] + tx * lat2, r: r2, h: 80 + rnd() * 100, i, lat: lat2 })
+          const r2 = big ? 70 + rnd() * 30 : 18 + rnd() * 16
+          this.rocks.push({ x: this.px[i] - tz * lat2, z: this.pz[i] + tx * lat2, r: r2, h: big ? 200 + rnd() * 120 : 80 + rnd() * 100, i, lat: lat2 })
         }
       }
     }

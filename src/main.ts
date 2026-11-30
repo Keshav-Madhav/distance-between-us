@@ -24,6 +24,7 @@ import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeHeads, makePlasma } from './airtrack'
 import { mountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
+import { seracField, seracGeometry, seracProf } from './icefall'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
@@ -446,7 +447,12 @@ const world = new World(clearAt, (x, z, r) => course.distance(x, z) < 460 + r ||
 await world.populate(breathe)
 bootMark('world')
 await breathe()
-world.addFixed(course.rocks)
+// AVALANCHE's icefall (src/icefall.ts): its towers are seracs — broad blocks of glacier ice, 230–370 m — and serac
+// fields heap the floor's margins (not solid: off the racing floor's middle).
+if (course.def.mountain) {
+  world.addFixed(course.rocks, { geo: seracGeometry(5), prof: seracProf, sink: 0.1, serac: true })
+  seracField(course, false).forEach((c, k) => world.addDecor(seracGeometry(11 + k), c.mats, c.at))
+} else world.addFixed(course.rocks)
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
 // (The cave's roof: ice lit from within, a faint blue — the ice wall shader in the dark read as flat grey.)
@@ -5083,6 +5089,7 @@ function frame(now: number): void {
     // (Its bar from the count: in the intro the picture says it.)
     const gap = on && me.buried === undefined && !me.finished && !avIntro ? race.arcOf(me) - race.aval!.s : Infinity
     av.style.display = Number.isFinite(gap) ? 'block' : 'none'
+    document.body.classList.toggle('avalbar', Number.isFinite(gap))
     if (Number.isFinite(gap)) {
       setText(av.querySelector('span')!, `AVALANCHE  ${gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'}`)
       ;(av.querySelector('b') as HTMLElement).style.setProperty('--k', `${Math.round(100 * (1 - THREE.MathUtils.smoothstep(gap, 300, 6000)))}%`)

@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import { refined, swapLater } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
-import { BIOME, CRATER_U, MOUND_U, TERRAIN_GLSL } from './terrain'
+import { BIOME, CRATER_U, MOUND_U, MOUNTAIN_PAGE, TERRAIN_GLSL } from './terrain'
 
 type Build = () => THREE.BufferGeometry
 interface Kind { name: string; build: Build; cell: number; grid: number; density: number; scale: [number, number]; glow?: boolean; tilt?: number; seed: number; where?: 'land' | 'river'; near?: number; far?: boolean; debris?: boolean }
@@ -119,6 +119,9 @@ const reeds = (c: [number, number, number]): Build => tuft(c, 3.2, 11, 0.06)
 // (Shorter than they were — 6 m spikes and 7 m pillars beside the track looked dangerous and walled off
 // the view; the tall ones are their own far-only kinds.)
 const spike = (): Build => () => col(new THREE.ConeGeometry(0.75, 3.5, 5).translate(0, 1.75, 0), [0.62, 0.82, 1.0], 0.3)
+// A mountain's: blocks of ice fallen from the seracs, granite boulders down from the walls.
+const iceBlock = (): Build => () => col(new THREE.DodecahedronGeometry(1, 0).scale(0.9, 0.7, 0.75).translate(0, 0.4, 0), [0.62, 0.78, 0.94], 0.35)
+const boulder = (): Build => () => col(new THREE.IcosahedronGeometry(1, 0).scale(0.8, 0.55, 0.7).translate(0, 0.3, 0), [0.2, 0.21, 0.24], 0.35)
 const pillar = (c: [number, number, number]): Build => () => col(new THREE.CylinderGeometry(0.8, 1.2, 4, 6).translate(0, 2, 0), c, 0.3)
 // A cinder heap: a lumpy, slumped mound of clinker (a plain cone read as an untextured pyramid).
 const cinderHeap = (): Build => () => {
@@ -200,6 +203,17 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'flake', build: () => col(new THREE.OctahedronGeometry(1, 0).scale(0.5, 0.07, 0.32).translate(0, 0.05, 0), [0.62, 0.78, 0.94], 0.35), cell: 5, grid: 64, density: 0.4, scale: [0.6, 2.0], tilt: 0.5, debris: true },
     { name: 'tallspike', build: spike(), cell: 60, grid: 18, density: 0.35, scale: [1.6, 2.8], tilt: 0.2, far: true },
   ]),
+  // A mountain (AVALANCHE): no shrubs, snowmen or drifts up a mountain ("sea-level dressing", the terrain critic) —
+  // ice fallen from the seracs, boulders down from the walls, old snow.
+  mountain: SEEDED([
+    { name: 'chip', build: iceChip(), cell: 3.5, grid: 76, density: 0.5, scale: [0.6, 1.6], debris: true },
+    { name: 'mound', build: mound([0.8, 0.86, 0.96], 1.6, 0.4), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.6] },
+    { name: 'boulder', build: boulder(), cell: 20, grid: 36, density: 0.35, scale: [0.8, 2.6], tilt: 0.3 },
+    { name: 'block', build: iceBlock(), cell: 30, grid: 26, density: 0.35, scale: [1.0, 3.2], near: 30, tilt: 0.35 },
+    FLAGS,
+    { name: 'flake', build: () => col(new THREE.OctahedronGeometry(1, 0).scale(0.5, 0.07, 0.32).translate(0, 0.05, 0), [0.62, 0.78, 0.94], 0.35), cell: 5, grid: 64, density: 0.4, scale: [0.6, 2.0], tilt: 0.5, debris: true },
+    { name: 'tallblock', build: iceBlock(), cell: 60, grid: 18, density: 0.35, scale: [3.0, 7.0], tilt: 0.3, far: true },
+  ]),
   lava: SEEDED([
     { name: 'pebble', build: pebble([0.26, 0.19, 0.16]), cell: 4, grid: 66, density: 0.5, scale: [0.5, 1.4], debris: true },
     { name: 'ash', build: () => col(new THREE.ConeGeometry(0.9, 0.36, 9, 1, true).translate(0, 0.16, 0), [0.5, 0.45, 0.42], 0.25), cell: 13, grid: 56, density: 0.4, scale: [0.6, 1.3] },
@@ -270,7 +284,7 @@ export class Scatter {
   constructor(track: { tTrack: { value: THREE.Texture | null }; uTrackBox: { value: THREE.Vector4 }; uTrackOn: { value: number } }) {
     this.track = track
     // (Code ships with the same kind set per world: one material per kind keeps the shaders' seeds apart.)
-    for (const k of KINDS[BIOME] ?? []) {
+    for (const k of KINDS[MOUNTAIN_PAGE ? 'mountain' : BIOME] ?? []) {
       this.group.add(this.mesh(k))
       // Solid props near you, at rest: the refined form (src/lod.ts) — the first cells of the disc.
       if (SOLID.has(k.name) && !k.glow) this.group.add(this.mesh(k, true))

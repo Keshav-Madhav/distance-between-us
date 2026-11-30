@@ -808,6 +808,28 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             alb = mix(alb, tc, upF * smoothstep(0.7, 0.9, gn.y + 0.12 * fbmT(p * 0.01)));
             #endif
           }
+          #if defined(BIOME_ICE) && defined(MOUNTAIN)
+          // The icefall's crevasses (70–112 km): slots across its floor every ~150 m, arcing and broken, deep blue
+          // inside, paler down their walls, the lips bright. Gone where they would be finer than a pixel (far off, and
+          // on the map). (The icefall was a snowfield with towers: "it needs real ice", the terrain critic.)
+          {
+            vec2 mq = vW.xz;
+            float inF = smoothstep(70300.0, 71500.0, mq.y) * (1.0 - smoothstep(110500.0, 111800.0, mq.y)) * smoothstep(0.95, 0.985, gn.y) * onL;
+            if (inF > 0.0) {
+              float cz = mq.y + 260.0 * fbmT(mq * 0.0007 + 7.0) + 90.0 * fbmT(mq * 0.0031 + 2.0);
+              float bnd = cz / 150.0, f = fract(bnd) - 0.5, aa = fwidth(bnd);
+              float w = (4.0 + 9.0 * fbmT(mq * 0.0045 + vec2(floor(bnd) * 3.7, 1.0))) / 150.0;
+              // (Broken into runs of ~60–250 m, en échelon: unbroken, a crack the width of the floor read as a painted line.)
+              float seg = smoothstep(0.5, 0.6, fbmT(vec2(mq.x * 0.0065, floor(bnd) * 2.3 + 5.0)));
+              float vis = inF * seg * (1.0 - smoothstep(w * 0.6, w * 1.6, aa));
+              float slot = smoothstep(w + aa, max(0.0, w - aa), abs(f)) * vis;
+              float lip = smoothstep(w * 2.2 + aa, w, abs(f)) * (1.0 - slot) * vis;
+              vec3 deep = mix(vec3(0.01, 0.025, 0.05), vec3(0.3, 0.48, 0.64), smoothstep(w * 0.35, w, abs(f)));
+              alb = mix(alb, vec3(0.92, 0.96, 1.0), lip * 0.35);
+              alb = mix(alb, deep, slot);
+            }
+          }
+          #endif
         }
         alb *= 0.72;
         #ifdef MOUNTAIN
@@ -1632,6 +1654,17 @@ export class World {
   private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean; gone?: boolean; set?: StaticSet; si?: number }[] = []
   spikeMat: THREE.MeshStandardMaterial | null = null
   private fixedProf: Profile = () => 1
+  private seracM: THREE.MeshStandardMaterial | null = null
+  /** A mountain's seracs' ice (src/icefall.ts): the glaciers' own, paler, snow-capped. */
+  seracMat(): THREE.MeshStandardMaterial {
+    if (!this.seracM) {
+      const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, flatShading: true })
+      patchStandard(m, { ice: true, serac: true, shadow: true, detail: true })
+      patchLodDither(m)
+      this.seracM = m
+    }
+    return this.seracM
+  }
   private spireGeo: THREE.BufferGeometry | null = null
   mesaMat: THREE.Material | null = null
   readonly sunLight: THREE.DirectionalLight
@@ -1934,20 +1967,30 @@ export class World {
   private readonly statics: StaticSet[] = []
   get courseOn(): boolean { return this.courseRocks.visible }
   set courseOn(v: boolean) { this.courseRocks.visible = v }
-  addFixed(list: { x: number; z: number; r: number; h: number }[]): void {
+  /** The course's own obstacles (its spires — `look` another shape: AVALANCHE's seracs, src/icefall.ts). */
+  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean }): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
     const q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3()
     const mats: THREE.Matrix4[] = [], at: number[] = []
-    const f0 = this.fixed.length
+    const f0 = this.fixed.length, prof = look?.prof ?? this.fixedProf
     list.forEach((o, i) => {
       const yaw = (i * 2.399) % 6.283
-      const by = groundH(o.x, o.z) - 0.06 * o.h - 3
-      this.fixed.push({ ...o, yaw, by, prof: this.fixedProf })
+      const by = groundH(o.x, o.z) - (look?.sink ?? 0.06) * o.h - 3
+      this.fixed.push({ ...o, yaw, by, prof })
       mats.push(new THREE.Matrix4().compose(v.set(o.x, by, o.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), sc.set(o.r, o.h, o.r)))
       at.push(o.x, o.z, o.r * 1.8 + o.h * 0.5, o.h)
     })
-    const set = new StaticSet(this.spireGeo!, this.mesaMat!, mats, at)
+    const set = new StaticSet(look?.geo ?? this.spireGeo!, look?.serac ? this.seracMat() : this.mesaMat!, mats, at)
     for (let k = 0; k < list.length; k++) { this.fixed[f0 + k].set = set; this.fixed[f0 + k].si = k }
+    this.statics.push(set)
+    this.courseRocks.add(set.node)
+  }
+
+  /** Shapes that stand with the course and are not solid (AVALANCHE's serac fields): the landforms' material, culled
+   *  and faded with distance as the course's obstacles are. */
+  addDecor(geo: THREE.BufferGeometry, mats: THREE.Matrix4[], at: number[]): void {
+    if (!this.courseRocks.parent) this.group.add(this.courseRocks)
+    const set = new StaticSet(geo, this.seracMat(), mats, at)
     this.statics.push(set)
     this.courseRocks.add(set.node)
   }

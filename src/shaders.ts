@@ -67,6 +67,8 @@ export interface PatchOpts {
   forest?: boolean
   /** With ice: the shards (spikes) — no snow cap, glowing tips that breathe with the aurora clock. */
   spike?: boolean
+  /** With ice: a mountain's seracs (AVALANCHE's icefall) — paler, greyer glacier ice under a thick snow cap. */
+  serac?: boolean
   /** The aurora clock uniform (world.ts AUR_T), for the spike tips. */
   aur?: { value: number }
 }
@@ -128,7 +130,7 @@ export function patchStandard(mat: THREE.MeshStandardMaterial, opts: PatchOpts =
 function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}): void {
   mat.fog = false
   // (three caches programs by onBeforeCompile's source text, the same for every patch: key it.)
-  mat.customProgramCacheKey = () => `patched-${opts.shadow ? 'sh-' : ''}${opts.strata ? 'strata' : opts.lava ? 'lava' : opts.forest ? 'forest' : opts.ice ? (opts.spike ? 'spike' : 'ice') : 'plain'}`
+  mat.customProgramCacheKey = () => `patched-${opts.shadow ? 'sh-' : ''}${opts.strata ? 'strata' : opts.lava ? 'lava' : opts.forest ? 'forest' : opts.ice ? (opts.spike ? 'spike' : opts.serac ? 'serac' : 'ice') : 'plain'}`
   mat.onBeforeCompile = (s) => {
     if (opts.strata) { s.uniforms.tRock = TEX.tRock; s.uniforms.tSand = TEX.tSand }
     if (opts.aur) s.uniforms.uAurT = opts.aur
@@ -289,7 +291,7 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
         }`)
     }
     if (opts.ice) {
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vCrev;\nvarying vec2 vOrg;\n${opts.spike ? '#define ICE_SPIKE' : ''}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vCrev;\nvarying vec2 vOrg;\n${opts.spike ? '#define ICE_SPIKE' : ''}${opts.serac ? '#define ICE_SERAC' : ''}`)
       s.fragmentShader = s.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -336,6 +338,12 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           #else
           // A cornice over the rim (dripping down the streaks), drifts banked against the foot.
           float e0 = 0.8 - 0.1 * clamp(st, 0.0, 1.0) - 0.05 * clamp(wob, 0.0, 1.0);
+          #ifdef ICE_SERAC
+          // (A serac: old glacier ice, pale and grey-blue — the deep cobalt read as painted blue chimneys against
+          //  the mountain's granite — under a thick cap of snow.)
+          c = mix(c, vec3(0.72, 0.8, 0.86), 0.62);
+          e0 += 0.04;
+          #endif
           snow = max(snow, smoothstep(e0, e0 + 0.06, t) * (1.0 - smoothstep(0.3, 0.8, vCrev)));
           snow = max(snow, (1.0 - smoothstep(0.05, 0.12 + 0.08 * clamp(wob, 0.0, 1.0), t)) * 0.95);
           #endif
@@ -353,7 +361,12 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           // Light through the ice: walls glow faintly blue, strongest at grazing angles.
           float sn = gIceSnow;
           float rim = 1.0 - abs(dot(normalize(vViewPosition), normal));
+          #ifdef ICE_SERAC
+          // (A serac's ice glows a little: lit from within like the glaciers' it shouted cobalt.)
+          totalEmissiveRadiance += (1.0 - sn) * vec3(0.03, 0.1, 0.17) * (0.6 + 0.9 * rim * rim) + sn * vec3(0.16, 0.17, 0.2);
+          #else
           totalEmissiveRadiance += (1.0 - sn) * vec3(0.03, 0.14, 0.28) * (0.6 + 0.9 * rim * rim) + sn * vec3(0.16, 0.17, 0.2);
+          #endif
           #ifdef ICE_SPIKE
           {
             // Tips lit from within, breathing slowly with the aurora (each cluster out of step).

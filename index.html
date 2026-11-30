@@ -74,6 +74,13 @@
      the mirror, and tips drawn over it.) */
   body.mirror-on #flash { top: 46%; }
   body.mirror-on #tip { top: calc(140px + min(34vw, 520px) / 3.6); }
+  /* (AVALANCHE's bar showing: the warnings, the banners and the tips stack below it, and below the mirror — WIDE OF THE
+     GATE was printed over the snow's distance, and over the mirror.) */
+  body.avalbar #warn { top: calc(15vh + 58px); }
+  body.avalbar #flash { top: 38%; }
+  body.avalbar #tip, body.avalbar.mirror-on #tip { top: auto; bottom: calc(5.5vh + 64px); left: 4vw; right: auto; margin-inline: 0; max-width: min(420px, 40vw); }
+  body.avalbar.mirror-on #warn { top: calc(156px + min(34vw, 520px) / 3.6); }
+  body.avalbar.mirror-on #flash { top: 52%; }
   #snowveil.buried { background: rgb(236, 242, 252); }
   body.buried #mini, body.buried #mirror { visibility: hidden; }
   /* The snow at your back: white creeping in from the edges, and the whiteout when it takes you. */
@@ -272,7 +279,8 @@
   /* (Short windows: the map scales with the height — at 540 px it was two thirds of the screen — and the
      controls card tightens and moves to the right, under the standings and above the pause button: on the
      left it covered the map's foot, the edge arrow's label and the gate split.) */
-  @media (max-height: 640px) {
+  /* (Up to 820 px: at 720 the gate splits under the map ran down into the card.) */
+  @media (max-height: 820px) {
     #hints, body:not(.flying) #hints { left: auto; right: 2vw; bottom: calc(5vh + 44px); width: 320px; font-size: 8.5px; line-height: 1.5; padding: 6px 10px; border-left: none; border-right: 2px solid var(--hot); }
     #hints > div { grid-template-columns: 78px 1fr; }
   }
