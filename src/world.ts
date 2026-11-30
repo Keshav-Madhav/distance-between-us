@@ -813,12 +813,25 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // mountain as relief — hill-shaded by the sun, its slopes greyed, its steps dark, faint 100 m contours. Lit
         // as the view is, snow on snow came out one white: the floor, the sunlit wall and the shaded one within 5%.
         if (isOrthographic) {
-          float hs = max(dot(n, SUN_DIR), 0.0) / max(SUN_DIR.y, 0.2);
+          // (Soft: at sun/0.45 the lit faces clipped white and the shaded ones went black — white flecks on black
+          //  walls; the shade a slate blue, not black.)
+          float hs = clamp(dot(n, SUN_DIR) / max(SUN_DIR.y, 0.2), 0.0, 1.3);
           float sl = smoothstep(0.985, 0.75, n.y);
           float cliff = smoothstep(0.55, 0.35, n.y);
-          vec3 mc = alb * (0.3 + 0.9 * hs) * (1.0 - 0.35 * sl) * (1.0 - 0.6 * cliff);
-          float hc = vW.y / 100.0, fw = fwidth(hc);
-          mc *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 1.2 * fw, abs(fract(hc + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.5, fw));
+          // (Flat snow evened out: the ground's fine texture read as grey speckle on the map.)
+          vec3 base = mix(alb, vec3(0.84, 0.87, 0.93) * 0.72, smoothstep(0.9, 0.975, n.y) * 0.7);
+          vec3 mc = base * (0.55 + 0.55 * hs) * (1.0 - 0.25 * sl) * (1.0 - 0.35 * cliff);
+          mc = mix(mc, mc * vec3(0.72, 0.8, 0.96), (1.0 - hs / 1.3) * 0.55);
+          // A faint tint by height: the high snow cooler, the low warmer.
+          mc *= mix(vec3(1.02, 0.99, 0.95), vec3(0.95, 0.98, 1.04), smoothstep(200.0, 3200.0, vW.y));
+          // Contours, as close as the map's scale allows (25, 50 or 100 m) — the terraces fall 170 m in 11 km, and at a
+          // fixed 100 m their lines stood 6 km apart — with every 500 m darker.
+          float iv = fwidth(vW.y / 25.0) < 0.15 ? 25.0 : fwidth(vW.y / 50.0) < 0.15 ? 50.0 : 100.0;
+          float hc = vW.y / iv, fw = fwidth(hc);
+          float ln = (1.0 - smoothstep(0.0, 1.2 * fw, abs(fract(hc + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.5, fw));
+          float hm = vW.y / 500.0, fm = fwidth(hm);
+          float mj = (1.0 - smoothstep(0.0, 1.5 * fm, abs(fract(hm + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.5, fm));
+          mc *= 1.0 - 0.14 * ln - 0.24 * mj;
           gl_FragColor = vec4(mc, 1.0);
           return;
         }

@@ -771,34 +771,45 @@ const AVA_L = 150000
 export const AVA_LIPS = [34000, 45000, 56000, 67000]
 const AVA_DROP = 170
 const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-/** The steep pitches: [start z, length, drop] — three in the couloir, two in the icefall. Between them the benches run
- *  nearly level; over a pitch's edge the floor drops out of sight and comes back below (1–5% throughout read as
- *  level ground from the chase camera — "it doesn't read as racing down a mountain", the terrain critic). */
-const AVA_PITCH: [number, number, number][] = [[9500, 1600, 280], [15500, 1600, 280], [21500, 1600, 280], [84000, 1400, 180], [98000, 1400, 180]]
+/** The rollovers: [start z, length, drop] — the descent concentrated where you can see it: the ground breaks away
+ *  sharply at the top (steepest there, 12–34%) and eases out at the foot, so over each one the valley opens below you.
+ *  (Spread as 1–5% grades and short pitches it read as level ground — "the altitude falls 3,220 → 280 m but nothing in
+ *  the picture does", the terrain critic, round 2.) One right after GO, into the couloir, into the icefall, the runout. */
+const AVA_ROLL: [number, number, number][] = [[2000, 3500, 600], [12000, 4000, 500], [70000, 4000, 450], [112000, 4000, 250]]
 export const AVALANCHE_TOP = (z: number): number => {
-  // The smooth line (what the walls stand on): linear between these, less the pitches.
-  const seg: [number, number][] = [[-9000, 3800], [0, 3200], [6000, 3150], [26000, 2890], [70000, 1890], [112000, 1500], [AVA_L, 1200], [AVA_L + 30000, 1200]]
+  // The benches (what is not rollover): nearly level, the terraces' 900 m in their line (the steps cut it into the floor).
+  const seg: [number, number][] = [[-9000, 3800], [0, 3200], [2000, 3180], [5500, 3180], [12000, 3120], [16000, 3120], [26000, 3050], [70000, 2150], [74000, 2150], [112000, 1900], [116000, 1900], [AVA_L, 1800], [AVA_L + 30000, 1800]]
   let h = seg[0][1]
   for (let k = 1; k < seg.length; k++) {
     const [z0, h0] = seg[k - 1], [z1, h1] = seg[k]
     if (z >= z0 && z <= z1) { h = h0 + ((h1 - h0) * (z - z0)) / (z1 - z0); break }
     if (z > z1) h = h1
   }
-  for (const [z0, len, d] of AVA_PITCH) h -= d * sm(z0, z0 + len, z)
+  for (const [z0, len, d] of AVA_ROLL) { const t = Math.min(1, Math.max(0, (z - z0) / len)); h -= d * (1 - (1 - t) * (1 - t)) }
   return h
 }
-/** The terraces' floor against the smooth line: a sawtooth — each bench flatter than the slope, rising a little into
- *  a kicker, then the whole step down at the lip. Zero on average; faded in after the couloir and out before the
- *  icefall. Off the line the lip runs downhill (z + 400·(a/half)²) and the step fades into the walls. */
+/** The ridges' crest: level, ~4.2 km, so the valley deepens as you go down (walls shrinking with the floor read as
+ *  climbing out); past 100 km it falls away and the valley opens onto the shelf. */
+const AVA_CREST = (z: number): number => 4200 - (4200 - AVALANCHE_TOP(z) - 300) * sm(100000, 125000, z)
+/** The terraces' floor against the smooth line: it runs on a little above it and falls 170 m at each lip — over
+ *  110 m, two cells of the land's grid (in one, the curved lip drew as a row of black teeth; still steep enough to
+ *  fly off) — with a 12 m kicker before. Off the line the lip runs downhill (z + 400·(a/half)²) and the step fades
+ *  into the walls. Zero at both ends of the terraces. */
 const AVA_FLOOR = (z: number, a: number, half: number): number => {
   const zz = z - 400 * Math.min(1, a / half) ** 2
   if (zz < 26000 || zz > 70000) return 0
-  const L = [26000, ...AVA_LIPS, 70000]
-  let k = 1
-  while (k < L.length - 1 && zz >= L[k]) k++
-  const u = (zz - L[k - 1]) / (L[k] - L[k - 1])
-  const kick = k < L.length - 1 ? 12 * sm(L[k] - 350, L[k] - 40, zz) : 0
-  return (AVA_DROP * (u - 0.5) + kick) * sm(26000, 29000, zz) * (1 - sm(67300, 70000, zz)) * (1 - sm(half * 0.9, half * 1.5, a))
+  let g = (AVA_DROP * AVA_LIPS.length * (zz - 26000)) / 44000
+  for (const L of AVA_LIPS) g += 12 * sm(L - 350, L - 40, zz) * (1 - sm(L, L + 110, zz)) - AVA_DROP * sm(L, L + 110, zz)
+  return g * (1 - sm(half * 0.9, half * 1.5, a))
+}
+/** A mountain course's gates by world z (start and finish aside), by the rule the Course lays them: evenly spaced,
+ *  none from a lip to ~11 km on, one 1.2 km before each lip. (For the menu card of a course not loaded here.) */
+export function mountainGateZ(def: CourseDef): number[] {
+  const L = def.km * 1000, K0 = Math.round(L / def.gateEvery) + 1, lips = def.mountain?.lips ?? []
+  const out: number[] = []
+  for (let k = 1; k < K0 - 1; k++) { const z = (k * L) / (K0 - 1); if (!lips.some((p) => z > p - 900 && z < p + 11000)) out.push(z) }
+  for (const p of lips) out.push(p - 1200)
+  return out.sort((a, b) => a - b)
 }
 export const AVALANCHE: CourseDef = {
   id: 'avalanche',
@@ -806,7 +817,7 @@ export const AVALANCHE: CourseDef = {
   gateHalf: 560,
   ribbons: true,
   name: 'AVALANCHE',
-  blurb: 'DOWNHILL · OUTRUN THE AVALANCHE · SERAC JUMPS · 150 KM',
+  blurb: 'DOWNHILL · OUTRUN THE AVALANCHE · SERAC JUMPS',
   km: 150,
   xAt: (z) => {
     // The valley's own sweep: long bends, none tighter than ~6 km round — at Mach 10 there is no hairpin to take. Straight
@@ -835,8 +846,8 @@ export const AVALANCHE: CourseDef = {
     lips: AVA_LIPS,
     // The floor: an open shoulder on the cornice, a chute in the couloir, wide terraces, the icefall, the shelf.
     half: (z) => 650 + 50 * sm(6000, 10000, z) + 1100 * sm(24000, 28000, z) - 400 * sm(68000, 72000, z) + 1600 * sm(110000, 130000, z),
-    // The walls: low on the shoulder (you look over them, 3 km down to the shelf), high round the couloir, then lower.
-    wall: (z) => 250 + 1350 * sm(5000, 9000, z) * (1 - sm(24000, 28000, z)) + 650 * sm(24000, 28000, z) - 600 * sm(105000, 135000, z),
+    // The walls: up to the level crest — deeper the further down you are, until the valley opens at the runout.
+    wall: (z) => Math.max(250, AVA_CREST(z) - AVALANCHE_TOP(z)),
     // (On the shoulder the massif falls away close by: the plain is in sight from the grid.)
     flank: (z) => 2300 + 3300 * sm(4000, 9000, z),
     slopeG: 800,

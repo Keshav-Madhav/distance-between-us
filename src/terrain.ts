@@ -295,7 +295,7 @@ const LIGHTS: Record<string, Light> = {
   aurora: { zenith: [0.003, 0.008, 0.03], horizon: [0.1, 0.12, 0.24], haze: [0.62, 0.36, 0.44], sunDir: [0.971, -0.07, -0.226], fogK: 0.00006, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
   // AVALANCHE: high on the mountain, a clear cold noon — a deep blue sky, the sun high and to the side so the
   // valley walls and the avalanche's billows model in light and shadow.
-  alpine: { zenith: [0.012, 0.045, 0.2], horizon: [0.4, 0.55, 0.82], haze: [0.72, 0.8, 0.95], sunDir: [-0.55, 0.45, 0.7], fogK: 0.000035, sunCol: [1.65, 1.5, 1.3], tint: [0.96, 0.98, 1.0] },
+  alpine: { zenith: [0.012, 0.045, 0.2], horizon: [0.4, 0.55, 0.82], haze: [0.72, 0.8, 0.95], sunDir: [-0.55, 0.45, 0.7], fogK: 0.000022, sunCol: [1.65, 1.5, 1.3], tint: [0.96, 0.98, 1.0] },
   polar: { zenith: [0.006, 0.014, 0.05], horizon: [0.17, 0.21, 0.38], haze: [0.78, 0.48, 0.52], sunDir: [0.6, 0.04, -0.8], fogK: 0.00006, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
   // Canyon Run: dawn — cool blue-pink sky, a low sun from the east, rose light on the rock.
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },

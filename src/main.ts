@@ -39,7 +39,7 @@ import { PLANETS, StarSystem, STAR_R } from './system'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
-import { centerline, Course, COURSES, LAPS, medals, type CourseDef } from './course'
+import { centerline, Course, COURSES, LAPS, medals, mountainGateZ, type CourseDef } from './course'
 import { Race, type Racer } from './race'
 import { RaceLine } from './raceline'
 import { ChaseCam } from './camera'
@@ -2584,14 +2584,17 @@ function drawMountainPreview(d: CourseDef, xs: number[], zs: number[], arc: numb
   g.fillStyle = sky; g.fillRect(0, 0, W, H)
   // The ridges: the walls' crests either side, a faint slate silhouette behind.
   g.beginPath(); g.moveTo(PX(0), H)
-  for (let i = 0; i < N; i++) g.lineTo(PX(arc[i]), PY(M.top(zs[i]) + M.wall(Math.max(0, zs[i])) * (0.9 + 0.25 * Math.sin(zs[i] / 1900))))
+  // (With the terrain's own cols — one every 12 km — and an uneven crest: an even sine read as a heartbeat trace.)
+  const crest = (z: number) => { const cz = Math.round(z / 12000) * 12000, col = 1 - 0.55 * Math.exp(-(((z - cz) / 1300) ** 2)); return (0.85 + 0.18 * Math.sin(z / 2300) + 0.1 * Math.sin(z / 870 + 1.7) + 0.08 * Math.sin(z / 4100 + 0.4)) * col }
+  for (let i = 0; i < N; i++) g.lineTo(PX(arc[i]), PY(M.top(zs[i]) + M.wall(Math.max(0, zs[i])) * crest(zs[i])))
   g.lineTo(PX(L), H); g.closePath()
   g.fillStyle = 'rgba(120,140,170,0.35)'; g.fill()
   // The sections: faint bands with their names (the large map).
   const secs = d.sections
   for (let k = 0; k < secs.length; k++) {
     const s0 = secs[k][0] * 1000, s1 = k + 1 < secs.length ? secs[k + 1][0] * 1000 : L
-    if (k % 2 === 1) { g.fillStyle = 'rgba(255,255,255,0.04)'; g.fillRect(PX(s0), padT * 0.5, PX(s1) - PX(s0), H - padT * 0.5) }
+    // (Bands only with their names: on the small card they were unlabelled stripes.)
+    if (k % 2 === 1 && !compact) { g.fillStyle = 'rgba(255,255,255,0.04)'; g.fillRect(PX(s0), padT * 0.5, PX(s1) - PX(s0), H - padT * 0.5) }
     if (!compact) { g.font = `600 ${Math.round(9 * dpr)}px "Chakra Petch", system-ui, sans-serif`; g.fillStyle = 'rgba(230,238,255,0.65)'; g.textBaseline = 'top'; g.fillText(secs[k][1].replace('THE ', ''), PX(s0) + 4 * u, padT * 0.35) }
   }
   // The floor: snow-filled to the bottom, stroked white.
@@ -2608,8 +2611,9 @@ function drawMountainPreview(d: CourseDef, xs: number[], zs: number[], arc: numb
     const i = atZ(z), x = PX(arc[i]), y = PY(floorH(i))
     g.fillStyle = 'rgba(190,225,255,0.95)'; g.beginPath(); g.moveTo(x - 2 * u, y); g.lineTo(x, y - 7 * u); g.lineTo(x + 2 * u, y); g.fill()
   }
-  // The gates.
-  for (let s = d.gateEvery; s < L - 100; s += d.gateEvery) { const i = arc.findIndex((a) => a >= s), x = PX(arc[i]), y = PY(floorH(i)); g.fillStyle = '#5fe6ff'; g.beginPath(); g.arc(x, y - 3 * u, 2.4 * u, 0, Math.PI * 2); g.fill() }
+  // The gates: where they stand (none in the landing zones; one before each lip) — the course's own when it is loaded.
+  const gateZs = d === course.def ? course.cps.slice(1, -1).map((c) => c.z) : mountainGateZ(d)
+  for (const z of gateZs) { const i = atZ(z), x = PX(arc[i]), y = PY(floorH(i)); g.fillStyle = '#5fe6ff'; g.beginPath(); g.arc(x, y - 3 * u, 2.4 * u, 0, Math.PI * 2); g.fill() }
   // The serac steps: orange ticks at each lip.
   for (const z of M.lips ?? []) { const i = atZ(z), x = PX(arc[i]); g.strokeStyle = '#ff8a3d'; g.lineWidth = 2.5 * u; g.beginPath(); g.moveTo(x, PY(floorH(i)) - 9 * u); g.lineTo(x, PY(floorH(i)) + 5 * u); g.stroke() }
   // The avalanche: a white billow above the start.
@@ -2628,10 +2632,11 @@ function drawMountainPreview(d: CourseDef, xs: number[], zs: number[], arc: numb
   $('#tp-name').textContent = d.name
   $('#tp-blurb').textContent = d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase())
   const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
-  const gates = d === course.def ? course.cps.length - 2 : Math.round((d.km * 1000) / d.gateEvery) - 1
-  const towers = d === course.def ? course.rocks.length : 14
+  const gates = gateZs.length
+  // (Its towers counted only when the course is loaded here; otherwise left out, not guessed.)
+  const towers = d === course.def ? cell(String(course.rocks.length), 'Ice towers') : ''
   $('#tp-stats').innerHTML = cell(`${d.km} km`, 'Downhill') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
-    cell(`${Math.round((M.top(0) - M.top(L)) / 100) * 100} m`, 'Descent') + cell(String((M.lips ?? []).length), 'Serac jumps') + cell(`~${towers}`, 'Ice towers') +
+    cell(`${Math.round((M.top(0) - M.top(L)) / 100) * 100} m`, 'Descent') + cell(String((M.lips ?? []).length), 'Serac jumps') + towers +
     cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
   animTrackPreview(performance.now())
@@ -5010,9 +5015,12 @@ function frame(now: number): void {
     // (The mirror: while the snow is within 6 km — and the race and the results allow.)
     // (Not on LOW: on a weak GPU — SwiftShader — the mirror's frames cost 18% more; the bar, the veil and the rumble
     //  still tell you.)
-    mirOn = mirForce || (tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
+    // (From when the snow has erupted: at GO it showed an empty horizon, the START marker drawn inside it.)
+    mirOn = mirForce || (tier !== 'low' && race.clock > 1.4 && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
     const nearK = Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 150, 1400) : 0
-    buriedT = Math.max(0, buriedT - realDt * 0.25)
+    // (Buried: the whiteout held until the results — it lifted after 0.3 s onto a sunny view of the smoking wreck.)
+    buriedT = race.racers[0].buried !== undefined && overEl.classList.contains('hide') ? 1 : Math.max(0, buriedT - realDt * 0.25)
+    document.body.classList.toggle('buried', race.racers[0].buried !== undefined && overEl.classList.contains('hide'))
     // (Buried: a near-white-out all over, not the edges' veil — at 30%, crisp ground and blue sky in the middle, the
     //  cloud read as clouds in the sky.)
     veil.classList.toggle('buried', buriedT > 0.02)
@@ -5419,7 +5427,11 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // Section banners as you enter each (course 2), and a warning ~3 s before a hairpin.
     const kmIn = course.pz[me.idx] / 1000
     const secs = course.def.sections
-    while (secK < secs.length && kmIn >= secs[secK][0]) { if (kmIn - secs[secK][0] < 2) flash(secs[secK][1]); secK++ }
+    // (Not over a wreck: WRECKED, THE RUNOUT and R · REPAIR stacked on it.)
+    while (secK < secs.length && kmIn >= secs[secK][0]) { if (kmIn - secs[secK][0] < 2 && !player.dead && !player.crashing) flash(secs[secK][1]); secK++ }
+    // (The race's top speed: the player's own record only runs with its announcer, which a race turns off — the results
+    //  read "TOP SPEED MACH 0.00".)
+    if (race.state === 'racing' && !me.finished) runTop = Math.max(runTop, player.mach)
     if (race.state === 'racing' && me.idx > pinUntil) {
       const look = Math.min(course.n, me.idx + Math.round((player.speed * 3 + 300) / 40))
       for (let i = me.idx; i < look; i += 3) {
@@ -5932,17 +5944,18 @@ function mapViewStep(): void {
  *  track's edges and centre line, the spires (a thin ring round each: the render shows the rock, the ring
  *  makes it pop at this size), the gate bars, the rivals, you; along the bottom, the whole sprint as a strip
  *  with everyone on it. */
-/** A mountain course's serac steps for the map: each lip as two bars from the line out to the floor's edges, curving
- *  downhill as the lip does (worked out once). */
+/** A mountain course's serac steps for the map: each lip an orange chevron across the track (±1.3 gate halves),
+ *  pointing downhill — the jumps' colour, as on the menu card. (Black and as wide as the floor, they spanned most of
+ *  the map and pointed back at you; the shader's own relief already draws the step.) Worked out once. */
 const mapLips = (() => {
   const M = course.def.mountain
   if (!M?.lips || !course.def.xAt) return []
   return M.lips.map((z) => {
-    const i = course.nearest(course.def.xAt!(z), z, -1), [tx, tz] = course.tangent(i), h = M.half(z) * 1.05, x = course.px[i], zz = course.pz[i]
-    return { i, x, z: zz, l: [x - tz * h + tx * 400, zz + tx * h + tz * 400], r: [x + tz * h + tx * 400, zz - tx * h + tz * 400] }
+    const i = course.nearest(course.def.xAt!(z), z, -1), [tx, tz] = course.tangent(i), h = course.gateHalf * 1.3, x = course.px[i], zz = course.pz[i]
+    return { i, x: x + tx * 300, z: zz + tz * 300, l: [x - tz * h, zz + tx * h], r: [x + tz * h, zz - tx * h] }
   })
 })()
-const MC_LIP = rgba(16, 20, 28, 0.85), MC_SNOW = rgba(240, 246, 255, 0.92)
+const MC_LIP = rgba(255, 138, 61, 0.95), MC_SNOW = rgba(240, 246, 255, 0.92)
 function drawMini(): void {
   const me = race.racers[0]
   const i0 = Math.max(0, me.idx - Math.round(WIN_BACK / 40) - 10), i1 = Math.min(course.n - 1, me.idx + Math.round((WIN_AHEAD * 1.6) / 40))
@@ -5966,10 +5979,15 @@ function drawMini(): void {
   // AVALANCHE: the serac steps (dark bars across the floor), and the snow's front (a white band across the valley).
   for (const L of mapLips) {
     if (L.i < i0 || L.i > i1) continue
-    m.capsule(L.l[0], L.l[1], L.x, L.z, 3, MC_LIP, true)
-    m.capsule(L.x, L.z, L.r[0], L.r[1], 3, MC_LIP, true)
+    m.capsule(L.l[0], L.l[1], L.x, L.z, 1.8, MC_LIP, true)
+    m.capsule(L.x, L.z, L.r[0], L.r[1], 1.8, MC_LIP, true)
   }
-  if (race.aval && race.state !== 'grid') {
+  // The snow: it trails kilometres behind the map's window, so a glow along the map's bottom edge as it closes (under
+  // ~6 km), and the white band across the valley once it is in view. (Drawn only in view, it showed once it had
+  // buried you.)
+  if (race.aval && race.state !== 'grid' && me.buried === undefined) {
+    const gap = race.arcOf(me) - race.aval.s, k = 1 - THREE.MathUtils.smoothstep(gap, 500, 6000)
+    if (k > 0.02) for (let q = 0; q < 3; q++) m.box(MW / 2, MAP_H + 8 - (q + 1) * 6 * (0.5 + k), (MW - 16) / 2, 6 * (0.5 + k) * (q + 1), 0, rgba(240, 246, 255, 0.22 * k))
     const fi = Math.max(0, Math.min(course.n - 1, course.startI + Math.round(race.aval.s / 40)))
     if (fi >= i0 && fi <= i1) {
       const [tx, tz] = course.tangent(fi), h = (course.def.mountain?.half(Math.max(0, race.aval.s)) ?? 1500) * 1.4
@@ -5988,7 +6006,7 @@ function drawMini(): void {
   m.capsule(sx0, sy, xAt(me.idx), sy, 2.5, MC.stripOn, false)
   for (const c of course.cps) m.box(xAt(c.i), sy, 1, 6, 0, MC.tick)
   // (The snow on the strip too: a white bar where its front is.)
-  if (race.aval && race.state !== 'grid') { const fx = xAt(course.startI + race.aval.s / 40); m.box(fx, sy, 2, 8, 0, MC_SNOW) }
+  if (race.aval && race.state !== 'grid') m.capsule(sx0, sy, Math.max(sx0, xAt(course.startI + race.aval.s / 40)), sy, 3, MC_SNOW, false)
   for (const r of race.racers) if (r.buried === undefined) m.capsule(xAt(r.idx), sy, xAt(r.idx), sy, r.ai ? 5 : 7, r.ai ? racerRGBA(r.color) : MC.white, false)
   const rc = rectOf(mini)
   m.render(renderer, rc.left, innerHeight - rc.bottom, rc.width, rc.height)

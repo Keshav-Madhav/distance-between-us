@@ -13,11 +13,16 @@ the massif's outer flanks fall to the shelf, so from the summit the plain lies f
 
 | section | km | height | what |
 |---|---|---|---|
-| THE CORNICE | 0–6 | 3,200 → 3,150 m | an open shoulder: low walls, the massif falling away close by — the shelf 3 km below |
-| THE COULOIR | 6–26 | → 2,050 m | a chute between high walls, three steep pitches (280 m over 1.6 km) with benches between |
-| THE TERRACES | 26–70 | → 1,050 m | straight; four serac steps cut into the floor — 170 m, the lip curving downhill to the sides, a kicker before it |
-| THE ICEFALL | 70–112 | → 300 m | ice towers to weave (1.8–3.8 km apart), two more pitches |
-| THE RUNOUT | 112–150 | → the shelf | the valley opens onto the plain; the finish |
+| THE CORNICE | 0–6 | 3,200 → 2,580 m | the grid just under the summit; at 2 km the first rollover — the ground breaks away, 600 m in 3.5 km |
+| THE COULOIR | 6–26 | → 1,950 m | a chute; at 12 km the second rollover (500 m) into it |
+| THE TERRACES | 26–70 | → 1,050 m | straight; four serac steps cut into the floor — 170 m over 110 m, the lip curving downhill to the sides, a kicker |
+| THE ICEFALL | 70–112 | → 350 m | the third rollover (450 m) into it; ice towers to weave (1.8–3.8 km apart) |
+| THE RUNOUT | 112–150 | → the shelf | the fourth rollover (250 m); the crest falls away and the valley opens onto the plain |
+
+The descent is concentrated in the rollovers (steepest at the top, 12–34%: over each, the valley opens below you);
+the benches between are nearly level. (Spread as 1–5% grades it read as level ground — the critics, twice.) The
+ridges keep a level crest (~4.2 km), so the valley deepens as you descend — walls of ~1 km at the start, over 3.5 km
+in the icefall — until the crest falls away past 100 km. (Walls shrinking with the floor read as climbing out.)
 
 The walls: rock-broken slopes up to a jagged crest (peaks every few km), ribs and gullies running down them, a col
 every ~12 km (a window down to the plain). The terrace steps are in the floor only (`mountain.floor`); the walls

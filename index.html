@@ -75,6 +75,7 @@
   body.mirror-on #flash { top: 46%; }
   body.mirror-on #tip { top: calc(140px + min(34vw, 520px) / 3.6); }
   #snowveil.buried { background: rgb(236, 242, 252); }
+  body.buried #mini, body.buried #mirror { visibility: hidden; }
   /* The snow at your back: white creeping in from the edges, and the whiteout when it takes you. */
   #snowveil { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(235,243,255,0) 30%, rgba(235,243,255,0.9) 85%); }
   #drift { display: none !important; width: 300px; height: 5px; margin: 7px auto 0; background: rgba(255,255,255,0.1); transform: skewX(-20deg); opacity: 0; transition: opacity 0.2s; position: relative; }
