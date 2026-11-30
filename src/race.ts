@@ -196,8 +196,8 @@ export class Race {
     const c = this.course
     // The race's randomness from the course (a run is reproducible: see src/rng.ts).
     seedRng(c.def.seed * 7919 + 17)
-    // AVALANCHE: the snow, loosed at GO from the release zone 2.6 km above the start line.
-    this.aval = c.def.mountain?.avalanche ? { s: -2600, v: 0 } : null
+    // AVALANCHE: the snow, loosed at GO from the release zone 3.2 km above the start line.
+    this.aval = c.def.mountain?.avalanche ? { s: -3200, v: 0 } : null
     for (const r of this.all) r.buried = undefined
     this.racers.forEach((r, i) => { r.p.windPh = (i * 37.1) % 100; r.p.windT = 0 })
     const start = c.cps[0]
@@ -288,12 +288,14 @@ export class Race {
     const mid = arcs.length ? arcs[Math.floor((arcs.length - 1) / 2)] : A.s + 20000
     const gap = 14000 - 7000 * THREE.MathUtils.smoothstep(this.clock, 6, 48)
     // Toward the speed that keeps it `gap` behind the middle, eased (it surges and slows as a flow does).
-    const want = THREE.MathUtils.clamp((mid - gap - A.s) * 0.6 + 6 * MACH, 4 * MACH, 12.5 * MACH)
+    // (Its floor speed builds over the first 8 s — at Mach 4 from GO it buried a racer who spun on the grid within 4 s —
+    //  and it buries no one before 8 s.)
+    const want = THREE.MathUtils.clamp((mid - gap - A.s) * 0.6 + 6 * MACH, 4 * MACH * THREE.MathUtils.smoothstep(this.clock, 0, 8), 12.5 * MACH)
     A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 0.4))
     A.s += A.v * dt
     for (const r of this.racers) {
       if (r.buried !== undefined || r.finished || r.replay) continue
-      if (this.arcOf(r) < A.s) {
+      if (this.clock > 8 && this.arcOf(r) < A.s) {
         r.buried = this.clock; r.finished = true; r.finishTime = this.clock
         r.p.dead = true; r.respawnT = 0; r.waitRepair = false
         this.ev.buried?.(r)
