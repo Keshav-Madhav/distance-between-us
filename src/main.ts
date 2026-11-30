@@ -2070,8 +2070,8 @@ const HINTS = {
   huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   free: '', system: '',
   // An ORBIT race (docs/ORBIT-RACE.md): flown — and height, heat and the aurora are the race.
-  orbit: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>BURNER (SPENDS ENERGY)', '<b>A D</b>TURN', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>S</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>R</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
-  orbitPad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>BURNER (SPENDS ENERGY)', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN', '<b>RIGHT STICK</b>ROLL', '<b>LT</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>Y</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
+  orbit: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>BURNER (SPENDS ENERGY)', '<b>A D</b>TURN', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>S</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>R</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
+  orbitPad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>BURNER (SPENDS ENERGY)', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN', '<b>RIGHT STICK</b>ROLL', '<b>LT</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>Y</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
 }
 let hintsKey: 'race' | 'hunt' | 'free' | 'system' | 'orbit' = 'race'
 let hintsT = 0, hintsPinned = false, hintsPad = false
@@ -4830,7 +4830,7 @@ function frame(now: number): void {
     fcam.lift = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 20000, 80000) : 0
     // An ORBIT race: the view widens with orbital speed, and the air's heat buffets it.
     fcam.orbit = mode === 'race' && race.isAir
-    if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2))
+    if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2 + flight.wake * 0.3))
     fcam.update(realDt, renderPos, flightQ, flight.vel, flight.mach, fovMax, flightPunch, flight.omega)
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
     if (dmgT > 0) { dmgT -= realDt; if (dmgT <= 0) $('#dmgarc').style.opacity = '0' }

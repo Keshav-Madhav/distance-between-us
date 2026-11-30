@@ -30,8 +30,9 @@ Sections by lap fraction u:
 1. **The grid** — 250 km up: ten craft holding station behind the start ring, rows 700 m apart. At GO they
    are thrown to orbital speed in 1.2 s, from Mach 8 (about Mach 22; a perfect start, Mach 24.5).
 2. **The curtains** (u 0.04–0.25, 250 → 220 km) — four curtains of the aurora hung across the course. Each is a
-   wavy sheet 140 km across and 160 km tall; its bright fold, ±6 km off the line (above, then below), is the
-   boost: fly through it and it throws you on (+Mach 4).
+   wavy sheet 140 km across and 160 km tall; its bright fold runs along the top of the rings' tube or its floor
+   (1.7 km off the line, in turn), and is the boost: fly through it and it throws you on (+Mach 4). (It hung 6 km
+   off the line at first: the rivals chasing it flew up and down off the course.)
 3. **The dive** (u 0.25–0.38, to 100 km in ~15 s, up to ~45°) — altitude into speed: about Mach 2.5.
 4. **The skim** (u 0.38–0.52) — one long dip to 95 km in the top of the air, heading into the dawn. About Mach
    26 holds even at its bottom; ride the rings' top edge (2.5 km higher, the air 30% thinner) to carry more.
@@ -52,11 +53,23 @@ Sections by lap fraction u:
   the speed shed hard (420 m/s²) until it cools to 0.7 ("burnt up shouldn't happen in orbit", the player).
 - **Rings:** 2.5 km in radius, the next lit, 64 km apart. Missing one costs 40% of your speed, as on the
   ground; only the finish must be flown through.
-- **Rivals:** nine, each its own flight craft, flown by `Race.pilot`: along the line in its own lane, up or
-  down to a curtain's fold (the better pilots), round the first chunk in its path (aimed beside it, the turn
-  ×4), the throttle held to a pace its skill sets, the burner while there is energy and nothing hot ahead,
-  the retro when the air ahead would heat it past its limit. Deterministic (no Math.random): replays and
-  ghosts hold. Each wears a glowing head a few pixels across at any range, and a long bright trail.
+- **Rivals:** nine, each its own flight craft, flown by `Race.pilot`. Its place in the rings' tube: its grid
+  slot eased toward the line over the first ~15 s, then a slow wander of its own (±520 m across, ±420 up); the
+  rival just ahead within ~1.5 s: into its trail for the slipstream, out past it to its side when closing. Up or
+  down to a curtain's fold (the better pilots every one, the others now and then); round the first chunk in its
+  path (aimed beside it, the turn ×4); the throttle held to a pace its skill sets, the burner while there is
+  energy and nothing hot ahead, the retro when the air ahead would heat it past its limit. Never outside the
+  tube. Deterministic (no Math.random): replays and ghosts hold. Each wears a glowing head a few pixels across
+  at any range, and a long bright trail. (The first version flew fixed slots — "always the same formations".)
+- **Catching up** (the ground has its draft; orbit had nothing — "no way for me to catch up", 2026-11-30):
+  - *Slipstream:* in a rival's trail — behind it along its travel, near its path — you're pulled on (160 m/s²),
+    the throttle's and burner's speeds rise (+3 Mach) and the burner refills; SLIPSTREAM ▮▮▮ on the HUD. Yours
+    is 320 m wide and ~0.9 s of its travel long; theirs 110 m and 0.45 s.
+  - *Behind the leader* your throttle's and burner's speeds rise with the gap: +1% each 5 km, up to 6%.
+  - *A mild rubber band:* a rival well ahead of you eases (its top speed −2%, the burner less); one behind you
+    pushes (+3%).
+  With the game's pilot flying you at a strong rival's level the top seven finish within ~2.6 s and the order
+  changes ~70 times in a race.
 - **Crashes:** a chunk wrecks you — a fireball, the hull torn — and the wreck carries on along its path,
   falling. The race's repair (R after a look, or by itself) flies you home to the last ring at Mach 20 with a
   moment's grace.

@@ -206,9 +206,11 @@ export class AirTrack {
       const i = Math.round((c.cps[g].i + c.cps[g + 1].i) / 2), u = u0(i)
       if (!(c.def.air?.curtainU ?? []).some(([a, b]) => u >= a && u <= b)) continue
       const [tx, tz] = c.tangent(i)
-      // The fold sits above the line or below it, in turn: you climb or dip to catch it.
-      const hf = py[i] + (k % 2 === 0 ? -6000 : 6000)
-      this.curtains.push({ x: c.px[i], z: c.pz[i], nx: tx, nz: tz, h0: py[i] - 75000, h1: py[i] + 85000, hf, fh: 3500, half: 70000, amp: 5000, wave: 26000, ph: k * 1.7, i })
+      // The fold runs along the top of the rings' tube or its floor, in turn: you rise or dip to catch it — inside
+      // the track. (It hung 6 km off the line, outside the rings: the rivals chasing it flew up and down off the
+      // course — "weird paths, going up and down randomly off the track", 2026-11-30.)
+      const hf = py[i] + (k % 2 === 0 ? -1700 : 1700)
+      this.curtains.push({ x: c.px[i], z: c.pz[i], nx: tx, nz: tz, h0: py[i] - 75000, h1: py[i] + 85000, hf, fh: 1000, half: 70000, amp: 5000, wave: 26000, ph: k * 1.7, i })
       k++
     }
     // To the space pass (src/space.ts), which draws them; the world's own drifting aurora dimmed behind them.

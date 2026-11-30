@@ -506,6 +506,35 @@ export class Race {
       return
     }
     this.clock += dt
+    // The slipstream: in a rival's trail — behind it along its travel, near its path. Yours is far easier to find
+    // and hold than theirs (a few hundred metres wide, ~0.9 s of its travel long; theirs a third as wide, half as
+    // long). Orbit's catch-up, as the draft is the ground's: "there's no way for me to catch up", 2026-11-30.
+    for (const r of this.racers) {
+      const f = r.fl!
+      let w = 0
+      if (this.clock > 3 && !r.replay && !r.finished) for (const o of this.racers) {
+        const of = o.fl
+        if (o === r || !of || o.p.dead || o.finished) continue
+        const vl = of.vel.length()
+        if (vl < 500) continue
+        const dx = f.pos.x - of.pos.x, dy = f.pos.y - of.pos.y, dz = f.pos.z - of.pos.z
+        const behind = -(dx * of.vel.x + dy * of.vel.y + dz * of.vel.z) / vl
+        const len = vl * (r.ai ? 0.45 : 0.9), wid = r.ai ? 110 : 320
+        if (behind < 120 || behind > len) continue
+        const lat2 = dx * dx + dy * dy + dz * dz - behind * behind
+        if (lat2 > wid * wid) continue
+        w = Math.max(w, (1 - Math.sqrt(Math.max(0, lat2)) / wid) * (1 - (behind - 120) / (len - 120)))
+      }
+      f.wake += (w - f.wake) * Math.min(1, dt * 4)
+      r.p.wake = f.wake
+    }
+    // Your catch-up: behind the leader, the throttle's and burner's speeds rise with the gap (+1% each 5 km behind,
+    // up to 6% at 30 km — three seconds).
+    {
+      let lead = me
+      for (const r of this.racers) if (!r.finished && r.idx > lead.idx) lead = r
+      if (me.fl) me.fl.capMul = 1 + THREE.MathUtils.clamp(((lead.idx - me.idx) * 40) / 500000, 0, 0.06)
+    }
     for (const r of this.racers) {
       const f = r.fl!
       if (r.replay) { this.airReplay(r, this.clock, dt); r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx); this.gatesAir(r); continue }
@@ -639,11 +668,45 @@ export class Race {
     const py = c.py!, n = c.n, i = r.idx
     const j = Math.min(n - 1, i + Math.round(Math.min(18000, Math.max(6000, f.speed * 1.15)) / 40))
     const t = c.tangent(j), tx = t[0], tz = t[1]
-    let ty = py[j] + (r.laneY ?? 0)
-    if (this.air && r.skill > 0.8) {
-      for (const cu of this.air.curtains) if (cu.i > i && cu.i - i < 22000 / 40) { ty = cu.hf; break }
+    // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
+    // slow wander of its own — not a fixed slot ("always flying in the same formations", 2026-11-30).
+    const k0 = THREE.MathUtils.smoothstep(this.clock, 2, 16), ph = r.skill * 37.7 + r.name.charCodeAt(0) * 0.61
+    let lx = r.lane * (1 - 0.7 * k0) + k0 * 520 * Math.sin(this.clock * (0.15 + 0.06 * r.skill) + ph)
+    let ly = (r.laneY ?? 0) * (1 - 0.6 * k0) + k0 * 420 * Math.sin(this.clock * (0.12 + 0.05 * r.skill) + ph * 1.7)
+    // The rival just ahead within ~1.5 s: into its trail for the slipstream (the better pilots more readily), and
+    // out past it when closing on it.
+    if (this.clock > 4) {
+      let o: Racer | null = null, od = Infinity
+      for (const q of this.racers) {
+        if (q === r || q.p.dead || q.finished || !q.fl) continue
+        const d = (q.idx - i) * 40
+        if (d > 150 && d < f.speed * 1.5 && d < od) { od = d; o = q }
+      }
+      if (o) {
+        const oi = o.idx, ot = c.tangent(oi), op = o.fl!.pos
+        const ox = -(op.x - c.px[oi]) * ot[1] + (op.z - c.pz[oi]) * ot[0], oy = op.y - py[oi]
+        if (od < 2600 && f.speed > o.fl!.speed - 60) {
+          // (Out to its side — the side it is already on, so it never cuts across the rival's nose.)
+          const sd = lx >= ox ? 1 : -1
+          lx = ox + sd * 900; ly = oy
+        } else {
+          const wk = THREE.MathUtils.clamp(1.5 - od / (f.speed * 1.0), 0, 1) * (0.45 + 0.5 * Math.min(1, r.skill))
+          lx += (ox - lx) * wk; ly += (oy - ly) * wk
+        }
+      }
     }
-    const lx = r.lane
+    // A curtain's fold (along the tube's top or floor): the better pilots go for every one, the others now and then.
+    if (this.air) for (let q = 0; q < this.air.curtains.length; q++) {
+      const cu = this.air.curtains[q]
+      if (cu.i <= i || cu.i - i > 22000 / 40) continue
+      const roll = Math.abs(Math.sin(q * 12.9898 + r.skill * 78.233) * 43758.5453) % 1
+      if (r.foldLast !== q && (r.skill > 0.8 || roll < 0.2 + 0.5 * r.skill)) ly = cu.hf - py[cu.i]
+      break
+    }
+    // Inside the tube.
+    const lr = Math.sqrt(lx * lx + ly * ly), lim = c.ringR - 650
+    if (lr > lim) { lx *= lim / lr; ly *= lim / lr }
+    const ty = py[j] + ly
     _aim.set(c.px[j] - tz * lx, ty, c.pz[j] + tx * lx)
     // The ice ahead (the next ~4 s): the first chunk the path toward the aim would meet — that path carried on
     // past the aim — and the pilot aims beside it instead, on the side the path already passes it, until it is
@@ -693,10 +756,15 @@ export class Race {
     // Its pace: the better pilots hold the throttle nearer its full speed and spend the burner more freely; the
     // course's level and the RIVALS setting on top (as on the ground).
     const lvl = (c.def.aiLevel ?? 0) + this.aiBoost
-    const top = (ORBIT_F.throttleMach * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH
+    // A mild pull toward you, as on the ground: well ahead of you a rival eases a little and lights the burner
+    // less; behind you it pushes (a few per cent; 12 km is ~1.2 s).
+    const me = this.racers[0]
+    const band = r === me || this.noBand ? 0 : THREE.MathUtils.clamp(-((r.idx - me.idx) * 40) / 12000, -0.2, 0.3)
+    r.band = band
+    const top = (ORBIT_F.throttleMach * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH * (1 + 0.1 * band)
     fc.throttle = f.speed < Math.min(safe, top)
     fc.brake = f.speed > safe * 1.05 || f.heat > 0.4 + 0.28 * sk
-    fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * MACH) && f.heat < 0.25
+    fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25
     return fc
   }
 

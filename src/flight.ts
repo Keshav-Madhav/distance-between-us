@@ -123,6 +123,11 @@ export const ORBIT_F = {
    *  at 90 km about Mach 20 holds even. */
   heatK: 2.0e-12,
   cool: 0.16,
+  /** The slipstream (a rival's trail, Race.stepAir): its pull (m/s²), how far it lifts the throttle's and burner's
+   *  speeds (Mach), the energy it gives back (a second). */
+  wakePull: 160,
+  wakeMach: 3,
+  wakeEnergy: 20,
   /** OVERHEAT (heat at 1): speed shed (m/s²) until it cools to 0.7. */
   overheatShed: 420,
   /** Speed lost a second at a full pull, as a share (the air's 10% is too much for a vacuum). */
@@ -238,6 +243,11 @@ export class FlightCraft {
   rho = 0
   /** The air's heating now against the cooling (ORBIT race): 1 holds even, above it the heat climbs. The plasma
    *  sheath glows with this, not the heat stored — it shows the moment you meet the air. */
+  /** An ORBIT race's slipstream (0 … 1, set by the race): in a rival's trail — a pull on, the limits raised, the
+   *  burner refilled. The game's own physics, not space's: the ground has its draft, orbit needed its catch-up. */
+  wake = 0
+  /** An ORBIT race: your throttle's and burner's speeds scaled up while you trail the leader (the race sets it). */
+  capMul = 1
   get flux(): number { return this.orbitRules ? (ORBIT_F.heatK * this.rho * this.speed ** 3) / ORBIT_F.cool : 0 }
   /** The air (AIR): how thin (0 … 1), the ice on the craft (0 … 1), the turbulence (0 … 1), how far
    *  under the speed that holds height (0 … 1: mushing). */
@@ -277,7 +287,7 @@ export class FlightCraft {
     this.rates.set(0, 0, 0); this.omega.set(0, 0, 0)
     this.topMach = 0
     this.ice = 0; this.frozen = 0; this.frozenT = 0; this.freezeCd = 0; this.mush = 0
-    this.heat = 0; this.rho = 0; this.overheat = false
+    this.heat = 0; this.rho = 0; this.overheat = false; this.wake = 0; this.capMul = 1
     // (The freeze die and the turbulence clock too: kept across resets, a replay or fast-sim test that
     //  reset the craft met different freezes and gusts depending on what had flown before it.)
     this.seed = 12345; this.airT = 0
@@ -412,9 +422,15 @@ export class FlightCraft {
       // W up to orbital speed, Shift past it (both tapering beyond, never a wall), S the retro; off them, a
       // coast — the air below 140 km, climbs and turns are all that slow you.
       const O = ORBIT_F, m = this.speed / MACH
+      const tM = O.throttleMach * this.capMul + O.wakeMach * this.wake, bM = O.burnerMach * this.capMul + O.wakeMach * this.wake
       if (c.brake) this.speed = Math.max(O.floorMach * MACH, this.speed - O.retro * dt)
-      else if (this.burning) this.speed += (m <= O.burnerMach ? 1.5 * O.accel : (1.5 * O.accel) / (1 + ((m - O.burnerMach) / 2) ** 1.6)) * dt
-      else if (c.throttle) this.speed += (m <= O.throttleMach ? O.accel : O.accel / (1 + ((m - O.throttleMach) / 1.5) ** 1.6)) * dt
+      else if (this.burning) this.speed += (m <= bM ? 1.5 * O.accel : (1.5 * O.accel) / (1 + ((m - bM) / 2) ** 1.6)) * dt
+      else if (c.throttle) this.speed += (m <= tM ? O.accel : O.accel / (1 + ((m - tM) / 1.5) ** 1.6)) * dt
+      // In a rival's trail: pulled on, and the burner refilled.
+      if (this.wake > 0) {
+        if (!c.brake) this.speed += O.wakePull * this.wake * dt
+        this.energy = Math.min(F.energyMax, this.energy + O.wakeEnergy * this.wake * dt)
+      }
     } else if (this.cruise > 0) this.speed += (this.cruise - this.speed) * (1 - Math.exp(-2.4 * dt))
     else if (this.sandbox) {
       // Held off the throttle (a little drag); W and Shift push toward their speeds (Mach 8.5 / 12 in the air,
