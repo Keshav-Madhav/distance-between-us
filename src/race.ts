@@ -61,6 +61,8 @@ export interface Racer {
   launchT?: number
   /** Curtain folds taken this race. */
   folds?: number
+  /** AVALANCHE: the race clock when the snow took it (it is out: `finished`, ranked below every finisher). */
+  buried?: number
 }
 
 /** ROGUE's recording: from the start (race clock 0), every 2 sim steps: x, y, z, heading, bank, pitch. */
@@ -109,6 +111,9 @@ export interface RaceEvents {
   wrecked?(r: Racer, kind: 'heat' | 'debris' | 'ground' | 'rock'): void
   /** An ORBIT race: a racer took a curtain's fold (its boost). */
   fold?(r: Racer): void
+  /** AVALANCHE: the snow loosed at GO, and a racer it has buried. */
+  avalanche?(): void
+  buried?(r: Racer): void
 }
 
 
@@ -191,6 +196,9 @@ export class Race {
     const c = this.course
     // The race's randomness from the course (a run is reproducible: see src/rng.ts).
     seedRng(c.def.seed * 7919 + 17)
+    // AVALANCHE: the snow, loosed at GO from the release zone 2.6 km above the start line.
+    this.aval = c.def.mountain?.avalanche ? { s: -2600, v: 0 } : null
+    for (const r of this.all) r.buried = undefined
     this.racers.forEach((r, i) => { r.p.windPh = (i * 37.1) % 100; r.p.windT = 0 })
     const start = c.cps[0]
     const heading = Math.atan2(start.tx, start.tz)
@@ -207,6 +215,8 @@ export class Race {
       const x = start.x - start.tx * back + start.tz * side
       const z = start.z - start.tz * back - start.tx * side
       r.p.reset(x, z, heading, 0)
+      // (A mountain course: the slope pulls, and its steps drop you off their edges.)
+      r.p.slopeG = c.def.mountain?.slopeG ?? 0; r.p.dropOff = !!c.def.mountain
       r.idx = c.nearest(x, z, -1)
       r.passed = 0
       r.next = 0
@@ -261,7 +271,39 @@ export class Race {
   toGo(r: Racer): number { return Math.max(0, (this.course.finishI - r.idx) * 40) }
 
   /** Rough distance (m) around the course, for ordering and gaps. */
+  /** AVALANCHE's snow: how far down the course its front has come (m from the start line), and its speed. */
+  aval: { s: number; v: number } | null = null
+  /** Metres down the course from the start line (a sprint's own measure; the avalanche's too). */
+  arcOf(r: Racer): number { return (r.idx - this.course.startI) * 40 }
+
+  /** The avalanche: it closes on the middle of the pack — the gap behind it shrinking from 14 km (~5 s) to 7 km
+   *  over the race — so the stragglers and anyone who wrecks late are caught, and a clean run at the field's pace
+   *  stays clear. Never slower than Mach 4, never faster than 12.5: flat out on the burner you can always outrun it.
+   *  (It first chased the last racer at +3–12%: right on the pack's heels, every wreck was a burial — 8 of 10.) */
+  private stepAval(dt: number): void {
+    const A = this.aval!
+    const arcs: number[] = []
+    for (const r of this.racers) if (r.buried === undefined && !r.finished && !r.replay) arcs.push(this.arcOf(r))
+    arcs.sort((a, b) => a - b)
+    const mid = arcs.length ? arcs[Math.floor((arcs.length - 1) / 2)] : A.s + 20000
+    const gap = 14000 - 7000 * THREE.MathUtils.smoothstep(this.clock, 6, 48)
+    // Toward the speed that keeps it `gap` behind the middle, eased (it surges and slows as a flow does).
+    const want = THREE.MathUtils.clamp((mid - gap - A.s) * 0.6 + 6 * MACH, 4 * MACH, 12.5 * MACH)
+    A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 0.4))
+    A.s += A.v * dt
+    for (const r of this.racers) {
+      if (r.buried !== undefined || r.finished || r.replay) continue
+      if (this.arcOf(r) < A.s) {
+        r.buried = this.clock; r.finished = true; r.finishTime = this.clock
+        r.p.dead = true; r.respawnT = 0; r.waitRepair = false
+        this.ev.buried?.(r)
+      }
+    }
+  }
+
   progress(r: Racer): number {
+    // (Buried: below every finisher and everyone still racing — the later the snow took it, the higher.)
+    if (r.buried !== undefined) return -1e12 + r.buried * 1000
     // Finished: by finish time alone (the distance to the line kept counting as they drove on past
     // it — 19 km "behind" a racer who had only just crossed).
     if (r.finished) return 1e12 - r.finishTime * 1000
@@ -291,11 +333,13 @@ export class Race {
           r.p.speed = (r.ai ? (this.course.def.drag ? 0.3 : 0.18 + r.skill * 0.15) : perfect ? 0.55 : early ? 0.05 : 0.2) * MACH
         }
         this.ev.go(perfect)
+        if (this.aval) this.ev.avalanche?.()
       }
       return
     }
     this.clock += dt
     for (const r of this.racers) {
+      if (r.buried !== undefined) continue
       if (r.replay) { if (!r.finished) { this.playback(r, this.clock); r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx); this.gates(r) } continue }
       if (r.ai) this.drive(r, dt)
       if (r.respawnT > 0) {
@@ -341,7 +385,8 @@ export class Race {
     }
     for (let i = 0; i < this.racers.length; i++)
       for (let j = i + 1; j < this.racers.length; j++)
-        if (!this.racers[i].replay && !this.racers[j].replay) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
+        if (!this.racers[i].replay && !this.racers[j].replay && this.racers[i].buried === undefined && this.racers[j].buried === undefined) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
+    if (this.aval) this.stepAval(dt)
     // Places (a reused array: no garbage at 60 Hz).
     this.order.length = 0
     for (const r of this.racers) { r.prog = this.progress(r); this.order.push(r) }
@@ -914,6 +959,20 @@ export class Race {
     lineTurn = Math.atan2(Math.sin(lineTurn), Math.cos(lineTurn))
     const yawWant = (lineTurn / 240) * p.speed + err * 3.6
     ctl.steer = THREE.MathUtils.clamp(-yawWant / Math.max(p.turnMax, 0.15), -1, 1)
+    // A mountain course's serac steps: lined up for the jump — the last ~1.4 s before a lip no lane change, the nose on
+    // the course — and in the air the nose kept on the travel (it lands straight). (Steering for the line in the air,
+    // a rival landed crooked and spun; hands off, one taking off mid-correction flew 2 km across the valley and missed
+    // the next gate — every rival missed one.)
+    if (c.def.mountain?.lips) {
+      const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+      if (p.airborne) {
+        const dh = wrap(Math.atan2(p.vel.x, p.vel.z) - p.heading)
+        ctl.steer = THREE.MathUtils.clamp(-(dh * 4) / Math.max(p.turnMax, 0.15), -1, 1)
+      } else if (c.def.mountain.lips.some((L) => L - p.pos.z > 0 && L - p.pos.z < p.speed * 1.4 + 200)) {
+        const t = c.tangent(r.idx), dh = wrap(Math.atan2(t[0], t[1]) - p.heading)
+        ctl.steer = THREE.MathUtils.clamp(-(dh * 4) / Math.max(p.turnMax, 0.15), -1, 1)
+      }
+    }
     // Bends ahead: how much the line turns over the next ~2.5 s.
     // The sharpest the line turns, per km, over the next ~3 s: what speed it can be taken at.
     let bend = 0

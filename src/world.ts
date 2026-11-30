@@ -585,6 +585,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 ice = mix(vec3(0.05, 0.11, 0.16), vec3(0.72, 0.86, 0.95), min(1.0, cr));
           // Wind-polished blue ice: bare patches out on the snowfield (they mirror the sky like the lakes).
           float pol = smoothstep(0.6, 0.66, fbmT(p * 0.0007 + 21.0)) * (1.0 - river);
+          #ifdef MOUNTAIN
+          // (Not on the massif — nor its frozen streams: up a mountain they read as blue blots and glassy lakes, and a
+          //  lake reads as flat; on the map the strongest contrast there was, the gates' own colour.)
+          float offM = 1.0 - smoothstep(1.0, 25.0, vLand);
+          pol *= offM; river *= offM;
+          #endif
           alb = mix(alb, mix(vec3(0.16, 0.32, 0.48), vec3(0.6, 0.78, 0.92), min(1.0, cr * 0.7)), pol * 0.85);
           river = max(river, pol * 0.55);
           alb = mix(alb, ice, river);
@@ -694,14 +700,22 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float rust = smoothstep(0.55, 0.8, fbmT(p * 0.0019 + 2.0));
           alb = mix(alb, mix(vec3(0.15, 0.12, 0.11), vec3(0.3, 0.15, 0.08), rust * 0.6) * (0.8 + 0.4 * fbmT(p * 0.011)), 0.75 * onL);
           #endif
-          #if defined(BIOME_ICE)
+          #if defined(BIOME_ICE) && defined(MOUNTAIN)
+          // (A mountain: bare rock from ~25° — the valley's walls, its ridges and the serac steps drawn in dark rock,
+          //  snow only where the slope can hold it. All snow, it read as a white sheet, and on the map as nothing.)
+          float steep = smoothstep(0.96, 0.82, gn.y) * onL;
+          #elif defined(BIOME_ICE)
           // (The ice's faces graded in over a wide band of slope: switched on at one, on the land's 60 m cells
           //  its steep blue came and went triangle by triangle — stair-steps along every slope from the air.)
           float steep = smoothstep(0.8, 0.35, gn.y) * onL;
           #else
           float steep = smoothstep(0.66, 0.48, gn.y) * onL;
           #endif
+          #if defined(MOUNTAIN)
+          float scree = smoothstep(0.97, 0.9, gn.y) * onL * (1.0 - steep);
+          #else
           float scree = smoothstep(0.9, 0.7, gn.y) * onL * (1.0 - steep);
+          #endif
           #if defined(LAND_MODE) && LAND_MODE == 4
           // An arch: rock all over (its top too — the plateau's cover on it read as a rug laid across the gorge).
           vec3 cover = alb;
@@ -716,7 +730,16 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // Seen from below: joints and cracks across it, darker in the shoulders where it curves up into the wall.
             float jnt = 1.0 - 0.3 * smoothstep(0.02, 0.0, abs(fbmT(p * 0.0045 + 2.0) - 0.5)) - 0.15 * smoothstep(0.015, 0.0, abs(fbmT(p * 0.011 + 6.0) - 0.5));
             float ao = 1.0 - 0.35 * smoothstep(-0.85, -0.45, gn.y) * dn;
-            #if defined(BIOME_ICE)
+            #if defined(BIOME_ICE) && defined(MOUNTAIN)
+            // The mountain's rock: dark granite, warmer bands through it, snow caught in its gullies and on its ledges.
+            vec3 rk = vec3(0.11, 0.12, 0.14) * (0.75 + 0.5 * fbmT(vec2(fa * 0.02, wy * 0.004)));
+            rk = mix(rk, vec3(0.24, 0.21, 0.19), smoothstep(0.55, 0.8, fbmT(p * 0.003 + 5.0)) * 0.4);
+            // Snow in the gullies, down the fall line (stretched along the face's height, not across it).
+            rk = mix(rk, vec3(0.86, 0.9, 0.98), smoothstep(0.62, 0.82, fbmT(vec2(fa * 0.05, wy * 0.004) + 2.0)) * 0.3);
+            rk = mix(rk, rk * jnt * ao, dn);
+            // Scree: grey rubble with old snow through it.
+            vec3 sc = mix(alb, vec3(0.44, 0.45, 0.48) * (0.8 + 0.4 * fbmT(p * 0.02)), 0.5);
+            #elif defined(BIOME_ICE)
             // Blue glacier ice: dense ice in the faces, paler and darker by noise, streaks running down.
             vec3 rk = mix(vec3(0.16, 0.36, 0.62), vec3(0.42, 0.66, 0.88), 0.5 + 0.5 * fbmT(vec2(fa * 0.01, wy * 0.004)));
             // (Under an ice bridge: dense blue ice, darker and paler in long bands across it, mottled — a pale even
@@ -785,6 +808,21 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           }
         }
         alb *= 0.72;
+        #ifdef MOUNTAIN
+        // The map (the only orthographic view of the ground: the shadow pass draws with its own material): the
+        // mountain as relief — hill-shaded by the sun, its slopes greyed, its steps dark, faint 100 m contours. Lit
+        // as the view is, snow on snow came out one white: the floor, the sunlit wall and the shaded one within 5%.
+        if (isOrthographic) {
+          float hs = max(dot(n, SUN_DIR), 0.0) / max(SUN_DIR.y, 0.2);
+          float sl = smoothstep(0.985, 0.75, n.y);
+          float cliff = smoothstep(0.55, 0.35, n.y);
+          vec3 mc = alb * (0.3 + 0.9 * hs) * (1.0 - 0.35 * sl) * (1.0 - 0.6 * cliff);
+          float hc = vW.y / 100.0, fw = fwidth(hc);
+          mc *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 1.2 * fw, abs(fract(hc + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.5, fw));
+          gl_FragColor = vec4(mc, 1.0);
+          return;
+        }
+        #endif
         float sun = max(dot(n, SUN_DIR), 0.0);
         // Cloud shadows: the same coverage the sky draws, projected down along the sun, drifting.
         if (uCloudShadow > 0.5) {

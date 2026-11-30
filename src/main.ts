@@ -22,6 +22,8 @@ import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeHeads, makePlasma } from './airtrack'
+import { mountainTile } from './mountain'
+import { AvalancheCloud } from './avalanche'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
@@ -31,7 +33,7 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, CRATER_U, DUST, GREEN, groundH, landOn, setLand, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DUST, GREEN, groundH, LAND, landH, landOn, setLand, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { PLANETS, StarSystem, STAR_R } from './system'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
@@ -346,6 +348,10 @@ const courseDef = (() => {
   try { id ??= localStorage.getItem('dbu-course') } catch { /* storage blocked */ }
   return COURSES.find((c) => c.id === id) ?? COURSES[0]
 })()
+// A mountain course (src/mountain.ts — AVALANCHE): its massif is the ground from the start. The course's gates,
+// pads and towers stand on it, so it goes in before anything is built.
+const MOUNTAIN = courseDef.mountain ? mountainTile(courseDef) : null
+if (MOUNTAIN) { setLand(MOUNTAIN); landOn(true); bootMark('mountain') }
 const course = new Course(courseDef)
 bootMark('course')
 await breathe()
@@ -396,13 +402,25 @@ const bestOf = (id: string): number | null => { try { const v = localStorage.get
 // Mesas clear of the course corridor — tested at every wrapped copy of each one that falls along the
 // 140 km line (the world repeats every 72 km).
 // Each world's gorge course (CANYON RUN, BLUE HOLLOW, MAGMA GORGE, WHITEWATER): its walls stand in the world.
-const GORGE = COURSES.find((c) => c.gorge && c.loop && biomeOf(c.id) === BIOME)
+// (Not on a mountain course's page: the land holds one tile, and there it is the massif — the world's gorge, built
+//  on every page of its world for FREE ROAM to find, overwrote the mountain and the race ran on the flat.)
+const GORGE = MOUNTAIN ? undefined : COURSES.find((c) => c.gorge && c.loop && biomeOf(c.id) === BIOME)
 const canyon = GORGE ? new Canyon(GORGE.loop!, GORGE.gorge) : null
 // Its land (src/land.ts), built in workers while the rest boots; given to it before the first frame.
 const landJob = canyon ? startLand(canyon.land, canyon.style, canyon.wallsIn()) : null
 const clearAt = (x: number, z: number, r: number) => {
   // (Nothing stands in the world's gorge or on its rim, on any of its courses: in the open world it is there.)
   if (canyon && canyon.covers(x, z, r)) return false
+  // (Nor on a mountain's massif — any copy of it the 72 km wrap puts there: a tabular berg set on its flank stood on
+  //  one point of a slope, afloat.)
+  if (MOUNTAIN) {
+    const T = MOUNTAIN, X1 = T.x0 + T.nx * T.step, Z1 = T.z0 + T.nz * T.step
+    for (let ix = Math.ceil((T.x0 - r - x) / REBASE); ix <= Math.floor((X1 + r - x) / REBASE); ix++)
+      for (let iz = Math.ceil((T.z0 - r - z) / REBASE); iz <= Math.floor((Z1 + r - z) / REBASE); iz++) {
+        const cx = x + ix * REBASE, cz = z + iz * REBASE
+        if (landH(cx, cz) > 2 || landH(cx + r, cz) > 2 || landH(cx - r, cz) > 2 || landH(cx, cz + r) > 2 || landH(cx, cz - r) > 2) return false
+      }
+  }
   const B = course.box, m = 3000
   for (let ix = Math.ceil((B.x0 - m - x) / REBASE); ix <= Math.floor((B.x1 + m - x) / REBASE); ix++)
     for (let iz = Math.ceil((B.z0 - m - z) / REBASE); iz <= Math.floor((B.z1 + m - z) / REBASE); iz++)
@@ -414,7 +432,17 @@ const clearAt = (x: number, z: number, r: number) => {
  *  looked dangerous and walled off the view of the course), full from ~1.4 km past the gates. */
 const heightNearTrack = (x: number, z: number) => Math.min(1, 0.28 + Math.max(0, course.distance(x, z) - course.gateHalf) / 1400)
 await prebuildLand(breathe)
-const world = new World(clearAt, (x, z, r) => course.distance(x, z) < 460 + r, (x, z, r) => course.distance(x, z) < (course.def.gorge ? course.def.clearance! : course.gateHalf + 30) + r * 1.3 || (!!canyon && canyon.covers(x, z, r)), heightNearTrack)
+/** A mountain course: no solid clutter on its valley floor nor its steep slopes. (Kept only off the gates' corridor,
+ *  ~8 blocks a km² stood on the floor the rivals fly across hands-off off the serac steps: most of the field's
+ *  wrecks — and on the slopes a block's flat base stood on one point, afloat.) */
+const offMassif = (x: number, z: number, r: number): boolean => {
+  if (!MOUNTAIN || landH(x, z) <= 2) return false
+  const M = course.def.mountain!
+  if (course.distance(x, z) < M.half(Math.max(0, z)) * 1.15 + r) return true
+  const e = Math.max(30, r)
+  return Math.max(Math.abs(landH(x + e, z) - landH(x - e, z)), Math.abs(landH(x, z + e) - landH(x, z - e))) / (2 * e) > 0.12
+}
+const world = new World(clearAt, (x, z, r) => course.distance(x, z) < 460 + r || offMassif(x, z, r), (x, z, r) => course.distance(x, z) < (course.def.gorge ? course.def.clearance! : course.gateHalf + 30) + r * 1.3 || (!!canyon && canyon.covers(x, z, r)) || offMassif(x, z, r), heightNearTrack)
 await world.populate(breathe)
 bootMark('world')
 await breathe()
@@ -618,7 +646,9 @@ if (BIOME !== 'desert') {
   if (BIOME === 'lava') for (const h of heroes) if (h.kind === 'spire') { h.h *= 0.3; h.r *= 1.5 }
   // (Not on a gorge's land: its own landforms are the set pieces there. Stood on the ground under it, they
   //  poked through its slopes as boxes and pyramids — out of reach of the race, behind its walls.)
-  world.addHeroes(canyon ? heroes.filter((h) => !canyon.covers(h.x, h.z, h.r)) : heroes)
+  // (Nor a mountain's valley floor or steep slopes: off the serac steps the rivals fly kilometres hands-off, and the
+  //  blocks along the line were most of the field's wrecks.)
+  world.addHeroes(canyon ? heroes.filter((h) => !canyon.covers(h.x, h.z, h.r)) : MOUNTAIN ? heroes.filter((h) => !offMassif(h.x, h.z, h.r)) : heroes)
 }
 scene.add(world.group)
 // Near-field scatter: harmless ground clutter round the camera (pebbles, grass, scrub, mounds, vents, flags).
@@ -1097,6 +1127,21 @@ const race = new Race(course, player, {
     // (Not the finish: it read "GATE 22/21".)
     if (r.passed > 1 && r.passed - 1 <= race.K - 2) pop(`GATE ${r.passed - 1}/${race.K - 2}  ·  ${fmtLap(race.clock + r.penalty)}`)
     if (r.passed === race.K - 1) flash('FINAL GATE')
+  },
+  avalanche() {
+    flash('AVALANCHE!')
+    shake(0.6)
+    sound.boostKick()
+  },
+  buried(r) {
+    if (r.p === player) {
+      flash('BURIED')
+      buriedT = 1
+      shake(1)
+      spectate = true
+      sound.explosion(0, 2)
+      setTimeout(showResults, 3200)
+    } else pop(`${r.name} BURIED`)
   },
   finish(r) {
     if (r.p === player) {
@@ -1747,6 +1792,11 @@ const airFl = new Map<Player, FlightCraft>()
 if (airTrack) for (const r of race.racers) if (r.fl) airFl.set(r.p, r.fl)
 /** An ORBIT race: a glowing head on each rival, seen from kilometres off. */
 const heads = airTrack ? makeHeads(race.racers.length) : null
+/** AVALANCHE: the snow's cloud (src/avalanche.ts), drawn where the race says its front is. */
+const avalCloud = course.def.mountain?.avalanche ? new AvalancheCloud(course) : null
+if (avalCloud) scene.add(avalCloud.mesh)
+/** AVALANCHE: the whiteout when the snow takes you (1 → fading). */
+let buriedT = 0
 const HEAD_WHITE = new THREE.Color(1, 1, 1)
 if (heads) scene.add(heads.points)
 flight.onHit = (dmg, kind) => { damageFlash = Math.min(1, damageFlash + dmg / 40); shake(Math.min(1, dmg / 30)); sound.bounce(Math.min(1, dmg / 30)); if (dmg >= 30) flash(kind === 'ground' ? 'GROUND' : 'ROCK') }
@@ -2271,6 +2321,7 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
   for (let i = 1; i < N; i++) arc.push(arc[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]))
   const L = arc[N - 1]
   if (d.air) { drawAirPreview(d, xs, zs, arc, g, W, H, dpr, compact); return }
+  if (d.mountain) { drawMountainPreview(d, xs, zs, arc, g, W, H, dpr, compact); return }
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
   for (let i = 0; i < N; i++) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); z0 = Math.min(z0, zs[i]); z1 = Math.max(z1, zs[i]) }
   const rot = compact && z1 - z0 > (x1 - x0) * 1.15 && W > H
@@ -2515,6 +2566,76 @@ function drawAirPreview(d: CourseDef, xs: number[], zs: number[], arc: number[],
   $('#tp-info').innerHTML = ''
   animTrackPreview(performance.now())
 }
+/** A mountain course's map (AVALANCHE): the descent in profile — distance across, height up (exaggerated ~20× so a
+ *  100 m step shows) — the ridges either side as a faint silhouette, the snow-filled floor, the sections, the serac
+ *  steps (orange), the gates (cyan), the icefall's towers, and the avalanche loosed above the start. The dot rides
+ *  down it. (It was the ground map's: a near-straight line, "0% turning".) */
+function drawMountainPreview(d: CourseDef, xs: number[], zs: number[], arc: number[], g: CanvasRenderingContext2D, W: number, H: number, dpr: number, compact: boolean): void {
+  const M = d.mountain!, N = xs.length, L = arc[N - 1], u = dpr * (compact ? 0.85 : 1)
+  const floorH = (i: number) => M.top(zs[i]) + (M.floor ? M.floor(zs[i], 0, M.half(Math.max(0, zs[i]))) : 0)
+  let hTop = 0
+  for (let i = 0; i < N; i++) hTop = Math.max(hTop, M.top(zs[i]) + M.wall(Math.max(0, zs[i])))
+  const padL = (compact ? 8 : 26) * dpr, padR = padL, padT = (compact ? 10 : 30) * dpr, padB = (compact ? 10 : 34) * dpr
+  const PX = (s: number) => padL + (s / L) * (W - padL - padR), PY = (h: number) => H - padB - (h / (hTop * 1.04)) * (H - padT - padB)
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  // A cold sky, deeper at the top.
+  const sky = g.createLinearGradient(0, 0, 0, H)
+  sky.addColorStop(0, '#16233d'); sky.addColorStop(1, '#3a5174')
+  g.fillStyle = sky; g.fillRect(0, 0, W, H)
+  // The ridges: the walls' crests either side, a faint slate silhouette behind.
+  g.beginPath(); g.moveTo(PX(0), H)
+  for (let i = 0; i < N; i++) g.lineTo(PX(arc[i]), PY(M.top(zs[i]) + M.wall(Math.max(0, zs[i])) * (0.9 + 0.25 * Math.sin(zs[i] / 1900))))
+  g.lineTo(PX(L), H); g.closePath()
+  g.fillStyle = 'rgba(120,140,170,0.35)'; g.fill()
+  // The sections: faint bands with their names (the large map).
+  const secs = d.sections
+  for (let k = 0; k < secs.length; k++) {
+    const s0 = secs[k][0] * 1000, s1 = k + 1 < secs.length ? secs[k + 1][0] * 1000 : L
+    if (k % 2 === 1) { g.fillStyle = 'rgba(255,255,255,0.04)'; g.fillRect(PX(s0), padT * 0.5, PX(s1) - PX(s0), H - padT * 0.5) }
+    if (!compact) { g.font = `600 ${Math.round(9 * dpr)}px "Chakra Petch", system-ui, sans-serif`; g.fillStyle = 'rgba(230,238,255,0.65)'; g.textBaseline = 'top'; g.fillText(secs[k][1].replace('THE ', ''), PX(s0) + 4 * u, padT * 0.35) }
+  }
+  // The floor: snow-filled to the bottom, stroked white.
+  const fl = g.createLinearGradient(0, PY(hTop), 0, H)
+  fl.addColorStop(0, '#f2f6ff'); fl.addColorStop(1, '#9fb4cf')
+  g.beginPath(); g.moveTo(PX(0), H)
+  for (let i = 0; i < N; i++) g.lineTo(PX(arc[i]), PY(floorH(i)))
+  g.lineTo(PX(L), H); g.closePath(); g.fillStyle = fl; g.fill()
+  g.beginPath(); for (let i = 0; i < N; i++) { if (i) g.lineTo(PX(arc[i]), PY(floorH(i))); else g.moveTo(PX(arc[i]), PY(floorH(i))) }
+  g.strokeStyle = '#ffffff'; g.lineWidth = 2 * u; g.stroke()
+  const atZ = (z: number) => { let i = 0; while (i < N - 1 && zs[i] < z) i++; return i }
+  // The icefall's towers: small pale spikes on the floor.
+  for (let z = 72000 + 1700; z < 110000; z += 2800) {
+    const i = atZ(z), x = PX(arc[i]), y = PY(floorH(i))
+    g.fillStyle = 'rgba(190,225,255,0.95)'; g.beginPath(); g.moveTo(x - 2 * u, y); g.lineTo(x, y - 7 * u); g.lineTo(x + 2 * u, y); g.fill()
+  }
+  // The gates.
+  for (let s = d.gateEvery; s < L - 100; s += d.gateEvery) { const i = arc.findIndex((a) => a >= s), x = PX(arc[i]), y = PY(floorH(i)); g.fillStyle = '#5fe6ff'; g.beginPath(); g.arc(x, y - 3 * u, 2.4 * u, 0, Math.PI * 2); g.fill() }
+  // The serac steps: orange ticks at each lip.
+  for (const z of M.lips ?? []) { const i = atZ(z), x = PX(arc[i]); g.strokeStyle = '#ff8a3d'; g.lineWidth = 2.5 * u; g.beginPath(); g.moveTo(x, PY(floorH(i)) - 9 * u); g.lineTo(x, PY(floorH(i)) + 5 * u); g.stroke() }
+  // The avalanche: a white billow above the start.
+  if (M.avalanche) {
+    const x = PX(0) + 2 * u, y = PY(M.top(0)) - 4 * u
+    g.fillStyle = 'rgba(255,255,255,0.92)'
+    for (const [dx, dy, r] of [[0, 0, 6], [5, -3, 5], [9, 1, 4.5], [-3, -5, 4], [3, -8, 3.5]] as const) { g.beginPath(); g.arc(x + dx * u, y + dy * u, r * u, 0, Math.PI * 2); g.fill() }
+  }
+  if (!compact) {
+    g.font = `600 ${Math.round(9 * dpr)}px "Chakra Petch", system-ui, sans-serif`; g.fillStyle = 'rgba(230,238,255,0.7)'; g.textBaseline = 'alphabetic'
+    g.fillText(`${Math.round(M.top(0)).toLocaleString('en')} M`, PX(0) + 14 * u, PY(M.top(0)) - 8 * u)
+    g.fillText('THE SHELF', PX(L) - 60 * u, H - padB + 16 * u)
+  }
+  // For the live dot: it rides the floor.
+  trackPath = { x: arc.map(PX), y: arc.map((_, i) => PY(floorH(i)) - 3 * u), arc, L, u, loop: false }
+  $('#tp-name').textContent = d.name
+  $('#tp-blurb').textContent = d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase())
+  const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
+  const gates = d === course.def ? course.cps.length - 2 : Math.round((d.km * 1000) / d.gateEvery) - 1
+  const towers = d === course.def ? course.rocks.length : 14
+  $('#tp-stats').innerHTML = cell(`${d.km} km`, 'Downhill') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
+    cell(`${Math.round((M.top(0) - M.top(L)) / 100) * 100} m`, 'Descent') + cell(String((M.lips ?? []).length), 'Serac jumps') + cell(`~${towers}`, 'Ice towers') +
+    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
+  $('#tp-info').innerHTML = ''
+  animTrackPreview(performance.now())
+}
 /** The live layer: a dot lapping the course with a fading tail. */
 function animTrackPreview(now: number): void {
   if (!trackPath) return
@@ -2545,7 +2666,17 @@ function pickShip(delta: number): void {
   try { localStorage.setItem('dbu-ship', String(shipPick)) } catch { /* blocked */ }
   showCourse()
 }
+/** A mountain course's page (AVALANCHE) holds only the race: HUNT and FREE ROAM ride the world's 72 km wrap, which
+ *  the mountain (one fixed tile) can't — they go to another page of the same world. */
+function offMountain(): boolean {
+  if (!course.def.mountain || menuMode === 'race') return false
+  const alt = COURSES.find((c) => biomeOf(c.id) === BIOME && !c.mountain && !c.air && !c.gorge)
+  if (!alt) return false
+  pickedCourse = COURSES.indexOf(alt); showCourse(); swapTo(alt.id, false)
+  return true
+}
 function menuStart(): void {
+  if (offMountain()) return
   if (menuMode === 'hunt') { startHunt(); return }
   if (menuMode === 'free') { if (!swapPending) { if (IN_SYSTEM) startSystem(); else startFree() } return }
   try { localStorage.setItem('dbu-course-' + biomeOf(COURSES[pickedCourse].id), COURSES[pickedCourse].id) } catch { /* blocked */ }
@@ -2598,6 +2729,7 @@ for (const b of $('#title').querySelectorAll<HTMLButtonElement>('.tabs button'))
   // HUNT from ORBIT: down to RED MESA (nothing to hunt out there). RACE there: its ORBIT races; FREE ROAM there: the
   // system — whichever the page is not, it swaps to.
   if (menuMode === 'hunt' && pickedWorld === 'space') { pickedWorld = 'desert'; pickedCourse = 0; showCourse(); swapTo(COURSES[0].id, false); return }
+  if (offMountain()) return
   if (pickedWorld === 'space' && !inMenuWorld(COURSES[pickedCourse], 'space', menuMode)) {
     pickedCourse = COURSES.findIndex((c) => inMenuWorld(c, 'space', menuMode))
     showCourse(); swapTo(COURSES[pickedCourse].id, false); return
@@ -2649,7 +2781,7 @@ function renderResults(): void {
   const rows = [...race.racers].sort((a, b) => a.place - b.place)
   // Everyone (the player asked why not). A big field goes in two columns side by side: 1-10 | 11-20.
   const cells = (r: (typeof rows)[number] | undefined) => !r ? '<td></td><td></td><td></td>'
-    : `<td class="${r.ai ? '' : 'me'}">${r.place}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.finished ? fmtLap(r.finishTime) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
+    : `<td class="${r.ai ? '' : 'me'}">${r.place}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? 'BURIED' : r.finished ? fmtLap(r.finishTime) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
   let html = ''
   if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r.ai ? '' : 'me'}">${cells(r)}</tr>` })
   else {
@@ -2667,21 +2799,24 @@ function showResults(): void {
   // Best time per course.
   const me0 = race.racers[0]
   let newBest = false
-  if (me0.finished && !runIsReplay) {
+  // (Buried by the avalanche: out of the race — no time, no best, no medal.)
+  const buriedMe = me0.buried !== undefined
+  if (me0.finished && !buriedMe && !runIsReplay) {
     const b = bestOf(course.def.id)
     if (b === null || me0.finishTime < b) { newBest = true; try { localStorage.setItem(bestKey(course.def.id), String(me0.finishTime)) } catch { /* blocked */ } }
     // Your best run is the ghost from the next race on (any mode).
     if (newBest || !loadGhost()) { saveGhost(); saveInputs() }
   }
-  $('#over-h').textContent = runIsReplay ? 'REPLAY' : `${ord(race.racers[0].place)} PLACE`
-  const md = me0.finished && !runIsReplay ? medalOf(course.def, me0.finishTime) : 0, [mg, ms, mb] = medals(course.def)
+  $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? 'BURIED' : `${ord(race.racers[0].place)} PLACE`
+  const md = me0.finished && !buriedMe && !runIsReplay ? medalOf(course.def, me0.finishTime) : 0, [mg, ms, mb] = medals(course.def)
   const next = md === 3 ? '' : ` · NEXT: ${['BRONZE', 'SILVER', 'GOLD'][md]} ${fmtLap([mb, ms, mg][md])}`
   $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ''} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>${md ? `<span class="medalbig">${medalSvg(md, 44)}<b>${['', 'BRONZE', 'SILVER', 'GOLD'][md]} TIME</b><small style="opacity:.7;margin-left:10px;letter-spacing:.12em">UNDER ${fmtLap([0, mb, ms, mg][md])}</small></span>` : 'NO MEDAL TIME'}${next}`
   // A replay is watched, not raced: no medal line, just that it doesn't count.
   if (runIsReplay) $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>REPLAY · NOT COUNTED`
+  else if (buriedMe) $('#over-stats').innerHTML = `${course.def.name} · THE AVALANCHE TOOK YOU ${(race.arcOf(me0) / 1000).toFixed(1)} KM DOWN, AT ${fmtLap(me0.buried!)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>STAY AHEAD OF THE SNOW · ${course.def.km} KM TO THE SHELF`
   resultsOpen = true
   renderResults()
-  ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || inputRec.length < 3
+  ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || buriedMe || inputRec.length < 3
   $('#over .go').textContent = 'R TO RACE AGAIN · H FOR HUNT · ESC TO KEEP FLYING'
   $('#over').classList.remove('hide')
 }
@@ -4746,7 +4881,7 @@ function frame(now: number): void {
     }
     v.wasDead = r.p.dead
     // (HUNT's craft lost for good is blown apart — its pieces are the wreck: src/hullbreak.ts shatter.)
-    v.craft.root.visible = !((r.p.dead || huntLost) && mode === 'hunt')
+    v.craft.root.visible = !((r.p.dead || huntLost) && mode === 'hunt') && r.buried === undefined
     if (!r.p.dead && v.wasHidden) { v.lastDust.copy(r.p.pos); for (const t of v.trail) t.reset() }
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
@@ -4856,8 +4991,39 @@ function frame(now: number): void {
   course.update(mode === 'race' ? me.next : -1, time, false)
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
+  // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
+  // closes, and the whiteout when it takes you.
+  if (avalCloud) {
+    const on = mode === 'race' && !!race.aval && race.state !== 'grid'
+    camera.updateMatrixWorld()
+    const grow = THREE.MathUtils.smoothstep(race.clock, 0, 3.5)
+    avalCloud.update(race.aval?.s ?? -1e9, camera, time, on, grow)
+    const me = race.racers[0], av = $('#aval'), veil = $('#snowveil')
+    const gap = on && me.buried === undefined && !me.finished ? race.arcOf(me) - race.aval!.s : Infinity
+    av.style.display = Number.isFinite(gap) ? 'block' : 'none'
+    if (Number.isFinite(gap)) {
+      setText(av.querySelector('span')!, `AVALANCHE  ${gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'}`)
+      ;(av.querySelector('b') as HTMLElement).style.setProperty('--k', `${Math.round(100 * (1 - THREE.MathUtils.smoothstep(gap, 300, 6000)))}%`)
+      av.classList.toggle('near', gap < 2500 && gap >= 900)
+      av.classList.toggle('close', gap < 900)
+    }
+    // (The mirror: while the snow is within 6 km — and the race and the results allow.)
+    // (Not on LOW: on a weak GPU — SwiftShader — the mirror's frames cost 18% more; the bar, the veil and the rumble
+    //  still tell you.)
+    mirOn = mirForce || (tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
+    const nearK = Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 150, 1400) : 0
+    buriedT = Math.max(0, buriedT - realDt * 0.25)
+    // (Buried: a near-white-out all over, not the edges' veil — at 30%, crisp ground and blue sky in the middle, the
+    //  cloud read as clouds in the sky.)
+    veil.classList.toggle('buried', buriedT > 0.02)
+    veil.style.opacity = String(buriedT > 0.02 ? 0.95 * Math.min(1, buriedT * 1.4) : nearK * 0.45)
+    document.body.classList.toggle('mirror-on', mirOn)
+    if (nearK > 0.05) cam.trauma = Math.max(cam.trauma, nearK * 0.5)
+    sound.avalanche(on ? (Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 200, 9000) : buriedT) : 0)
+  }
   course.group.visible = (mode === 'race' || mode === 'title') && !IN_SYSTEM
   if (canyonMesh) { world.canyonOn = !!course.def.gorge || mode === 'free' || mode === 'hunt'; canyonMesh.visible = world.canyonOn; landOn(world.canyonOn) }
+  else if (MOUNTAIN) landOn(true)
   WATER_T.value = time
   world.ground.uTrackOn.value = mode === 'hunt' || mode === 'free' ? 0 : course.def.wear ?? 1
   if (mode === 'free') shards.draw(time)
@@ -5076,6 +5242,7 @@ function frame(now: number): void {
     frozen = true
   }
   renderMap()
+  renderMirror()
   pm('map')
   fpsBox(lastMs, realDt)
   inputView()
@@ -5129,6 +5296,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     }
     // (An ORBIT race: km/s, and how high — height is speed there.)
     if (mode === 'race' && race.isAir) sub = `${kms.toFixed(2)} KM/S · ${Math.round(player.pos.y / 1000)} KM UP`
+    // (A mountain course: how high you still are — the descent read off the dial.)
+    else if (mode === 'race' && course.def.mountain) sub = `${sub} · ${Math.round(player.pos.y / 10) * 10} M`
     setText(kmsEl, mode === 'free' && flight.cruise > 0 ? `CRUISE · ${sub}` : sub)
   }
   for (let i = 0; i < 6; i++) {
@@ -5232,7 +5401,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         if (N > standEls.length && k >= 3 && Math.abs(k + 1 - myP) > 3 && !(myP <= 7 && k < 10)) continue
         const r = standRows[k], row = standEls[shown++]
         row.el.style.display = ''
-        const gap = r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : `+${((lead - race.progress(r)) / Math.max(800, player.speed)).toFixed(2)}`
+        const gap = r.buried !== undefined ? 'BURIED' : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : `+${((lead - race.progress(r)) / Math.max(800, player.speed)).toFixed(2)}`
         const name = `${r.place}\u00a0\u00a0${r.name}`
         if (row.who !== r) { row.who = r; row.el.className = r.ai ? '' : 'me'; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
@@ -5244,7 +5413,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const sec = (a: Racer, b: Racer) => ((race.progress(a) - race.progress(b)) / Math.max(300, player.speed)).toFixed(2)
       // (A rival already finished: its progress is a finisher's sort key, not a distance — "+105578565.55".)
       setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} ${ahead.finished ? 'FINISHED' : '+' + sec(ahead, me)}</span>` : '')
-      setHtml($('#gap-b'), behind && !me.finished ? `<span class="dn">▼ ${behind.name} −${sec(me, behind)}</span>` : '')
+      // (AVALANCHE: a buried rival behind you is out — its sort key is no distance either.)
+      setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">▼ ${behind.name} −${sec(me, behind)}</span>` : '')
     }
     // Section banners as you enter each (course 2), and a warning ~3 s before a hairpin.
     const kmIn = course.pz[me.idx] / 1000
@@ -5600,6 +5770,81 @@ const mapQuad = new FullScreenQuad(new THREE.ShaderMaterial({
   depthTest: false,
   depthWrite: false,
 }))
+// AVALANCHE: the rear-view mirror — a camera at your view looking back up the course, drawn small under #mirror while
+// the snow is within 6 km. It sees layer 3: what the map sees (terrain, mesas, the course's solid parts), the sky and
+// the cloud — no ships (specks at that size, ~10 draw calls each). Drawn on odd frames (the minimap has the even
+// ones), shown every frame: a cheap render, not a second frame.
+const mirRT = new THREE.WebGLRenderTarget(440, 122, { type: THREE.HalfFloatType })
+const mirCam = new THREE.PerspectiveCamera(30, 440 / 122, 2, 60000)
+mirCam.layers.set(3)
+let mirLayersSet = false
+const mirQuad = new FullScreenQuad(new THREE.ShaderMaterial({
+  uniforms: { tMap: { value: mirRT.texture }, uExp: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = vec2(1.0 - uv.x, uv.y); gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tMap; uniform float uExp; varying vec2 vUv;
+    vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+    void main() {
+      vec3 c = texture2D(tMap, vUv).rgb;
+      if (any(isnan(c))) c = vec3(0.3);
+      // (The view's own exposure, then a little more contrast: at 0.9 the snow, the sky and the cloud all clipped
+      //  to one white.)
+      c = aces(c * uExp);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.45);
+      c = mix(c * 12.92, 1.055 * pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+  depthTest: false,
+  depthWrite: false,
+}))
+let mirOn = false
+/** Tests (perf): the mirror on whatever the snow's distance. */
+let mirForce = false
+/** The mirror this frame (after the view is drawn). (Mirrored left-right, as a mirror is.) */
+function renderMirror(force = false): void {
+  const el = $('#mirror')
+  el.classList.toggle('on', mirOn)
+  if (!mirOn || !avalCloud) { mirShown = false; return }
+  if (!mirLayersSet) {
+    mirLayersSet = true
+    scene.traverse((o) => { if (o.layers.isEnabled(1)) o.layers.enable(3) })
+    // (The sky's fill light too: without it the gate posts' shaded sides drew black.)
+    world.sky.layers.enable(3); avalCloud.mesh.layers.enable(3); world.hemi.layers.enable(3); world.sunLight.layers.enable(3)
+  }
+  if (!force && (frameNo & 1) === 0 && mirShown) { blitMirror(el); return }
+  // At the snow's front (400 m up its face), zoomed in the further off it is: a wall you watch come. (Looking level
+  // back along your travel, it was a band at the top of the mirror.)
+  const fs = race.aval?.s ?? 0, fi = Math.max(0, Math.min(course.n - 1, course.startI + Math.round(fs / 40)))
+  const tx = course.px[fi], tz = course.pz[fi]
+  const gapM = race.arcOf(race.racers[0]) - fs
+  mirCam.fov = THREE.MathUtils.lerp(30, 18, THREE.MathUtils.smoothstep(gapM, 2500, 5000)); mirCam.updateProjectionMatrix()
+  mirCam.position.set(camera.position.x, camera.position.y + 6, camera.position.z)
+  mirCam.lookAt(tx, groundH(tx, tz) + 400, tz)
+  mirCam.updateMatrixWorld()
+  // (The cloud's billboards turned and sorted for this camera: while the mirror shows, it is what sees them.)
+  avalCloud.update(race.aval?.s ?? -1e9, mirCam, time, true, THREE.MathUtils.smoothstep(race.clock, 0, 3.5))
+  renderer.setRenderTarget(mirRT)
+  renderer.render(scene, mirCam)
+  renderer.setRenderTarget(null)
+  mirShown = true
+  blitMirror(el)
+}
+/** Whether the mirror's target holds a picture yet (since it last came on). */
+let mirShown = false
+function blitMirror(el: HTMLElement): void {
+  ;(mirQuad.material as THREE.ShaderMaterial).uniforms.uExp.value = post.final.uniforms.uExposure.value
+  const r = rectOf(el)
+  const x = r.left + 2, w = r.width - 4, top = r.top + 2, h = r.height - 4
+  const auto = renderer.autoClear
+  renderer.autoClear = false
+  renderer.setViewport(x, innerHeight - top - h, w, h)
+  renderer.setScissor(x, innerHeight - top - h, w, h)
+  renderer.setScissorTest(true)
+  mirQuad.render(renderer)
+  renderer.setScissorTest(false)
+  renderer.setViewport(0, 0, innerWidth, innerHeight)
+  renderer.autoClear = auto
+}
 const overEl = $('#over'), pauseEl = $('#pause')
 /** The real top-down render under the map overlay: an orthographic camera straight down. */
 function renderMap(): void {
@@ -5634,7 +5879,8 @@ function renderMapImage(): void {
   mapCam.left = -halfX; mapCam.right = halfX
   mapCam.top = halfZ; mapCam.bottom = -halfZ
   mapCam.up.set(mapView.fx, 0, mapView.fz)
-  mapCam.position.set(mapView.cx, 4000, mapView.cz)
+  // (Above the highest ground there is: AVALANCHE's ridges stand over 5 km, and at 4 km the map was cut off black.)
+  mapCam.position.set(mapView.cx, MOUNTAIN ? 9000 : 4000, mapView.cz)
   mapCam.lookAt(mapView.cx, 0, mapView.cz)
   mapCam.updateProjectionMatrix()
   renderer.setRenderTarget(mapRT)
@@ -5686,6 +5932,17 @@ function mapViewStep(): void {
  *  track's edges and centre line, the spires (a thin ring round each: the render shows the rock, the ring
  *  makes it pop at this size), the gate bars, the rivals, you; along the bottom, the whole sprint as a strip
  *  with everyone on it. */
+/** A mountain course's serac steps for the map: each lip as two bars from the line out to the floor's edges, curving
+ *  downhill as the lip does (worked out once). */
+const mapLips = (() => {
+  const M = course.def.mountain
+  if (!M?.lips || !course.def.xAt) return []
+  return M.lips.map((z) => {
+    const i = course.nearest(course.def.xAt!(z), z, -1), [tx, tz] = course.tangent(i), h = M.half(z) * 1.05, x = course.px[i], zz = course.pz[i]
+    return { i, x, z: zz, l: [x - tz * h + tx * 400, zz + tx * h + tz * 400], r: [x + tz * h + tx * 400, zz - tx * h + tz * 400] }
+  })
+})()
+const MC_LIP = rgba(16, 20, 28, 0.85), MC_SNOW = rgba(240, 246, 255, 0.92)
 function drawMini(): void {
   const me = race.racers[0]
   const i0 = Math.max(0, me.idx - Math.round(WIN_BACK / 40) - 10), i1 = Math.min(course.n - 1, me.idx + Math.round((WIN_AHEAD * 1.6) / 40))
@@ -5706,6 +5963,19 @@ function drawMini(): void {
     m.capsule(c.x + c.tz * gh, c.z - c.tx * gh, c.x - c.tz * gh, c.z + c.tx * gh, next ? 2.5 : 1.5,
       next ? MC.gateNext : k === me.next + 1 ? MC.gateAfter : fin ? MC.gateFin : MC.gate, true, 0, NONE_RGBA, next ? 12 : 0, MC.gateNext)
   }
+  // AVALANCHE: the serac steps (dark bars across the floor), and the snow's front (a white band across the valley).
+  for (const L of mapLips) {
+    if (L.i < i0 || L.i > i1) continue
+    m.capsule(L.l[0], L.l[1], L.x, L.z, 3, MC_LIP, true)
+    m.capsule(L.x, L.z, L.r[0], L.r[1], 3, MC_LIP, true)
+  }
+  if (race.aval && race.state !== 'grid') {
+    const fi = Math.max(0, Math.min(course.n - 1, course.startI + Math.round(race.aval.s / 40)))
+    if (fi >= i0 && fi <= i1) {
+      const [tx, tz] = course.tangent(fi), h = (course.def.mountain?.half(Math.max(0, race.aval.s)) ?? 1500) * 1.4
+      m.capsule(course.px[fi] - tz * h, course.pz[fi] + tx * h, course.px[fi] + tz * h, course.pz[fi] - tx * h, 6, MC_SNOW, true)
+    }
+  }
   for (const r of race.racers) {
     if (!r.ai || r.p.dead) continue
     m.capsule(r.p.pos.x, r.p.pos.z, r.p.pos.x, r.p.pos.z, 7, racerRGBA(r.color), true, 2.5, MC.ring)
@@ -5717,7 +5987,9 @@ function drawMini(): void {
   m.capsule(sx0, sy, sx1, sy, 2.5, MC.strip, false)
   m.capsule(sx0, sy, xAt(me.idx), sy, 2.5, MC.stripOn, false)
   for (const c of course.cps) m.box(xAt(c.i), sy, 1, 6, 0, MC.tick)
-  for (const r of race.racers) m.capsule(xAt(r.idx), sy, xAt(r.idx), sy, r.ai ? 5 : 7, r.ai ? racerRGBA(r.color) : MC.white, false)
+  // (The snow on the strip too: a white bar where its front is.)
+  if (race.aval && race.state !== 'grid') { const fx = xAt(course.startI + race.aval.s / 40); m.box(fx, sy, 2, 8, 0, MC_SNOW) }
+  for (const r of race.racers) if (r.buried === undefined) m.capsule(xAt(r.idx), sy, xAt(r.idx), sy, r.ai ? 5 : 7, r.ai ? racerRGBA(r.color) : MC.white, false)
   const rc = rectOf(mini)
   m.render(renderer, rc.left, innerHeight - rc.bottom, rc.width, rc.height)
 }
@@ -5927,7 +6199,7 @@ if (window.parent !== window) {
 
 // Test hooks for tools/.
 // ── savestates (tests): every primitive, vector and plain sub-object of an object, copied and put back ──
-type SimSnap = { p: Record<string, unknown>; race: Record<string, unknown>; racers: { r: Record<string, unknown>; p: Record<string, unknown>; c: Record<string, unknown>; fl?: Record<string, unknown> | null }[]; fc?: Partial<FlightControls>; rng: number; runTime: number; missedCount: number; time: number; repair: number[] }
+type SimSnap = { p: Record<string, unknown>; race: Record<string, unknown>; racers: { r: Record<string, unknown>; p: Record<string, unknown>; c: Record<string, unknown>; fl?: Record<string, unknown> | null; buried?: number }[]; fc?: Partial<FlightControls>; aval?: { s: number; v: number } | null; rng: number; runTime: number; missedCount: number; time: number; repair: number[] }
 function snapObj(o: object): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(o)) {
@@ -5970,8 +6242,9 @@ const g = {
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */
   // (An ORBIT race's racers fly FlightCraft: theirs too, and your flight controls.)
-  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls }, fl: r.fl ? snapObj(r.fl) : null })), fc: { ...fc, aim: null }, rng: rngState(), runTime, missedCount, time, repair: [repairSince, reassembleT] }),
-  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c); const sf = st.racers[k].fl; if (r.fl && sf) { restoreObj(r.fl, sf); r.fl.lethal = (sf.lethal as typeof r.fl.lethal) ?? null } }); if (st.fc) Object.assign(fc, st.fc); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
+  // (AVALANCHE: its front, and who it has buried — `buried` undefined is no number, so it is carried as −1.)
+  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls }, fl: r.fl ? snapObj(r.fl) : null, buried: r.buried ?? -1 })), fc: { ...fc, aim: null }, aval: race.aval ? { ...race.aval } : null, rng: rngState(), runTime, missedCount, time, repair: [repairSince, reassembleT] }),
+  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c); r.buried = (st.racers[k].buried ?? -1) >= 0 ? st.racers[k].buried : undefined; const sf = st.racers[k].fl; if (r.fl && sf) { restoreObj(r.fl, sf); r.fl.lethal = (sf.lethal as typeof r.fl.lethal) ?? null } }); if (st.fc) Object.assign(fc, st.fc); if (st.aval && race.aval) Object.assign(race.aval, st.aval); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
   prof: () => profSummary(), profReset: () => { profLog.length = 0 },
   snapCam: () => { cam.snap(player.heading) },
   /** Tests (tools/airrogue.mjs): one simulation step (no world streaming); your flight controls are `fc`. */
@@ -6013,7 +6286,7 @@ const g = {
     place: race.racers[0].place, crashing: player.crashing, burning: player.burning, slip: +(player.slip * 57.3).toFixed(1), spin: +player.spin.toFixed(2), drift: +player.drift.toFixed(2), yaw: +player.yawRate.toFixed(2), lap: race.lapOf(race.racers[0]), passed: race.racers[0].passed, race: race.state, particles: fx.glow.count + fx.smoke.count,
   }),
   player, race, course, combat, flight, fc, CFG, world, scene, camera, post, fx, input, wreckage, shards, scatter, myCraft, hullPieces: pieces,
-  miniGL, airTrack,
+  miniGL, airTrack, mountain: MOUNTAIN, land: LAND, avalCloud, mirCam, mirror: (on: boolean) => { mirForce = on }, drawMirror: () => { mirOn = true; renderMirror(true) },
   /** Tests: the crater (on, how far open 0–1, radius, the ground's hole on). */
   craterState: () => ({ on: crater.on, k: +crater.k.toFixed(3), R: Math.round(crater.R), hole: CRATER_U.uCrater.value.w }),
   spaceOff: (v: boolean) => { spaceOff = v },

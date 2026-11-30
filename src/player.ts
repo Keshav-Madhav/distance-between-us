@@ -106,6 +106,11 @@ export class Player {
   /** Each craft's wind phase (seeded per race: see Race.reset). */
   windPh = rand() * 100
   wake = 0
+  /** A mountain course (CourseDef.mountain): the slope's pull along the ground (m/s² per unit grade — downhill
+   *  you gain, uphill you pay), and a steep face drops you off its edge (as FREE ROAM's cliffs) instead of riding
+   *  down it. */
+  slopeG = 0
+  dropOff = false
   /** The turn rate full lock asks for right now (rad/s): the grip limit at this speed (see step). */
   turnMax = 1
   /** Steering assist 0 … 1 (more grip, more self-align, automatic countersteer). */
@@ -465,7 +470,11 @@ export class Player {
     const ride = g0 + H.hover
     // (Steeper than a landform's skirt, ~1:1.1: the hover rides down a flank and only falls off a real
     //  face. At −0.7 every skirt was a cliff — a W-only drive spent a third of its time falling.)
-    if (!this.airborne && this.cliffs && slope < -1.4) {
+    // The mountain's slope: the hill pulls you on (the drag above the throttle's level sets how fast it carries you).
+    // (Its pull taken at no more than a 7% grade downhill: the mountain's pitches run to 26% so you see the descent,
+    //  and at full strength they flung the field past Mach 14.)
+    if (this.slopeG && !this.airborne) this.speed = Math.max(0, this.speed - this.slopeG * THREE.MathUtils.clamp(slope, -0.07, 0.6) * dt)
+    if (!this.airborne && (this.cliffs || this.dropOff) && slope < -1.4) {
       // Off the edge of a mesa: keep the height and fall from it. (With no more lift than a crest's
       // launch: riding up a landform's flank the hover climbs at hundreds of m/s, and kept, that threw
       // the craft 1.5–2.5 km into the sky off a lip.)
@@ -499,7 +508,8 @@ export class Player {
     if (this.airborne) {
       this.airTime += dt
       // (FREE ROAM: falling, the ground effect pulls it down harder — a hop comes back to the ground.)
-      this.vy -= (GRAVITY * (this.cliffs && this.vy < 0 ? 1.8 : 1) + (c.brake && this.tumble <= 0 ? 120 : 0)) * dt
+      // (A mountain's steps too: off a 170 m serac step at Mach 10 you would overfly the next terrace.)
+      this.vy -= (GRAVITY * ((this.cliffs || this.dropOff) && this.vy < 0 ? 1.8 : 1) + (c.brake && this.tumble <= 0 ? 120 : 0)) * dt
       this.pos.y += this.vy * dt
       // On a ramp's rising face the ground climbs far faster than the launch (~1 km/s at Mach 10
       // against ~75 m/s): it re-landed the next frame, on every course — "sticky to the floor". Riding

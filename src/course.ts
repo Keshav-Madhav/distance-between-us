@@ -86,6 +86,19 @@ export interface CourseDef {
   /** An ORBIT race: the height (m) at lap fraction u, the rings' radius, where the aurora's curtains hang (one
    *  in each gap between rings in these ranges of u) and where the ice is strewn. */
   air?: { alt: (u: number) => number; ringR?: number; curtainU?: [number, number][]; iceU?: [number, number] }
+  /** A mountain course (src/mountain.ts, docs/AVALANCHE.md): the land rises into a massif round the line. `top`(z)
+   *  the floor's height (m) along the course (world z), `half`(z) the floor's half-width, `wall`(z) how high its
+   *  sides climb; `slopeG` how hard the slope pulls (m/s² per unit grade); `avalanche` chases the field. */
+  mountain?: {
+    top: (z: number) => number; half: (z: number) => number; wall: (z: number) => number; slopeG: number; avalanche?: boolean
+    /** The floor's own shape on top of `top` (m) at z, `a` metres off the line — the serac steps, cut into the floor
+     *  only (the walls stand on the smooth `top`). */
+    floor?: (z: number, a: number, half: number) => number
+    /** How far off the line (m) the massif's outer flanks begin to fall to the plain (default half + 4.2 km). */
+    flank?: (z: number) => number
+    /** The serac steps' lips (z, m), for the map and the preview. */
+    lips?: number[]
+  }
 }
 
 const ramp8 = (z: number) => (z <= 0 ? 0 : z >= 8000 ? 1 : (z / 8000) ** 2 * (3 - (2 * z) / 8000))
@@ -748,6 +761,89 @@ export const AURORA: CourseDef = {
   sections: [],
 }
 
+/** AVALANCHE — POLAR SHELF's mountain (docs/AVALANCHE.md): a 150 km downhill sprint from just under the summit
+ *  ridge to the shelf, with an avalanche loosed behind the grid at GO. The cornice, the couloir (a steep chute),
+ *  the terraces (six serac steps you fly off), the icefall (ice towers to weave) and the runout onto the shelf.
+ *  The slope pulls you on — the steeper, the faster; fall behind the snow and you're buried, out of the race. */
+const AVA_L = 150000
+/** The terraces' serac steps: each lip's z (m) on the line — a 170 m drop in the floor just past it (curving downhill
+ *  toward the sides, a little kicker before it). */
+export const AVA_LIPS = [34000, 45000, 56000, 67000]
+const AVA_DROP = 170
+const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+/** The steep pitches: [start z, length, drop] — three in the couloir, two in the icefall. Between them the benches run
+ *  nearly level; over a pitch's edge the floor drops out of sight and comes back below (1–5% throughout read as
+ *  level ground from the chase camera — "it doesn't read as racing down a mountain", the terrain critic). */
+const AVA_PITCH: [number, number, number][] = [[9500, 1600, 280], [15500, 1600, 280], [21500, 1600, 280], [84000, 1400, 180], [98000, 1400, 180]]
+export const AVALANCHE_TOP = (z: number): number => {
+  // The smooth line (what the walls stand on): linear between these, less the pitches.
+  const seg: [number, number][] = [[-9000, 3800], [0, 3200], [6000, 3150], [26000, 2890], [70000, 1890], [112000, 1500], [AVA_L, 1200], [AVA_L + 30000, 1200]]
+  let h = seg[0][1]
+  for (let k = 1; k < seg.length; k++) {
+    const [z0, h0] = seg[k - 1], [z1, h1] = seg[k]
+    if (z >= z0 && z <= z1) { h = h0 + ((h1 - h0) * (z - z0)) / (z1 - z0); break }
+    if (z > z1) h = h1
+  }
+  for (const [z0, len, d] of AVA_PITCH) h -= d * sm(z0, z0 + len, z)
+  return h
+}
+/** The terraces' floor against the smooth line: a sawtooth — each bench flatter than the slope, rising a little into
+ *  a kicker, then the whole step down at the lip. Zero on average; faded in after the couloir and out before the
+ *  icefall. Off the line the lip runs downhill (z + 400·(a/half)²) and the step fades into the walls. */
+const AVA_FLOOR = (z: number, a: number, half: number): number => {
+  const zz = z - 400 * Math.min(1, a / half) ** 2
+  if (zz < 26000 || zz > 70000) return 0
+  const L = [26000, ...AVA_LIPS, 70000]
+  let k = 1
+  while (k < L.length - 1 && zz >= L[k]) k++
+  const u = (zz - L[k - 1]) / (L[k] - L[k - 1])
+  const kick = k < L.length - 1 ? 12 * sm(L[k] - 350, L[k] - 40, zz) : 0
+  return (AVA_DROP * (u - 0.5) + kick) * sm(26000, 29000, zz) * (1 - sm(67300, 70000, zz)) * (1 - sm(half * 0.9, half * 1.5, a))
+}
+export const AVALANCHE: CourseDef = {
+  id: 'avalanche',
+  // (Wide: you come down off a serac step kilometres on, and the gate is often right there.)
+  gateHalf: 560,
+  ribbons: true,
+  name: 'AVALANCHE',
+  blurb: 'DOWNHILL · OUTRUN THE AVALANCHE · SERAC JUMPS · 150 KM',
+  km: 150,
+  xAt: (z) => {
+    // The valley's own sweep: long bends, none tighter than ~6 km round — at Mach 10 there is no hairpin to take. Straight
+    // down the terraces: off their steps you fly 5–9 km hands-off, and where the line bent under the flight every rival
+    // came down beside the next gate and missed it.
+    const wander = (q: number) => 2200 * Math.sin((2 * Math.PI * q) / 62000 + 0.6) - 2200 * Math.sin(0.6)
+    const T = sm(26000, 30000, z) * (1 - sm(73000, 77000, z)), flat = (wander(28000) + wander(75000)) / 2
+    const sweep = 900 * Math.sin((2 * Math.PI * z) / 23000 + 1.3) * sm(70000, 80000, z) * (1 - sm(105000, 112000, z))
+    return ramp8(z) * (wander(z) * (1 - T) + flat * T + sweep)
+  },
+  gateEvery: 6000,
+  jumps: [],
+  whoops: [],
+  padEvery: 9000,
+  // The icefall's towers (the seracs), and a few on the terraces.
+  // (Spaced for Mach 10–11: at 0.5–1.3 km the whole field wrecked in the icefall. None on the terraces: off their
+  //  steps you fly kilometres, and a tower there was a crash in mid-air.)
+  spireGap: (zk) => (zk >= 72 && zk < 110 ? [1800, 3800] : null),
+  rockGateP: 0.12,
+  seed: 211,
+  wear: 0.35,
+  sections: [[0, 'THE CORNICE'], [8, 'THE COULOIR'], [26, 'THE TERRACES'], [70, 'THE ICEFALL'], [112, 'THE RUNOUT']],
+  mountain: {
+    top: AVALANCHE_TOP,
+    floor: AVA_FLOOR,
+    lips: AVA_LIPS,
+    // The floor: an open shoulder on the cornice, a chute in the couloir, wide terraces, the icefall, the shelf.
+    half: (z) => 650 + 50 * sm(6000, 10000, z) + 1100 * sm(24000, 28000, z) - 400 * sm(68000, 72000, z) + 1600 * sm(110000, 130000, z),
+    // The walls: low on the shoulder (you look over them, 3 km down to the shelf), high round the couloir, then lower.
+    wall: (z) => 250 + 1350 * sm(5000, 9000, z) * (1 - sm(24000, 28000, z)) + 650 * sm(24000, 28000, z) - 600 * sm(105000, 135000, z),
+    // (On the shoulder the massif falls away close by: the plain is in sight from the grid.)
+    flank: (z) => 2300 + 3300 * sm(4000, 9000, z),
+    slopeG: 800,
+    avalanche: true,
+  },
+}
+
 /** Medal times (s) for a course: its whole race distance at average speeds of Mach 6.6 / 5.9 / 5.2
  *  (gold, silver, bronze); the drag at 9.6 / 8.6 / 7.6. */
 /**
@@ -757,6 +853,9 @@ export const AURORA: CourseDef = {
  * fixed average Mach per course, blind to how hard the course is: a bronze 11 s ahead of the field.)
  */
 export const MEDAL_H: Record<string, number> = {'sprint': 87.43, 'dry-river': 46.02, 'drag': 51.86, 'circuit': 79.1, 'oval': 68.5, 'canyon': 35.18, 'frostline': 80.75, 'icefall': 67.55, 'whiteout': 39.17, 'caldera': 72.41, 'faultline': 51.37, 'obsidian': 63.58, 'greenway': 73.61, 'riverrun': 44.39, 'timberline': 59.51, 'mistriver': 40.94, 'understory': 62.26, 'icecave': 45.3, 'magma': 34.43, 'whitewater': 33.04}
+// AVALANCHE: gold about the field's winner on NORMAL (~54–55 s down 150 km, the reworked mountain) — to calibrate against your runs. (Its
+// real test is surviving: buried, no time counts.)
+MEDAL_H.avalanche = 57
 // AURORA (the first ORBIT race): gold about the field's winner on NORMAL (~135 s), the ROGUE run (tools/airrogue.mjs)
 // ~13% under it — to re-tune from human runs. (The smoothed course, 2026-11-29; it was 150 on the old slalom.)
 MEDAL_H.aurora = 140
@@ -790,7 +889,7 @@ export function medals(d: CourseDef): [number, number, number] {
  * weave more the faster it goes, so at 2.02 HARD came out slower than NORMAL.
  */
 export const AI_LEVEL: Record<string, number> = {'sprint': 0, 'dry-river': 1.25, 'drag': 0, 'circuit': 0.72, 'oval': -0.09, 'canyon': 2.2, 'frostline': 0.43, 'icefall': -0.06, 'whiteout': -0.13, 'caldera': 0.27, 'faultline': -0.34, 'obsidian': 0.76, 'greenway': -0.18, 'riverrun': 0.23, 'timberline': 0.23, 'mistriver': 0.31, 'understory': 0.76, 'icecave': 0.72, 'magma': 0.6, 'whitewater': 0.76}
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 
@@ -953,6 +1052,14 @@ export class Course {
         gi = gi.filter((i, k) => k === 0 || i === finishI || i < r0 - 1500 / STEP || i > r1 + 1500 / STEP)
         gi.push(...g3)
       }
+      gi.sort((a, b) => a - b)
+    }
+    // A mountain's serac steps: no gate where you come down off one (from the lip to ~11 km on — you land kilometres
+    // on, off the line's bends, and missed it); one just before each lip instead, where everyone is lined up.
+    if (def.mountain?.lips) {
+      const lips = def.mountain.lips
+      gi = gi.filter((i, k) => k === 0 || i === finishI || !lips.some((L) => this.pz[i] > L - 900 && this.pz[i] < L + 11000))
+      for (const L of lips) { let i = startI; while (i < finishI && this.pz[i] < L - 1200) i++; gi.push(i) }
       gi.sort((a, b) => a - b)
     }
     const K = gi.length

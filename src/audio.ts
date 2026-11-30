@@ -44,7 +44,7 @@ export const TRACKS: Record<string, { name: string; file: string; climax?: strin
 /** Above the air (FREE ROAM) and in ORBIT the score becomes this. */
 const SPACE_TRACK = 'space-adventure'
 /** Each course's own track (AUTO). */
-export const COURSE_TRACK: Record<string, string> = { sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', orbit: 'space-adventure' }
+export const COURSE_TRACK: Record<string, string> = { avalanche: 'hyperflight', sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', orbit: 'space-adventure' }
 const MENU_TRACK = 'empty-stretch'
 /** Each world's race playlist: a race starts on its course's track and moves through these by thirds. */
 const WORLD_LIST: Record<string, string[]> = {
@@ -106,6 +106,8 @@ export class Sound {
   /** The voices cut out while silent (Gate). */
   private readonly gates: Gate[] = []
   private gBurn!: Gate; private gSlide!: Gate; private gSizzle!: Gate; private gBreath!: Gate; private gBrake!: Gate
+  /** AVALANCHE: the snow's roar at your back — the deep rumble and the powder's hiss. */
+  private gAval!: Gate; private gAvalH!: Gate; private avalG!: GainNode; private avalHG!: GainNode
   private gLock!: Gate; private gBass!: Gate; private gPad!: Gate; private gScrape: Gate | null = null; private gBurnS: Gate | null = null
   private readonly gRival: Gate[] = []
   private gated(gain: GainNode, out: AudioNode, ...to: (AudioNode | AudioParam)[]): Gate { const g = new Gate(gain, out, to); this.gates.push(g); return g }
@@ -323,6 +325,19 @@ export class Sound {
     wob(gust.gain, 0.6, 0.4)
     wob(this.windF.frequency, 0.5, 300)
     loop(this.noise).connect(windH).connect(this.windF).connect(gust).connect(this.windG).connect(this.eng)
+    {
+      // AVALANCHE: a rumble (the ground shaking, churning) and a hiss (the powder) that swell as it closes.
+      const lf = ctx.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 95
+      const churn = ctx.createGain(); churn.gain.value = 1
+      wob(churn.gain, 0.9, 0.35)
+      this.avalG = ctx.createGain(); this.avalG.gain.value = 0
+      loop(this.noise).connect(lf).connect(churn).connect(this.avalG).connect(this.sfx)
+      this.gAval = this.gated(this.avalG, this.avalG, this.sfx)
+      const hf = ctx.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = 1700; hf.Q.value = 0.7
+      this.avalHG = ctx.createGain(); this.avalHG.gain.value = 0
+      loop(this.noise).connect(hf).connect(this.avalHG).connect(this.sfx)
+      this.gAvalH = this.gated(this.avalHG, this.avalHG, this.sfx)
+    }
     this.breathF = ctx.createBiquadFilter(); this.breathF.type = 'bandpass'; this.breathF.frequency.value = 1300; this.breathF.Q.value = 1.4
     this.breathG = ctx.createGain(); this.breathG.gain.value = 0
     loop(this.noise).connect(this.breathF).connect(this.breathG).connect(this.sfx)
@@ -1135,6 +1150,14 @@ export class Sound {
   }
 
   /** Continuous: sand under a sliding hull (level 0…1), the drift charge (0…1), spin yaw rate. */
+  /** AVALANCHE: how close the snow is (0 far or none … 1 on you). */
+  avalanche(k: number): void {
+    if (!this.ctx || !this.gAval) return
+    const t = this.ctx.currentTime, rum = 1.6 * Math.pow(Math.max(0, k), 1.4), hiss = 0.32 * Math.max(0, (k - 0.55) / 0.45)
+    this.gAval.level(rum); aim(this.avalG.gain, rum, t, 0.2)
+    this.gAvalH.level(hiss); aim(this.avalHG.gain, hiss, t, 0.15)
+  }
+
   slide(level: number, charge: number, spinYaw: number): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime

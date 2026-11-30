@@ -58,6 +58,25 @@
   #grip.locked span::after { content: ' · LOCKED'; }
   #align { position: absolute; left: 50%; top: 15vh; transform: translateX(-50%); font-size: 13px; letter-spacing: 0.3em; font-weight: 700; display: none; text-shadow: 0 0 10px rgba(0,0,0,0.6); }
   #align.bad { color: #ff4a3a; } #align.ok { color: #7dff9a; }
+  /* AVALANCHE: how far behind you the snow is — a bar that fills as it closes, red and pulsing when it's on you. */
+  #aval { position: absolute; left: 50%; top: calc(15vh + 26px); transform: translateX(-50%); display: none; text-align: center; font-size: 12px; letter-spacing: 0.28em; font-weight: 700; color: #e8f2ff; text-shadow: 0 0 10px rgba(0,0,0,0.7); }
+  #aval b { display: block; width: 220px; height: 5px; margin: 0 auto 5px; border-radius: 3px; background: linear-gradient(90deg, #ff3b2f var(--k, 0%), rgba(255,255,255,0.16) var(--k, 0%)); }
+  #aval.near { color: #ffd27a; } #aval.close { color: #ff5a46; animation: avalp 0.5s steps(2) infinite; }
+  @keyframes avalp { 50% { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) { #aval.close { animation: none; } }
+  /* AVALANCHE: the rear-view mirror while the snow is near — the 3D view drawn under this frame. */
+  #mirror { position: absolute; left: 50%; top: 92px; width: min(34vw, 520px); aspect-ratio: 3.6; transform: translateX(-50%); display: none; border: 2px solid rgba(235,243,255,0.55); border-radius: 7px; box-shadow: 0 0 0 1px rgba(0,0,0,0.35), 0 6px 22px rgba(0,0,0,0.35); pointer-events: none; }
+  #mirror.on { display: block; }
+  /* (Under it while it shows: the slipstream line and the snow's bar sat on top of the mirror.) */
+  #mirror.on ~ #align { top: calc(100px + min(34vw, 520px) / 3.6); }
+  #mirror.on ~ #aval { top: calc(126px + min(34vw, 520px) / 3.6); }
+  /* (While the mirror shows: the centre banners and the tips below it — MACH 2, SLIPSTREAM and AVALANCHE stacked on
+     the mirror, and tips drawn over it.) */
+  body.mirror-on #flash { top: 46%; }
+  body.mirror-on #tip { top: calc(140px + min(34vw, 520px) / 3.6); }
+  #snowveil.buried { background: rgb(236, 242, 252); }
+  /* The snow at your back: white creeping in from the edges, and the whiteout when it takes you. */
+  #snowveil { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(235,243,255,0) 30%, rgba(235,243,255,0.9) 85%); }
   #drift { display: none !important; width: 300px; height: 5px; margin: 7px auto 0; background: rgba(255,255,255,0.1); transform: skewX(-20deg); opacity: 0; transition: opacity 0.2s; position: relative; }
   #drift i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #5fd6ff; box-shadow: 0 0 10px #5fd6ff; }
   #drift.l2 i { background: #ff7a1a; box-shadow: 0 0 12px #ff7a1a; }
@@ -554,7 +573,10 @@
   <div id="race"><div><div class="lab">POS</div><div class="v" id="r-pos">1<small>/6</small></div></div><div><div class="lab">TO GO</div><div class="v" id="r-lap">130<small> KM</small></div></div><div><div class="lab">TIME</div><div class="v" id="r-time">0:00.0</div><div class="pen" id="r-pen"></div></div></div>
   <div id="stand"></div>
   <div id="count"></div>
+  <div id="mirror"></div>
   <div id="align"></div>
+  <div id="aval"><b></b><span></span></div>
+  <div id="snowveil"></div>
   <div id="burn"></div>
   <div id="gmark"><div class="d"></div><div class="t"></div></div>
   <div id="tip"></div>

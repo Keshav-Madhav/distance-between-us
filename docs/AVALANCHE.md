@@ -1,0 +1,78 @@
+# AVALANCHE — outrun the snow
+
+POLAR SHELF's mountain course: a 150 km downhill sprint from just under the summit ridge to the shelf, with an
+avalanche loosed behind the grid at GO. Fall behind the snow and you're buried — out of the race; the field
+shrinks as it goes. (The player picked it from four new-race ideas, 2026-11-30: "something fun, unique".)
+
+## The mountain (src/mountain.ts)
+A course with `mountain` stands on its own massif: one height tile added to the world's ground (`setLand` — the
+gorges' mechanism, without their walls or caves), built at boot before the course, so its gates, pads and towers
+stand on it. Along the line the floor falls as `mountain.top(z)` says; across it the floor is a shallow trough
+`half(z)` wide, then the valley's sides climb `wall(z)` metres in rock-broken slopes to the ridges, and past them
+the massif's outer flanks fall to the shelf, so from the summit the plain lies far below.
+
+| section | km | height | what |
+|---|---|---|---|
+| THE CORNICE | 0–6 | 3,200 → 3,150 m | an open shoulder: low walls, the massif falling away close by — the shelf 3 km below |
+| THE COULOIR | 6–26 | → 2,050 m | a chute between high walls, three steep pitches (280 m over 1.6 km) with benches between |
+| THE TERRACES | 26–70 | → 1,050 m | straight; four serac steps cut into the floor — 170 m, the lip curving downhill to the sides, a kicker before it |
+| THE ICEFALL | 70–112 | → 300 m | ice towers to weave (1.8–3.8 km apart), two more pitches |
+| THE RUNOUT | 112–150 | → the shelf | the valley opens onto the plain; the finish |
+
+The walls: rock-broken slopes up to a jagged crest (peaks every few km), ribs and gullies running down them, a col
+every ~12 km (a window down to the plain). The terrace steps are in the floor only (`mountain.floor`); the walls
+stand on the smooth line (`mountain.top`). Gates are kept out of the landing zones (from a lip to ~11 km on) and one
+stands just before each lip, where everyone is lined up.
+
+The land holds one tile, so a mountain page skips its world's gorge (BLUE HOLLOW's land, built on every POLAR
+SHELF page for FREE ROAM). HUNT and FREE ROAM, which ride the world's 72 km wrap, go to another page of the world.
+Nothing solid stands on the massif's floor or steep slopes (mesas, boulders, the near field, the course's trackside
+blocks): off the steps the rivals fly kilometres hands-off, and those were most of the field's wrecks — and a block's
+flat base set on a slope floated.
+
+## The look (src/world.ts `MOUNTAIN`)
+- Rock on the steep faces (from ~16°): dark granite, warmer bands, snow in the gullies down the fall line; scree
+  below; snow where the slope holds it. No polished blue ice nor frozen streams on the massif (they read as lakes —
+  flat ground — and on the map as blots in the gates' colour).
+- The map (the only orthographic view of the ground) draws the mountain as relief: hill-shaded by the sun, slopes
+  greyed, steps dark, faint 100 m contours; its camera sits at 9 km (the ridges stand over 5 km). On it the serac
+  lips are dark chevrons across the floor and the snow's front a white band; on the progress strip a white bar.
+- The menu's track card is the descent in profile (`drawMountainPreview`): ridges, the snow-filled floor, the
+  sections, the steps, the gates, the towers and the avalanche above the start; stats Downhill, Descent, Serac jumps,
+  Ice towers.
+
+## Downhill (src/player.ts)
+- `slopeG` (800 for AVALANCHE): the slope pulls along the ground, m/s² per unit grade (taken at no more than 7%
+  downhill — the pitches run to 26% so you see the descent) — downhill you gain, uphill you pay. The drag above the
+  throttle's level sets how fast it carries you; the burner adds on top.
+- `dropOff`: a face steeper than 1.4 drops you off its edge (as FREE ROAM's cliffs) instead of riding down it, and
+  falling, gravity is 1.8× — the terrace steps are jumps that land on the next terrace.
+- The rivals line up for each step (the last ~1.4 s before a lip: no lane change, the nose on the course) and in the
+  air keep the nose on their travel (they land straight). Steering for the line in the air they landed crooked and
+  spun; hands off, one taking off mid-correction flew 2 km across the valley.
+
+## The avalanche (src/race.ts `stepAval`, src/avalanche.ts)
+- Its front closes on the middle of the pack: the gap behind the median racer shrinks from 14 km (~5 s) to 7 km
+  over the race, so stragglers and anyone who wrecks late are caught, and a clean run at the field's pace stays
+  clear. Never slower than Mach 4, never faster than 12.5 — flat out on the burner you can always outrun it. (It
+  first chased the last racer at +3–12%: right on the pack's heels, every wreck was a burial — 8 of 10.)
+- A racer it reaches is buried: `finished`, `buried` = the race clock, ranked below every finisher (the later the
+  snow took it, the higher). Buried, you get no time, best or medal; the results say how far down it took you.
+- The cloud: 360 soft billboards round the front — a wall to ~1,100 m at its face, a solid dark base down to the
+  snow, a thin plume trailing to ~8 km — spilling up the valley walls, each standing on the ground under it,
+  churning, lit by the sun from a sphere's normal, fogged, sorted back to front. Loosed at GO it erupts and grows
+  over 3.5 s.
+- Seen: a rear-view mirror at the top centre while the snow is within 6 km — aimed at its front, zoomed in the
+  further off it is (a small render of layer 3 — terrain, mesas, the course's solid parts, the sky and its lights,
+  the cloud; no ships), drawn on odd frames (the minimap has the even ones), shown every frame; the HUD's
+  AVALANCHE bar (how far behind, filling as it closes, red and pulsing under 900 m); a white veil creeping in from
+  the edges and the view shaking under 1.4 km; a rumble and a hiss (sound.avalanche) that swell as it comes. Buried:
+  the whiteout, BURIED, the results.
+
+## Numbers (NORMAL, the game's pilot in your seat at a strong rival's level)
+- The field finishes in ~54–63 s; about three of ten are buried, mostly after a wreck in the icefall.
+- Medals: `MEDAL_H.avalanche` = 57 s (gold ~55.3).
+- Cost (frozen frame, M5, 1280×720 at DPR 2): WHITEOUT 6.29 ms / 216 draw calls, AVALANCHE 6.85 ms / 189, with its
+  mirror drawn 7.55 ms / 205 (drawn every other frame: ~+0.35 ms); the cloud's update 0.22 ms of JS. The banners and
+  tips move below the mirror while it shows.
+- Tests: tools/bughunt.mjs boots and races AVALANCHE, and runs its time trial.
