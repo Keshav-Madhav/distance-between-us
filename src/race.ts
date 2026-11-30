@@ -69,6 +69,24 @@ export interface Racer {
 /** An ORBIT race's launch at GO: how long it takes to throw the field to orbital speed (s). */
 const LAUNCH_T = 1.2
 export const ROGUE_N = 6, ROGUE_DT = 2 / 60
+/** AVALANCHE's grid (docs/AVALANCHE.md): the snow breaks from the release zone at the mountain's top and pours down
+ *  behind the grid while the camera watches it (the shot), the view swings round behind you (`AVAL_SETTLE`), then
+ *  3-2-1. From the menu all of it (10.2 s, the first 0.8 under the menu's fade); a restart cuts in near the shot's
+ *  end (6.2 s). */
+export const AVAL_GRID = 10.2, AVAL_GRID_SHORT = 6.2, AVAL_SETTLE = 1.6
+/** The snow `c` seconds before GO: loosed under the cornice 11.8 km above the start line (1,850 m higher) as the grid
+ *  forms, up to Mach 3 down the headwall in 2.5 s and on at that, 2.6 km above the line at GO. (It waited, still,
+ *  3.2 km up for GO: "have it start a while back… a tich closer when starting and slightly faster", the player,
+ *  2026-11-30. Gathering speed all the way to GO, it came only 1.7 km down while the intro watched it.) The same
+ *  for every grid's length — a restart's grid starts later on it. */
+const AV_SGO = -2600, AV_VGO = 3 * MACH, AV_ACC = 2.5
+const AV_S0 = AV_SGO - AV_VGO * (AVAL_GRID - AV_ACC / 2)
+function avalOnGrid(c: number, A: { s: number; v: number; t: number }): void {
+  const t = THREE.MathUtils.clamp(AVAL_GRID - c, 0, AVAL_GRID), a = AV_ACC
+  A.s = AV_S0 + AV_VGO * (t < a ? t ** 3 / a ** 2 - t ** 4 / (2 * a ** 3) : t - a / 2)
+  A.v = AV_VGO * THREE.MathUtils.smoothstep(t, 0, a)
+  A.t = t
+}
 
 export type RaceState = 'grid' | 'racing' | 'done'
 
@@ -191,13 +209,13 @@ export class Race {
     }
   }
 
-  /** Line up on the grid behind the start gate. */
-  reset(): void {
+  /** Line up on the grid behind the start gate. (`short`: a restart — AVALANCHE's grid cuts its intro short.) */
+  reset(short = false): void {
     const c = this.course
     // The race's randomness from the course (a run is reproducible: see src/rng.ts).
     seedRng(c.def.seed * 7919 + 17)
-    // AVALANCHE: the snow, loosed at GO from the release zone 3.2 km above the start line.
-    this.aval = c.def.mountain?.avalanche ? { s: -3200, v: 0 } : null
+    // AVALANCHE: the snow, loosed from the release zone above the grid (avalOnGrid).
+    this.aval = c.def.mountain?.avalanche ? { s: AV_S0, v: 0, t: 0 } : null
     for (const r of this.all) r.buried = undefined
     this.racers.forEach((r, i) => { r.p.windPh = (i * 37.1) % 100; r.p.windT = 0 })
     const start = c.cps[0]
@@ -261,7 +279,10 @@ export class Race {
     }
     this.state = 'grid'
     this.clock = 0
-    this.countdown = 4.4 // (0.8 s more: the menu was still fading over the first count)
+    // (0.8 s more than the count: the menu was still fading over the first count.)
+    this.gridLen = this.aval ? (short ? AVAL_GRID_SHORT : AVAL_GRID) : 4.4
+    this.countdown = this.gridLen
+    if (this.aval) avalOnGrid(this.countdown, this.aval)
     this.lastCount = 4
     this.boostHeldSince = -1
   }
@@ -271,8 +292,11 @@ export class Race {
   toGo(r: Racer): number { return Math.max(0, (this.course.finishI - r.idx) * 40) }
 
   /** Rough distance (m) around the course, for ordering and gaps. */
-  /** AVALANCHE's snow: how far down the course its front has come (m from the start line), and its speed. */
-  aval: { s: number; v: number } | null = null
+  /** AVALANCHE's snow: how far down the course its front has come (m from the start line), its speed, and the
+   *  seconds since it broke away. */
+  aval: { s: number; v: number; t: number } | null = null
+  /** The grid's length (s): the countdown's start. (AVALANCHE's is longer: its intro.) */
+  gridLen = 4.4
   /** Metres down the course from the start line (a sprint's own measure; the avalanche's too). */
   arcOf(r: Racer): number { return (r.idx - this.course.startI) * 40 }
 
@@ -282,15 +306,18 @@ export class Race {
    *  (It first chased the last racer at +3–12%: right on the pack's heels, every wreck was a burial — 8 of 10.) */
   private stepAval(dt: number): void {
     const A = this.aval!
+    A.t += dt
     const arcs: number[] = []
     for (const r of this.racers) if (r.buried === undefined && !r.finished && !r.replay) arcs.push(this.arcOf(r))
     arcs.sort((a, b) => a - b)
     const mid = arcs.length ? arcs[Math.floor((arcs.length - 1) / 2)] : A.s + 20000
-    const gap = 14000 - 7000 * THREE.MathUtils.smoothstep(this.clock, 6, 48)
+    // (13 → 6.5 km: a little closer than it was, 14 → 7 — "slightly faster", the player, 2026-11-30.)
+    const gap = 13000 - 6500 * THREE.MathUtils.smoothstep(this.clock, 6, 48)
     // Toward the speed that keeps it `gap` behind the middle, eased (it surges and slows as a flow does).
-    // (Its floor speed builds over the first 8 s — at Mach 4 from GO it buried a racer who spun on the grid within 4 s —
-    //  and it buries no one before 8 s.)
-    const want = THREE.MathUtils.clamp((mid - gap - A.s) * 0.6 + 6 * MACH, 4 * MACH * THREE.MathUtils.smoothstep(this.clock, 0, 8), 12.5 * MACH)
+    // (At GO it comes on at Mach 3, its floor building to 4.5 over the first 8 s, and it buries no one before 8 s — at
+    //  Mach 4 from GO it once buried a racer who spun on the grid within 4 s.)
+    const floor = (3 + 1.5 * THREE.MathUtils.smoothstep(this.clock, 0, 8)) * MACH
+    const want = THREE.MathUtils.clamp((mid - gap - A.s) * 0.6 + 6 * MACH, floor, 12.5 * MACH)
     A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 0.4))
     A.s += A.v * dt
     for (const r of this.racers) {
@@ -321,6 +348,7 @@ export class Race {
       const n = Math.ceil(this.countdown)
       if (n !== this.lastCount && n >= 1 && n <= 3) { this.ev.countdown(n); this.lastCount = n }
       if (playerControls.boost) { if (this.boostHeldSince < 0) this.boostHeldSince = this.countdown } else this.boostHeldSince = -1
+      if (this.aval) avalOnGrid(Math.max(0, this.countdown), this.aval)
       for (const r of this.racers) if (r.replay) this.playback(r, 0); else r.p.step(dt, r.ai ? r.controls : playerControls, world, true)
       const sorted0 = [...this.racers].sort((a, b) => this.progress(b) - this.progress(a))
       sorted0.forEach((r, i) => (r.place = i + 1))

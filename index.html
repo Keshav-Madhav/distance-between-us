@@ -229,6 +229,8 @@
   #over .go { margin-top: 18px; font-size: 12px; letter-spacing: 0.4em; opacity: 0.7; animation: blink 1.4s infinite; }
   #res tr.gap td { padding: 0 16px; opacity: 0.4; line-height: 1; }
   /* The race HUD steps aside behind the results and the pause screen. */
+  /* AVALANCHE's intro (the grid, before the count): the picture alone. */
+  body.avintro #hud, body.avintro #mini, body.avintro #gaps { opacity: 0 !important; transition: opacity 0.5s; }
   body:has(#over:not(.hide)) #hud, body:has(#over:not(.hide)) #mini, body:has(#over:not(.hide)) #gaps, body:has(#over:not(.hide)) #pausebtn { opacity: 0 !important; transition: opacity 0.4s; }
   #loading { background: #0b0605; z-index: 10; }
   #loading .t { font-size: 13px; letter-spacing: 0.6em; opacity: 0.7; }

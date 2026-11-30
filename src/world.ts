@@ -174,8 +174,10 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           float st = step(0.9965, hash12(cell)) * smoothstep(0.08, 0.35, d.y);
           float tw = 0.65 + 0.35 * sin(uTime * (2.0 + hash12(cell + 3.1) * 4.0) + hash12(cell) * 40.0);
           float sz = 1.0 - smoothstep(0.0, 0.35, length(fract(sg) - 0.5));
-          c += vec3(0.85, 0.9, 1.0) * st * tw * sz * 1.6;
-          c += aurora(d);
+          // (Not under a high sun — AVALANCHE's alpine day: stars in a blue noon sky, its intro's long lens showed them.)
+          float dark = 1.0 - smoothstep(0.12, 0.3, SUN_DIR.y);
+          c += vec3(0.85, 0.9, 1.0) * st * tw * sz * 1.6 * dark;
+          c += aurora(d) * dark;
         }
         #endif
         // The sun: a hot disk (past bloom's threshold) and a wide glare.

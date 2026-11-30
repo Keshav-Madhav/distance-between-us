@@ -8,6 +8,22 @@ import type { Course } from './course'
 import { groundH, SKY, SUN_DIR } from './terrain'
 
 const N = 360
+
+/** The course's line `m` metres down from the start line, into `out` as [x, z, tx, tz] (its point and heading). Above
+ *  the course's first point (its run-up is 3 km; the snow breaks away 9.5 km up) the line runs on straight back along
+ *  its first heading, as the valley does. */
+export function lineAt(c: Course, m: number, out: number[]): number[] {
+  const f = c.startI + m / 40
+  if (f >= 0) {
+    const i = Math.min(c.n - 1, Math.round(f)), t = c.tangent(i)
+    out[0] = c.px[i]; out[1] = c.pz[i]; out[2] = t[0]; out[3] = t[1]
+    return out
+  }
+  const t = c.tangent(0)
+  out[0] = c.px[0] + t[0] * f * 40; out[1] = c.pz[0] + t[1] * f * 40; out[2] = t[0]; out[3] = t[1]
+  return out
+}
+const _ln = [0, 0, 0, 0]
 /** How far the cloud's body reaches behind its front (m); its plume trails on to ~8 km. */
 const DEPTH = 1700
 
@@ -112,10 +128,9 @@ export class AvalancheCloud {
       // Churning: the face's puffs rise and roll forward, then sink back into the body behind.
       const cyc = (time * 0.22 + p.ph / 6.283) % 1
       const back = p.d * DEPTH - 90 * Math.sin(cyc * 6.283) * (1 - p.d)
-      const i = Math.max(0, Math.min(c.n - 1, c.startI + Math.round((s - back) / 40)))
-      const t = c.tangent(i)
+      const L = lineAt(c, s - back, _ln)
       const lat = p.u * (half + 1100)
-      const x = c.px[i] - t[1] * lat, z = c.pz[i] + t[0] * lat
+      const x = L[0] - L[3] * lat, z = L[1] + L[2] * lat
       // A wall: tallest at the face (~1,100 m just behind it), lower behind and toward the walls; the base solid down to
       // the snow, the plume high and thin behind. (At 420 m with its bases floating, it was a band of separate puffs
       // in the mirror, gaps of sky and snow under it.)

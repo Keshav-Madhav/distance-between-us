@@ -23,7 +23,7 @@ import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeHeads, makePlasma } from './airtrack'
 import { mountainTile } from './mountain'
-import { AvalancheCloud } from './avalanche'
+import { AvalancheCloud, lineAt } from './avalanche'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
@@ -40,7 +40,7 @@ import { PLANETS, StarSystem, STAR_R } from './system'
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
 import { centerline, Course, COURSES, LAPS, medals, mountainGateZ, type CourseDef } from './course'
-import { Race, type Racer } from './race'
+import { AVAL_GRID, AVAL_SETTLE, Race, type Racer } from './race'
 import { RaceLine } from './raceline'
 import { ChaseCam } from './camera'
 import { Debris } from './debris'
@@ -2903,14 +2903,14 @@ let replayIn: Float32Array | null = null
 let gridRec = 0
 /** This race is a replay (a loaded file, your best, a test): watched, not raced — it sets no best time, ghost or medal. */
 let runIsReplay = false
-type ReplayFile = { game?: string; v?: number; course: string; sub?: 'race' | 'trial' | 'duel'; rivals?: string; assist?: number; engine?: string; countdown?: boolean; time?: number | null; steps: number[][] }
+type ReplayFile = { game?: string; v?: number; course: string; sub?: 'race' | 'trial' | 'duel'; rivals?: string; assist?: number; engine?: string; countdown?: boolean; grid?: number; time?: number | null; steps: number[][] }
 /** The browser engine a run was recorded in: their maths differ in the last digits, so a run drifts in another. */
 const ENGINE = /Firefox\//.test(navigator.userAgent) ? 'firefox' : /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent) ? 'safari' : 'chromium'
 function downloadRun(): void {
   const steps: number[][] = []
   for (let i = 0; i + 2 < inputRec.length; i += 3) steps.push([inputRec[i], inputRec[i + 1], inputRec[i + 2]])
   const me = race.racers[0]
-  const file: ReplayFile = { game: 'dbu-inputs', v: 1, course: course.def.id, sub: subMode, rivals: String(race.aiBoost), assist: player.assist, engine: ENGINE, countdown: gridRec > 30, time: me.finished ? +me.finishTime.toFixed(3) : null, steps }
+  const file: ReplayFile = { game: 'dbu-inputs', v: 1, course: course.def.id, sub: subMode, rivals: String(race.aiBoost), assist: player.assist, engine: ENGINE, countdown: gridRec > 30, grid: race.gridLen, time: me.finished ? +me.finishTime.toFixed(3) : null, steps }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' }))
   a.download = `dbu-${course.def.id}-${me.finished ? me.finishTime.toFixed(2).replace('.', '_') + 's' : 'run'}.json`
@@ -2940,6 +2940,8 @@ function startReplay(r: ReplayFile): void {
   replayIn = new Float32Array(r.steps.flat()); replayAt = 0; runIsReplay = true
   if (r.engine && r.engine !== ENGINE) setTimeout(() => warn('REPLAY MAY DRIFT', `RECORDED IN ${r.engine === 'firefox' ? 'FIREFOX' : r.engine === 'safari' ? 'SAFARI' : 'CHROME'}: THIS BROWSER'S MATHS DIFFERS`), 600)
   else if (r.game === 'dbu-inputs' && r.assist === undefined) setTimeout(() => warn('REPLAY MAY DRIFT', 'AN OLDER FILE: ITS STEERING ASSIST WAS NOT SAVED'), 600)
+  // (The grid as long as it was: AVALANCHE's intro is shorter on a restart, and the inputs count its steps.)
+  if (typeof r.grid === 'number' && r.grid > 0 && r.grid < 30) race.countdown = race.gridLen = r.grid
   if (r.countdown === false || (r.game !== 'dbu-inputs' && r.countdown === undefined)) race.countdown = 0.01
 }
 /** Load a replay: on this course it starts now; on another, the game switches course and starts it there. */
@@ -2995,6 +2997,8 @@ void (async () => {
 })()
 
 function startRace(): void {
+  // (A restart — from a race, not the menu: AVALANCHE's intro cut short.)
+  const restart = mode === 'race'
   // Your steering assist (a replay may have flown with its own) — and the menu shows it again.
   player.assist = assistPick; assistSel.value = String(assistPick)
   ;(document.activeElement as HTMLElement | null)?.blur?.() // (see Input: a focused START restarted the run on Space)
@@ -3025,7 +3029,7 @@ function startRace(): void {
   race.setMode(subMode)
   // The racers left out of this race: their crafts hidden (nothing draws them any more).
   for (const r of race.all) if (!race.racers.includes(r)) { const v = visuals.get(r.p)!; v.craft.root.visible = false; for (const t of v.trail) t.reset() }
-  race.reset()
+  race.reset(restart)
   resetVisuals()
   // (A replay's inputs end with it: they were only cleared once used up, so restarting — or starting a new race
   //  — before then played the loaded file again from the top. Replays set their inputs after this.)
@@ -3153,6 +3157,72 @@ const camFromOff = new THREE.Vector3(), camFromQ = new THREE.Quaternion()
 const landQ = new THREE.Quaternion(), landTmpQ = new THREE.Quaternion()
 const FREE_HINTS = ['<b>W · SHIFT</b>THROTTLE · BURNER (GROUND AND AIR)', '<b>A D · S</b>STEER · BRAKE', '<b>SPACE · C</b>NOSE UP · NOSE DOWN (IT STAYS WHERE YOU POINT IT)', '<b>A D · Q E</b>TURN (BANKS ITSELF; A PURE YAW IN DEEP SPACE) · ROLL', '<b>TO SPACE</b>NOSE UP, HOLD SHIFT · CLIMB OUT TO THE STAR SYSTEM', '<b>HULL</b>DRIVE UP ANY ROCK · LANDINGS AND GRAZES ARE SAFE, A STEEP DIVE OR A ROCK HEAD-ON AT SPEED IS NOT', '<b>BEAMS</b>CRYSTAL TRAILS · TAKE ALL FIVE'].map((h) => `<div>${h}</div>`).join('')
 function camBlendStart(): void { camFromOff.subVectors(camera.position, renderPos); camFromQ.copy(camera.quaternion); camBlend = 1 }
+/** AVALANCHE's intro is on (the grid, before the count): its shot, then the swing round behind you. */
+let avIntro = false
+const _ip = new THREE.Vector3(), _id = new THREE.Vector3(), _id2 = new THREE.Vector3(), _idC = new THREE.Vector3()
+const _iCc = new THREE.Vector3(), _iQc = new THREE.Quaternion(), _iL = [0, 0, 0, 0]
+const ease3 = (k: number) => k * k * (3 - 2 * k)
+/** AVALANCHE's intro shot `k` (0 … 1) into it: where the camera is (_ip), the way it looks (_id), its lens (_ifov).
+ *  First a long lens from 380 m in front of the grid, 70 m up, on the snow breaking away under the cornice and pouring
+ *  down the headwall; then (from halfway) down over the field to your ship, nose-on, the lens widening as it comes —
+ *  the snow held large behind. (It ends 28 m in front of you and 16 m outside the grid: the rival 45 m ahead in your
+ *  column stood in the picture at 64 m.) */
+function avalShotPose(k: number, P: THREE.Vector3, fx: number, fz: number): void {
+  const b = ease3(THREE.MathUtils.smoothstep(k, 0.5, 1))
+  // (Outside: on your side of the course's line.)
+  const c0 = course.cps[0], out = Math.sign((P.x - c0.x) * fz - (P.z - c0.z) * fx) || 1
+  const D = THREE.MathUtils.lerp(380 - 50 * k, 28, b), H = THREE.MathUtils.lerp(70, 3.5, b), S = THREE.MathUtils.lerp(-90 + 40 * k, 16, b) * out
+  _ip.set(P.x + fx * D + fz * S, 0, P.z + fz * D - fx * S)
+  _ip.y = Math.max(P.y + H, groundH(_ip.x, _ip.z) + H * 0.6 + 3)
+  const A = race.aval!, L = lineAt(course, A.s, _iL)
+  _id.set(L[0], groundH(L[0], L[1]) + 100 + 450 * THREE.MathUtils.smoothstep(A.t, 0, 3.5), L[1]).sub(_ip).normalize()
+  _id2.set(P.x, P.y + 1.5, P.z).sub(_ip).normalize()
+  _id.lerp(_id2, 0.5 * b).normalize()
+  _ifov = THREE.MathUtils.lerp(16 + 5 * k, 46, b)
+}
+let _ifov = 46
+/** AVALANCHE's grid camera, over the chase camera's pose (already set this frame): the shot (race.ts AVAL_GRID; a
+ *  restart's shorter grid comes in late on it), then the swing round your ship to the chase camera, which has the
+ *  count — its aim turning from the snow to your ship and on to the chase camera's. */
+function avalIntroCam(): void {
+  const c = race.countdown, shotEnd = 3 + AVAL_SETTLE, P = renderPos
+  const fx = Math.sin(player.heading), fz = Math.cos(player.heading)
+  if (c > shotEnd) {
+    const k = THREE.MathUtils.clamp((AVAL_GRID - c) / (AVAL_GRID - shotEnd), 0, 1)
+    avalShotPose(k, P, fx, fz)
+    camera.position.copy(_ip); camera.up.set(0, 1, 0)
+    camera.lookAt(_ip.x + _id.x, _ip.y + _id.y, _ip.z + _id.z)
+    camera.fov = _ifov
+    camera.updateProjectionMatrix()
+    return
+  }
+  const j0 = THREE.MathUtils.clamp((shotEnd - c) / AVAL_SETTLE, 0, 1), j = ease3(j0)
+  _iCc.copy(camera.position); _iQc.copy(camera.quaternion)
+  const fovC = camera.fov
+  avalShotPose(1, P, fx, fz)
+  const sx = _ip.x - P.x, sz = _ip.z - P.z, cx = _iCc.x - P.x, cz = _iCc.z - P.z
+  const as = Math.atan2(sx, sz)
+  let da = Math.atan2(cx, cz) - as
+  da = Math.atan2(Math.sin(da), Math.cos(da))
+  // (Round the side the shot was on.)
+  const mid = as + da / 2
+  if ((Math.sin(mid) * fz - Math.cos(mid) * fx) * (sx * fz - sz * fx) < 0) da -= Math.sign(da) * 2 * Math.PI
+  const a = as + da * j
+  const r = THREE.MathUtils.lerp(Math.hypot(sx, sz), Math.hypot(cx, cz), j) + 30 * Math.sin(Math.PI * j)
+  const px = P.x + Math.sin(a) * r, pz = P.z + Math.cos(a) * r
+  const py = Math.max(P.y + THREE.MathUtils.lerp(_ip.y - P.y, _iCc.y - P.y, j) + 5 * Math.sin(Math.PI * j), groundH(px, pz) + 2)
+  _id2.set(P.x - px, P.y + 1.2 - py, P.z - pz).normalize()
+  _idC.set(0, 0, -1).applyQuaternion(_iQc)
+  if (j0 < 0.5) _id.lerp(_id2, ease3(j0 * 2)).normalize()
+  else _id.copy(_id2).lerp(_idC, ease3(j0 * 2 - 1)).normalize()
+  camera.position.set(px, py, pz); camera.up.set(0, 1, 0)
+  camera.lookAt(px + _id.x, py + _id.y, pz + _id.z)
+  // (Exactly the chase camera at the end.)
+  camera.quaternion.slerp(_iQc, THREE.MathUtils.smoothstep(j0, 0.75, 1))
+  camera.position.lerp(_iCc, THREE.MathUtils.smoothstep(j0, 0.85, 1))
+  camera.fov = THREE.MathUtils.lerp(46, fovC, j)
+  camera.updateProjectionMatrix()
+}
 function freeOff(): void {
   freeAir = false
   player.ground = groundH; player.cliffs = false
@@ -4991,20 +5061,27 @@ function frame(now: number): void {
     camera.position.lerp(tmp, k)
     camera.quaternion.slerp(camFromQ, k)
   }
+  // AVALANCHE's grid: the shot of the snow breaking away and pouring down, then the swing round behind you.
+  avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
+  if (avIntro) avalIntroCam()
+  document.body.classList.toggle('avintro', avIntro && race.countdown > 3 + AVAL_SETTLE * 0.4)
 
   const me = race.racers[0]
+  course.curtainK = avIntro ? 1 - THREE.MathUtils.smoothstep(race.countdown, 3, 3 + AVAL_SETTLE) : 1
   course.update(mode === 'race' ? me.next : -1, time, false)
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
   // closes, and the whiteout when it takes you.
   if (avalCloud) {
-    const on = mode === 'race' && !!race.aval && race.state !== 'grid'
+    // (On the grid too: it breaks away above it as the grid forms — race.ts avalOnGrid.)
+    const on = mode === 'race' && !!race.aval
     camera.updateMatrixWorld()
-    const grow = THREE.MathUtils.smoothstep(race.clock, 0, 3.5)
+    const grow = THREE.MathUtils.smoothstep(race.aval?.t ?? 0, 0, 3.5)
     avalCloud.update(race.aval?.s ?? -1e9, camera, time, on, grow)
     const me = race.racers[0], av = $('#aval'), veil = $('#snowveil')
-    const gap = on && me.buried === undefined && !me.finished ? race.arcOf(me) - race.aval!.s : Infinity
+    // (Its bar from the count: in the intro the picture says it.)
+    const gap = on && me.buried === undefined && !me.finished && !avIntro ? race.arcOf(me) - race.aval!.s : Infinity
     av.style.display = Number.isFinite(gap) ? 'block' : 'none'
     if (Number.isFinite(gap)) {
       setText(av.querySelector('span')!, `AVALANCHE  ${gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'}`)
@@ -5015,8 +5092,8 @@ function frame(now: number): void {
     // (The mirror: while the snow is within 6 km — and the race and the results allow.)
     // (Not on LOW: on a weak GPU — SwiftShader — the mirror's frames cost 18% more; the bar, the veil and the rumble
     //  still tell you.)
-    // (From when the snow has erupted: at GO it showed an empty horizon, the START marker drawn inside it.)
-    mirOn = mirForce || (tier !== 'low' && race.clock > 1.4 && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
+    // (From the count: the snow has broken away by then — at GO, before the intro, it showed an empty horizon.)
+    mirOn = mirForce || (tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
     const nearK = Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 150, 1400) : 0
     // (Buried: the whiteout held until the results — it lifted after 0.3 s onto a sunny view of the smoking wreck.)
     buriedT = race.racers[0].buried !== undefined && overEl.classList.contains('hide') ? 1 : Math.max(0, buriedT - realDt * 0.25)
@@ -5027,7 +5104,9 @@ function frame(now: number): void {
     veil.style.opacity = String(buriedT > 0.02 ? 0.95 * Math.min(1, buriedT * 1.4) : nearK * 0.45)
     document.body.classList.toggle('mirror-on', mirOn)
     if (nearK > 0.05) cam.trauma = Math.max(cam.trauma, nearK * 0.5)
-    sound.avalanche(on ? (Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 200, 9000) : buriedT) : 0)
+    // (In the intro, its roar as the camera hears it: far off, swelling as it comes down.)
+    const roar = avIntro ? 0.3 + 0.25 * THREE.MathUtils.smoothstep(race.aval!.t, 0, 6) : Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 200, 9000) : buriedT
+    sound.avalanche(on ? roar : 0)
   }
   course.group.visible = (mode === 'race' || mode === 'title') && !IN_SYSTEM
   if (canyonMesh) { world.canyonOn = !!course.def.gorge || mode === 'free' || mode === 'hunt'; canyonMesh.visible = world.canyonOn; landOn(world.canyonOn) }
@@ -5826,21 +5905,22 @@ function renderMirror(force = false): void {
   if (!force && (frameNo & 1) === 0 && mirShown) { blitMirror(el); return }
   // At the snow's front (400 m up its face), zoomed in the further off it is: a wall you watch come. (Looking level
   // back along your travel, it was a band at the top of the mirror.)
-  const fs = race.aval?.s ?? 0, fi = Math.max(0, Math.min(course.n - 1, course.startI + Math.round(fs / 40)))
-  const tx = course.px[fi], tz = course.pz[fi]
+  const fs = race.aval?.s ?? 0, L = lineAt(course, fs, _mirL)
+  const tx = L[0], tz = L[1]
   const gapM = race.arcOf(race.racers[0]) - fs
   mirCam.fov = THREE.MathUtils.lerp(30, 18, THREE.MathUtils.smoothstep(gapM, 2500, 5000)); mirCam.updateProjectionMatrix()
   mirCam.position.set(camera.position.x, camera.position.y + 6, camera.position.z)
   mirCam.lookAt(tx, groundH(tx, tz) + 400, tz)
   mirCam.updateMatrixWorld()
   // (The cloud's billboards turned and sorted for this camera: while the mirror shows, it is what sees them.)
-  avalCloud.update(race.aval?.s ?? -1e9, mirCam, time, true, THREE.MathUtils.smoothstep(race.clock, 0, 3.5))
+  avalCloud.update(race.aval?.s ?? -1e9, mirCam, time, true, THREE.MathUtils.smoothstep(race.aval?.t ?? 0, 0, 3.5))
   renderer.setRenderTarget(mirRT)
   renderer.render(scene, mirCam)
   renderer.setRenderTarget(null)
   mirShown = true
   blitMirror(el)
 }
+const _mirL = [0, 0, 0, 0]
 /** Whether the mirror's target holds a picture yet (since it last came on). */
 let mirShown = false
 function blitMirror(el: HTMLElement): void {
@@ -5861,7 +5941,7 @@ const overEl = $('#over'), pauseEl = $('#pause')
 /** The real top-down render under the map overlay: an orthographic camera straight down. */
 function renderMap(): void {
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
-  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide')) return
+  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro) return
   mapViewStep()
   // (Not in an ORBIT race: the ground at that scale, from 4 km up, is nothing.)
   if (settings.map && !race.isAir) renderMapImage()
@@ -5985,7 +6065,7 @@ function drawMini(): void {
   // The snow: it trails kilometres behind the map's window, so a glow along the map's bottom edge as it closes (under
   // ~6 km), and the white band across the valley once it is in view. (Drawn only in view, it showed once it had
   // buried you.)
-  if (race.aval && race.state !== 'grid' && me.buried === undefined) {
+  if (race.aval && (race.state !== 'grid' || race.countdown <= 3) && me.buried === undefined) {
     const gap = race.arcOf(me) - race.aval.s, k = 1 - THREE.MathUtils.smoothstep(gap, 500, 6000)
     if (k > 0.02) for (let q = 0; q < 3; q++) m.box(MW / 2, MAP_H + 8 - (q + 1) * 6 * (0.5 + k), (MW - 16) / 2, 6 * (0.5 + k) * (q + 1), 0, rgba(240, 246, 255, 0.22 * k))
     const fi = Math.max(0, Math.min(course.n - 1, course.startI + Math.round(race.aval.s / 40)))
@@ -6006,7 +6086,7 @@ function drawMini(): void {
   m.capsule(sx0, sy, xAt(me.idx), sy, 2.5, MC.stripOn, false)
   for (const c of course.cps) m.box(xAt(c.i), sy, 1, 6, 0, MC.tick)
   // (The snow on the strip too: a white bar where its front is.)
-  if (race.aval && race.state !== 'grid') m.capsule(sx0, sy, Math.max(sx0, xAt(course.startI + race.aval.s / 40)), sy, 3, MC_SNOW, false)
+  if (race.aval && race.aval.s > 0) m.capsule(sx0, sy, Math.max(sx0, xAt(course.startI + race.aval.s / 40)), sy, 3, MC_SNOW, false)
   for (const r of race.racers) if (r.buried === undefined) m.capsule(xAt(r.idx), sy, xAt(r.idx), sy, r.ai ? 5 : 7, r.ai ? racerRGBA(r.color) : MC.white, false)
   const rc = rectOf(mini)
   m.render(renderer, rc.left, innerHeight - rc.bottom, rc.width, rc.height)

@@ -1,7 +1,7 @@
 # AVALANCHE — outrun the snow
 
-POLAR SHELF's mountain course: a 150 km downhill sprint from just under the summit ridge to the shelf, with an
-avalanche loosed behind the grid at GO. Fall behind the snow and you're buried — out of the race; the field
+POLAR SHELF's mountain course: a 150 km downhill sprint from a bench under the headwall to the shelf, with an
+avalanche loosed from the cornice above the grid as it forms. Fall behind the snow and you're buried — out of the race; the field
 shrinks as it goes. (The player picked it from four new-race ideas, 2026-11-30: "something fun, unique".)
 
 ## The mountain (src/mountain.ts)
@@ -13,6 +13,7 @@ the massif's outer flanks fall to the shelf, so from the summit the plain lies f
 
 | section | km | height | what |
 |---|---|---|---|
+| (the headwall) | −12.5–−1.2 | 5,100 → 3,240 m | behind the grid: the cirque the snow comes down, steepening to a cornice (the intro) |
 | THE CORNICE | 0–6 | 3,200 → 2,580 m | the grid just under the summit; at 2 km the first rollover — the ground breaks away, 600 m in 3.5 km |
 | THE COULOIR | 6–26 | → 1,950 m | a chute; at 12 km the second rollover (500 m) into it |
 | THE TERRACES | 26–70 | → 1,050 m | straight; four serac steps cut into the floor — 170 m over 110 m, the lip curving downhill to the sides, a kicker |
@@ -56,16 +57,35 @@ flat base set on a slope floated.
   air keep the nose on their travel (they land straight). Steering for the line in the air they landed crooked and
   spun; hands off, one taking off mid-correction flew 2 km across the valley.
 
+## The intro (src/race.ts `avalOnGrid`, src/main.ts `avalIntroCam`)
+The grid is held 10.2 s (`AVAL_GRID`; the first 0.8 under the menu's fade). The snow breaks away under the cornice
+11.8 km above the start line as the grid forms, reaches Mach 3 down the headwall in 2.5 s and comes on at that: at GO
+it is 2.6 km above the line at Mach 3. (It used to wait, still, 3.2 km up for GO — "have it start a while back… a
+tich closer when starting and slightly faster", the player.) The camera, over the chase camera:
+- **The shot** (5.6 s): a long lens (16–21°) from 380 m in front of the grid, 70 m up, on the snow breaking away and
+  pouring down the headwall; from halfway, down over the field to your ship, nose-on, the lens widening as it comes
+  (the snow held large behind). It ends 28 m in front of you and 16 m outside the grid — the rival 45 m ahead in your
+  column stood in the picture at 64 m. The HUD and the map are off; the START gate's curtain and the gates' crossbars
+  too (seen from in front of the gate, face-on and edge-on, their bloom washed the whole picture out).
+- **The swing** (`AVAL_SETTLE`, 1.6 s): round your ship on the outside of the grid to the chase camera, the aim
+  turning from the snow to your ship and on to the chase camera's; exactly the chase camera at its end.
+- **The count** (3 s): the chase camera, the HUD, the mirror on the snow coming down behind you.
+
+A restart (from a race, not the menu) cuts in late: a 6.2 s grid, 1.6 s of the shot. A replay keeps its grid's length
+(`grid` in the file: its inputs count the grid's steps). The snow's place on the grid is a function of the time to GO,
+so every grid's length puts it in the same place at GO.
+
 ## The avalanche (src/race.ts `stepAval`, src/avalanche.ts)
-- Its front closes on the middle of the pack: the gap behind the median racer shrinks from 14 km (~5 s) to 7 km
-  over the race, so stragglers and anyone who wrecks late are caught, and a clean run at the field's pace stays
-  clear. Never slower than Mach 4, never faster than 12.5 — flat out on the burner you can always outrun it. (It
+- Its front closes on the middle of the pack: the gap behind the median racer shrinks from 13 km (~5 s) to 6.5 km
+  over the race (14 → 7 before the intro: "slightly faster"), so stragglers and anyone who wrecks late are caught,
+  and a clean run at the field's pace stays clear. At GO Mach 3, its floor building to 4.5 over 8 s and burying no
+  one before 8 s; never faster than 12.5 — flat out on the burner you can always outrun it. (It
   first chased the last racer at +3–12%: right on the pack's heels, every wreck was a burial — 8 of 10.)
 - A racer it reaches is buried: `finished`, `buried` = the race clock, ranked below every finisher (the later the
   snow took it, the higher). Buried, you get no time, best or medal; the results say how far down it took you.
 - The cloud: 360 soft billboards round the front — a wall to ~1,100 m at its face, a solid dark base down to the
   snow, a thin plume trailing to ~8 km — spilling up the valley walls, each standing on the ground under it,
-  churning, lit by the sun from a sphere's normal, fogged, sorted back to front. Loosed at GO it erupts and grows
+  churning, lit by the sun from a sphere’s normal, fogged, sorted back to front. Loosed under the cornice it erupts and grows
   over 3.5 s.
 - Seen: a rear-view mirror at the top centre while the snow is within 6 km — aimed at its front, zoomed in the
   further off it is (a small render of layer 3 — terrain, mesas, the course's solid parts, the sky and its lights,

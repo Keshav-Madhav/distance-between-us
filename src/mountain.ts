@@ -11,7 +11,8 @@ export interface MountainTile { x0: number; z0: number; step: number; nx: number
 /** The tile for a course with `mountain`. Cells off the massif are 0 (the land's "not here"). */
 export function mountainTile(def: CourseDef): MountainTile {
   const M = def.mountain!, L = def.km * 1000, step = LAND_STEP
-  const z0 = -16000, z1 = L + 22000
+  // (From 20 km above the start: the headwall behind the grid runs 12.5 km up to its cornice.)
+  const z0 = -20000, z1 = L + 22000
   // (Past the finish the valley runs on along the line's own heading there — the runoff goes that way, and a valley
   //  stopped dead at the finish put the runout's floor under its wall.)
   const dxL = (def.xAt!(L) - def.xAt!(L - 200)) / 200

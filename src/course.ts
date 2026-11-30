@@ -777,8 +777,12 @@ const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max
  *  the picture does", the terrain critic, round 2.) One right after GO, into the couloir, into the icefall, the runout. */
 const AVA_ROLL: [number, number, number][] = [[2000, 3500, 600], [12000, 4000, 500], [70000, 4000, 450], [112000, 4000, 250]]
 export const AVALANCHE_TOP = (z: number): number => {
+  // Behind the grid, the headwall the snow comes down (the intro, race.ts avalOnGrid): from a bench 1.2 km deep, up
+  // 1,800 m in 9.8 km, steepening to a cornice — over the grid's heads, so you watch it pour down. (A 7% slope behind,
+  // it broke away on the horizon and never read as coming down.)
+  if (z < -1200) return 3240 + 1800 * Math.min(1, (-z - 1200) / 9800) ** 1.5 + 60 * Math.min(1, Math.max(0, (-z - 11000) / 1500))
   // The benches (what is not rollover): nearly level, the terraces' 900 m in their line (the steps cut it into the floor).
-  const seg: [number, number][] = [[-9000, 3800], [0, 3200], [2000, 3180], [5500, 3180], [12000, 3120], [16000, 3120], [26000, 3050], [70000, 2150], [74000, 2150], [112000, 1900], [116000, 1900], [AVA_L, 1800], [AVA_L + 30000, 1800]]
+  const seg: [number, number][] = [[-1200, 3240], [0, 3200], [2000, 3180], [5500, 3180], [12000, 3120], [16000, 3120], [26000, 3050], [70000, 2150], [74000, 2150], [112000, 1900], [116000, 1900], [AVA_L, 1800], [AVA_L + 30000, 1800]]
   let h = seg[0][1]
   for (let k = 1; k < seg.length; k++) {
     const [z0, h0] = seg[k - 1], [z1, h1] = seg[k]
@@ -954,6 +958,10 @@ export class Course {
   private readonly towerLights!: THREE.InstancedMesh
   private readonly curtain!: THREE.Mesh
   private readonly curtainMat!: THREE.ShaderMaterial
+  /** The next gate's curtain, how much (main.ts: 0 in AVALANCHE's intro shot, the camera in front of the grid looking
+   *  back through the START gate — its curtain face-on, its glowing crossbar edge-on across the whole picture, and their
+   *  bloom washed it all out). Below 1% the crossbars go too. */
+  curtainK = 1
   private readonly padMat!: THREE.ShaderMaterial
   /** Two light pillars into the sky over the next gate: visible from kilometres away. */
   private readonly pillars: THREE.Mesh[] = []
@@ -1655,6 +1663,7 @@ export class Course {
       for (let j = 0; j < 4; j++) this.towerLights.setColorAt(k * 4 + j, this.col)
     }
     if (this.beamMesh.instanceColor) this.beamMesh.instanceColor.needsUpdate = true
+    this.beamMesh.visible = this.curtainK > 0.01
     if (this.towerLights.instanceColor) this.towerLights.instanceColor.needsUpdate = true
     const c = this.cps[next]
     if (c) {
@@ -1668,7 +1677,7 @@ export class Course {
       }
       this.curtain.rotation.set(0, Math.atan2(c.tx, c.tz), 0)
       this.curtainMat.uniforms.uColor.value.setRGB(...((next === 0 || next === K - 1 ? [2.4, 0.9, 0.2] : CURT) as [number, number, number]))
-      this.curtainMat.uniforms.uA.value = next === K - 1 || finalLap ? 1.6 : 1
+      this.curtainMat.uniforms.uA.value = (next === K - 1 || finalLap ? 1.6 : 1) * this.curtainK
       this.pillarMat.uniforms.uColor.value.copy(this.curtainMat.uniforms.uColor.value)
     }
     const c2 = next >= 0 ? this.cps[next + 1] : undefined
