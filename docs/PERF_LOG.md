@@ -247,3 +247,14 @@ resolution — the speed LOD now working on 1× screens comes on top):
 | SPRINT | 301 ms | 162 ms (−46%) | 1,059 ms | 826 ms (−22%) |
 | MONSOON | 437 ms | 298 ms (−32%) | — | — |
 | AVALANCHE | 272 ms | 156 ms (−43%) | — | — |
+
+**MEDIUM's anti-aliasing**: MSAA 2× was 29% of its frame on the weak-GPU stand-in. Now an FXAA-like edge smoothing in
+the final pass (`uFxaa`: the corners' luma give the edge's direction, two reads along it; one read where it is flat; off
+where the speed blur works) — MEDIUM 932 → 388 ms (FROSTLINE), 1,054 → 416 ms (SPRINT). (SwiftShader overstates
+MSAA; on an integrated GPU it is a bandwidth cost of the same kind.) Edges on the ship and the gates look the same.
+What MSAA had been holding together: the gates' light pillars far off (14 m wide, under a pixel at 20 km) broke into
+crawling dashes without it — as they always had on LOW. They are never drawn under ~1.8 px wide now, dimmed as they
+widen (`uViewH`): whole soft beams on every tier.
+
+**LOW's LOD**: shapes under ~34 px tall drawn as the simplified twin (bias 0.55 → 0.4), under ~8 px dissolved (cut
+0.16 → 0.28) — MONSOON 302 → 276 ms; no visible change at racing views.

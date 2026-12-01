@@ -40,6 +40,8 @@ const FINAL = {
     uGrain: { value: 0.03 },
     uCenter: { value: new THREE.Vector2(0.5, 0.52) },
     uSharpen: { value: 0.35 },
+    /** 1: smooth the edges here (FXAA-like) — MEDIUM's anti-aliasing instead of MSAA (Post.setFxaa). */
+    uFxaa: { value: 0 },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
     // Engine heat: three nozzles in screen uv (xy) with a plume radius (z), the exhaust's screen
     // direction, and a strength (0 off).
@@ -51,7 +53,7 @@ const FINAL = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac;
+    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac, uFxaa;
     uniform vec2 uTexel;
     uniform vec2 uCenter;
     uniform vec3 uJet[3];
@@ -63,6 +65,26 @@ const FINAL = {
     vec3 aces(vec3 x) {
       const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
       return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+    // Edge smoothing (after Lottes' FXAA): the edge's direction from the corners' luma, two reads along it, the wider
+    // pair kept where it stays in the local range. On tone-compressed luma (the input is HDR).
+    float fxL(vec3 c) { return dot(c / (1.0 + c), vec3(0.299, 0.587, 0.114)); }
+    vec3 fxaa(vec2 uv) {
+      vec2 t = uTexel;
+      vec3 cM = texture2D(tDiffuse, uv).rgb;
+      float lNW = fxL(texture2D(tDiffuse, uv + vec2(-t.x, -t.y)).rgb), lNE = fxL(texture2D(tDiffuse, uv + vec2(t.x, -t.y)).rgb);
+      float lSW = fxL(texture2D(tDiffuse, uv + vec2(-t.x, t.y)).rgb), lSE = fxL(texture2D(tDiffuse, uv + vec2(t.x, t.y)).rgb);
+      float lM = fxL(cM);
+      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+      // (Flat: no edge to smooth — one read.)
+      if (lMax - lMin < max(0.04, lMax * 0.125)) return cM;
+      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float red = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+      dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * t;
+      vec3 a = 0.5 * (texture2D(tDiffuse, uv - dir * 0.1667).rgb + texture2D(tDiffuse, uv + dir * 0.1667).rgb);
+      vec3 b = 0.5 * a + 0.25 * (texture2D(tDiffuse, uv - dir * 0.5).rgb + texture2D(tDiffuse, uv + dir * 0.5).rgb);
+      float lB = fxL(b);
+      return lB < lMin || lB > lMax ? a : b;
     }
     vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     void main() {
@@ -101,7 +123,10 @@ const FINAL = {
       vec3 c;
       if (amt < 0.0012) {
         // (No fringe to speak of — under a quarter texel, the middle of the frame at rest: one read.)
-        if (dot(ca, ca) < dot(uTexel, uTexel) * 0.03) c = texture2D(tDiffuse, uv).rgb;
+        // (MEDIUM: the edges smoothed here, its MSAA off — on a weak GPU MSAA was 29% of MEDIUM's frame. Where the
+        //  motion blur works the edges need nothing.)
+        if (uFxaa > 0.5) c = fxaa(uv);
+        else if (dot(ca, ca) < dot(uTexel, uTexel) * 0.03) c = texture2D(tDiffuse, uv).rgb;
         else c = vec3(texture2D(tDiffuse, uv + ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - ca).b);
       } else {
         c = vec3(0.0);
@@ -262,7 +287,12 @@ export class Post {
   private floor = 0.55
   get renderScale(): number { return this.scale }
 
-  setSamples(n: number): void { this.target.samples = n }
+  // (A changed sample count needs the target rebuilt: three set up its framebuffers for the old one. It used to come
+  //  with a resize, which rebuilds it anyway — MEDIUM (0, now) to BALANCED (2) at the same size on a 1× screen did not,
+  //  and every frame after threw.)
+  setSamples(n: number): void { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose() } }
+  /** Edge smoothing in the final pass (MEDIUM's, instead of MSAA). */
+  setFxaa(on: boolean): void { this.final.uniforms.uFxaa.value = on ? 1 : 0 }
 
   render(dt: number): void {
     const c = this.composer, W = this.full.x, H = this.full.y

@@ -3500,13 +3500,17 @@ function freeTick(): void {
 type Tier = 'low' | 'medium' | 'balanced' | 'high' | 'ultra'
 // lod: the LodPairs' score scale (lighter shapes nearer); up: their refined close-up form; scatter: the
 // ground clutter's reach (its instances go as the square); near: the scatter's refined near ring.
-const TIERS: Record<Tier, { pr: number; samples: number; bloom: boolean; density: number; lod?: number; up?: boolean; scatter?: number; near?: boolean; cut?: number; speedRes?: number }> = {
+const TIERS: Record<Tier, { pr: number; samples: number; bloom: boolean; density: number; lod?: number; up?: boolean; scatter?: number; near?: boolean; cut?: number; speedRes?: number; fxaa?: boolean }> = {
   // (LOW's scatter reach 0.6 → 0.42: the shrubs and tumbleweeds are 150–450 triangles each and every one in reach
   //  runs the vertex shader even where the density hides it — 647k of RED MESA's 1.3M triangles a frame at 0.6.)
-  low: { pr: 0.75, samples: 0, bloom: false, density: 0.5, lod: 0.55, up: false, scatter: 0.42, near: false, cut: 0.16 },
+  // (LOW: shapes under ~34 px tall drawn as their simplified twin, under ~8 px dissolved — at lod 0.55 / cut 0.16 the
+  //  full form held to ~20 px and a speck to ~2 px: MONSOON's trackside giants, full out to 10 km, were the largest
+  //  thing left in its frame.)
+  low: { pr: 0.75, samples: 0, bloom: false, density: 0.5, lod: 0.4, up: false, scatter: 0.42, near: false, cut: 0.28 },
   // (MEDIUM is what AUTO gives the common laptop GPUs — Iris Xe, Radeon integrated, M1: on a weak GPU it cost ~7×
   //  LOW. Its scatter's reach 0.8 → 0.65 (instances go as its square), its ground's finest layers off — setGroundDetail.)
-  medium: { pr: 1, samples: 2, bloom: true, density: 0.75, lod: 0.8, up: false, scatter: 0.65, near: false, cut: 0.08 },
+  // (Its edges smoothed in the final pass, not by MSAA: MSAA 2× was 29% of its frame on a weak GPU.)
+  medium: { pr: 1, samples: 0, fxaa: true, bloom: true, density: 0.75, lod: 0.8, up: false, scatter: 0.65, near: false, cut: 0.08 },
   // (Full Retina now: at speed the scene drops to ~0.6 of it by itself — see dynScale — so the cost
   // lands only where the detail can actually be seen.)
   // BALANCED: HIGH's detail at 1.5 drawn pixels per screen pixel (HIGH's 2 is 4× MEDIUM's pixels and halved
@@ -3894,6 +3898,7 @@ function applyTier(): void {
   //  still take it — LOW furthest, a weak machine's first relief.)
   post.minScale = tier === 'low' ? 0.7 : tier === 'medium' ? 0.8 : 0.85
   post.setSamples(t.samples)
+  post.setFxaa(!!t.fxaa)
   post.bloom.enabled = t.bloom
   fx.smoke.density = t.density
   applyDetail()
@@ -5230,6 +5235,7 @@ function frame(now: number): void {
     const want = tierName === 'auto' || settings.scale >= 1 ? speedS * dynPerf : 1
     dynScale += (want - dynScale) * Math.min(1, realDt * 2.5)
     post.setScale(dynScale)
+    course.viewH.value = renderer.domElement.height * post.renderScale
   }
   // (Not on LOW: nine noise lookups a pixel on every rock and prop near you, a grain its resolution cannot show.)
   DETAIL_U.uDetail.value = tier === 'low' ? 0 : mode === 'title' ? 1 : 1 - THREE.MathUtils.smoothstep(player.mach, 1.5, 5)

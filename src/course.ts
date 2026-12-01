@@ -965,6 +965,8 @@ export class Course {
   private readonly towerLights!: THREE.InstancedMesh
   private readonly curtain!: THREE.Mesh
   private readonly curtainMat!: THREE.ShaderMaterial
+  /** The drawn height of the view in pixels (main.ts, each frame): the pillars keep ~2 px wide however far. */
+  readonly viewH = { value: 720 }
   /** The next gate's curtain, how much (main.ts: 0 in AVALANCHE's intro shot, the camera in front of the grid looking
    *  back through the START gate — its curtain face-on, its glowing crossbar edge-on across the whole picture, and their
    *  bloom washed it all out). Below 1% the crossbars go too. */
@@ -1243,12 +1245,27 @@ export class Course {
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
-      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0.2, 1.4, 2.0) } },
-      vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vWp; void main(){ vUv = uv; vWp = (modelMatrix * vec4(position,1.0)).xyz; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0.2, 1.4, 2.0) }, uViewH: this.viewH },
+      // (Never thinner than ~1.8 pixels, dimmed as it widens: far off a 14 m pillar is under a pixel wide, and without
+      //  MSAA — LOW, MEDIUM — it broke into dashes that crawled as you moved.)
+      vertexShader: /* glsl */ `
+        uniform float uViewH;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vWp; varying float vDim;
+        void main(){
+          vUv = uv;
+          vec3 ax = (modelMatrix * vec4(0.0, position.y, 0.0, 1.0)).xyz;
+          float R = 7.0 * length(modelMatrix[0].xyz), d = length(ax - cameraPosition);
+          float k = max(1.0, 0.9 * d * 2.0 / (projectionMatrix[1][1] * uViewH) / R);
+          vDim = 1.0 / k;
+          vec3 lp = vec3(position.x * k, position.y, position.z * k);
+          vWp = (modelMatrix * vec4(lp, 1.0)).xyz;
+          vec4 mv = modelViewMatrix * vec4(lp, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
       fragmentShader: /* glsl */ `
-        uniform float uTime; uniform vec3 uColor; varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vWp;
+        uniform float uTime; uniform vec3 uColor; varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vWp; varying float vDim;
         void main() {
-          float core = pow(abs(dot(vN, vV)), 2.0);
+          float core = pow(abs(dot(vN, vV)), 2.0) * vDim;
           float up = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.4);
           float pulse = 0.8 + 0.2 * sin(uTime * 5.0 - vUv.y * 30.0);
           // (Gone as you close in: at a few hundred metres the 2.4 km pillars slashed across the screen.)
@@ -1260,6 +1277,7 @@ export class Course {
     pillarGeo.translate(0, 1200, 0)
     // The gate after next: thinner, fainter pillars (you see the next turn coming).
     this.pillarMat2 = this.pillarMat.clone()
+    this.pillarMat2.uniforms.uViewH = this.viewH // (clone copies uniforms: the shared one, not a copy)
     this.pillarMat2.uniforms.uColor.value = new THREE.Color(0.05, 0.35, 0.5)
     for (let j = 0; j < 4; j++) {
       const p = new THREE.Mesh(pillarGeo, j < 2 ? this.pillarMat : this.pillarMat2)
