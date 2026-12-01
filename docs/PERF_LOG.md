@@ -258,3 +258,12 @@ widen (`uViewH`): whole soft beams on every tier.
 
 **LOW's LOD**: shapes under ~34 px tall drawn as the simplified twin (bias 0.55 → 0.4), under ~8 px dissolved (cut
 0.16 → 0.28) — MONSOON 302 → 276 ms; no visible change at racing views.
+
+## 2026-12-01 — AVALANCHE's massif off the main thread
+
+The massif (src/mountain.ts) grew to ~2.8 M cells (42 × 204 km at 60 m: the whole range, eroded, for the open world
+as well as the race) and ~0.9 s of work. It was built on the main thread on every load (~170 ms for the old one); it's
+now built in workers in 12 bands of rows (src/landjob.ts `startMountain`, the gorges' pattern) and cached in IndexedDB
+keyed by its code. Boot, AVALANCHE's page on this machine: the mountain is ready ~350 ms after start on a first load
+(the main thread idle meanwhile), ~70 ms from the cache after. In the open world nothing waits for it. Its cost in the
+frame (LOW, SwiftShader, off/on): noise away from it, +2.5–6% with it filling the view — any land's cost.

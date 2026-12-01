@@ -102,29 +102,50 @@ export const MOUND_U = {
    *  the full tile's sharp gorge edges came out as staircases from the air. */
   tLandF: { value: null as DataTexture | null },
   uLandFN: { value: new Vector4(1, 1, 240, 0) },
-  // The free world's mountain (LAND2): a second tile, its own coarse twin; x0, z0 (shifted with the 72 km wrap —
-  // it stands once in the world), step, on; nx, nz, fnx, fnz; and where it stands unwrapped (the planet view).
+  // POLAR SHELF's mountain (LAND2): a second tile, its own coarse twin; x0, z0, step, on; nx, nz, fnx, fnz.
   tLand2: { value: null as DataTexture | null },
   tLand2F: { value: null as DataTexture | null },
   uLand2Box: { value: new Vector4(0, 0, 1, 0) },
   uLand2N: { value: new Vector4(1, 1, 1, 1) },
-  uLand2Home: { value: new Vector4(0, 0, 0, 0) },
+  // Each land again at 16 × 16 cells (960 m), for the farthest ring (60–150 km): fnx, fnz, its cell (m).
+  tLandFF: { value: null as DataTexture | null },
+  uLandFFN: { value: new Vector4(1, 1, 960, 0) },
+  tLand2FF: { value: null as DataTexture | null },
+  uLand2FFN: { value: new Vector4(1, 1, 960, 0) },
 }
 
 /** A land tile averaged over 4 × 4 cells (its own cells only — see setLand), for the far rings. */
-function coarseOf(t: { nx: number; nz: number; h: Float32Array }): { hf: Float32Array; fnx: number; fnz: number } {
+/** A tile's coarse twin, every 4th point: a tent filter round each, `R` fine cells (4: its own cell and half of each
+ *  neighbour's; a mountain's 8 — its knife-edge crests, under the 400 m ring's vertices, drew as a comb of needles), over
+ *  the land's own cells only — blended `mx` of the way to the highest cell in reach (a mountain's: averaged, its far
+ *  ridges sank and its summits melted, the whole range a loaf). Separable: across, then along. */
+function coarseOf(t: { nx: number; nz: number; h: Float32Array }, R = 4, mx = 0): { hf: Float32Array; fnx: number; fnz: number } {
   const F = 4, fnx = Math.floor((t.nx - 1) / F) + 1, fnz = Math.floor((t.nz - 1) / F) + 1, hf = new Float32Array(fnx * fnz)
-  for (let j = 0; j < fnz; j++) for (let k = 0; k < fnx; k++) {
+  const hs = new Float32Array(t.nz * fnx), ws = new Float32Array(t.nz * fnx), hm = mx > 0 ? new Float32Array(t.nz * fnx) : null
+  for (let jj = 0; jj < t.nz; jj++) for (let k = 0; k < fnx; k++) {
     let sum = 0, wsum = 0
-    for (let dz = -F + 1; dz < F; dz++) for (let dx = -F + 1; dx < F; dx++) {
-      const jj = j * F + dz, kk = k * F + dx
-      if (jj < 0 || kk < 0 || jj >= t.nz || kk >= t.nx) continue
+    for (let dx = -R + 1; dx < R; dx++) {
+      const kk = k * F + dx
+      if (kk < 0 || kk >= t.nx) continue
       const v = t.h[jj * t.nx + kk]
       if (v <= 0) continue
-      const w = (F - Math.abs(dx)) * (F - Math.abs(dz))
+      const w = R - Math.abs(dx)
       sum += v * w; wsum += w
+      if (hm && v > hm[jj * fnx + k]) hm[jj * fnx + k] = v
     }
-    hf[j * fnx + k] = wsum > 0 ? sum / wsum : 0
+    hs[jj * fnx + k] = sum; ws[jj * fnx + k] = wsum
+  }
+  for (let j = 0; j < fnz; j++) for (let k = 0; k < fnx; k++) {
+    let sum = 0, wsum = 0, top = 0
+    for (let dz = -R + 1; dz < R; dz++) {
+      const jj = j * F + dz
+      if (jj < 0 || jj >= t.nz) continue
+      const w = R - Math.abs(dz)
+      sum += hs[jj * fnx + k] * w; wsum += ws[jj * fnx + k] * w
+      if (hm && hm[jj * fnx + k] > top) top = hm[jj * fnx + k]
+    }
+    const avg = wsum > 0 ? sum / wsum : 0
+    hf[j * fnx + k] = hm ? avg + (top - avg) * mx : avg
   }
   return { hf, fnx, fnz }
 }
@@ -136,22 +157,23 @@ const floatTex = (d: Float32Array, w: number, h: number): DataTexture => {
   return t
 }
 
-/** The free world's mountain (POLAR SHELF's pages but AVALANCHE's): a second land tile, added to the ground where it
- *  stands. It stands once in the world, not every 72 km as the gorge does: its box moves with the wrap (shiftLand2),
- *  so the planet view seen from orbit can show the one mountain (`home`: where it stands, unwrapped). */
+/** POLAR SHELF's mountain in its open world (its pages but AVALANCHE's): a second land tile, added to the ground where
+ *  it stands — fixed, as the gorge's is, so once in each REBASE of the wrap. */
+/** Where AVALANCHE's own frame stands in the open world: its massif 60–96 km east of the gorge, z −96 … +96 km. */
+export const MTN_AT: [number, number] = [78000, -76000]
 export const LAND2 = { on: false, x0: 0, z0: 0, step: 60, nx: 0, nz: 0, h: null as Float32Array | null }
-export function setLand2(t: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array }): void {
+export function setLand2(t: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array; soft?: number; peak?: number }): void {
   Object.assign(LAND2, { x0: t.x0, z0: t.z0, step: t.step, nx: t.nx, nz: t.nz, h: t.h })
   MOUND_U.tLand2.value = floatTex(t.h, t.nx, t.nz)
-  const c = coarseOf(t)
+  const c = coarseOf(t, t.soft, t.peak)
   MOUND_U.tLand2F.value = floatTex(c.hf, c.fnx, c.fnz)
   MOUND_U.uLand2Box.value.set(t.x0, t.z0, t.step, LAND2.on ? 1 : 0)
   MOUND_U.uLand2N.value.set(t.nx, t.nz, c.fnx, c.fnz)
-  MOUND_U.uLand2Home.value.set(t.x0, t.z0, t.nx * t.step, t.nz * t.step)
+  const cc = coarseOf({ nx: c.fnx, nz: c.fnz, h: c.hf }, 4, t.peak)
+  MOUND_U.tLand2FF.value = floatTex(cc.hf, cc.fnx, cc.fnz)
+  MOUND_U.uLand2FFN.value.set(cc.fnx, cc.fnz, t.step * 16, 0)
 }
 export function land2On(on: boolean): void { LAND2.on = on && !!LAND2.h; MOUND_U.uLand2Box.value.w = LAND2.on ? 1 : 0 }
-/** The 72 km wrap moved the world by (dx, dz): the mountain's box with it. */
-export function shiftLand2(dx: number, dz: number): void { LAND2.x0 += dx; LAND2.z0 += dz; MOUND_U.uLand2Box.value.x += dx; MOUND_U.uLand2Box.value.y += dz }
 /** The free mountain's height above the ground at (x, z) (0 off it, or with it off). */
 export function land2H(x: number, z: number): number {
   const H = LAND2.h
@@ -167,7 +189,7 @@ export function land2H(x: number, z: number): number {
 /** The gorge's land tile (src/land.ts): heights above the ground, sampled bilinearly — here and in GLSL the
  *  same way (four texel reads, no hardware filtering: the two must agree). */
 export const LAND = { on: false, x0: 0, z0: 0, step: 60, nx: 0, nz: 0, h: null as Float32Array | null }
-export function setLand(t: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array } | null): void {
+export function setLand(t: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array; soft?: number; peak?: number } | null): void {
   if (!t) { LAND.h = null; LAND.on = false; MOUND_U.uLandBox.value.w = 0; return }
   Object.assign(LAND, { x0: t.x0, z0: t.z0, step: t.step, nx: t.nx, nz: t.nz, h: t.h })
   const tex = new DataTexture(t.h, t.nx, t.nz, RedFormat, FloatType)
@@ -176,8 +198,9 @@ export function setLand(t: { x0: number; z0: number; step: number; nx: number; n
   tex.needsUpdate = true
   MOUND_U.tLand.value = tex
   {
-    const F = 4, fnx = Math.floor((t.nx - 1) / F) + 1, fnz = Math.floor((t.nz - 1) / F) + 1, hf = new Float32Array(fnx * fnz)
-    for (let j = 0; j < fnz; j++) for (let k = 0; k < fnx; k++) {
+    // (A mountain's twin softer: coarseOf.)
+    const F = 4, soft = t.soft ? coarseOf(t, t.soft, t.peak) : null, fnx = Math.floor((t.nx - 1) / F) + 1, fnz = Math.floor((t.nz - 1) / F) + 1, hf = soft ? soft.hf : new Float32Array(fnx * fnz)
+    if (!soft) for (let j = 0; j < fnz; j++) for (let k = 0; k < fnx; k++) {
       // (A tent filter centred on each coarse point: its own cell and half of each neighbour's.)
       // The land's own cells only — the floor's left out of the average (in it, the land spread over the floor
       //  and the river as 400 m teeth). Where the floor is under a far ring's vertex is the vertex's own business
@@ -200,6 +223,9 @@ export function setLand(t: { x0: number; z0: number; step: number; nx: number; n
     tf.needsUpdate = true
     MOUND_U.tLandF.value = tf
     MOUND_U.uLandFN.value.set(fnx, fnz, t.step * F, 0)
+    const cc = coarseOf({ nx: fnx, nz: fnz, h: hf }, 4, t.peak)
+    MOUND_U.tLandFF.value = floatTex(cc.hf, cc.fnx, cc.fnz)
+    MOUND_U.uLandFFN.value.set(cc.fnx, cc.fnz, t.step * 16, 0)
   }
   MOUND_U.uLandBox.value.set(t.x0, t.z0, t.step, LAND.on ? 1 : 0)
   MOUND_U.uLandN.value.set(t.nx, t.nz, 0, 0)
@@ -319,7 +345,6 @@ uniform sampler2D tLand2;
 uniform sampler2D tLand2F;
 uniform vec4 uLand2Box;
 uniform vec4 uLand2N;
-uniform vec4 uLand2Home;
 #endif
 /** The free world's mountain (LAND2): 0 off it — away from it, one test against its box. */
 float land2H(vec2 p) {
@@ -353,6 +378,31 @@ float land2HF(vec2 p) {
 /** All the land: the gorge's and the free mountain's. */
 float landH(vec2 p) { return land1H(p) + land2H(p); }
 float landHF(vec2 p) { return land1HF(p) + land2HF(p); }
+uniform sampler2D tLandFF;
+uniform vec4 uLandFFN;
+#ifdef LAND2
+uniform sampler2D tLand2FF;
+uniform vec4 uLand2FFN;
+#endif
+/** A land's 960 m twin (the farthest ring, 60–150 km): sampled in its box, 0 off it. */
+float landFFat(sampler2D tx, vec4 box, vec4 n, vec2 p) {
+  if (box.w < 0.5) return 0.0;
+  vec2 f = (p - box.xy) / n.z;
+  if (f.x < 0.0 || f.y < 0.0 || f.x >= n.x - 1.0 || f.y >= n.y - 1.0) return 0.0;
+  ivec2 i = ivec2(floor(f));
+  vec2 u = f - vec2(i);
+  float a = texelFetch(tx, i, 0).r, b = texelFetch(tx, i + ivec2(1, 0), 0).r;
+  float c = texelFetch(tx, i + ivec2(0, 1), 0).r, d = texelFetch(tx, i + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float land2HFF(vec2 p) {
+  #ifdef LAND2
+  return landFFat(tLand2FF, uLand2Box, uLand2FFN, p);
+  #else
+  return 0.0;
+  #endif
+}
+float landHFF(vec2 p) { return landFFat(tLandFF, uLandBox, uLandFFN, p) + land2HFF(p); }
 float groundH(vec2 p) {
   float h = landH(p);
   for (int i = 0; i < MAX_MOUNDS; i++) {

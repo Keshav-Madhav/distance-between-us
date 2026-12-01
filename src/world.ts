@@ -2,7 +2,7 @@
 // coarse far, each snapped to its own grid so nothing swims), shader-wrapped pebbles, CPU-wrapped
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
-import { REBASE } from './config'
+import { TILE } from './config'
 import { BIOME, CRATER_U, groundBase, groundH, LIGHT, MOUND_U, SUN_DIR, WORLD_FADE } from './terrain'
 import { ICE_VARIANTS, iceGeometry } from './ice'
 import { LAVA_VARIANTS, lavaGeometry } from './lava'
@@ -376,9 +376,9 @@ export interface GroundUniforms {
 const RING2_C = { value: new THREE.Vector2() }
 /** mode: 0 the ground; 1 a far ring — the gorge's land on it averaged to its scale (sampled sharp at its 400 m
  *  cells, the land's edges came out as staircases from the air). */
-function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0): THREE.ShaderMaterial {
+function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    defines: mode ? { LAND_MODE: mode } : {},
+    defines: mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {},
     uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, uSnap: snap, uDrop: { value: drop }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
@@ -394,6 +394,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       #endif
       #if defined(LAND_MODE) && LAND_MODE >= 3
       float gH(vec2 p) { return groundH(p); }
+      #elif defined(ULTRA)
+      // The farthest ring (60–150 km): the land at 960 m.
+      float gH(vec2 p) { return groundH(p) - landH(p) + landHFF(p); }
       #elif defined(LAND_MODE)
       // The far rings: the gorge's land averaged to their own scale (see tLandF).
       float gH(vec2 p) { return groundH(p) - landH(p) + landHF(p); }
@@ -429,14 +432,20 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (Inside the land's tile the ground between its land too: discarded there, the gorge's floor seen from
         //  far off was a hole, and the world's distant mountains showed through it as floating shards.)
         vec2 lb = (xz - uLandBox.xy) / uLandBox.z;
-        vLand = max(landHF(xz), lb.x > 0.0 && lb.y > 0.0 && lb.x < uLandN.x - 1.0 && lb.y < uLandN.y - 1.0 ? 1.5 : 0.0);
+        #ifdef ULTRA
+        vLand = max(landHFF(xz), lb.x > 0.0 && lb.y > 0.0 && lb.x < uLandN.x - 1.0 && lb.y < uLandN.y - 1.0 && uLandBox.w > 0.5 ? 1.5 : 0.0);
+        #else
+        vLand = max(landHF(xz), lb.x > 0.0 && lb.y > 0.0 && lb.x < uLandN.x - 1.0 && lb.y < uLandN.y - 1.0 && uLandBox.w > 0.5 ? 1.5 : 0.0);
+        #endif
         #elif defined(LAND_MODE)
         vLand = landHF(xz);
         #else
         vLand = landH(xz);
         #endif
         // How much of this is the free world's mountain (its look: granite, not the gorge's blue ice).
-        #if defined(LAND2) && defined(LAND_MODE)
+        #if defined(LAND2) && defined(ULTRA)
+        vMtn = land2HFF(xz);
+        #elif defined(LAND2) && defined(LAND_MODE)
         vMtn = land2HF(xz);
         #elif defined(LAND2)
         vMtn = land2H(xz);
@@ -1832,6 +1841,7 @@ export class World {
   readonly sunLight: THREE.DirectionalLight
   /** The far ring for the gorge's land (on only with it). */
   private farLand: THREE.Mesh | null = null
+  private ultraLand: THREE.Mesh | null = null
   /** The middle ring (60 m cells out to 12 km, 315k triangles in one draw) and its LOW stand-in: 120 m cells, a
    *  quarter of the triangles. Out there a 120 m cell still follows every dune and mesa shoulder you can see. */
   private ringMid: THREE.Mesh | null = null
@@ -1908,6 +1918,17 @@ export class World {
       this.rings.push({ mesh, snap, step: 2400 })
       this.group.add(mesh)
     }
+    // …and past it, 60–150 km, the land at 960 m: a mountain range stands on the horizon from the gorge. Only where
+    // there is land (the rest discarded): one draw, while a land is on.
+    {
+      const snap = { value: new THREE.Vector2() }
+      const mesh = new THREE.Mesh(ringGeometry(3600, 84, 60000), terrainMaterial(this.ground, snap, 30, 2, true))
+      mesh.frustumCulled = false
+      this.ultraLand = mesh
+      mesh.visible = false
+      this.rings.push({ mesh, snap, step: 7200 })
+      this.group.add(mesh)
+    }
     this.pebbles = pebbles(1800, 1500)
     this.group.add(this.pebbles)
     // The map's own ground (main.ts renderMap: layer 1 only): one 10 km grid at 80 m round the map's centre. (It drew
@@ -1954,7 +1975,7 @@ export class World {
     // when this one boots behind it. Same random sequence, same world.)
     this.populateFn = async (pause: () => Promise<void>) => {
       const all: Placed[] = []
-      const GN = 16, GC = REBASE / GN, grid = new Map<number, Placed[]>()
+      const GN = 16, GC = TILE / GN, grid = new Map<number, Placed[]>()
       let maxR = 0
       this.mesaMat = mesaMat
       for (const [kind, count, spacing] of kinds) {
@@ -1964,17 +1985,17 @@ export class World {
           const seed = kind.length * 31 + 7 + v * 101
           const { geo, prof } = ICE || LAVA || FOREST ? landGeometry(kind, seed, v) : mesaCached(kind, seed, v)
           if (kind === 'spire' && v === 0) { this.spireGeo = geo; this.fixedProf = prof }
-          ws.push(new Wrapped(geo, ICE && kind === 'spire' ? spikeMat : mesaMat, REBASE, 16500, 0.06, prof, true, null, 20000))
+          ws.push(new Wrapped(geo, ICE && kind === 'spire' ? spikeMat : mesaMat, TILE, 16500, 0.06, prof, true, null, 20000))
         }
         let placed = 0, tries = 0
         while (placed < count && tries++ < count * 80) {
           // (A pause every 2,048 tries: a gorge's land covers much of its world, most tries there fail fast, and
           //  pausing every 512 was most of the world's boot.)
           if ((tries & 2047) === 0) await pause()
-          const ox = r() * REBASE
-          const oz = r() * REBASE
-          const sx = ((ox + REBASE / 2) % REBASE) - REBASE / 2
-          const sz = ((oz + REBASE / 2) % REBASE) - REBASE / 2
+          const ox = r() * TILE
+          const oz = r() * TILE
+          const sx = ((ox + TILE / 2) % TILE) - TILE / 2
+          const sz = ((oz + TILE / 2) % TILE) - TILE / 2
           const v = Math.floor(r() * ws.length)
           let rad: number, h: number
           if (kind === 'mesa') {
@@ -2027,8 +2048,8 @@ export class World {
           for (let ix = lo; ix <= hi && ok; ix++) for (let iz = lo; iz <= hi && ok; iz++) {
             const cell = grid.get(((gx + ix) % GN + GN) % GN * GN + ((gz + iz) % GN + GN) % GN)
             if (cell) for (const o of cell) {
-              let dx = Math.abs(o.ox - ox); dx = Math.min(dx, REBASE - dx)
-              let dz = Math.abs(o.oz - oz); dz = Math.min(dz, REBASE - dz)
+              let dx = Math.abs(o.ox - ox); dx = Math.min(dx, TILE - dx)
+              let dz = Math.abs(o.oz - oz); dz = Math.min(dz, TILE - dz)
               if (Math.hypot(dx, dz) < spacing + (o.r + rad) * 1.2) { ok = false; break }
             }
           }
@@ -2353,6 +2374,7 @@ export class World {
     sm.uniforms.uCloudOff.value.set(time * 14, time * 5)
     for (let i = 0; i < this.rings.length; i++) { const r = this.rings[i]; r.snap.value.set(Math.round(cam.x / r.step) * r.step, Math.round(cam.z / r.step) * r.step) }
     if (this.farLand) this.farLand.visible = MOUND_U.uLandBox.value.w > 0.5 || MOUND_U.uLand2Box.value.w > 0.5
+    if (this.ultraLand) this.ultraLand.visible = this.farLand?.visible ?? false
 
     let fx = 0, fz = 0, cosHalf = -2
     if (view) {

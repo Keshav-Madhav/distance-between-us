@@ -162,18 +162,6 @@ export const SPACE_FN = /* glsl */ `
           return uSpCamXZ + dir * th * SP_R * 1000.0;
         }
         float spLake = 0.0;
-        #ifdef LAND2
-        // The free mountain's height (m) at an unwrapped (x, z): its coarse tile, where it stands.
-        float spMtnH(vec2 xz) {
-          vec2 f = (xz - uLand2Home.xy) / (uLand2Box.z * 4.0);
-          if (f.x < 0.0 || f.y < 0.0 || f.x >= uLand2N.z - 1.0 || f.y >= uLand2N.w - 1.0) return 0.0;
-          ivec2 i = ivec2(floor(f));
-          vec2 t = f - vec2(i);
-          float a = texelFetch(tLand2F, i, 0).r, b = texelFetch(tLand2F, i + ivec2(1, 0), 0).r;
-          float c = texelFetch(tLand2F, i + ivec2(0, 1), 0).r, d = texelFetch(tLand2F, i + ivec2(1, 1), 0).r;
-          return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
-        }
-        #endif
         vec3 spgroundCol(vec2 xz) {
           // Provinces at planet scale (hundreds of km, domain-warped so they never tile), then regions,
           // then texture — never one pattern repeated across the globe.
@@ -259,22 +247,6 @@ export const SPACE_FN = /* glsl */ `
               n = normalize(n - tx * g.x - tz * g.y);
               sunN = max(dot(n, SP_SUN), 0.0);
             }
-            #ifdef LAND2
-            // The free world's mountain, from orbit (src/terrain.ts LAND2 — its coarse tile, where it stands
-            // unwrapped): snow on its gentle slopes, rock on its steep ones, its slopes tilting the light.
-            {
-              float mh = spMtnH(xz);
-              if (mh > 1.0) {
-                float e = uLand2Box.z * 4.0;
-                vec2 g = vec2(spMtnH(xz + vec2(e, 0.0)) - mh, spMtnH(xz + vec2(0.0, e)) - mh) / e;
-                float k = smoothstep(1.0, 80.0, mh);
-                gc = mix(gc, mix(vec3(0.9, 0.93, 0.98), vec3(0.2, 0.21, 0.24), smoothstep(0.6, 1.2, length(g))), k);
-                vec3 tx = normalize(cross(n, vec3(0.0, 0.0, 1.0))), tz = normalize(cross(tx, n));
-                n = normalize(n - (tx * g.x + tz * g.y) * k);
-                sunN = max(dot(n, SP_SUN), 0.0);
-              }
-            }
-            #endif
             // Cloud shadows: the cover 2.6 km up, along the sun.
             float shade = 1.0 - 0.28 * cloudAt(xz + SP_SUN.xz / max(SP_SUN.y, 0.08) * 2600.0);
             // Light from the sky dome itself (twilight worlds are lit by it, not left black).

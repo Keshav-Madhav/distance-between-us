@@ -4,11 +4,14 @@
 export const MACH = 343
 
 /**
- * The world is periodic: every pattern (dunes, riverbeds, rocks, mesas) repeats every REBASE metres,
- * so when the craft strays REBASE/2 from the origin everything is shifted back by REBASE and nothing
- * on screen changes. Keeps float32 precise forever at 2 km/s.
+ * The world is periodic. Its patterns (dunes, riverbeds, rocks, mesas) repeat every TILE metres; the lands that stand
+ * in it (a world's gorge, POLAR SHELF's mountain) every REBASE — a whole number of tiles. When the craft strays REBASE/2
+ * from the origin everything is shifted back by REBASE and nothing on screen changes. Keeps float32 precise forever.
+ * (REBASE was the tile itself, 72 km: no room for the mountain's 190 km beside the gorge, and both came round every
+ * 72 km — "change the 72 km to much bigger", the player, 2026-12-01.)
  */
-export const REBASE = 72000
+export const TILE = 72000
+export const REBASE = 4 * TILE
 
 export const CFG = {
   speed: {

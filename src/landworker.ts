@@ -1,11 +1,18 @@
 // Builds part of a gorge's land off the main thread (src/landjob.ts): one band of the tile (src/land.ts) —
 // its rows, with a halo of rows either side, then the finish over them — or the walls beside the floor
-// (src/walls.ts).
+// (src/walls.ts); or a band of rows of AVALANCHE's massif (src/mountain.ts).
+import { AVA_SHAPE } from './avashape'
 import { landBand, type LandLoop, type LandSpec } from './land'
+import { mountainRows } from './mountain'
 import { buildWalls, type WallsIn } from './walls'
 
-self.onmessage = (e: MessageEvent<{ op: 'band'; L: LandLoop; spec: LandSpec; a: number; e: number } | { op: 'walls'; inp: WallsIn }>) => {
+self.onmessage = (e: MessageEvent<{ op: 'band'; L: LandLoop; spec: LandSpec; a: number; e: number } | { op: 'walls'; inp: WallsIn } | { op: 'mtn'; ja: number; jb: number }>) => {
   const d = e.data
+  if (d.op === 'mtn') {
+    const h = mountainRows(AVA_SHAPE, d.ja, d.jb)
+    ;(self as unknown as Worker).postMessage({ mtn: true, ja: d.ja, h }, [h.buffer])
+    return
+  }
   if (d.op === 'walls') {
     const w = buildWalls(d.inp), tr: ArrayBuffer[] = []
     for (const S of w.sides) tr.push(S.y.buffer as ArrayBuffer, S.cv.buffer as ArrayBuffer, S.low.buffer as ArrayBuffer, S.rel.buffer as ArrayBuffer)

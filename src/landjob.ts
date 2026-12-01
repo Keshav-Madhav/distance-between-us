@@ -6,8 +6,11 @@ import { buildLand, LAND_BANDS, landNetwork, landSpec, type LandLoop, type LandS
 import { buildWalls, type WallsIn, type WallsOut } from './walls'
 import { BIOME } from './terrain'
 import { idbGetAny, idbPrune, idbSetAny } from './store'
+import { mountainRows, mountainSpec, type MountainCourse, type MountainTile } from './mountain'
 import LAND_SRC from './land.ts?raw'
 import WALLS_SRC from './walls.ts?raw'
+import MTN_SRC from './mountain.ts?raw'
+import AVA_SRC from './avashape.ts?raw'
 
 // The workers, started as this module loads (the first thing the page does): a worker takes a while to start,
 // and started only when the land was asked for, the boot waited on that too.
@@ -69,6 +72,55 @@ function build(L: LandLoop, style: LandStyle, wallsIn: WallsIn): Promise<{ tile:
       if (a >= e) continue
       left++
       workers[b % W].postMessage({ op: 'band', L, spec, a, e })
+    }
+  })
+}
+
+// ── AVALANCHE's massif (src/mountain.ts) ──
+// Every POLAR SHELF page has it — its race's ground, or the open world's mountain — and it is ~1.1 s of work: built
+// in bands of rows in its own workers (started as this module loads), cached like the gorges' land.
+const MTN_BANDS = 12
+const MPOOL: Worker[] | null = (() => {
+  if (BIOME !== 'ice') return null
+  const W = Math.max(1, Math.min(MTN_BANDS, (navigator.hardwareConcurrency || 4) - 2))
+  try { return Array.from({ length: W }, () => new Worker(new URL('./landworker.ts', import.meta.url), { type: 'module' })) } catch { return null }
+})()
+
+/** AVALANCHE's massif: from the cache when this build of it was made before, else built (in the workers — only
+ *  AVALANCHE has a massif, and they build it from avashape.ts — or here), then cached once the page is idle. */
+export async function startMountain(def: MountainCourse): Promise<MountainTile> {
+  const spec = mountainSpec(def)
+  let hh = 2166136261
+  for (const src of [MTN_SRC, AVA_SRC, LAND_SRC, def.id]) for (let i = 0; i < src.length; i++) hh = Math.imul(hh ^ src.charCodeAt(i), 16777619)
+  const key = `mtn:${def.id}:${(hh >>> 0).toString(36)}`
+  const hit = await idbGetAny<Float32Array>(key)
+  if (hit instanceof Float32Array && hit.length === spec.nx * spec.nz) { if (MPOOL) for (const w of MPOOL) w.terminate(); return { ...spec, h: hit } }
+  const h = await buildMountain(def, spec)
+  const store = () => { void idbSetAny(key, h).then(() => idbPrune(`mtn:${def.id}:`, key)) }
+  if ('requestIdleCallback' in window) requestIdleCallback(store, { timeout: 5000 }); else setTimeout(store, 2000)
+  return { ...spec, h }
+}
+
+function buildMountain(def: MountainCourse, spec: Omit<MountainTile, 'h'>): Promise<Float32Array> {
+  const here = () => mountainRows(def, 0, spec.nz)
+  if (!MPOOL || def.id !== 'avalanche') return Promise.resolve(here())
+  const workers = MPOOL
+  return new Promise((resolve) => {
+    const h = new Float32Array(spec.nx * spec.nz), bh = Math.ceil(spec.nz / MTN_BANDS)
+    let left = 0, failed = false
+    const finish = () => { for (const w of workers) w.terminate() }
+    for (const w of workers) {
+      w.onerror = () => { if (failed) return; failed = true; finish(); resolve(here()) }
+      w.onmessage = (e: MessageEvent<{ ja: number; h: Float32Array }>) => {
+        h.set(e.data.h, e.data.ja * spec.nx)
+        if (--left === 0 && !failed) { finish(); resolve(h) }
+      }
+    }
+    for (let b = 0; b < MTN_BANDS; b++) {
+      const ja = b * bh, jb = Math.min(spec.nz, ja + bh)
+      if (ja >= jb) continue
+      left++
+      workers[b % workers.length].postMessage({ op: 'mtn', ja, jb })
     }
   })
 }

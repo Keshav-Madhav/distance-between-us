@@ -25,10 +25,38 @@ the benches between are nearly level. (Spread as 1–5% grades it read as level 
 ridges keep a level crest (~4.2 km), so the valley deepens as you descend — walls of ~1 km at the start, over 3.5 km
 in the icefall — until the crest falls away past 100 km. (Walls shrinking with the floor read as climbing out.)
 
-The walls: rock-broken slopes up to a jagged crest (peaks every few km), ribs and gullies running down them, a col
-every ~12 km (a window down to the plain). The terrace steps are in the floor only (`mountain.floor`); the walls
-stand on the smooth line (`mountain.top`). Gates are kept out of the landing zones (from a lip to ~11 km on) and one
-stands just before each lip, where everyone is lined up.
+The massif round the valley (2026-12-01, sculpted with a landscape critic and a race-course critic, two rounds):
+- **The valley's walls**: a U-trough's steep lower wall, its shoulder (a bench 0–1.5 km wide, coming and going), and
+  the upper wall steepening to the crest. Each side's crest its own (±20% over ~11 km), the left side's walls a
+  quarter wider than the right's (two mirrored sides read as made). Cirques scattered under the crest on both faces
+  (2–7 km apart, 0.8–2.5 km round: flat floors, back walls up to the crest — between two the crest is a knife-edge,
+  where three meet a horn), hanging side valleys down the upper wall, shallow cols every 8–20 km.
+- **The head**: the walls close round the valley's end in an amphitheatre, 1.75 km over the cornice, ~3 km out, its
+  rim rising and falling with the angle, teeth on it and a horn behind (the highest point, ~7.9 km).
+- **The crest**: nine great summits (pyramids, arêtes on their corners — to ~6.9 km at km 64) and lesser peaks
+  scattered 5–13 km apart along both crests; down the tail the range steps down (~4, 3, 2, 1.5, 1 km) instead of
+  dying at the runout, rock (nunataks) through the ice field either side.
+- **The outer flanks**: concave to an apron, the front lobed in and out; two outlet glaciers from cirques.
+- **Erosion**: everything off the floor is eroded by a filter on the slopes' own directions (after Clay John's
+  "eroded terrain noise"): valleys and spurs down every slope, branching as they go — 3 octaves, ~4 km / 1.5 km /
+  700 m apart, the first ridged (sharp arêtes, rounded hollows), each octave's depth bounded by its spacing — and
+  fine gullies (700 / 330 m) in patches. The crests are rounded over a few cells, every cell kept within 14 m of its
+  neighbours' mean and the whole smoothed 1-2-1 (a knife-edge one cell wide, across the 60 m mesh's quads, drew as
+  a saw on every backlit skyline); the wall's first 180 m, which carries the serac steps out to their ends, is left
+  as it is. The race's floor is the tile it was: along the line and at ±40% of its width, 0.00 m.
+- **For races to come**: two pairs of passes, each a "Z" through the valley — west at km 24 and east at km 17
+  (on the couloir's level floor, off its rollover), west at 86 and east at 94 — each leaving the valley ~45° down
+  it and swinging square across the outer flank, its saddle 420 m over the floor and level across a ~2.6 km lip,
+  walls under 35°, mouths ~6 km; a glacier falls from each to the plain at ~8–11° (a 2.5 km floor 250 m under its
+  banks, lateral moraines, a lobe with its crown off the line). And THE SHELF: an east ledge along the ~700 m
+  contour from km 26 to 96, its floor 2.5 km wide falling 900 → 300 m, a low rim breached three times.
+
+The massif is ~2.8 M cells (60 m, 42 × 204 km). It's built in workers in 12 bands of rows (src/landjob.ts
+`startMountain`: every band built whole with five rows either side, so the bands join bit-exactly), ~0.9 s of work
+(~0.35 s on 6 workers here), and cached in IndexedDB keyed by its code (a later boot reads it in ~70 ms). The
+workers build from src/avashape.ts — AVALANCHE's line and shape, with no imports — not course.ts. Its coarse twins
+(for the 400 m ring and beyond) are filtered wider than a gorge's and lean 55% of the way to the highest cell in
+reach (averaged, far ridges sank and summits melted: from afar a loaf).
 
 The land holds one tile, so a mountain page skips its world's gorge (BLUE HOLLOW's land, built on every POLAR
 SHELF page for FREE ROAM). HUNT and FREE ROAM, which ride the world's 72 km wrap, go to another page of the world.
@@ -38,19 +66,18 @@ flat base set on a slope floated.
 
 ## In the open world (FREE ROAM, HUNT — POLAR SHELF's other pages)
 The massif also stands in POLAR SHELF's open world (the player, 2026-11-30: "extend the free world… engineer the heck
-of it… on low-end devices the performance changes are none"). Its own land tile, LAND2 (src/terrain.ts), beside the
-gorge's: `mountainTile(def, crop)` — the course's top 42 km (the headwall, the cornice, the couloir), 18.6 km across,
-domed over the cirque with summits on its ridges (to 8.7 km), spurs down its flanks, an edge broken by noise (cropped
-as it was, a plateau ending in walls: from the air a loaf). Snow holds to ~32° (the race's rock from ~16° made it one
-dark mass at twilight).
-- **Where**: x 26.7–45.3 km, z −20 to +22 km — the strip of each 72 km tile that BLUE HOLLOW's land leaves free.
-- **Once in the world**: the gorge repeats every 72 km (its tile is fixed while you are moved back by the wrap); the
-  mountain's box moves with the wrap (`shiftLand2`), so it stands in one place — and the planet view (space.ts, the
-  world unwrapped) draws that one mountain from orbit: snow, rock by slope, its slopes tilting the light. Seen from
-  the ground to 60 km by the far land ring (on already in FREE ROAM, for the gorge: no new draw).
-- **Cost**: off the mountain, one test against its box per height lookup — measured nothing (LOW, SwiftShader:
-  −0.6% looking away, +0.8% looking at it 36 km off, both noise); right over it +6%, what any land on screen costs. Its
-  coarse twin for the far rings, its look blended per vertex (`vMtn`), each rock pixel shaded once (granite or ice).
+of it… on low-end devices the performance changes are none"; 2026-12-01: "make it behave like the gorge… change the
+72 km to much bigger… extensive LODs… structure the mountain better to eventually have more races"). Its own land
+tile, LAND2 (src/terrain.ts), beside the gorge's: the race's whole massif, as above.
+- **Like the gorge**: fixed in the world's frame, so it repeats with the wrap — once in every 288 km now
+  (`REBASE` = 4 × `TILE`; `TILE`, 72 km, stays the ground's own pattern). Its frame stands 50–100 km east of the gorge
+  (`MTN_AT`). Nothing draws it from orbit (the planet view's lone mountain read wrong from 120 km).
+- **LODs**: the 60 m ring to 12 km, the 400 m ring to 24 km, the far land ring (1.2 km vertices) to 60 km, and a new
+  ultra ring (3.6 km vertices, the land's ×16 twin) to 150 km, so it's on the horizon from the spawn and from 9–14 km
+  up. It stands once it's built (it isn't waited for: you're on the menu, or 50 km off it).
+- **Cost** (LOW, SwiftShader, the same frame with it off and on, 7 samples each, medians): from the spawn looking at
+  it −1.2%, looking away +1.0% (both noise); 18 km off filling the view +3.8–6.0%, from over it +2.5% — what any land
+  on screen costs. The ultra ring: noise.
 - **Not in races**: the courses were laid without it (`land2On` in FREE ROAM and HUNT only). Landforms and boulders
   are vetoed where it stands (`LAND_VETO`, per copy, asked again when it turns on or off). AVALANCHE's own page keeps
   sending FREE ROAM and HUNT to another page of the world (its land holds the race's whole massif).
