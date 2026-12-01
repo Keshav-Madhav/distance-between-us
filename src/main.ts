@@ -3504,7 +3504,9 @@ const TIERS: Record<Tier, { pr: number; samples: number; bloom: boolean; density
   // (LOW's scatter reach 0.6 → 0.42: the shrubs and tumbleweeds are 150–450 triangles each and every one in reach
   //  runs the vertex shader even where the density hides it — 647k of RED MESA's 1.3M triangles a frame at 0.6.)
   low: { pr: 0.75, samples: 0, bloom: false, density: 0.5, lod: 0.55, up: false, scatter: 0.42, near: false, cut: 0.16 },
-  medium: { pr: 1, samples: 2, bloom: true, density: 0.75, lod: 0.8, up: false, scatter: 0.8, near: false, cut: 0.08 },
+  // (MEDIUM is what AUTO gives the common laptop GPUs — Iris Xe, Radeon integrated, M1: on a weak GPU it cost ~7×
+  //  LOW. Its scatter's reach 0.8 → 0.65 (instances go as its square), its ground's finest layers off — setGroundDetail.)
+  medium: { pr: 1, samples: 2, bloom: true, density: 0.75, lod: 0.8, up: false, scatter: 0.65, near: false, cut: 0.08 },
   // (Full Retina now: at speed the scene drops to ~0.6 of it by itself — see dynScale — so the cost
   // lands only where the detail can actually be seen.)
   // BALANCED: HIGH's detail at 1.5 drawn pixels per screen pixel (HIGH's 2 is 4× MEDIUM's pixels and halved
@@ -3880,6 +3882,7 @@ function applyDetail(): void {
   scatter.rangeK = (t.scatter ?? 1) * (d >= 3 ? 0.6 : d >= 2 ? 0.8 : 1)
   scatter.nearOn = (t.near ?? true) && d < 1
   world.setTerrainLow(tier === 'low' || d >= 3)
+  world.setGroundDetail(tier === 'low' || d >= 3 ? 0 : tier === 'medium' || d >= 2 ? 0.5 : 1)
   setLodMid(tier === 'low' || d >= 3)
   scatter.setLow(tier === 'low' || d >= 3)
   // (Each detailed ship is ~12 draws: at a race start the whole field is near — 120 draws on LOW.)

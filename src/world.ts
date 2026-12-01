@@ -367,7 +367,7 @@ export interface GroundUniforms {
   uAurT: { value: number }
   uTrackBox: { value: THREE.Vector4 }
   uTrackOn: { value: number }
-  /** 1 the ground's full detail; 0 LOW's (setTerrainLow): the fine layers a weak GPU paid for and its 0.75
+  /** 1 the ground's full detail; 0.5 MEDIUM's, 0 LOW's (setGroundDetail): the fine layers a weak GPU paid for and its 0.75
    *  resolution cannot show — a uniform, so a tier change recompiles nothing. */
   uDetail: { value: number }
 }
@@ -537,7 +537,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 s1 = texture2D(tSand, p / 26.0, bias).rgb;
         // Up close, bump the light from the sand texture itself (ripples and grains catch the sun).
         float nearB = 1.0 - smoothstep(60.0, 260.0, length(vW - cameraPosition));
-        if (nearB > 0.0 && uDetail > 0.5) {
+        if (nearB > 0.0 && uDetail > 0.75) {
           float l0 = dot(s1, vec3(0.33));
           float lx = dot(texture2D(tSand, (p + vec2(0.35, 0.0)) / 26.0, bias).rgb, vec3(0.33));
           float lz = dot(texture2D(tSand, (p + vec2(0.0, 0.35)) / 26.0, bias).rgb, vec3(0.33));
@@ -553,13 +553,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // the 170 m tile still lined up into a diagonal grid to the horizon.
         // (LOW: the third scale, the gravel's own texture and the finest variation left out — on a weak GPU the
         //  ground's ~25 texture reads a pixel were a third of the frame; at LOW's resolution they don't show.)
+        // (MEDIUM, uDetail 0.5: the gravel kept, the third scale, the finest variation, the near relief and the wind
+        //  ridges left out.)
         vec3 sFar = s2;
         float gm;
         vec3 grav;
-        if (uDetail > 0.5) {
+        if (uDetail > 0.75) {
           vec3 s3 = texture2D(tSand, vec2(p.y, -p.x) / 1130.0 + 0.71, bias * 0.3).rgb;
           sFar = mix(s2, s3, smoothstep(0.32, 0.68, fbmT(p * 0.00045 + 1.7)));
           sFar *= 0.86 + 0.28 * fbmT(p * 0.00062 + 8.3);
+        }
+        if (uDetail > 0.25) {
           gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + fbmT(p * 0.03) * 0.32);
           grav = texture2D(tGravel, rot * p / 9.0, bias).rgb;
         } else {
@@ -573,7 +577,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         float big = fbmT(p * 0.0011 + 3.1) * 0.64 + fbmT(p * 0.004 + 5.7) * 0.42;
         alb *= mix(vec3(1.0), vec3(0.78, 0.55, 0.5), smoothstep(0.45, 0.75, big) * 0.7);
         alb *= mix(vec3(1.0), vec3(1.12, 1.1, 1.05), smoothstep(3.0, 12.0, h0) * 0.6);
-        if (uDetail > 0.5) alb *= 0.9 + 0.21 * fbmT(p * 0.03 + 1.7);
+        if (uDetail > 0.75) alb *= 0.9 + 0.21 * fbmT(p * 0.03 + 1.7);
         // Big slow patches (rotated, a much larger scale): no repeating pattern shows from the air.
         alb *= 0.84 + 0.32 * fbmT(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.00025 + 13.0);
         #ifdef BIOME_ICE
@@ -587,7 +591,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (Only near, slow enough and not on LOW: they fade out by 900 m and at speed anyway — 7 reads a pixel.)
           float sas = 0.0;
           float sasK = (1.0 - smoothstep(150.0, 900.0, length(vW - cameraPosition))) * (1.0 - min(1.0, uSpeed * 0.9));
-          if (sasK > 0.0 && uDetail > 0.5) {
+          if (sasK > 0.0 && uDetail > 0.75) {
             vec2 wd = vec2(0.8, 0.6);
             float along = dot(p, wd), across = dot(p, vec2(-wd.y, wd.x));
             float sg = fract(across / (7.0 + 5.0 * fbmT(p * 0.002)) + 0.4 * fbmT(vec2(along * 0.004, across * 0.01)));
@@ -709,7 +713,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // Fine grain right under you: a fifth-scale octave of the ground texture, close in only — the
         // speed blur has something to smear, and the ground reads as rushing past.
         float nearG = 1.0 - smoothstep(25.0, 150.0, length(vW - cameraPosition));
-        if (nearG > 0.0 && uDetail > 0.5) alb *= 1.0 + (dot(texture2D(tSand, p / 5.0, bias).rgb, vec3(0.333)) - 0.45) * 0.4 * nearG;
+        if (nearG > 0.0 && uDetail > 0.75) alb *= 1.0 + (dot(texture2D(tSand, p / 5.0, bias).rgb, vec3(0.333)) - 0.45) * 0.4 * nearG;
         // The gorge's land (src/land.ts) is this ground: on its steep faces, its own rock — never the ground's
         // sand or snow or grass stretched up a cliff; on its moderate slopes scree (rounded slopes in strata
         // read as zebra stripes); gentle land keeps the ground's own cover.
@@ -2278,8 +2282,9 @@ export class World {
 
   /** `vel`: the camera's velocity (motion-aware LOD, src/lod.ts). */
   /** LOW: the middle terrain ring at a quarter of its triangles. */
+  /** The ground's fine layers: 1 all, 0.5 MEDIUM's, 0 LOW's (a uniform: nothing recompiles). */
+  setGroundDetail(v: number): void { this.ground.uDetail.value = v }
   setTerrainLow(low: boolean): void {
-    this.ground.uDetail.value = low ? 0 : 1
     // (LOW: a third of the pebbles — they are placed at random, so the first third are a third as dense.)
     if (this.pebbles) this.pebbles.count = low ? 600 : 1800
     if (this.canopy) { (this.canopy.material as THREE.ShaderMaterial).uniforms.uLeaf.value = low ? 0 : 1; this.canopy.geometry = low ? this.canopy.userData.low : this.canopy.userData.full }

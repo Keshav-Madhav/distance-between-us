@@ -231,3 +231,19 @@ triangles. Canopy 44 → 22 ms of the frame (alternating ablation, same run); th
 scatter's measured cost barely moved — under SwiftShader it does not follow its vertex count. Boot: unchanged (shader compile 265–370 ms in
 both builds on repeat loads; the first load of a new build is cold). CPU at 4× throttle: p50 4.1 → 4.9 ms, p99 5.9 →
 7.8 ms (the two placement passes' render calls) — well inside the frame.
+
+**MEDIUM** (what AUTO gives Iris Xe, Radeon integrated and M1): it cost ~7× LOW on the weak-GPU stand-in. Its ground's
+finest layers are off now (`setGroundDetail` 0.5: gravel kept; the third sand scale, finest variation, near relief and
+wind ridges not) and its scatter's reach is 0.65 (was 0.8). MSAA stays (29% of its frame, but without it the edges
+stair-step at 1× resolution).
+
+**The whole pass, against the build before it** (85aaa65, served from a worktree; scratchpad `quickab.mjs`: both
+pages at the same race moment, frozen, measured alternately, 7 samples each, medians; SwiftShader, 1280×720, full
+resolution — the speed LOD now working on 1× screens comes on top):
+
+| | LOW before | LOW now | MEDIUM before | MEDIUM now |
+|---|---|---|---|---|
+| FROSTLINE | 242 ms | 117 ms (−52%) | 836 ms | 680 ms (−19%) |
+| SPRINT | 301 ms | 162 ms (−46%) | 1,059 ms | 826 ms (−22%) |
+| MONSOON | 437 ms | 298 ms (−32%) | — | — |
+| AVALANCHE | 272 ms | 156 ms (−43%) | — | — |
