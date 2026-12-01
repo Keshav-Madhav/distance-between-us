@@ -389,6 +389,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vH;
       varying float vRiver;
       varying float vLand;
+      #ifdef LAND2
+      varying float vMtn;
+      #endif
       #if defined(LAND_MODE) && LAND_MODE >= 3
       float gH(vec2 p) { return groundH(p); }
       #elif defined(LAND_MODE)
@@ -405,6 +408,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 w = position;
           vN = normalize(normal);
           vH = w.y; vLand = 60.0; vRiver = 0.0;
+          #ifdef LAND2
+          vMtn = 0.0;
+          #endif
           #if LAND_MODE == 5
           // A crater's bowl (main.ts): the ground's own cover, its wear too, on the floor and the thrown-out rim —
           // the land's rock and scree only in the steep walls. (As land all over, the whole bowl read as a
@@ -428,6 +434,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vLand = landHF(xz);
         #else
         vLand = landH(xz);
+        #endif
+        // How much of this is the free world's mountain (its look: granite, not the gorge's blue ice).
+        #if defined(LAND2) && defined(LAND_MODE)
+        vMtn = land2HF(xz);
+        #elif defined(LAND2)
+        vMtn = land2H(xz);
         #endif
         float d = length(xz - cameraPosition.xz);
         float h = gH(xz);
@@ -494,6 +506,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vH;
       varying float vRiver;
       varying float vLand;
+      #ifdef LAND2
+      varying float vMtn;
+      #endif
       uniform sampler2D tRock;
       uniform vec2 uRing2C;
       uniform vec4 uCrater;
@@ -616,6 +631,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           //  lake reads as flat; on the map the strongest contrast there was, the gates' own colour.)
           float offM = 1.0 - smoothstep(1.0, 25.0, vLand);
           pol *= offM; river *= offM;
+          #endif
+          #ifdef LAND2
+          { float offM2 = 1.0 - smoothstep(1.0, 25.0, vMtn); pol *= offM2; river *= offM2; }
           #endif
           alb = mix(alb, mix(vec3(0.16, 0.32, 0.48), vec3(0.6, 0.78, 0.92), min(1.0, cr * 0.7)), pol * 0.85);
           river = max(river, pol * 0.55);
@@ -742,6 +760,16 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #else
           float scree = smoothstep(0.9, 0.7, gn.y) * onL * (1.0 - steep);
           #endif
+          #ifdef LAND2
+          // The free world's mountain: AVALANCHE's rock and scree (see MOUNTAIN above).
+          float mtnK = smoothstep(1.0, 25.0, vMtn);
+          // (Snowier than the race's: rock from ~32°, not ~16° — a landmark in a snowfield, seen kilometres off at
+          //  twilight; at 16° it was one dark mass.)
+          if (mtnK > 0.0) {
+            steep = mix(steep, smoothstep(0.85, 0.66, gn.y) * onL, mtnK);
+            scree = mix(scree, smoothstep(0.9, 0.8, gn.y) * onL * (1.0 - steep), mtnK);
+          }
+          #endif
           #if defined(LAND_MODE) && LAND_MODE == 4
           // An arch: rock all over (its top too — the plateau's cover on it read as a rug laid across the gorge).
           vec3 cover = alb;
@@ -766,8 +794,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // Scree: grey rubble with old snow through it.
             vec3 sc = mix(alb, vec3(0.44, 0.45, 0.48) * (0.8 + 0.4 * fbmT(p * 0.02)), 0.5);
             #elif defined(BIOME_ICE)
+            vec3 rk = vec3(0.0), sc = alb;
+            #ifdef LAND2
+            // (Not on the free mountain: its granite instead, below — both shaded and blended there, every rock
+            //  pixel of it paid twice.)
+            if (mtnK < 0.99) {
+            #endif
             // Blue glacier ice: dense ice in the faces, paler and darker by noise, streaks running down.
-            vec3 rk = mix(vec3(0.16, 0.36, 0.62), vec3(0.42, 0.66, 0.88), 0.5 + 0.5 * fbmT(vec2(fa * 0.01, wy * 0.004)));
+            rk = mix(vec3(0.16, 0.36, 0.62), vec3(0.42, 0.66, 0.88), 0.5 + 0.5 * fbmT(vec2(fa * 0.01, wy * 0.004)));
             // (Under an ice bridge: dense blue ice, darker and paler in long bands across it, mottled — a pale even
             //  blue there read as more sky, and glowing veins as the cave's ceiling.)
             rk = mix(rk, mix(vec3(0.08, 0.2, 0.38), vec3(0.22, 0.42, 0.64), smoothstep(0.3, 0.7, fbmT(vec2(p.x + p.y, wy * 4.0) * 0.0015 + 3.0))) * (0.8 + 0.35 * fbmT(p * 0.025)) * jnt * ao, dn);
@@ -776,7 +810,19 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             rk = mix(rk, vec3(0.3, 0.31, 0.34) * (0.7 + 0.5 * fbmT(p * 0.02)), smoothstep(0.45, 0.7, fbmT(vec2(fa, wy) * 0.004 + 9.0)) * 0.7);
             rk = mix(rk, vec3(0.75, 0.8, 0.88), 0.25 * smoothstep(0.5, 0.8, fbmT(vec2(fa * 0.02, wy * 0.08))));
             #endif
-            vec3 sc = alb * vec3(0.9, 0.95, 1.05);
+            sc = alb * vec3(0.9, 0.95, 1.05);
+            #ifdef LAND2
+            }
+            if (mtnK > 0.01) {
+              // (The race's granite, as on AVALANCHE's page.)
+              vec3 rkM = vec3(0.11, 0.12, 0.14) * (0.75 + 0.5 * fbmT(vec2(fa * 0.02, wy * 0.004)));
+              rkM = mix(rkM, vec3(0.24, 0.21, 0.19), smoothstep(0.55, 0.8, fbmT(p * 0.003 + 5.0)) * 0.4);
+              rkM = mix(rkM, vec3(0.86, 0.9, 0.98), smoothstep(0.62, 0.82, fbmT(vec2(fa * 0.05, wy * 0.004) + 2.0)) * 0.3);
+              rkM = mix(rkM, rkM * jnt * ao, dn);
+              vec3 scM = mix(alb, vec3(0.44, 0.45, 0.48) * (0.8 + 0.4 * fbmT(p * 0.02)), 0.5);
+              rk = mix(rk, rkM, mtnK); sc = mix(sc, scM, mtnK);
+            }
+            #endif
             #elif defined(BIOME_LAVA)
             // Basalt: dark, jointed in columns (vertical streaks), rust here and there.
             float colj = fbmT(vec2(fa * 0.09, wy * 0.002));
@@ -1553,6 +1599,10 @@ class StaticSet {
 }
 
 const TMP_M = new Float32Array(16)
+/** A veto every landform and clutter set also asks, per copy (main.ts: where the free world's mountain stands —
+ *  a mesa there poked out of its slopes, or stood buried in them). */
+export const LAND_VETO: { f: ((x: number, z: number, r: number) => boolean) | null } = { f: null }
+
 class Wrapped {
   readonly items: Placed[] = []
   private pair: LodPair | null = null
@@ -1640,11 +1690,11 @@ class Wrapped {
       it.z = z
       const cheb = Math.max(Math.abs(x - cx), Math.abs(z - cz))
       const grow = 1 - smooth(this.sinkFrom, this.sinkTo, cheb)
-      if (this.veto && (it.vx !== x || it.vz !== z)) {
+      if ((this.veto || LAND_VETO.f) && (it.vx !== x || it.vz !== z)) {
         it.vx = x; it.vz = z
         // Height by distance from the course (this copy's place): short near the track, full far out.
         if (this.heightK) { it.h0 ??= it.h; it.r0 ??= it.r; const k = this.heightK(x, z); it.h = it.h0 * k; it.r = it.r0 * Math.sqrt(k) }
-        it.vetoed = this.veto(x, z, it.r)
+        it.vetoed = (this.veto ? this.veto(x, z, it.r) : false) || (LAND_VETO.f ? LAND_VETO.f(x, z, it.r) : false)
       }
       it.grow = it.vetoed ? 0 : grow
       if (it.grow < 0.03) continue
@@ -1684,10 +1734,10 @@ class Wrapped {
       if (grow < 0.03) continue
       // (The veto and height are cached per copy, keyed on its place: asked here for this copy, the next
       //  update() redoes them for its own.)
-      if (this.veto && (it.vx !== x || it.vz !== z)) {
+      if ((this.veto || LAND_VETO.f) && (it.vx !== x || it.vz !== z)) {
         it.vx = x; it.vz = z
         if (this.heightK) { it.h0 ??= it.h; it.r0 ??= it.r; const k = this.heightK(x, z); it.h = it.h0 * k; it.r = it.r0 * Math.sqrt(k) }
-        it.vetoed = this.veto(x, z, it.r)
+        it.vetoed = (this.veto ? this.veto(x, z, it.r) : false) || (LAND_VETO.f ? LAND_VETO.f(x, z, it.r) : false)
       }
       if (it.vetoed) continue
       if (it.bx !== x || it.bz !== z) { it.bx = x; it.bz = z; it.by = groundH(x, z) - (this.bury + (it.sink ?? 0)) * it.h - 3 }
@@ -1793,7 +1843,8 @@ export class World {
   /** The ground's look for the gorge's arches: rock all over, the world's cap on top. */
   archLook(): THREE.ShaderMaterial { return terrainMaterial(this.ground, { value: new THREE.Vector2() }, 0, 4) }
   /** Ask every wrapped item's veto again (the gorge's land has arrived: what may stand where has changed). */
-  revetoAll(): void { for (const w of this.wrapped) for (const it of w.items) (it as { vx?: number }).vx = NaN }
+  /** Every copy's veto and base height asked again (the land under them changed). */
+  revetoAll(): void { for (const w of this.wrapped) for (const it of w.items) { (it as { vx?: number }).vx = NaN; it.bx = NaN } }
   envTexture: THREE.Texture | null = null
 
   /**
@@ -2301,7 +2352,7 @@ export class World {
     sm.uniforms.uTime.value = time
     sm.uniforms.uCloudOff.value.set(time * 14, time * 5)
     for (let i = 0; i < this.rings.length; i++) { const r = this.rings[i]; r.snap.value.set(Math.round(cam.x / r.step) * r.step, Math.round(cam.z / r.step) * r.step) }
-    if (this.farLand) this.farLand.visible = MOUND_U.uLandBox.value.w > 0.5
+    if (this.farLand) this.farLand.visible = MOUND_U.uLandBox.value.w > 0.5 || MOUND_U.uLand2Box.value.w > 0.5
 
     let fx = 0, fz = 0, cosHalf = -2
     if (view) {

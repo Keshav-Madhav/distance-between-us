@@ -8,7 +8,7 @@ import { Canyon, WATER_T } from './canyon'
 import { startLand } from './landjob'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE } from './config'
-import { World, prebuildLand } from './world'
+import { LAND_VETO, World, prebuildLand } from './world'
 import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE } from './particles'
@@ -35,7 +35,7 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, CRATER_U, DUST, GREEN, groundH, LAND, landH, landOn, setLand, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, setLand, setLand2, shiftLand2, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { PLANETS, StarSystem, STAR_R } from './system'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
@@ -356,6 +356,17 @@ const courseDef = (() => {
 // pads and towers stand on it, so it goes in before anything is built.
 const MOUNTAIN = courseDef.mountain ? mountainTile(courseDef) : null
 if (MOUNTAIN) { setLand(MOUNTAIN); landOn(true); bootMark('mountain') }
+// The free world's mountain (POLAR SHELF's other pages, FREE ROAM and HUNT): AVALANCHE's massif — its top 42 km, the
+// headwall, the cornice and the couloir, narrowed to 17 km across — standing once in the world, in the strip of each
+// 72 km tile that BLUE HOLLOW's land leaves free (x 26–46 km). Its own tile (LAND2): off the mountain the ground's
+// shaders pay one test against its box. (docs/AVALANCHE.md)
+const FREE_MOUNTAIN = FREE_MTN ? (() => {
+  const t = mountainTile(COURSES.find((c) => c.id === 'avalanche')!, { z0: -20000, z1: 22000, reach: 8500, front: 14000 })
+  t.x0 = Math.round((36000 - (t.nx * t.step) / 2) / t.step) * t.step
+  setLand2(t)
+  bootMark('mountain')
+  return t
+})() : null
 const course = new Course(courseDef)
 bootMark('course')
 await breathe()
@@ -447,6 +458,8 @@ const offMassif = (x: number, z: number, r: number): boolean => {
   return Math.max(Math.abs(landH(x + e, z) - landH(x - e, z)), Math.abs(landH(x, z + e) - landH(x, z - e))) / (2 * e) > 0.12
 }
 const world = new World(clearAt, (x, z, r) => course.distance(x, z) < 460 + r || offMassif(x, z, r), (x, z, r) => course.distance(x, z) < (course.def.gorge ? course.def.clearance! : course.gateHalf + 30) + r * 1.3 || (!!canyon && canyon.covers(x, z, r)) || offMassif(x, z, r), heightNearTrack)
+// (No landform or boulder stands on the free mountain — any copy the 72 km wrap puts there, while it is on.)
+if (FREE_MOUNTAIN) LAND_VETO.f = (x, z, r) => LAND2.on && (land2H(x, z) > 2 || land2H(x + r, z) > 2 || land2H(x - r, z) > 2 || land2H(x, z + r) > 2 || land2H(x, z - r) > 2)
 await world.populate(breathe)
 bootMark('world')
 await breathe()
@@ -4162,6 +4175,8 @@ function rebase(): void {
   const dz = player.pos.z > REBASE / 2 ? -REBASE : player.pos.z < -REBASE / 2 ? REBASE : 0
   if (!dx && !dz) return
   worldShift.x += dx; worldShift.y += dz
+  // (The free mountain stands once in the world: its box moves with everything else.)
+  shiftLand2(dx, dz)
   player.shift(dx, dz)
   combat.shift(dx, dz)
   flight.shift(dx, dz)
@@ -5141,6 +5156,8 @@ function frame(now: number): void {
   course.group.visible = (mode === 'race' || mode === 'title') && !IN_SYSTEM
   if (canyonMesh) { world.canyonOn = !!course.def.gorge || mode === 'free' || mode === 'hunt'; canyonMesh.visible = world.canyonOn; landOn(world.canyonOn) }
   else if (MOUNTAIN) landOn(true)
+  // (The free mountain in the open world only: in a race it is not there — the courses were laid without it.)
+  if (FREE_MOUNTAIN) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== LAND2.on) { land2On(on); world.revetoAll() } }
   WATER_T.value = time
   world.ground.uTrackOn.value = mode === 'hunt' || mode === 'free' ? 0 : course.def.wear ?? 1
   if (mode === 'free') shards.draw(time)
@@ -6420,7 +6437,7 @@ const g = {
     place: race.racers[0].place, crashing: player.crashing, burning: player.burning, slip: +(player.slip * 57.3).toFixed(1), spin: +player.spin.toFixed(2), drift: +player.drift.toFixed(2), yaw: +player.yawRate.toFixed(2), lap: race.lapOf(race.racers[0]), passed: race.racers[0].passed, race: race.state, particles: fx.glow.count + fx.smoke.count,
   }),
   player, race, course, combat, flight, fc, CFG, world, scene, camera, post, fx, input, wreckage, shards, scatter, myCraft, hullPieces: pieces,
-  miniGL, airTrack, mountain: MOUNTAIN, land: LAND, avalCloud, mirCam, mirror: (on: boolean) => { mirForce = on }, drawMirror: () => { mirOn = true; renderMirror(true) },
+  miniGL, airTrack, mountain: MOUNTAIN, land: LAND, land2: LAND2, land2On: (on: boolean) => { land2On(on); world.revetoAll() }, freeMountain: FREE_MOUNTAIN, avalCloud, mirCam, mirror: (on: boolean) => { mirForce = on }, drawMirror: () => { mirOn = true; renderMirror(true) },
   /** Tests: the crater (on, how far open 0–1, radius, the ground's hole on). */
   craterState: () => ({ on: crater.on, k: +crater.k.toFixed(3), R: Math.round(crater.R), hole: CRATER_U.uCrater.value.w }),
   spaceOff: (v: boolean) => { spaceOff = v },

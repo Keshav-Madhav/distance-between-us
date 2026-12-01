@@ -30,7 +30,9 @@ export const DUST: [number, number, number] = BIOME === 'ice' ? [0.8, 0.86, 0.96
 /** The GLSL define naming the world (every world shader gets it). */
 /** A mountain course's page (AVALANCHE): its land is a massif, not a gorge — its steep faces are rock (#define MOUNTAIN). */
 export const MOUNTAIN_PAGE = COURSE_ID === 'avalanche'
-const BIOME_DEF = (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : '')
+/** POLAR SHELF's other pages: AVALANCHE's massif stands in their open world (FREE ROAM, HUNT) — LAND2. */
+export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
+const BIOME_DEF = (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -100,6 +102,66 @@ export const MOUND_U = {
    *  the full tile's sharp gorge edges came out as staircases from the air. */
   tLandF: { value: null as DataTexture | null },
   uLandFN: { value: new Vector4(1, 1, 240, 0) },
+  // The free world's mountain (LAND2): a second tile, its own coarse twin; x0, z0 (shifted with the 72 km wrap —
+  // it stands once in the world), step, on; nx, nz, fnx, fnz; and where it stands unwrapped (the planet view).
+  tLand2: { value: null as DataTexture | null },
+  tLand2F: { value: null as DataTexture | null },
+  uLand2Box: { value: new Vector4(0, 0, 1, 0) },
+  uLand2N: { value: new Vector4(1, 1, 1, 1) },
+  uLand2Home: { value: new Vector4(0, 0, 0, 0) },
+}
+
+/** A land tile averaged over 4 × 4 cells (its own cells only — see setLand), for the far rings. */
+function coarseOf(t: { nx: number; nz: number; h: Float32Array }): { hf: Float32Array; fnx: number; fnz: number } {
+  const F = 4, fnx = Math.floor((t.nx - 1) / F) + 1, fnz = Math.floor((t.nz - 1) / F) + 1, hf = new Float32Array(fnx * fnz)
+  for (let j = 0; j < fnz; j++) for (let k = 0; k < fnx; k++) {
+    let sum = 0, wsum = 0
+    for (let dz = -F + 1; dz < F; dz++) for (let dx = -F + 1; dx < F; dx++) {
+      const jj = j * F + dz, kk = k * F + dx
+      if (jj < 0 || kk < 0 || jj >= t.nz || kk >= t.nx) continue
+      const v = t.h[jj * t.nx + kk]
+      if (v <= 0) continue
+      const w = (F - Math.abs(dx)) * (F - Math.abs(dz))
+      sum += v * w; wsum += w
+    }
+    hf[j * fnx + k] = wsum > 0 ? sum / wsum : 0
+  }
+  return { hf, fnx, fnz }
+}
+const floatTex = (d: Float32Array, w: number, h: number): DataTexture => {
+  const t = new DataTexture(d, w, h, RedFormat, FloatType)
+  t.minFilter = t.magFilter = NearestFilter
+  t.generateMipmaps = false
+  t.needsUpdate = true
+  return t
+}
+
+/** The free world's mountain (POLAR SHELF's pages but AVALANCHE's): a second land tile, added to the ground where it
+ *  stands. It stands once in the world, not every 72 km as the gorge does: its box moves with the wrap (shiftLand2),
+ *  so the planet view seen from orbit can show the one mountain (`home`: where it stands, unwrapped). */
+export const LAND2 = { on: false, x0: 0, z0: 0, step: 60, nx: 0, nz: 0, h: null as Float32Array | null }
+export function setLand2(t: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array }): void {
+  Object.assign(LAND2, { x0: t.x0, z0: t.z0, step: t.step, nx: t.nx, nz: t.nz, h: t.h })
+  MOUND_U.tLand2.value = floatTex(t.h, t.nx, t.nz)
+  const c = coarseOf(t)
+  MOUND_U.tLand2F.value = floatTex(c.hf, c.fnx, c.fnz)
+  MOUND_U.uLand2Box.value.set(t.x0, t.z0, t.step, LAND2.on ? 1 : 0)
+  MOUND_U.uLand2N.value.set(t.nx, t.nz, c.fnx, c.fnz)
+  MOUND_U.uLand2Home.value.set(t.x0, t.z0, t.nx * t.step, t.nz * t.step)
+}
+export function land2On(on: boolean): void { LAND2.on = on && !!LAND2.h; MOUND_U.uLand2Box.value.w = LAND2.on ? 1 : 0 }
+/** The 72 km wrap moved the world by (dx, dz): the mountain's box with it. */
+export function shiftLand2(dx: number, dz: number): void { LAND2.x0 += dx; LAND2.z0 += dz; MOUND_U.uLand2Box.value.x += dx; MOUND_U.uLand2Box.value.y += dz }
+/** The free mountain's height above the ground at (x, z) (0 off it, or with it off). */
+export function land2H(x: number, z: number): number {
+  const H = LAND2.h
+  if (!LAND2.on || !H) return 0
+  const fx = (x - LAND2.x0) / LAND2.step, fz = (z - LAND2.z0) / LAND2.step
+  if (fx < 0 || fz < 0 || fx >= LAND2.nx - 1 || fz >= LAND2.nz - 1) return 0
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, q = iz * LAND2.nx + ix
+  const a = H[q], b = H[q + 1], c = H[q + LAND2.nx], d = H[q + LAND2.nx + 1]
+  if (a === 0 && b === 0 && c === 0 && d === 0) return 0
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v
 }
 
 /** The gorge's land tile (src/land.ts): heights above the ground, sampled bilinearly — here and in GLSL the
@@ -185,6 +247,7 @@ export function groundH(x: number, z: number): number {
   h -= 5 * riverAt(x, z)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
+  if (LAND2.on) { const l = land2H(x, z); if (l !== 0) h += l }
   return h
 }
 /** The world's own ground, without the gorge's land (the land asks it, to stand on it). */
@@ -226,7 +289,7 @@ uniform int uMoundCount;
 uniform sampler2D tLand;
 uniform vec4 uLandBox;
 uniform vec4 uLandN;
-float landH(vec2 p) {
+float land1H(vec2 p) {
   if (uLandBox.w < 0.5) return 0.0;
   vec2 f = (p - uLandBox.xy) / uLandBox.z;
   if (f.x < 0.0 || f.y < 0.0 || f.x >= uLandN.x - 1.0 || f.y >= uLandN.y - 1.0) return 0.0;
@@ -239,7 +302,7 @@ float landH(vec2 p) {
 uniform sampler2D tLandF;
 uniform vec4 uLandFN;
 /** The land, coarse (see tLandF): for the far rings' vertices. */
-float landHF(vec2 p) {
+float land1HF(vec2 p) {
   if (uLandBox.w < 0.5) return 0.0;
   vec2 f = (p - uLandBox.xy) / uLandFN.z;
   if (f.x < 0.0 || f.y < 0.0 || f.x >= uLandFN.x - 1.0 || f.y >= uLandFN.y - 1.0) return 0.0;
@@ -249,8 +312,47 @@ float landHF(vec2 p) {
   float c = texelFetch(tLandF, i + ivec2(0, 1), 0).r, d = texelFetch(tLandF, i + ivec2(1, 1), 0).r;
   // (0 only where the land itself is at its point — the floor, a way in: the coarse points beside the floor
   //  are the land's own average, never pulled down to it.)
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * smoothstep(0.5, 8.0, landH(p));
+  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * smoothstep(0.5, 8.0, land1H(p));
 }
+#ifdef LAND2
+uniform sampler2D tLand2;
+uniform sampler2D tLand2F;
+uniform vec4 uLand2Box;
+uniform vec4 uLand2N;
+uniform vec4 uLand2Home;
+#endif
+/** The free world's mountain (LAND2): 0 off it — away from it, one test against its box. */
+float land2H(vec2 p) {
+  #ifdef LAND2
+  if (uLand2Box.w < 0.5) return 0.0;
+  vec2 f = (p - uLand2Box.xy) / uLand2Box.z;
+  if (f.x < 0.0 || f.y < 0.0 || f.x >= uLand2N.x - 1.0 || f.y >= uLand2N.y - 1.0) return 0.0;
+  ivec2 i = ivec2(floor(f));
+  vec2 t = f - vec2(i);
+  float a = texelFetch(tLand2, i, 0).r, b = texelFetch(tLand2, i + ivec2(1, 0), 0).r;
+  float c = texelFetch(tLand2, i + ivec2(0, 1), 0).r, d = texelFetch(tLand2, i + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+  #else
+  return 0.0;
+  #endif
+}
+float land2HF(vec2 p) {
+  #ifdef LAND2
+  if (uLand2Box.w < 0.5) return 0.0;
+  vec2 f = (p - uLand2Box.xy) / (uLand2Box.z * 4.0);
+  if (f.x < 0.0 || f.y < 0.0 || f.x >= uLand2N.z - 1.0 || f.y >= uLand2N.w - 1.0) return 0.0;
+  ivec2 i = ivec2(floor(f));
+  vec2 t = f - vec2(i);
+  float a = texelFetch(tLand2F, i, 0).r, b = texelFetch(tLand2F, i + ivec2(1, 0), 0).r;
+  float c = texelFetch(tLand2F, i + ivec2(0, 1), 0).r, d = texelFetch(tLand2F, i + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * smoothstep(0.5, 8.0, land2H(p));
+  #else
+  return 0.0;
+  #endif
+}
+/** All the land: the gorge's and the free mountain's. */
+float landH(vec2 p) { return land1H(p) + land2H(p); }
+float landHF(vec2 p) { return land1HF(p) + land2HF(p); }
 float groundH(vec2 p) {
   float h = landH(p);
   for (int i = 0; i < MAX_MOUNDS; i++) {

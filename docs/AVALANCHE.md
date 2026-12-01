@@ -36,6 +36,25 @@ Nothing solid stands on the massif's floor or steep slopes (mesas, boulders, the
 blocks): off the steps the rivals fly kilometres hands-off, and those were most of the field's wrecks — and a block's
 flat base set on a slope floated.
 
+## In the open world (FREE ROAM, HUNT — POLAR SHELF's other pages)
+The massif also stands in POLAR SHELF's open world (the player, 2026-11-30: "extend the free world… engineer the heck
+of it… on low-end devices the performance changes are none"). Its own land tile, LAND2 (src/terrain.ts), beside the
+gorge's: `mountainTile(def, crop)` — the course's top 42 km (the headwall, the cornice, the couloir), 18.6 km across,
+domed over the cirque with summits on its ridges (to 8.7 km), spurs down its flanks, an edge broken by noise (cropped
+as it was, a plateau ending in walls: from the air a loaf). Snow holds to ~32° (the race's rock from ~16° made it one
+dark mass at twilight).
+- **Where**: x 26.7–45.3 km, z −20 to +22 km — the strip of each 72 km tile that BLUE HOLLOW's land leaves free.
+- **Once in the world**: the gorge repeats every 72 km (its tile is fixed while you are moved back by the wrap); the
+  mountain's box moves with the wrap (`shiftLand2`), so it stands in one place — and the planet view (space.ts, the
+  world unwrapped) draws that one mountain from orbit: snow, rock by slope, its slopes tilting the light. Seen from
+  the ground to 60 km by the far land ring (on already in FREE ROAM, for the gorge: no new draw).
+- **Cost**: off the mountain, one test against its box per height lookup — measured nothing (LOW, SwiftShader:
+  −0.6% looking away, +0.8% looking at it 36 km off, both noise); right over it +6%, what any land on screen costs. Its
+  coarse twin for the far rings, its look blended per vertex (`vMtn`), each rock pixel shaded once (granite or ice).
+- **Not in races**: the courses were laid without it (`land2On` in FREE ROAM and HUNT only). Landforms and boulders
+  are vetoed where it stands (`LAND_VETO`, per copy, asked again when it turns on or off). AVALANCHE's own page keeps
+  sending FREE ROAM and HUNT to another page of the world (its land holds the race's whole massif).
+
 ## The look (src/world.ts `MOUNTAIN`)
 - Rock on the steep faces (from ~16°): dark granite, warmer bands, snow in the gullies down the fall line; scree
   below; snow where the slope holds it. No polished blue ice nor frozen streams on the massif (they read as lakes —
