@@ -11,6 +11,7 @@ import LAND_SRC from './land.ts?raw'
 import WALLS_SRC from './walls.ts?raw'
 import MTN_SRC from './mountain.ts?raw'
 import AVA_SRC from './avashape.ts?raw'
+import REGION_SRC from './region.ts?raw'
 
 // The workers, started as this module loads (the first thing the page does): a worker takes a while to start,
 // and started only when the land was asked for, the boot waited on that too.
@@ -115,7 +116,8 @@ export async function startMountain(def: MountainCourse, grid: MountainGrid = 'f
   const spec = mountainSpec(def, grid)
   mtnAsked++
   let hh = 2166136261
-  for (const src of [MTN_SRC, AVA_SRC, LAND_SRC, def.id, grid]) for (let i = 0; i < src.length; i++) hh = Math.imul(hh ^ src.charCodeAt(i), 16777619)
+  // (Every source the grids are built from: without region.ts here, a changed region was served stale from the cache.)
+  for (const src of [MTN_SRC, AVA_SRC, LAND_SRC, REGION_SRC, def.id, grid]) for (let i = 0; i < src.length; i++) hh = Math.imul(hh ^ src.charCodeAt(i), 16777619)
   const key = `mtn:${def.id}:${grid}:${(hh >>> 0).toString(36)}`
   const hit = await idbGetAny<Float32Array>(key)
   if (hit instanceof Float32Array && hit.length === spec.nx * spec.nz) { mtnAsked--; mtnFinish(); return { ...spec, h: hit } }
