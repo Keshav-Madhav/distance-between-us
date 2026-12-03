@@ -425,6 +425,19 @@ float land2HF(vec2 p) {
   return 0.0;
   #endif
 }
+/** Half a cell of the mountain's grid at p: the fine grid's inside its box, the region's round it (blended over the
+ *  band where they share H — mountain.ts PART). The span its normals are taken over (world.ts). */
+float land2Half(vec2 p) {
+  #ifdef LAND2
+  if (uLand2Box.w < 0.5) return 3.0;
+  vec2 f = (wrapNear(p, uLand2Box.xy, uLand2Box.z * (uLand2N.xy - 1.0)) - uLand2Box.xy) / uLand2Box.z;
+  float din = min(min(f.x, f.y), min(uLand2N.x - 1.0 - f.x, uLand2N.y - 1.0 - f.y)) * uLand2Box.z;
+  float r = uLand2RBox.w > 0.5 ? uLand2RBox.z : uLand2Box.z;
+  return 0.5 * mix(r, uLand2Box.z, smoothstep(0.0, 3000.0, din));
+  #else
+  return 3.0;
+  #endif
+}
 /** All the land: the gorge's and the free mountain's. */
 float landH(vec2 p) { return land1H(p) + land2H(p); }
 float landHF(vec2 p) { return land1HF(p) + land2HF(p); }

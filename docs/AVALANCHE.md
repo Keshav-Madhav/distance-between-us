@@ -88,13 +88,22 @@ SERPENT):
   rollers (a 3 km ramp, a 0.2 km lip: 6–9 km hops at Mach 6–7).
 - **The passes** (on the massif): E17 and W86 swing up the valley as they go out, W24 and E94 down it, so each pair is
   a true Z through the valley.
+- **Lower and broader** (the user, 2026-12-03, after flying it: "less taller more wider and same scale, so the peaks and
+  cliffs are less intense"). The tables keep the layout's numbers; `VS` 0.75 scales the ranges' crests and the peaks,
+  `WS` 1.35 the ranges' half-widths, the peaks' radii and the troughs' and side valleys' walls; the crest profile is
+  rounder ((1 − s)^2.0, was ^2.4), the basin's walls lie back (2.3 km over 6.2, was 2.6 over 4.5), and erosion cuts a
+  third of the height to 0.9 km (was two-fifths to 1.2). All of it fades in from 6 to 20 km east of AVALANCHE's line
+  (`flat`), so the ranges meeting the massif's east crest are as laid out and the race's floor and walls are unchanged
+  (sampled every 100 m to ±1.6 half-widths and 3 km out: 0.00 m, 0.84 m at most 3 km out east). The ice cap's margin
+  tapers over its last few kilometres ((1 − ρ^4/3)^0.6; the true ^3/8 fell ~230 m in its last 1%, a cliff of ice), and
+  the erosion fades out onto the ice instead of stopping at its edge (that step stood along the margin as a fin).
 
 How it's built: one height field over two grids — the massif's own at 60 m and the region's at 120 m, split by a
 weight that's 1 in the fine grid's core and falls to 0 over its last 3 km (`MountainGrid`: the fine grid holds w·H,
 the region (1 − w)·H; the shaders and physics add the two). region.ts says what stands where (uplift, then carving);
 mountain.ts joins it to the massif before erosion (eroded together), then lays region.ts's smooth things over the
 result (CONCORDIA's slot, the lake, lobes, moraines, the apron lane). Nothing of it reaches AVALANCHE's floor: the
-floor is the tile it was. The region is ~2.9 M cells (~2.4 s of work), built in the same worker pool as the fine grid,
+floor is the tile it was. The region is ~2.9 M cells (~2.8 s of work), built in the same worker pool as the fine grid,
 cached apart; nothing waits for it. In the open world it's added to the free mountain (LAND2); on AVALANCHE's own
 page it's LAND2 too (scenery past the race's tile). Cost on LOW (SwiftShader, off/on): noise away from it, +2.5–8%
 with it filling the view.

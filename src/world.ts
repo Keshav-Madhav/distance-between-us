@@ -487,6 +487,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (Normals per vertex, not per pixel: three height samples per pixel, each looping the
         // mounds, were most of the frame on a laptop GPU.)
         float e = 3.0 + d * 0.004;
+        #if defined(LAND2) && !defined(LAND_MODE) && !defined(ULTRA)
+        // (On the mountain, over a whole cell of its grid: its cells are bilinear, and a slope taken over a few metres is
+        //  one slope a cell — from the craft's height the snow showed every 120 m cell as a facet, a quilt. Over a cell
+        //  it runs on smoothly, for the same two samples.)
+        if (vMtn > 0.5) e = mix(e, max(e, 2.0 * land2Half(xz)), smoothstep(0.5, 30.0, vMtn));
+        #endif
         vN = normalize(vec3(h - gH(xz + vec2(e, 0.0)), e, h - gH(xz + vec2(0.0, e))));
         vH = h;
         // (Not up on the gorge's land: the world's rivers ran over its plateaus and down its cliffs.)
@@ -1947,7 +1953,9 @@ export class World {
     {
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(1200, 100, 22200), terrainMaterial(this.ground, snap, 12, 2))
-      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 3000
+      // (No skirt on the far rings: at 60 km the ground ends where no land goes on, and the painted ranges' foot shows
+      //  past it — a skirt there hung a pale wall across the horizon that stopped dead where the land did.)
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 0
       mesh.frustumCulled = false
       this.farLand = mesh
       mesh.visible = false
@@ -1959,7 +1967,7 @@ export class World {
     {
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(3600, 84, 60000), terrainMaterial(this.ground, snap, 30, 2, true))
-      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 4000
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 0
       mesh.frustumCulled = false
       this.ultraLand = mesh
       mesh.visible = false

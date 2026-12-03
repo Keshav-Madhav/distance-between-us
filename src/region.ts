@@ -23,6 +23,18 @@ const hj = (k: number, sd: number) => fract(Math.sin(k * 127.1 + sd * 311.7) * 4
 export const REGION = { x0: -44, x1: 134, z0: -62, z1: 172 }
 
 // ── the layout ──
+// (Lower and broader than laid out — the user, 2026-12-03: "less taller, more wider … so the peaks and cliffs are less
+//  intense": at Mach 6–7, crests of 4–5 km on 8–13 km flanks read as small and spiky. The tables keep the layout's
+//  numbers; VS scales the ranges' crests and the peaks, WS the ranges' half-widths, the peaks' radii and the troughs'
+//  walls — away from AVALANCHE (`flat`). The cap, the blocks, the troughs' floors and every course's ground are as
+//  laid out.)
+const VS = 0.75, WS = 1.35
+const lineX = (z: number) => AVA_XAT(Math.max(0, Math.min(150000, z * 1000))) / 1000
+/** How far (x, z) is lowered and broadened (0…1): none within 6 km east of AVALANCHE's line, all of it 20 km out — the
+ *  ranges that meet the massif's east crest as laid out, so the race's walls are as they were. */
+let rowZ = NaN, rowLx = 0
+const flat = (x: number, z: number) => { const lx = z === rowZ ? rowLx : lineX(z); return x > lx ? sst(6, 20, x - lx) : 1 }
+const vsAt = (k: number) => 1 + (VS - 1) * k, wsAt = (k: number) => 1 + (WS - 1) * k
 /** Ranges: crest polylines [x, z, crest m, half-width km]. */
 const RANGES: Record<string, P4[]> = {
   // (Crests 3.5–5.5 km — laid out a kilometre lower, beside the massif they were rolling snow hills; the Col's shoulders
@@ -122,7 +134,7 @@ type Box = [number, number, number, number]
 const bbox = (P: number[][], pad: number): Box => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const p of P) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); d = Math.max(d, p[1]) } return [a - pad, b + pad, c - pad, d + pad] }
 const inB = (B: Box, x: number, z: number) => x > B[0] && x < B[1] && z > B[2] && z < B[3]
 interface Peak { x: number; z: number; S: number; R: number; p: number; ns: number[]; nc: number[] }
-function peak(x: number, z: number, S: number, n: number, rot: number, R = (1.15 * S) / 1000 + 0.5, p = 1.6): Peak {
+function peak(x: number, z: number, S: number, n: number, rot: number, R = ((1.15 * S) / 1000 + 0.5) * wsAt(flat(x, z)), p = 1.6 - 0.2 * flat(x, z)): Peak {
   const ns: number[] = [], nc: number[] = []
   for (let k = 0; k < n; k++) { const a = rot + (k * 2 * Math.PI) / n; ns.push(Math.sin(a)); nc.push(Math.cos(a)) }
   return { x, z, S, R, p, ns, nc }
@@ -136,7 +148,7 @@ function peakH(P: Peak, x: number, z: number): number {
   return pd >= P.R ? 0 : P.S * (1 - Math.max(0, pd) / P.R) ** P.p
 }
 const seRho = (x: number, z: number, cx: number, cz: number, ax: number, az: number, n: number) => ((Math.abs(x - cx) / ax) ** n + (Math.abs(z - cz) / az) ** n) ** (1 / n)
-const RB: Record<string, Box> = Object.fromEntries(Object.entries(RANGES).map(([k, P]) => [k, bbox(P, Math.max(...P.map((p) => p[3])) * 2.6 + 2)]))
+const RB: Record<string, Box> = Object.fromEntries(Object.entries(RANGES).map(([k, P]) => [k, bbox(P, Math.max(...P.map((p) => p[3])) * WS * 2.6 + 2)]))
 const RSD: Record<string, number> = Object.fromEntries(Object.keys(RANGES).map((k) => [k, k.length * 13 + k.charCodeAt(1)]))
 function rangeH(name: string, x: number, z: number): number {
   if (!inB(RB[name], x, z)) return 0
@@ -146,15 +158,16 @@ function rangeH(name: string, x: number, z: number): number {
   const P = RANGES[name], q = polyQ(P, bx, bz)
   // (Steep under the crest, long low flanks: as laid out, 3–4 km crests evenly over 8–13 km flanks were 19° snow
   //  hills beside the massif's rock; narrowed instead, the plain showed between the ranges.)
-  const W = lerpK(q, 3) * (1 + 0.3 * vn(q.along / 8, 3.3, 400 + sd)), s = q.d / W
-  // (Summits and saddles along it: ridged, ±0.8 km over ~10 km.)
+  const k = flat(x, z), vs = vsAt(k)
+  const W = lerpK(q, 3) * wsAt(k) * (1 + 0.3 * vn(q.along / 8, 3.3, 400 + sd)), s = q.d / W
+  // (Summits and saddles along it: ridged, ±0.6 km over ~10 km.)
   const rg = 1 - Math.abs(vn(q.along / 10, 5.5, 415 + sd))
-  const crest = lerpK(q, 2) * (1 + 0.04 * vn(q.along / 2.5, 7.7, 420 + sd)) + 800 * (rg * rg - 0.45) * c01(lerpK(q, 2) / 2500)
+  const crest = lerpK(q, 2) * vs * (1 + 0.04 * vn(q.along / 2.5, 7.7, 420 + sd)) + 800 * vs * (rg * rg - 0.45) * c01(lerpK(q, 2) / 2500)
   // (Its foothills: a low, lobed skirt out to 1.8 half-widths.)
   const sk = 0.09 * crest * (1 - c01((s - 0.7) / (1.1 + 0.5 * vn(x / 7, z / 7, 430 + sd)))) ** 2 * (0.55 + 0.45 * vn(x / 3.5, z / 3.5, 431 + sd))
   if (s >= 1) return Math.max(0, sk)
-  // (A broad base to half its height, a steep crest on it.)
-  return Math.max(crest * Math.max((1 - s) ** 2.4, 0.5 * (1 - s ** 1.5) ** 1.5), sk)
+  // (A broad base to half its height, a crest on it — less pointed than laid out, (1 − s)^2.4: needles.)
+  return Math.max(crest * Math.max((1 - s) ** (2.4 - 0.4 * k), (0.5 + 0.05 * k) * (1 - s ** 1.5) ** (1.5 - 0.1 * k)), sk)
 }
 const BKB: Record<string, Box> = Object.fromEntries(Object.entries(BLOCKS).map(([k, P]) => [k, bbox(P, 18)]))
 function blockH(name: string, x: number, z: number): number {
@@ -169,15 +182,18 @@ function domeH(x: number, z: number): number {
   const rho = seRho(wx, wz, D.cx, D.cz, D.ax, D.az, D.n), rock = D.rockS + (D.rockN - D.rockS) * c01((z - (D.cz - D.az)) / (2 * D.az))
   // (The ice to nothing at its margin — measured from its own outline, not a shifted one: that left a step all round;
   //  smooth, but for 12 km swells of ±50 m — 1 km bumps of 14 m read as orange peel.)
-  if (rho < 1) return rock + D.ice * (1 - rho ** (4 / 3)) ** (3 / 8) + 50 * vn(x / 12, z / 12, 503) * (1 - rho) + 4 * vn(x / 2.2, z / 2.2, 504)
+  // (Its margin tapering over its last few kilometres — a true ice sheet's, ^3/8, fell ~230 m in its last 1%: a cliff
+  //  of ice all round, stepped on the grid.)
+  if (rho < 1) return rock + D.ice * (1 - rho ** (4 / 3)) ** 0.6 + 50 * vn(x / 12, z / 12, 503) * (1 - rho) + 4 * vn(x / 2.2, z / 2.2, 504)
   return rock * (1 - c01(((rho - 1) * D.ax) / D.esc)) ** 1.6
 }
-/** On the cap's ice (no erosion there: smooth ice). */
-export function regionIce(xm: number, zm: number): boolean {
-  const x = xm / 1000, z = zm / 1000
-  if (!inB(DOMEB, x, z)) return false
-  return seRho(x + 4 * vn(x / 16, z / 16, 501), z + 4 * vn(x / 16 + 4, z / 16, 502), DOME.cx, DOME.cz, DOME.ax, DOME.az, DOME.n) < 0.97
+/** How much of (x, z) (km) is the cap's ice: 1 on it, 0 off it, over its last 10% (no erosion there: smooth ice). */
+function iceIn(x: number, z: number): number {
+  if (!inB(DOMEB, x, z)) return 0
+  return 1 - sst(0.9, 1, seRho(x + 4 * vn(x / 16, z / 16, 501), z + 4 * vn(x / 16 + 4, z / 16, 502), DOME.cx, DOME.cz, DOME.ax, DOME.az, DOME.n))
 }
+/** On the cap's ice. */
+export function regionIce(xm: number, zm: number): boolean { return iceIn(xm / 1000, zm / 1000) > 0.7 }
 function carve(h: number, P: P4[], B: Box, x: number, z: number, ww: number, raise: number): number {
   if (!inB(B, x, z)) return h
   const q = polyQ(P, x, z), W = lerpK(q, 3), F = lerpK(q, 2)
@@ -231,7 +247,7 @@ for (let k = 0; k < 26; k++) {
   }
 }
 const VB: Record<string, Box> = Object.fromEntries(Object.entries(VALLEYS).map(([k, P]) => [k, bbox(P, 12)]))
-const BB: Box[] = BRANCH.map((P) => bbox(P, 6))
+const BB: Box[] = BRANCH.map((P) => bbox(P, 7))
 // ── the peaks: lesser ones along the ranges' crests, the named summits, the nunataks ──
 const PEAKS: Peak[] = []
 for (const [name, P] of Object.entries(RANGES)) {
@@ -245,16 +261,15 @@ for (const [name, P] of Object.entries(RANGES)) {
     let a = s, i = 0
     while (a > seg[i] && i < seg.length - 1) { a -= seg[i]; i++ }
     const u = Math.min(1, a / seg[i]), x = P[i][0] + u * (P[i + 1][0] - P[i][0]), z = P[i][1] + u * (P[i + 1][1] - P[i][1]), H = P[i][2] + u * (P[i + 1][2] - P[i][2])
-    if (!(name === 'LINK' && Math.hypot(x - 36, z - 8) < 9) && !nearSummit(x, z, 5)) PEAKS.push(peak(x, z, (500 + 1000 * hj(k, 7 + name.length)) * Math.min(1, H / 3000), 3 + (hj(k, 9) < 0.4 ? 1 : 0), hj(k, 11 + name.length) * 6.28))
+    if (!(name === 'LINK' && Math.hypot(x - 36, z - 8) < 9) && !nearSummit(x, z, 5)) PEAKS.push(peak(x, z, vsAt(flat(x, z)) * (500 + 1000 * hj(k, 7 + name.length)) * Math.min(1, H / 3000), 3 + (hj(k, 9) < 0.4 ? 1 : 0), hj(k, 11 + name.length) * 6.28))
     s += 3.5 + 5 * hj(k, 13 + name.length)
   }
 }
 const preBase = (x: number, z: number) => { let b = domeH(x, z); for (const r of Object.keys(RANGES)) b = Math.max(b, rangeH(r, x, z)); for (const k of Object.keys(BLOCKS)) b = Math.max(b, blockH(k, x, z)); return b }
-for (const [x, z, Ht, n] of Object.values(SUMMITS)) PEAKS.push(peak(x, z, Math.max(500, Ht - preBase(x, z)), n, n === 4 ? Math.PI / 4 : 0.7, undefined, 1.5))
-for (const [x, z, S] of NUNATAKS) PEAKS.push(peak(x, z, S, 3, hj(x, 5) * 6.28, (S / 1000) * 1.4 + 0.4, 1.4))
+for (const [x, z, Ht, n] of Object.values(SUMMITS)) PEAKS.push(peak(x, z, Math.max(400 + 100 * (1 - flat(x, z)), Ht * vsAt(flat(x, z)) - preBase(x, z)), n, n === 4 ? Math.PI / 4 : 0.7, undefined, 1.5 - 0.15 * flat(x, z)))
+for (const [x, z, S] of NUNATAKS) PEAKS.push(peak(x, z, 0.85 * S, 3, hj(x, 5) * 6.28, ((S / 1000) * 1.4 + 0.4) * WS, 1.3))
 
 // ── where it stands ──
-const lineX = (z: number) => AVA_XAT(Math.max(0, Math.min(150000, z * 1000))) / 1000
 /** The region stands east of the valley's east crest, and west of the massif's west flank (its foothills) — never on
  *  the massif's east flank along the shelf (km 12–102: the shelf and the east passes' glaciers stay the massif's). */
 function regionMask(x: number, z: number): number {
@@ -269,6 +284,7 @@ const BASB: Box = [HIGHLAND[0] - HIGHLAND[2] - HIGHLAND[6] - 6, HIGHLAND[0] + HI
 /** The row at z (m): call before its cells' `regionAt`. */
 export function regionRow(zm: number): void {
   const z = zm / 1000, A = ACT
+  rowZ = z; rowLx = lineX(z)
   A.ranges.length = A.blocks.length = A.valleys.length = A.branches.length = A.peaks.length = 0
   for (const k in RB) if (z > RB[k][2] && z < RB[k][3]) A.ranges.push(k)
   for (const k in BKB) if (z > BKB[k][2] && z < BKB[k][3]) A.blocks.push(k)
@@ -311,19 +327,25 @@ export function regionAt(xm: number, zm: number): number {
     if (rho < 1.6) {
       const e = 0.05, gr = Math.hypot(seRho(wx + e, wz, cx, cz, ax, az, n) - seRho(wx - e, wz, cx, cz, ax, az, n), seRho(wx, wz + e, cx, cz, ax, az, n) - seRho(wx, wz - e, cx, cz, ax, az, n)) / (2 * e)
       const dOut = Math.max(0, rho - 1) / Math.max(1e-4, gr), f = fS + (fN - fS) * c01((z - (cz - az)) / (2 * az)) + 12 * vn(x / 1.5, z / 1.5, 611) - 250 * (1 - Math.min(1, rho) ** 2)
-      // (Its walls steepening to rock in their upper part.)
-      r = smin(r, f + 2600 * (dOut / 4.5) ** 1.25, 150)
+      // (Its walls steepening to rock in their upper part — laid back from 2.6 km over 4.5.)
+      const kb = flat(x, z)
+      r = smin(r, f + (2600 - 300 * kb) * (dOut / (4.5 + 1.7 * kb)) ** 1.25, 150)
       if (rho < 1) r = smax(r, f, 60)
     }
   }
   if (A.island) { const q = polyQ(ISLAND, x, z), Wi = lerpK(q, 3); if (q.d < 1.6 * Wi) r = smax(r, lerpK(q, 2) * (1 - c01(q.d / Wi) ** 1.3) ** 1.8 * (1 + 0.25 * vn(x / 3, z / 3, 620)), 80) }
   // (The SERPENT's walls steeper: narrower to their tops.)
-  for (const name of A.valleys) r = carve(r, VALLEYS[name], VB[name], x, z, name === 'CONCORDIA' ? 3.5 : name === 'SERPENT' ? 2.6 : 4, name === 'COLSOUTH' || name === 'COLNORTH' || name === 'CHANNEL' ? 0 : 1)
+  // (CONCORDIA's as laid out: regionPost cuts its slot through the massif's crest by the same walls.)
+  const ws = wsAt(flat(x, z))
+  for (const name of A.valleys) r = carve(r, VALLEYS[name], VB[name], x, z, name === 'CONCORDIA' ? 3.5 : name === 'SERPENT' ? 2.6 * ws : 4 * ws, name === 'COLSOUTH' || name === 'COLNORTH' || name === 'CHANNEL' ? 0 : 1)
   // (Side valleys only cut: filling to their floors, they stood up as capsules on the open plain.)
-  for (const b of A.branches) r = carve(r, BRANCH[b], BB[b], x, z, 2.2, 0)
+  for (const b of A.branches) r = carve(r, BRANCH[b], BB[b], x, z, 2.2 * ws, 0)
   r *= mk
-  // (Its erosion: as deep as two-fifths of its height, to 1.2 km; none on the cap's ice.)
-  if (r > 60 && !(dh > 1900 && regionIce(xm, zm))) regionE = Math.min(1200, 0.42 * r)
+  // (Its erosion: as deep as a third of its height, to 0.9 km — two-fifths, to 1.2 km, cut gullies too deep for the
+  //  lower ranges; fading out onto the cap's ice. Cut off at the ice's edge, the step in its depth — up to 0.9 km — stood
+  //  along the margin as a stepped fin.)
+  const ke = flat(x, z)
+  if (r > 60) regionE = Math.min(1200 - 300 * ke, (0.42 - 0.08 * ke) * r) * c01((r - 60) / 240) * (1 - (dh > 1700 ? iceIn(x, z) * sst(1700, 2000, dh) : 0))
   return r
 }
 
