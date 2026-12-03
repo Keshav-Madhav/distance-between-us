@@ -36,7 +36,7 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MTN_AT, setLand, setLand2, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { PLANETS, StarSystem, STAR_R } from './system'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
@@ -358,13 +358,26 @@ const courseDef = (() => {
 // (Built in workers, or from the cache: landjob.ts startMountain.)
 const MOUNTAIN = courseDef.mountain ? await startMountain(courseDef) : null
 if (MOUNTAIN) { setLand(MOUNTAIN); landOn(true); bootMark('mountain') }
+// …and the region round it (mountain.ts MountainGrid, region.ts): scenery past the race's tile, as LAND2 — with no fine
+// grid of its own (the race's tile is the massif's), so a 2×2 of nothing — put in once it's built.
+if (MOUNTAIN && MOUNTAIN_PAGE) {
+  setLand2({ x0: MOUNTAIN.x0, z0: MOUNTAIN.z0, step: 60, nx: 2, nz: 2, h: new Float32Array(4) })
+  land2On(true)
+  void startMountain(courseDef, 'region').then((t) => { freeRegion = t })
+}
 // POLAR SHELF's mountain in its open world (its other pages, FREE ROAM and HUNT): AVALANCHE's whole massif, standing as
 // the gorge does — once in each 288 km of the wrap, 60–96 km east of it (the race's own frame moved there). Its own
 // tile (LAND2): off it, the ground's shaders pay one test against its box. (docs/AVALANCHE.md)
 // It isn't waited for: built in workers (or read from the cache) while the page boots, it stands once it's ready — you
 // are on the menu, or 50 km off it.
-let FREE_MOUNTAIN: MountainTile | null = null
-if (FREE_MTN) void startMountain(AVA_SHAPE).then((t) => { t.x0 += MTN_AT[0]; t.z0 += MTN_AT[1]; setLand2(t); FREE_MOUNTAIN = t })
+let FREE_MOUNTAIN: MountainTile | null = null, freeRegion: MountainTile | null = null
+// (The region round it — its 120 m grid, the rest of the mountains — is asked for at once, built alongside, and goes in
+//  when it's ready: mountain.ts MountainGrid.)
+if (FREE_MTN) {
+  void startMountain(AVA_SHAPE).then((t) => { t.x0 += MTN_AT[0]; t.z0 += MTN_AT[1]; setLand2(t); FREE_MOUNTAIN = t })
+  // (Put in by the frame loop, after the fine grid: the world is up by then, and the region is only ever added to it.)
+  void startMountain(AVA_SHAPE, 'region').then((t) => { t.x0 += MTN_AT[0]; t.z0 += MTN_AT[1]; freeRegion = t })
+}
 const course = new Course(courseDef)
 bootMark('course')
 await breathe()
@@ -5153,6 +5166,7 @@ function frame(now: number): void {
   }
   else if (MOUNTAIN) landOn(true)
   // (The free mountain in the open world only: in a race it is not there — the courses were laid without it.)
+  if (freeRegion && (FREE_MOUNTAIN || MOUNTAIN_PAGE)) { setLand2Region(freeRegion); freeRegion = null; land2On(LAND2.on); world.revetoAll() }
   if (FREE_MOUNTAIN) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== LAND2.on) { land2On(on); world.revetoAll() } }
   WATER_T.value = time
   world.ground.uTrackOn.value = mode === 'hunt' || mode === 'free' ? 0 : course.def.wear ?? 1

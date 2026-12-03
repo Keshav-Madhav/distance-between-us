@@ -6,7 +6,7 @@ import { buildLand, LAND_BANDS, landNetwork, landSpec, type LandLoop, type LandS
 import { buildWalls, type WallsIn, type WallsOut } from './walls'
 import { BIOME } from './terrain'
 import { idbGetAny, idbPrune, idbSetAny } from './store'
-import { mountainRows, mountainSpec, type MountainCourse, type MountainTile } from './mountain'
+import { mountainRows, mountainSpec, type MountainCourse, type MountainGrid, type MountainTile } from './mountain'
 import LAND_SRC from './land.ts?raw'
 import WALLS_SRC from './walls.ts?raw'
 import MTN_SRC from './mountain.ts?raw'
@@ -86,41 +86,58 @@ const MPOOL: Worker[] | null = (() => {
   try { return Array.from({ length: W }, () => new Worker(new URL('./landworker.ts', import.meta.url), { type: 'module' })) } catch { return null }
 })()
 
-/** AVALANCHE's massif: from the cache when this build of it was made before, else built (in the workers — only
- *  AVALANCHE has a massif, and they build it from avashape.ts — or here), then cached once the page is idle. */
-export async function startMountain(def: MountainCourse): Promise<MountainTile> {
-  const spec = mountainSpec(def)
+// (One dispatcher for the pool: the fine grid's bands and the region's go out together; the workers close when the
+//  last build is in.)
+type MtnBuild = { grid: MountainGrid; h: Float32Array; nx: number; left: number; done: (h: Float32Array) => void; here: () => Float32Array }
+const mtnBuilds = new Map<MountainGrid, MtnBuild>()
+let mtnFailed = false, mtnAsked = 0, mtnDead = false
+// (Closed only once every grid asked for is in: one read from the cache must not close the pool under the next build.)
+function mtnFinish(): void { if (MPOOL && !mtnDead && mtnAsked === 0 && mtnBuilds.size === 0) { mtnDead = true; for (const w of MPOOL) w.terminate() } }
+if (MPOOL) for (const w of MPOOL) {
+  w.onerror = () => {
+    if (mtnFailed) return
+    mtnFailed = true
+    for (const B of [...mtnBuilds.values()]) { mtnBuilds.delete(B.grid); B.done(B.here()) }
+    mtnFinish()
+  }
+  w.onmessage = (e: MessageEvent<{ grid: MountainGrid; ja: number; h: Float32Array }>) => {
+    const B = mtnBuilds.get(e.data.grid)
+    if (!B) return
+    B.h.set(e.data.h, e.data.ja * B.nx)
+    if (--B.left === 0) { mtnBuilds.delete(B.grid); B.done(B.h); mtnFinish() }
+  }
+}
+
+/** AVALANCHE's massif — its fine grid, or the region's round it (mountain.ts MountainGrid): from the cache when this
+ *  build of it was made before, else built (in the workers — only AVALANCHE has a massif, and they build it from
+ *  avashape.ts — or here), then cached once the page is idle. */
+export async function startMountain(def: MountainCourse, grid: MountainGrid = 'fine'): Promise<MountainTile> {
+  const spec = mountainSpec(def, grid)
+  mtnAsked++
   let hh = 2166136261
-  for (const src of [MTN_SRC, AVA_SRC, LAND_SRC, def.id]) for (let i = 0; i < src.length; i++) hh = Math.imul(hh ^ src.charCodeAt(i), 16777619)
-  const key = `mtn:${def.id}:${(hh >>> 0).toString(36)}`
+  for (const src of [MTN_SRC, AVA_SRC, LAND_SRC, def.id, grid]) for (let i = 0; i < src.length; i++) hh = Math.imul(hh ^ src.charCodeAt(i), 16777619)
+  const key = `mtn:${def.id}:${grid}:${(hh >>> 0).toString(36)}`
   const hit = await idbGetAny<Float32Array>(key)
-  if (hit instanceof Float32Array && hit.length === spec.nx * spec.nz) { if (MPOOL) for (const w of MPOOL) w.terminate(); return { ...spec, h: hit } }
-  const h = await buildMountain(def, spec)
-  const store = () => { void idbSetAny(key, h).then(() => idbPrune(`mtn:${def.id}:`, key)) }
+  if (hit instanceof Float32Array && hit.length === spec.nx * spec.nz) { mtnAsked--; mtnFinish(); return { ...spec, h: hit } }
+  const h = await buildMountain(def, spec, grid)
+  mtnAsked--; mtnFinish()
+  const store = () => { void idbSetAny(key, h).then(() => idbPrune(`mtn:${def.id}:${grid}:`, key)) }
   if ('requestIdleCallback' in window) requestIdleCallback(store, { timeout: 5000 }); else setTimeout(store, 2000)
   return { ...spec, h }
 }
 
-function buildMountain(def: MountainCourse, spec: Omit<MountainTile, 'h'>): Promise<Float32Array> {
-  const here = () => mountainRows(def, 0, spec.nz)
-  if (!MPOOL || def.id !== 'avalanche') return Promise.resolve(here())
+function buildMountain(def: MountainCourse, spec: Omit<MountainTile, 'h'>, grid: MountainGrid): Promise<Float32Array> {
+  const here = () => mountainRows(def, 0, spec.nz, grid)
+  if (!MPOOL || mtnFailed || mtnDead || def.id !== 'avalanche') return Promise.resolve(here())
   const workers = MPOOL
-  return new Promise((resolve) => {
-    const h = new Float32Array(spec.nx * spec.nz), bh = Math.ceil(spec.nz / MTN_BANDS)
-    let left = 0, failed = false
-    const finish = () => { for (const w of workers) w.terminate() }
-    for (const w of workers) {
-      w.onerror = () => { if (failed) return; failed = true; finish(); resolve(here()) }
-      w.onmessage = (e: MessageEvent<{ ja: number; h: Float32Array }>) => {
-        h.set(e.data.h, e.data.ja * spec.nx)
-        if (--left === 0 && !failed) { finish(); resolve(h) }
-      }
-    }
+  return new Promise((done) => {
+    const B: MtnBuild = { grid, h: new Float32Array(spec.nx * spec.nz), nx: spec.nx, left: 0, done, here }, bh = Math.ceil(spec.nz / MTN_BANDS)
+    mtnBuilds.set(grid, B)
     for (let b = 0; b < MTN_BANDS; b++) {
       const ja = b * bh, jb = Math.min(spec.nz, ja + bh)
       if (ja >= jb) continue
-      left++
-      workers[b % workers.length].postMessage({ op: 'mtn', ja, jb })
+      B.left++
+      workers[b % workers.length].postMessage({ op: 'mtn', grid, ja, jb })
     }
   })
 }

@@ -3,14 +3,14 @@
 // (src/walls.ts); or a band of rows of AVALANCHE's massif (src/mountain.ts).
 import { AVA_SHAPE } from './avashape'
 import { landBand, type LandLoop, type LandSpec } from './land'
-import { mountainRows } from './mountain'
+import { mountainRows, type MountainGrid } from './mountain'
 import { buildWalls, type WallsIn } from './walls'
 
-self.onmessage = (e: MessageEvent<{ op: 'band'; L: LandLoop; spec: LandSpec; a: number; e: number } | { op: 'walls'; inp: WallsIn } | { op: 'mtn'; ja: number; jb: number }>) => {
+self.onmessage = (e: MessageEvent<{ op: 'band'; L: LandLoop; spec: LandSpec; a: number; e: number } | { op: 'walls'; inp: WallsIn } | { op: 'mtn'; grid: MountainGrid; ja: number; jb: number }>) => {
   const d = e.data
   if (d.op === 'mtn') {
-    const h = mountainRows(AVA_SHAPE, d.ja, d.jb)
-    ;(self as unknown as Worker).postMessage({ mtn: true, ja: d.ja, h }, [h.buffer])
+    const h = mountainRows(AVA_SHAPE, d.ja, d.jb, d.grid)
+    ;(self as unknown as Worker).postMessage({ grid: d.grid, ja: d.ja, h }, [h.buffer])
     return
   }
   if (d.op === 'walls') {

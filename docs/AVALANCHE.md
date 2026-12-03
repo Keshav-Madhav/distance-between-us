@@ -64,6 +64,41 @@ Nothing solid stands on the massif's floor or steep slopes (mesas, boulders, the
 blocks): off the steps the rivals fly kilometres hands-off, and those were most of the field's wrecks — and a block's
 flat base set on a slope floated.
 
+## The region (src/region.ts)
+The user, 2026-12-01: "its like a line, not bad, but expand it more, think ahead trying to fit in more courses". The
+massif is now the western rampart of a mountain region ~178 × 234 km, laid out by a race-course designer around seven
+future courses that share junctions (scratchpad layout: CONCORDIA, HIGH ICE, THE COL, CAULDRON, SHELF ROAD, MORAINE,
+SERPENT):
+- **Ranges**: LINK RANGE (off the east crest at km 6, SENTINEL 5.6 km), SW SPUR, SE RANGE (CROWN ~6.7 km), DIVIDE (from
+  the 108-E summit), NORTH ARM (from 128-E), NE SPUR, west foothills — crests 3.5–5 km, each on a broad base, steep
+  under the crest, its line bent 5–15 km over 50, ridged summits and saddles along it, lesser peaks. (A kilometre
+  lower and straight, they read as rolling snow hills in stamped bars beside the massif.)
+- **THE DOME**: an ice cap on a plateau (bedrock ~2 km, ice to ~3.1 km, convex, smooth but for 12 km swells),
+  nunataks in clusters near its margin, a few broad outlet notches and five outlet glaciers (lobes on the plain).
+- **THE CAULDRON**: a basin cut into a highland (~20 × 34 km, its outline scalloped into cirque arcs, floor 520 → 300 m
+  overdeepened ~250 m to its middle, walls ~1.7 km), a lake filling its lowest water at 170 m, a roche moutonnée,
+  moraine arcs, hanging valleys down its east wall. (The landscape critic, round 2: as laid out, 29 × 74 km and flat,
+  it read as a plain.)
+- **Troughs**: CONCORDIA (from the cap's NW notch to a lip ~550 m over AVALANCHE's floor at km 119 — its slot cut
+  through the massif's east crest), the SERPENT (meandering, radius ~6.6 km), the north and east outlets, the Tongue
+  into the basin, side valleys off each (hanging 150–450 m).
+- **THE COL**: the third pass — up 1.5 km from the south plain, over a level 1,900 m saddle in the Link Range between
+  SENTINEL and WARDEN, down two rollovers into the basin.
+- **The apron lane**: a graded bench 2 km wide round the massif's west flank ~13.5 km out, falling 450 → 80 m, 17
+  rollers (a 3 km ramp, a 0.2 km lip: 6–9 km hops at Mach 6–7).
+- **The passes** (on the massif): E17 and W86 swing up the valley as they go out, W24 and E94 down it, so each pair is
+  a true Z through the valley.
+
+How it's built: one height field over two grids — the massif's own at 60 m and the region's at 120 m, split by a
+weight that's 1 in the fine grid's core and falls to 0 over its last 3 km (`MountainGrid`: the fine grid holds w·H,
+the region (1 − w)·H; the shaders and physics add the two). region.ts says what stands where (uplift, then carving);
+mountain.ts joins it to the massif before erosion (eroded together), then lays region.ts's smooth things over the
+result (CONCORDIA's slot, the lake, lobes, moraines, the apron lane). Nothing of it reaches AVALANCHE's floor: the
+floor is the tile it was. The region is ~2.9 M cells (~2.4 s of work), built in the same worker pool as the fine grid,
+cached apart; nothing waits for it. In the open world it's added to the free mountain (LAND2); on AVALANCHE's own
+page it's LAND2 too (scenery past the race's tile). Cost on LOW (SwiftShader, off/on): noise away from it, +2.5–8%
+with it filling the view.
+
 ## In the open world (FREE ROAM, HUNT — POLAR SHELF's other pages)
 The massif also stands in POLAR SHELF's open world (the player, 2026-11-30: "extend the free world… engineer the heck
 of it… on low-end devices the performance changes are none"; 2026-12-01: "make it behave like the gorge… change the

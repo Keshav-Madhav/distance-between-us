@@ -32,7 +32,8 @@ export const DUST: [number, number, number] = BIOME === 'ice' ? [0.8, 0.86, 0.96
 export const MOUNTAIN_PAGE = COURSE_ID === 'avalanche'
 /** POLAR SHELF's other pages: AVALANCHE's massif stands in their open world (FREE ROAM, HUNT) — LAND2. */
 export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
-const BIOME_DEF = (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : '')
+// (AVALANCHE's page has LAND2 too: the region round its massif, past the race's own tile — main.ts.)
+const BIOME_DEF = (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -112,6 +113,14 @@ export const MOUND_U = {
   uLandFFN: { value: new Vector4(1, 1, 960, 0) },
   tLand2FF: { value: null as DataTexture | null },
   uLand2FFN: { value: new Vector4(1, 1, 960, 0) },
+  // …and the region round it (120 m, mountain.ts MountainGrid), its twins at 240 m and 960 m: x0, z0, step, on;
+  // nx, nz, fnx, fnz; ffnx, ffnz, cell.
+  tLand2R: { value: null as DataTexture | null },
+  tLand2RF: { value: null as DataTexture | null },
+  tLand2RFF: { value: null as DataTexture | null },
+  uLand2RBox: { value: new Vector4(0, 0, 1, 0) },
+  uLand2RN: { value: new Vector4(1, 1, 1, 1) },
+  uLand2RFFN: { value: new Vector4(1, 1, 960, 0) },
 }
 
 /** A land tile averaged over 4 × 4 cells (its own cells only — see setLand), for the far rings. */
@@ -119,8 +128,8 @@ export const MOUND_U = {
  *  neighbour's; a mountain's 8 — its knife-edge crests, under the 400 m ring's vertices, drew as a comb of needles), over
  *  the land's own cells only — blended `mx` of the way to the highest cell in reach (a mountain's: averaged, its far
  *  ridges sank and its summits melted, the whole range a loaf). Separable: across, then along. */
-function coarseOf(t: { nx: number; nz: number; h: Float32Array }, R = 4, mx = 0): { hf: Float32Array; fnx: number; fnz: number } {
-  const F = 4, fnx = Math.floor((t.nx - 1) / F) + 1, fnz = Math.floor((t.nz - 1) / F) + 1, hf = new Float32Array(fnx * fnz)
+function coarseOf(t: { nx: number; nz: number; h: Float32Array }, R = 4, mx = 0, F = 4): { hf: Float32Array; fnx: number; fnz: number } {
+  const fnx = Math.floor((t.nx - 1) / F) + 1, fnz = Math.floor((t.nz - 1) / F) + 1, hf = new Float32Array(fnx * fnz)
   const hs = new Float32Array(t.nz * fnx), ws = new Float32Array(t.nz * fnx), hm = mx > 0 ? new Float32Array(t.nz * fnx) : null
   for (let jj = 0; jj < t.nz; jj++) for (let k = 0; k < fnx; k++) {
     let sum = 0, wsum = 0
@@ -161,7 +170,20 @@ const floatTex = (d: Float32Array, w: number, h: number): DataTexture => {
  *  it stands — fixed, as the gorge's is, so once in each REBASE of the wrap. */
 /** Where AVALANCHE's own frame stands in the open world: its massif 60–96 km east of the gorge, z −96 … +96 km. */
 export const MTN_AT: [number, number] = [78000, -76000]
-export const LAND2 = { on: false, x0: 0, z0: 0, step: 60, nx: 0, nz: 0, h: null as Float32Array | null }
+export const LAND2 = { on: false, x0: 0, z0: 0, step: 60, nx: 0, nz: 0, h: null as Float32Array | null, r: null as { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array } | null }
+/** The region round the free mountain (its 120 m grid): added to it everywhere it stands. */
+export function setLand2Region(t: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array; soft?: number; peak?: number }): void {
+  LAND2.r = { x0: t.x0, z0: t.z0, step: t.step, nx: t.nx, nz: t.nz, h: t.h }
+  MOUND_U.tLand2R.value = floatTex(t.h, t.nx, t.nz)
+  // (Its 240 m twin, for the 400 m ring — the fine grid's own ×4 — and 960 m, for the far rings.)
+  const c = coarseOf(t, t.soft ?? 4, t.peak, 2)
+  MOUND_U.tLand2RF.value = floatTex(c.hf, c.fnx, c.fnz)
+  const cc = coarseOf({ nx: c.fnx, nz: c.fnz, h: c.hf }, 4, t.peak)
+  MOUND_U.tLand2RFF.value = floatTex(cc.hf, cc.fnx, cc.fnz)
+  MOUND_U.uLand2RBox.value.set(t.x0, t.z0, t.step, LAND2.on ? 1 : 0)
+  MOUND_U.uLand2RN.value.set(t.nx, t.nz, c.fnx, c.fnz)
+  MOUND_U.uLand2RFFN.value.set(cc.fnx, cc.fnz, t.step * 8, 0)
+}
 export function setLand2(t: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array; soft?: number; peak?: number }): void {
   Object.assign(LAND2, { x0: t.x0, z0: t.z0, step: t.step, nx: t.nx, nz: t.nz, h: t.h })
   MOUND_U.tLand2.value = floatTex(t.h, t.nx, t.nz)
@@ -173,17 +195,20 @@ export function setLand2(t: { x0: number; z0: number; step: number; nx: number; 
   MOUND_U.tLand2FF.value = floatTex(cc.hf, cc.fnx, cc.fnz)
   MOUND_U.uLand2FFN.value.set(cc.fnx, cc.fnz, t.step * 16, 0)
 }
-export function land2On(on: boolean): void { LAND2.on = on && !!LAND2.h; MOUND_U.uLand2Box.value.w = LAND2.on ? 1 : 0 }
+export function land2On(on: boolean): void { LAND2.on = on && !!LAND2.h; MOUND_U.uLand2Box.value.w = LAND2.on ? 1 : 0; MOUND_U.uLand2RBox.value.w = LAND2.on && LAND2.r ? 1 : 0 }
+const bilin = (H: Float32Array, nx: number, nz: number, fx: number, fz: number): number => {
+  if (fx < 0 || fz < 0 || fx >= nx - 1 || fz >= nz - 1) return 0
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, q = iz * nx + ix
+  const a = H[q], b = H[q + 1], c = H[q + nx], d = H[q + nx + 1]
+  if (a === 0 && b === 0 && c === 0 && d === 0) return 0
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v
+}
 /** The free mountain's height above the ground at (x, z) (0 off it, or with it off). */
 export function land2H(x: number, z: number): number {
   const H = LAND2.h
   if (!LAND2.on || !H) return 0
-  const fx = (x - LAND2.x0) / LAND2.step, fz = (z - LAND2.z0) / LAND2.step
-  if (fx < 0 || fz < 0 || fx >= LAND2.nx - 1 || fz >= LAND2.nz - 1) return 0
-  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, q = iz * LAND2.nx + ix
-  const a = H[q], b = H[q + 1], c = H[q + LAND2.nx], d = H[q + LAND2.nx + 1]
-  if (a === 0 && b === 0 && c === 0 && d === 0) return 0
-  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v
+  const R = LAND2.r
+  return bilin(H, LAND2.nx, LAND2.nz, (x - LAND2.x0) / LAND2.step, (z - LAND2.z0) / LAND2.step) + (R ? bilin(R.h, R.nx, R.nz, (x - R.x0) / R.step, (z - R.z0) / R.step) : 0)
 }
 
 /** The gorge's land tile (src/land.ts): heights above the ground, sampled bilinearly — here and in GLSL the
@@ -345,18 +370,31 @@ uniform sampler2D tLand2;
 uniform sampler2D tLand2F;
 uniform vec4 uLand2Box;
 uniform vec4 uLand2N;
+uniform sampler2D tLand2R;
+uniform sampler2D tLand2RF;
+uniform sampler2D tLand2RFF;
+uniform vec4 uLand2RBox;
+uniform vec4 uLand2RN;
+uniform vec4 uLand2RFFN;
+/** A tile's bilinear height at p: its origin and cell, its size. */
+float tileAt(sampler2D tx, vec2 o, float cell, vec2 n, vec2 p) {
+  vec2 f = (p - o) / cell;
+  if (f.x < 0.0 || f.y < 0.0 || f.x >= n.x - 1.0 || f.y >= n.y - 1.0) return 0.0;
+  ivec2 i = ivec2(floor(f));
+  vec2 t = f - vec2(i);
+  float a = texelFetch(tx, i, 0).r, b = texelFetch(tx, i + ivec2(1, 0), 0).r;
+  float c = texelFetch(tx, i + ivec2(0, 1), 0).r, d = texelFetch(tx, i + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+}
 #endif
 /** The free world's mountain (LAND2): 0 off it — away from it, one test against its box. */
 float land2H(vec2 p) {
   #ifdef LAND2
   if (uLand2Box.w < 0.5) return 0.0;
-  vec2 f = (p - uLand2Box.xy) / uLand2Box.z;
-  if (f.x < 0.0 || f.y < 0.0 || f.x >= uLand2N.x - 1.0 || f.y >= uLand2N.y - 1.0) return 0.0;
-  ivec2 i = ivec2(floor(f));
-  vec2 t = f - vec2(i);
-  float a = texelFetch(tLand2, i, 0).r, b = texelFetch(tLand2, i + ivec2(1, 0), 0).r;
-  float c = texelFetch(tLand2, i + ivec2(0, 1), 0).r, d = texelFetch(tLand2, i + ivec2(1, 1), 0).r;
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+  // (Its own grid, and the region's round it: one height between them — mountain.ts MountainGrid.)
+  float h = tileAt(tLand2, uLand2Box.xy, uLand2Box.z, uLand2N.xy, p);
+  if (uLand2RBox.w > 0.5) h += tileAt(tLand2R, uLand2RBox.xy, uLand2RBox.z, uLand2RN.xy, p);
+  return h;
   #else
   return 0.0;
   #endif
@@ -365,12 +403,14 @@ float land2HF(vec2 p) {
   #ifdef LAND2
   if (uLand2Box.w < 0.5) return 0.0;
   vec2 f = (p - uLand2Box.xy) / (uLand2Box.z * 4.0);
-  if (f.x < 0.0 || f.y < 0.0 || f.x >= uLand2N.z - 1.0 || f.y >= uLand2N.w - 1.0) return 0.0;
+  if (f.x < 0.0 || f.y < 0.0 || f.x >= uLand2N.z - 1.0 || f.y >= uLand2N.w - 1.0) return uLand2RBox.w > 0.5 ? tileAt(tLand2RF, uLand2RBox.xy, uLand2RBox.z * 2.0, uLand2RN.zw, p) * smoothstep(0.5, 8.0, land2H(p)) : 0.0;
   ivec2 i = ivec2(floor(f));
   vec2 t = f - vec2(i);
   float a = texelFetch(tLand2F, i, 0).r, b = texelFetch(tLand2F, i + ivec2(1, 0), 0).r;
   float c = texelFetch(tLand2F, i + ivec2(0, 1), 0).r, d = texelFetch(tLand2F, i + ivec2(1, 1), 0).r;
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * smoothstep(0.5, 8.0, land2H(p));
+  float h = mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+  if (uLand2RBox.w > 0.5) h += tileAt(tLand2RF, uLand2RBox.xy, uLand2RBox.z * 2.0, uLand2RN.zw, p);
+  return h * smoothstep(0.5, 8.0, land2H(p));
   #else
   return 0.0;
   #endif
@@ -397,7 +437,7 @@ float landFFat(sampler2D tx, vec4 box, vec4 n, vec2 p) {
 }
 float land2HFF(vec2 p) {
   #ifdef LAND2
-  return landFFat(tLand2FF, uLand2Box, uLand2FFN, p);
+  return landFFat(tLand2FF, uLand2Box, uLand2FFN, p) + landFFat(tLand2RFF, uLand2RBox, uLand2RFFN, p);
   #else
   return 0.0;
   #endif

@@ -12,6 +12,7 @@
 // The same tile stands in POLAR SHELF's open world (main.ts FREE_MOUNTAIN). Built in bands of rows, in workers
 // (landjob.ts startMountain), cached.
 import { fbmR, LAND_STEP, sst, vn } from './land'
+import { REGION, regionAt, regionE, regionPost, regionPostAt, regionRow } from './region'
 
 /** What the massif is built from: a mountain course's line and shape (course.ts CourseDef has them; avashape.ts
  *  AVA_SHAPE is AVALANCHE's, for the workers). */
@@ -23,6 +24,12 @@ export interface MountainCourse {
 /** `soft`, `peak`: its coarse twins' filter (terrain.ts coarseOf). */
 export interface MountainTile { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array; soft: number; peak: number }
 export type MountainSpec = Omit<MountainTile, 'h'>
+/** Which of the two grids: the massif's own at 60 m (`fine`: the race's ground, and the open world's near it) or the
+ *  region round it at 120 m (`region`). One height field H fills both, split by a weight w — 1 in the fine grid's core,
+ *  falling to 0 over its last 3 km: the fine grid holds w·H, the region (1 − w)·H; added, H. */
+export type MountainGrid = 'fine' | 'region'
+/** The fine grid's fade at its edges (m). */
+const PART = 3000
 
 const fract = (x: number) => x - Math.floor(x)
 /** 0…1 from an integer and a seed. */
@@ -51,7 +58,10 @@ const APW = 4000
  *  and swings square across the outer flank (PASS_SK), a glacier 2.5 km wide falling from it to the plain at 8–11°. Two
  *  pairs, each side's ~7 km from the other's — a Z through the valley (a traverse: in, a 45° bend onto the floor, down
  *  it, a 45° bend out), and on level floor (pass 1 off the couloir's rollover). */
-export const MTN_PASSES: [number, number][] = [[17000, 1], [24000, -1], [86000, -1], [94000, 1]]
+//  (Its third, the way it swings: E17 and W86 swing up the valley as they go out, W24 and E94 down it — so a traverse
+//  in by one and out by its pair bends 45° down the floor and 45° out: built all one way, entering heading up the
+//  valley, it needed a 135° turn on a 3 km floor.)
+export const MTN_PASSES: [number, number, number][] = [[17000, 1, -1], [24000, -1, 1], [86000, -1, -1], [94000, 1, 1]]
 /** How far down the valley (m) a pass's line has swung by the time it's crossed its inner wall. */
 const PASS_SK = 4000
 const passSk = (a: number, half: number) => PASS_SK * sst(half + 200, half + 6500, a)
@@ -108,7 +118,7 @@ function peakH(P: Peak, x: number, z: number): number {
  *  the crest, never notches it). */
 interface Cirque { x: number; z: number; R: number; F: number; rim: number }
 /** An outlet glacier down the outer flank from the crest at `z`: a U-trough, ending in a lobe on the plain. */
-interface Glacier { z: number; side: number; pass: boolean; w: number; ph: number }
+interface Glacier { z: number; side: number; pass: boolean; w: number; ph: number; sw: number }
 type Lobe = [x: number, z: number, rz: number, rx: number, h: number]
 
 /** One course's massif: where its tile lies, the rows' shape, and everything placed on it. */
@@ -120,6 +130,8 @@ interface Ctx {
   peaks: Peak[]; cirques: Cirque[]; glaciers: Glacier[]; lobes: Lobe[]
   /** The east shelf's line (m off the line), every 500 m from SHELF.z0 − 6 km. */
   shelfS: number[]
+  /** The region's grid (120 m). */
+  rspec: MountainSpec
 }
 const shelfH = (z: number) => SHELF.h0 + (SHELF.h1 - SHELF.h0) * c01((z - SHELF.z0) / (SHELF.z1 - SHELF.z0))
 const CTX = new Map<string, Ctx>()
@@ -153,7 +165,8 @@ function ctxOf(def: MountainCourse): Ctx {
   for (const [si, side] of [[0, -1], [1, 1]]) {
     let z = 3000 + 6000 * hj(si, 5)
     for (let k = 0; z < 125000; k++) {
-      const near = MTN_PASSES.some(([p, ps]) => ps === side && Math.abs(z - p - PASS_SK) < 9000) || SUMMITS.some((m) => m[1] === side && Math.abs(z - m[0]) < 1.5 * m[2] + 1500)
+      // (Nor where CONCORDIA cuts the east crest, km 110–125.)
+      const near = MTN_PASSES.some(([p, ps, sw]) => ps === side && Math.abs(z - p - sw * PASS_SK) < 9000) || (side > 0 && z > 108000 && z < 126000) || SUMMITS.some((m) => m[1] === side && Math.abs(z - m[0]) < 1.5 * m[2] + 1500)
       // (Shallow — a third to a fifth off the crest: deep, they looked like ways through and stood 1.2–2 km over the floor.)
       if (!near) cols[si].push([z, 0.18 + 0.15 * hj(k, 11 + si), 1100 + 600 * hj(k, 13 + si)])
       z += 8000 + 12000 * hj(k, 17 + si)
@@ -230,7 +243,7 @@ function ctxOf(def: MountainCourse): Ctx {
   for (const [si, side] of [[0, -1], [1, 1]]) {
     let z = 2000 + 4000 * hj(si, 61)
     for (let k = 0; z < 160000; k++) {
-      const clear = !MTN_PASSES.some(([p, ps]) => ps === side && Math.abs(z - p - PASS_SK) < 8000) && !SUMMITS.some((m) => m[1] === side && Math.abs(z - m[0]) < 1.15 * m[2] + 2500)
+      const clear = !MTN_PASSES.some(([p, ps, sw]) => ps === side && Math.abs(z - p - sw * PASS_SK) < 8000) && !(side > 0 && z > 109000 && z < 126000) && !SUMMITS.some((m) => m[1] === side && Math.abs(z - m[0]) < 1.15 * m[2] + 2500)
       const P = rowOf(z, side, sOf(z, side), RT)
       if (clear) peaks.push(peak(atCrest(z, side), z, (400 + 800 * hj(k, 63 + si)) * Math.min(1, 0.3 + (P.Hc - P.base) / 1500), 3 + (hj(k, 65 + si) < 0.4 ? 1 : 0), hj(k, 67 + si) * 6.283))
       z += 5000 + 8000 * hj(k, 69 + si)
@@ -248,8 +261,9 @@ function ctxOf(def: MountainCourse): Ctx {
   const peakSum = (x: number, z: number) => { let s = 0; for (const p of peaks) s += peakH(p, x, z); return s }
   // The glaciers: from each pass, both sides; two more from cirques.
   // (A pass's: its floor 2.5 km wide, 250 m under its banks, on the pass's own swung line.)
-  for (const [z, side] of MTN_PASSES) glaciers.push({ z, side, pass: true, w: 2780, ph: 0 })
-  glaciers.push({ z: 52000, side: -1, pass: false, w: 1000, ph: 1.1 }, { z: 113000, side: 1, pass: false, w: 950, ph: 4.0 })
+  for (const [z, side, sw] of MTN_PASSES) glaciers.push({ z, side, pass: true, w: 2780, ph: 0, sw })
+  // (The east one from km 113 is CONCORDIA's slot now: region.ts.)
+  glaciers.push({ z: 52000, side: -1, pass: false, w: 1000, ph: 1.1, sw: 0 })
   // Cirques along the crest: under it on the valley's side, and on the outer side between them (staggered: the crest
   // between is a knife-edge).
   const cirque = (x: number, z: number, R: number, P: Row, aC: number, side: number) => {
@@ -261,7 +275,7 @@ function ctxOf(def: MountainCourse): Ctx {
       let z = HEAD + 1500 + (face > 0 ? 1300 : 0) + 1000 * hj(si, 21)
       for (let k = 0; z < (face < 0 ? 128000 : 125000); k++) {
         const P = rowOf(z, side, sOf(z, side), RT)
-        const skip = MTN_PASSES.some(([p, ps]) => ps === side && z > p - 3500 && z < p + PASS_SK + 7500) || (face > 0 && glaciers.some((g) => g.side === side && Math.abs(z - g.z) < 3000))
+        const skip = MTN_PASSES.some(([p, ps, sw]) => ps === side && Math.abs(z - p - (sw * PASS_SK) / 2) < PASS_SK / 2 + 7500) || (side > 0 && z > 110000 && z < 124000) || (face > 0 && glaciers.some((g) => g.side === side && Math.abs(z - g.z) < 3000))
         // (Scattered, 2–7 km apart, 0.8–2.5 km round: evenly spaced and alike they read as beads on a string.)
         let R = Math.min(0.75 * (P.Hc - P.base) + 300, 800 + 1700 * hj(k, 41 + si * 2 + (face > 0 ? 1 : 0)) ** 2)
         if (face < 0) R = Math.min(R, (P.C - P.au) / 1.05)
@@ -282,7 +296,7 @@ function ctxOf(def: MountainCourse): Ctx {
   for (const g of glaciers) {
     const P = rowOf(g.z, g.side, sOf(g.z, g.side), RT), d = Math.min(0.9 * P.D, REACH - 3500 - P.C)
     // (A pass's lobe's crown off its line: on it, a 20–60 m rise at the trough's exit made a blind kicker.)
-    lobes.push([lineX(g.z) + g.side * (P.C + d), g.pass ? g.z + PASS_SK + 2200 : gBend(g, d), 4200, 3000, 130])
+    lobes.push([lineX(g.z) + g.side * (P.C + d), g.pass ? g.z + g.sw * (PASS_SK + 2200) : gBend(g, d), 4200, 3000, 130])
   }
   for (const [si, side] of [[0, -1], [1, 1]])
     for (let k = 0; k < 3; k++) {
@@ -290,8 +304,9 @@ function ctxOf(def: MountainCourse): Ctx {
       const a = Math.min(REACH - 2600, P.C + 0.8 * P.D + 1200 + 1800 * hj(k, 33 + si)), S = 300 + 500 * hj(k, 35 + si)
       peaks.push(peak(lineX(z) + side * a, z, S, 3 + (k & 1), hj(k, 37 + si) * 6.283, 1.3 * S + 300, 1.3))
     }
-  // (And down the tail, where the walls have sunk, rock through the ice field either side.)
-  for (let k = 0; k < 9; k++) {
+  // (And down the tail, where the walls have sunk, rock through the ice field either side — not now: lone stamped
+  //  pyramids on the plain; the region's ranges stand there.)
+  for (let k = 0; k < 0; k++) {
     const side = k & 1 ? 1 : -1, z = 118000 + k * 5800 + 2500 * hj(k, 51), P = rowOf(z, side, sOf(z, side), RT)
     const a = Math.min(REACH - 2600, P.C + 800 + 7000 * hj(k, 53)), S = 250 + 450 * hj(k, 55)
     peaks.push(peak(lineX(z) + side * a, z, S, 3 + (k % 3 === 0 ? 1 : 0), hj(k, 57) * 6.283, 1.3 * S + 300, 1.3))
@@ -305,13 +320,16 @@ function ctxOf(def: MountainCourse): Ctx {
     shelfA.push(0.5 * (lo + hi))
   }
   const shelfS = shelfA.map((_, k) => { let t = 0, n = 0; for (let q = Math.max(0, k - 8); q <= Math.min(shelfA.length - 1, k + 8); q++) { t += shelfA[q]; n++ } return t / n })
-  const C: Ctx = { spec: { x0, z0, step, nx, nz, soft: 8, peak: 0.55 }, M, L, z1, lineX, cxH, Cref, rowOf, sOf, peaks, cirques, glaciers, lobes, shelfS }
+  // The region round it: 120 m, the massif's own frame.
+  const RX0 = REGION.x0 * 1000, RX1 = REGION.x1 * 1000, RZ0 = REGION.z0 * 1000, RZ1 = REGION.z1 * 1000, rstep = 2 * step
+  const rspec: MountainSpec = { x0: RX0, z0: RZ0, step: rstep, nx: Math.round((RX1 - RX0) / rstep) + 1, nz: Math.round((RZ1 - RZ0) / rstep) + 1, soft: 4, peak: 0.55 }
+  const C: Ctx = { rspec, spec: { x0, z0, step, nx, nz, soft: 8, peak: 0.55 }, M, L, z1, lineX, cxH, Cref, rowOf, sOf, peaks, cirques, glaciers, lobes, shelfS }
   CTX.set(def.id, C)
   return C
 }
 
-/** Where a course's mountain tile lies (cheap: no heights). */
-export function mountainSpec(def: MountainCourse): MountainSpec { return ctxOf(def).spec }
+/** Where a course's mountain tile lies — its fine grid, or the region's (cheap: no heights). */
+export function mountainSpec(def: MountainCourse, grid: MountainGrid = 'fine'): MountainSpec { const X = ctxOf(def); return grid === 'fine' ? X.spec : X.rspec }
 
 // The erosion filter (after Clay John's "eroded terrain noise"): in each octave, stripes running straight down the
 // slope — cosines along the contour — jittered cell by cell and blended; the next octave's run down the slope as the
@@ -344,10 +362,15 @@ function eros(px: number, pz: number, dx: number, dz: number, sd: number, ridged
 
 const FINE: [number, number][] = [[700, 103], [330, 107]]
 
-/** A course's mountain, rows `ja` … `jb` (of its spec's `nz`): their heights, row after row. Each band is built whole
+/** A course's mountain, rows `ja` … `jb` of one of its grids: their heights, row after row. Each band is built whole
  *  (it needs five rows either side), so the bands of a tile join exactly. */
-export function mountainRows(def: MountainCourse, ja: number, jb: number): Float32Array {
-  const X = ctxOf(def), { M, L, z1, lineX, cxH, Cref, rowOf, sOf } = X, { x0, z0, step, nx, nz } = X.spec
+export function mountainRows(def: MountainCourse, ja: number, jb: number, grid: MountainGrid = 'fine'): Float32Array {
+  const X = ctxOf(def), { M, L, z1, lineX, cxH, Cref, rowOf, sOf } = X, G = grid === 'fine' ? X.spec : X.rspec, { x0, z0, step, nx, nz } = G
+  const F = X.spec, fx1 = F.x0 + (F.nx - 1) * F.step, fz1 = F.z0 + (F.nz - 1) * F.step, fine = grid === 'fine'
+  // (The weight: the fine grid's share of H here.)
+  const wOf = (x: number, z: number) => sst(0, PART, Math.min(x - F.x0, fx1 - x, z - F.z0, fz1 - z))
+  // (Worked on every other cell on the fine grid, every cell on the region's: its finest stripes stay ≥ 5 cells.)
+  const ES = step < 100 ? 2 : 1, sk = step / 60
   // (Five rows either side: the erosion's slopes reach two rows, the odd rows blend from the even ones beside, and the
   //  last two passes each read a cell's neighbours.)
   const ra = Math.max(0, ja - 5), rb = Math.min(nz, jb + 5), NR = rb - ra
@@ -356,6 +379,30 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
   const B = new Float32Array(NR * nx), E = new Float32Array(NR * nx), A = new Float32Array(NR * nx), S = new Float32Array(NR * nx)
   // (The wall's first 180 m left out of the smoothing: it carries the floor's serac steps out to their ends.)
   const edge = new Uint8Array(NR * nx)
+  // (Each cell's share of H, for the smooth things laid over it after erosion.)
+  const SH = new Float32Array(NR * nx)
+  // The region's land first (region.ts), on its own: on the fine grid only every other cell of every other row (it's
+  // shaped at 120 m), the rest blended from those — a quarter of the work.
+  const RS = step < 100 ? 2 : 1, RG = new Float32Array(NR * nx), RGE = new Float32Array(NR * nx)
+  for (let r = 0; r < NR; r++) {
+    const j = ra + r
+    if (RS === 2 && j & 1) continue
+    const z = z0 + j * step
+    regionRow(z)
+    for (let i = 0; i < nx; i += RS) { const q = r * nx + i; RG[q] = regionAt(x0 + i * step, z); RGE[q] = regionE }
+  }
+  if (RS === 2) for (let r = 0; r < NR; r++) {
+    const j = ra + r, ev = !(j & 1)
+    for (let i = 0; i < nx; i++) {
+      const q = r * nx + i, ip = i + 1 < nx ? 1 : 0
+      if (ev && !(i & 1)) continue
+      if (ev) { RG[q] = 0.5 * (RG[q - 1] + RG[q + ip]); RGE[q] = 0.5 * (RGE[q - 1] + RGE[q + ip]) }
+      else if (r > 0 && r < NR - 1) {
+        if (!(i & 1)) { RG[q] = 0.5 * (RG[q - nx] + RG[q + nx]); RGE[q] = 0.5 * (RGE[q - nx] + RGE[q + nx]) }
+        else { RG[q] = 0.25 * (RG[q - nx - 1] + RG[q - nx + ip] + RG[q + nx - 1] + RG[q + nx + ip]); RGE[q] = 0.25 * (RGE[q - nx - 1] + RGE[q - nx + ip] + RGE[q + nx - 1] + RGE[q + nx + ip]) }
+      }
+    }
+  }
   const R0 = newRow(), R1 = newRow(), RT = newRow()
   const pk: Peak[] = [], cq: Cirque[] = [], gl: Glacier[] = [], lb: Lobe[] = []
   // (The rows of a pass's frame, by z′ to 5 m: each cell of its band takes one.)
@@ -370,32 +417,43 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
   }
   for (let r = 0; r < NR; r++) {
     const j = ra + r, z = z0 + j * step
-    const head = z < HEAD
+    const head = z < HEAD, inZ = z > F.z0 && z < fz1
     const cx = head ? cxH : lineX(z)
-    if (!head) { rowOf(z, -1, sOf(z, -1), R0); rowOf(z, 1, sOf(z, 1), R1) }
+    if (!head && inZ) { rowOf(z, -1, sOf(z, -1), R0); rowOf(z, 1, sOf(z, 1), R1) }
     // (What reaches this row.)
     pk.length = cq.length = gl.length = lb.length = 0
     for (const p of X.peaks) if (Math.abs(z - p.z) < p.reach) pk.push(p)
     for (const c of X.cirques) if (Math.abs(z - c.z) < 1.3 * c.R) cq.push(c)
-    for (const g of X.glaciers) if (Math.abs(z - g.z - (g.pass ? PASS_SK / 2 : 0)) < (g.pass ? PASS_SK / 2 : 900) + 2.2 * 1.6 * g.w) gl.push(g)
+    for (const g of X.glaciers) if (Math.abs(z - g.z - (g.sw * PASS_SK) / 2) < (g.pass ? PASS_SK / 2 : 900) + 2.2 * 1.6 * g.w) gl.push(g)
     // (Which passes' bands reach this row, each side.)
-    let bandL = -1, bandR = -1
-    for (const [zp, ps] of MTN_PASSES) if (z > zp - 15000 && z < zp + PASS_SK + 15000) { if (ps > 0) bandR = zp; else bandL = zp }
+    let bandL = -1, bandR = -1, swL = 1, swR = 1
+    for (const [zp, ps, sw] of MTN_PASSES) if (Math.abs(z - zp - (sw * PASS_SK) / 2) < PASS_SK / 2 + 15000) { if (ps > 0) { bandR = zp; swR = sw } else { bandL = zp; swL = sw } }
     const sh = !head && z > SHELF.z0 - 4000 && z < SHELF.z1 + 4000
     const shA = sh ? (() => { const f = (z - SHELF.z0 + 6000) / 500, k = Math.min(X.shelfS.length - 2, Math.max(0, Math.floor(f))), t = f - k; return X.shelfS[k] + (X.shelfS[k + 1] - X.shelfS[k]) * c01(t) })() : 0
     const shK = sh ? sst(SHELF.z0 - 4000, SHELF.z0, z) * (1 - sst(SHELF.z1, SHELF.z1 + 4000, z)) : 0, shH = shelfH(z)
     for (const l of X.lobes) if (Math.abs(z - l[1]) < l[2]) lb.push(l)
     // (Behind the release zone the massif's back falls to the plain; past the finish its walls sink and the valley ends.)
-    const endK = sst(z0, z0 + 3000, z) * (1 - sst(L + 6000, z1 - 2000, z))
+    const endK = sst(F.z0, F.z0 + 3000, z) * (1 - sst(L + 6000, z1 - 2000, z))
     for (let i = 0; i < nx; i++) {
       const x = x0 + i * step, q = r * nx + i
+      // (This grid's share here: none, nothing to do.)
+      const inF = inZ && x > F.x0 && x < fx1, wk = inF ? wOf(x, z) : 0, share = fine ? wk : 1 - wk
+      if (share <= 0) {
+        // (The region's cells in the fine grid's core: marked, so neither erosion nor smoothing reads their zeros.)
+        if (!fine) E[q] = -1
+        continue
+      }
+      SH[q] = share
+      // The massif (inside the fine grid), then the region's land joined to it (region.ts).
+      let mB = 0, mE = 0, mA = 0, nearA = 1e9, nearHalf = 0
+      massif: if (inF) {
       let a: number, side: number, s: number, P: Row
       if (!head) {
         side = x >= cx ? 1 : -1; a = Math.abs(x - cx); s = sOf(z, side); P = side > 0 ? R1 : R0
         // In a pass's band, off the floor: the row of the pass's own frame.
         const zp = side > 0 ? bandR : bandL
         if (zp >= 0 && a > P.half + 200) {
-          const zf = passFrame(z, zp, passSk(a, P.half))
+          const zf = passFrame(z, zp, (side > 0 ? swR : swL) * passSk(a, P.half))
           if (Math.abs(zf - z) > 0.5) { P = frameRow(zf, side); s = sOf(zf, side) }
         }
       }
@@ -407,7 +465,8 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
       // The floor: a shallow trough (its middle lowest), rolling a few metres — snow, not moguls — and its own steps.
       const v = P.base - 36 + 36 * Math.min(1, (a / P.half) ** 2) + 4 * vn(x / 520, z / 520, 7) + (M.floor ? M.floor(z, a, P.half) : 0)
       // (The floor: nothing but itself — E < 0 marks it.)
-      if (a <= P.as) { B[q] = v * endK; E[q] = -1; continue }
+      if (a <= P.as) { B[q] = v * endK * share; E[q] = -1; continue }
+      nearA = a; nearHalf = P.half
       const isIn = a < P.C, d = a - P.C
       if (a < P.as + 180) edge[q] = 1
       // (Past the apron nothing but a nunatak or a lobe: skip the rest unless one reaches this cell.)
@@ -415,7 +474,7 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
         let near = false
         for (const p of pk) if (Math.abs(x - p.x) < p.reach) { near = true; break }
         if (!near) for (const l of lb) if (Math.abs(x - l[0]) < 1.25 * l[3]) { near = true; break }
-        if (!near) continue
+        if (!near) break massif
       }
       const fl = v - P.base
       let hh: number, er: number
@@ -462,7 +521,7 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
       // The glaciers: U-troughs down the outer flank (their floors smooth ice: little erosion).
       if (!isIn) for (const g of gl) {
         if (g.side !== side) continue
-        const w = g.w * (1 + (g.pass ? 0.25 : 0.6) * sst(0.3 * P.D, P.D, d)), dz = Math.abs(z - (g.pass ? g.z + passSk(a, P.half) : gBend(g, d)))
+        const w = g.w * (1 + (g.pass ? 0.25 : 0.6) * sst(0.3 * P.D, P.D, d)), dz = Math.abs(z - (g.pass ? g.z + g.sw * passSk(a, P.half) : gBend(g, d)))
         if (dz > 2.2 * w) continue
         const dep = (g.pass ? 250 : 230) * sst(g.pass ? 0 : 700, g.pass ? 1500 : 2600, d) * (1 - 0.6 * sst(0.6 * P.D, 0.95 * P.D, d)) + 15
         // (Its ice and moraines end at its lobe: run on, the moraines drew two straight lines across the plain.)
@@ -501,19 +560,27 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
       }
       // The finest gullies (under the erosion's), and broken rock — rougher the steeper (the shape's slope here).
       const sl = Math.abs(prof(P, a + 40) - prof(P, a - 40)) / 80
-      let fine = 0
+      let fn = 0
       if (sl > 0.06) {
         // (Not on the crest's last few hundred metres: they cut its line into a row of even teeth.)
         // (In patches: everywhere at once they were a uniform corrugation down the lower walls.)
         const m = Math.min(1.3, sl) * sst(P.half, P.half + 400, a) * sst(150, 600, Math.abs(a - P.C)) * 0.085 * (0.3 + 0.7 * c01(0.5 + vn(s / 5000, a / 5000, 97))), sg = s + 500 * vn(s / 2100, a / 2100, 95)
-        for (const [lam, sd] of FINE) { const c = Math.max(0, 1 - 3 * Math.abs(vn(sg / lam, a / (2.6 * lam), sd))); fine -= m * lam * c * Math.sqrt(c) }
+        for (const [lam, sd] of FINE) { if (lam < 4 * step) continue; const c = Math.max(0, 1 - 3 * Math.abs(vn(sg / lam, a / (2.6 * lam), sd))); fn -= m * lam * c * Math.sqrt(c) }
       }
       // (Softer on the crest: its 200 m octave sawed a knife-edge into even teeth.)
-      fine += 120 * fbmR(x / 420, z / 420, 2, 53) * (0.3 + 0.7 * Math.min(1, sl)) * (isIn ? sst(P.as, P.C, a) : c01(hh / (0.4 * P.Hc))) * (0.3 + 0.7 * sst(100, 700, Math.abs(a - P.C)))
-      fine *= 1 - shm
-      // (Inside the tile's edge.)
-      const k = endK * (1 - sst(REACH - 1800, REACH - 200, a))
-      B[q] = hh * k; E[q] = er * k; A[q] = fine * k
+      fn += 120 * fbmR(x / 420, z / 420, step < 100 ? 2 : 1, 53) * (0.3 + 0.7 * Math.min(1, sl)) * (isIn ? sst(P.as, P.C, a) : c01(hh / (0.4 * P.Hc))) * (0.3 + 0.7 * sst(100, 700, Math.abs(a - P.C)))
+      fn *= 1 - shm
+      mB = hh * endK; mE = er * endK; mA = fn * endK
+      }
+      // (None within 300 m of AVALANCHE's floor's edge, fading in over 1.2 km.)
+      const rr = RG[q] * (nearA < 1e8 ? sst(nearHalf + 300, nearHalf + 1500, nearA) : 1), rE = RGE[q]
+      let b = mB, e = mE, ra2 = mA
+      if (rr > 0) {
+        // (Where it stands over the massif it's the ground — and its erosion's and rock's.)
+        const t = c01(0.5 + (rr - mB) / 300)
+        b = smax(mB, rr, 150); e = mE + (rE - mE) * t; ra2 = mA * (1 - t) + 60 * fbmR(x / 420, z / 420, 1, 57) * c01(rr / 1500) * t
+      }
+      B[q] = b * share; E[q] = e * share; A[q] = ra2 * share
     }
   }
   // The erosion, on the even cells of the even rows (of the whole tile: every band agrees) where it has depth: the
@@ -521,12 +588,12 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
   const SL = 1.2, BR = 1.2
   for (let r = 1; r < NR - 1; r++) {
     const j = ra + r
-    if (j & 1) continue
+    if (ES === 2 && j & 1) continue
     const z = z0 + j * step
-    for (let i = 2; i < nx - 2; i += 2) {
+    for (let i = 2; i < nx - 2; i += ES) {
       const q = r * nx + i
       // (The erosion's reach: two cells round, so the odd cells between blend from it.)
-      if (E[q] <= 0 && E[q - 2] <= 0 && E[q + 2] <= 0 && (r < 2 || E[q - 2 * nx] <= 0) && (r >= NR - 2 || E[q + 2 * nx] <= 0)) continue
+      if (E[q] <= 0 && E[q - ES] <= 0 && E[q + ES] <= 0 && (r < ES || E[q - ES * nx] <= 0) && (r >= NR - ES || E[q + ES * nx] <= 0)) continue
       // (Each way the steeper side's, over two cells: on a knife-edge the two sides cancel — level, so spared — and
       //  every crest cell stood up out of its eroded flanks, a comb of needles.)
       const q2 = r >= 2 && r < NR - 2 ? 2 * nx : nx, s2 = q2 === nx ? 1 : 2
@@ -555,7 +622,7 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
     }
   }
   // The odd cells: blended from their even neighbours.
-  for (let r = 0; r < NR; r++) {
+  if (ES === 2) for (let r = 0; r < NR; r++) {
     const j = ra + r, ev = !(j & 1)
     for (let i = 0; i < nx; i++) {
       const q = r * nx + i, ip = i + 1 < nx ? 1 : 0
@@ -573,6 +640,15 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
   // neighbours, or sunk under them, brought to within 20 m of them. The floor is its own.
   const V0 = new Float32Array(NR * nx)
   for (let q = 0; q < NR * nx; q++) V0[q] = E[q] < 0 ? B[q] : B[q] + Math.max(S[q] + A[q], -0.6 * B[q])
+  // The region's smooth things over it all: CONCORDIA's slot, the lake, lobes, moraines, drumlins, the apron lane.
+  for (let r = 0; r < NR; r++) {
+    const z = z0 + (ra + r) * step, lx = lineX(Math.max(0, z)), half = M.half(Math.min(L, Math.max(0, z)))
+    for (let i = 0; i < nx; i++) {
+      const q = r * nx + i, x = x0 + i * step, sh = SH[q]
+      if (E[q] < 0 || sh < 1e-3 || !regionPostAt(x, z)) continue
+      V0[q] = regionPost(V0[q] / sh, x, z, Math.abs(x - lx), half) * sh
+    }
+  }
   // (First, no cell more than 14 m over its eight neighbours' mean: a ridge across the mesh's quad diagonals dipped
   //  at every quad — a saw down every backlit crest — wherever its cells stood sharper than that over their sides.)
   const V = new Float32Array(NR * nx)
@@ -581,7 +657,7 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
       const q = r * nx + i
       if (E[q] < 0 || edge[q] || r === 0 || r === NR - 1 || i === 0 || i === nx - 1) { V[q] = V0[q]; continue }
       const m8 = (V0[q - nx - 1] + V0[q - nx] + V0[q - nx + 1] + V0[q - 1] + V0[q + 1] + V0[q + nx - 1] + V0[q + nx] + V0[q + nx + 1]) / 8
-      V[q] = Math.min(V0[q], m8 + 14)
+      V[q] = Math.min(V0[q], m8 + 14 * sk)
     }
   const out = new Float32Array((jb - ja) * nx), OFF = [-nx - 1, -nx, -nx + 1, -1, 1, nx - 1, nx, nx + 1]
   for (let j = ja; j < jb; j++)
@@ -592,15 +668,15 @@ export function mountainRows(def: MountainCourse, ja: number, jb: number): Float
         let lo = Infinity, hi = -Infinity
         for (const o of OFF) { const u = V[q + o]; if (u < lo) lo = u; if (u > hi) hi = u }
         v = (4 * v + 2 * (V[q - 1] + V[q + 1] + V[q - nx] + V[q + nx]) + V[q - nx - 1] + V[q - nx + 1] + V[q + nx - 1] + V[q + nx + 1]) / 16
-        v = Math.min(hi + 20, Math.max(lo - 20, v))
+        v = Math.min(hi + 20 * sk, Math.max(lo - 20 * sk, v))
       }
       out[(j - ja) * nx + i] = v > 0.5 ? v : 0
     }
   return out
 }
 
-/** The whole tile, on this thread. */
-export function mountainTile(def: MountainCourse): MountainTile {
-  const sp = mountainSpec(def)
-  return { ...sp, h: mountainRows(def, 0, sp.nz) }
+/** A whole grid, on this thread. */
+export function mountainTile(def: MountainCourse, grid: MountainGrid = 'fine'): MountainTile {
+  const sp = mountainSpec(def, grid)
+  return { ...sp, h: mountainRows(def, 0, sp.nz, grid) }
 }
