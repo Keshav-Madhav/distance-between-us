@@ -1,4 +1,5 @@
 import { DataTexture, FloatType, NearestFilter, RedFormat, Vector4 } from 'three'
+import { REBASE } from './config'
 
 /** Climbing out to space (src/space.ts): x the radius where the flat world dissolves into the planet
  *  (0 = off), y how much of all of it is gone (0…1), z climbing (0…1: the haze thins, the ground bends
@@ -196,6 +197,10 @@ export function setLand2(t: { x0: number; z0: number; step: number; nx: number; 
   MOUND_U.uLand2FFN.value.set(cc.fnx, cc.fnz, t.step * 16, 0)
 }
 export function land2On(on: boolean): void { LAND2.on = on && !!LAND2.h; MOUND_U.uLand2Box.value.w = LAND2.on ? 1 : 0; MOUND_U.uLand2RBox.value.w = LAND2.on && LAND2.r ? 1 : 0 }
+/** A point brought to the copy of it nearest a tile's middle, the world repeating every REBASE: the free mountain's
+ *  region reaches past REBASE/2 (to ~212 km east), and the wrap moved you to its other side — where, read as it was, the
+ *  tile wasn't: the mountain vanished under you at its peaks, and came back when you crossed again. */
+const wrapNear = (x: number, o: number, size: number) => x - REBASE * Math.round((x - o - size / 2) / REBASE)
 const bilin = (H: Float32Array, nx: number, nz: number, fx: number, fz: number): number => {
   if (fx < 0 || fz < 0 || fx >= nx - 1 || fz >= nz - 1) return 0
   const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, q = iz * nx + ix
@@ -208,7 +213,10 @@ export function land2H(x: number, z: number): number {
   const H = LAND2.h
   if (!LAND2.on || !H) return 0
   const R = LAND2.r
-  return bilin(H, LAND2.nx, LAND2.nz, (x - LAND2.x0) / LAND2.step, (z - LAND2.z0) / LAND2.step) + (R ? bilin(R.h, R.nx, R.nz, (x - R.x0) / R.step, (z - R.z0) / R.step) : 0)
+  const L = LAND2, fx = wrapNear(x, L.x0, (L.nx - 1) * L.step), fz = wrapNear(z, L.z0, (L.nz - 1) * L.step)
+  let h = bilin(H, L.nx, L.nz, (fx - L.x0) / L.step, (fz - L.z0) / L.step)
+  if (R) h += bilin(R.h, R.nx, R.nz, (wrapNear(x, R.x0, (R.nx - 1) * R.step) - R.x0) / R.step, (wrapNear(z, R.z0, (R.nz - 1) * R.step) - R.z0) / R.step)
+  return h
 }
 
 /** The gorge's land tile (src/land.ts): heights above the ground, sampled bilinearly — here and in GLSL the
@@ -376,9 +384,11 @@ uniform sampler2D tLand2RFF;
 uniform vec4 uLand2RBox;
 uniform vec4 uLand2RN;
 uniform vec4 uLand2RFFN;
+/** p brought to the copy of it nearest a tile's middle (the world repeats every REBASE — see wrapNear). */
+vec2 wrapNear(vec2 p, vec2 o, vec2 size) { return p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * size) / ${REBASE.toFixed(1)} + 0.5); }
 /** A tile's bilinear height at p: its origin and cell, its size. */
 float tileAt(sampler2D tx, vec2 o, float cell, vec2 n, vec2 p) {
-  vec2 f = (p - o) / cell;
+  vec2 f = (wrapNear(p, o, cell * (n - 1.0)) - o) / cell;
   if (f.x < 0.0 || f.y < 0.0 || f.x >= n.x - 1.0 || f.y >= n.y - 1.0) return 0.0;
   ivec2 i = ivec2(floor(f));
   vec2 t = f - vec2(i);
@@ -402,7 +412,7 @@ float land2H(vec2 p) {
 float land2HF(vec2 p) {
   #ifdef LAND2
   if (uLand2Box.w < 0.5) return 0.0;
-  vec2 f = (p - uLand2Box.xy) / (uLand2Box.z * 4.0);
+  vec2 f = (wrapNear(p, uLand2Box.xy, uLand2Box.z * (uLand2N.xy - 1.0)) - uLand2Box.xy) / (uLand2Box.z * 4.0);
   if (f.x < 0.0 || f.y < 0.0 || f.x >= uLand2N.z - 1.0 || f.y >= uLand2N.w - 1.0) return uLand2RBox.w > 0.5 ? tileAt(tLand2RF, uLand2RBox.xy, uLand2RBox.z * 2.0, uLand2RN.zw, p) * smoothstep(0.5, 8.0, land2H(p)) : 0.0;
   ivec2 i = ivec2(floor(f));
   vec2 t = f - vec2(i);
@@ -437,7 +447,7 @@ float landFFat(sampler2D tx, vec4 box, vec4 n, vec2 p) {
 }
 float land2HFF(vec2 p) {
   #ifdef LAND2
-  return landFFat(tLand2FF, uLand2Box, uLand2FFN, p) + landFFat(tLand2RFF, uLand2RBox, uLand2RFFN, p);
+  return landFFat(tLand2FF, uLand2Box, uLand2FFN, wrapNear(p, uLand2Box.xy, uLand2FFN.z * (uLand2FFN.xy - 1.0))) + landFFat(tLand2RFF, uLand2RBox, uLand2RFFN, wrapNear(p, uLand2RBox.xy, uLand2RFFN.z * (uLand2RFFN.xy - 1.0)));
   #else
   return 0.0;
   #endif
