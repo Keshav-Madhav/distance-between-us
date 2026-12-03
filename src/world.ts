@@ -2,8 +2,11 @@
 // coarse far, each snapped to its own grid so nothing swims), shader-wrapped pebbles, CPU-wrapped
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
-import { TILE } from './config'
-import { BIOME, CRATER_U, groundBase, groundH, LIGHT, MOUND_U, SUN_DIR, WORLD_FADE } from './terrain'
+import { REBASE, TILE } from './config'
+import { BIOME, CRATER_U, groundBase, groundH, LAND2, LIGHT, MOUND_U, SUN_DIR, WORLD_FADE } from './terrain'
+/** Where the painted ranges on the horizon give way to real ones (mountains()): the direction from the camera to POLAR
+ *  SHELF's mountain region (xy), the cosine of its half-width as seen from here (z), on (w). */
+const BACK_MASK = { value: new THREE.Vector4(0, 0, 1, 0) }
 import { ICE_VARIANTS, iceGeometry } from './ice'
 import { LAVA_VARIANTS, lavaGeometry } from './lava'
 import { FOREST_VARIANTS, forestGeometry } from './forest'
@@ -214,7 +217,13 @@ function mountains(): THREE.Mesh {
   const n1 = (x: number, s: number) => Math.sin(x * 3 + s) * 0.5 + Math.sin(x * 7.3 + s * 2) * 0.25 + Math.sin(x * 17.1 + s * 3) * 0.14 + Math.sin(x * 41 + s) * 0.07 + Math.sin(x * 97 + s * 5) * 0.03
   // Ridged: sharp crests (1 − |noise|), so peaks are peaks, not hills.
   const ridged = (x: number, s: number) => 1 - Math.abs(Math.sin(x * 5.3 + s) * 0.6 + Math.sin(x * 13.7 + s * 1.7) * 0.3 + Math.sin(x * 29 + s * 2.3) * 0.1)
-  const height = (a: number, L: (typeof layers)[number]) => 150 + Math.max(0, 0.25 + n1(a, L.seed) * 0.45 + ridged(a, L.seed + 3) * 0.55 - 0.3) * 1100 * L.amp
+  const H = (a: number, L: (typeof layers)[number]) => 150 + Math.max(0, 0.25 + n1(a, L.seed) * 0.45 + ridged(a, L.seed + 3) * 0.55 - 0.3) * 1100 * L.amp
+  // (Its waves aren't whole turns, so the ring didn't close: due east the ranges stopped in a sheer cliff. The last 20°
+  //  hand over to the first.)
+  const height = (a: number, L: (typeof layers)[number]) => {
+    const t = Math.min(1, Math.max(0, (a - (Math.PI * 2 - 0.35)) / 0.35)), w = t * t * (3 - 2 * t)
+    return H(a, L) * (1 - w) + H(a - Math.PI * 2, L) * w
+  }
   for (const L of layers) {
     const start = pos.length / 3
     for (let i = 0; i <= seg; i++) {
@@ -241,11 +250,12 @@ function mountains(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     depthWrite: false,
-    uniforms: { ...MOUND_U, ...WORLD_FADE },
+    uniforms: { ...MOUND_U, ...WORLD_FADE, uBackMask: BACK_MASK },
     vertexShader: /* glsl */ `
       attribute vec2 aT;
       attribute vec2 aH;
       uniform vec4 uWorldFade;
+      uniform vec4 uBackMask;
       varying vec2 vT;
       varying vec2 vH;
       varying vec3 vDir;
@@ -254,6 +264,9 @@ function mountains(): THREE.Mesh {
         // Climbing: the far ranges sink below the horizon (dithering them away left a pepper of holes).
         vec3 ps = position;
         ps.y = mix(ps.y, -0.02 * length(ps.xz), uWorldFade.w);
+        // (Sunk where the real mountains stand, toward POLAR SHELF's region: drawn at the back of everything, the painted
+        //  ranges and their tree line came out over the real ones.)
+        if (uBackMask.w > 0.5) ps.y = mix(ps.y, -400.0, smoothstep(uBackMask.z - 0.08, uBackMask.z + 0.02, dot(normalize(ps.xz), uBackMask.xy)));
         vDir = ps;
         vec4 p = projectionMatrix * modelViewMatrix * vec4(ps, 1.0);
         gl_Position = p.xyww;
@@ -342,8 +355,24 @@ function ringGeometry(spacing: number, cells: number, hole: number): THREE.Buffe
       const a = j * n + i
       idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1)
     }
+  // A skirt hung from its outer edge (aSkirt 1: dropped uSkirt metres in the shader), both ways round: where the next,
+  // coarser ring stands lower than this one's edge — over mountains by hundreds of metres — the sky showed through a
+  // crack between them.
+  const base = n * n, edge: number[] = []
+  for (let i = 0; i < n; i++) edge.push(i)
+  for (let j = 1; j < n; j++) edge.push(j * n + n - 1)
+  for (let i = n - 2; i >= 0; i--) edge.push((n - 1) * n + i)
+  for (let j = n - 2; j > 0; j--) edge.push(j * n)
+  const all = new Float32Array((base + edge.length) * 3), skirt = new Float32Array(base + edge.length)
+  all.set(pos)
+  for (let k = 0; k < edge.length; k++) { all.set(pos.subarray(edge[k] * 3, edge[k] * 3 + 3), (base + k) * 3); skirt[base + k] = 1 }
+  for (let k = 0; k < edge.length; k++) {
+    const a = edge[k], b = edge[(k + 1) % edge.length], sa = base + k, sb = base + ((k + 1) % edge.length)
+    idx.push(a, b, sa, b, sb, sa, a, sa, b, b, sa, sb)
+  }
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('position', new THREE.BufferAttribute(all, 3))
+  g.setAttribute('aSkirt', new THREE.BufferAttribute(skirt, 1))
   g.setIndex(idx)
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
   return g
@@ -379,11 +408,14 @@ const RING2_C = { value: new THREE.Vector2() }
 function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     defines: mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {},
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, uSnap: snap, uDrop: { value: drop }, tRock: TEX.tRock, uRing2C: RING2_C },
+    // (uSkirt: how far its edge's skirt hangs — ringGeometry. A ring's own: each spacing, its own gaps.)
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
       uniform float uDrop;
+      uniform float uSkirt;
+      attribute float aSkirt;
       varying vec3 vW;
       varying vec3 vN;
       varying float vH;
@@ -480,7 +512,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           }
           vRiver *= (1.0 - smoothstep(1.0, 12.0, vLand)) * (1.0 - smoothstep(4.0, 30.0, lm));
         }
-        vec3 w = vec3(xz.x, h - uDrop * smoothstep(0.0, 400.0, d), xz.y);
+        vec3 w = vec3(xz.x, h - uDrop * smoothstep(0.0, 400.0, d) - aSkirt * uSkirt, xz.y);
         // Climbing (src/space.ts): the ground bends away to the planet's curvature, so its edge meets
         // the planet drawn behind it. (Zero on the ground: nothing changes there.)
         w.y -= uWorldFade.z * d * d / ${(2 * PLANET_R).toFixed(1)};
@@ -1877,6 +1909,7 @@ export class World {
     for (const [step, cells, hole, drop] of specs) {
       const snap = step === 60 ? RING2_C : { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(step, cells, hole), terrainMaterial(this.ground, snap, drop, step === 400 ? 1 : 0))
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = step === 400 ? 1800 : step === 60 ? 900 : 250
       mesh.frustumCulled = false
       this.rings.push({ mesh, snap, step: step * 2 })
       this.group.add(mesh)
@@ -1889,6 +1922,7 @@ export class World {
       // whole height function three times, and the 12.5 m ring was a third of a weak GPU's frame.)
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(25, 128, 0), terrainMaterial(this.ground, snap, 0, 0))
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 300
       mesh.frustumCulled = false
       mesh.visible = false
       this.ringNearLow = mesh
@@ -1900,6 +1934,7 @@ export class World {
       //  near ring where the two overlap, 1.5–1.6 km out.)
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(120, 200, 1500), terrainMaterial(this.ground, snap, 3, 0))
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 1000
       mesh.frustumCulled = false
       mesh.visible = false
       this.ringMidLow = mesh
@@ -1912,6 +1947,7 @@ export class World {
     {
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(1200, 100, 22200), terrainMaterial(this.ground, snap, 12, 2))
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 3000
       mesh.frustumCulled = false
       this.farLand = mesh
       mesh.visible = false
@@ -1923,6 +1959,7 @@ export class World {
     {
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(3600, 84, 60000), terrainMaterial(this.ground, snap, 30, 2, true))
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 4000
       mesh.frustumCulled = false
       this.ultraLand = mesh
       mesh.visible = false
@@ -2368,6 +2405,25 @@ export class World {
   update(cam: THREE.Vector3, time: number, view?: THREE.PerspectiveCamera, vel?: THREE.Vector3): void {
     this.sky.position.copy(cam)
     this.hills.position.set(cam.x, 0, cam.z)
+    {
+      // The painted ranges give way to the real ones (BACK_MASK): toward the mountain's region (its nearest copy in the
+      // world's wrap), over its whole width as seen from here — all round, once you're inside it.
+      // Only once they're near enough to see through the haze (the region's box within ~45 km): farther, the painted
+      // ones stand in for them (masked from the spawn, ~80 km off, that horizon was empty).
+      const R = LAND2.r ?? (LAND2.h ? LAND2 : null), M = BACK_MASK.value
+      M.w = 0
+      if (LAND2.on && R) {
+        const w = (R.nx - 1) * R.step, h = (R.nz - 1) * R.step
+        // (Its mountains, not its whole box: the land stands in roughly its middle 80%.)
+        let cx = R.x0 + w / 2 - cam.x, cz = R.z0 + h / 2 - cam.z
+        cx -= REBASE * Math.round(cx / REBASE); cz -= REBASE * Math.round(cz / REBASE)
+        const hx = 0.4 * w, hz = 0.4 * h, ex = Math.max(0, Math.abs(cx) - hx), ez = Math.max(0, Math.abs(cz) - hz), edge = Math.hypot(ex, ez)
+        if (edge < 45000) {
+          const D = Math.hypot(cx, cz), rad = Math.hypot(hx, hz)
+          M.set(cx / Math.max(1, D), cz / Math.max(1, D), D > rad ? Math.cos(Math.asin(rad / D)) : -1.2, 1)
+        }
+      }
+    }
     this.deck.position.set(cam.x, 2600, cam.z)
     const sm = this.sky.material as THREE.ShaderMaterial
     sm.uniforms.uTime.value = time

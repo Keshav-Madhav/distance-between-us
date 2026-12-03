@@ -377,7 +377,11 @@ export function regionPost(h: number, xm: number, zm: number, nearLine: number, 
         if (z > zl - 3 && z < zl) r += A * ((z - zl + 3) / 3)
         else if (z >= zl && z < zl + 0.2) r += A * (1 - (z - zl) / 0.2)
       }
-      h += (apronFloor(z) + r + 6 * fbmR(x / 1.3, z / 1.3, 2, 95) - h) * k
+      // (Cut into the slope only, its rollers on what's left: filled up to grade where the ground was low, it stood out of
+      //  the plain as a flat embankment with straight edges.)
+      const tgt = apronFloor(z) + 6 * fbmR(x / 1.3, z / 1.3, 2, 95)
+      if (h > tgt) h += (tgt - h) * k
+      h += r * k
     }
   }
   return Math.max(0, h)

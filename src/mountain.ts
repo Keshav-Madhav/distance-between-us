@@ -322,8 +322,8 @@ function ctxOf(def: MountainCourse): Ctx {
   const shelfS = shelfA.map((_, k) => { let t = 0, n = 0; for (let q = Math.max(0, k - 8); q <= Math.min(shelfA.length - 1, k + 8); q++) { t += shelfA[q]; n++ } return t / n })
   // The region round it: 120 m, the massif's own frame.
   const RX0 = REGION.x0 * 1000, RX1 = REGION.x1 * 1000, RZ0 = REGION.z0 * 1000, RZ1 = REGION.z1 * 1000, rstep = 2 * step
-  const rspec: MountainSpec = { x0: RX0, z0: RZ0, step: rstep, nx: Math.round((RX1 - RX0) / rstep) + 1, nz: Math.round((RZ1 - RZ0) / rstep) + 1, soft: 4, peak: 0.55 }
-  const C: Ctx = { rspec, spec: { x0, z0, step, nx, nz, soft: 8, peak: 0.55 }, M, L, z1, lineX, cxH, Cref, rowOf, sOf, peaks, cirques, glaciers, lobes, shelfS }
+  const rspec: MountainSpec = { x0: RX0, z0: RZ0, step: rstep, nx: Math.round((RX1 - RX0) / rstep) + 1, nz: Math.round((RZ1 - RZ0) / rstep) + 1, soft: 4, peak: 0 }
+  const C: Ctx = { rspec, spec: { x0, z0, step, nx, nz, soft: 8, peak: 0 }, M, L, z1, lineX, cxH, Cref, rowOf, sOf, peaks, cirques, glaciers, lobes, shelfS }
   CTX.set(def.id, C)
   return C
 }

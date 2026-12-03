@@ -6447,7 +6447,7 @@ const g = {
     place: race.racers[0].place, crashing: player.crashing, burning: player.burning, slip: +(player.slip * 57.3).toFixed(1), spin: +player.spin.toFixed(2), drift: +player.drift.toFixed(2), yaw: +player.yawRate.toFixed(2), lap: race.lapOf(race.racers[0]), passed: race.racers[0].passed, race: race.state, particles: fx.glow.count + fx.smoke.count,
   }),
   player, race, course, combat, flight, fc, CFG, world, scene, camera, post, fx, input, wreckage, shards, scatter, myCraft, hullPieces: pieces,
-  miniGL, airTrack, mountain: MOUNTAIN, land: LAND, land2: LAND2, land2On: (on: boolean) => { land2On(on); world.revetoAll() }, get freeMountain() { return FREE_MOUNTAIN }, avalCloud, mirCam, mirror: (on: boolean) => { mirForce = on }, drawMirror: () => { mirOn = true; renderMirror(true) },
+  miniGL, airTrack, mountain: MOUNTAIN, land: LAND, land2: LAND2, groundH, land2On: (on: boolean) => { land2On(on); world.revetoAll() }, get freeMountain() { return FREE_MOUNTAIN }, avalCloud, mirCam, mirror: (on: boolean) => { mirForce = on }, drawMirror: () => { mirOn = true; renderMirror(true) },
   /** Tests: the crater (on, how far open 0–1, radius, the ground's hole on). */
   craterState: () => ({ on: crater.on, k: +crater.k.toFixed(3), R: Math.round(crater.R), hole: CRATER_U.uCrater.value.w }),
   spaceOff: (v: boolean) => { spaceOff = v },
