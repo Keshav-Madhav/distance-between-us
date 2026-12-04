@@ -286,6 +286,7 @@ export class Race {
     this.countdown = this.gridLen
     if (this.aval) avalOnGrid(this.countdown, this.aval)
     this.snowPace = 0
+    this.lungeT = -1; this.lungeEnd = -99; this.lungeNext = 12
     this.lastCount = 4
     this.boostHeldSince = -1
   }
@@ -300,6 +301,11 @@ export class Race {
   aval: { s: number; v: number; t: number } | null = null
   /** The pace the snow runs at while it hunts you: your speed, smoothed (stepAval). */
   private snowPace = 0
+  /** Its lunge: seconds into it (−1: none), how deep, when the last ended, when the next comes (stepAval). */
+  private lungeT = -1
+  private lungeDepth = 1
+  private lungeEnd = -99
+  private lungeNext = 12
   /** The grid's length (s): the countdown's start. (AVALANCHE's is longer: its intro.) */
   gridLen = 4.4
   /** Metres down the course from the start line (a sprint's own measure; the avalanche's too). */
@@ -328,12 +334,27 @@ export class Race {
     if (meIn) {
       this.snowPace += (me.p.speed - this.snowPace) * Math.min(1, dt / 3)
       pace = Math.max(this.snowPace, 4 * MACH)
-      const late = THREE.MathUtils.smoothstep(this.clock, 8, 46)
-      const surge = THREE.MathUtils.smoothstep(0.55, 1, Math.sin((this.clock * 2 * Math.PI) / 22 + 0.9)) * (0.6 + 0.4 * Math.sin((this.clock * 2 * Math.PI) / 53 + 2.1))
-      // (Metres behind you, not seconds: held in seconds, flat out on the burner at Mach 10+ it sat 13–14 km back —
-      //  "i was able to gain easy 13-14km on it". Never under ~0.55 s at your pace: at Mach 11 a surge to 2 km is a
-      //  second's grace.)
-      const d = Math.max((11000 - 5000 * late) * (1 - 0.35 * surge), 0.65 * pace) * (1 - 0.04 * THREE.MathUtils.clamp(this.aiBoost, -1, 3))
+      const late = THREE.MathUtils.smoothstep(this.clock, 8, 40)
+      // It chases (the user: "6km means i dont have a fear… i dont want the snow to always hard follow, i want it to
+      // chase to try to catch up"): between its lunges it hangs some kilometres back — 7 early, under 3 late — and
+      // every ~15 s it goes for you: in over ~3 s, close for ~1.5, then it tires and falls back over ~4. Late, a lunge
+      // comes within ~600–900 m (the bar red): a stumble then and it has you. (Metres, not seconds: held in seconds, flat
+      // out at Mach 10+ it sat 13–14 km back.)
+      // (When it lunges is its own: 7–13 s after the last one ended — how long, from where you are on the course, so no
+      //  two races alike and a replay of your inputs the same — or at once when you stumble, your speed under ~82% of the
+      //  pace you've kept: a predator, not a clock.)
+      const meArc = this.arcOf(me)
+      if (this.lungeT < 0 && this.clock >= 9 && (this.clock >= this.lungeNext || (me.p.speed < 0.82 * pace && this.clock - this.lungeEnd > 4))) {
+        this.lungeT = 0
+        this.lungeDepth = me.p.speed < 0.82 * pace ? 0.85 : 0.8 + 0.2 * ((meArc * 0.000731) % 1)
+      }
+      let lunge = 0
+      if (this.lungeT >= 0) {
+        const ph = (this.lungeT += dt)
+        lunge = (ph < 3 ? THREE.MathUtils.smoothstep(ph, 0, 3) : ph < 4.5 ? 1 : 1 - THREE.MathUtils.smoothstep(ph, 4.5, 8.5)) * this.lungeDepth
+        if (ph >= 8.5) { this.lungeT = -1; this.lungeEnd = this.clock; this.lungeNext = this.clock + 7 + 6 * ((meArc * 0.000137) % 1) }
+      }
+      const d = Math.max((7200 - 4000 * late) * (1 - lunge * (0.45 + 0.3 * late)), 0.25 * pace) * (1 - 0.04 * THREE.MathUtils.clamp(this.aiBoost, -1, 3))
       target = this.arcOf(me) - d
     } else {
       const arcs: number[] = []
@@ -346,7 +367,9 @@ export class Race {
     }
     // Toward the speed that holds it there, eased (it surges and slows as a flow does).
     const want = THREE.MathUtils.clamp((target - A.s) * 0.6 + pace, floor, 14 * MACH)
-    A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 0.4))
+    // (It tires quickly once a lunge has come as close as it meant to: slowing at 0.4/s, it ran on past and took a clean
+    //  run.)
+    A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 1.2))
     A.s += A.v * dt
     if (this.clock <= 8) return
     // You: the moment it reaches you.
@@ -360,9 +383,9 @@ export class Race {
     // out behind its front; the rest ride inside the powder, unseen from your seat, pulling hard to get back out (the
     // catch-up, chase). (Paced to your run and burying everyone it reached, it took half the field and more —
     // "the rivals on elite all got burried".)
-    // (Not one deep in it, though — more than ~3 s at its own speed behind the front: a rival a minute back that still
+    // (Not one deep in it, though — more than ~4.5 s at its own speed behind the front: a rival a minute back that still
     //  finished, behind you by more than the snow ever was, would give the game away.)
-    for (const r of this.racers) if (r.ai && r.buried === undefined && !r.finished && !r.replay && this.arcOf(r) < A.s - 3 * Math.max(r.p.speed, 4 * MACH)) bury(r)
+    for (const r of this.racers) if (r.ai && r.buried === undefined && !r.finished && !r.replay && this.arcOf(r) < A.s - 4.5 * Math.max(r.p.speed, 4 * MACH)) bury(r)
     const quota = Math.max(0, Math.floor((this.clock - 15) / 11))
     let taken = 0
     for (const r of this.racers) if (r.ai && r.buried !== undefined) taken++

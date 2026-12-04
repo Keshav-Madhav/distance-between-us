@@ -166,25 +166,28 @@ A restart (from a race, not the menu) cuts in late: a 6.2 s grid, 1.6 s of the s
 so every grid's length puts it in the same place at GO.
 
 ## The avalanche (src/race.ts `stepAval`, src/avalanche.ts)
-- It hunts you, and never says so (the user, 2026-12-04: "too easy to outrun… should change with the hardness less
-  and also be a little faster maybe even dynamically without telling the user so its always nerve racking with a real
-  possibility of elimination"). While you race it holds a DISTANCE behind you: ~11 km at first, closing to ~6 km by
-  the end; in surges (a slow wave every ~22 s, stronger some times than others) it presses in by up to 35%; never
-  under ~0.65 s at your pace. It runs at the pace you've kept (your speed smoothed over ~3 s), with its own momentum,
-  up to Mach 14 — so a wreck or a missed gate lets it in, early a scare, late a burial. RIVALS moves it a few per
-  cent. (Held in seconds, it sat 13–14 km behind a player flat out on Shift + W at Mach 10+: "i was able to gain
-  easy 13-14km on it". Following the middle of the pack, a leader never saw it.)
+- It hunts you, and never says so (the user, 2026-12-04: "too easy to outrun… maybe even dynamically without telling
+  the user so its always nerve racking with a real possibility of elimination"; then "6km means i dont have a fear… i
+  dont want the snow to always hard follow, i want it to chase to try to catch up"). It CHASES: between lunges it hangs
+  back — ~7 km early, ~3.2 km late — with its own momentum, so your bursts open the gap and it comes back after you;
+  and it lunges — in over ~3 s, close for ~1.5 s, falling back over ~4 s (tiring fast once it's as close as it meant)
+  — 7–13 s after the last one ended (how long from where you are on the course: no two races alike, a replay of
+  your inputs the same), or at once when you stumble (your speed under ~82% of the pace you've kept). Late, a lunge
+  on a clean run comes within ~1–1.5 km (the bar red under 900 m if you falter); never meaning to come closer than
+  ~0.25 s at your pace. Metres, not seconds: held in seconds, flat out at Mach 10+ it sat 13–14 km back. It runs at
+  the pace you've kept (your speed smoothed over ~3 s), up to Mach 14; RIVALS moves it a few per cent.
 - You: buried the moment it reaches you. The rivals: slowest first, a few a race — one about every 11 s from ~26 s
   on — however the field strings out; the others behind its front ride inside the powder (unseen from your seat)
-  pulling hard to get out, unless more than ~3 s deep (then buried: one that far back still finishing would give the
+  pulling hard to get out, unless more than ~4.5 s deep (then buried: one that far back still finishing would give the
   game away). (Paced to you and burying everyone it reached, it took the whole ELITE field, "yet the rivals on elite
   all got burried".)
 - The field on AVALANCHE drives it as you do: the burner on unless something stands in its own path within ~0.45 s or
   the bend is past the burner's steering (the usual tests had it burning 17–33% of the race, Mach ~8.4 average; now
   61–88%, ~Mach 9.3 — you, flat out, 9.2). Behind you, a rival's pull toward you grows to 1 at 2.5 km and its burner
   to +45%.
-- Simulated (autopilot in your seat, one race each): ELITE you 49.2 s, 4 rivals buried, the rest 48.7–49.5 s;
-  NORMAL 5 buried; EASY 5; HARD the autopilot itself wrecked at 29 s and was buried.
+- Simulated (autopilot in your seat, one race each): ELITE it stumbled at ~29 s, the snow came within 20 m, it got
+  away — 49.2 s, 4 rivals buried, the rest 48.7–49.5 s; HARD it wrecked at 29 s and was buried a second later; NORMAL
+  and EASY clean, the snow ~3.1 km back late on average, its lunges to ~1.4 km; 3–5 rivals buried a race.
 - A racer it reaches is buried: `finished`, `buried` = the race clock, ranked below every finisher (the later the
   snow took it, the higher). Buried, you get no time, best or medal; the results say how far down it took you.
 - The cloud (rebuilt 2026-12-04, the user: "make the avalanche look much better" — it was a 300 m row of cotton balls
