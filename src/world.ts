@@ -363,11 +363,18 @@ function ringGeometry(spacing: number, cells: number, hole: number): THREE.Buffe
   for (let j = 1; j < n; j++) edge.push(j * n + n - 1)
   for (let i = n - 2; i >= 0; i--) edge.push((n - 1) * n + i)
   for (let j = n - 2; j > 0; j--) edge.push(j * n)
-  const all = new Float32Array((base + edge.length) * 3), skirt = new Float32Array(base + edge.length)
+  // (Its top a copy of the edge, aSkirt 1e-4 — dropped a fraction of a metre — so every vertex of a skirt is marked and
+  //  the shaders draw it cheaply: it only ever shows through a crack. Shaded as ground, over a steep valley's walls its
+  //  pixels were 6% of a weak GPU's frame.)
+  const m = edge.length, all = new Float32Array((base + 2 * m) * 3), skirt = new Float32Array(base + 2 * m)
   all.set(pos)
-  for (let k = 0; k < edge.length; k++) { all.set(pos.subarray(edge[k] * 3, edge[k] * 3 + 3), (base + k) * 3); skirt[base + k] = 1 }
-  for (let k = 0; k < edge.length; k++) {
-    const a = edge[k], b = edge[(k + 1) % edge.length], sa = base + k, sb = base + ((k + 1) % edge.length)
+  for (let k = 0; k < m; k++) {
+    const e = pos.subarray(edge[k] * 3, edge[k] * 3 + 3)
+    all.set(e, (base + k) * 3); skirt[base + k] = 1e-4
+    all.set(e, (base + m + k) * 3); skirt[base + m + k] = 1
+  }
+  for (let k = 0; k < m; k++) {
+    const a = base + k, b = base + ((k + 1) % m), sa = base + m + k, sb = base + m + ((k + 1) % m)
     idx.push(a, b, sa, b, sb, sa, a, sa, b, b, sa, sb)
   }
   const g = new THREE.BufferGeometry()
@@ -416,6 +423,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       uniform float uDrop;
       uniform float uSkirt;
       attribute float aSkirt;
+      varying float vSkirt;
       varying vec3 vW;
       varying vec3 vN;
       varying float vH;
@@ -460,6 +468,25 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         vec2 xz = position.xz + uSnap;
+        vSkirt = aSkirt;
+        // A skirt's vertex (ringGeometry): its height and nothing else — no normal, no rivers; it's drawn flat.
+        if (aSkirt > 0.0) {
+          float hs = gH(xz), ds = length(xz - cameraPosition.xz), dr = aSkirt * uSkirt;
+          // (As deep as the ground here is steep: rings only part on slopes — on the flat a full-depth skirt was just
+          //  more pixels, a weak GPU's 3% over a valley floor.)
+          if (aSkirt > 0.5) {
+            float sg = (abs(gH(xz + vec2(60.0, 0.0)) - gH(xz - vec2(60.0, 0.0))) + abs(gH(xz + vec2(0.0, 60.0)) - gH(xz - vec2(0.0, 60.0)))) / 120.0;
+            dr *= clamp(sg * 1.5, 0.04, 1.0);
+          }
+          vec3 ws = vec3(xz.x, hs - uDrop * smoothstep(0.0, 400.0, ds) - dr, xz.y);
+          ws.y -= uWorldFade.z * ds * ds / ${(2 * PLANET_R).toFixed(1)};
+          vW = ws; vN = vec3(0.0, 1.0, 0.0); vH = hs; vRiver = 0.0; vLand = 60.0;
+          #ifdef LAND2
+          vMtn = 0.0;
+          #endif
+          gl_Position = projectionMatrix * viewMatrix * vec4(ws, 1.0);
+          return;
+        }
         #if defined(LAND_MODE) && LAND_MODE == 2
         // (Inside the land's tile the ground between its land too: discarded there, the gorge's floor seen from
         //  far off was a hole, and the world's distant mountains showed through it as floating shards.)
@@ -556,6 +583,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       #ifdef LAND2
       varying float vMtn;
       #endif
+      varying float vSkirt;
       uniform sampler2D tRock;
       uniform vec2 uRing2C;
       uniform vec4 uCrater;
@@ -591,6 +619,21 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // tenth of the frame).
         if (vLand < 1.0) discard;
         #endif
+        // A skirt (ringGeometry): only ever seen through a crack between two rings — a flat cover in the ground's
+        // colour, fogged, not its whole look.
+        if (vSkirt > 0.0) {
+          #if defined(BIOME_ICE)
+          vec3 sa = vec3(0.72, 0.77, 0.86);
+          #elif defined(BIOME_LAVA)
+          vec3 sa = vec3(0.09, 0.075, 0.07);
+          #elif defined(BIOME_FOREST) || defined(BIOME_JUNGLE)
+          vec3 sa = vec3(0.2, 0.22, 0.17);
+          #else
+          vec3 sa = vec3(0.5, 0.33, 0.2);
+          #endif
+          gl_FragColor = vec4(applyFog(sa * (SUN_COL * max(SUN_DIR.y, 0.0) * 0.8 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.36), vW), 1.0);
+          return;
+        }
 
         // (At Mach speeds fine texture detail sweeps past faster than the frame rate and strobes —
         // the "flashing". The mip level is pushed up with speed: the ground blurs like the motion does.)
