@@ -417,9 +417,10 @@ export interface GroundUniforms {
 const RING2_C = { value: new THREE.Vector2() }
 /** mode: 0 the ground; 1 a far ring — the gorge's land on it averaged to its scale (sampled sharp at its 400 m
  *  cells, the land's edges came out as staircases from the air). */
-function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false): THREE.ShaderMaterial {
+function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false, plain = false): THREE.ShaderMaterial {
   const defines: Record<string, number> = mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {}
   if (skirt) defines.SKIRT = 1
+  if (plain) defines.FARPLAIN = 1
   return new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
@@ -431,6 +432,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       #ifdef SKIRT
       uniform float uSkirt;
       attribute float aSkirt;
+      #endif
+      #ifdef FARPLAIN
+      varying vec3 vPlainC;
       #endif
       varying vec3 vW;
       varying vec3 vN;
@@ -476,6 +480,32 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         vec2 xz = position.xz + uSnap;
+        #ifdef FARPLAIN
+        // The far plain (World.farPlain): flat, 20 m under the ground so every ring over it wins.
+        {
+          float dp = length(xz - cameraPosition.xz);
+          vec3 wp = vec3(xz.x, -20.0, xz.y);
+          wp.y -= uWorldFade.z * dp * dp / ${(2 * PLANET_R).toFixed(1)};
+          vW = wp; vN = vec3(0.0, 1.0, 0.0); vH = 0.0; vRiver = 0.0; vLand = 60.0;
+          #ifdef LAND2
+          vMtn = 0.0;
+          #endif
+          // (Its colour per vertex, not per pixel: flat, and the haze changes slowly across its 8 km cells — per pixel the
+          //  fog and the sky's colour were a weak GPU's ~4% of a view across the plain.)
+          #if defined(BIOME_ICE)
+          vec3 pa = vec3(0.72, 0.77, 0.86);
+          #elif defined(BIOME_LAVA)
+          vec3 pa = vec3(0.09, 0.075, 0.07);
+          #elif defined(BIOME_FOREST)
+          vec3 pa = vec3(0.2, 0.22, 0.17);
+          #else
+          vec3 pa = vec3(0.5, 0.33, 0.2);
+          #endif
+          vPlainC = applyFog(pa * (SUN_COL * max(SUN_DIR.y, 0.0) * 0.8 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.36), wp);
+          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+          return;
+        }
+        #endif
         #ifdef SKIRT
         // A skirt's vertex (skirtGeometry): its height and nothing else — no normal, no rivers; it's drawn flat.
         {
@@ -592,6 +622,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       #ifdef LAND2
       varying float vMtn;
       #endif
+      #ifdef FARPLAIN
+      varying vec3 vPlainC;
+      #endif
       uniform sampler2D tRock;
       uniform vec2 uRing2C;
       uniform vec4 uCrater;
@@ -627,6 +660,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // tenth of the frame).
         if (vLand < 1.0) discard;
         #endif
+        #ifdef FARPLAIN
+        gl_FragColor = vec4(vPlainC, 1.0);
+        return;
+        #endif
         #ifdef SKIRT
         // A skirt (skirtGeometry): only ever seen through a crack between two rings — a flat cover in the ground's
         // colour, fogged, not its whole look.
@@ -641,6 +678,35 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 sa = vec3(0.5, 0.33, 0.2);
           #endif
           gl_FragColor = vec4(applyFog(sa * (SUN_COL * max(SUN_DIR.y, 0.0) * 0.8 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.36), vW), 1.0);
+          return;
+        }
+        #endif
+        #ifdef ULTRA
+        // The farthest land (60–150 km): its shape in the haze and little else — snow where it's gentle, rock where it's
+        // steep (the mountain's own thresholds), lit as the ground is lit, fogged. (With the ground's whole look — its
+        // textures, cast shadows and fine layers — drawing that ring cost a weak GPU 3–7% for what no one can see there.)
+        {
+          vec3 un = normalize(vN);
+          float ust = smoothstep(0.85, 0.66, un.y);
+          #if defined(BIOME_ICE) && defined(LAND2)
+          vec3 ua = mix(mix(vec3(0.5, 0.64, 0.8), vec3(0.84, 0.89, 0.97), smoothstep(1.0, 25.0, vMtn)), vec3(0.24, 0.26, 0.31), ust);
+          #elif defined(BIOME_ICE)
+          vec3 ua = mix(vec3(0.5, 0.64, 0.8), vec3(0.24, 0.26, 0.31), ust);
+          #elif defined(BIOME_LAVA)
+          vec3 ua = mix(vec3(0.12, 0.1, 0.1), vec3(0.07, 0.06, 0.06), ust);
+          #elif defined(BIOME_FOREST)
+          vec3 ua = mix(vec3(0.2, 0.24, 0.15), vec3(0.4, 0.4, 0.38), ust);
+          #else
+          vec3 ua = mix(vec3(0.62, 0.38, 0.22), vec3(0.5, 0.27, 0.16), ust);
+          #endif
+          vec3 usky = skyColor(normalize(vec3(un.x, max(un.y, 0.05), un.z)));
+          #ifdef BIOME_ICE
+          // (The ground's own light on snow: the whole twilight sky and a cool ambient, not the low sun's warmth.)
+          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.86 + vec3(0.3, 0.36, 0.48));
+          #else
+          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2);
+          #endif
+          gl_FragColor = vec4(applyFog(uc, vW), 1.0);
           return;
         }
         #endif
@@ -1940,6 +2006,7 @@ export class World {
   /** The far ring for the gorge's land (on only with it). */
   private farLand: THREE.Mesh | null = null
   private ultraLand: THREE.Mesh | null = null
+  private farPlain: THREE.Mesh | null = null
   /** The middle ring (60 m cells out to 12 km, 315k triangles in one draw) and its LOW stand-in: 120 m cells, a
    *  quarter of the triangles. Out there a 120 m cell still follows every dune and mesa shoulder you can see. */
   private ringMid: THREE.Mesh | null = null
@@ -2019,6 +2086,20 @@ export class World {
       this.farLand = mesh
       mesh.visible = false
       this.rings.push({ mesh, snap, step: 2400 })
+      this.group.add(mesh)
+    }
+    // Under them all, out to the horizon, the plain: flat, in the ground's colour under the haze — 8 km cells from
+    // ±16 km (under the 400 m ring's edge, whatever the two snaps) to ±160 km, ~3,200 triangles of a shader that is all
+    // fog. (The rings past 24 km draw only land; where the land didn't go on — out of a valley's
+    // mouth, past the region's edge — the ground stopped there and the painted ranges' hazy foot showed as a flat bright
+    // band under them.) Only with the free mountain on: the other worlds' horizons are theirs.
+    {
+      const snap = { value: new THREE.Vector2() }
+      const mesh = new THREE.Mesh(ringGeometry(8000, 40, 17000), terrainMaterial(this.ground, snap, 0, 0, false, false, true))
+      mesh.frustumCulled = false
+      mesh.visible = false
+      this.farPlain = mesh
+      this.rings.push({ mesh, snap, step: 8000 })
       this.group.add(mesh)
     }
     // …and past it, 60–150 km, the land at 960 m: a mountain range stands on the horizon from the gorge. Only where
@@ -2497,6 +2578,14 @@ export class World {
     for (let i = 0; i < this.rings.length; i++) { const r = this.rings[i]; r.snap.value.set(Math.round(cam.x / r.step) * r.step, Math.round(cam.z / r.step) * r.step) }
     if (this.farLand) this.farLand.visible = MOUND_U.uLandBox.value.w > 0.5 || MOUND_U.uLand2Box.value.w > 0.5
     if (this.ultraLand) this.ultraLand.visible = this.farLand?.visible ?? false
+    if (this.farPlain) this.farPlain.visible = MOUND_U.uLand2Box.value.w > 0.5
+    // (The view reaches the ultra ring's land while it's drawn. At the camera's own 60 km the far plane cut that ring
+    //  off whole: past 60 km no mountain was ever drawn, the painted ranges showed where they stood — "the horizon
+    //  renders in front of the mountains" — and the ground stopped short of them. Not an ORBIT race's far view.)
+    if (view instanceof THREE.PerspectiveCamera && view.far < 2e5) {
+      const want = this.ultraLand?.visible ? 156000 : 60000
+      if (view.far !== want) { view.far = want; view.updateProjectionMatrix() }
+    }
 
     let fx = 0, fz = 0, cosHalf = -2
     if (view) {
