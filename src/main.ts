@@ -345,6 +345,17 @@ const scene = new THREE.Scene()
 //  the near and far shadow passes, the main pass, the minimap. Audit, 2026-11-29.)
 scene.matrixWorldAutoUpdate = false
 const camera = new THREE.PerspectiveCamera(CFG.camera.fovBase, innerWidth / innerHeight, 0.3, 60000)
+const _pv = new THREE.Vector3()
+/** v projected onto the view in place (x, y in −1…1 on screen), its z set to what the HUD tests: < 1 in front, > 1
+ *  behind. (The renderer's depth is reversed: project()'s own z runs 1 at the near plane to 0 at the far one and goes
+ *  negative behind the camera, so a `z < 1` test let everything behind through, mirrored — leading the race, the
+ *  rivals behind you showed their name tags out ahead.) */
+function project(v: THREE.Vector3): THREE.Vector3 {
+  const behind = _pv.copy(v).applyMatrix4(camera.matrixWorldInverse).z > 0
+  v.project(camera)
+  v.z = behind ? 2 : 0
+  return v
+}
 
 // The course: ?course=<id>, else the last one picked on the title screen. (Switching course rebuilds
 // the world — mesas cleared along the line, terrain mounds — so it is a reload, not a hot swap.)
@@ -1762,7 +1773,7 @@ let dmgT = 0
 function dmgFrom(vel: THREE.Vector3): void {
   const back = tmp3.copy(vel).normalize().negate()
   // Its direction on screen: project a point back along the shot from the craft.
-  proj.copy(flight.pos).addScaledVector(back, 300).project(camera)
+  project(proj.copy(flight.pos).addScaledVector(back, 300))
   const ang = Math.atan2(proj.x * innerWidth, proj.y * innerHeight) * (proj.z > 1 ? -1 : 1)
   const el = $('#dmgarc')
   el.style.transform = `rotate(${ang}rad)`
@@ -3808,7 +3819,7 @@ function drawSysMarks(): void {
     _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse) // camera space: −z ahead
     let x: number, y: number, edge = false
     if (_sm.z < 0) {
-      _sv.normalize().multiplyScalar(1000).add(camera.position).project(camera)
+      project(_sv.normalize().multiplyScalar(1000).add(camera.position))
       x = (_sv.x * 0.5 + 0.5) * W; y = (-_sv.y * 0.5 + 0.5) * H
       edge = x < mx || x > W - mx || y < myTop || y > H - myBot
     } else { x = 0; y = 0; edge = true }
@@ -5089,7 +5100,7 @@ function frame(now: number): void {
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
     if (dmgT > 0) { dmgT -= realDt; if (dmgT <= 0) $('#dmgarc').style.opacity = '0' }
     // Hit marker sits on the nose.
-    proj.copy(flight.pos).addScaledVector(flight.fwd, 800).project(camera)
+    project(proj.copy(flight.pos).addScaledVector(flight.fwd, 800))
     // (A kill's bigger X: the scale its class gave, now that the transform is written here.)
     const hm = $('#hitmark'); moveTo(hm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight, hm.classList.contains('kill') ? ' scale(1.4)' : '')
   } else {
@@ -5223,15 +5234,15 @@ function frame(now: number): void {
     for (let i = 0; i < 3; i++) {
       nozzleW.copy(myCraft.nozzles[i]).applyMatrix4(myCraft.body.matrixWorld)
       tmp.add(nozzleW)
-      proj.copy(nozzleW).project(camera)
+      project(proj.copy(nozzleW))
       const dist = camera.position.distanceTo(nozzleW)
       P.uJet.value[i].set(proj.x * 0.5 + 0.5, proj.y * 0.5 + 0.5, Math.min(0.06, (0.55 / Math.max(dist, 1)) / Math.tan((camera.fov * Math.PI) / 360) * 0.5))
       if (proj.z > 1) k = 0
     }
     tmp.multiplyScalar(1 / 3)
-    proj.copy(tmp).project(camera)
+    project(proj.copy(tmp))
     const ax = proj.x, ay = proj.y
-    proj.copy(tmp).addScaledVector(player.fwd, -12).project(camera)
+    project(proj.copy(tmp).addScaledVector(player.fwd, -12))
     P.uJetDir.value.set((proj.x - ax) * camera.aspect, proj.y - ay)
     if (P.uJetDir.value.lengthSq() < 1e-6) k = 0
     P.uJetK.value = Math.min(1.4, k) * (1 - space.vac) // (no hot air to shimmer in vacuum)
@@ -5598,7 +5609,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     tagPlaced.length = 0
     {
       const v = visuals.get(ghostP)!
-      proj.set(ghostP.pos.x, ghostP.pos.y + 4, ghostP.pos.z).project(camera)
+      project(proj.set(ghostP.pos.x, ghostP.pos.y + 4, ghostP.pos.z))
       const dist = ghostP.pos.distanceTo(camera.position)
       const on = v.craft.root.visible && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < 4000
       ghostTag.style.display = on ? 'block' : 'none'
@@ -5608,7 +5619,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (Racers out of this race show no tag.)
       if (!race.racers.includes(r)) { d.style.display = 'none'; continue }
       const dist = r.p.pos.distanceTo(camera.position)
-      proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z).project(camera)
+      project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
       const on = !r.p.dead && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < 4000
       d.style.display = on ? 'block' : 'none'
       if (on) {
@@ -5635,14 +5646,14 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     }
     const c = course.cps[Math.min(me.next, course.cps.length - 1)]
     // The next gate: a diamond on it when on screen (with distance), the edge arrow when not.
-    proj.set(c.x, gateY(c), c.z).project(camera)
+    project(proj.set(c.x, gateY(c), c.z))
     const gm = $('#gmark')
     const gd = Math.hypot(c.x - player.pos.x, c.z - player.pos.z)
     const gon = !me.finished && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95 && gd > 150
     gm.style.display = gon ? 'block' : 'none'
     // …and the gate after it, smaller and fainter: where the next turn goes.
     const c2 = course.cps[Math.min(me.next + 1, course.cps.length - 1)]
-    proj.set(c2.x, gateY(c2), c2.z).project(camera)
+    project(proj.set(c2.x, gateY(c2), c2.z))
     const g2 = $('#gmark2')
     const g2on = !me.finished && me.next + 1 < course.cps.length && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95
     g2.style.display = g2on ? 'block' : 'none'
@@ -5650,7 +5661,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // The next gate's own position again, for its diamond and the edge arrow: proj held the gate after it
     // by here, so since the second marker came in (5c8858a) the diamond and its label sat on the gate after
     // next, and the arrow pointed there.
-    proj.set(c.x, gateY(c), c.z).project(camera)
+    project(proj.set(c.x, gateY(c), c.z))
     if (gon) {
       moveTo(gm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
       gm.classList.toggle('fin', me.next === 0 || me.next === race.K - 1)
@@ -5665,7 +5676,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     let fon = false
     if (airTrack && !me.finished) for (const cu of airTrack.curtains) {
       if (cu.i <= me.idx || cu.i - me.idx > 60000 / 40 || me.foldLast === airTrack.curtains.indexOf(cu)) continue
-      proj.set(cu.x, cu.hf, cu.z).project(camera)
+      project(proj.set(cu.x, cu.hf, cu.z))
       fon = proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95
       if (fon) moveTo(fm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
       break
@@ -5681,7 +5692,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (!system && space.vac < 0.5) {
       const nc = shards.nearest(player.pos.x, player.pos.y, player.pos.z, tmp2)
       const nd = nc ? nc.distanceTo(player.pos) : 0
-      if (nc && nd > 250) { proj.copy(nc).project(camera); arrowTo(proj, `CRYSTAL · ${nd < 1000 ? Math.round(nd) + ' M' : (nd / 1000).toFixed(1) + ' KM'}`) }
+      if (nc && nd > 250) { project(proj.copy(nc)); arrowTo(proj, `CRYSTAL · ${nd < 1000 ? Math.round(nd) + ' M' : (nd / 1000).toFixed(1) + ' KM'}`) }
       else (arrowEl.style.display = arrowLbl.style.display = 'none')
     } else (arrowEl.style.display = arrowLbl.style.display = 'none')
     if (slow && system) {
@@ -5735,7 +5746,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     rings.draw(time)
     // Flight marks: the aim ring, the velocity cross, the next ring.
     const place = (el: HTMLElement, v: THREE.Vector3) => {
-      proj.copy(v).project(camera)
+      project(proj.copy(v))
       const on = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && !player.dead
       el.style.display = on ? 'block' : 'none'
       if (on) moveTo(el, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
@@ -5750,7 +5761,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       tmp2.set(nr.x, nr.y, nr.z)
       const dist = tmp2.distanceTo(flight.pos)
       if (place(gmEl, tmp2)) { const t = gmEl.querySelector('.t')!; if (txt || !t.textContent) setText(t, `RING ${rings.next + 1} · ${(dist / 1000).toFixed(1)} KM`); (arrowEl.style.display = arrowLbl.style.display = 'none') }
-      else { proj.copy(tmp2).project(camera); arrowTo(proj, `RING ${rings.next + 1} · ${(dist / 1000).toFixed(1)} KM`) }
+      else { project(proj.copy(tmp2)); arrowTo(proj, `RING ${rings.next + 1} · ${(dist / 1000).toFixed(1)} KM`) }
     } else gmEl.style.display = 'none'
     // Enemy markers: a chevron over each on screen (gold for runners), the nearest runner off screen.
     let ei = 0
@@ -5760,7 +5771,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       if (!d.alive) continue
       const dist = d.pos.distanceTo(player.pos)
       if (dist < nearD) { nearD = dist; nearRun = d.pos }
-      proj.copy(d.pos).project(camera)
+      project(proj.copy(d.pos))
       if (proj.z >= 1 || Math.abs(proj.x) > 1 || Math.abs(proj.y) > 1 || ei >= enemyEls.length) continue
       const el = enemyEls[ei]
       const wasOn = el.style.display === 'block' && enemyWho[ei] === d
@@ -5773,7 +5784,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (Its distance at the HUD's text rate; a lock, or a tag just shown or now on another dart, at once.)
       if (txt || !wasOn || locked !== el.firstElementChild!.textContent!.startsWith('LOCK')) setText(el.firstElementChild!, `${locked ? 'LOCK · ' : ''}${d.kind === 'dart' ? '' : d.kind.toUpperCase() + ' '}${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`)
     }
-    if (nearRun) { proj.copy(nearRun).project(camera); if (proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1) nearRun = null }
+    if (nearRun) { project(proj.copy(nearRun)); if (proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1) nearRun = null }
     // The pipper: where to put the nose so the cannon meets the target near it.
     const pip = $('#pipper'), nt = noseTarget()
     if (nt && !player.dead) {
@@ -5781,7 +5792,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const tt = interceptT(r, v, CANNON.speed)
       if (Number.isFinite(tt)) {
         tmp2.copy(nt.pos).addScaledVector(nt.vel, tt).addScaledVector(flight.vel, -tt)
-        proj.copy(tmp2).project(camera)
+        project(proj.copy(tmp2))
         pip.style.display = proj.z < 1 ? 'block' : 'none'
         moveTo(pip, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
         // Red: the nose is close enough that the cannon's assist puts the rounds on it — fire.
@@ -5799,7 +5810,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // The paint box while painting.
     const pb = $('#paintbox')
     pb.style.display = missiles.painting && !player.dead ? 'block' : 'none'
-    if (missiles.painting) { proj.copy(flight.pos).addScaledVector(flight.fwd, 1000).project(camera); moveTo(pb, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
+    if (missiles.painting) { project(proj.copy(flight.pos).addScaledVector(flight.fwd, 1000)); moveTo(pb, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
     // Overlapping tags: the later one hides its text (only its chevron stays).
     for (let i = 0; i < ei; i++) {
       const A = enemyEls[i]; let hide = false
@@ -5809,7 +5820,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     for (; ei < enemyEls.length; ei++) enemyEls[ei].style.display = 'none'
     const t = combat.lockTarget
     if (t && !player.dead) {
-      proj.copy(t.pos).project(camera)
+      project(proj.copy(t.pos))
       if (proj.z < 1 && Math.abs(proj.x) < 1.1 && Math.abs(proj.y) < 1.1) {
         const wob = (1 - combat.lockProgress * 0.6) * (4 + m * 2)
         const x = (proj.x * 0.5 + 0.5) * innerWidth + Math.sin(time * 31) * wob
@@ -5823,7 +5834,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       } else lockEl.style.display = 'none'
     } else lockEl.style.display = 'none'
     if (nearRun && !player.dead) {
-      proj.copy(nearRun).project(camera)
+      project(proj.copy(nearRun))
       arrowTo(proj, `ENEMY ${nearD < 1000 ? Math.round(nearD) + ' M' : (nearD / 1000).toFixed(1) + ' KM'}`)
     } else if (!rings.items.length) (arrowEl.style.display = arrowLbl.style.display = 'none')
   }
