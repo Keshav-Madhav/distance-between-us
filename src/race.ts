@@ -159,6 +159,8 @@ export class Race {
   state: RaceState = 'grid'
   /** Tests: the field's natural pace, with no pull toward the player (tools/aitune.mjs). */
   noBand = false
+  /** Tests: your burner × this — a faster pilot than the autopilot (a player flat out on Shift + W). */
+  testEngine = 1
   /** The player's rivals setting (Settings → RIVALS), added to every course's AI level: NORMAL 0 is the
    *  calibrated field; HARD and up for someone who has played a lot. */
   aiBoost = 0
@@ -326,10 +328,13 @@ export class Race {
     if (meIn) {
       this.snowPace += (me.p.speed - this.snowPace) * Math.min(1, dt / 3)
       pace = Math.max(this.snowPace, 4 * MACH)
-      const late = THREE.MathUtils.smoothstep(this.clock, 8, 55)
+      const late = THREE.MathUtils.smoothstep(this.clock, 8, 46)
       const surge = THREE.MathUtils.smoothstep(0.55, 1, Math.sin((this.clock * 2 * Math.PI) / 22 + 0.9)) * (0.6 + 0.4 * Math.sin((this.clock * 2 * Math.PI) / 53 + 2.1))
-      const t = (7 - 3.8 * late) * (1 - 0.4 * surge) * (1 - 0.04 * THREE.MathUtils.clamp(this.aiBoost, -1, 3))
-      target = this.arcOf(me) - t * pace
+      // (Metres behind you, not seconds: held in seconds, flat out on the burner at Mach 10+ it sat 13–14 km back —
+      //  "i was able to gain easy 13-14km on it". Never under ~0.55 s at your pace: at Mach 11 a surge to 2 km is a
+      //  second's grace.)
+      const d = Math.max((11000 - 5000 * late) * (1 - 0.35 * surge), 0.65 * pace) * (1 - 0.04 * THREE.MathUtils.clamp(this.aiBoost, -1, 3))
+      target = this.arcOf(me) - d
     } else {
       const arcs: number[] = []
       for (const r of this.racers) if (r.buried === undefined && !r.finished && !r.replay) arcs.push(this.arcOf(r))
@@ -340,17 +345,35 @@ export class Race {
       pace = 6 * MACH
     }
     // Toward the speed that holds it there, eased (it surges and slows as a flow does).
-    const want = THREE.MathUtils.clamp((target - A.s) * 0.6 + pace, floor, 13 * MACH)
+    const want = THREE.MathUtils.clamp((target - A.s) * 0.6 + pace, floor, 14 * MACH)
     A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 0.4))
     A.s += A.v * dt
-    for (const r of this.racers) {
-      if (r.buried !== undefined || r.finished || r.replay) continue
-      if (this.clock > 8 && this.arcOf(r) < A.s) {
-        r.buried = this.clock; r.finished = true; r.finishTime = this.clock
-        r.p.dead = true; r.respawnT = 0; r.waitRepair = false
-        this.ev.buried?.(r)
-      }
+    if (this.clock <= 8) return
+    // You: the moment it reaches you.
+    const bury = (r: Racer) => {
+      r.buried = this.clock; r.finished = true; r.finishTime = this.clock
+      r.p.dead = true; r.respawnT = 0; r.waitRepair = false
+      this.ev.buried?.(r)
     }
+    if (meIn && this.arcOf(me) < A.s) bury(me)
+    // The rivals: slowest first, a few a race — one about every 11 s from ~26 s on — however far the field has strung
+    // out behind its front; the rest ride inside the powder, unseen from your seat, pulling hard to get back out (the
+    // catch-up, chase). (Paced to your run and burying everyone it reached, it took half the field and more —
+    // "the rivals on elite all got burried".)
+    // (Not one deep in it, though — more than ~3 s at its own speed behind the front: a rival a minute back that still
+    //  finished, behind you by more than the snow ever was, would give the game away.)
+    for (const r of this.racers) if (r.ai && r.buried === undefined && !r.finished && !r.replay && this.arcOf(r) < A.s - 3 * Math.max(r.p.speed, 4 * MACH)) bury(r)
+    const quota = Math.max(0, Math.floor((this.clock - 15) / 11))
+    let taken = 0
+    for (const r of this.racers) if (r.ai && r.buried !== undefined) taken++
+    if (taken >= quota) return
+    let last: Racer | null = null
+    for (const r of this.racers) {
+      if (!r.ai || r.buried !== undefined || r.finished || r.replay || this.arcOf(r) >= A.s) continue
+      if (!last || this.arcOf(r) < this.arcOf(last)) last = r
+    }
+    // (With you out of it — buried, finished, watching — the same: the field keeps its race.)
+    if (last) bury(last)
   }
 
   progress(r: Racer): number {
@@ -447,7 +470,7 @@ export class Race {
     for (let i = 0; i < this.order.length; i++) this.order[i].place = i + 1
     // Your catch-up: behind the leader, the burner's soft limit rises with the gap (+1% a km, up to 6%).
     const me = this.racers[0], lead = this.order[0]
-    me.p.burnMul = 1 + THREE.MathUtils.clamp((lead.prog - me.prog) / 100000, 0, 0.06)
+    me.p.burnMul = (1 + THREE.MathUtils.clamp((lead.prog - me.prog) / 100000, 0, 0.06)) * this.testEngine
     if (this.racers[0].finished && this.state === 'racing') this.state = 'done'
   }
 
@@ -1055,14 +1078,18 @@ export class Race {
     // (Narrowed: at -0.4…+0.6 the pack stayed within a second of you all race — places felt assigned.)
     // (No speed cap, 2026-11-23: the player asked for none. The pull toward you is a few per cent of
     // engine strength — ahead of you a little weaker, behind a little stronger — not a ceiling.)
-    const band = this.noBand ? 0 : THREE.MathUtils.clamp(-gap / 2500, -0.2, 0.3)
+    // (AVALANCHE: a rival behind you is chasing too — the snow hunts YOU, and a field left 5–10 s behind a player flat out
+    //  on the burner was buried whole, "the rivals on elite all got burried". Its pull toward you goes on growing to 1
+    //  at 2.5 km behind, and it lights the burner on a shorter clear look ahead: below.)
+    const chase = !!this.aval && !this.noBand && r.ai && gap < -600
+    const band = this.noBand ? 0 : THREE.MathUtils.clamp(-gap / 2500, -0.2, chase ? 1 : 0.3)
     r.band = band
     // Throttle commitment by level (and more when behind you): how close to full cruise they hold. The
     // burner on top has no ceiling — a bold or trailing rival goes past any speed you reach.
     // (Only a rival's engine: the autopilot flying you must not change your craft — a replay of its inputs
     // then flew a different ship.)
     if (r.ai) p.maxMach = CFG.speed.boostMach * Math.min(1, 0.8 + 0.2 * L + Math.max(0, band) * 0.15)
-    if (r.ai) p.burnMul = (1 + (L - 1) * 0.35) * (1 + (r.skill - 0.95) * 0.05) * (1 + band * 0.12)
+    if (r.ai) p.burnMul = (1 + (L - 1) * 0.35) * (1 + (r.skill - 0.95) * 0.05) * (1 + band * (chase ? 0.45 : 0.12))
 
     const corner = p.mach > safe * 0.92
     ctl.boost = !corner && Math.abs(err) < 0.5
@@ -1070,7 +1097,7 @@ export class Race {
     // and their lane are clear for a while; the bolder ones light it more.
     // (In bursts, as you do: clear means nothing in its own lane for ~1.2 s — 3 s and anything near the
     // lane kept them off the burner 97% of the time on the spire courses, at Mach 4 while you ran 7+.)
-    const clearAhead = !this.course.rocks.some((rk) => rk.i > r.idx && rk.i < r.idx + (p.speed * (0.9 + 0.3 * L)) / 40 && Math.abs(rk.lat - lane) < rk.r * 1.3 + 35)
+    const clearAhead = !this.course.rocks.some((rk) => rk.i > r.idx && rk.i < r.idx + (p.speed * (chase ? 0.5 : 0.9 + 0.3 * L)) / 40 && Math.abs(rk.lat - lane) < rk.r * 1.3 + 35)
     // (The rubber band reaches the burner too: well ahead of you it lights it less.)
     // (No upper limit: on a straight they burn as you would. A bolder level lights it in gentler bends.)
     // (Settled in its lane first: the burner locks the stick, and lit mid-swerve it could not finish the
@@ -1082,6 +1109,17 @@ export class Race {
     // (IMPOSSIBLE: spires glance off at full speed — nothing ahead holds them back.)
     ctl.burner = ctl.boost && p.speed * kap < burnTurn * (0.45 + 0.4 * L) * (pol ? pol.burn : 1) && Math.abs(err) < 0.12 && (p.unwreckable || (Math.abs(lane - myLat) < 25 && clearAhead)) && p.mach > 3.5
     ctl.brake = p.mach > safe * 1.08
+    // AVALANCHE is a downhill: they hold the burner as you do (the user drives it on Shift + W the whole way, 47 s, and
+    // left ELITE 5–10 s behind — all of it buried) wherever their lane is clear for ~0.5 s and the bend is one the
+    // burner's steering can hold; their level is in the engine (burnMul), not in how rarely they light it.
+    if (this.aval && this.state === 'racing' && !p.unwreckable) {
+      // (On unless something stands in their actual path within ~0.45 s, or the bend is past what the burner's steering
+      //  holds: with the field's usual tests — settled in a lane clear for ~1 s — they burned 17–33% of the race, and
+      //  you on Shift all of it.)
+      const blocked = this.course.rocks.some((rk) => rk.i > r.idx && rk.i < r.idx + (p.speed * 0.45) / 40 && Math.abs(rk.lat - myLat) < rk.r * 1.2 + 25)
+      ctl.burner = p.mach > 2.5 && !blocked && p.speed * kap < burnTurn * (0.9 + 0.4 * L)
+      if (ctl.burner) ctl.boost = true
+    }
     // Drag race: they race their own race, flat out — the same physics as you, a skill spread of a few
     // per cent in the burner's soft limit, and the slipstream. Nobody waits for you: drop to Mach 4 and
     // you lose (they used to slow down to pace you — "that doesn't make sense", 2026-11-21). The only

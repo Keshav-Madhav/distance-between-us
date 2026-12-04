@@ -166,19 +166,25 @@ A restart (from a race, not the menu) cuts in late: a 6.2 s grid, 1.6 s of the s
 so every grid's length puts it in the same place at GO.
 
 ## The avalanche (src/race.ts `stepAval`, src/avalanche.ts)
-- It hunts you, and never says so (the user, 2026-12-04, after winning with the snow nowhere near: "too easy to
-  outrun… should change with the hardness less and also be a little faster maybe even dynamically without telling
-  the user so its always nerve racking with a real possibility of elimination"). While you race it keeps a time
-  behind YOU: ~7 s at first, closing to ~3.2 s by the end; in surges (a slow wave every ~22 s, stronger some times
-  than others) it presses in by up to 40% for a few seconds, then eases. It runs at the pace you've kept (your speed
-  smoothed over ~3 s), so the RIVALS level barely moves it (HARD and up a few per cent closer), and it keeps its own
-  momentum: a wreck or a missed gate lets it in — early a scare, late a burial. Anyone further behind you than that
-  is taken. With you out of it (buried, finished, watching) it goes back to the middle of the pack, 13 → 6.5 km.
-  At GO Mach 3, its floor building to 4.5 over 8 s, burying no one before 8 s; never faster than 13.
-  (History: first it chased the last racer at +3–12% — every wreck was a burial, 8 of 10; then the middle of the
-  pack — a leader never saw it, "no one in my race was even close".)
-- Simulated races (autopilot in your seat, one each): buried EASY 2 → 6, NORMAL 1 → 1, HARD 0 → 1, ELITE 2 → 3; the
-  snow ~7 s behind you early, ~3 s late.
+- It hunts you, and never says so (the user, 2026-12-04: "too easy to outrun… should change with the hardness less
+  and also be a little faster maybe even dynamically without telling the user so its always nerve racking with a real
+  possibility of elimination"). While you race it holds a DISTANCE behind you: ~11 km at first, closing to ~6 km by
+  the end; in surges (a slow wave every ~22 s, stronger some times than others) it presses in by up to 35%; never
+  under ~0.65 s at your pace. It runs at the pace you've kept (your speed smoothed over ~3 s), with its own momentum,
+  up to Mach 14 — so a wreck or a missed gate lets it in, early a scare, late a burial. RIVALS moves it a few per
+  cent. (Held in seconds, it sat 13–14 km behind a player flat out on Shift + W at Mach 10+: "i was able to gain
+  easy 13-14km on it". Following the middle of the pack, a leader never saw it.)
+- You: buried the moment it reaches you. The rivals: slowest first, a few a race — one about every 11 s from ~26 s
+  on — however the field strings out; the others behind its front ride inside the powder (unseen from your seat)
+  pulling hard to get out, unless more than ~3 s deep (then buried: one that far back still finishing would give the
+  game away). (Paced to you and burying everyone it reached, it took the whole ELITE field, "yet the rivals on elite
+  all got burried".)
+- The field on AVALANCHE drives it as you do: the burner on unless something stands in its own path within ~0.45 s or
+  the bend is past the burner's steering (the usual tests had it burning 17–33% of the race, Mach ~8.4 average; now
+  61–88%, ~Mach 9.3 — you, flat out, 9.2). Behind you, a rival's pull toward you grows to 1 at 2.5 km and its burner
+  to +45%.
+- Simulated (autopilot in your seat, one race each): ELITE you 49.2 s, 4 rivals buried, the rest 48.7–49.5 s;
+  NORMAL 5 buried; EASY 5; HARD the autopilot itself wrecked at 29 s and was buried.
 - A racer it reaches is buried: `finished`, `buried` = the race clock, ranked below every finisher (the later the
   snow took it, the higher). Buried, you get no time, best or medal; the results say how far down it took you.
 - The cloud (rebuilt 2026-12-04, the user: "make the avalanche look much better" — it was a 300 m row of cotton balls

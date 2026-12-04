@@ -1094,6 +1094,8 @@ let hitstop = 0
 let autopilot = params.has('auto')
 /** Tools: scripted controls override the keyboard. */
 let forced: import('./player').Controls | null = null
+/** Tests: the autopilot flying you with the throttle and burner held all race, as a player holding Shift + W does. */
+let autoBurn = false
 /** No hands on the controls (a wreck tumbling on its own). */
 const NO_CONTROL: import('./player').Controls = { steer: 0, strafe: 0, boost: false, burner: false, brake: false }
 let wrongT = 0
@@ -4305,7 +4307,8 @@ function simStep(): void {
     // stored as float32 differed by 1e-8 and the run split after 9 s).
     const c0 = forced ?? (auto ? me.controls : input.c)
     stepCtl.steer = Math.fround(c0.steer); stepCtl.strafe = Math.fround(c0.strafe)
-    stepCtl.boost = c0.boost; stepCtl.burner = c0.burner; stepCtl.brake = c0.brake
+    // (autoBurn: the burner whenever the autopilot holds the throttle and isn't swerving round a spire.)
+    stepCtl.boost = c0.boost; stepCtl.burner = c0.burner || (auto && autoBurn && c0.boost && Math.abs(c0.strafe) < 0.3); stepCtl.brake = c0.brake
     // Every input of the run, every step from the grid on: steer, strafe, buttons.
     if (race.state === 'grid') gridRec++
     if (race.state !== 'done' && !me.finished) inputRec.push(stepCtl.steer, stepCtl.strafe, (stepCtl.boost ? 1 : 0) | (stepCtl.burner ? 2 : 0) | (stepCtl.brake ? 4 : 0) | (rq ? 8 : 0))
@@ -6399,6 +6402,7 @@ const g = {
   start: () => startRace(),
   startHunt: () => startHunt(),
   autopilot: (on: boolean) => { autopilot = on },
+  autoBurn: (on: boolean) => { autoBurn = on },
   flyForce: (on: boolean) => { flyForced = on },
   rings, darts, cannon, missiles, rounds, raceLine,
   autoFire: (on: boolean) => { autoFire = on },
