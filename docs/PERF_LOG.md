@@ -267,3 +267,25 @@ now built in workers in 12 bands of rows (src/landjob.ts `startMountain`, the go
 keyed by its code. Boot, AVALANCHE's page on this machine: the mountain is ready ~350 ms after start on a first load
 (the main thread idle meanwhile), ~70 ms from the cache after. In the open world nothing waits for it. Its cost in the
 frame (LOW, SwiftShader, off/on): noise away from it, +2.5–6% with it filling the view — any land's cost.
+
+## 2026-12-04 — The mountain region: skirts, smooth normals, lower and broader ranges
+
+LOW, SwiftShader, 960×540, frozen frames (best of 8 × 30 draws), a fresh browser per page, load waits capped. (A
+SwiftShader GPU helper once kept spinning at ~930% after its page closed; the bench's wait for load < 8 never passed
+and sat for five hours. Close the browser, not just the context, and cap every wait.)
+- **Building the region**: 2.4 → 2.8 s of work (single thread, total): the wider ranges reach more cells. In the worker
+  pool on a first visit, cached after.
+- **Ring skirts**: as part of each ring, shaded as ground, they were 6.5% of AVALANCHE's valley view (same page, on vs
+  off). Then a skirt test inside the ground's shader (a branch and an early return in every vertex and pixel) made
+  every view 8–15% slower. Now meshes of their own (`skirtGeometry`, the ground's material with `SKIRT`: height only, a
+  flat fogged colour, depth scaled by slope): same page, on vs off, +0.5% — noise. Cracks counted on 14 views (sky
+  hidden, magenta clear): none through the ground.
+- **Normals over a whole cell** (`land2Half`): the same two samples; on vs off, +2.1% — noise.
+- **The far rings** in the valley view (same page, on vs off): old build 8.8 ms (6.0%), new 5.2 ms (3.6%). The frame
+  there: old 154.0 ms, new 149.3 ms.
+- **Old (f770d0b) vs new, head to head** (best of 3; ship height in the region, overview, valley): +0.8%, +3.1%, +7.4% —
+  but the new build's readings swung the most (149–184 ms in the valley across runs, the old's 154–166); its best is
+  the lowest of all. Nothing in it can be pinned on any change.
+
+Lesson: with other work on this machine, one SwiftShader reading swings ±10–20%, and a page's order in a round (heat)
+moves it too. Attribute cost with same-page toggles of one thing; cross-build A/Bs only bound it.
