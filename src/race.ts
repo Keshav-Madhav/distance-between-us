@@ -283,6 +283,7 @@ export class Race {
     this.gridLen = this.aval ? (short ? AVAL_GRID_SHORT : AVAL_GRID) : 4.4
     this.countdown = this.gridLen
     if (this.aval) avalOnGrid(this.countdown, this.aval)
+    this.snowPace = 0
     this.lastCount = 4
     this.boostHeldSince = -1
   }
@@ -295,29 +296,51 @@ export class Race {
   /** AVALANCHE's snow: how far down the course its front has come (m from the start line), its speed, and the
    *  seconds since it broke away. */
   aval: { s: number; v: number; t: number } | null = null
+  /** The pace the snow runs at while it hunts you: your speed, smoothed (stepAval). */
+  private snowPace = 0
   /** The grid's length (s): the countdown's start. (AVALANCHE's is longer: its intro.) */
   gridLen = 4.4
   /** Metres down the course from the start line (a sprint's own measure; the avalanche's too). */
   arcOf(r: Racer): number { return (r.idx - this.course.startI) * 40 }
 
-  /** The avalanche: it closes on the middle of the pack — the gap behind it shrinking from 14 km (~5 s) to 7 km
-   *  over the race — so the stragglers and anyone who wrecks late are caught, and a clean run at the field's pace
-   *  stays clear. Never slower than Mach 4, never faster than 12.5: flat out on the burner you can always outrun it.
-   *  (It first chased the last racer at +3–12%: right on the pack's heels, every wreck was a burial — 8 of 10.) */
+  /** The avalanche, paced on you — and never said so (the user, 2026-12-04: "too easy to outrun… no one in my race
+   *  was even close… should change with the hardness less and also be a little faster maybe even dynamically without
+   *  telling the user so its always nerve racking with a real possibility of elimination").
+   *  While you race it keeps a time behind YOU: ~7 s at first, closing to ~3.2 s by the end, and in surges — a slow
+   *  wave every ~22 s, stronger some times than others — it presses in by up to 40% for a few seconds before easing.
+   *  It runs at the pace you've been keeping (your speed smoothed over ~3 s), not the field's, so the RIVALS level barely
+   *  moves it (HARD and up a few per cent closer); and it keeps its own momentum, so a wreck or a missed gate lets it
+   *  in — early that's a scare, late it's the end. Anyone further behind you than that is taken.
+   *  With you out of it (buried, finished, watching), the old rule: the middle of the pack, 13 km behind → 6.5 km.
+   *  (It first chased the last racer at +3–12%: every wreck was a burial, 8 of 10. Then the middle of the pack: a
+   *  leader never saw it — "no one was even close".) */
   private stepAval(dt: number): void {
     const A = this.aval!
     A.t += dt
-    const arcs: number[] = []
-    for (const r of this.racers) if (r.buried === undefined && !r.finished && !r.replay) arcs.push(this.arcOf(r))
-    arcs.sort((a, b) => a - b)
-    const mid = arcs.length ? arcs[Math.floor((arcs.length - 1) / 2)] : A.s + 20000
-    // (13 → 6.5 km: a little closer than it was, 14 → 7 — "slightly faster", the player, 2026-11-30.)
-    const gap = 13000 - 6500 * THREE.MathUtils.smoothstep(this.clock, 6, 48)
-    // Toward the speed that keeps it `gap` behind the middle, eased (it surges and slows as a flow does).
     // (At GO it comes on at Mach 3, its floor building to 4.5 over the first 8 s, and it buries no one before 8 s — at
     //  Mach 4 from GO it once buried a racer who spun on the grid within 4 s.)
     const floor = (3 + 1.5 * THREE.MathUtils.smoothstep(this.clock, 0, 8)) * MACH
-    const want = THREE.MathUtils.clamp((mid - gap - A.s) * 0.6 + 6 * MACH, floor, 12.5 * MACH)
+    const me = this.racers[0]
+    const meIn = !!me && !me.ai && me.buried === undefined && !me.finished && !me.replay && this.state === 'racing'
+    let target: number, pace: number
+    if (meIn) {
+      this.snowPace += (me.p.speed - this.snowPace) * Math.min(1, dt / 3)
+      pace = Math.max(this.snowPace, 4 * MACH)
+      const late = THREE.MathUtils.smoothstep(this.clock, 8, 55)
+      const surge = THREE.MathUtils.smoothstep(0.55, 1, Math.sin((this.clock * 2 * Math.PI) / 22 + 0.9)) * (0.6 + 0.4 * Math.sin((this.clock * 2 * Math.PI) / 53 + 2.1))
+      const t = (7 - 3.8 * late) * (1 - 0.4 * surge) * (1 - 0.04 * THREE.MathUtils.clamp(this.aiBoost, -1, 3))
+      target = this.arcOf(me) - t * pace
+    } else {
+      const arcs: number[] = []
+      for (const r of this.racers) if (r.buried === undefined && !r.finished && !r.replay) arcs.push(this.arcOf(r))
+      arcs.sort((a, b) => a - b)
+      const mid = arcs.length ? arcs[Math.floor((arcs.length - 1) / 2)] : A.s + 20000
+      // (13 → 6.5 km: a little closer than it was, 14 → 7 — "slightly faster", the player, 2026-11-30.)
+      target = mid - (13000 - 6500 * THREE.MathUtils.smoothstep(this.clock, 6, 48))
+      pace = 6 * MACH
+    }
+    // Toward the speed that holds it there, eased (it surges and slows as a flow does).
+    const want = THREE.MathUtils.clamp((target - A.s) * 0.6 + pace, floor, 13 * MACH)
     A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 0.4))
     A.s += A.v * dt
     for (const r of this.racers) {
