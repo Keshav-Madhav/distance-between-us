@@ -355,30 +355,35 @@ function ringGeometry(spacing: number, cells: number, hole: number): THREE.Buffe
       const a = j * n + i
       idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1)
     }
-  // A skirt hung from its outer edge (aSkirt 1: dropped uSkirt metres in the shader), both ways round: where the next,
-  // coarser ring stands lower than this one's edge — over mountains by hundreds of metres — the sky showed through a
-  // crack between them.
-  const base = n * n, edge: number[] = []
-  for (let i = 0; i < n; i++) edge.push(i)
-  for (let j = 1; j < n; j++) edge.push(j * n + n - 1)
-  for (let i = n - 2; i >= 0; i--) edge.push((n - 1) * n + i)
-  for (let j = n - 2; j > 0; j--) edge.push(j * n)
-  // (Its top a copy of the edge, aSkirt 1e-4 — dropped a fraction of a metre — so every vertex of a skirt is marked and
-  //  the shaders draw it cheaply: it only ever shows through a crack. Shaded as ground, over a steep valley's walls its
-  //  pixels were 6% of a weak GPU's frame.)
-  const m = edge.length, all = new Float32Array((base + 2 * m) * 3), skirt = new Float32Array(base + 2 * m)
-  all.set(pos)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
+  return g
+}
+/** The skirt round a ring's outer edge (ringGeometry's same spacing and cells): where the next, coarser ring stands
+ *  lower than this one's edge — over mountains by hundreds of metres — the sky showed through a crack between them.
+ *  Its top on the edge (aSkirt 1e-4), its foot dropped (aSkirt 1: uSkirt metres, as the ground there is steep), both
+ *  ways round. A mesh of its own, drawn by the ground's material compiled with SKIRT — its height only, a flat colour:
+ *  as part of the ring, its test in every vertex and pixel of the ground cost a weak GPU 8–15% of the frame. */
+function skirtGeometry(spacing: number, cells: number): THREE.BufferGeometry {
+  const n = cells + 1, half = (cells * spacing) / 2, edge: [number, number][] = []
+  for (let i = 0; i < n; i++) edge.push([i, 0])
+  for (let j = 1; j < n; j++) edge.push([n - 1, j])
+  for (let i = n - 2; i >= 0; i--) edge.push([i, n - 1])
+  for (let j = n - 2; j > 0; j--) edge.push([0, j])
+  const m = edge.length, pos = new Float32Array(2 * m * 3), skirt = new Float32Array(2 * m), idx: number[] = []
   for (let k = 0; k < m; k++) {
-    const e = pos.subarray(edge[k] * 3, edge[k] * 3 + 3)
-    all.set(e, (base + k) * 3); skirt[base + k] = 1e-4
-    all.set(e, (base + m + k) * 3); skirt[base + m + k] = 1
+    const x = -half + edge[k][0] * spacing, z = -half + edge[k][1] * spacing
+    pos.set([x, 0, z], k * 3); skirt[k] = 1e-4
+    pos.set([x, 0, z], (m + k) * 3); skirt[m + k] = 1
   }
   for (let k = 0; k < m; k++) {
-    const a = base + k, b = base + ((k + 1) % m), sa = base + m + k, sb = base + m + ((k + 1) % m)
+    const a = k, b = (k + 1) % m, sa = m + k, sb = m + ((k + 1) % m)
     idx.push(a, b, sa, b, sb, sa, a, sa, b, b, sa, sb)
   }
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(all, 3))
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('aSkirt', new THREE.BufferAttribute(skirt, 1))
   g.setIndex(idx)
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
@@ -412,18 +417,21 @@ export interface GroundUniforms {
 const RING2_C = { value: new THREE.Vector2() }
 /** mode: 0 the ground; 1 a far ring — the gorge's land on it averaged to its scale (sampled sharp at its 400 m
  *  cells, the land's edges came out as staircases from the air). */
-function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false): THREE.ShaderMaterial {
+function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false): THREE.ShaderMaterial {
+  const defines: Record<string, number> = mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {}
+  if (skirt) defines.SKIRT = 1
   return new THREE.ShaderMaterial({
-    defines: mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {},
-    // (uSkirt: how far its edge's skirt hangs — ringGeometry. A ring's own: each spacing, its own gaps.)
+    defines,
+    // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
     uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
       uniform float uDrop;
+      #ifdef SKIRT
       uniform float uSkirt;
       attribute float aSkirt;
-      varying float vSkirt;
+      #endif
       varying vec3 vW;
       varying vec3 vN;
       varying float vH;
@@ -468,9 +476,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         vec2 xz = position.xz + uSnap;
-        vSkirt = aSkirt;
-        // A skirt's vertex (ringGeometry): its height and nothing else — no normal, no rivers; it's drawn flat.
-        if (aSkirt > 0.0) {
+        #ifdef SKIRT
+        // A skirt's vertex (skirtGeometry): its height and nothing else — no normal, no rivers; it's drawn flat.
+        {
           float hs = gH(xz), ds = length(xz - cameraPosition.xz), dr = aSkirt * uSkirt;
           // (As deep as the ground here is steep: rings only part on slopes — on the flat a full-depth skirt was just
           //  more pixels, a weak GPU's 3% over a valley floor.)
@@ -487,6 +495,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           gl_Position = projectionMatrix * viewMatrix * vec4(ws, 1.0);
           return;
         }
+        #endif
         #if defined(LAND_MODE) && LAND_MODE == 2
         // (Inside the land's tile the ground between its land too: discarded there, the gorge's floor seen from
         //  far off was a hole, and the world's distant mountains showed through it as floating shards.)
@@ -545,7 +554,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           }
           vRiver *= (1.0 - smoothstep(1.0, 12.0, vLand)) * (1.0 - smoothstep(4.0, 30.0, lm));
         }
-        vec3 w = vec3(xz.x, h - uDrop * smoothstep(0.0, 400.0, d) - aSkirt * uSkirt, xz.y);
+        vec3 w = vec3(xz.x, h - uDrop * smoothstep(0.0, 400.0, d), xz.y);
         // Climbing (src/space.ts): the ground bends away to the planet's curvature, so its edge meets
         // the planet drawn behind it. (Zero on the ground: nothing changes there.)
         w.y -= uWorldFade.z * d * d / ${(2 * PLANET_R).toFixed(1)};
@@ -583,7 +592,6 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       #ifdef LAND2
       varying float vMtn;
       #endif
-      varying float vSkirt;
       uniform sampler2D tRock;
       uniform vec2 uRing2C;
       uniform vec4 uCrater;
@@ -619,9 +627,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // tenth of the frame).
         if (vLand < 1.0) discard;
         #endif
-        // A skirt (ringGeometry): only ever seen through a crack between two rings — a flat cover in the ground's
+        #ifdef SKIRT
+        // A skirt (skirtGeometry): only ever seen through a crack between two rings — a flat cover in the ground's
         // colour, fogged, not its whole look.
-        if (vSkirt > 0.0) {
+        {
           #if defined(BIOME_ICE)
           vec3 sa = vec3(0.72, 0.77, 0.86);
           #elif defined(BIOME_LAVA)
@@ -634,6 +643,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           gl_FragColor = vec4(applyFog(sa * (SUN_COL * max(SUN_DIR.y, 0.0) * 0.8 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.36), vW), 1.0);
           return;
         }
+        #endif
 
         // (At Mach speeds fine texture detail sweeps past faster than the frame rate and strobes —
         // the "flashing". The mip level is pushed up with speed: the ground blurs like the motion does.)
@@ -1906,6 +1916,13 @@ export class World {
   mapGroundAt(x: number, z: number): void { this.mapSnap.value.set(Math.round(x / 160) * 160, Math.round(z / 160) * 160) }
   /** The view's terrain rings (not the map's). */
   isRing(o: THREE.Object3D): boolean { return this.rings.some((r) => r.mesh === o) }
+  /** A ring's skirt (skirtGeometry), `depth` m at most: its child, so shown and hidden with it, off the map's layer. */
+  private skirt(ring: THREE.Mesh, step: number, cells: number, snap: { value: THREE.Vector2 }, drop: number, mode: number, depth: number): void {
+    const m = new THREE.Mesh(skirtGeometry(step, cells), terrainMaterial(this.ground, snap, drop, mode, false, true))
+    ;(m.material as THREE.ShaderMaterial).uniforms.uSkirt.value = depth
+    m.frustumCulled = false
+    ring.add(m)
+  }
   private seracM: THREE.MeshStandardMaterial | null = null
   /** A mountain's seracs' ice (src/icefall.ts): the glaciers' own, paler, snow-capped. */
   seracMat(): THREE.MeshStandardMaterial {
@@ -1958,7 +1975,7 @@ export class World {
     for (const [step, cells, hole, drop] of specs) {
       const snap = step === 60 ? RING2_C : { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(step, cells, hole), terrainMaterial(this.ground, snap, drop, step === 400 ? 1 : 0))
-      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = step === 400 ? 1800 : step === 60 ? 900 : 250
+      this.skirt(mesh, step, cells, snap, drop, step === 400 ? 1 : 0, step === 400 ? 1800 : step === 60 ? 900 : 250)
       mesh.frustumCulled = false
       this.rings.push({ mesh, snap, step: step * 2 })
       this.group.add(mesh)
@@ -1971,7 +1988,7 @@ export class World {
       // whole height function three times, and the 12.5 m ring was a third of a weak GPU's frame.)
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(25, 128, 0), terrainMaterial(this.ground, snap, 0, 0))
-      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 300
+      this.skirt(mesh, 25, 128, snap, 0, 0, 300)
       mesh.frustumCulled = false
       mesh.visible = false
       this.ringNearLow = mesh
@@ -1983,7 +2000,7 @@ export class World {
       //  near ring where the two overlap, 1.5–1.6 km out.)
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(120, 200, 1500), terrainMaterial(this.ground, snap, 3, 0))
-      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 1000
+      this.skirt(mesh, 120, 200, snap, 3, 0, 1000)
       mesh.frustumCulled = false
       mesh.visible = false
       this.ringMidLow = mesh
@@ -1998,7 +2015,6 @@ export class World {
       const mesh = new THREE.Mesh(ringGeometry(1200, 100, 22200), terrainMaterial(this.ground, snap, 12, 2))
       // (No skirt on the far rings: at 60 km the ground ends where no land goes on, and the painted ranges' foot shows
       //  past it — a skirt there hung a pale wall across the horizon that stopped dead where the land did.)
-      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 0
       mesh.frustumCulled = false
       this.farLand = mesh
       mesh.visible = false
@@ -2010,7 +2026,6 @@ export class World {
     {
       const snap = { value: new THREE.Vector2() }
       const mesh = new THREE.Mesh(ringGeometry(3600, 84, 60000), terrainMaterial(this.ground, snap, 30, 2, true))
-      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSkirt.value = 0
       mesh.frustumCulled = false
       this.ultraLand = mesh
       mesh.visible = false
