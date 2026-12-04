@@ -3916,6 +3916,7 @@ function applyDetail(): void {
   scatter.rangeK = (t.scatter ?? 1) * (d >= 3 ? 0.6 : d >= 2 ? 0.8 : 1)
   scatter.nearOn = (t.near ?? true) && d < 1
   world.setTerrainLow(tier === 'low' || d >= 3)
+  avalCloud?.setLite(tier === 'low')
   world.setGroundDetail(tier === 'low' || d >= 3 ? 0 : tier === 'medium' || d >= 2 ? 0.5 : 1)
   setLodMid(tier === 'low' || d >= 3)
   scatter.setLow(tier === 'low' || d >= 3)

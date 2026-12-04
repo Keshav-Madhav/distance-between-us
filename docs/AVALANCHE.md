@@ -181,10 +181,15 @@ so every grid's length puts it in the same place at GO.
   snow ~7 s behind you early, ~3 s late.
 - A racer it reaches is buried: `finished`, `buried` = the race clock, ranked below every finisher (the later the
   snow took it, the higher). Buried, you get no time, best or medal; the results say how far down it took you.
-- The cloud: 360 soft billboards round the front — a wall to ~1,100 m at its face, a solid dark base down to the
-  snow, a thin plume trailing to ~8 km — spilling up the valley walls, each standing on the ground under it,
-  churning, lit by the sun from a sphere’s normal, fogged, sorted back to front. Loosed under the cornice it erupts and grows
-  over 3.5 s.
+- The cloud (rebuilt 2026-12-04, the user: "make the avalanche look much better" — it was a 300 m row of cotton balls
+  from its face, a thin line from above): 520 billboards round the front (LOW 300), each a clump of billows — five
+  spheres melted together, their surface lumped with churning noise, each lump lit on its own (sun on its tops, the
+  sky's blue in its shade, a cold blue-grey in its creases and deep in the cloud, a silver edge looking toward the
+  sun). The head: billows born at the snow swell as they climb a ~1.3 km face, roll over its top and fall back;
+  columns surge up and sink across the valley. Behind it the body, lower and thinner; at its toe a dense grey flow;
+  a pale plume lofted high, trailing ~8 km; a faint powder blast thrown out ahead of the face. Each stands on the
+  ground under it, fogged, dissolving softly right by the camera, sorted back to front. Loosed under the cornice it
+  erupts and grows over 3.5 s. Cost on LOW filling the view (SwiftShader, same page on/off): 7.3 ms (old cloud 9.7).
 - Seen: a rear-view mirror at the top centre while the snow is within 6 km — aimed at its front, zoomed in the
   further off it is (a small render of layer 3 — terrain, mesas, the course's solid parts, the sky and its lights,
   the cloud; no ships), drawn on odd frames (the minimap has the even ones), shown every frame; the HUD's
