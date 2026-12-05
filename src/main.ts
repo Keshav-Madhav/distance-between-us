@@ -36,7 +36,7 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
 import { MOON_KEEP, MOON_LAYERS_U, MOONS_PER_WORLD } from './moons'
@@ -4058,7 +4058,7 @@ function updateSpace(realDt = 1 / 60): void {
   world.deck.visible = deckK > 0
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
-  if (!system) updateMoonSky(alt)
+  if (!system) { updateMoonSky(alt); if (BIOME !== 'forest') setProvFit(camera.position.x, camera.position.z) }
   if (!on) { sm.uAir.value = 1; sm.uDip.value = 0; wf.set(0, 0, 0, 0); space.vac = 0; world.hemi.intensity = world.hemiK; dust.mesh.visible = false; return }
   space.update(camera, sm.uCloudOff.value, time, worldShift)
   dust.update(realDt, flight.vel, camera.position, mode === 'free' && space.vac > 0.4)

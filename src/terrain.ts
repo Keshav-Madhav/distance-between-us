@@ -106,6 +106,11 @@ export const MOUND_U = {
   // shifted everything — the lakes, as the planet view, sit at the unwrapped place.
   tLakeNoise: { value: null as DataTexture | null },
   uWorldShift: { value: new Vector2() },
+  // The provinces round the camera as a quadratic (see setProvFit): prov ≈ a + b·dx + c·dz + d·dx² + e·dz² + f·dx·dz,
+  // dx dz in 100 km from uProvAt — nearly free per vertex (three noise reads each cost LOW 5.5% on RED MESA).
+  uProvAt: { value: new Vector2() },
+  uProvA: { value: new Vector4() },
+  uProvB: { value: new Vector2() },
   uMoundCount: { value: 0 },
   // The gorge's land (src/land.ts): a height tile added to the ground, on while its gorge stands. (With the
   // mounds: every shader that asks groundH already takes these.)
@@ -346,6 +351,21 @@ export function lakeAt(x: number, z: number): number {
   const wx = fbmTJS(qx + 1.3, qz + 1.3) - 0.5, wz = fbmTJS(qx + 8.1, qz + 8.1) - 0.5
   return smooth(0.585, 0.615, fbmTJS(qx * 1.7 + wx * 2.2 + 5.0, qz * 1.7 + wz * 2.2 + 5.0))
 }
+/** The planet view's provinces (its darker regions, src/space.ts), at a point (local m): 0 … 1. */
+export function provAt(x: number, z: number): number {
+  const qx = (x - WORLD_SHIFT.x) * 0.0000012, qz = (z - WORLD_SHIFT.z) * 0.0000012
+  const wx = fbmTJS(qx + 1.3, qz + 1.3) - 0.5, wz = fbmTJS(qx + 8.1, qz + 8.1) - 0.5
+  return fbmTJS(qx * 1.7 + wx * 2.2 + 5.0, qz * 1.7 + wz * 2.2 + 5.0)
+}
+/** Each frame (main.ts): the provinces round the camera fitted as a quadratic from six samples 40 km apart, for the
+ *  ground's tint (they change over hundreds of km, the tint over ~90: within the ground's reach the fit holds). */
+export function setProvFit(cx: number, cz: number): void {
+  const s = 40000, k = s * 0.00001 // (the shader's dx, dz are in 100 km)
+  const p0 = provAt(cx, cz), px = provAt(cx + s, cz), pmx = provAt(cx - s, cz), pz = provAt(cx, cz + s), pmz = provAt(cx, cz - s), pxz = provAt(cx + s, cz + s)
+  const b = (px - pmx) / (2 * k), c = (pz - pmz) / (2 * k), d = (px + pmx - 2 * p0) / (2 * k * k), e = (pz + pmz - 2 * p0) / (2 * k * k)
+  const f = (pxz - p0 - b * k - c * k - d * k * k - e * k * k) / (k * k)
+  MOUND_U.uProvAt.value.set(cx, cz); MOUND_U.uProvA.value.set(p0, b, c, d); MOUND_U.uProvB.value.set(e, f)
+}
 /** How far under the water level the sunk land lies at the last groundH (m; −1000 off the lakes). */
 export let lakeDepth = -1000
 function lakeApply(x: number, z: number, h: number): number {
@@ -543,10 +563,12 @@ float lakeApply(vec2 p, float h) { return h; }
 #endif
 // The planet view's provinces (src/space.ts spgroundCol), on the ground too: its darker regions, hundreds of km
 // across (VERDANT's are its lakes). Read per vertex: they change over tens of km.
+uniform vec2 uProvAt;
+uniform vec4 uProvA;
+uniform vec2 uProvB;
 float provAt(vec2 p) {
-  vec2 q = (p - uWorldShift) * 0.0000012;
-  vec2 wq = vec2(textureLod(tLakeNoise, (q + 1.3) * 0.125, 0.0).r, textureLod(tLakeNoise, (q + 8.1) * 0.125, 0.0).r) - 0.5;
-  return textureLod(tLakeNoise, (q * 1.7 + wq * 2.2 + 5.0) * 0.125, 0.0).r;
+  vec2 d = (p - uProvAt) * 0.00001;
+  return uProvA.x + uProvA.y * d.x + uProvA.z * d.y + uProvA.w * d.x * d.x + uProvB.x * d.y * d.y + uProvB.y * d.x * d.y;
 }
 float groundH(vec2 p) {
   float h = 0.0;
