@@ -17,7 +17,7 @@ const COURSE_ID: string = (() => {
 /** Arriving from ORBIT: how high the star stood where you came down (degrees; null otherwise). The world's light
  *  is made to match — its own by day, dusk near the terminator, the blue hour on the night side — so coming down
  *  out of the dark side doesn't flash into noon (the user: "it suddenly switches to bright"). */
-const SUN_EL: number | null = (() => {
+export const SUN_EL: number | null = (() => {
   try { const v = new URLSearchParams(location.search).get('sunel'); return v === null || v === '' || !Number.isFinite(+v) ? null : +v } catch { return null }
 })()
 /** The world: the desert, or FROSTLINE's arctic plateau (docs/MAP-FROSTLINE.md). */

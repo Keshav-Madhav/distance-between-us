@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CRATER_U, groundBase, groundH, LAND2, LIGHT, MOUND_U, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, CRATER_U, groundBase, groundH, LAND2, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
 /** Where the painted ranges on the horizon give way to real ones (mountains()): the direction from the camera to POLAR
  *  SHELF's mountain region (xy), the cosine of its half-width as seen from here (z), on (w). */
 const BACK_MASK = { value: new THREE.Vector4(0, 0, 1, 0) }
@@ -2345,6 +2345,10 @@ export class World {
     // (The course's hour: the sun's colour and strength, from the same light as the sky.)
     this.sunLight = new THREE.DirectionalLight(new THREE.Color(LIGHT.sunCol[0], LIGHT.sunCol[1], LIGHT.sunCol[2]).multiplyScalar(1 / 2.4), 3.0 * (LIGHT.sunCol[0] + LIGHT.sunCol[1] + LIGHT.sunCol[2]) / 6.43)
     this.sunLight.position.set(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2])
+    // Arrived by night (src/terrain.ts SUN_EL): the sun under the horizon lights nothing, and the ground's bounce is
+    // a glimmer — the craft shone as if by day. (Only arrivals: AURORA's pre-dawn sun lights the craft on purpose.)
+    const nightK = SUN_EL === null ? 1 : THREE.MathUtils.smoothstep(SUN_DIR[1], -0.1, 0.2)
+    this.sunLight.intensity *= nightK
     this.group.add(this.sunLight)
     this.group.add(this.sunLight.target)
     // (On every layer: each pass — the shadow camera sees only casters, the minimap only its layer — gathers the
@@ -2357,7 +2361,7 @@ export class World {
       const sky = new THREE.Color(LIGHT.zenith[0], LIGHT.zenith[1], LIGHT.zenith[2]).lerp(new THREE.Color(LIGHT.horizon[0], LIGHT.horizon[1], LIGHT.horizon[2]), 0.55)
       const ground = BIOME === 'ice' ? new THREE.Color(0.55, 0.6, 0.72) : BIOME === 'lava' ? new THREE.Color(0.3, 0.09, 0.03) : BIOME === 'forest' ? new THREE.Color(0.2, 0.28, 0.1) : BIOME === 'jungle' ? new THREE.Color(0.06, 0.1, 0.04) : new THREE.Color(0.6, 0.32, 0.16)
       const k = BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : BIOME === 'forest' ? 0.75 : BIOME === 'jungle' ? 0.8 : 0.9
-      this.hemi = new THREE.HemisphereLight(sky, ground, k)
+      this.hemi = new THREE.HemisphereLight(sky, ground.multiplyScalar(THREE.MathUtils.lerp(0.3, 1, nightK)), k)
       this.hemiK = k
       this.group.add(this.hemi)
       this.hemi.layers.enableAll()

@@ -3608,9 +3608,10 @@ const system = IN_SYSTEM ? new StarSystem() : null
 /** ORBIT's asteroid belt: its rocks round you when you are in it (src/belt.ts). */
 const belt = system ? new Belt() : null
 if (belt) scene.add(belt.group)
-/** ORBIT's dust streaming past (src/spacedust.ts). */
-const dust = system ? new SpaceDust() : null
-if (dust) scene.add(dust.mesh)
+/** Space dust streaming past (src/spacedust.ts): in ORBIT, and above a world's air in FREE ROAM — so the climb out
+ *  doesn't switch it on at the handover. */
+const dust = new SpaceDust()
+scene.add(dust.mesh)
 /** A rock's knock (0 … 1, decaying): the view shakes. */
 let beltBump = 0
 /** In the belt last step (arriving in it ends the cruise). */
@@ -4014,7 +4015,7 @@ function updateSpace(realDt = 1 / 60): void {
     sysEye.copy(sysPos).add(camera.position).sub(ANCHOR)
     system.update(camera, sysEye, time)
     space.quad.material = system.pass
-    dust?.update(realDt, flight.vel, camera.position, true)
+    dust.update(realDt, flight.vel, camera.position, true)
     if (belt) {
       belt.thin = tier === 'low'
       belt.update(sysPos, ANCHOR, flight.speed)
@@ -4055,8 +4056,9 @@ function updateSpace(realDt = 1 / 60): void {
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
   if (!system) updateMoonSky(alt)
-  if (!on) { sm.uAir.value = 1; sm.uDip.value = 0; wf.set(0, 0, 0, 0); space.vac = 0; world.hemi.intensity = world.hemiK; return }
+  if (!on) { sm.uAir.value = 1; sm.uDip.value = 0; wf.set(0, 0, 0, 0); space.vac = 0; world.hemi.intensity = world.hemiK; dust.mesh.visible = false; return }
   space.update(camera, sm.uCloudOff.value, time, worldShift)
+  dust.update(realDt, flight.vel, camera.position, mode === 'free' && space.vac > 0.4)
   // Above the air there is no sky to light you: the sun, and a little light back off the planet.
   world.hemi.intensity = world.hemiK * (1 - 0.8 * space.vac)
   sm.uAir.value = 1 - THREE.MathUtils.smoothstep(alt, 2500, 10000)
