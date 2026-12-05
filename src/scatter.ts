@@ -416,6 +416,8 @@ vec3 scPos; float scS; float scA; float scT;`
         scT = (h3 - 0.5) * uK1.w;
         // (An empty cell skips the terrain lookup: most cells are empty, and groundH is the costly part.)
         scPos = vec3(xz.x, keep > 0.0 ? groundH(xz) - 0.04 : -1e4, xz.y);
+        // (Nor in VERDANT's lakes, nor on their wet shore: the depth that same height call left.)
+        scS *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth);
         // (Not right at the lens; giants and flags further off at speed.)
         float nearD = uK2.w + uK4.y * uNearAdd;
         scS *= smoothstep(nearD, nearD + 16.0, distance(scPos, cameraPosition));
@@ -526,8 +528,10 @@ vec3 scPos; float scS; float scA; float scT;`
               if (K3.z < 0.5) keep *= 1.0 - smoothstep(0.08, 0.2, riverAt(xz));
               else if (K3.z < 1.5) keep *= smoothstep(0.25, 0.45, riverAt(xz));
             }
+            float gy = keep > 0.0 ? groundH(xz) - 0.04 : -1e4;
+            keep *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
             float scS = mix(K2.x, K2.y, fract(h1 * 13.7)) * keep * (1.0 + 0.7 * edge * (1.0 - K3.w));
-            gl_FragColor = vec4(xz.x, keep > 0.0 ? groundH(xz) - 0.04 : -1e4, xz.y, scS);
+            gl_FragColor = vec4(xz.x, keep > 0.0 ? gy : -1e4, xz.y, scS);
           }`,
       })
       this.placeMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat)

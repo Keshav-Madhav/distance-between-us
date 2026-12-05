@@ -36,7 +36,7 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
 import { MOON_KEEP, MOON_LAYERS_U, MOONS_PER_WORLD } from './moons'
@@ -4378,6 +4378,7 @@ function rebase(): void {
   const dz = player.pos.z > REBASE / 2 ? -REBASE : player.pos.z < -REBASE / 2 ? REBASE : 0
   if (!dx && !dz) return
   worldShift.x += dx; worldShift.y += dz
+  setWorldShift(worldShift.x, worldShift.y) // (VERDANT's lakes sit at the unwrapped place)
   player.shift(dx, dz)
   combat.shift(dx, dz)
   flight.shift(dx, dz)

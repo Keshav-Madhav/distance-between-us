@@ -192,7 +192,7 @@ export const SPACE_FN = /* glsl */ `
           c = mix(c, c * 0.55, range * 0.7);
           c = mix(c, c * 1.35 + 0.04, smoothstep(0.95, 0.99, rg) * range * 0.6);
           // (VERDANT: the dark provinces read as water — so they are lakes, with shores.)
-          ${BIOME === 'forest' ? 'float lake = smoothstep(0.6, 0.62, prov); spLake = lake; c = mix(c, vec3(0.025, 0.06, 0.08), lake);' : 'c = mix(c, ' + v3(LOOK.g3) + ', smoothstep(0.52, 0.7, prov) * 0.85);'}
+          ${BIOME === 'forest' ? 'float lake = smoothstep(0.6, 0.62, prov); spLake = lake; c = mix(c, vec3(0.045, 0.12, 0.155), lake); // (the ground\'s own lake water: the darker navy read as a patch where the two met, 20 km up)' : 'c = mix(c, ' + v3(LOOK.g3) + ', smoothstep(0.52, 0.7, prov) * 0.85);'}
           // (Fine texture fades with height: from orbit it aliased into a crosshatch.)
           c *= 0.8 + 0.4 * mix(n3, 0.5, smoothstep(15.0, 60.0, uSpAlt));
           // A finer octave close in, faded by its footprint (the planet next to the crisp ground was mush).

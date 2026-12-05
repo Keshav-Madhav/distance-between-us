@@ -1,4 +1,5 @@
-import { DataTexture, FloatType, NearestFilter, RedFormat, Vector4 } from 'three'
+import { DataTexture, FloatType, NearestFilter, RedFormat, Vector2, Vector4 } from 'three'
+import { fbmTJS } from './noisedata'
 import { REBASE } from './config'
 
 /** Climbing out to space (src/space.ts): x the radius where the flat world dissolves into the planet
@@ -101,6 +102,10 @@ export const MAX_MOUNDS = 32
 export const MOUNDS: number[] = []
 export const MOUND_U = {
   uMounds: { value: Array.from({ length: MAX_MOUNDS }, () => new Vector4()) },
+  // VERDANT's lakes (lakeAt): the noise they are read from (set by src/shaders.ts), and how far the world's wrap has
+  // shifted everything — the lakes, as the planet view, sit at the unwrapped place.
+  tLakeNoise: { value: null as DataTexture | null },
+  uWorldShift: { value: new Vector2() },
   uMoundCount: { value: 0 },
   // The gorge's land (src/land.ts): a height tile added to the ground, on while its gorge stands. (With the
   // mounds: every shader that asks groundH already takes these.)
@@ -312,10 +317,36 @@ export function groundH(x: number, z: number): number {
   const c = Math.cos(k(47, -19, x, z) + 1.1)
   h += 3 * c * c * c * c * (0.55 + 0.45 * Math.sin(k(5, 3, x, z) + 0.4))
   h -= 5 * riverAt(x, z)
+  if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
   if (LAND2.on) { const l = land2H(x, z); if (l !== 0) h += l }
   return h
+}
+/** VERDANT's lakes: the big water the planet view shows (its dark provinces, src/space.ts) made real on the ground —
+ *  seen from orbit and never reachable, until now. In a lake's province the land sinks under a flat water level over
+ *  a ~15 km shore; the coast is wherever the sinking land crosses it, so hills stand as islands and capes. 6 m deep
+ *  for now (an underwater race is a later plan). Far from every course: the nearest is ~125 km from the start. */
+export const LAKES = BIOME === 'forest'
+export const LAKE_W = -1, LAKE_DEPTH = 6
+/** The wrap's shift so far (main.ts rebase): the lakes sit at the unwrapped place, as the planet view's do. */
+export const WORLD_SHIFT = { x: 0, z: 0 }
+export function setWorldShift(x: number, z: number): void { WORLD_SHIFT.x = x; WORLD_SHIFT.z = z; MOUND_U.uWorldShift.value.set(x, z) }
+/** How much of a lake's province a point is in (0 dry land … 1 the lake proper). */
+export function lakeAt(x: number, z: number): number {
+  if (!LAKES) return 0
+  const qx = (x - WORLD_SHIFT.x) * 0.0000012, qz = (z - WORLD_SHIFT.z) * 0.0000012
+  const wx = fbmTJS(qx + 1.3, qz + 1.3) - 0.5, wz = fbmTJS(qx + 8.1, qz + 8.1) - 0.5
+  return smooth(0.585, 0.615, fbmTJS(qx * 1.7 + wx * 2.2 + 5.0, qz * 1.7 + wz * 2.2 + 5.0))
+}
+/** How far under the water level the sunk land lies at the last groundH (m; −1000 off the lakes). */
+export let lakeDepth = -1000
+function lakeApply(x: number, z: number, h: number): number {
+  const m = lakeAt(x, z)
+  if (m <= 0) { lakeDepth = -1000; return h }
+  const hl = h + (LAKE_W - LAKE_DEPTH - h) * m
+  lakeDepth = LAKE_W - hl
+  return hl + Math.max(LAKE_W - hl, 0) * smooth(0, 0.12, m)
 }
 /** The world's own ground, without the gorge's land (the land asks it, to stand on it). */
 export function groundBase(x: number, z: number): number {
@@ -474,8 +505,29 @@ float land2HFF(vec2 p) {
   #endif
 }
 float landHFF(vec2 p) { return landFFat(tLandFF, uLandBox, uLandFFN, p) + land2HFF(p); }
+// VERDANT's lakes (lakeAt in the JS above, identical): gLakeDepth is how far under the water level the sunk land lies
+// at the last groundH (m; −1000 off the lakes) — the terrain's water, the trees and the scatter read it.
+uniform sampler2D tLakeNoise;
+uniform vec2 uWorldShift;
+float gLakeDepth = -1000.0;
+#if defined(BIOME_FOREST) && !defined(BIOME_JUNGLE)
+float lakeAt(vec2 p) {
+  vec2 q = (p - uWorldShift) * 0.0000012;
+  vec2 wq = vec2(textureLod(tLakeNoise, (q + 1.3) * 0.125, 0.0).r, textureLod(tLakeNoise, (q + 8.1) * 0.125, 0.0).r) - 0.5;
+  return smoothstep(0.585, 0.615, textureLod(tLakeNoise, (q * 1.7 + wq * 2.2 + 5.0) * 0.125, 0.0).r);
+}
+float lakeApply(vec2 p, float h) {
+  float m = lakeAt(p);
+  if (m <= 0.0) { gLakeDepth = -1000.0; return h; }
+  float hl = h + (${LAKE_W.toFixed(1)} - ${LAKE_DEPTH.toFixed(1)} - h) * m;
+  gLakeDepth = ${LAKE_W.toFixed(1)} - hl;
+  return hl + max(${LAKE_W.toFixed(1)} - hl, 0.0) * smoothstep(0.0, 0.12, m);
+}
+#else
+float lakeApply(vec2 p, float h) { return h; }
+#endif
 float groundH(vec2 p) {
-  float h = landH(p);
+  float h = 0.0;
   for (int i = 0; i < MAX_MOUNDS; i++) {
     if (i >= uMoundCount) break;
     vec4 m = uMounds[i];
@@ -487,7 +539,9 @@ float groundH(vec2 p) {
   float c = cos(KW(47.0, -19.0) + 1.1);
   h += 3.0 * c * c * c * c * (0.55 + 0.45 * sin(KW(5.0, 3.0) + 0.4));
   h -= 5.0 * riverAt(p);
-  return h;
+  // (The lakes before the gorge's land, as in the JS: the land stands on whatever the ground is.)
+  h = lakeApply(p, h);
+  return h + landH(p);
 }
 `
 

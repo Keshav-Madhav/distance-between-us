@@ -169,7 +169,7 @@ export class StarSystem {
           // VERDANT's lakes and CINDER's dark basalt, as each world's own view of itself from orbit has them (the
           // handover turned a green-and-white ball into blue lakes, and a tan one into black rock and lava).
           float kind = uKind[i], lake = 0.0;
-          if (kind > 1.5) { lake = smoothstep(0.6, 0.63, tri(ns, 4.5, sd + 51.0) * 0.75 + h2 * 0.25); alb = mix(alb, vec3(0.025, 0.06, 0.08), lake); }
+          if (kind > 1.5) { lake = smoothstep(0.6, 0.63, tri(ns, 4.5, sd + 51.0) * 0.75 + h2 * 0.25); alb = mix(alb, vec3(0.045, 0.12, 0.155), lake); }
           else if (kind > 0.5) alb *= 0.62;
           // Polar caps on the temperate worlds; the ice world is ice all over.
           alb = mix(alb, vec3(0.86, 0.9, 0.96), smoothstep(0.82, 0.9, abs(ns.y) + 0.08 * h2) * step(uG1[i].w, 0.5));

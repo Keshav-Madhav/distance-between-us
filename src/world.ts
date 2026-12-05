@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CRATER_U, groundBase, groundH, LAND2, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
+import { BIOME, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
 /** Where the painted ranges on the horizon give way to real ones (mountains()): the direction from the camera to POLAR
  *  SHELF's mountain region (xy), the cosine of its half-width as seen from here (z), on (w). */
 const BACK_MASK = { value: new THREE.Vector4(0, 0, 1, 0) }
@@ -463,6 +463,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying vec3 vN;
       varying float vH;
       varying float vRiver;
+      varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
       varying float vLand;
       #ifdef LAND2
       varying float vMtn;
@@ -485,7 +486,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // and normals, the ground's look.
           vec3 w = position;
           vN = normalize(normal);
-          vH = w.y; vLand = 60.0; vRiver = 0.0;
+          vH = w.y; vLand = 60.0; vRiver = 0.0; vLakeD = -1000.0;
           #ifdef LAND2
           vMtn = 0.0;
           #endif
@@ -509,7 +510,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float dp = length(xz - cameraPosition.xz);
           vec3 wp = vec3(xz.x, -20.0, xz.y);
           wp.y -= uWorldFade.z * dp * dp / ${(2 * PLANET_R).toFixed(1)};
-          vW = wp; vN = vec3(0.0, 1.0, 0.0); vH = 0.0; vRiver = 0.0; vLand = 60.0;
+          vW = wp; vN = vec3(0.0, 1.0, 0.0); vH = 0.0; vRiver = 0.0; vLand = 60.0; vLakeD = -1000.0;
           #ifdef LAND2
           vMtn = 0.0;
           #endif
@@ -541,7 +542,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           }
           vec3 ws = vec3(xz.x, hs - uDrop * smoothstep(0.0, 400.0, ds) - dr, xz.y);
           ws.y -= uWorldFade.z * ds * ds / ${(2 * PLANET_R).toFixed(1)};
-          vW = ws; vN = vec3(0.0, 1.0, 0.0); vH = hs; vRiver = 0.0; vLand = 60.0;
+          vW = ws; vN = vec3(0.0, 1.0, 0.0); vH = hs; vRiver = 0.0; vLand = 60.0; vLakeD = -1000.0;
           #ifdef LAND2
           vMtn = 0.0;
           #endif
@@ -573,6 +574,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         float d = length(xz - cameraPosition.xz);
         float h = gH(xz);
+        float lakeD = gLakeDepth; // (VERDANT's lakes: how far under their water the land lies here, before the normals' samples)
         // (Normals per vertex, not per pixel: three height samples per pixel, each looping the
         // mounds, were most of the frame on a laptop GPU.)
         float e = 3.0 + d * 0.004;
@@ -607,6 +609,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           }
           vRiver *= (1.0 - smoothstep(1.0, 12.0, vLand)) * (1.0 - smoothstep(4.0, 30.0, lm));
         }
+        // VERDANT's lakes: open water wherever the sunk land lies under their level (the rivers' water shading carries
+        // it) — crisply at the waterline: a soft one left the shallows as green blots on the water.
+        vRiver = max(vRiver, smoothstep(-0.15, 0.25, lakeD));
+        vLakeD = lakeD;
         vec3 w = vec3(xz.x, h - uDrop * smoothstep(0.0, 400.0, d), xz.y);
         // Climbing (src/space.ts): the ground bends away to the planet's curvature, so its edge meets
         // the planet drawn behind it. (Zero on the ground: nothing changes there.)
@@ -641,6 +647,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying vec3 vN;
       varying float vH;
       varying float vRiver;
+      varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
       varying float vLand;
       #ifdef LAND2
       varying float vMtn;
@@ -778,6 +785,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 alb = mix(sandT, grav, gm * 0.85);
         // (The clay only where a riverbed is: a texture read every pixel for the few that are.)
         if (river > 0.004) alb = mix(alb, texture2D(tClay, p / 13.0, bias).rgb * vec3(1.0, 0.92, 0.85), river);
+        #if defined(BIOME_FOREST) && !defined(BIOME_JUNGLE)
+        // A sand beach round VERDANT's lakes, up to ~4 m above their water.
+        alb = mix(alb, vec3(0.62, 0.55, 0.4) * (0.85 + 0.3 * fbmT(p * 0.02)), smoothstep(-4.5, -1.0, vLakeD) * (1.0 - smoothstep(-0.15, 0.25, vLakeD)) * 0.85);
+        #endif
         float big = fbmT(p * 0.0011 + 3.1) * 0.64 + fbmT(p * 0.004 + 5.7) * 0.42;
         alb *= mix(vec3(1.0), vec3(0.78, 0.55, 0.5), smoothstep(0.45, 0.75, big) * 0.7);
         alb *= mix(vec3(1.0), vec3(1.12, 1.1, 1.05), smoothstep(3.0, 12.0, h0) * 0.6);
@@ -1443,10 +1454,13 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
         k *= 1.0 - smoothstep(0.16, 0.3, road);
         k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o.xz));
+        // (Nor in VERDANT's lakes, nor on their wet shore: the depth the height call leaves.)
+        float g0 = groundH(o.xz);
+        k *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth);
         float h = length(m[1]);
         // Tall trees: an open forest — few trunks, each holding a huge crown 48-74 m above the floor (you see in under it).
         float lift = 48.0 + 26.0 * hash12(instanceMatrix[3].xz + 3.7);
-        float g = groundH(o.xz) - (1.0 - k) * (lift + h * 1.5);
+        float g = g0 - (1.0 - k) * (lift + h * 1.5);
         #endif
         o.y = g + lift + h * 0.55;
         vec3 lp = position;
@@ -1557,8 +1571,10 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
         k *= 1.0 - smoothstep(0.16, 0.3, road);
         if (k > 0.0) k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o));
+        float g0 = k > 0.0 ? groundH(o) : 0.0;
+        k *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
         float lift = 48.0 + 26.0 * hash12(I.xy + 3.7);
-        float g = k > 0.0 ? groundH(o) - (1.0 - k) * (lift + I.z * 1.5) : 0.0;
+        float g = k > 0.0 ? g0 - (1.0 - k) * (lift + I.z * 1.5) : 0.0;
         gl_FragColor = vec4(o.x, g, o.y, I.z > 0.0 ? k : 0.0);
       }`, { tInst: { value: inst }, uTile: mat.uniforms.uTile, uCam: { value: new THREE.Vector3() }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, ...MOUND_U, ...WORLD_FADE })
     mat.defines = { CAN_TEX: 1 }
@@ -1733,6 +1749,8 @@ interface Placed {
   vx?: number
   vz?: number
   vetoed?: boolean
+  /** Small, and standing in (or at the edge of) VERDANT's lakes: not drawn. (Hills there stand as islands.) */
+  wet?: boolean
   /** Extra sink (× h): half-buried blocks. And where `by` was last computed (it only changes on a wrap). */
   sink?: number
   bx?: number
@@ -1892,7 +1910,8 @@ class Wrapped {
       it.grow = it.vetoed ? 0 : grow
       if (it.grow < 0.03) continue
       // (Cached until it wraps: thousands of clutter items, one terrain lookup each per frame, added up.)
-      if (it.bx !== x || it.bz !== z) { it.bx = x; it.bz = z; it.by = groundH(x, z) - (this.bury + (it.sink ?? 0)) * it.h - 3 }
+      if (it.bx !== x || it.bz !== z) { it.bx = x; it.bz = z; it.by = groundH(x, z) - (this.bury + (it.sink ?? 0)) * it.h - 3; it.wet = LAKES && lakeDepth > -2 && it.r < 150 }
+      if (it.wet) continue // (small things not in VERDANT's lakes; a hill standing in one is an island)
       // Out of view and past shadow reach (a tall grove's shadow falls far, a block's not): not drawn.
       // (MONSOON drew 6M triangles of forest, half of it behind the camera.)
       const dx = x - cx, dz = z - cz, reach = it.r * 1.8 + it.h * 0.5
@@ -1933,7 +1952,8 @@ class Wrapped {
         it.vetoed = (this.veto ? this.veto(x, z, it.r) : false) || (LAND_VETO.f ? LAND_VETO.f(x, z, it.r) : false)
       }
       if (it.vetoed) continue
-      if (it.bx !== x || it.bz !== z) { it.bx = x; it.bz = z; it.by = groundH(x, z) - (this.bury + (it.sink ?? 0)) * it.h - 3 }
+      if (it.bx !== x || it.bz !== z) { it.bx = x; it.bz = z; it.by = groundH(x, z) - (this.bury + (it.sink ?? 0)) * it.h - 3; it.wet = LAKES && lakeDepth > -2 && it.r < 150 }
+      if (it.wet) continue // (small things not in VERDANT's lakes; a hill standing in one is an island)
       const top = it.by + it.h * grow
       if (top > minTop) out.push(x, z, it.r * 1.8, top)
     }
