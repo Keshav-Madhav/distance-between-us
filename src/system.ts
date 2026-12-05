@@ -80,6 +80,8 @@ export class StarSystem {
         uCamRot: { value: new THREE.Matrix3() },
         uPl: { value: v4() },
         uG1: { value: g1 }, uG2: { value: g2 }, uAtm: { value: atm }, uCl: { value: cl },
+        // (Each world's kind — 1 lava, 2 forest, else 0 — for the looks only it has: CINDER's lava fields, VERDANT's lakes.)
+        uKind: { value: PLANETS.map((p) => (p.biome === 'lava' ? 1 : p.biome === 'forest' ? 2 : 0)) },
         uStar: { value: new THREE.Vector3() },
         ...MOON_LAYERS_U,
         ...COMET_U,
@@ -109,6 +111,7 @@ export class StarSystem {
         uniform vec4 uG2[NP];   // ground colour 2, w: a seed
         uniform vec4 uAtm[NP];  // limb colour, w: haze
         uniform vec4 uCl[NP];   // cloud colour, w: cover threshold
+        uniform float uKind[NP]; // 1 lava, 2 forest
         uniform vec3 uStar;     // the star (km, relative)
         #define NM ${MOONS.length}
         uniform int uMoN;       // the moons big enough to see from here (first in the arrays)
@@ -163,6 +166,11 @@ export class StarSystem {
           float vein = (1.0 - smoothstep(0.0, vw, abs(tri(ns, 9.0, sd + 21.0) - 0.5))) * smoothstep(0.45, 0.62, tri(ns, 2.5, sd + 19.0)) * min(1.0, 0.012 / vw * 2.0);
           alb *= 1.0 - 0.42 * vein * step(uG1[i].w, 0.5);
           #endif
+          // VERDANT's lakes and CINDER's dark basalt, as each world's own view of itself from orbit has them (the
+          // handover turned a green-and-white ball into blue lakes, and a tan one into black rock and lava).
+          float kind = uKind[i], lake = 0.0;
+          if (kind > 1.5) { lake = smoothstep(0.6, 0.63, tri(ns, 4.5, sd + 51.0) * 0.75 + h2 * 0.25); alb = mix(alb, vec3(0.025, 0.06, 0.08), lake); }
+          else if (kind > 0.5) alb *= 0.62;
           // Polar caps on the temperate worlds; the ice world is ice all over.
           alb = mix(alb, vec3(0.86, 0.9, 0.96), smoothstep(0.82, 0.9, abs(ns.y) + 0.08 * h2) * step(uG1[i].w, 0.5));
           float lit = max(dot(n, L), 0.0);
@@ -182,11 +190,16 @@ export class StarSystem {
           if (cf > 0.0) cv += (tri(nw, 220.0, sd + 17.0) - 0.5) * 0.12 * cf;
           #endif
           float cov = smoothstep(uCl[i].w - 0.06, uCl[i].w + 0.16, cv);
-          col = mix(col, uCl[i].rgb * (lit * 1.22 + 0.008), cov * 0.92);
+          // (The sun's glint on VERDANT's lakes.)
+          col += vec3(1.0, 0.95, 0.85) * pow(max(dot(reflect(d, n), L), 0.0), 60.0) * lake * 0.8;
+          // (CINDER's ash thinner: from orbit its lava showed through, and under the whole veil it read tan.)
+          col = mix(col, uCl[i].rgb * (lit * 1.22 + 0.008), cov * (kind > 0.5 && kind < 1.5 ? 0.6 : 0.92));
           // CINDER: lava glowing through the dark side (and faintly by day).
           if (uG1[i].w > 0.5) {
             float thr = smoothstep(0.02, 0.0, abs(tri(ns, 7.0, sd + 1.0) - 0.5)) * smoothstep(0.42, 0.62, tri(ns, 2.0, sd + 4.0));
-            col += vec3(2.0, 0.5, 0.06) * thr * (1.0 - cov * 0.8) * mix(1.0, 0.35, term);
+            // Hot fields too — the glowing patches the world's own view shows — and bright by day as well as by night.
+            float hot = smoothstep(0.62, 0.74, tri(ns, 2.6, sd + 61.0)) * smoothstep(0.45, 0.7, tri(ns, 17.0, sd + 63.0));
+            col += (vec3(2.0, 0.5, 0.06) * thr + vec3(2.4, 0.6, 0.08) * hot * 0.9) * (1.0 - cov * 0.6) * mix(1.0, 0.7, term);
           }
           // The air over the disc: thicker toward the limb, lit on the day side.
           float graze = 1.0 - max(dot(n, -d), 0.0);

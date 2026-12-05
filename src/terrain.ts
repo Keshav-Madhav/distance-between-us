@@ -573,7 +573,9 @@ export const SUN_DIR = sd
  *  is the real height (the ground's light stops at −6°; from 1,000 km up a sun only 6° under lit most of the
  *  planet below, and the dark side came down into a sunlit world). */
 export const ORBIT_SUN: number[] = (() => {
-  if (SUN_EL === null || SUN_EL >= -6) return sd
+  // (Every arrival, by day too: POLAR SHELF's own twilight drew its orbital view at dusk, aurora and all, the moment
+  //  after ORBIT showed it sunlit.)
+  if (SUN_EL === null) return sd
   const [x, , z] = sd, h = Math.hypot(x, z) || 1, er = (SUN_EL * Math.PI) / 180
   return [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)]
 })()
