@@ -1,8 +1,9 @@
 // The worlds' moons: what each one is (here), where it is (src/system.ts places it round its world), and how its
 // face is drawn (MOON_GLSL, shared by ORBIT's pass and each world's own sky, so a moon is the same moon from both).
-// They give each world's sky its scale: from the ground the big ones hang 5–7° across (a dozen of our Moons — at 2° they
-// were specks in a racing camera's wide view), the small ones ~3°; in ORBIT each world flies with its moon beside it,
-// and they are places to fly to — cratered down to ~1 km, so a pass 60 km over one holds up.
+// They give each world's sky its scale: from the ground the big ones hang ~4-4.5° across (eight or nine of our Moons — at
+// 2° they were specks in a racing camera's wide view), the small ones ~2.5°; in ORBIT each world flies with its moon
+// 7-12 world-radii off (at 3-7 the pair read as a desk model — the user: "scale feels less"), and they are places to
+// fly to — cratered down to ~1 km, so a pass 60 km over one holds up.
 import * as THREE from 'three'
 import type { PlanetBiome } from './space'
 
@@ -26,13 +27,13 @@ export interface MoonDef {
   seed: number
 }
 export const MOON_DEFS: MoonDef[] = [
-  { name: 'BRIMSTONE', world: 'lava', r: 1.8e6, dist: 3.6e7, ph: 80, th: 50, kind: 1, c1: [0.62, 0.48, 0.1], c2: [0.42, 0.12, 0.025], seed: 3.1 },
-  { name: 'ASH', world: 'desert', r: 2.0e6, dist: 4.0e7, ph: 80, th: 50, kind: 0, c1: [0.3, 0.29, 0.28], c2: [0.1, 0.1, 0.11], seed: 7.7 },
-  { name: 'FLINT', world: 'desert', r: 4.5e5, dist: 1.6e7, ph: 40, th: -30, kind: 0, c1: [0.17, 0.155, 0.14], c2: [0.08, 0.075, 0.07], seed: 12.4 },
-  { name: 'GLASS', world: 'forest', r: 1.5e6, dist: 3.0e7, ph: 80, th: 50, kind: 2, c1: [0.7, 0.76, 0.82], c2: [0.3, 0.16, 0.07], seed: 5.3 },
-  { name: 'TIDE', world: 'jungle', r: 2.6e6, dist: 4.2e7, ph: 80, th: 45, kind: 0, c1: [0.34, 0.33, 0.31], c2: [0.085, 0.085, 0.095], seed: 9.2 },
-  { name: 'RUST', world: 'ice', r: 1.5e6, dist: 3.2e7, ph: 80, th: 50, kind: 3, c1: [0.42, 0.15, 0.055], c2: [0.13, 0.055, 0.03], seed: 2.6 },
-  { name: 'SHARD', world: 'ice', r: 5.0e5, dist: 1.7e7, ph: 40, th: -30, kind: 0, c1: [0.2, 0.2, 0.21], c2: [0.1, 0.1, 0.11], seed: 14.8 },
+  { name: 'BRIMSTONE', world: 'lava', r: 2.25e+06, dist: 5.76e+07, ph: 80, th: 50, kind: 1, c1: [0.62, 0.48, 0.1], c2: [0.42, 0.12, 0.025], seed: 3.1 },
+  { name: 'ASH', world: 'desert', r: 2.5e+06, dist: 6.4e+07, ph: 80, th: 50, kind: 0, c1: [0.3, 0.29, 0.28], c2: [0.1, 0.1, 0.11], seed: 7.7 },
+  { name: 'FLINT', world: 'desert', r: 5.62e+05, dist: 2.56e+07, ph: 40, th: -30, kind: 0, c1: [0.17, 0.155, 0.14], c2: [0.08, 0.075, 0.07], seed: 12.4 },
+  { name: 'GLASS', world: 'forest', r: 1.88e+06, dist: 4.8e+07, ph: 80, th: 50, kind: 2, c1: [0.7, 0.76, 0.82], c2: [0.3, 0.16, 0.07], seed: 5.3 },
+  { name: 'TIDE', world: 'jungle', r: 3.25e+06, dist: 6.72e+07, ph: 80, th: 45, kind: 0, c1: [0.34, 0.33, 0.31], c2: [0.085, 0.085, 0.095], seed: 9.2 },
+  { name: 'RUST', world: 'ice', r: 1.88e+06, dist: 5.12e+07, ph: 80, th: 50, kind: 3, c1: [0.42, 0.15, 0.055], c2: [0.13, 0.055, 0.03], seed: 2.6 },
+  { name: 'SHARD', world: 'ice', r: 6.25e+05, dist: 2.72e+07, ph: 40, th: -30, kind: 0, c1: [0.2, 0.2, 0.21], c2: [0.1, 0.1, 0.11], seed: 14.8 },
 ]
 /** The most moons any one world has (its sky's uniforms). */
 export const MOONS_PER_WORLD = 2

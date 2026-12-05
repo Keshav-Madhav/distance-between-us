@@ -36,11 +36,12 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
 import { MOON_KEEP, MOON_LAYERS_U, MOONS_PER_WORLD } from './moons'
 import { Belt, BELT_RI, BELT_RO, beltDensity, beltEntry } from './belt'
+import { SpaceDust } from './spacedust'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
@@ -3607,6 +3608,9 @@ const system = IN_SYSTEM ? new StarSystem() : null
 /** ORBIT's asteroid belt: its rocks round you when you are in it (src/belt.ts). */
 const belt = system ? new Belt() : null
 if (belt) scene.add(belt.group)
+/** ORBIT's dust streaming past (src/spacedust.ts). */
+const dust = system ? new SpaceDust() : null
+if (dust) scene.add(dust.mesh)
 /** A rock's knock (0 … 1, decaying): the view shakes. */
 let beltBump = 0
 /** In the belt last step (arriving in it ends the cruise). */
@@ -3667,7 +3671,9 @@ function getHandoff(): Handoff {
     const nb = system.nearest(sysPos), pl = PLANETS[Math.max(0, nb.i)]
     up = sysPos.clone().sub(pl.pos).normalize(); sun = sysPos.clone().negate().normalize(); alt = sysPos.distanceTo(pl.pos) - PLANET_R; biome = pl.biome
   } else {
-    up = new THREE.Vector3(0, 1, 0); sun = new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize(); alt = flight.agl; biome = BIOME
+    // (The star's true height: a world entered by night lights its ground as at −6°, but climbing out puts you back
+    //  over the night side, not at the terminator.)
+    up = new THREE.Vector3(0, 1, 0); sun = new THREE.Vector3(ORBIT_SUN[0], ORBIT_SUN[1], ORBIT_SUN[2]).normalize(); alt = flight.agl; biome = BIOME
   }
   const f = flight.fwd
   const fh = f.clone().addScaledVector(up, -f.dot(up))
@@ -3999,7 +4005,7 @@ let spaceOff = false
 let spaceMusic = false
 /** Tests: hold a speed (m/s; 0 = off). */
 let testSpeed = 0
-function updateSpace(): void {
+function updateSpace(realDt = 1 / 60): void {
   if (system) {
     post.setSpace(true)
     world.sky.visible = false; world.deck.visible = false
@@ -4008,6 +4014,7 @@ function updateSpace(): void {
     sysEye.copy(sysPos).add(camera.position).sub(ANCHOR)
     system.update(camera, sysEye, time)
     space.quad.material = system.pass
+    dust?.update(realDt, flight.vel, camera.position, true)
     if (belt) {
       belt.thin = tier === 'low'
       belt.update(sysPos, ANCHOR, flight.speed)
@@ -5574,7 +5581,7 @@ function frame(now: number): void {
   // landing together made every second frame the heavy one.)
   pm('uniforms+sound')
   // (Space first — it can move the star's light and the space layer — then every world matrix once, for every pass.)
-  updateSpace()
+  updateSpace(realDt)
   hideEmptyPools()
   scene.updateMatrixWorld()
   sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)

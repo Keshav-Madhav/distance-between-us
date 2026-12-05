@@ -245,8 +245,10 @@ export const BELT_GLSL = /* glsl */ `
         }
         vec3 beltGlow(vec3 d, vec3 o, float tMax) {
           float t0 = 0.0, t1 = tMax;
-          if (abs(d.y) < 1e-7) { if (abs(o.y) > BELT_H) return vec3(0.0); }
-          else { float ta = (-BELT_H - o.y) / d.y, tb = (BELT_H - o.y) / d.y; t0 = max(min(ta, tb), 0.0); t1 = min(max(ta, tb), tMax); }
+          if (abs(d.y) < 1e-7) { if (abs(o.y) > 2.5 * BELT_H) return vec3(0.0); }
+          // (Through a slab 2.5× its thickness, weighted by how near its middle the ray passes: the plain slab cut the
+          //  band off hard top and bottom, a stripe across the sky.)
+          else { float ta = (-2.5 * BELT_H - o.y) / d.y, tb = (2.5 * BELT_H - o.y) / d.y; t0 = max(min(ta, tb), 0.0); t1 = min(max(ta, tb), tMax); }
           if (t1 <= t0) return vec3(0.0);
           vec2 outer = be_disc(o.xz, d.xz, BELT_RO, t0, t1), inner = be_disc(o.xz, d.xz, BELT_RI, t0, t1);
           float col = max(outer.y - outer.x, 0.0) - max(inner.y - inner.x, 0.0);
@@ -260,7 +262,7 @@ export const BELT_GLSL = /* glsl */ `
           float w = (r - BELT_RI) / (BELT_RO - BELT_RI);
           float ringlet = 0.45 + 0.55 * fbmT(vec2(w * 18.0, 0.5)) * smoothstep(0.0, 0.08, w) * smoothstep(1.0, 0.92, w);
           float clump = 0.6 + 0.4 * sin(an * 7.0 + 1.3) * sin(an * 3.0 + 0.4);
-          float soft = 1.0 - smoothstep(0.45, 1.0, abs(m.y) / BELT_H);
+          float yy = m.y / BELT_H, soft = exp(-yy * yy * 1.4);
           // Lit from the star: brighter looking toward it (dust scatters forward).
           float fw = 0.5 + 0.5 * dot(d, normalize(-o));
           // A glitter of rocks too small to draw: points fixed on the sky, only within the band.
@@ -269,6 +271,6 @@ export const BELT_GLSL = /* glsl */ `
           vec3 hh = sky_h3(sc + 31.0);
           float gl = step(0.985, hh.x) * exp(-dot(sp - sc - 0.5, sp - sc - 0.5) * 9.0) * (0.4 + hh.y);
           float lum = k * ringlet * clump * soft;
-          return vec3(0.95, 0.82, 0.66) * lum * (0.1 + 0.15 * fw * fw) + vec3(1.0, 0.92, 0.8) * gl * sqrt(lum) * 4.0;
+          return vec3(0.95, 0.82, 0.66) * lum * (0.07 + 0.11 * fw * fw) + vec3(1.0, 0.92, 0.8) * gl * sqrt(lum) * 3.0;
         }
 `

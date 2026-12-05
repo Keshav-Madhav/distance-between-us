@@ -759,7 +759,10 @@ export class FlightCam {
     const cam = this.camera
     // 14 m back and 4.6 up; the burner 3 m further; lifted, further and higher (the craft smaller and
     // lower on screen, the nose's target ~4° above the middle).
-    cam.position.copy(at).addScaledVector(this.back, -(14 + 3 * k + 5 * l)).addScaledVector(this.upS, 4.6 + 0.6 * k + 3.4 * l)
+    // (In free space a little further back again: through the 60° lens the craft filled a sixth of the view's width,
+    //  and the worlds read small beside it.)
+    const sp = this.space
+    cam.position.copy(at).addScaledVector(this.back, -(14 + 3 * k + 5 * l + 6 * sp)).addScaledVector(this.upS, 4.6 + 0.6 * k + 3.4 * l + 1.4 * sp)
     const g = groundH(cam.position.x, cam.position.z)
     if (cam.position.y < g + 1.6) cam.position.y = g + 1.6
     cam.up.copy(this.upS)
@@ -775,7 +778,7 @@ export class FlightCam {
     const s = THREE.MathUtils.clamp((mach - 1) / 4, 0, 1)
     this.warpS += (this.warp - this.warpS) * (1 - Math.exp(-dt * 2))
     const air = this.orbit ? 70 + (fovMax + 12 - 70) * THREE.MathUtils.smoothstep(mach, 16, 38) : 72 + (fovMax - 72) * s
-    const want = THREE.MathUtils.lerp(air, 60 + 12 * this.warpS, this.space)
+    const want = THREE.MathUtils.lerp(air, 66 + 10 * this.warpS, this.space)
     cam.fov += (want + 6 * k + punch - cam.fov) * (1 - Math.exp(-dt * 3))
     cam.updateProjectionMatrix()
   }
