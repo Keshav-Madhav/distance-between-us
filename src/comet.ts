@@ -92,8 +92,9 @@ export const COMET_U = {
   uCoR: { value: 0 }, // coma radius (km)
   uCoB: { value: new THREE.Vector4() }, // bounding sphere (km, relative), radius
 }
-/** GLSL: cometLight(d, best) — the comet's light along a ray (from the camera along d), in front of whatever the ray
- *  hits at distance best (km; 1e30 = nothing). Needs fbmT, uTime. */
+/** GLSL: cometLight(d, best, pxa) — the comet's light along a ray (from the camera along d), in front of whatever the
+ *  ray hits at distance best (km; 1e30 = nothing); pxa is one pixel's angle (taken outside any branch). Needs fbmT,
+ *  uTime. */
 export const COMET_GLSL = /* glsl */ `
         uniform vec4 uCo, uCoIon;
         uniform vec3 uCoD1, uCoD2;
@@ -113,7 +114,7 @@ export const COMET_GLSL = /* glsl */ `
         // A glowing tube's column along the ray: the more nearly the ray runs along it, the more of it you look
         // through (capped low: looking along a tail from afar, or down it from inside, it whited out the screen).
         float co_tube(vec4 r, float sig) { return exp(-r.x * r.x / (2.0 * sig * sig)) * min(1.0 / max(r.w, 1e-3), 3.0); }
-        vec3 cometLight(vec3 d, float best) {
+        vec3 cometLight(vec3 d, float best, float pxa) {
           // (Rays that miss its bounding sphere: nothing to add.)
           float bb = dot(uCoB.xyz, d);
           if (dot(uCoB.xyz, uCoB.xyz) > uCoB.w * uCoB.w && (bb < 0.0 || dot(uCoB.xyz, uCoB.xyz) - bb * bb > uCoB.w * uCoB.w)) return vec3(0.0);
@@ -133,7 +134,8 @@ export const COMET_GLSL = /* glsl */ `
             //  flat blue fog.)
             float str = fbmT(ang * 5.0 + vec2(fi * 9.0 - uTime * 0.03, 0.0)) * 0.6 + fbmT(ang * 14.0 + vec2(fi * 23.0 - uTime * 0.05, 3.0)) * 0.4;
             float k = co_tube(ri, si) * pow(1.0 - fi, 1.4) * smoothstep(0.0, 0.015, fi) * (0.05 + 3.0 * str * str * str * str);
-            col += vec3(0.15, 0.42, 1.0) * k * 0.9 * pow(act, 0.4);
+            // (Brighter seen from outside: from millions of km its rays average out, and it was a faint smudge.)
+            col += vec3(0.15, 0.42, 1.0) * k * 0.9 * pow(act, 0.4) * mix(2.4, 1.0, inside);
           }
           // The dust tail: warm white, broad, fanning out along a curve (four straight pieces).
           float dk = 0.0;
@@ -147,7 +149,7 @@ export const COMET_GLSL = /* glsl */ `
             if (rd.x < 4.0 * sd && rd.z < best) dk = max(dk, co_tube(rd, sd) * pow(1.0 - fg, 1.2) * smoothstep(0.0, 0.02, fg));
             p0 = p1;
           }
-          col += vec3(1.0, 0.84, 0.6) * dk * 0.24 * pow(act, 0.5);
+          col += vec3(1.0, 0.84, 0.6) * dk * 0.34 * pow(act, 0.5);
           // The coma: green (its carbon glows that colour), with a white-hot heart round the nucleus.
           float tN = max(dot(a, d), 0.0);
           if (tN < best) {
@@ -156,6 +158,10 @@ export const COMET_GLSL = /* glsl */ `
             float x = bN / uCoR;
             col += vec3(0.3, 1.0, 0.5) * 0.22 * (0.4 + 0.6 * act) / pow(1.0 + x * x, 1.5);
             col += vec3(1.0, 1.0, 0.95) * 1.6 / (1.0 + pow(bN / (uCoR * 0.03), 2.0));
+            // Its head as a point of light at any distance (a planet does as much; from afar the coma was smaller than
+            // a pixel).
+            float angN = bN / max(tN, 1.0);
+            col += vec3(0.8, 1.0, 0.85) * exp(-pow(angN / (1.6 * pxa), 2.0)) * (0.8 + 0.8 * act);
           }
           return col;
         }

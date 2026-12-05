@@ -3625,7 +3625,7 @@ const sysPos = new THREE.Vector3()
 const ANCHOR = new THREE.Vector3(0, 50000, 0)
 const sysEye = new THREE.Vector3()
 /** ORBIT: how much of the view the star fills (0 … 1), the eye's exposure for it (eased), the sunlight's own strength. */
-let sysCover = 0, sysExpK = 1, sunBase = -1, glareOn = false
+let sysCover = 0, sysExpK = 1, sunBase = -1, glareOn = false, sysLightK = 1
 const _sDir = new THREE.Vector3(), _vDir = new THREE.Vector3()
 const _sv = new THREE.Vector3(), _sn = new THREE.Vector3()
 /** Into ORBIT's flight from the menu: RED MESA's sunlit side, 60,000 km out, facing it. */
@@ -4029,7 +4029,10 @@ function updateSpace(realDt = 1 / 60): void {
     // sunlit side blazes while the eye stops down for the star.
     const sd = sysEye.length()
     if (sunBase < 0) sunBase = world.sunLight.intensity
-    world.sunLight.intensity = sunBase * THREE.MathUtils.clamp((4.7e9 / sd) ** 2, 1, 14)
+    // (Capped at 6×, and the eye adapts to it below: at 14× the craft blew out to pure white chasing the comet past
+    //  the star.)
+    sysLightK = THREE.MathUtils.clamp((4.7e9 / sd) ** 2, 1, 6)
+    world.sunLight.intensity = sunBase * sysLightK
     // How much of the view the star fills: the eye adapts to it (below, with the exposure) — up close its surface, not
     // a white screen. ("stays bright even up close (camera should adjust exposure maybe?)")
     const sAng = Math.asin(Math.min(1, STAR_R / sd))
@@ -5481,7 +5484,7 @@ function frame(now: number): void {
   const glare = !!system && sysCover > 0.12
   if (glare !== glareOn) { glareOn = glare; document.body.classList.toggle('glare', glare) }
   // (And inside the comet's tails: down them at its pass round the star, the two together whited out the view.)
-  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) - sysExpK) * Math.min(1, realDt * 1.5)
+  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
   P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1)
   P.uVac.value = space.vac
   // (In vacuum the sun is a disc, not a halo; looking at it, less again — the grey veil.)
@@ -6667,7 +6670,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */
