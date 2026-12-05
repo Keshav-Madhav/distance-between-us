@@ -17,6 +17,11 @@ import { BIOME, MOUND_U, SKY, SUN_DIR, TERRAIN_GLSL, AURORA_NIGHT } from './terr
 
 /** Earth-sized: at 10 km the horizon is nearly flat, at 150 km a gentle arc (a 600 km planet read as a toy globe). */
 export const PLANET_R = 6_371_000
+/** ORBIT's star (m), here so each world's own sky draws it at the size ORBIT does (src/system.ts re-exports it).
+ *  (350,000 km — 55 Earths: 4–13° across from the worlds, a sun you fly toward for a while and that fills the sky
+ *  long before you reach it. At 70,000 km — chosen when a 520,000 km star's flat glare washed out the screen — it was
+ *  "way too small, not physical"; the glare is now the star's own corona and the view's exposure.) */
+export const STAR_R = 350_000_000
 export const ATMO_TOP = 100_000
 
 /** Per world: scattering (1/km), scale heights (km), Mie's forward lobe, the ground and cloud look. */
@@ -71,7 +76,7 @@ export const cloudGlsl = (alt: string) => /* glsl */ `
 /** The star's angular radius from this world, as ORBIT draws it (its radius / this planet's distance). */
 const SUN_ANG = (() => {
   const d = { lava: 3.1e9, desert: 4.7e9, forest: 6.4e9, jungle: 8.1e9, ice: 10.8e9, space: 4.7e9 }[BIOME]
-  return Math.asin(7e7 / d)
+  return Math.asin(STAR_R / d)
 })()
 const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(5)).join(', ')})`
 
@@ -302,8 +307,10 @@ export const SPACE_FN = /* glsl */ `
             vec3 sunLow = vec3(1.0, 0.96, 0.9) * (smoothstep(0.99996, 0.99999, sd) * 600.0 + pow(max(sd, 0.0), 20000.0) * 6.0 + pow(max(sd, 0.0), 2000.0) * 0.6);
             // Up there, ORBIT's star exactly: its size from here, limb-darkened, the same glare.
             float sk = SP_SUNANG / max(sang, SP_SUNANG);
-            vec3 sunHi = sang < SP_SUNANG ? vec3(1.0, 0.95, 0.88) * 14.0 * (0.55 + 0.45 * sqrt(max(1.0 - pow(sang / SP_SUNANG, 2.0), 0.0))) : vec3(0.0);
-            sunHi += vec3(1.0, 0.88, 0.72) * (sk * sk * sk * 0.9 + sk * 0.012);
+            // (Its face's colours and limb as ORBIT's: linear gold, white-hot at this exposure.)
+            float smu = sqrt(max(1.0 - pow(sang / SP_SUNANG, 2.0), 0.0));
+            vec3 sunHi = sang < SP_SUNANG ? mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.13), pow(smu, 0.45)) * 14.0 * (1.0 - 0.62 * (1.0 - smu)) : vec3(0.0);
+            sunHi += vec3(1.0, 0.88, 0.72) * (sk * sk * sk * sk * 0.5 + sk * sk * 0.015);
             back += mix(sunLow, sunHi, vacK);
           }
           col += back * trans;

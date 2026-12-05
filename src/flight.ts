@@ -711,6 +711,12 @@ export class FlightCam {
   private liftS = 0
   /** An ORBIT race: the field of view follows orbital speed (Mach 16 → 38), not the air's Mach 1 → 5. */
   orbit = false
+  /** Free space (ORBIT's system, 0 … 1): Mach means nothing there, so the view stays a calm lens — it followed Mach,
+   *  and any cruise opened it to 98-104°: the star and the worlds shrank to specks and the star stretched into an
+   *  oval toward the screen's edge. `warp` (0 … 1, the cruise building) widens it a little. */
+  space = 0
+  warp = 0
+  private warpS = 0
   /** How far ahead along a turn the view looks (s of the nose's swing). */
   static readonly LEAD = 0.42
   private readonly omS = new THREE.Vector3()
@@ -759,7 +765,7 @@ export class FlightCam {
     cam.up.copy(this.upS)
     const lu = 1.2 + 2.6 * l
     cam.lookAt(at.x + this.fwdS.x * 45 + this.upS.x * lu, at.y + this.fwdS.y * 45 + this.upS.y * lu, at.z + this.fwdS.z * 45 + this.upS.z * lu)
-    const sh = this.shake + 0.35 * k
+    const sh = this.shake + 0.35 * k * (1 - 0.7 * this.space)
     if (sh > 0.01) {
       // (Low frequencies, under half a degree: a buffeting, not a flicker.)
       const t = (this.shakeT += dt), kk = Math.min(1, sh) * 0.007
@@ -767,7 +773,9 @@ export class FlightCam {
       cam.rotateY((Math.sin(t * 6.3 + 0.9) * 0.6 + Math.sin(t * 9.7 + 2.3) * 0.4) * kk)
     }
     const s = THREE.MathUtils.clamp((mach - 1) / 4, 0, 1)
-    const want = this.orbit ? 70 + (fovMax + 12 - 70) * THREE.MathUtils.smoothstep(mach, 16, 38) : 72 + (fovMax - 72) * s
+    this.warpS += (this.warp - this.warpS) * (1 - Math.exp(-dt * 2))
+    const air = this.orbit ? 70 + (fovMax + 12 - 70) * THREE.MathUtils.smoothstep(mach, 16, 38) : 72 + (fovMax - 72) * s
+    const want = THREE.MathUtils.lerp(air, 60 + 12 * this.warpS, this.space)
     cam.fov += (want + 6 * k + punch - cam.fov) * (1 - Math.exp(-dt * 3))
     cam.updateProjectionMatrix()
   }

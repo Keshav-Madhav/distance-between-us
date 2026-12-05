@@ -38,7 +38,7 @@ import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
-import { PLANETS, StarSystem, STAR_R } from './system'
+import { PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
@@ -3605,6 +3605,9 @@ if (system) {
 const sysPos = new THREE.Vector3()
 const ANCHOR = new THREE.Vector3(0, 50000, 0)
 const sysEye = new THREE.Vector3()
+/** ORBIT: how much of the view the star fills (0 … 1), the eye's exposure for it (eased), the sunlight's own strength. */
+let sysCover = 0, sysExpK = 1, sunBase = -1, glareOn = false
+const _sDir = new THREE.Vector3(), _vDir = new THREE.Vector3()
 const _sv = new THREE.Vector3(), _sn = new THREE.Vector3()
 /** Into ORBIT's flight from the menu: RED MESA's sunlit side, 60,000 km out, facing it. */
 function startSystem(): void {
@@ -3771,7 +3774,7 @@ function systemStep(): void {
     // (A plain loop: a closure each step for this added up.)
     for (let i = 0; i < PLANETS.length; i++) { _sv.subVectors(PLANETS[i].pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - PLANET_R) }
     const ds = sysPos.length()
-    if (-sysPos.dot(f) > 0.5 * ds) ahead = Math.min(ahead, ds - STAR_R)
+    if (-sysPos.dot(f) > 0.5 * ds) ahead = Math.min(ahead, ds - STAR_R - STAR_KEEP)
   }
   const safe = 0.5 * Math.max(ahead < Infinity ? ahead : nb.alt, 0)
   const top = 85 * MACH
@@ -3794,8 +3797,12 @@ function systemStep(): void {
   // (prev too, onto the anchor: the frame blends prev → pos, and prev one step back drew the ship up
   //  to 190 km behind the camera at cruise — it vanished.)
   flight.pos.sub(_sv); flight.prev.copy(flight.pos)
-  // Never into the star.
-  if (sysPos.length() < STAR_R + 5e7) sysPos.setLength(STAR_R + 5e7)
+  // Never into the star: no nearer than its corona's heat lets you — the cruise eases you to it (ahead, above), and
+  // there the way in is shut (it ran on at 25,000 km/s into an invisible wall, the screen white).
+  if (sysPos.length() < STAR_R + STAR_KEEP) {
+    sysPos.setLength(STAR_R + STAR_KEEP)
+    if (flight.fwd.dot(_sv.copy(sysPos).negate().normalize()) > 0) { flight.speed = Math.min(flight.speed, 3 * MACH); flight.cruise = 0 }
+  }
   flight.syncTo(player)
   player.hull = 100
   { const v = visuals.get(player)!; for (const t of [...v.trail, ...v.vapour]) t.reset() }
@@ -3873,6 +3880,18 @@ function updateSpace(): void {
     space.vac = 1
     world.hemi.intensity = world.hemiK * 0.12
     world.sunLight.position.copy(sysEye).negate().normalize() // (the star lights the ship)
+    // The star's light on the ship by the square of the distance (RED MESA's orbit the measure, to 14×): close in, its
+    // sunlit side blazes while the eye stops down for the star.
+    const sd = sysEye.length()
+    if (sunBase < 0) sunBase = world.sunLight.intensity
+    world.sunLight.intensity = sunBase * THREE.MathUtils.clamp((4.7e9 / sd) ** 2, 1, 14)
+    // How much of the view the star fills: the eye adapts to it (below, with the exposure) — up close its surface, not
+    // a white screen. ("stays bright even up close (camera should adjust exposure maybe?)")
+    const sAng = Math.asin(Math.min(1, STAR_R / sd))
+    camera.getWorldDirection(_vDir); _sDir.copy(sysEye).negate().normalize()
+    const off = Math.acos(THREE.MathUtils.clamp(_vDir.dot(_sDir), -1, 1))
+    const half = THREE.MathUtils.degToRad(camera.fov) * 0.5 * Math.max(1, camera.aspect)
+    sysCover = off < half + sAng ? THREE.MathUtils.clamp((sAng / half) ** 2, 0, 1) * THREE.MathUtils.clamp((half + sAng - off) / (2 * sAng + 1e-6), 0, 1) + 0.04 * THREE.MathUtils.smoothstep(sAng, 0.002, 0.05) * (off < half ? 1 : 0) : 0
     WORLD_FADE.uWorldFade.value.set(0, 1, 1, 1)
     drawSysMarks()
     return
@@ -5110,6 +5129,10 @@ function frame(now: number): void {
     fcam.lift = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 20000, 80000) : 0
     // An ORBIT race: the view widens with orbital speed, and the air's heat buffets it.
     fcam.orbit = mode === 'race' && race.isAir
+    // (Climbing out of a world the lens narrows from 60 to 300 km up, so the system's handover — 1,500 km up either
+    //  way — finds the same lens, and falling into a world it opens again as the air begins.)
+    fcam.space = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 60000, 300000) : 0
+    fcam.warp = system && flight.cruise > 0 ? cruiseRamp : 0
     if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2 + flight.wake * 0.3))
     fcam.update(realDt, renderPos, flightQ, flight.vel, flight.mach, fovMax, flightPunch, flight.omega)
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
@@ -5301,10 +5324,19 @@ function frame(now: number): void {
     const inCave = canyon && canyon.style === 'ice' && world.canyonOn && canyon.inside(camera.position.x, camera.position.z) && camera.position.y < groundH(camera.position.x, camera.position.z) + 300 && canyon.underRoof(camera.position.x, camera.position.z, camera.position.y) ? 1 : 0
     caveK += (inCave - caveK) * Math.min(1, realDt * 2)
   }
-  P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK)
+  // (ORBIT: the eye adapts to the star in view, over ~0.7 s: blinding while it's small, then down until its face sits
+  //  at a fixed gold once it fills a fifth of the view. It went on falling as the star filled more, and close in the
+  //  face was dull sand.)
+  // (The class only when it changes: a style write each frame costs Firefox a restyle.)
+  const glare = !!system && sysCover > 0.12
+  if (glare !== glareOn) { glareOn = glare; document.body.classList.toggle('glare', glare) }
+  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) - sysExpK) * Math.min(1, realDt * 1.5)
+  P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1)
   P.uVac.value = space.vac
   // (In vacuum the sun is a disc, not a halo; looking at it, less again — the grey veil.)
-  post.bloom.strength = CFG.post.bloom * (1 - 0.45 * space.vac) * (1 - 0.35 * space.vac * SPACE_U.uSunView.value)
+  // (ORBIT: less as the star fills the view — its surface bloomed before the exposure could stop down for it, and up
+  //  close the screen was white.)
+  post.bloom.strength = CFG.post.bloom * (1 - 0.45 * space.vac) * (1 - 0.35 * space.vac * SPACE_U.uSunView.value) * (system ? 1 - 0.95 * Math.min(1, sysCover * 8) : 1)
   world.ground.uCloudOff.value.copy((world.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff.value)
   post.bloom.threshold = CFG.post.bloomThreshold
   const onGrid = mode === 'race' && race.state === 'grid'
@@ -5716,7 +5748,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const km = nb.alt / 1000
       scoreNum.textContent = name
       if ($('#score .lab').textContent !== 'NEAREST') $('#score .lab').textContent = 'NEAREST'
-      scoreSub.innerHTML = `${km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM'} ABOVE IT<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · WITHIN 3,000 KM YOU ARE THERE<br/>${fmtTime(runTime)}`
+      scoreSub.innerHTML = `${km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM'} ABOVE IT<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `TOO HOT NEARER THAN ${(STAR_KEEP / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
     } else if (slow && arriving) {
       // Down from ORBIT: the world you are coming to, how high, what Shift does — not the crystal count.
       const alt = Math.max(0, player.pos.y - groundH(player.pos.x, player.pos.z)) / 1000
@@ -6481,7 +6513,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos) } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */

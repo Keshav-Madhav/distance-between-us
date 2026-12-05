@@ -6,15 +6,15 @@
 import * as THREE from 'three'
 import { BIOME } from './terrain'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
-import { LOOKS, PLANET_R, type PlanetBiome } from './space'
+import { LOOKS, PLANET_R, STAR_R, type PlanetBiome } from './space'
 import { SKY_GLSL_SHARED } from './sky'
 
 export interface Planet { biome: PlanetBiome; name: string; pos: THREE.Vector3 }
 
-/** The star at the origin; the worlds round it (metres). */
-/** (70,000 km: about a degree across from the worlds — a 520,000 km star was 5-10°, and its glare
- *  washed out the whole screen.) */
-export const STAR_R = 70_000_000
+/** The star at the origin (its radius lives in src/space.ts, which each world's sky shares); the worlds round it (m). */
+export { STAR_R }
+/** How close the star lets you (m above its surface): the corona's heat. */
+export const STAR_KEEP = 30_000_000
 const at = (dist: number, ang: number, y: number) => new THREE.Vector3(Math.sin(ang) * dist, y, Math.cos(ang) * dist)
 export const PLANETS: Planet[] = [
   { biome: 'lava', name: 'CINDER', pos: at(3.1e9, 4.0, 1.2e8) },
@@ -130,6 +130,95 @@ export class StarSystem {
           col = mix(col, uAtm[i].rgb * (term * 1.2 + 0.01), (0.05 + 0.15 * far + pow(graze, 4.0) * 0.45) * uAtm[i].w);
           return col;
         }
+        // ── the star ──
+        float ang0(vec3 d, vec3 c) { return acos(clamp(dot(d, normalize(c)), -1.0, 1.0)); }
+        // Convection cells (Worley: the gap to the second-nearest point — 0 on a lane, larger inside a cell), churning.
+        // (The noise texture repeats every 8: at granule scale it tiled the star into fabric.)
+        vec2 wh(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+        float cellEdge(vec2 p, float t) {
+          vec2 i = floor(p), f = fract(p);
+          float d1 = 8.0, d2 = 8.0;
+          for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+            vec2 g = vec2(float(x), float(y)), o = wh(i + g);
+            o = 0.5 + 0.42 * sin(t + 6.2831 * o);
+            float dd = length(g + o - f);
+            if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd;
+          }
+          // (Bright at a cell's heart, dimming toward its edge, into a soft lane — sharp thin lanes were cracked mud.)
+          return (1.0 - smoothstep(0.0, 0.85, d1)) * 0.55 + smoothstep(0.0, 0.42, d2 - d1) * 0.45;
+        }
+        float cells3(vec3 n, float s, float t) {
+          vec3 w = abs(n); w = w * w * w; w /= (w.x + w.y + w.z);
+          return cellEdge(n.yz * s, t) * w.x + cellEdge(n.zx * s + 7.1, t) * w.y + cellEdge(n.xy * s + 3.7, t) * w.z;
+        }
+        // Its surface (the ray meets it at t): granulation boiling on two scales, sunspots, limb darkening and reddening.
+        // Detail fades where it would be finer than a pixel.
+        vec3 starSurface(vec3 d, float t, vec3 c) {
+          vec3 p = d * t - c, n = normalize(p);
+          float mu = clamp(dot(n, -d), 0.0, 1.0);
+          float a = uTime * 0.0015, ca = cos(a), sa = sin(a);
+          vec3 ns = vec3(n.x * ca - n.z * sa, n.y, n.x * sa + n.z * ca);
+          // How many pixels a cell spans (cell km / distance / the pixel's angle): each layer fades in once it spans a few.
+          float px = max(fwidth(ang0(d, c)), 1e-6);
+          float f90 = smoothstep(1.0, 4.0, (STAR_R / 90.0 / t) / px);
+          float fB = smoothstep(1.5, 5.0, (2.0 * STAR_R / 470.0 / t) / px);
+          float g90 = tri(ns, 90.0, uTime * 0.01), g3 = tri(ns, 4.0, 11.0), g14 = tri(ns, 14.0, 31.0);
+          // Granules: bright cells in darker lanes (~1,500 km), riding on the supergranulation's gentle swell.
+          // (One coarse layer up close was camouflage blobs the size of worlds; a second, coarser layer of cells drew a
+          //  net of lines across the disc.) A gentle boil (±10-20%), and how strongly it shows varies over the disc: an
+          //  even, hard net of cells everywhere read as a reptile's skin.
+          float cB = fB > 0.0 ? cells3(ns, 470.0, uTime * 0.12) : 0.6;
+          float cv = 0.4 + 0.9 * g14;
+          float gran = mix(1.0, 0.9 + 0.2 * g90, f90) * (1.0 + (cB - 0.6) * 0.4 * cv * fB) * (0.86 + 0.28 * g3);
+          float lanes = max(0.0, 0.6 - cB) * fB * cv * 0.8;
+          // Sunspots: a few dark umbrae in grey penumbrae, drifting with the surface, in bright faculae that
+          // show most toward the limb.
+          float sp = tri(ns, 5.5, 23.0 + uTime * 0.0004);
+          float spot = smoothstep(0.78, 0.86, sp);
+          float umbra = smoothstep(0.86, 0.9, sp);
+          float fac = smoothstep(0.62, 0.77, sp) * (1.0 - spot);
+          gran *= mix(1.0, 0.38, spot) * mix(1.0, 0.25, umbra) * (1.0 + fac * (0.12 + 0.5 * (1.0 - mu)));
+          // Limb darkening (quadratic) and the limb's red; gold in the cells, orange in the lanes and the spots.
+          float limb = 1.0 - 0.62 * (1.0 - mu) - 0.22 * (1.0 - mu) * (1.0 - mu);
+          // (Linear light: the screen's sRGB lifts these a lot — a milder gold came out cream at any exposure.)
+          vec3 tint = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.13), pow(mu, 0.45));
+          tint = mix(tint, vec3(0.9, 0.2, 0.025), clamp(lanes + spot * 0.7, 0.0, 1.0));
+          return tint * 14.0 * limb * gran;
+        }
+        // Off the disc: m = how far above the surface the ray passes (km).
+        vec3 starHalo(vec3 d, vec3 c, float m, float ang, float sAng) {
+          float h = max(m, 0.0) / STAR_R;
+          // A tight glare round it (the eye's, the lens's): steep, so the sky stays black a few diameters off.
+          float k = sAng / max(ang, sAng);
+          vec3 col = vec3(1.0, 0.88, 0.72) * (k * k * k * k * 0.5 + k * k * 0.015);
+          // The corona: pearly, close in, with a few broad streamers reaching out and fine rays along them. (A
+          // smooth wide glow made the sky beside the star a grey fog.)
+          float corona = exp(-h / 0.022) * 0.55 + pow(1.0 / (1.0 + h), 4.0) * 0.025;
+          // (Its noise only within three radii, where the streamers still show: every pixel of the sky paid for it.)
+          if (h < 3.0) {
+            vec3 cd = normalize(c);
+            // The way round the limb, as a point on a circle (an angle wraps, and its seam showed in the noise).
+            vec3 q = d - cd * dot(d, cd);
+            vec3 ax = normalize(cross(cd, abs(cd.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), ay = cross(ax, cd);
+            vec2 e = normalize(vec2(dot(q, ax), dot(q, ay)) + 1e-9);
+            float S = smoothstep(0.38, 0.72, fbmT(e * 2.2 + vec2(3.0, uTime * 0.002)));
+            float rays = 0.5 + 0.5 * fbmT(e * (26.0 + h * 1.5));
+            corona += exp(-h / (0.1 + 0.7 * S)) * (0.05 + 0.3 * S) * rays * smoothstep(3.0, 2.0, h);
+            // Prominences: flames of red gas standing off the limb where it's active, slowly rising; a low fringe of
+            // spicules elsewhere. (Narrow and tall: the noise is stretched along the radius — round puffs read as
+            // pink cotton.)
+            if (h < 0.1 && m >= 0.0) {
+              float act = smoothstep(0.58, 0.76, fbmT(e * 3.1 + vec2(7.0, uTime * 0.0015)));
+              float H = 0.008 + 0.09 * act * smoothstep(0.3, 0.8, fbmT(e * 14.0 + 2.0));
+              float fl = fbmT(e * (64.0 + h * 5.0 - uTime * 0.04)) * 0.7 + fbmT(e * (150.0 + h * 20.0)) * 0.3;
+              col += vec3(1.0, 0.3, 0.12) * 3.5 * smoothstep(0.4, 0.62, fl) * (1.0 - smoothstep(0.15 * H, H, h));
+            }
+          }
+          col += vec3(1.0, 0.96, 0.92) * corona * 1.6;
+          // The chromosphere: a thin red rim.
+          col += vec3(2.4, 0.42, 0.3) * exp(-h / 0.005) * step(0.0, m);
+          return col;
+        }
         void main() {
           vec3 d = normalize(vDir);
           vec3 col = vec3(0.0);
@@ -152,18 +241,15 @@ export class StarSystem {
           if (hit >= 0 && !starFirst) {
             for (int i = 0; i < NP; i++) if (i == hit) col = planetShade(i, d, best, uPl[i].xyz, uPl[i].w);
           } else if (starFirst) {
-            float mu = sqrt(max(1.0 - pow(ang / max(sAng, 1e-6), 2.0), 0.0));
-            col = vec3(1.0, 0.95, 0.88) * 14.0 * (0.55 + 0.45 * mu); // limb-darkened
+            col = starSurface(d, ts, uStar);
           } else {
             // Stars, hidden when the star is near the view (it sets the exposure).
             float glareK = smoothstep(0.6, 0.15, ang - sAng);
             col = skyBack(d) * (1.0 - 0.95 * glareK);
           }
-          // The star's glare (over everything it is not hidden behind).
-          if (!(hit >= 0 && !starFirst) || starFirst) {
-            float k = sAng / max(ang, sAng);
-            col += vec3(1.0, 0.88, 0.72) * (k * k * k * 0.9 + k * 0.012);
-          }
+          // The corona, the chromosphere's rim, the prominences (where the ray passes just off the disc, not behind a
+          // world), and a tight glare — the star's own light, not a halo laid over the screen.
+          if (!starFirst && !(hit >= 0 && best < length(uStar))) col += starHalo(d, uStar, sm, ang, sAng);
           // Each planet's thin limb, where the ray passes just above it (not behind a nearer body).
           for (int i = 0; i < NP; i++) {
             float r = uPl[i].w, m = misses[i];
