@@ -38,7 +38,8 @@ import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
-import { PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
+import { MOONS, PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
+import { MOON_KEEP, MOON_LAYERS_U, MOONS_PER_WORLD } from './moons'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
@@ -3636,6 +3637,8 @@ function startSystem(): void {
   setAttitude(fwd, e2, 3 * MACH)
   cruiseRamp = 0
   cruiseArmed = false
+  cometT = 0
+  system?.comet.reset()
   flight.syncTo(player)
   fcam.snap()
   camBlend = 0
@@ -3744,6 +3747,8 @@ function setAttitude(fwd: THREE.Vector3, up: THREE.Vector3, speed: number): void
 }
 /** ORBIT's cruise build-up (0 … 1 over ~2 s of Shift). */
 let cruiseRamp = 0
+/** The comet's clock (s since ORBIT began: it starts inbound each time). */
+let cometT = 0
 /** ORBIT's Shift cruises only once pressed here: false on arriving (a Shift held through a climb from a world is
  *  carried over with the keys, and cruised you off at once), true once it has been let go. */
 let cruiseArmed = true
@@ -3761,6 +3766,15 @@ function systemStep(): void {
     UP_REF.copy(rn)
     FLY_LEVEL.k = w
   } else FLY_LEVEL.k = 0
+  // Near a moon, its up (full within a third of its radius, none past two): skimming one, the horizon level — it
+  // stood on end, the moon off to one side.
+  {
+    const nm = system!.nearestMoon(sysPos), mo = MOONS[nm.j]
+    if (nm.alt < 2 * mo.r && (nb.i < 0 || nm.alt < nb.alt)) {
+      UP_REF.copy(_sn.subVectors(sysPos, mo.pos).normalize())
+      FLY_LEVEL.k = 1 - THREE.MathUtils.smoothstep(nm.alt, mo.r / 3, 2 * mo.r)
+    }
+  }
   // Cruise: Shift scales the speed with the distance to the body AHEAD (half of it a second) — a
   // planet millions of km off is seconds away, and you slow by yourself as you close on it. Bodies more
   // than 60° off the nose don't count (you are not flying into them); with none ahead, the nearest.
@@ -3775,6 +3789,9 @@ function systemStep(): void {
     for (let i = 0; i < PLANETS.length; i++) { _sv.subVectors(PLANETS[i].pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - PLANET_R) }
     const ds = sysPos.length()
     if (-sysPos.dot(f) > 0.5 * ds) ahead = Math.min(ahead, ds - STAR_R - STAR_KEEP)
+    for (let j = 0; j < MOONS.length; j++) { _sv.subVectors(MOONS[j].pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - MOONS[j].r - MOON_KEEP) }
+    // (The comet: you arrive at its coma's edge.)
+    { const co = system!.comet; _sv.subVectors(co.pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - co.coma * 0.6) }
   }
   const safe = 0.5 * Math.max(ahead < Infinity ? ahead : nb.alt, 0)
   const top = 85 * MACH
@@ -3794,6 +3811,15 @@ function systemStep(): void {
   // The system moves, not the craft (it stays where the GPU's precision is).
   _sv.subVectors(flight.pos, ANCHOR)
   sysPos.add(_sv)
+  // The comet moves on; near it you ride along in its frame (all of its motion within 500,000 km, none past 2
+  // million) — it crosses the system at 10,000-60,000 km/s, and at a ship's speeds you could never stay in its tail.
+  {
+    const co = system!.comet
+    cometT += STEP
+    co.at(cometT)
+    const w = 1 - THREE.MathUtils.smoothstep(sysPos.distanceTo(co.pos), 5e8, 2e9)
+    if (w > 0) sysPos.addScaledVector(co.delta, w)
+  }
   // (prev too, onto the anchor: the frame blends prev → pos, and prev one step back drew the ship up
   //  to 190 km behind the camera at cruise — it vanished.)
   flight.pos.sub(_sv); flight.prev.copy(flight.pos)
@@ -3802,6 +3828,15 @@ function systemStep(): void {
   if (sysPos.length() < STAR_R + STAR_KEEP) {
     sysPos.setLength(STAR_R + STAR_KEEP)
     if (flight.fwd.dot(_sv.copy(sysPos).negate().normalize()) > 0) { flight.speed = Math.min(flight.speed, 3 * MACH); flight.cruise = 0 }
+  }
+  // Nor into a moon: held at MOON_KEEP over its ground, nosing in slows you to Mach 3 (skim it, don't hit it).
+  {
+    const nm = system!.nearestMoon(sysPos)
+    if (nm.alt < MOON_KEEP) {
+      const mo = MOONS[nm.j]
+      sysPos.sub(mo.pos).setLength(mo.r + MOON_KEEP).add(mo.pos)
+      if (flight.fwd.dot(_sv.subVectors(mo.pos, sysPos).normalize()) > 0) { flight.speed = Math.min(flight.speed, 3 * MACH); flight.cruise = 0 }
+    }
   }
   flight.syncTo(player)
   player.hull = 100
@@ -3822,7 +3857,10 @@ function systemStep(): void {
   }
 }
 // The planets' names over them, with the distance (ORBIT).
-const sysMarks = IN_SYSTEM ? PLANETS.map(() => { const el = document.createElement('div'); el.className = 'sysmark'; document.body.append(el); return el }) : []
+const sysMarks = IN_SYSTEM ? [...PLANETS, null].map(() => { const el = document.createElement('div'); el.className = 'sysmark'; document.body.append(el); return el }) : []
+let sysBodies: { name: string; pos: THREE.Vector3; r: number }[] = []
+/** The moons' names: only on screen, and only within 3 million km (out there they're specks beside their world). */
+const moonMarks = IN_SYSTEM ? MOONS.map(() => { const el = document.createElement('div'); el.className = 'sysmark moon'; document.body.append(el); return el }) : []
 const _sm = new THREE.Vector3()
 function drawSysMarks(): void {
   const show = IN_SYSTEM && mode === 'free'
@@ -3831,11 +3869,13 @@ function drawSysMarks(): void {
   // pushed apart when they would overlap.
   const W = innerWidth, H = innerHeight, mx = 90, myTop = 120, myBot = 170
   const placed: [number, number][] = []
-  PLANETS.forEach((p, i) => {
+  // (The worlds, then the comet: the same marker, its distance to the nucleus. Built once — not an array a frame.)
+  if (!sysBodies.length && system) sysBodies = [...PLANETS.map((p) => ({ name: p.name, pos: p.pos, r: PLANET_R })), { name: 'THE COMET', pos: system.comet.pos, r: 0 }]
+  sysBodies.forEach((p, i) => {
     const el = sysMarks[i]
     if (!show) { el.style.display = 'none'; return }
     _sv.subVectors(p.pos, sysEye)
-    const dist = _sv.length() - PLANET_R
+    const dist = _sv.length() - p.r
     _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse) // camera space: −z ahead
     let x: number, y: number, edge = false
     if (_sm.z < 0) {
@@ -3862,8 +3902,47 @@ function drawSysMarks(): void {
     const txt = `${arrow}${p.name} · ${km > 1e6 ? (km / 1e6).toFixed(1) + 'M KM' : km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km) + ' KM'}`
     if (el.textContent !== txt) el.textContent = txt
   })
+  MOONS.forEach((m, j) => {
+    const el = moonMarks[j]
+    _sv.subVectors(m.pos, sysEye)
+    const dist = _sv.length() - m.r
+    _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse)
+    let on = show && dist < 3e9 && _sm.z < 0, x = 0, y = 0
+    if (on) {
+      project(_sv.normalize().multiplyScalar(1000).add(camera.position))
+      x = (_sv.x * 0.5 + 0.5) * W; y = (-_sv.y * 0.5 + 0.5) * H
+      on = !(x < mx || x > W - mx || y < myTop || y > H - myBot) && !placed.some(([px, py]) => Math.abs(px - x) < 160 && Math.abs(py - y) < 22)
+    }
+    if (!on) { if (el.style.display !== 'none') el.style.display = 'none'; return }
+    placed.push([x, y])
+    el.style.display = 'block'
+    el.style.left = `${x}px`
+    el.style.top = `${y}px`
+    const km = dist / 1000
+    const txt = `${m.name} · ${km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km) + ' KM'}`
+    if (el.textContent !== txt) el.textContent = txt
+  })
 }
 post.attachSpace(space.scene, camera)
+/** This world's moons in its own sky: where each stands from where you are over the planet (its frame: the system's
+ *  turned back by uSkyM), how big, its face — the ground's sky dome and the space pass both draw them. */
+const WORLD_MOONS = MOONS.filter((m) => PLANETS[m.planet].biome === BIOME)
+const _mUp = new THREE.Vector3(), _mRel = new THREE.Vector3(), _mInv = new THREE.Matrix3()
+function updateMoonSky(alt: number): void {
+  const U = SPACE_U, pl = PLANETS.find((p) => p.biome === BIOME)
+  _mInv.copy(U.uSkyM.value).transpose()
+  _mUp.set(0, 1, 0).applyMatrix3(U.uSkyM.value).normalize()
+  for (let j = 0; j < MOONS_PER_WORLD; j++) {
+    const m = WORLD_MOONS[j], D = U.uMoonD.value[j]
+    if (!m || !pl) { D.w = 0; continue }
+    _mRel.copy(m.pos).sub(pl.pos).addScaledVector(_mUp, -(PLANET_R + Math.max(0, alt)))
+    const dist = _mRel.length()
+    _mRel.divideScalar(dist).applyMatrix3(_mInv)
+    D.set(_mRel.x, _mRel.y, _mRel.z, Math.asin(m.r / dist))
+    U.uMoonK.value[j].set(m.kind, m.seed, 0, 0); U.uMoonC1.value[j].set(...m.c1); U.uMoonC2.value[j].set(...m.c2)
+  }
+  if (WORLD_MOONS[0]) U.uMoonL.value.copy(WORLD_MOONS[0].pos).negate().normalize()
+}
 /** Climbing: the sky dome thins, the flat world dissolves into the planet, the haze thins. */
 let spaceOff = false
 let spaceMusic = false
@@ -3877,6 +3956,7 @@ function updateSpace(): void {
     sm0.uAir.value = 0
     sysEye.copy(sysPos).add(camera.position).sub(ANCHOR)
     system.update(camera, sysEye, time)
+    space.quad.material = system.pass
     space.vac = 1
     world.hemi.intensity = world.hemiK * 0.12
     world.sunLight.position.copy(sysEye).negate().normalize() // (the star lights the ship)
@@ -3910,6 +3990,7 @@ function updateSpace(): void {
   world.deck.visible = deckK > 0
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
+  if (!system) updateMoonSky(alt)
   if (!on) { sm.uAir.value = 1; sm.uDip.value = 0; wf.set(0, 0, 0, 0); space.vac = 0; world.hemi.intensity = world.hemiK; return }
   space.update(camera, sm.uCloudOff.value, time, worldShift)
   // Above the air there is no sky to light you: the sun, and a little light back off the planet.
@@ -3964,6 +4045,8 @@ function applyTier(): void {
   post.setFxaa(!!t.fxaa)
   post.bloom.enabled = t.bloom
   fx.smoke.density = t.density
+  // (A moon filling the view: its six crater scales doubled LOW's frame; four keep it to the near ground's ~1 km.)
+  MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 4 : 6
   applyDetail()
   resize()
 }
@@ -5330,7 +5413,8 @@ function frame(now: number): void {
   // (The class only when it changes: a style write each frame costs Firefox a restyle.)
   const glare = !!system && sysCover > 0.12
   if (glare !== glareOn) { glareOn = glare; document.body.classList.toggle('glare', glare) }
-  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) - sysExpK) * Math.min(1, realDt * 1.5)
+  // (And inside the comet's tails: down them at its pass round the star, the two together whited out the view.)
+  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) - sysExpK) * Math.min(1, realDt * 1.5)
   P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1)
   P.uVac.value = space.vac
   // (In vacuum the sun is a disc, not a halo; looking at it, less again — the grey veil.)
@@ -5743,12 +5827,13 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       else (arrowEl.style.display = arrowLbl.style.display = 'none')
     } else (arrowEl.style.display = arrowLbl.style.display = 'none')
     if (slow && system) {
-      const nb = system.nearest(sysPos)
-      const name = nb.i >= 0 ? PLANETS[nb.i].name : 'THE STAR'
-      const km = nb.alt / 1000
+      const nb = system.nearest(sysPos), nm = system.nearestMoon(sysPos), dc = sysPos.distanceTo(system.comet.pos)
+      const comet = dc < Math.min(nb.alt, nm.alt), moon = !comet && nm.alt < nb.alt
+      const name = comet ? 'THE COMET' : moon ? MOONS[nm.j].name : nb.i >= 0 ? PLANETS[nb.i].name : 'THE STAR'
+      const km = (comet ? dc : moon ? nm.alt : nb.alt) / 1000
       scoreNum.textContent = name
       if ($('#score .lab').textContent !== 'NEAREST') $('#score .lab').textContent = 'NEAREST'
-      scoreSub.innerHTML = `${km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM'} ABOVE IT<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `TOO HOT NEARER THAN ${(STAR_KEEP / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
+      scoreSub.innerHTML = `${km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM'} ABOVE IT<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `TOO HOT NEARER THAN ${(STAR_KEEP / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
     } else if (slow && arriving) {
       // Down from ORBIT: the world you are coming to, how high, what Shift does — not the crystal count.
       const alt = Math.max(0, player.pos.y - groundH(player.pos.x, player.pos.z)) / 1000
@@ -6513,7 +6598,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */

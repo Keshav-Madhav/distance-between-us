@@ -13,6 +13,7 @@
 import * as THREE from 'three'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
 import { SKY_GLSL_SHARED } from './sky'
+import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
 import { BIOME, MOUND_U, SKY, SUN_DIR, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
 
 /** Earth-sized: at 10 km the horizon is nearly flat, at 150 km a gentle arc (a 600 km planet read as a toy globe). */
@@ -93,6 +94,7 @@ export const SPACE_U = {
   uCurtB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
   uCurtC: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
   uAurBg: { value: 1 },
+  ...MOON_SKY_U,
 }
 export const SPACE_FN = /* glsl */ `
         uniform float uSpAlt;
@@ -102,6 +104,12 @@ export const SPACE_FN = /* glsl */ `
         uniform int uCurtN;
         uniform vec4 uCurtA[8], uCurtB[8], uCurtC[8];
         uniform float uAurBg;
+        // (The moons only in the space pass itself — SP_MOONS: the ground's shader shares this file and must not carry
+        //  their code.)
+        #ifdef SP_MOONS
+        ${MOON_GLSL}
+        ${MOON_SKY_GLSL}
+        #endif
         const float SP_R = ${(PLANET_R / 1000).toFixed(1)};
         const float SP_RA = ${((PLANET_R + ATMO_TOP) / 1000).toFixed(1)};
         const float SP_RC = SP_R + 2.6;
@@ -302,6 +310,10 @@ export const SPACE_FN = /* glsl */ `
             float glareK = smoothstep(0.6, 0.15, sang - SP_SUNANG);
             float dayDim = ${Math.min(0.3, 1 - 0.96 * Math.min(1, Math.max(0, (SUN_DIR[1] + 0.05) / 0.3))).toFixed(3)} * (1.0 - 0.92 * uSunView);
             back = skyBack(ds) * mix(dayDim * exp(-dot(col, vec3(0.3, 0.5, 0.2)) * 30.0), 1.0 - 0.95 * glareK, vacK);
+            #ifdef SP_MOONS
+            // This world's moons, in front of the stars (and behind the air).
+            { vec4 mo = moonSky(d, uSkyM, length(fwidth(d))); back = back * (1.0 - mo.a) + mo.rgb; }
+            #endif
             // The sun's disc (and its glare is the bloom's job).
             float sd = dot(d, SP_SUN);
             vec3 sunLow = vec3(1.0, 0.96, 0.9) * (smoothstep(0.99996, 0.99999, sd) * 600.0 + pow(max(sd, 0.0), 20000.0) * 6.0 + pow(max(sd, 0.0), 2000.0) * 0.6);
@@ -407,6 +419,7 @@ export class Space {
     this.mat = new THREE.ShaderMaterial({
       depthTest: false,
       depthWrite: false,
+      defines: { SP_MOONS: '' },
       uniforms: {
         uInvProj: { value: new THREE.Matrix4() },
         uCamRot: { value: new THREE.Matrix3() },

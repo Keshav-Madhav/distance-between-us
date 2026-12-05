@@ -12,6 +12,7 @@ import { LAVA_VARIANTS, lavaGeometry } from './lava'
 import { FOREST_VARIANTS, forestGeometry } from './forest'
 import { JUNGLE_VARIANTS, jungleGeometry } from './jungle'
 import { cloudGlsl, LOOK, PLANET_R, SPACE_FN, SPACE_U } from './space'
+import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
 
 /** The world's own landform shapes (ice or basalt) — the desert's mesas come from mesaGeometry. */
 const landGeometryRaw = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number) => BIOME === 'lava' ? lavaGeometry(kind, seed, v) : BIOME === 'forest' ? forestGeometry(kind, seed, v) : BIOME === 'jungle' ? jungleGeometry(kind, seed, v) : iceGeometry(kind, seed, v)
@@ -77,7 +78,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
     side: THREE.BackSide,
     depthWrite: false,
     // (Fades out as you climb to space: the space pass behind it shows through.)
-    uniforms: { uTime: { value: 0 }, uAurT: AUR_T, uCloudOff: { value: new THREE.Vector2() }, tNoise: { value: NOISE_TEX }, uAir: { value: 1 }, uDip: { value: 0 }, uCloudFade: { value: 1 }, ...MOUND_U },
+    uniforms: { uTime: { value: 0 }, uAurT: AUR_T, uCloudOff: { value: new THREE.Vector2() }, tNoise: { value: NOISE_TEX }, uAir: { value: 1 }, uDip: { value: 0 }, uCloudFade: { value: 1 }, ...MOUND_U, ...MOON_SKY_U, uSkyM: SPACE_U.uSkyM },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -94,6 +95,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
       uniform float uCloudFade;
       varying vec3 vDir;
       ${FBMT_GLSL}
+      uniform mat3 uSkyM;
+      ${MOON_GLSL}
+      ${MOON_SKY_GLSL}
       // (Baked: three of these per pixel were 48 hashes — the costliest thing in the frame.)
       float fbm(vec2 p) { return fbmT(p); }
       void main() {
@@ -103,6 +107,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         vec3 dh = normalize(vec3(d.x, d.y + uDip, d.z));
         vec3 c = skyColor(dh);
         float s = max(dot(d, SUN_DIR), 0.0);
+        // This world's moons: behind the clouds, the air's light in front of them (a pale disc by day).
+        vec4 moon = moonSky(d, uSkyM, length(fwidth(d)));
+        c += moon.rgb * smoothstep(-0.01, 0.02, d.y);
         ${ground ? `c = mix(c, ${BIOME === 'lava' ? 'vec3(0.06, 0.04, 0.035)' : BIOME === 'ice' ? 'vec3(0.6, 0.66, 0.8)' : BIOME === 'forest' ? 'vec3(0.2, 0.3, 0.12)' : BIOME === 'jungle' ? 'vec3(0.05, 0.08, 0.05)' : 'vec3(0.62, 0.3, 0.13)'}, 1.0 - smoothstep(-0.08, 0.0, d.y));` : ''}
         // Fair-weather cumulus on a plane 2.6 km up: fbm coverage, lit tops, grey-blue bases,
         // thinned toward the horizon where they would alias.
@@ -180,7 +187,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           float sz = 1.0 - smoothstep(0.0, 0.35, length(fract(sg) - 0.5));
           // (Not under a high sun — AVALANCHE's alpine day: stars in a blue noon sky, its intro's long lens showed them.)
           float dark = 1.0 - smoothstep(0.12, 0.3, SUN_DIR.y);
-          c += vec3(0.85, 0.9, 1.0) * st * tw * sz * 1.6 * dark;
+          c += vec3(0.85, 0.9, 1.0) * st * tw * sz * 1.6 * dark * (1.0 - moon.a);
           c += aurora(d) * dark;
         }
         #endif

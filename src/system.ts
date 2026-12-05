@@ -8,6 +8,8 @@ import { BIOME } from './terrain'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
 import { LOOKS, PLANET_R, STAR_R, type PlanetBiome } from './space'
 import { SKY_GLSL_SHARED } from './sky'
+import { MOON_DEFS, MOON_GLSL, MOON_LAYERS_U, type MoonDef } from './moons'
+import { Comet, COMET_GLSL, COMET_U } from './comet'
 
 export interface Planet { biome: PlanetBiome; name: string; pos: THREE.Vector3 }
 
@@ -24,11 +26,33 @@ export const PLANETS: Planet[] = [
   { biome: 'ice', name: 'POLAR SHELF', pos: at(10.8e9, 2.45, 0.9e8) },
 ]
 
+/** The moons, each placed round its world (m): `ph` along the orbital plane from the star's direction toward the side
+ *  a world's default sky stands on, `th` out of the plane — so from any course there it stands ~25-40° up (each
+ *  world's sky is the system's turned to a place where the star is as high as that course's sun: src/main.ts). */
+export interface MoonBody extends MoonDef { planet: number; pos: THREE.Vector3 }
+export const MOONS: MoonBody[] = MOON_DEFS.map((m) => {
+  const planet = PLANETS.findIndex((p) => p.biome === m.world), pl = PLANETS[planet].pos
+  const toStar = pl.clone().negate().normalize()
+  const q1 = new THREE.Vector3().crossVectors(toStar, new THREE.Vector3(0, 1, 0)).normalize()
+  const b = new THREE.Vector3().crossVectors(q1, toStar).normalize()
+  const ph = THREE.MathUtils.degToRad(m.ph), th = THREE.MathUtils.degToRad(m.th)
+  const dir = toStar.multiplyScalar(Math.cos(ph)).addScaledVector(q1, Math.sin(ph)).multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th))
+  return { ...m, planet, pos: pl.clone().addScaledVector(dir, m.dist) }
+})
+
 const v4 = () => Array.from({ length: PLANETS.length }, () => new THREE.Vector4())
 
 export class StarSystem {
   readonly mat: THREE.ShaderMaterial
+  /** The same pass without the moons' code (NO_MOONS), sharing its uniforms: drawn whenever no moon is on screen
+   *  (`pass`). With moonFace merely in the shader, LOW paid ~7% of every frame out here for moons no one could see. */
+  readonly matPlain: THREE.ShaderMaterial
+  private moonsInView = false
+  get pass(): THREE.ShaderMaterial { return this.moonsInView ? this.mat : this.matPlain }
+  /** The comet (src/comet.ts): the game steps it (src/main.ts), this draws it. */
+  readonly comet = new Comet()
   private readonly rel = new THREE.Vector3()
+  private readonly fwd = new THREE.Vector3()
   constructor() {
     const g1 = v4(), g2 = v4(), atm = v4(), cl = v4()
     PLANETS.forEach((p, i) => {
@@ -51,6 +75,13 @@ export class StarSystem {
         uPl: { value: v4() },
         uG1: { value: g1 }, uG2: { value: g2 }, uAtm: { value: atm }, uCl: { value: cl },
         uStar: { value: new THREE.Vector3() },
+        ...MOON_LAYERS_U,
+        ...COMET_U,
+        uMoN: { value: 0 },
+        uMo: { value: MOONS.map(() => new THREE.Vector4()) },
+        uMoK: { value: MOONS.map((m) => new THREE.Vector4(m.kind, m.seed, 0, 0)) },
+        uMoC1: { value: MOONS.map((m) => new THREE.Vector3(...m.c1)) },
+        uMoC2: { value: MOONS.map((m) => new THREE.Vector3(...m.c2)) },
         uTime: { value: 0 },
         tNoise: { value: NOISE_TEX },
       },
@@ -73,6 +104,11 @@ export class StarSystem {
         uniform vec4 uAtm[NP];  // limb colour, w: haze
         uniform vec4 uCl[NP];   // cloud colour, w: cover threshold
         uniform vec3 uStar;     // the star (km, relative)
+        #define NM ${MOONS.length}
+        uniform int uMoN;       // the moons big enough to see from here (first in the arrays)
+        uniform vec4 uMo[NM];   // each moon: centre relative to the camera (km), radius (km)
+        uniform vec4 uMoK[NM];  // kind, seed
+        uniform vec3 uMoC1[NM], uMoC2[NM];
         uniform float uTime;
         varying vec3 vDir;
         const float STAR_R = ${(STAR_R / 1000).toFixed(1)};
@@ -130,6 +166,8 @@ export class StarSystem {
           col = mix(col, uAtm[i].rgb * (term * 1.2 + 0.01), (0.05 + 0.15 * far + pow(graze, 4.0) * 0.45) * uAtm[i].w);
           return col;
         }
+        ${MOON_GLSL}
+        ${COMET_GLSL}
         // ── the star ──
         float ang0(vec3 d, vec3 c) { return acos(clamp(dot(d, normalize(c)), -1.0, 1.0)); }
         // Convection cells (Worley: the gap to the second-nearest point — 0 on a lane, larger inside a cell), churning.
@@ -221,6 +259,7 @@ export class StarSystem {
         }
         void main() {
           vec3 d = normalize(vDir);
+          float pxA = length(fwidth(d)); // (one pixel's angle: taken here, outside any branch)
           vec3 col = vec3(0.0);
           float best = 1e30; int hit = -1;
           float misses[NP];
@@ -230,16 +269,38 @@ export class StarSystem {
             misses[i] = m;
             if (t > 0.0 && t < best) { best = t; hit = i; }
           }
+          // The moons (nearer than any world they hit in front of).
+          int mhit = -1;
+          #ifndef NO_MOONS
+          for (int j = 0; j < NM; j++) {
+            if (j >= uMoN) break;
+            float m;
+            float t = hitSphere(uMo[j].xyz, uMo[j].w, d, m);
+            if (t > 0.0 && t < best) { best = t; mhit = j; hit = -1; }
+          }
+          #endif
+          bool body = hit >= 0 || mhit >= 0;
           // The star.
           float sm;
           float ts = hitSphere(uStar, STAR_R, d, sm);
           float sDist = length(uStar);
           vec3 sDir = uStar / sDist;
+          // (A ray away from the star passes nearest it where it starts, here: the closest-approach miss is the same
+          //  for a ray and its reverse, and the corona drew a second star straight behind you.)
+          if (dot(d, sDir) < 0.0) sm = sDist - STAR_R;
           float ang = acos(clamp(dot(d, sDir), -1.0, 1.0));
           float sAng = asin(clamp(STAR_R / sDist, 0.0, 1.0));
           bool starFirst = ts > 0.0 && ts < best;
           if (hit >= 0 && !starFirst) {
             for (int i = 0; i < NP; i++) if (i == hit) col = planetShade(i, d, best, uPl[i].xyz, uPl[i].w);
+          } else if (mhit >= 0 && !starFirst) {
+            // (Its uniforms picked out first: moonFace written out once, not once per moon.)
+            vec4 mo = vec4(0.0), mk = vec4(0.0); vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+            for (int j = 0; j < NM; j++) if (j == mhit) { mo = uMo[j]; mk = uMoK[j]; m1 = uMoC1[j]; m2 = uMoC2[j]; }
+            vec3 n = normalize(d * best - mo.xyz);
+            // What one pixel spans on its surface (radii), wider where the ground is seen edge-on.
+            float fp = best * pxA / mo.w / max(dot(n, -d), 0.15);
+            col = moonFace(n, normalize(uStar - d * best), mk, m1, m2, fp);
           } else if (starFirst) {
             col = starSurface(d, ts, uStar);
           } else {
@@ -249,12 +310,14 @@ export class StarSystem {
           }
           // The corona, the chromosphere's rim, the prominences (where the ray passes just off the disc, not behind a
           // world), and a tight glare — the star's own light, not a halo laid over the screen.
-          if (!starFirst && !(hit >= 0 && best < length(uStar))) col += starHalo(d, uStar, sm, ang, sAng);
+          if (!starFirst && !(body && best < length(uStar))) col += starHalo(d, uStar, sm, ang, sAng);
+          // The comet's coma and tails, glowing in front of whatever the ray meets beyond them.
+          col += cometLight(d, starFirst ? ts : body ? best : 1e30);
           // Each planet's thin limb, where the ray passes just above it (not behind a nearer body).
           for (int i = 0; i < NP; i++) {
             float r = uPl[i].w, m = misses[i];
             float b = dot(uPl[i].xyz, d);
-            if (m <= 0.0 || b <= 0.0 || (hit >= 0 && b > best)) continue;
+            if (m <= 0.0 || b <= 0.0 || (body && b > best)) continue;
             vec3 q = d * b - uPl[i].xyz;
             vec3 rn = normalize(q);
             vec3 L = normalize(uStar - d * b);
@@ -265,6 +328,7 @@ export class StarSystem {
           gl_FragColor = vec4(col, 1.0);
         }`,
     })
+    this.matPlain = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: this.mat.uniforms, vertexShader: this.mat.vertexShader, fragmentShader: this.mat.fragmentShader, defines: { NO_MOONS: '' } })
   }
 
   /** Before rendering: the bodies relative to the camera, which is at ship (metres) + camera offset. */
@@ -278,9 +342,44 @@ export class StarSystem {
       ;(u.uPl.value as THREE.Vector4[])[i].set(this.rel.x, this.rel.y, this.rel.z, PLANET_R / 1000)
     })
     u.uStar.value.copy(eye).multiplyScalar(-0.001)
+    // Only the moons more than ~a fifth of a pixel across are tested (packed first): far off, seven sphere tests on
+    // every pixel for specks no one can see were ~9% of the frame on LOW.
+    const px = (THREE.MathUtils.degToRad(camera.fov) / Math.max(1, innerHeight)) * 0.2
+    let n = 0
+    // (On screen: within the view's half-diagonal of the camera's axis, plus its own angular radius.)
+    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.sqrt(1 + camera.aspect * camera.aspect))
+    camera.getWorldDirection(this.fwd)
+    this.moonsInView = false
+    for (let j = 0; j < MOONS.length; j++) {
+      const m = MOONS[j]
+      this.rel.subVectors(m.pos, eye)
+      const dist = this.rel.length()
+      if (m.r / dist < px) continue
+      if (Math.acos(THREE.MathUtils.clamp(this.rel.dot(this.fwd) / dist, -1, 1)) < half + Math.asin(Math.min(1, m.r / dist)) + 0.02) this.moonsInView = true
+      this.rel.multiplyScalar(0.001)
+      ;(u.uMo.value as THREE.Vector4[])[n].set(this.rel.x, this.rel.y, this.rel.z, m.r / 1000)
+      ;(u.uMoK.value as THREE.Vector4[])[n].set(m.kind, m.seed, 0, 0)
+      ;(u.uMoC1.value as THREE.Vector3[])[n].set(...m.c1)
+      ;(u.uMoC2.value as THREE.Vector3[])[n].set(...m.c2)
+      n++
+    }
+    u.uMoN.value = n
+    const c = this.comet
+    this.rel.subVectors(c.pos, eye).multiplyScalar(0.001); u.uCo.value.set(this.rel.x, this.rel.y, this.rel.z, c.act)
+    u.uCoIon.value.set(c.ionDir.x, c.ionDir.y, c.ionDir.z, c.ionLen / 1000)
+    u.uCoD1.value.subVectors(c.dust1, eye).multiplyScalar(0.001)
+    u.uCoD2.value.subVectors(c.dust2, eye).multiplyScalar(0.001)
+    u.uCoR.value = c.coma / 1000
+    this.rel.subVectors(c.bound, eye).multiplyScalar(0.001); u.uCoB.value.set(this.rel.x, this.rel.y, this.rel.z, c.boundR / 1000)
     u.uTime.value = time
   }
 
+  /** The nearest moon to a point (m): which, how far above its surface. */
+  nearestMoon(at: THREE.Vector3): { j: number; alt: number } {
+    let j = 0, alt = Infinity
+    for (let k = 0; k < MOONS.length; k++) { const a = at.distanceTo(MOONS[k].pos) - MOONS[k].r; if (a < alt) { alt = a; j = k } }
+    return { j, alt }
+  }
   /** The nearest body to a point (metres): which, how far above its surface. */
   nearest(at: THREE.Vector3): { i: number; alt: number } {
     let i = -1, alt = at.length() - STAR_R
