@@ -482,6 +482,8 @@ vec3 scPos; float scS; float scA; float scT;`
   place(renderer: THREE.WebGLRenderer): void {
     if (!this.tex || !this.group.visible) return
     const N = this.slots.length
+    // (No props at all — YAKOU's streets: nothing to place, and a zero-size array won't compile.)
+    if (!N) return
     if (!this.placeRT) {
       const W = Math.max(...this.slots.map((q) => q.grid)), H = this.slots.reduce((a, q) => a + q.grid, 0)
       this.placeRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false })

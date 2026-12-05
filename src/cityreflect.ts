@@ -1,0 +1,76 @@
+// YAKOU's wet streets mirror the city: its towers and signs drawn a second time from a camera mirrored under the
+// street (y = 0), small, into a texture the street's shader reads where it is wet (src/world.ts cityGround) — the
+// Reflector's way (three/addons/objects/Reflector.js), for the city's own meshes only (layer CITY_LAYER). Off on LOW
+// and MEDIUM: there the street shows the sky's glow alone.
+import * as THREE from 'three'
+
+/** The layer the city's meshes are on (as well as the default): the mirror camera draws only it. */
+export const CITY_LAYER = 6
+/** The street's shader reads these (src/world.ts). */
+export const CITY_REFL_U = {
+  tCityRefl: { value: null as THREE.Texture | null },
+  uCityReflM: { value: new THREE.Matrix4() },
+  uCityReflOn: { value: 0 },
+}
+
+const N = new THREE.Vector3(0, 1, 0)
+const view = new THREE.Vector3(), target = new THREE.Vector3(), look = new THREE.Vector3(), camPos = new THREE.Vector3()
+const rot = new THREE.Matrix4()
+
+export class CityMirror {
+  readonly cam = new THREE.PerspectiveCamera()
+  private rt: THREE.WebGLRenderTarget | null = null
+  on = false
+
+  constructor() { this.cam.layers.set(CITY_LAYER) }
+
+  setOn(on: boolean): void {
+    this.on = on
+    CITY_REFL_U.uCityReflOn.value = on ? 1 : 0
+    if (!on && this.rt) { this.rt.dispose(); this.rt = null; CITY_REFL_U.tCityRefl.value = null }
+  }
+
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    if (!this.on) return
+    camPos.setFromMatrixPosition(camera.matrixWorld)
+    // (Under the street — a crater's floor: nothing to mirror.)
+    if (camPos.y <= 0.5) { CITY_REFL_U.uCityReflOn.value = 0; return }
+    CITY_REFL_U.uCityReflOn.value = 1
+    const buf = renderer.getDrawingBufferSize(new THREE.Vector2())
+    // (Half the screen's pixels across, at most 1280: blurred by the street's roughness anyway.)
+    const w = Math.max(64, Math.min(1280, Math.round(buf.x * 0.5))), h = Math.max(36, Math.round((w * buf.y) / Math.max(1, buf.x)))
+    if (!this.rt || this.rt.width !== w || this.rt.height !== h) {
+      this.rt?.dispose()
+      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType })
+      CITY_REFL_U.tCityRefl.value = this.rt.texture
+    }
+    // The camera mirrored in the plane y = 0.
+    view.set(camPos.x, -camPos.y, camPos.z)
+    rot.extractRotation(camera.matrixWorld)
+    look.set(0, 0, -1).applyMatrix4(rot).add(camPos)
+    target.set(look.x, -look.y, look.z)
+    const c = this.cam
+    c.position.copy(view)
+    c.up.set(0, 1, 0).applyMatrix4(rot).reflect(N)
+    c.lookAt(target)
+    c.far = camera.far
+    c.updateMatrixWorld()
+    c.projectionMatrix.copy(camera.projectionMatrix)
+    // World → the mirror texture's coordinates.
+    CITY_REFL_U.uCityReflM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse)
+    // (No oblique near plane, as the Reflector has: nothing on the city's layer stands under the street, and the
+    //  renderer's reversed depth would need its own form of it.)
+    const prevRT = renderer.getRenderTarget(), prevClear = renderer.getClearAlpha(), prevAuto = renderer.autoClear
+    const prevBg = scene.background
+    scene.background = null
+    renderer.setRenderTarget(this.rt)
+    renderer.setClearAlpha(0)
+    renderer.autoClear = true
+    renderer.clear()
+    renderer.render(scene, c)
+    renderer.setRenderTarget(prevRT)
+    renderer.setClearAlpha(prevClear)
+    renderer.autoClear = prevAuto
+    scene.background = prevBg
+  }
+}

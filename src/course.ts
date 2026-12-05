@@ -13,6 +13,7 @@ const CURT = BIOME === 'ice' ? [1.3, 0.6, 0.15] : [0.2, 1.4, 2.0]
 import { patchStandard, SKY_FOG_ONLY } from './shaders'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { AVA_FLANK, AVA_FLOOR, AVA_HALF, AVA_LIPS, AVA_WALL, AVA_XAT, AVALANCHE_TOP } from './avashape'
+import { warpX } from './citylayout'
 export { AVA_LIPS, AVALANCHE_TOP } from './avashape'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -858,7 +859,28 @@ export function medals(d: CourseDef): [number, number, number] {
  * weave more the faster it goes, so at 2.02 HARD came out slower than NORMAL.
  */
 export const AI_LEVEL: Record<string, number> = {'sprint': 0, 'dry-river': 1.25, 'drag': 0, 'circuit': 0.72, 'oval': -0.09, 'canyon': 2.2, 'frostline': 0.43, 'icefall': -0.06, 'whiteout': -0.13, 'caldera': 0.27, 'faultline': -0.34, 'obsidian': 0.76, 'greenway': -0.18, 'riverrun': 0.23, 'timberline': 0.23, 'mistriver': 0.31, 'understory': 0.76, 'icecave': 0.72, 'magma': 0.6, 'whitewater': 0.76}
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, ORBIT, AURORA]
+/** YAKOU's first course: NEON CANYON — 92 km down avenue 0 (src/citylayout.ts) through downtown, the towers a canyon
+ *  either side; the line is the avenue's own bend (warpX), its junctions every 3.6 km. No spires, no jumps: the
+ *  buildings are the walls. */
+export const NEON: CourseDef = {
+  id: 'neon',
+  name: 'NEON CANYON',
+  blurb: 'SPRINT · DOWNTOWN · A CANYON OF TOWERS · JUNCTIONS EVERY 3.6 KM',
+  km: 92,
+  xAt: (z) => warpX(z),
+  gateEvery: 5000,
+  gateHalf: 620,
+  clearance: 900,
+  wear: 0,
+  jumps: [],
+  whoops: [],
+  padEvery: 6000,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 211,
+  sections: [[6, 'INTO THE CANYON'], [30, 'UNDER THE BRIDGES'], [58, 'THE SCRAMBLE'], [80, 'LAST STRAIGHT']],
+}
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

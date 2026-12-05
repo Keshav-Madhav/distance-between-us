@@ -3,7 +3,10 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
+import { BIOME, CITY, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
+import { cityNear, cityStanding, citySurface, cityTop } from './citylayout'
+import { CityView } from './cityview'
+import { CITY_REFL_U } from './cityreflect'
 /** Where the painted ranges on the horizon give way to real ones (mountains()): the direction from the camera to POLAR
  *  SHELF's mountain region (xy), the cosine of its half-width as seen from here (z), on (w). */
 const BACK_MASK = { value: new THREE.Vector4(0, 0, 1, 0) }
@@ -110,7 +113,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         // This world's moons: behind the clouds, the air's light in front of them (a pale disc by day).
         vec4 moon = moonSky(d, uSkyM, length(fwidth(d)));
         c += moon.rgb * smoothstep(-0.01, 0.02, d.y);
-        ${ground ? `c = mix(c, ${BIOME === 'lava' ? 'vec3(0.06, 0.04, 0.035)' : BIOME === 'ice' ? 'vec3(0.6, 0.66, 0.8)' : BIOME === 'forest' ? 'vec3(0.2, 0.3, 0.12)' : BIOME === 'jungle' ? 'vec3(0.05, 0.08, 0.05)' : 'vec3(0.62, 0.3, 0.13)'}, 1.0 - smoothstep(-0.08, 0.0, d.y));` : ''}
+        ${ground ? `c = mix(c, ${BIOME === 'lava' ? 'vec3(0.06, 0.04, 0.035)' : BIOME === 'ice' ? 'vec3(0.6, 0.66, 0.8)' : BIOME === 'forest' ? 'vec3(0.2, 0.3, 0.12)' : BIOME === 'jungle' ? 'vec3(0.05, 0.08, 0.05)' : BIOME === 'city' ? 'vec3(0.035, 0.014, 0.05)' : 'vec3(0.62, 0.3, 0.13)'}, 1.0 - smoothstep(-0.08, 0.0, d.y));` : ''}
         // Fair-weather cumulus on a plane 2.6 km up: fbm coverage, lit tops, grey-blue bases,
         // thinned toward the horizon where they would alias.
         if (d.y > 0.015) {
@@ -125,6 +128,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           #endif
           #ifdef BIOME_LAVA
           cov = min(1.0, cov * 1.4 + 0.1); // (an ash sky)
+          #endif
+          #ifdef BIOME_CITY
+          cov *= 0.75; // (scattered low cloud over the city)
           #endif
           float detail = fbm(cp * 0.0016 + 3.0);
           cov *= smoothstep(0.25, 0.55, detail + cov * 0.4);
@@ -147,6 +153,10 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           cc = mix(vec3(0.1, 0.12, 0.115), vec3(0.28, 0.32, 0.3), lit) * (0.85 + 0.3 * detail);
           cc = mix(cc, skyColor(vec3(d.x, 0.03, d.z)) * 0.95, (1.0 - smoothstep(0.02, 0.25, d.y)) * 0.75);
           #endif
+          #ifdef BIOME_CITY
+          // YAKOU's clouds: dark, lit from below by the city — magenta toward the horizon, where you see their undersides.
+          cc = mix(vec3(0.012, 0.007, 0.02), vec3(0.4, 0.09, 0.3) * (0.6 + 0.6 * detail), (1.0 - smoothstep(0.02, 0.45, d.y)) * (0.45 + 0.55 * (1.0 - lit)));
+          #endif
           #ifdef NIGHT_SKY
           // (By night the clouds are dim shapes against the stars, not lit white.)
           cc *= mix(0.1, 1.0, smoothstep(-0.12, 0.25, SUN_DIR.y));
@@ -158,7 +168,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           float cir = smoothstep(0.5, 0.78, ci) * smoothstep(0.03, 0.25, d.y) * (1.0 - cov);
           #if defined(BIOME_ICE)
           cir *= 0.15;
-          #elif defined(BIOME_JUNGLE)
+          #elif defined(BIOME_JUNGLE) || defined(BIOME_CITY)
           cir = 0.0;
           #endif
           #ifdef NIGHT_SKY
@@ -170,7 +180,21 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         // A bank of distant cloud along the horizon, above the mountains: tops lit on the sun's side,
         // dissolving into the haze — the farthest thing you see, and the sense of how far that is.
         // (Not in the rains: over MONSOON's mist it drew a bright seam behind the hills.)
-        #if !defined(BIOME_ICE) && !defined(BIOME_JUNGLE)
+        #ifdef BIOME_CITY
+        // The rest of the city, past the drawn blocks: a skyline all round, windows pricked in it, deep in the haze.
+        if (d.y < 0.05 && d.y > -0.01) {
+          float az = atan(d.x, d.z);
+          float cw = 0.0045, ci = floor(az / cw);
+          float hgt = 0.004 + 0.03 * pow(hash12(vec2(ci, 3.0)), 3.0) + 0.006 * hash12(vec2(ci * 0.37, 1.0));
+          if (d.y < hgt) {
+            vec2 wg = vec2(az / cw * 6.0, d.y * 1600.0);
+            float wl = step(0.82, hash12(floor(wg))) * step(0.25, fract(wg.x)) * step(0.3, fract(wg.y));
+            vec3 sil = vec3(0.02, 0.01, 0.035) + vec3(1.0, 0.6, 0.7) * wl * 0.25;
+            c = mix(c, mix(sil, skyColor(vec3(d.x, 0.0, d.z)), 0.55), smoothstep(0.0, 0.002, hgt - d.y));
+          }
+        }
+        #endif
+        #if !defined(BIOME_ICE) && !defined(BIOME_JUNGLE) && !defined(BIOME_CITY)
         if (d.y > -0.005 && d.y < 0.09) {
           float az = atan(d.z, d.x);
           float top = 0.025 + 0.03 * fbmT(vec2(az * 3.2, 1.7) + uCloudOff * 0.00002) + 0.018 * fbmT(vec2(az * 11.0, 4.1));
@@ -197,6 +221,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           float sz = 1.0 - smoothstep(0.0, 0.35, length(fract(sg) - 0.5));
           // (Not under a high sun — AVALANCHE's alpine day: stars in a blue noon sky, its intro's long lens showed them.)
           float dark = 1.0 - smoothstep(0.12, 0.3, SUN_DIR.y);
+          #ifdef BIOME_CITY
+          dark = 0.7; // (the city's haze dims them)
+          #endif
           c += vec3(0.85, 0.9, 1.0) * st * tw * sz * 1.6 * dark * (1.0 - moon.a);
           #ifdef BIOME_ICE
           c += aurora(d) * dark;
@@ -209,6 +236,8 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         #elif defined(BIOME_JUNGLE)
         // Behind the overcast: no disc, a pale bright smear where the sun is.
         c += vec3(0.9, 0.95, 0.85) * (pow(s, 60.0) * 0.35 + pow(s, 6.0) * 0.1);
+        #elif defined(BIOME_CITY)
+        // (YAKOU's star is under the horizon, always: nothing.)
         #elif defined(BIOME_ICE)
         c += vec3(1.0, 0.75, 0.6) * (smoothstep(0.99955, 0.9998, s) * 12.0 + pow(s, 900.0) * 2.0 + pow(s, 30.0) * 0.15 + pow(s, 4.0) * 0.05);
         #else
@@ -445,6 +474,94 @@ const PROV_TINT = (() => {
   const t = LOOK.g3.map((c, i) => Math.min(2.5, Math.max(0.3, c / Math.max(0.01, (LOOK.g1[i] + LOOK.g2[i]) / 2))))
   return `vec3(${t.map((x) => x.toFixed(3)).join(', ')})`
 })()
+/** YAKOU's streets (src/citylayout.ts's plan): wet asphalt carriageways with glowing lane dashes (a 400 m beat — at
+ *  80 m they strobed at Mach 8), a double centre line, a light rail down each edge (blue / orange along the avenues
+ *  that run with z, magenta / cyan across), zebra crossings into each junction, paved walks, and the blocks' own
+ *  paving. The wet road's reflection is analytic (no second render, so a weak GPU pays nothing for it): the reflected
+ *  ray is followed to the street wall beside it, and gets that wall's neon if it lands low enough on it, the sky's
+ *  glow if it clears it. */
+const CITY_GROUND = /* glsl */ `
+uniform sampler2D tCityRefl;
+uniform mat4 uCityReflM;
+uniform float uCityReflOn;
+// The city in the wet street (src/cityreflect.ts's mirror): smeared down the screen by the road's roughness, the sky's
+// glow wherever no building is.
+vec3 cityRefl(vec3 w, vec3 sky, float rough) {
+  if (uCityReflOn < 0.5) return sky;
+  vec4 p = uCityReflM * vec4(w, 1.0);
+  vec2 uv = p.xy / p.w;
+  vec4 acc = vec4(0.0);
+  float ws = 0.0;
+  for (int i = -2; i <= 2; i++) {
+    float o = float(i) * 0.5, wt = 1.0 - abs(o) * 0.5;
+    acc += texture2D(tCityRefl, uv + vec2(0.0, o * rough)) * wt; ws += wt;
+  }
+  acc /= ws;
+  return mix(sky, acc.rgb, clamp(acc.a, 0.0, 1.0));
+}
+float cAline(float d, float w) { float fw = max(fwidth(d), 1e-4); d = abs(d); return clamp((min(d + 0.5 * fw, w) - max(d - 0.5 * fw, -w)) / fw, 0.0, 1.0); }
+vec3 cityGround(vec3 w) {
+  vec2 p = w.xz;
+  float u = p.x - cityWarpX(p.y), v = p.y - cityWarpZ(p.x);
+  float iu = floor(u / CITY_CELL + 0.5), iv = floor(v / CITY_CELL + 0.5);
+  float du = u - iu * CITY_CELL, dv = v - iv * CITY_CELL;
+  float hu = cityLineHalf(iu), hv = cityLineHalf(iv);
+  float adu = abs(du), adv = abs(dv);
+  bool onU = adu < hu, onV = adv < hv;
+  vec3 V = normalize(cameraPosition - w);
+  float dist = length(cameraPosition - w);
+  float n3 = fbmT(p * 0.05);
+  vec3 base = vec3(0.012, 0.012, 0.016) * (0.75 + 0.5 * n3);
+  vec3 em = vec3(0.0);
+  float wet = 0.0;
+  vec3 refl = vec3(0.0);
+  if (onU || onV) {
+    // Puddles: patches where the road is a mirror; elsewhere it's wet and rough.
+    float puddle = smoothstep(0.5, 0.64, fbmT(p * 0.004 + 3.1) * 0.65 + fbmT(p * 0.02) * 0.35);
+    wet = mix(0.4, 0.95, puddle);
+    vec3 laneC = vec3(0.35, 0.8, 1.0), centreC = vec3(1.0, 0.2, 0.7);
+    if (onU && !onV) {
+      float lw = hu / 4.0;
+      em += laneC * cAline(mod(du + lw * 0.5, lw) - lw * 0.5, 1.0) * step(fract(v / 400.0), 0.62) * step(lw * 0.5, adu);
+      em += centreC * 0.35 * cAline(adu - 2.0, 0.35);
+      em += (du < 0.0 ? vec3(0.2, 0.32, 1.0) : vec3(1.0, 0.35, 0.08)) * 6.0 * cAline(adu - hu + 2.0, 1.6);
+      if (adv > hv && adv < hv + 45.0) em += vec3(0.6) * 0.14 * step(0.5, fract(du / 16.0));
+      refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
+    } else if (onV && !onU) {
+      float lw = hv / 4.0;
+      em += laneC * cAline(mod(dv + lw * 0.5, lw) - lw * 0.5, 1.0) * step(fract(u / 400.0), 0.62) * step(lw * 0.5, adv);
+      em += centreC * 0.35 * cAline(adv - 2.0, 0.35);
+      em += (dv < 0.0 ? vec3(1.0, 0.15, 0.6) : vec3(0.15, 0.8, 1.0)) * 6.0 * cAline(adv - hv + 2.0, 1.6);
+      if (adu > hu && adu < hu + 45.0) em += vec3(0.6) * 0.14 * step(0.5, fract(dv / 16.0));
+      refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
+    } else {
+      // The junction: open asphalt, the sky's glow in it.
+      refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
+    }
+  } else {
+    // Walks and the blocks' paving: big pale flags, a little wet.
+    base = vec3(0.022, 0.02, 0.026) * (0.8 + 0.4 * n3);
+    base *= 0.82 + 0.18 * (1.0 - max(cAline(fract(p.x / 12.0) - 0.5, 0.02), cAline(fract(p.y / 12.0) - 0.5, 0.02)));
+    wet = 0.25;
+    refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), 0.04);
+    // Plaza lamps: warm pools of light here and there.
+    vec2 lc = floor(p / 160.0), lf = fract(p / 160.0) - 0.5;
+    em += vec3(1.0, 0.6, 0.3) * 0.25 * step(0.7, hash12(lc)) * (1.0 - smoothstep(0.0, 0.25, length(lf)));
+  }
+  float fres = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0);
+  // (Far off, the road's lines fade to nothing: thinner than a pixel they would shimmer.)
+  vec3 col = base + vec3(0.35, 0.2, 0.4) * 0.02 + refl * fres * wet + em * (1.0 - smoothstep(9000.0, 20000.0, dist));
+  // From high over it, the streets as their light (as the planet below draws them, src/space.ts): faded in from ~1 km
+  // up, so the street itself is unchanged where you drive.
+  float upK = smoothstep(800.0, 6000.0, cameraPosition.y);
+  if (upK > 0.0) col = mix(col, cityAbove(p, max(2.0, dist * 0.0012)), upK * 0.85);
+  // The craft's hover light on the road under it.
+  vec2 dc = p - uCraft.xz;
+  col += vec3(0.25, 0.8, 1.0) * 0.25 * exp(-dot(dc, dc) / 30.0) * smoothstep(40.0, 4.0, uCraft.y - w.y);
+  return applyFog(col, w);
+}
+`
+
 function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false, plain = false): THREE.ShaderMaterial {
   const defines: Record<string, number> = mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {}
   if (skirt) defines.SKIRT = 1
@@ -452,7 +569,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   return new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
@@ -528,6 +645,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 pa = vec3(0.09, 0.075, 0.07);
           #elif defined(BIOME_FOREST)
           vec3 pa = vec3(0.2, 0.22, 0.17);
+          #elif defined(BIOME_CITY)
+          vec3 pa = vec3(0.03, 0.02, 0.04);
           #else
           vec3 pa = vec3(0.5, 0.33, 0.2);
           #endif
@@ -669,6 +788,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       uniform vec2 uRing2C;
       uniform vec4 uCrater;
       ${SPACE_FN}
+      ${CITY ? CITY_GROUND : ''}
       // The coordinate along an upright face (m), from four upright planes 45 degrees apart — the one the face
       // is most nearly in mostly, each pointed the same way along it. (From two planes, on a face turned half-way
       // between them their coordinates cancelled along it: its rock stretched into streaks.)
@@ -714,6 +834,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 sa = vec3(0.09, 0.075, 0.07);
           #elif defined(BIOME_FOREST) || defined(BIOME_JUNGLE)
           vec3 sa = vec3(0.2, 0.22, 0.17);
+          #elif defined(BIOME_CITY)
+          vec3 sa = vec3(0.03, 0.02, 0.04);
           #else
           vec3 sa = vec3(0.5, 0.33, 0.2);
           #endif
@@ -736,6 +858,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 ua = mix(vec3(0.12, 0.1, 0.1), vec3(0.07, 0.06, 0.06), ust);
           #elif defined(BIOME_FOREST)
           vec3 ua = mix(vec3(0.2, 0.24, 0.15), vec3(0.4, 0.4, 0.38), ust);
+          #elif defined(BIOME_CITY)
+          vec3 ua = vec3(0.03, 0.02, 0.04);
           #else
           vec3 ua = mix(vec3(0.62, 0.38, 0.22), vec3(0.5, 0.27, 0.16), ust);
           #endif
@@ -749,6 +873,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           gl_FragColor = vec4(applyFog(uc, vW), 1.0);
           return;
         }
+        #endif
+        #ifdef BIOME_CITY
+        // YAKOU: the streets (cityGround, below), not the desert's ground.
+        gl_FragColor = vec4(cityGround(vW), 1.0);
+        return;
         #endif
 
         // (At Mach speeds fine texture detail sweeps past faster than the frame rate and strobes —
@@ -2042,6 +2171,8 @@ export class World {
   private fixedProf: Profile = () => 1
   private pebbles: THREE.InstancedMesh | null = null
   private canopy: THREE.InstancedMesh | null = null
+  /** YAKOU's buildings (src/cityview.ts), drawn round the camera; solid through near/topAt/surfaceAt. */
+  readonly city: CityView | null = CITY ? new CityView() : null
   /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
   placeCanopy(renderer: THREE.WebGLRenderer, cam: THREE.Vector3): void {
     const c = this.canopy, pass = c?.userData.place as PlacePass | undefined
@@ -2203,6 +2334,8 @@ export class World {
     this.deck = cloudDeck((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 })
     this.group.add(this.deck)
     if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
+    // YAKOU: the city stands instead of the painted ranges and the pebbles.
+    if (this.city) { this.group.add(this.city.group); this.hills.visible = false; this.pebbles.visible = false }
 
     const mesaMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, flatShading: true })
     const ICE = BIOME === 'ice', LAVA = BIOME === 'lava', FOREST = BIOME === 'forest' || BIOME === 'jungle', JUNGLE = BIOME === 'jungle'
@@ -2234,6 +2367,8 @@ export class World {
     // — runs in populate(), in steps: done here it was one long task, a freeze of the world being flown
     // when this one boots behind it. Same random sequence, same world.)
     this.populateFn = async (pause: () => Promise<void>) => {
+      // (YAKOU has no landforms or clutter: its buildings are the city's own, src/citylayout.ts.)
+      if (CITY) return
       const all: Placed[] = []
       const GN = 16, GC = TILE / GN, grid = new Map<number, Placed[]>()
       let maxR = 0
@@ -2414,7 +2549,7 @@ export class World {
       const sky = new THREE.Color(LIGHT.zenith[0], LIGHT.zenith[1], LIGHT.zenith[2]).lerp(new THREE.Color(LIGHT.horizon[0], LIGHT.horizon[1], LIGHT.horizon[2]), 0.55)
       // (By night the moon's cold light too, as the ground has it: src/terrain.ts MOONFILL.)
       if (SUN_EL !== null) sky.add(new THREE.Color(0.06, 0.075, 0.12).multiplyScalar(1 - nightK))
-      const ground = BIOME === 'ice' ? new THREE.Color(0.55, 0.6, 0.72) : BIOME === 'lava' ? new THREE.Color(0.3, 0.09, 0.03) : BIOME === 'forest' ? new THREE.Color(0.2, 0.28, 0.1) : BIOME === 'jungle' ? new THREE.Color(0.06, 0.1, 0.04) : new THREE.Color(0.6, 0.32, 0.16)
+      const ground = BIOME === 'ice' ? new THREE.Color(0.55, 0.6, 0.72) : BIOME === 'lava' ? new THREE.Color(0.3, 0.09, 0.03) : BIOME === 'forest' ? new THREE.Color(0.2, 0.28, 0.1) : BIOME === 'jungle' ? new THREE.Color(0.06, 0.1, 0.04) : BIOME === 'city' ? new THREE.Color(0.3, 0.12, 0.35) : new THREE.Color(0.6, 0.32, 0.16)
       const k = BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : BIOME === 'forest' ? 0.75 : BIOME === 'jungle' ? 0.8 : 0.9
       this.hemi = new THREE.HemisphereLight(sky, ground.multiplyScalar(THREE.MathUtils.lerp(0.3, 1, nightK)), k)
       this.hemiK = k
@@ -2443,6 +2578,8 @@ export class World {
   /** The course's own obstacles (its spires — `look` another shape: AVALANCHE's seracs, src/icefall.ts). */
   addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean }): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
+    // (None on a course without spires — YAKOU's: its world has no rock shapes built at all.)
+    if (!list.length) return
     const q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3()
     const mats: THREE.Matrix4[] = [], at: number[] = []
     const f0 = this.fixed.length, prof = look?.prof ?? this.fixedProf
@@ -2480,6 +2617,7 @@ export class World {
     // The gorge's land (src/canyon.ts): its own ground — a cliff's foot, not a ramp; `y` the asker's height
     // (BLUE HOLLOW: over its roof, the roof's ice is ground).
     if (this.canyon && this.canyonOn) top = Math.max(top, this.canyon.surface(x, z, y))
+    if (this.city) top = Math.max(top, citySurface(x, z, y))
     for (let wi = 0; wi < this.wrapped.length; wi++) {
       const w = this.wrapped[wi], items = w.items
       for (let ii = 0; ii < items.length; ii++) {
@@ -2514,6 +2652,7 @@ export class World {
   topAt(x: number, z: number, r: number): number {
     let top = groundH(x, z)
     if (this.canyon && this.canyonOn) top = Math.max(top, this.canyon.topNear(x, z, r))
+    if (this.city) top = Math.max(top, cityTop(x, z, r))
     // (Indexed loops in these per-step queries: a for…of made an iterator object per set per call — garbage
     //  that added up to a GC every few frames. Audit, 2026-11-28.)
     for (let wi = 0; wi < this.wrapped.length; wi++) {
@@ -2542,6 +2681,7 @@ export class World {
   standingAround(cx: number, cz: number, range: number, out: number[], minTop = -Infinity): void {
     out.length = 0
     for (let wi = 0; wi < this.wrapped.length; wi++) this.wrapped[wi].standing(cx, cz, range, out, minTop)
+    if (this.city) cityStanding(cx, cz, range, out, minTop)
     if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {
       const it = this.fixed[fi]
       if (it.gone) continue
@@ -2686,6 +2826,7 @@ export class World {
     if (this.courseRocks.visible) for (let i = 0; i < this.statics.length; i++) this.statics[i].update(lv, fx, fz, cosHalf)
     this.ground.uTime.value = time
     AUR_T.value = time
+    this.city?.update(cam, time)
   }
 
   /**
@@ -2721,6 +2862,8 @@ export class World {
         n++
       }
     }
+    // YAKOU's buildings: every face a wall.
+    if (this.city) n = cityNear(x, z, y, range, out, n)
     // CANYON RUN's walls (src/canyon.ts): solid the whole way round.
     if (this.canyon && this.canyonOn) { const n0 = n; n = this.canyon.wallsNear(x, z, y, out, n); for (let k = n0; k < n; k++) out[k].fixedI = -1 }
     if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {

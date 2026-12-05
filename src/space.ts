@@ -31,6 +31,8 @@ export const LOOKS = {
   ice: { amb: [0.0, 0.0, 0.0], g3: [0.62, 0.74, 0.88], br: [5.8e-3, 13.5e-3, 33.1e-3], bm: 0.02, hr: 8, hm: 1.4, g: 0.76, mieTint: [1, 0.9, 0.95], g1: [0.86, 0.9, 0.97], g2: [0.55, 0.62, 0.75], water: [0.2, 0.34, 0.48], cloud: [0.95, 0.96, 1.0], cov: [0.7, 0.9], sun: 18 },
   lava: { amb: [0.75, 0.36, 0.2], g3: [0.24, 0.12, 0.08], br: [9e-3, 7e-3, 5e-3], bm: 0.05, hr: 9, hm: 2.5, g: 0.7, mieTint: [0.8, 0.5, 0.35], g1: [0.13, 0.11, 0.1], g2: [0.07, 0.05, 0.05], water: [1.8, 0.45, 0.06], cloud: [0.32, 0.27, 0.26], cov: [0.48, 0.74], sun: 16 },
   forest: { amb: [0.2, 0.25, 0.24], g3: [0.06, 0.1, 0.04], br: [5.8e-3, 13.5e-3, 33.1e-3], bm: 0.028, hr: 8, hm: 1.6, g: 0.76, mieTint: [1, 1, 0.95], g1: [0.15, 0.21, 0.08], g2: [0.25, 0.26, 0.12], water: [0.04, 0.12, 0.15], cloud: [0.96, 0.96, 0.98], cov: [0.52, 0.78], sun: 22 },
+  // YAKOU: far from the star — its own light is the city's (the lights below, src/system.ts and here).
+  city: { amb: [0.0, 0.0, 0.0], g3: [0.03, 0.025, 0.04], br: [7e-3, 6e-3, 16e-3], bm: 0.04, hr: 8, hm: 2.0, g: 0.74, mieTint: [0.9, 0.7, 1.0], g1: [0.035, 0.03, 0.045], g2: [0.025, 0.022, 0.032], water: [0.01, 0.012, 0.02], cloud: [0.2, 0.12, 0.22], cov: [0.55, 0.85], sun: 3 },
   jungle: { amb: [0.13, 0.16, 0.14], g3: [0.03, 0.07, 0.025], br: [5e-3, 11e-3, 22e-3], bm: 0.05, hr: 8, hm: 2.2, g: 0.72, mieTint: [0.8, 0.92, 0.84], g1: [0.05, 0.12, 0.04], g2: [0.09, 0.15, 0.05], water: [0.16, 0.11, 0.06], cloud: [0.62, 0.66, 0.63], cov: [0.2, 0.5], sun: 15 },
 }
 export type PlanetBiome = keyof typeof LOOKS
@@ -78,7 +80,7 @@ export const cloudGlsl = (alt: string) => /* glsl */ `
 const DARK_ICE = AURORA_NIGHT || (SUN_EL !== null && SUN_EL < -6)
 /** The star's angular radius from this world, as ORBIT draws it (its radius / this planet's distance). */
 const SUN_ANG = (() => {
-  const d = { lava: 3.1e9, desert: 4.7e9, forest: 6.4e9, jungle: 8.1e9, ice: 10.8e9, space: 4.7e9 }[BIOME]
+  const d = { lava: 3.1e9, desert: 4.7e9, forest: 6.4e9, jungle: 8.1e9, ice: 10.8e9, city: 13.9e9, space: 4.7e9 }[BIOME]
   return Math.asin(STAR_R / d)
 })()
 const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(5)).join(', ')})`
@@ -279,6 +281,11 @@ export const SPACE_FN = /* glsl */ `
             // Sun glint off water, close in (rivers, lakes).
             float wet = smoothstep(0.35, 0.7, riverAt(xz)) * (1.0 - smoothstep(12000.0, 24000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(6.0, 14.0, uSpAlt));
             back += lit * 2.0 * pow(max(dot(reflect(d, n), SP_SUN), 0.0), 120.0) * max(wet * (1.0 - smoothstep(4.0, 12.0, gP.x)), spLake);
+            ${BIOME === 'city' ? `{
+              // YAKOU from above: its streets' light (src/citylayout.ts cityAbove — the ground seen from high up draws the
+              // same). A pixel here is ~0.6 m per km of height.
+              back += cityAbove(xz, max(2.0, uSpAlt * 0.6));
+            }` : ''}
             ${BIOME === 'lava' ? `{
               // Near you, the ground's own cracks and lava rivers; across the planet, sparse volcanic
               // centres glowing (Io), not one crack pattern tiled over the globe.

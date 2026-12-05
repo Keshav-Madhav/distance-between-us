@@ -1,6 +1,7 @@
 import { DataTexture, FloatType, NearestFilter, RedFormat, Vector2, Vector4 } from 'three'
 import { fbmTJS } from './noisedata'
 import { REBASE } from './config'
+import { CITY_GLSL } from './citylayout'
 
 /** Climbing out to space (src/space.ts): x the radius where the flat world dissolves into the planet
  *  (0 = off), y how much of all of it is gone (0…1), z climbing (0…1: the haze thins, the ground bends
@@ -24,8 +25,10 @@ export const SUN_EL: number | null = (() => {
 /** The world: the desert, or FROSTLINE's arctic plateau (docs/MAP-FROSTLINE.md). */
 /** 'space' is ORBIT: the star system (src/system.ts) — no ground of its own (it builds the desert's,
  *  hidden). */
-export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', orbit: 'space' }
+/** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
+ *  src/citylayout.ts's. */
+export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', orbit: 'space', neon: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -33,8 +36,10 @@ export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
 export const AURORA_NIGHT = COURSE_ID === 'aurora'
 /** VERDANT and MONSOON share the green worlds' machinery (rivers, trees, the forest shaders). */
 export const GREEN = BIOME === 'forest' || BIOME === 'jungle'
+/** YAKOU: the city world. */
+export const CITY = BIOME === 'city'
 /** Dust / spray colour for the particles (sand, snow, or ash). */
-export const DUST: [number, number, number] = BIOME === 'ice' ? [0.8, 0.86, 0.96] : BIOME === 'lava' ? [0.32, 0.27, 0.26] : BIOME === 'forest' ? [0.52, 0.47, 0.32] : BIOME === 'jungle' ? [0.26, 0.24, 0.16] : [0.8, 0.42, 0.21]
+export const DUST: [number, number, number] = BIOME === 'ice' ? [0.8, 0.86, 0.96] : BIOME === 'lava' ? [0.32, 0.27, 0.26] : BIOME === 'forest' ? [0.52, 0.47, 0.32] : BIOME === 'jungle' ? [0.26, 0.24, 0.16] : BIOME === 'city' ? [0.32, 0.28, 0.36] : [0.8, 0.42, 0.21]
 /** The GLSL define naming the world (every world shader gets it). */
 /** A mountain course's page (AVALANCHE): its land is a massif, not a gorge — its steep faces are rock (#define MOUNTAIN). */
 export const MOUNTAIN_PAGE = COURSE_ID === 'avalanche'
@@ -42,8 +47,9 @@ export const MOUNTAIN_PAGE = COURSE_ID === 'avalanche'
 export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (AVALANCHE's page has LAND2 too: the region round its massif, past the race's own tile — main.ts.)
 /** A night arrival: the sky's stars come out on every world (POLAR SHELF's twilight had them on its own). */
-const NIGHT_DEF = SUN_EL !== null && SUN_EL < 10 ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : ''
-const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : '')
+// (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
+const NIGHT_DEF = (SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : ''
+const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -81,6 +87,7 @@ const k = (a: number, b: number, x: number, z: number) => (TAU * (a * x + b * z)
 
 /** How deep in a riverbed (0 none … 1 on the bed floor). */
 export function riverAt(x: number, z: number): number {
+  if (CITY) return 0
   // A meandering zero line (three warps), and a mask so riverbeds come and go instead of striping
   // the whole desert at a fixed spacing.
   const c = Math.sin(k(7, 17, x, z) + 0.4 + 0.9 * Math.sin(k(23, -5, x, z) + 2.0) + 0.5 * Math.sin(k(-13, 29, x, z) + 1.0))
@@ -313,6 +320,8 @@ export function groundH(x: number, z: number): number {
     const q = (dx * dx + dz * dz) / (r * r)
     if (q < 9) h += MOUNDS[i + 2] * Math.exp(-q)
   }
+  // (YAKOU: flat streets — only the course's mounds.)
+  if (CITY) return h
   for (let i = 0; i < WAVES.length; i++) {
     const w = WAVES[i]
     h += w[2] * Math.sin(k(w[0], w[1], x, z) + w[3])
@@ -396,6 +405,9 @@ export const TERRAIN_GLSL = /* glsl */ `${BIOME_DEF}
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
 float riverAt(vec2 p) {
+  #ifdef BIOME_CITY
+  return 0.0;
+  #endif
   float c = sin(KW(7.0, 17.0) + 0.4 + 0.9 * sin(KW(23.0, -5.0) + 2.0) + 0.5 * sin(KW(-13.0, 29.0) + 1.0));
   float m = 0.5 + 0.5 * sin(KW(4.0, -3.0) + 0.7) * cos(KW(2.0, 5.0) + 0.2);
   #if defined(BIOME_ICE)
@@ -579,6 +591,9 @@ float groundH(vec2 p) {
     float q = dot(d, d) / max(m.w * m.w, 1.0);
     if (q < 9.0) h += m.z * exp(-q);
   }
+  #ifdef BIOME_CITY
+  return h;
+  #endif
   ${glslWaves}
   float c = cos(KW(47.0, -19.0) + 1.1);
   h += 3.0 * c * c * c * c * (0.55 + 0.45 * sin(KW(5.0, 3.0) + 0.4));
@@ -587,6 +602,7 @@ float groundH(vec2 p) {
   h = lakeApply(p, h);
   return h + landH(p);
 }
+${CITY ? CITY_GLSL : ''}
 `
 
 /** The sky's colours, shared by the sky dome, the fog on everything, and the env map. */
@@ -617,12 +633,15 @@ const LIGHTS: Record<string, Light> = {
   // AVALANCHE: high on the mountain, a clear cold noon — a deep blue sky, the sun high and to the side so the
   // valley walls and the avalanche's billows model in light and shadow.
   alpine: { zenith: [0.012, 0.045, 0.2], horizon: [0.4, 0.55, 0.82], haze: [0.72, 0.8, 0.95], sunDir: [-0.55, 0.45, 0.7], fogK: 0.000022, sunCol: [1.65, 1.5, 1.3], tint: [0.96, 0.98, 1.0] },
+  // YAKOU: night always — a dark violet sky, a horizon glowing magenta with the city's light. Its star is under the
+  // horizon (the city is on the world's night side: ORBIT's view of it agrees — src/space.ts climbing out).
+  yakou: { zenith: [0.006, 0.004, 0.02], horizon: [0.1, 0.035, 0.17], haze: [0.36, 0.08, 0.3], sunDir: [0.28, -0.42, 0.86], fogK: 0.00007, sunCol: [0.02, 0.018, 0.025], tint: [1.0, 0.9, 1.05] },
   polar: { zenith: [0.006, 0.014, 0.05], horizon: [0.17, 0.21, 0.38], haze: [0.78, 0.48, 0.52], sunDir: [0.6, 0.04, -0.8], fogK: 0.00006, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
   // Canyon Run: dawn — cool blue-pink sky, a low sun from the east, rose light on the rock.
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -644,9 +663,10 @@ function lightAt(base: Light, el: number): Light {
   return { zenith: mix('zenith'), horizon: mix('horizon'), haze: mix('haze'), sunCol, tint: mix('tint'), fogK: base.fogK, sunDir: [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)] }
 }
 const BASE_LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.noon
-export const LIGHT: Light = SUN_EL === null ? BASE_LIGHT : lightAt(BASE_LIGHT, SUN_EL)
+export const LIGHT: Light = SUN_EL === null || CITY ? BASE_LIGHT : lightAt(BASE_LIGHT, SUN_EL)
 /** 1 by day; arriving by night, the day left at this sun's height (0 at the blue hour, 1 from 10° up). */
 export const DAYK: number = (() => {
+  if (CITY) return 0
   if (SUN_EL === null) return 1
   const [x, y, z] = LIGHT.sunDir, e = (Math.asin(y / Math.hypot(x, y, z)) * 180) / Math.PI, t = Math.min(1, Math.max(0, (e + 6) / 16))
   return t * t * (3 - 2 * t)
@@ -759,7 +779,13 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   if (uWorldFade.z > 0.0) k *= mix(1.0, exp(-max(0.5 * (cameraPosition.y + wpos.y), 0.0) / 2200.0), uWorldFade.z);
   float f = 1.0 - exp(-k * k);
   // Thinner up high: mesa tops stand clear of the ground haze.
+  #ifndef BIOME_CITY
   f *= mix(1.0, 0.55, smoothstep(0.0, 500.0, wpos.y));
+  #else
+  // (YAKOU: its haze is the city's light lying low — looking down from over the towers the air between is thin.)
+  k *= exp(-max(0.5 * (cameraPosition.y + wpos.y), 0.0) / 2600.0);
+  f = 1.0 - exp(-k * k);
+  #endif
   #ifdef BIOME_JUNGLE
   // Valley mist: a layer lying on the forest — dense low down, gone by ~200 m, so the tall crowns
   // and the karst towers stand up out of it.

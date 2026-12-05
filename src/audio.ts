@@ -53,6 +53,7 @@ const WORLD_LIST: Record<string, string[]> = {
   lava: ['hot-roadway', 'darkness-road', 'fever-stadium', 'hyperflight', 'neon-circuit'],
   forest: ['cool-city', 'sky-blue-street', 'hyperflight', 'drive', 'cool-highway'],
   jungle: ['darkness-road', 'sky-trance', 'cool-city', 'hyperflight', 'neon-circuit'],
+  city: ['neon-circuit', 'cool-city', 'hyperflight', 'darkness-road', 'sky-trance'],
   // (An ORBIT race: its own score, changing by thirds like the ground's — it was SPACE ADVENTURE start to finish.)
   orbit: ['space-battle', 'space-adventure', 'hyperflight', 'sky-trance'],
 }

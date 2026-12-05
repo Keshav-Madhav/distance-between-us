@@ -51,6 +51,7 @@ import { RaceLine } from './raceline'
 import { ChaseCam } from './camera'
 import { Debris } from './debris'
 import { Shock } from './shock'
+import { CityMirror } from './cityreflect'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -119,7 +120,7 @@ function makeFrame(id: string, go: boolean | string, warm: boolean, sunel?: numb
  * through so the bar never sits still. Shown only past ~150 ms: a pre-booted world just cross-fades.
  */
 const LOAD_AT: Record<string, number> = { course: 0.04, world: 0.16, 'heroes+env': 0.2, textures: 0.22, 'pre-race': 0.26, race: 0.27, models: 0.31, crafts: 0.35, mid: 0.36, 'pre-compile': 0.38, compile: 0.9, post1: 0.93, map: 0.95, warm: 0.97 }
-const WORLD_ACC: Record<string, string> = { desert: '#ff8a3d', ice: '#9fe8ff', lava: '#ff5a2a', forest: '#9be36b', jungle: '#5fd6a8', space: '#b9a6ff' }
+const WORLD_ACC: Record<string, string> = { desert: '#ff8a3d', ice: '#9fe8ff', lava: '#ff5a2a', forest: '#9be36b', jungle: '#5fd6a8', city: '#ff4fd8', space: '#b9a6ff' }
 const loader = {
   el: null as HTMLElement | null, frame: null as HTMLIFrameElement | null, at: 0, shown: 0, t0: 0, raf: 0, showT: 0,
   begin(id: string, f: HTMLIFrameElement): void {
@@ -408,6 +409,7 @@ const WORLDS = [
   { id: 'lava', name: 'CINDER', blurb: 'Lava fields at dusk' },
   { id: 'forest', name: 'VERDANT', blurb: 'Meadow and forest' },
   { id: 'jungle', name: 'MONSOON', blurb: 'Rainforest under mist' },
+  { id: 'city', name: 'YAKOU', blurb: 'Neon city, always night' },
   { id: 'space', name: 'ORBIT', blurb: 'The star and its worlds' },
 ] as const
 /** The world a course is listed under: its own — but an ORBIT race (built over a world, flown up in orbit)
@@ -586,7 +588,8 @@ const buildCanyonMesh = (cv: Canyon): THREE.Group => {
 }
 // The polar world's set pieces: glaciers, seracs and spike fields placed close beside the line
 // (150–400 m off its edge), so the race threads past the ice instead of seeing it on the horizon.
-if (BIOME !== 'desert') {
+// (Not YAKOU: its buildings are the city's own.)
+if (BIOME !== 'desert' && BIOME !== 'city') {
   let sd = (course.def.seed * 9301 + 49297) >>> 0
   const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296 }
   const tight = course.def.id === 'icefall' || course.def.id === 'faultline'
@@ -720,6 +723,8 @@ scene.add(scatter.group)
 scene.add(course.group)
 /** RACING LINE (settings): the fastest line found for this course, on the ground ahead. */
 const raceLine = new RaceLine()
+/** YAKOU's street mirror (null on every other world). */
+const cityMirror = world.city ? new CityMirror() : null
 scene.add(raceLine.mesh)
 const env = world.makeEnv(renderer)
 bootMark('heroes+env')
@@ -1802,7 +1807,7 @@ function hideEmptyPools(): void { for (const m of pools) m.visible = m.count > 0
 const rings = new Rings()
 scene.add(rings.mesh)
 // FREE ROAM's crystals (src/shards.ts) and the surface the free craft rides (rocks included).
-const shards = new Shards(BIOME === 'ice' ? 0x9fe8ff : BIOME === 'forest' ? 0xc8ff7a : BIOME === 'jungle' ? 0xffe08a : 0xffd36a)
+const shards = new Shards(BIOME === 'ice' ? 0x9fe8ff : BIOME === 'forest' ? 0xc8ff7a : BIOME === 'jungle' ? 0xffe08a : BIOME === 'city' ? 0xff7ad9 : 0xffd36a)
 scene.add(shards.group)
 // (At the craft's own height: over BLUE HOLLOW's roof its ice is the ground, under it the floor.)
 const surf = (x: number, z: number) => world.surfaceAt(x, z, freeAir ? flight.pos.y : player.pos.y)
@@ -4117,6 +4122,7 @@ function applyTier(): void {
   // (A moon filling the view: its six crater scales doubled LOW's frame; four keep it to the near ground's ~1 km.)
   MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 4 : 6
   system?.setLow(tier === 'low')
+  cityMirror?.setOn(tier !== 'low' && tier !== 'medium')
   applyDetail()
   resize()
 }
@@ -5593,6 +5599,8 @@ function frame(now: number): void {
   scene.updateMatrixWorld()
   sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)
   pm('shadow')
+  // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
+  cityMirror?.render(renderer, scene, camera)
   post.render(realDt)
   pm('render')
   if (freezeWanted) {

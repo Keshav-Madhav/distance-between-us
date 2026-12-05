@@ -33,6 +33,8 @@ export const MOON_DEFS: MoonDef[] = [
   { name: 'GLASS', world: 'forest', r: 1.88e+06, dist: 4.8e+07, ph: 80, th: 50, kind: 2, c1: [0.7, 0.76, 0.82], c2: [0.3, 0.16, 0.07], seed: 5.3 },
   { name: 'TIDE', world: 'jungle', r: 3.25e+06, dist: 6.72e+07, ph: 80, th: 45, kind: 0, c1: [0.34, 0.33, 0.31], c2: [0.085, 0.085, 0.095], seed: 9.2 },
   { name: 'RUST', world: 'ice', r: 1.88e+06, dist: 5.12e+07, ph: 80, th: 50, kind: 3, c1: [0.42, 0.15, 0.055], c2: [0.13, 0.055, 0.03], seed: 2.6 },
+  // YAKOU's moon: big and pale, low over its bay (the mirror grid's disc on the horizon).
+  { name: 'PEARL', world: 'city', r: 3.0e+06, dist: 6.2e+07, ph: 80, th: 40, kind: 0, c1: [0.62, 0.6, 0.66], c2: [0.3, 0.28, 0.34], seed: 4.4 },
   { name: 'SHARD', world: 'ice', r: 6.25e+05, dist: 2.72e+07, ph: 40, th: -30, kind: 0, c1: [0.2, 0.2, 0.21], c2: [0.1, 0.1, 0.11], seed: 14.8 },
 ]
 /** The most moons any one world has (its sky's uniforms). */
