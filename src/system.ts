@@ -50,6 +50,11 @@ export class StarSystem {
   readonly matPlain: THREE.ShaderMaterial
   private moonsInView = false
   get pass(): THREE.ShaderMaterial { return this.moonsInView ? this.mat : this.matPlain }
+  /** LOW: the worlds without their close-in detail (a define, both passes recompiled — a tier change only). */
+  setLow(low: boolean): void {
+    if (!!this.mat.defines.PLANET_LOW === low) return
+    for (const m of [this.mat, this.matPlain]) { if (low) m.defines.PLANET_LOW = ''; else delete m.defines.PLANET_LOW; m.needsUpdate = true }
+  }
   /** The comet (src/comet.ts): the game steps it (src/main.ts), this draws it. */
   readonly comet = new Comet()
   private readonly rel = new THREE.Vector3()
@@ -132,7 +137,7 @@ export class StarSystem {
           if (b < 0.0 || pp > r * r) return -1.0;
           return b - sqrt(r * r - pp);
         }
-        vec3 planetShade(int i, vec3 d, float t, vec3 c, float r) {
+        vec3 planetShade(int i, vec3 d, float t, vec3 c, float r, float pxA) {
           vec3 p = d * t - c;              // from the centre (km)
           vec3 n = normalize(p);
           vec3 L = normalize(uStar - d * t);
@@ -144,14 +149,40 @@ export class StarSystem {
           vec3 nc = vec3(n.x * cb - n.z * sb, n.y, n.x * sb + n.z * cb);
           float h1 = tri(ns, 3.4, sd), h2 = tri(ns, 13.0, sd + 3.0), h3 = tri(ns, 46.0, sd + 7.0);
           vec3 alb = mix(uG1[i].rgb, uG2[i].rgb, smoothstep(0.35, 0.65, h1 * 0.6 + h2 * 0.4)) * (0.78 + 0.44 * h3);
+          // Finer ground as you close in (each scale once it spans a few pixels — far off they were glitter), and dark
+          // winding channels, as each world's own view of itself from orbit has: close in, the worlds were soft balls
+          // of blobs, and the handover jumped from that to the world's richer picture.
+          float fp = t * pxA / r / max(dot(n, -d), 0.2);
+          float f4 = smoothstep(2.0, 6.0, (1.0 / 140.0) / fp), f5 = smoothstep(2.0, 6.0, (1.0 / 420.0) / fp);
+          // (Not on LOW — PLANET_LOW, a define: with a world filling the view it was 4 ms of LOW's 33, and a runtime
+          //  test saved none of it in software rendering.)
+          #ifndef PLANET_LOW
+          if (f4 > 0.0) alb *= 1.0 + (tri(ns, 140.0, sd + 11.0) - 0.5) * 0.34 * f4;
+          if (f5 > 0.0) alb *= 1.0 + (tri(ns, 420.0, sd + 13.0) - 0.5) * 0.24 * f5;
+          float vw = 0.012 + 0.5 * fp * 9.0;
+          float vein = (1.0 - smoothstep(0.0, vw, abs(tri(ns, 9.0, sd + 21.0) - 0.5))) * smoothstep(0.45, 0.62, tri(ns, 2.5, sd + 19.0)) * min(1.0, 0.012 / vw * 2.0);
+          alb *= 1.0 - 0.42 * vein * step(uG1[i].w, 0.5);
+          #endif
           // Polar caps on the temperate worlds; the ice world is ice all over.
           alb = mix(alb, vec3(0.86, 0.9, 0.96), smoothstep(0.82, 0.9, abs(ns.y) + 0.08 * h2) * step(uG1[i].w, 0.5));
           float lit = max(dot(n, L), 0.0);
           float term = smoothstep(-0.08, 0.18, dot(n, L));
-          vec3 col = alb * (lit * 1.35 + 0.006);
+          // (A little less light, and less air over the disc and the clouds off their glare, below: RED MESA read pale
+          //  lavender-pink from afar, its red under a blue veil and white blobs.)
+          vec3 col = alb * (lit * 1.2 + 0.006);
           // Clouds: their own layer, lit, casting nothing (a planet's worth of weather).
-          float cov = smoothstep(uCl[i].w - 0.06, uCl[i].w + 0.16, tri(nc, 5.5, sd + 5.0) * 0.55 + tri(nc, 21.0, sd + 9.0) * 0.3 + tri(nc, 70.0, sd + 2.0) * 0.15);
-          col = mix(col, uCl[i].rgb * (lit * 1.5 + 0.008), cov * 0.92);
+          // (Swirled — the cover's field bent by itself — and a finer edge close in: round cotton blobs before.)
+          vec3 nw = nc;
+          #ifndef PLANET_LOW
+          nw += 0.06 * vec3(tri(nc, 3.0, sd + 31.0) - 0.5, tri(nc, 3.0, sd + 37.0) - 0.5, tri(nc, 3.0, sd + 41.0) - 0.5);
+          #endif
+          float cv = tri(nw, 5.5, sd + 5.0) * 0.55 + tri(nw, 21.0, sd + 9.0) * 0.3 + tri(nw, 70.0, sd + 2.0) * 0.15;
+          #ifndef PLANET_LOW
+          float cf = smoothstep(2.0, 6.0, (1.0 / 220.0) / fp);
+          if (cf > 0.0) cv += (tri(nw, 220.0, sd + 17.0) - 0.5) * 0.12 * cf;
+          #endif
+          float cov = smoothstep(uCl[i].w - 0.06, uCl[i].w + 0.16, cv);
+          col = mix(col, uCl[i].rgb * (lit * 1.22 + 0.008), cov * 0.92);
           // CINDER: lava glowing through the dark side (and faintly by day).
           if (uG1[i].w > 0.5) {
             float thr = smoothstep(0.02, 0.0, abs(tri(ns, 7.0, sd + 1.0) - 0.5)) * smoothstep(0.42, 0.62, tri(ns, 2.0, sd + 4.0));
@@ -164,7 +195,7 @@ export class StarSystem {
           // (The veil thins as you close on it: within a few thousand km the world's own view of itself is
           //  saturated ground under thin air, and the handover cross-faded from a pale lilac disc to it.)
           float far = smoothstep(1500.0, 15000.0, t);
-          col = mix(col, uAtm[i].rgb * (term * 1.2 + 0.01), (0.05 + 0.15 * far + pow(graze, 4.0) * 0.45) * uAtm[i].w);
+          col = mix(col, uAtm[i].rgb * (term * 1.2 + 0.01), (0.04 + 0.08 * far + pow(graze, 4.0) * 0.45) * uAtm[i].w);
           return col;
         }
         ${MOON_GLSL}
@@ -294,7 +325,7 @@ export class StarSystem {
           float sAng = asin(clamp(STAR_R / sDist, 0.0, 1.0));
           bool starFirst = ts > 0.0 && ts < best;
           if (hit >= 0 && !starFirst) {
-            for (int i = 0; i < NP; i++) if (i == hit) col = planetShade(i, d, best, uPl[i].xyz, uPl[i].w);
+            for (int i = 0; i < NP; i++) if (i == hit) col = planetShade(i, d, best, uPl[i].xyz, uPl[i].w, pxA);
           } else if (mhit >= 0 && !starFirst) {
             // (Its uniforms picked out first: moonFace written out once, not once per moon.)
             vec4 mo = vec4(0.0), mk = vec4(0.0); vec3 m1 = vec3(0.0), m2 = vec3(0.0);
@@ -332,6 +363,7 @@ export class StarSystem {
           gl_FragColor = vec4(col, 1.0);
         }`,
     })
+    this.mat.defines = {}
     this.matPlain = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: this.mat.uniforms, vertexShader: this.mat.vertexShader, fragmentShader: this.mat.fragmentShader, defines: { NO_MOONS: '' } })
   }
 

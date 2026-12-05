@@ -4116,6 +4116,7 @@ function applyTier(): void {
   fx.smoke.density = t.density
   // (A moon filling the view: its six crater scales doubled LOW's frame; four keep it to the near ground's ~1 km.)
   MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 4 : 6
+  system?.setLow(tier === 'low')
   applyDetail()
   resize()
 }
