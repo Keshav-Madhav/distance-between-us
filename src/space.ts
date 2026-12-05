@@ -14,7 +14,7 @@ import * as THREE from 'three'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
 import { SKY_GLSL_SHARED } from './sky'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
-import { BIOME, MOUND_U, SKY, SUN_DIR, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
+import { BIOME, MOUND_U, ORBIT_SUN, SKY, SUN_DIR, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
 
 /** Earth-sized: at 10 km the horizon is nearly flat, at 150 km a gentle arc (a 600 km planet read as a toy globe). */
 export const PLANET_R = 6_371_000
@@ -113,7 +113,7 @@ export const SPACE_FN = /* glsl */ `
         const float SP_R = ${(PLANET_R / 1000).toFixed(1)};
         const float SP_RA = ${((PLANET_R + ATMO_TOP) / 1000).toFixed(1)};
         const float SP_RC = SP_R + 2.6;
-        const vec3 SP_SUN = ${v3(SUN_DIR)};
+        const vec3 SP_SUN = ${v3(ORBIT_SUN)}; // (arriving by night, the star's true height: src/terrain.ts)
         const float SP_SUNANG = ${SUN_ANG.toFixed(6)}; // the star's angular radius from this world (ORBIT's size)
         // (Each world's sky is the star system's, turned into its frame: uSkyM.)
         const vec3 SP_BR = ${v3(LOOK.br.map((x) => x * 0.75))};
@@ -268,9 +268,12 @@ export const SPACE_FN = /* glsl */ `
             ${BIOME === 'ice' ? `sunN = max(sunN, ${AURORA_NIGHT ? '0.04' : '0.22'} * smoothstep(-0.05, 0.1, dot(n, SP_SUN)));` : ''}
             // Ambient: the light the ground's own shader gives it (sky fill, bounce, CINDER's lava glow) —
             // without it the planet beyond the flat world went black where the ground was lit.
-            back = gc * (lit * sunN * shade + skyL + ${v3(LOOK.amb)});
+            // (Only where it is day, a faint floor on the night side — as ORBIT's own planets: this fill lit the whole
+            //  night side, and arriving out of the dark the world below came up orange and bright.)
+            float dayK = mix(0.05, 1.0, smoothstep(-0.25, 0.05, dot(normalize(p), SP_SUN)));
+            back = gc * (lit * sunN * shade + skyL + ${v3(LOOK.amb)} * dayK);
             // (Snow is lit by the whole sky, not the low sun: the same cold ambient the ground's snow has.)
-            ${BIOME === 'ice' ? `back += gc * vec3(0.38, 0.44, 0.58) * ${AURORA_NIGHT ? '0.1' : '0.6'};` : ''}
+            ${BIOME === 'ice' ? `back += gc * vec3(0.38, 0.44, 0.58) * ${AURORA_NIGHT ? '0.1' : '0.6'} * dayK;` : ''}
             // Sun glint off water, close in (rivers, lakes).
             float wet = smoothstep(0.35, 0.7, riverAt(xz)) * (1.0 - smoothstep(12000.0, 24000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(6.0, 14.0, uSpAlt));
             back += lit * 2.0 * pow(max(dot(reflect(d, n), SP_SUN), 0.0), 120.0) * max(wet * (1.0 - smoothstep(4.0, 12.0, gP.x)), spLake);

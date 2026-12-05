@@ -14,6 +14,12 @@ export const CRATER_U = { uCrater: { value: new Vector4() } }
 const COURSE_ID: string = (() => {
   try { return new URLSearchParams(location.search).get('course') ?? localStorage.getItem('dbu-course') ?? 'sprint' } catch { return 'sprint' }
 })()
+/** Arriving from ORBIT: how high the star stood where you came down (degrees; null otherwise). The world's light
+ *  is made to match — its own by day, dusk near the terminator, the blue hour on the night side — so coming down
+ *  out of the dark side doesn't flash into noon (the user: "it suddenly switches to bright"). */
+const SUN_EL: number | null = (() => {
+  try { const v = new URLSearchParams(location.search).get('sunel'); return v === null || v === '' || !Number.isFinite(+v) ? null : +v } catch { return null }
+})()
 /** The world: the desert, or FROSTLINE's arctic plateau (docs/MAP-FROSTLINE.md). */
 /** 'space' is ORBIT: the star system (src/system.ts) — no ground of its own (it builds the desert's,
  *  hidden). */
@@ -34,7 +40,9 @@ export const MOUNTAIN_PAGE = COURSE_ID === 'avalanche'
 /** POLAR SHELF's other pages: AVALANCHE's massif stands in their open world (FREE ROAM, HUNT) — LAND2. */
 export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (AVALANCHE's page has LAND2 too: the region round its massif, past the race's own tile — main.ts.)
-const BIOME_DEF = (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : '')
+/** A night arrival: the sky's stars come out on every world (POLAR SHELF's twilight had them on its own). */
+const NIGHT_DEF = SUN_EL !== null && SUN_EL < 10 ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : ''
+const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -517,7 +525,23 @@ const LIGHTS: Record<string, Light> = {
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
 const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow' }
-export const LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.noon
+/** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
+ *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
+function lightAt(base: Light, el: number): Light {
+  const [x, y, z] = base.sunDir, l = Math.hypot(x, y, z), baseEl = (Math.asin(y / l) * 180) / Math.PI
+  if (el >= baseEl - 3) return base
+  const e = Math.max(-6, el), er = (e * Math.PI) / 180, h = Math.hypot(x, z) || 1
+  const dusk: Omit<Light, 'sunDir' | 'fogK'> = { zenith: [0.04, 0.1, 0.34], horizon: [0.6, 0.48, 0.5], haze: [0.98, 0.58, 0.4], sunCol: [2.1, 1.3, 0.85], tint: [1.0, 0.86, 0.76] }
+  // (The haze dark too: it is the fog's colour, and from a few km up a pale one was a glowing pink sea at night.)
+  const night: Omit<Light, 'sunDir' | 'fogK'> = { zenith: [0.004, 0.009, 0.03], horizon: [0.05, 0.065, 0.14], haze: [0.14, 0.11, 0.18], sunCol: [0.7, 0.5, 0.5], tint: [0.7, 0.74, 0.95] }
+  const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t)
+  // Base → dusk as the sun comes down to 2°, dusk → the blue hour from 2° to −6°.
+  const t1 = Math.min(1, Math.max(0, (baseEl - e) / Math.max(1, baseEl - 2))), t2 = Math.min(1, Math.max(0, (2 - e) / 8))
+  const mix = (k: keyof typeof dusk) => lerp(lerp(base[k], dusk[k], t1), night[k], t2)
+  return { zenith: mix('zenith'), horizon: mix('horizon'), haze: mix('haze'), sunCol: mix('sunCol'), tint: mix('tint'), fogK: base.fogK, sunDir: [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)] }
+}
+const BASE_LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.noon
+export const LIGHT: Light = SUN_EL === null ? BASE_LIGHT : lightAt(BASE_LIGHT, SUN_EL)
 export const SKY = {
   zenith: LIGHT.zenith,
   horizon: LIGHT.horizon,
@@ -534,6 +558,14 @@ const sd = (() => {
   return [x / l, y / l, z / l]
 })()
 export const SUN_DIR = sd
+/** The star's true direction here, for the world's view of itself from orbit (src/space.ts): arriving by night it
+ *  is the real height (the ground's light stops at −6°; from 1,000 km up a sun only 6° under lit most of the
+ *  planet below, and the dark side came down into a sunlit world). */
+export const ORBIT_SUN: number[] = (() => {
+  if (SUN_EL === null || SUN_EL >= -6) return sd
+  const [x, , z] = sd, h = Math.hypot(x, z) || 1, er = (SUN_EL * Math.PI) / 180
+  return [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)]
+})()
 
 /** GLSL: skyColor(dir) and applyFog(col, worldPos). Needs cameraPosition. */
 export const SKY_GLSL = /* glsl */ `${BIOME_DEF}

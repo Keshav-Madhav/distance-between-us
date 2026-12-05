@@ -147,6 +147,10 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           cc = mix(vec3(0.1, 0.12, 0.115), vec3(0.28, 0.32, 0.3), lit) * (0.85 + 0.3 * detail);
           cc = mix(cc, skyColor(vec3(d.x, 0.03, d.z)) * 0.95, (1.0 - smoothstep(0.02, 0.25, d.y)) * 0.75);
           #endif
+          #ifdef NIGHT_SKY
+          // (By night the clouds are dim shapes against the stars, not lit white.)
+          cc *= mix(0.1, 1.0, smoothstep(-0.12, 0.25, SUN_DIR.y));
+          #endif
           float fade = smoothstep(0.015, 0.16, d.y);
           // High cirrus, 9 km up: thin streaks drawn out along the wind, behind the cumulus.
           vec2 hp = d.xz / d.y * 9000.0 + uCloudOff * 1.7;
@@ -156,6 +160,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           cir *= 0.15;
           #elif defined(BIOME_JUNGLE)
           cir = 0.0;
+          #endif
+          #ifdef NIGHT_SKY
+          cir *= smoothstep(-0.12, 0.25, SUN_DIR.y);
           #endif
           c = mix(c, vec3(1.45, 1.42, 1.38) * SUN_TINT + vec3(1.0, 0.8, 0.55) * pow(s, 8.0) * 0.5, cir * 0.42 * uCloudFade);
           c = mix(c, cc, cov * fade * 0.92);
@@ -174,11 +181,14 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           #ifdef BIOME_LAVA
           bank = mix(vec3(0.12, 0.07, 0.06), vec3(0.55, 0.2, 0.08), puff);
           #endif
+          #ifdef NIGHT_SKY
+          bank *= mix(0.15, 1.0, smoothstep(-0.12, 0.25, SUN_DIR.y));
+          #endif
           c = mix(c, bank, inBank * smoothstep(0.004, 0.02, d.y) * 0.45);
         }
         #endif
-        #ifdef BIOME_ICE
-        // Polar twilight: stars overhead (twinkling a little), and the aurora.
+        #if defined(BIOME_ICE) || defined(NIGHT_SKY)
+        // Polar twilight (and any world arrived at by night): stars overhead (twinkling a little), and the aurora.
         {
           vec2 sg = vec2(atan(d.x, d.z) * 240.0, asin(clamp(d.y, -1.0, 1.0)) * 240.0);
           vec2 cell = floor(sg);
@@ -188,7 +198,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           // (Not under a high sun — AVALANCHE's alpine day: stars in a blue noon sky, its intro's long lens showed them.)
           float dark = 1.0 - smoothstep(0.12, 0.3, SUN_DIR.y);
           c += vec3(0.85, 0.9, 1.0) * st * tw * sz * 1.6 * dark * (1.0 - moon.a);
+          #ifdef BIOME_ICE
           c += aurora(d) * dark;
+          #endif
         }
         #endif
         // The sun: a hot disk (past bloom's threshold) and a wide glare.
@@ -323,6 +335,10 @@ function mountains(): THREE.Mesh {
         #ifdef BIOME_LAVA
         // The foothills lit from below by the lava fields.
         c += vec3(0.35, 0.08, 0.02) * (1.0 - smoothstep(0.0, 0.35, v)) * (1.0 - far * 0.7);
+        #endif
+        #ifdef NIGHT_SKY
+        // (By night, the ranges' fixed colours — lit rock, sunlit snow — dimmed: they glowed pink against the stars.)
+        c *= mix(0.1, 1.0, smoothstep(-0.12, 0.25, SUN_DIR.y));
         #endif
         // The air between: the range takes the colour of the horizon sky — more with distance, and
         // most at its foot (valley haze). The sun's side glows.

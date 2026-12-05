@@ -82,7 +82,7 @@ let dormant = false
 /** Freeze the view (next frame is copied to #freeze, then rendering stops): see the #freeze CSS. */
 let freezeWanted = false, frozen = false
 let swapPending: string | null = null
-function swapTo(id: string, go: boolean | string): void {
+function swapTo(id: string, go: boolean | string, sunel?: number): void {
   if (swapPending) return
   try { localStorage.setItem('dbu-course', id) } catch { /* blocked */ }
   // A live handover (flying into or out of a world): no freeze — this one keeps flying while the next
@@ -90,17 +90,19 @@ function swapTo(id: string, go: boolean | string): void {
   if (!(typeof go === 'string' && go.startsWith('live'))) freezeWanted = true
   swapPending = COURSES.find((c) => c.id === id)?.name ?? id
   showCourse()
-  const msg = { type: 'dbu-swap', id, go }
+  const msg = { type: 'dbu-swap', id, go, sunel }
   if (window.parent !== window) window.parent.postMessage(msg, location.origin)
-  else hostSwap(id, go)
+  else hostSwap(id, go, sunel)
 }
 let hosting: { frame: HTMLIFrameElement | null; busy: boolean } = { frame: null, busy: false }
 /** The course the visible instance is running (the top page's own at first). */
 let frameZ = 1000
 let hostCourse = new URLSearchParams(location.search).get('course') ?? ''
-function makeFrame(id: string, go: boolean | string, warm: boolean): HTMLIFrameElement {
+function makeFrame(id: string, go: boolean | string, warm: boolean, sunel?: number): HTMLIFrameElement {
   const u = new URL(location.href)
   u.searchParams.set('course', id); u.searchParams.set('embed', '1')
+  // (Arriving from ORBIT: the star's height where you came down — the world boots with that light.)
+  if (sunel !== undefined) u.searchParams.set('sunel', String(sunel)); else u.searchParams.delete('sunel')
   if (go) u.searchParams.set('go', go === true ? '1' : go); else u.searchParams.delete('go')
   if (warm) u.searchParams.set('warm', '1'); else u.searchParams.delete('warm')
   const f = document.createElement('iframe')
@@ -159,22 +161,25 @@ const loader = {
   },
 }
 /** One world booted ahead (the one you are pointing at on the menu), dormant until picked. */
-let warmSlot: { id: string; go: false | string; f: HTMLIFrameElement; ready: boolean; onReady?: () => void } | null = null
+let warmSlot: { id: string; go: false | string; sunel?: number; f: HTMLIFrameElement; ready: boolean; onReady?: () => void } | null = null
 /** A pointer resting ~250 ms on a world or course pre-boots it (sweeping across the tiles boots nothing). */
 let warmT = 0
 let lastWarmAsk = ''
 function prewarmSoon(id: string): void { clearTimeout(warmT); warmT = window.setTimeout(() => prewarm(id), 250) }
-function prewarm(id: string, go: false | string = false): void {
+/** Two arrival lights close enough to share a booted world (a slanting descent crosses a 4° step between the boot
+ *  at 20,000 km and the handover at 3,000: re-booting there stalls the arrival). */
+function sunelNear(a?: number, b?: number): boolean { return a === b || (a !== undefined && b !== undefined && Math.abs(a - b) <= 12) }
+function prewarm(id: string, go: false | string = false, sunel?: number): void {
   if (window.parent !== window) {
     // (Asked every frame while flying in: only a change goes to the host.)
-    const key = id + '|' + go
-    if (key !== lastWarmAsk) { lastWarmAsk = key; window.parent.postMessage({ type: 'dbu-prewarm', id, go }, location.origin) }
+    const key = id + '|' + go + '|' + sunel
+    if (key !== lastWarmAsk) { lastWarmAsk = key; window.parent.postMessage({ type: 'dbu-prewarm', id, go, sunel }, location.origin) }
     return
   }
   // (A live boot — flying in or out — is never pushed aside by a menu hover; and nothing re-boots per frame.)
-  if (hosting.busy || (warmSlot?.id === id && warmSlot.go === go) || (!go && warmSlot?.go) || (!go && id === (hostCourse || course.def.id))) return
+  if (hosting.busy || (warmSlot?.id === id && warmSlot.go === go && sunelNear(warmSlot.sunel, sunel)) || (!go && warmSlot?.go) || (!go && id === (hostCourse || course.def.id))) return
   warmSlot?.f.remove()
-  const slot: NonNullable<typeof warmSlot> = { id, go, f: makeFrame(id, false, true), ready: false }
+  const slot: NonNullable<typeof warmSlot> = { id, go, sunel, f: makeFrame(id, false, true, sunel), ready: false }
   warmSlot = slot
   const onMsg = (e: MessageEvent) => {
     if (e.origin !== location.origin || e.source !== slot.f.contentWindow || e.data?.type !== 'dbu-ready') return
@@ -184,14 +189,14 @@ function prewarm(id: string, go: false | string = false): void {
   }
   addEventListener('message', onMsg)
 }
-function hostSwap(id: string, go: boolean | string): void {
+function hostSwap(id: string, go: boolean | string, sunel?: number): void {
   if (hosting.busy) return
   hosting.busy = true
   const live = typeof go === 'string' && go.startsWith('live')
-  const warm = warmSlot?.id === id && (!live || warmSlot.go === go) ? warmSlot : null
+  const warm = warmSlot?.id === id && (!live || (warmSlot.go === go && sunelNear(warmSlot.sunel, sunel))) ? warmSlot : null
   if (!warm && warmSlot) { warmSlot.f.remove(); warmSlot = null }
   warmSlot = null
-  const f = warm ? warm.f : makeFrame(id, go, false)
+  const f = warm ? warm.f : makeFrame(id, go, false, sunel)
   const prevId = hostCourse || course.def.id
   hostCourse = id
   const prev = hosting.frame
@@ -293,7 +298,7 @@ function retire(): void {
 }
 addEventListener('message', (e) => {
   if (e.origin !== location.origin) return
-  if (e.data?.type === 'dbu-swap' && window.parent === window) hostSwap(e.data.id, e.data.go)
+  if (e.data?.type === 'dbu-swap' && window.parent === window) hostSwap(e.data.id, e.data.go, e.data.sunel)
   if (e.data?.type === 'dbu-retire') retire()
   if (e.data?.type === 'dbu-state?') window.parent.postMessage({ type: 'dbu-state', state: getHandoff() }, location.origin)
   if (e.data?.type === 'dbu-arrive') applyHandoff(e.data.state)
@@ -315,7 +320,7 @@ addEventListener('message', (e) => {
     // Flying in or out: a stand-in state until the real one arrives (dbu-arrive) with the cross-fade.
     else if (e.data.go === 'live-arrive' || e.data.go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
   }
-  if (e.data?.type === 'dbu-prewarm' && window.parent === window) prewarm(e.data.id, e.data.go ?? false)
+  if (e.data?.type === 'dbu-prewarm' && window.parent === window) prewarm(e.data.id, e.data.go ?? false, e.data.sunel)
   if (e.data?.type === 'dbu-progress' && window.parent === window) loader.progress(e.source, e.data.mark)
 })
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
@@ -3645,6 +3650,7 @@ function startSystem(): void {
   setAttitude(fwd, e2, 3 * MACH)
   cruiseRamp = 0
   cruiseArmed = false
+  cruiseRearm = 'steady'; steadyT = 0
   cometT = 0
   system?.comet.reset()
   flight.syncTo(player)
@@ -3760,6 +3766,11 @@ let cometT = 0
 /** ORBIT's Shift cruises only once pressed here: false on arriving (a Shift held through a climb from a world is
  *  carried over with the keys, and cruised you off at once), true once it has been let go. */
 let cruiseArmed = true
+/** How the cruise re-arms when it was cut: 'steady' — by itself once the nose has held still ~0.75 s with Shift
+ *  still down (arriving from a world: you climbed out at the moon with Shift held, and it ignored you — 19 minutes
+ *  to it at Mach 85); 'release' — only when Shift is let go (the belt: you stop among its rocks). */
+let cruiseRearm: 'steady' | 'release' = 'steady'
+let steadyT = 0
 /** ORBIT's step: flight in free space, cruise, the system moving past the anchored craft, arrival. */
 function systemStep(): void {
   if (!flyForced) readFlight()
@@ -3811,8 +3822,10 @@ function systemStep(): void {
   // (Steering never speeds you up: while you pitch or turn the build-up waits and the cruise can't rise. The user:
   //  climbing out with Shift, then looking down at the world — "your speed in light speed and you being 5-6 million km
   //  away, even though 2-5 sec ago you were only 5000 km away": the nose swinging past open space and the star.)
-  if (!fc.burner) cruiseArmed = true
-  const burn = fc.burner && cruiseArmed, steering = Math.abs(fc.pitch) > 0.05 || Math.abs(fc.turn) > 0.05
+  const steering = Math.abs(fc.pitch) > 0.05 || Math.abs(fc.turn) > 0.05
+  steadyT = steering ? 0 : steadyT + STEP
+  if (!fc.burner || (cruiseRearm === 'steady' && steadyT > 0.75)) cruiseArmed = true
+  const burn = fc.burner && cruiseArmed
   const was = flight.cruise
   cruiseRamp = burn ? (steering ? cruiseRamp : Math.min(1, cruiseRamp + STEP / 2)) : 0
   if (burn && safe > top) flight.cruise = Math.max(flight.speed > top ? Math.min(flight.speed, safe) : top, top * Math.pow(safe / top, cruiseRamp * cruiseRamp * (3 - 2 * cruiseRamp)))
@@ -3848,7 +3861,7 @@ function systemStep(): void {
   // side at 1.7 million km/s.)
   {
     const inBelt = beltDensity(sysPos) > 0.05
-    if (inBelt && !wasInBelt && flight.cruise > 0) { cruiseArmed = false; flash('THE BELT · SHIFT AGAIN TO GO ON') }
+    if (inBelt && !wasInBelt && flight.cruise > 0) { cruiseArmed = false; cruiseRearm = 'release'; flash('THE BELT · SHIFT AGAIN TO GO ON') }
     wasInBelt = inBelt
   }
   // (prev too, onto the anchor: the frame blends prev → pos, and prev one step back drew the ship up
@@ -3883,8 +3896,11 @@ function systemStep(): void {
     // (Started at 3,000 km: the world boots while you keep flying in, and takes over when ready.)
     // (Booted ahead, dormant, from 20,000 km on the way in: at the handover it only wakes and cross-fades —
     // booting at 3,000 km stalled the flight 0.6-1 s right at the moment of arrival.)
-    if (n2.alt < 2e7 && radial < 0) prewarm(COURSES.find((c) => biomeOf(c.id) === pl.biome)!.id, 'live-arrive')
-    if (n2.alt < 3000000 && radial < 0) swapTo(COURSES.find((c) => biomeOf(c.id) === pl.biome)!.id, 'live-arrive')
+    // (The star's height where you are coming down, in 4° steps — the world boots with that light; a steady descent
+    //  keeps the same step, so the world booted at 20,000 km is the one woken.)
+    const sunel = Math.round(Math.asin(THREE.MathUtils.clamp(-sysPos.dot(rn) / sysPos.length(), -1, 1)) * (180 / Math.PI) / 4) * 4
+    if (n2.alt < 2e7 && radial < 0) prewarm(COURSES.find((c) => biomeOf(c.id) === pl.biome)!.id, 'live-arrive', sunel)
+    if (n2.alt < 3000000 && radial < 0) swapTo(COURSES.find((c) => biomeOf(c.id) === pl.biome)!.id, 'live-arrive', sunel)
   }
 }
 // The planets' names over them, with the distance (ORBIT).
@@ -6642,7 +6658,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */
