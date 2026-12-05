@@ -3632,6 +3632,7 @@ function startSystem(): void {
   flight.launch(ANCHOR, 0, 3 * MACH, 0)
   setAttitude(fwd, e2, 3 * MACH)
   cruiseRamp = 0
+  cruiseArmed = false
   flight.syncTo(player)
   fcam.snap()
   camBlend = 0
@@ -3740,6 +3741,9 @@ function setAttitude(fwd: THREE.Vector3, up: THREE.Vector3, speed: number): void
 }
 /** ORBIT's cruise build-up (0 … 1 over ~2 s of Shift). */
 let cruiseRamp = 0
+/** ORBIT's Shift cruises only once pressed here: false on arriving (a Shift held through a climb from a world is
+ *  carried over with the keys, and cruised you off at once), true once it has been let go. */
+let cruiseArmed = true
 /** ORBIT's step: flight in free space, cruise, the system moving past the anchored craft, arrival. */
 function systemStep(): void {
   if (!flyForced) readFlight()
@@ -3771,10 +3775,17 @@ function systemStep(): void {
   }
   const safe = 0.5 * Math.max(ahead < Infinity ? ahead : nb.alt, 0)
   const top = 85 * MACH
-  cruiseRamp = fc.burner ? Math.min(1, cruiseRamp + STEP / 2) : 0
-  if (fc.burner && safe > top) flight.cruise = Math.max(flight.speed > top ? Math.min(flight.speed, safe) : top, top * Math.pow(safe / top, cruiseRamp * cruiseRamp * (3 - 2 * cruiseRamp)))
+  // (Steering never speeds you up: while you pitch or turn the build-up waits and the cruise can't rise. The user:
+  //  climbing out with Shift, then looking down at the world — "your speed in light speed and you being 5-6 million km
+  //  away, even though 2-5 sec ago you were only 5000 km away": the nose swinging past open space and the star.)
+  if (!fc.burner) cruiseArmed = true
+  const burn = fc.burner && cruiseArmed, steering = Math.abs(fc.pitch) > 0.05 || Math.abs(fc.turn) > 0.05
+  const was = flight.cruise
+  cruiseRamp = burn ? (steering ? cruiseRamp : Math.min(1, cruiseRamp + STEP / 2)) : 0
+  if (burn && safe > top) flight.cruise = Math.max(flight.speed > top ? Math.min(flight.speed, safe) : top, top * Math.pow(safe / top, cruiseRamp * cruiseRamp * (3 - 2 * cruiseRamp)))
   else if (flight.speed > top) flight.cruise = Math.min(flight.speed * Math.exp(-1.4 * STEP), Math.max(safe, top))
   else flight.cruise = 0
+  if (steering && flight.cruise > Math.max(was, top)) flight.cruise = Math.max(was, top)
   if (testSpeed > 0) flight.cruise = testSpeed
   flight.step(STEP, fc, world)
   // The system moves, not the craft (it stays where the GPU's precision is).
