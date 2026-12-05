@@ -40,6 +40,7 @@ import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, L
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
 import { MOON_KEEP, MOON_LAYERS_U, MOONS_PER_WORLD } from './moons'
+import { Belt, BELT_RI, BELT_RO, beltDensity, beltEntry } from './belt'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
@@ -3598,6 +3599,13 @@ space.addSky(world.sky)
 // ORBIT (src/system.ts): the star system, drawn where the planet view would be; nothing of the
 // flat world shows (only its lights are kept, to light the ship).
 const system = IN_SYSTEM ? new StarSystem() : null
+/** ORBIT's asteroid belt: its rocks round you when you are in it (src/belt.ts). */
+const belt = system ? new Belt() : null
+if (belt) scene.add(belt.group)
+/** A rock's knock (0 … 1, decaying): the view shakes. */
+let beltBump = 0
+/** In the belt last step (arriving in it ends the cruise). */
+let wasInBelt = false
 if (system) {
   space.quad.material = system.mat
   for (const o of world.group.children) if (!(o as THREE.Light).isLight) o.visible = false
@@ -3790,11 +3798,16 @@ function systemStep(): void {
     const ds = sysPos.length()
     if (-sysPos.dot(f) > 0.5 * ds) ahead = Math.min(ahead, ds - STAR_R - STAR_KEEP)
     for (let j = 0; j < MOONS.length; j++) { _sv.subVectors(MOONS[j].pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - MOONS[j].r - MOON_KEEP) }
+    // (The belt, from outside it: you arrive 60,000 km in, where the rocks are thick.)
+    if (beltDensity(sysPos) < 0.05) { const e = beltEntry(sysPos, f); if (e < Infinity) ahead = Math.min(ahead, e + 6e7) }
     // (The comet: you arrive at its coma's edge.)
     { const co = system!.comet; _sv.subVectors(co.pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - co.coma * 0.6) }
   }
-  const safe = 0.5 * Math.max(ahead < Infinity ? ahead : nb.alt, 0)
+  let safe = 0.5 * Math.max(ahead < Infinity ? ahead : nb.alt, 0)
   const top = 85 * MACH
+  // (In the belt with the cruise ended: down to the ship's own top speed, among the rocks — the far world ahead set
+  //  the slow-down, and it took minutes to come down from 37,000 km/s.)
+  if (wasInBelt && !(fc.burner && cruiseArmed)) safe = 0
   // (Steering never speeds you up: while you pitch or turn the build-up waits and the cruise can't rise. The user:
   //  climbing out with Shift, then looking down at the world — "your speed in light speed and you being 5-6 million km
   //  away, even though 2-5 sec ago you were only 5000 km away": the nose swinging past open space and the star.)
@@ -3819,6 +3832,24 @@ function systemStep(): void {
     co.at(cometT)
     const w = 1 - THREE.MathUtils.smoothstep(sysPos.distanceTo(co.pos), 5e8, 2e9)
     if (w > 0) sysPos.addScaledVector(co.delta, w)
+  }
+  // The belt's rocks are solid: clip one and you're shoved off its surface and lose most of your speed.
+  if (belt) for (const r of belt.rocks) {
+    const dx = sysPos.x - r.x, dy = sysPos.y - r.y, dz = sysPos.z - r.z, d2 = dx * dx + dy * dy + dz * dz, rr = r.r * 0.92 + 18
+    if (d2 >= rr * rr) continue
+    const d = Math.sqrt(d2) || 1
+    sysPos.set(r.x + (dx / d) * rr, r.y + (dy / d) * rr, r.z + (dz / d) * rr)
+    flight.speed *= 0.4; flight.cruise = 0
+    beltBump = 1; flightPunch = -5
+  }
+  beltBump = Math.max(0, beltBump - STEP * 1.5)
+  // Cruising into the belt ends the cruise, as arriving at a world does: you coast down among the rocks, and Shift
+  // again takes you on. (It slowed you to the edge, then — inside, nothing ahead to slow for — sped you out the far
+  // side at 1.7 million km/s.)
+  {
+    const inBelt = beltDensity(sysPos) > 0.05
+    if (inBelt && !wasInBelt && flight.cruise > 0) { cruiseArmed = false; flash('THE BELT · SHIFT AGAIN TO GO ON') }
+    wasInBelt = inBelt
   }
   // (prev too, onto the anchor: the frame blends prev → pos, and prev one step back drew the ship up
   //  to 190 km behind the camera at cruise — it vanished.)
@@ -3857,8 +3888,10 @@ function systemStep(): void {
   }
 }
 // The planets' names over them, with the distance (ORBIT).
-const sysMarks = IN_SYSTEM ? [...PLANETS, null].map(() => { const el = document.createElement('div'); el.className = 'sysmark'; document.body.append(el); return el }) : []
+const sysMarks = IN_SYSTEM ? [...PLANETS, null, null].map(() => { const el = document.createElement('div'); el.className = 'sysmark'; document.body.append(el); return el }) : []
 let sysBodies: { name: string; pos: THREE.Vector3; r: number }[] = []
+/** The belt's marker: the nearest point on its middle circle (its distance to the ring's edge). */
+const beltMark = new THREE.Vector3()
 /** The moons' names: only on screen, and only within 3 million km (out there they're specks beside their world). */
 const moonMarks = IN_SYSTEM ? MOONS.map(() => { const el = document.createElement('div'); el.className = 'sysmark moon'; document.body.append(el); return el }) : []
 const _sm = new THREE.Vector3()
@@ -3870,12 +3903,14 @@ function drawSysMarks(): void {
   const W = innerWidth, H = innerHeight, mx = 90, myTop = 120, myBot = 170
   const placed: [number, number][] = []
   // (The worlds, then the comet: the same marker, its distance to the nucleus. Built once — not an array a frame.)
-  if (!sysBodies.length && system) sysBodies = [...PLANETS.map((p) => ({ name: p.name, pos: p.pos, r: PLANET_R })), { name: 'THE COMET', pos: system.comet.pos, r: 0 }]
+  if (!sysBodies.length && system) sysBodies = [...PLANETS.map((p) => ({ name: p.name, pos: p.pos, r: PLANET_R })), { name: 'THE COMET', pos: system.comet.pos, r: 0 }, { name: 'THE BELT', pos: beltMark, r: (BELT_RO - BELT_RI) / 2 }]
+  beltMark.set(sysEye.x, 0, sysEye.z).setLength((BELT_RI + BELT_RO) / 2)
   sysBodies.forEach((p, i) => {
     const el = sysMarks[i]
-    if (!show) { el.style.display = 'none'; return }
     _sv.subVectors(p.pos, sysEye)
     const dist = _sv.length() - p.r
+    // (The belt's marker only from outside it.)
+    if (!show || (p.pos === beltMark && dist < 0)) { el.style.display = 'none'; return }
     _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse) // camera space: −z ahead
     let x: number, y: number, edge = false
     if (_sm.z < 0) {
@@ -3957,6 +3992,12 @@ function updateSpace(): void {
     sysEye.copy(sysPos).add(camera.position).sub(ANCHOR)
     system.update(camera, sysEye, time)
     space.quad.material = system.pass
+    if (belt) {
+      belt.thin = tier === 'low'
+      belt.update(sysPos, ANCHOR, flight.speed)
+      // (The far plane out to the big asteroids, 160 km: the world's 60 km cut them off.)
+      if (camera.far < 2e5) { camera.far = 2e5; camera.updateProjectionMatrix() }
+    }
     space.vac = 1
     world.hemi.intensity = world.hemiK * 0.12
     world.sunLight.position.copy(sysEye).negate().normalize() // (the star lights the ship)
@@ -5217,6 +5258,7 @@ function frame(now: number): void {
     fcam.space = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 60000, 300000) : 0
     fcam.warp = system && flight.cruise > 0 ? cruiseRamp : 0
     if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2 + flight.wake * 0.3))
+    if (beltBump > 0) fcam.shake = Math.max(fcam.shake, beltBump)
     fcam.update(realDt, renderPos, flightQ, flight.vel, flight.mach, fovMax, flightPunch, flight.omega)
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
     if (dmgT > 0) { dmgT -= realDt; if (dmgT <= 0) $('#dmgarc').style.opacity = '0' }
@@ -5829,11 +5871,13 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (slow && system) {
       const nb = system.nearest(sysPos), nm = system.nearestMoon(sysPos), dc = sysPos.distanceTo(system.comet.pos)
       const comet = dc < Math.min(nb.alt, nm.alt), moon = !comet && nm.alt < nb.alt
-      const name = comet ? 'THE COMET' : moon ? MOONS[nm.j].name : nb.i >= 0 ? PLANETS[nb.i].name : 'THE STAR'
+      // (In the belt, it — unless something else is within a million km: a moon 4 million km off took the HUD.)
+      const inBelt = beltDensity(sysPos) > 0.05 && Math.min(dc, nb.alt, nm.alt) > 1e9
+      const name = inBelt ? 'THE BELT' : comet ? 'THE COMET' : moon ? MOONS[nm.j].name : nb.i >= 0 ? PLANETS[nb.i].name : 'THE STAR'
       const km = (comet ? dc : moon ? nm.alt : nb.alt) / 1000
       scoreNum.textContent = name
       if ($('#score .lab').textContent !== 'NEAREST') $('#score .lab').textContent = 'NEAREST'
-      scoreSub.innerHTML = `${km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM'} ABOVE IT<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `TOO HOT NEARER THAN ${(STAR_KEEP / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
+      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `TOO HOT NEARER THAN ${(STAR_KEEP / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
     } else if (slow && arriving) {
       // Down from ORBIT: the world you are coming to, how high, what Shift does — not the crystal count.
       const alt = Math.max(0, player.pos.y - groundH(player.pos.x, player.pos.z)) / 1000
@@ -6598,7 +6642,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */

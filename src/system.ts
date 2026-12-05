@@ -10,6 +10,7 @@ import { LOOKS, PLANET_R, STAR_R, type PlanetBiome } from './space'
 import { SKY_GLSL_SHARED } from './sky'
 import { MOON_DEFS, MOON_GLSL, MOON_LAYERS_U, type MoonDef } from './moons'
 import { Comet, COMET_GLSL, COMET_U } from './comet'
+import { BELT_GLSL } from './belt'
 
 export interface Planet { biome: PlanetBiome; name: string; pos: THREE.Vector3 }
 
@@ -168,6 +169,7 @@ export class StarSystem {
         }
         ${MOON_GLSL}
         ${COMET_GLSL}
+        ${BELT_GLSL}
         // ── the star ──
         float ang0(vec3 d, vec3 c) { return acos(clamp(dot(d, normalize(c)), -1.0, 1.0)); }
         // Convection cells (Worley: the gap to the second-nearest point — 0 on a lane, larger inside a cell), churning.
@@ -313,6 +315,8 @@ export class StarSystem {
           if (!starFirst && !(body && best < length(uStar))) col += starHalo(d, uStar, sm, ang, sAng);
           // The comet's coma and tails, glowing in front of whatever the ray meets beyond them.
           col += cometLight(d, starFirst ? ts : body ? best : 1e30);
+          // The asteroid belt's faint band (the star at the origin: the camera is at −uStar).
+          col += beltGlow(d, -uStar, starFirst ? ts : body ? best : 1e30);
           // Each planet's thin limb, where the ray passes just above it (not behind a nearer body).
           for (int i = 0; i < NP; i++) {
             float r = uPl[i].w, m = misses[i];
