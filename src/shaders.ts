@@ -1,6 +1,8 @@
 // Shared shader helpers: fog patching for three's standard materials, and small noise functions.
 import * as THREE from 'three'
-import { SKY_GLSL, TERRAIN_GLSL, WORLD_FADE } from './terrain'
+import { DAYK, SKY_GLSL, TERRAIN_GLSL, WORLD_FADE } from './terrain'
+/** Daylight's fills, by night a glimmer (arriving by night: src/terrain.ts DAYK; 1 on every course). */
+const NIGHT_F = (lo: number) => (lo + (1 - lo) * DAYK).toFixed(3)
 import { SHADOW_GLSL, SHADOW_U } from './shadow'
 
 export const NOISE_GLSL = /* glsl */ `
@@ -251,9 +253,9 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           float rim = 1.0 - abs(dot(normalize(vViewPosition), normal));
           float leaf = smoothstep(0.75, 1.0, vCrev);
           #ifdef BIOME_JUNGLE
-          totalEmissiveRadiance += diffuseColor.rgb * (0.16 + leaf * 0.18 * rim * rim);
+          totalEmissiveRadiance += diffuseColor.rgb * (0.16 + leaf * 0.18 * rim * rim) * ${NIGHT_F(0.12)};
           #else
-          totalEmissiveRadiance += diffuseColor.rgb * (0.22 + leaf * 0.25 * rim * rim);
+          totalEmissiveRadiance += diffuseColor.rgb * (0.22 + leaf * 0.25 * rim * rim) * ${NIGHT_F(0.12)};
           #endif
         }`)
     }
@@ -363,9 +365,9 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           float rim = 1.0 - abs(dot(normalize(vViewPosition), normal));
           #ifdef ICE_SERAC
           // (A serac's ice glows a little: lit from within like the glaciers' it shouted cobalt.)
-          totalEmissiveRadiance += (1.0 - sn) * vec3(0.03, 0.1, 0.17) * (0.6 + 0.9 * rim * rim) + sn * vec3(0.16, 0.17, 0.2);
+          totalEmissiveRadiance += ((1.0 - sn) * vec3(0.03, 0.1, 0.17) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
           #else
-          totalEmissiveRadiance += (1.0 - sn) * vec3(0.03, 0.14, 0.28) * (0.6 + 0.9 * rim * rim) + sn * vec3(0.16, 0.17, 0.2);
+          totalEmissiveRadiance += ((1.0 - sn) * vec3(0.03, 0.14, 0.28) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
           #endif
           #ifdef ICE_SPIKE
           {

@@ -725,9 +725,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 usky = skyColor(normalize(vec3(un.x, max(un.y, 0.05), un.z)));
           #ifdef BIOME_ICE
           // (The ground's own light on snow: the whole twilight sky and a cool ambient, not the low sun's warmth.)
-          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.86 + vec3(0.3, 0.36, 0.48));
+          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.86 + vec3(0.3, 0.36, 0.48) * mix(0.18, 1.0, DAYK));
           #else
-          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2);
+          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL);
           #endif
           gl_FragColor = vec4(applyFog(uc, vW), 1.0);
           return;
@@ -1142,9 +1142,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #else
         vec3 bounce = vec3(0.5, 0.31, 0.2);
         #endif
-        vec3 col = alb * (SUN_COL * sun + skyColor(normalize(vec3(n.x, max(n.y, 0.05), n.z))) * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 + bounce * 0.55 * smoothstep(0.3, -0.7, n.y));
+        // (Daylight's bounce, so by night a glimmer — CINDER's is its lava's glow, there all night.)
+        #ifndef BIOME_LAVA
+        bounce *= mix(0.2, 1.0, DAYK);
+        #endif
+        vec3 col = alb * (SUN_COL * sun + skyColor(normalize(vec3(n.x, max(n.y, 0.05), n.z))) * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK) + bounce * 0.55 * smoothstep(0.3, -0.7, n.y) + MOONFILL * (0.6 + 0.4 * n.y));
         #else
-        vec3 col = alb * (SUN_COL * sun + skyColor(n) * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2);
+        vec3 col = alb * (SUN_COL * sun + skyColor(n) * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL * (0.6 + 0.4 * n.y));
         #endif
         // In a cast shadow the sunlit ground around it and the open sky still light it: ~35% of the sun as
         // bounce (a mesa's shadow fell to flat black: the track and craft read as a void — the art review).
@@ -1152,8 +1156,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #ifdef BIOME_ICE
         // Snow is lit by the whole sky more than by the low sun; the ice mirrors the sky and aurora.
         // (Snow: bright under an open twilight sky — the old sand bounce removed, a cool ambient added.)
-        col -= alb * vec3(0.5, 0.22, 0.1) * 0.2;
-        col += alb * (skyColor(n) * 0.5 + vec3(0.3, 0.36, 0.48));
+        col -= alb * vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK);
+        col += alb * (skyColor(n) * 0.5 + vec3(0.3, 0.36, 0.48) * mix(0.18, 1.0, DAYK));
         // (Only where there is ice: the reflection — sky and aurora — cost every snow pixel 5 ms.)
         if (river > 0.01) {
           vec3 Vw = normalize(cameraPosition - vW), Rw = reflect(-Vw, n);
@@ -1170,9 +1174,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float w = smoothstep(0.25, 0.55, river);
           // (Darker and less mirror-like than first drawn: at a racer's grazing angle the full sky
           //  turned every river into a pale sheet.)
-          vec3 water = mix(vec3(0.03, 0.1, 0.12), skyColor(Rw) * 0.75, 0.15 + 0.4 * fr);
+          vec3 water = mix(vec3(0.03, 0.1, 0.12) * mix(0.15, 1.0, DAYK), skyColor(Rw) * 0.75 * mix(0.5, 1.0, DAYK), 0.15 + 0.4 * fr);
           #ifdef BIOME_JUNGLE
-          water = mix(vec3(0.12, 0.085, 0.045), skyColor(Rw) * 0.45, 0.05 + 0.3 * fr); // a brown, silted river
+          water = mix(vec3(0.12, 0.085, 0.045) * mix(0.15, 1.0, DAYK), skyColor(Rw) * 0.45, 0.05 + 0.3 * fr); // a brown, silted river
           #endif
           water *= 0.85 + 0.15 * fbmT(p * 0.01 + vec2(uTime * 0.03, 0.0));
           water += vec3(0.9, 0.85, 0.7) * pow(max(dot(Rw, SUN_DIR), 0.0), 160.0) * 1.2;
@@ -1181,7 +1185,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // Sunlit grass glows a little (it scatters light): a warm fill so the meadow is never dull.
         #ifndef BIOME_JUNGLE
         // (Not on rock turned down — an arch's underside: there it tinted the granite khaki.)
-        col += alb * vec3(0.12, 0.14, 0.06) * smoothstep(-0.6, -0.2, n.y);
+        col += alb * vec3(0.12, 0.14, 0.06) * smoothstep(-0.6, -0.2, n.y) * DAYK;
         #endif
         #endif
         #ifdef BIOME_LAVA
@@ -2359,6 +2363,8 @@ export class World {
     // sun the only light (a mesa's far face read as a hole cut in the view).
     {
       const sky = new THREE.Color(LIGHT.zenith[0], LIGHT.zenith[1], LIGHT.zenith[2]).lerp(new THREE.Color(LIGHT.horizon[0], LIGHT.horizon[1], LIGHT.horizon[2]), 0.55)
+      // (By night the moon's cold light too, as the ground has it: src/terrain.ts MOONFILL.)
+      if (SUN_EL !== null) sky.add(new THREE.Color(0.06, 0.075, 0.12).multiplyScalar(1 - nightK))
       const ground = BIOME === 'ice' ? new THREE.Color(0.55, 0.6, 0.72) : BIOME === 'lava' ? new THREE.Color(0.3, 0.09, 0.03) : BIOME === 'forest' ? new THREE.Color(0.2, 0.28, 0.1) : BIOME === 'jungle' ? new THREE.Color(0.06, 0.1, 0.04) : new THREE.Color(0.6, 0.32, 0.16)
       const k = BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : BIOME === 'forest' ? 0.75 : BIOME === 'jungle' ? 0.8 : 0.9
       this.hemi = new THREE.HemisphereLight(sky, ground.multiplyScalar(THREE.MathUtils.lerp(0.3, 1, nightK)), k)

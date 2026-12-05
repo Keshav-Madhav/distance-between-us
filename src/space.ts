@@ -14,7 +14,7 @@ import * as THREE from 'three'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
 import { SKY_GLSL_SHARED } from './sky'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
-import { BIOME, MOUND_U, ORBIT_SUN, SKY, SUN_DIR, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
+import { BIOME, MOUND_U, ORBIT_SUN, SKY, SUN_DIR, SUN_EL, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
 
 /** Earth-sized: at 10 km the horizon is nearly flat, at 150 km a gentle arc (a 600 km planet read as a toy globe). */
 export const PLANET_R = 6_371_000
@@ -74,6 +74,8 @@ export const cloudGlsl = (alt: string) => /* glsl */ `
           return cov * smoothstep(0.25, 0.55, detail + cov * 0.4);
         }
 `
+/** POLAR SHELF in the dark — AURORA's hour before dawn, or arrived by night: its snow and clouds take the dark fills. */
+const DARK_ICE = AURORA_NIGHT || (SUN_EL !== null && SUN_EL < -6)
 /** The star's angular radius from this world, as ORBIT draws it (its radius / this planet's distance). */
 const SUN_ANG = (() => {
   const d = { lava: 3.1e9, desert: 4.7e9, forest: 6.4e9, jungle: 8.1e9, ice: 10.8e9, space: 4.7e9 }[BIOME]
@@ -263,9 +265,9 @@ export const SPACE_FN = /* glsl */ `
             // Cloud shadows: the cover 2.6 km up, along the sun.
             float shade = 1.0 - 0.28 * cloudAt(xz + SP_SUN.xz / max(SP_SUN.y, 0.08) * 2600.0);
             // Light from the sky dome itself (twilight worlds are lit by it, not left black).
-            vec3 skyL = vec3(0.55, 0.7, 1.0) * ${LOOK.sun.toFixed(1)} * ${BIOME === 'ice' ? (AURORA_NIGHT ? '0.007' : '0.03') : '0.004'} * (0.3 + smoothstep(-0.1, 0.3, dot(n, SP_SUN)));
+            vec3 skyL = vec3(0.55, 0.7, 1.0) * ${LOOK.sun.toFixed(1)} * ${BIOME === 'ice' ? (DARK_ICE ? '0.007' : '0.03') : '0.004'} * (0.3 + smoothstep(-0.1, 0.3, dot(n, SP_SUN)));
             // (Ice catches even a 2° sun: a grazing floor on the light — snow scatters it everywhere.)
-            ${BIOME === 'ice' ? `sunN = max(sunN, ${AURORA_NIGHT ? '0.04' : '0.22'} * smoothstep(-0.05, 0.1, dot(n, SP_SUN)));` : ''}
+            ${BIOME === 'ice' ? `sunN = max(sunN, ${DARK_ICE ? '0.04' : '0.22'} * smoothstep(-0.05, 0.1, dot(n, SP_SUN)));` : ''}
             // Ambient: the light the ground's own shader gives it (sky fill, bounce, CINDER's lava glow) —
             // without it the planet beyond the flat world went black where the ground was lit.
             // (Only where it is day, a faint floor on the night side — as ORBIT's own planets: this fill lit the whole
@@ -273,7 +275,7 @@ export const SPACE_FN = /* glsl */ `
             float dayK = mix(0.05, 1.0, smoothstep(-0.25, 0.05, dot(normalize(p), SP_SUN)));
             back = gc * (lit * sunN * shade + skyL + ${v3(LOOK.amb)} * dayK);
             // (Snow is lit by the whole sky, not the low sun: the same cold ambient the ground's snow has.)
-            ${BIOME === 'ice' ? `back += gc * vec3(0.38, 0.44, 0.58) * ${AURORA_NIGHT ? '0.1' : '0.6'} * dayK;` : ''}
+            ${BIOME === 'ice' ? `back += gc * vec3(0.38, 0.44, 0.58) * ${DARK_ICE ? '0.1' : '0.6'} * dayK;` : ''}
             // Sun glint off water, close in (rivers, lakes).
             float wet = smoothstep(0.35, 0.7, riverAt(xz)) * (1.0 - smoothstep(12000.0, 24000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(6.0, 14.0, uSpAlt));
             back += lit * 2.0 * pow(max(dot(reflect(d, n), SP_SUN), 0.0), 120.0) * max(wet * (1.0 - smoothstep(4.0, 12.0, gP.x)), spLake);
@@ -297,7 +299,7 @@ export const SPACE_FN = /* glsl */ `
                 vec3 pc = o + d * gc.x, nc = normalize(pc);
                 float cl = cloudAt(sptoWorld(nc));
                 float sc = max(dot(nc, SP_SUN), 0.0);
-                vec3 ccol = ${v3(LOOK.cloud)} * (spsunTrans(pc) * ${LOOK.sun.toFixed(1)} * 0.05 * (0.35 + 0.65 * sc) + vec3(${BIOME === 'ice' ? (AURORA_NIGHT ? '0.06, 0.075, 0.11' : '0.35, 0.4, 0.52') : '0.015'}));
+                vec3 ccol = ${v3(LOOK.cloud)} * (spsunTrans(pc) * ${LOOK.sun.toFixed(1)} * 0.05 * (0.35 + 0.65 * sc) + vec3(${BIOME === 'ice' ? (DARK_ICE ? '0.06, 0.075, 0.11' : '0.35, 0.4, 0.52') : '0.015'}));
                 back = mix(back, ccol, cl * 0.95);
               }
             }
@@ -362,6 +364,10 @@ export const SPACE_FN = /* glsl */ `
                 vec2 wxz = sptoWorld(normalize(pa));
                 float arc = sin(wxz.x * 0.000006 + 2.0 * sin(wxz.y * 0.0000045 + uTime * 0.05) + wxz.y * 0.0000025);
                 float curtain = exp(-arc * arc * 30.0) * (0.5 + 0.5 * fbmT(wxz * 0.00004 + vec2(uTime * 0.02, 0.0)));
+                ${SUN_EL !== null && SUN_EL < -6 ? `// (Arrived by night: the whole planet below is dark, and its pattern repeating over all of it wrapped the
+                // globe in green rings — ORBIT, a moment before, showed a dark night side. Only round where you are, and
+                // only once you are down among it.)
+                curtain *= (1.0 - smoothstep(6e5, 2.5e6, length(wxz - uSpCamXZ))) * (1.0 - smoothstep(400.0, 1200.0, h));` : ''}
                 float fold = 0.75 + 0.25 * fbmT(wxz * 0.00003 + vec2(0.0, uTime * 0.03)); // (a soft fold, not a fine sine: it beat into moiré)
                 float u = (ha - 100.0) / 120.0;
                 vec3 c = mix(vec3(0.15, 1.0, 0.45), vec3(0.85, 0.2, 0.55), smoothstep(0.45, 1.0, u)) * exp(-u * 2.2);

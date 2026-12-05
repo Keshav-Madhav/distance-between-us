@@ -533,15 +533,26 @@ function lightAt(base: Light, el: number): Light {
   const e = Math.max(-6, el), er = (e * Math.PI) / 180, h = Math.hypot(x, z) || 1
   const dusk: Omit<Light, 'sunDir' | 'fogK'> = { zenith: [0.04, 0.1, 0.34], horizon: [0.6, 0.48, 0.5], haze: [0.98, 0.58, 0.4], sunCol: [2.1, 1.3, 0.85], tint: [1.0, 0.86, 0.76] }
   // (The haze dark too: it is the fog's colour, and from a few km up a pale one was a glowing pink sea at night.)
-  const night: Omit<Light, 'sunDir' | 'fogK'> = { zenith: [0.004, 0.009, 0.03], horizon: [0.05, 0.065, 0.14], haze: [0.14, 0.11, 0.18], sunCol: [0.7, 0.5, 0.5], tint: [0.7, 0.74, 0.95] }
+  // (No direct light once it's under: the world's own shaders light any slope facing the sun's bearing by SUN_COL, a
+  //  sun 6° under lit VERDANT's hills as by day, and MONSOON's cloud deck white.)
+  const night: Omit<Light, 'sunDir' | 'fogK'> = { zenith: [0.004, 0.009, 0.03], horizon: [0.05, 0.065, 0.14], haze: [0.14, 0.11, 0.18], sunCol: [0.04, 0.035, 0.05], tint: [0.7, 0.74, 0.95] }
   const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t)
   // Base → dusk as the sun comes down to 2°, dusk → the blue hour from 2° to −6°.
   const t1 = Math.min(1, Math.max(0, (baseEl - e) / Math.max(1, baseEl - 2))), t2 = Math.min(1, Math.max(0, (2 - e) / 8))
   const mix = (k: keyof typeof dusk) => lerp(lerp(base[k], dusk[k], t1), night[k], t2)
-  return { zenith: mix('zenith'), horizon: mix('horizon'), haze: mix('haze'), sunCol: mix('sunCol'), tint: mix('tint'), fogK: base.fogK, sunDir: [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)] }
+  // The sun's own light goes as it sets (gone 4° under), faster than the sky darkens.
+  const above = Math.min(1, Math.max(0, (e + 4) / 5)), sunAbove = above * above * (3 - 2 * above)
+  const sunCol = lerp(night.sunCol, mix('sunCol'), sunAbove)
+  return { zenith: mix('zenith'), horizon: mix('horizon'), haze: mix('haze'), sunCol, tint: mix('tint'), fogK: base.fogK, sunDir: [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)] }
 }
 const BASE_LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.noon
 export const LIGHT: Light = SUN_EL === null ? BASE_LIGHT : lightAt(BASE_LIGHT, SUN_EL)
+/** 1 by day; arriving by night, the day left at this sun's height (0 at the blue hour, 1 from 10° up). */
+export const DAYK: number = (() => {
+  if (SUN_EL === null) return 1
+  const [x, y, z] = LIGHT.sunDir, e = (Math.asin(y / Math.hypot(x, y, z)) * 180) / Math.PI, t = Math.min(1, Math.max(0, (e + 6) / 16))
+  return t * t * (3 - 2 * t)
+})()
 export const SKY = {
   zenith: LIGHT.zenith,
   horizon: LIGHT.horizon,
@@ -575,6 +586,12 @@ const vec3 SKY_HAZE = ${v3(SKY.haze)};
 const vec3 SUN_DIR = ${v3(sd)};
 const vec3 SUN_COL = ${v3(LIGHT.sunCol)};
 const vec3 SUN_TINT = ${v3(LIGHT.tint)};
+// How much day there is (1 on every course; arriving by night, toward 0 at the blue hour): the ground's fixed fills —
+// water's teal, snow's cool ambient, the meadow's glow — scale by it (they lit the night like day).
+const float DAYK = ${DAYK.toFixed(3)};
+// By night, the moon's light on the ground — faint, cold: without it the land went pitch black (3/255) and only water,
+// mirroring the sky's glow, showed.
+const vec3 MOONFILL = vec3(0.06, 0.075, 0.12) * (1.0 - DAYK);
 #ifdef BIOME_ICE
 uniform float uAurT;
 /** Aurora curtains: a bright wavy lower edge fading upward, fine vertical rays, green into magenta. */

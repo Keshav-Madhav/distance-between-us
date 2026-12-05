@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import { refined, swapLater } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
-import { BIOME, CRATER_U, MOUND_U, MOUNTAIN_PAGE, TERRAIN_GLSL } from './terrain'
+import { BIOME, CRATER_U, DAYK, MOUND_U, MOUNTAIN_PAGE, TERRAIN_GLSL } from './terrain'
 
 /** A prop's shape; `low`, a lighter one for LOW (setLow). */
 type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry }
@@ -455,14 +455,15 @@ vec3 scPos; float scS; float scA; float scT;`
     if (!k.glow) {
       // A fill matched to each world's ground (which shades itself): in POLAR SHELF's dim twilight the
       // lit props came out charcoal against the bright snow, in MONSOON they vanished into the floor.
-      const lift = BIOME === 'ice' ? 0.5 : BIOME === 'jungle' ? 0.45 : BIOME === 'lava' ? 0.3 : 0.22
+      // (Daylight's fill: by night a glimmer — POLAR SHELF's ice blocks glowed white under the stars.)
+      const lift = (BIOME === 'ice' ? 0.5 : BIOME === 'jungle' ? 0.45 : BIOME === 'lava' ? 0.3 : 0.22) * (0.12 + 0.88 * DAYK)
       const prev2 = mat.onBeforeCompile
       mat.onBeforeCompile = (s, r) => {
         prev2.call(mat, s, r)
         s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${lift.toFixed(2)};`)
       }
     }
-    mat.customProgramCacheKey = () => `scatter-${BIOME}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}`
+    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}`
     const m = new THREE.Mesh(g, mat)
     m.frustumCulled = false
     m.renderOrder = 0
