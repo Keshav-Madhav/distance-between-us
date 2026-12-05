@@ -1,4 +1,4 @@
-import { DataTexture, FloatType, NearestFilter, RedFormat, Vector2, Vector4 } from 'three'
+import { DataTexture, FloatType, NearestFilter, RedFormat, Vector2, Vector3, Vector4 } from 'three'
 import { fbmTJS } from './noisedata'
 import { REBASE } from './config'
 import { CITY_GLSL } from './citylayout'
@@ -11,6 +11,8 @@ export const WORLD_FADE = { uWorldFade: { value: new Vector4() } }
 /** Your crash's crater (main.ts): x, z, the radius of the hole in the ground, on (1). The ground is cut away
  *  there (its bowl, a mesh of its own, drawn in its place) and the scatter cleared round it. */
 export const CRATER_U = { uCrater: { value: new Vector4() } }
+/** YAKOU's haze, tinted by the district the camera is in (src/world.ts): each channel × (1 + this). */
+export const CITY_TINT_U = { uCityTint: { value: new Vector3() } }
 
 /** The course this page was loaded for (a switch is a reload): picks the light and the world. */
 const COURSE_ID: string = (() => {
@@ -28,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', orbit: 'space', neon: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -641,7 +643,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -741,6 +743,11 @@ vec3 aurora(vec3 d) {
   return acc * 0.9 * swell * smoothstep(0.05, 0.16, d.y);
 }
 #endif
+#ifdef BIOME_CITY
+// YAKOU: the haze takes the district's colour (src/world.ts sets it from where the camera is; 0 = downtown's own, and
+// any material without the uniform keeps downtown's).
+uniform vec3 uCityTint;
+#endif
 vec3 skyColor(vec3 d) {
   float up = clamp(d.y, -0.2, 1.0);
   float sunAmt = max(dot(d, SUN_DIR), 0.0);
@@ -750,6 +757,9 @@ vec3 skyColor(vec3 d) {
   c = mix(c, SKY_HAZE, band * (0.35 + 0.55 * pow(sunAmt, 3.0)));
   // Below the horizon: the far desert's dust.
   c = mix(c, SKY_HAZE * 0.92, 1.0 - smoothstep(-0.12, 0.0, up));
+  #ifdef BIOME_CITY
+  c *= max(vec3(0.05), 1.0 + uCityTint);
+  #endif
   return c * 1.3;
 }
 uniform vec4 uWorldFade;

@@ -4123,6 +4123,7 @@ function applyTier(): void {
   MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 4 : 6
   system?.setLow(tier === 'low')
   cityMirror?.setOn(tier !== 'low' && tier !== 'medium')
+  world.city?.setLow(tier === 'low')
   applyDetail()
   resize()
 }
@@ -4909,6 +4910,19 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       e.vx = 14 + Math.random() * 6; e.vy = -2 - Math.random() * 2; e.vz = 6
       e.life = 2.5; e.size0 = 0.1; e.size1 = 0.1; e.r = 1.6; e.g = 1.7; e.b = 1.9; e.a = 0.9; e.streak = p.mach > 1.5 ? 1 : 0
       fx.smoke.emit(e)
+    }
+  }
+  // YAKOU's rain quarter: rain streaking past, as MONSOON's, teal in the haze.
+  if (isMe && airLow && world.city && world.cityRain > 0.05) {
+    const n = Math.round(26 * world.cityRain)
+    for (let i = 0; i < n; i++) {
+      const e = resetE()
+      const ahead = -20 + Math.random() * 200, side = (Math.random() - 0.5) * 160
+      e.x = tmp.x + p.fwd.x * ahead + p.right.x * side; e.z = tmp.z + p.fwd.z * ahead + p.right.z * side
+      e.y = tmp.y + 4 + Math.random() * 45
+      e.vx = 3; e.vy = -70 - Math.random() * 25; e.vz = 1
+      e.life = 0.5; e.size0 = 0.05; e.size1 = 0.05; e.r = 0.7; e.g = 1.0; e.b = 1.0; e.a = 0.4; e.streak = 1
+      fx.glow.emit(e)
     }
   }
   // MONSOON: rain — streaks falling past you — and low mist drifting through the trunks.
@@ -6608,6 +6622,8 @@ function restoreObj(o: object, st: Record<string, unknown>): void {
 }
 const g = {
   ready: true,
+  /** YAKOU's city (null elsewhere): for the cost tools. */
+  city: world.city,
   get mode() { return mode },
   start: () => startRace(),
   startHunt: () => startHunt(),

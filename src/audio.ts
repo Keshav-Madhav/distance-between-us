@@ -441,6 +441,27 @@ export class Sound {
       const vg = ctx.createGain(); vg.gain.value = 0.35
       lfo(vg.gain, 0.12, 0.25)
       src(this.noise).connect(bp).connect(vg).connect(g)
+    } else if (BIOME === 'city') {
+      // YAKOU: the city's far roar (traffic, air, machines) low and slow, and the neon's hum — mains and its harmonic,
+      // with a faint buzz riding on it.
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160
+      const rg = ctx.createGain(); rg.gain.value = 1.1
+      lfo(rg.gain, 0.06, 0.35)
+      src(this.brown).connect(lp).connect(rg).connect(g)
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.5
+      const tg = ctx.createGain(); tg.gain.value = 0.08
+      lfo(tg.gain, 0.17, 0.05)
+      src(this.noise).connect(bp).connect(tg).connect(g)
+      for (const [f, v] of [[100, 0.02], [200, 0.008]] as const) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f
+        const og = ctx.createGain(); og.gain.value = v
+        o.connect(og).connect(g); o.start()
+      }
+      const bz = ctx.createOscillator(); bz.type = 'sawtooth'; bz.frequency.value = 100
+      const bf = ctx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 2400; bf.Q.value = 3
+      const bg = ctx.createGain(); bg.gain.value = 0.004
+      lfo(bg.gain, 0.3, 0.003)
+      bz.connect(bf).connect(bg).connect(g); bz.start()
     } else if (BIOME === 'ice') {
       for (const [f, q, v, hz] of [[520, 9, 0.5, 0.07], [880, 12, 0.3, 0.11]] as const) {
         const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q
@@ -491,6 +512,31 @@ export class Sound {
         o.frequency.setValueAtTime(base * (1 + Math.random() * 0.2), t0); o.frequency.exponentialRampToValueAtTime(base * (1.3 + Math.random() * 0.3), t0 + 0.05)
         const gg = this.ctx.createGain(); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(0.18, t0 + 0.01); gg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.07)
         o.connect(gg).connect(pan); o.start(t0); o.stop(t0 + 0.08)
+      }
+    } else if (BIOME === 'city') {
+      const r = Math.random()
+      if (r < 0.35) {
+        // A crossing's signal somewhere below: two bright electronic chirps, repeated.
+        const base = 2200 + Math.random() * 600
+        for (let i = 0; i < 4; i++) {
+          const t0 = t + i * 0.16, f = i % 2 ? base * 0.8 : base
+          const o = this.ctx.createOscillator(); o.type = 'square'
+          o.frequency.setValueAtTime(f, t0)
+          const gg = this.ctx.createGain(); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(0.035, t0 + 0.005); gg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1)
+          const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500
+          o.connect(lp).connect(gg).connect(pan); o.start(t0); o.stop(t0 + 0.12)
+        }
+      } else if (r < 0.7) {
+        // A train passing far off: a long swell of rumble and rattle.
+        this.burst(t, 3.5, 'bandpass', 420 + Math.random() * 200, 180, 1.2, 1.8, pan, 0.35)
+      } else {
+        // A tube buzzing as it flickers.
+        const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 100
+        const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3000; bp.Q.value = 4
+        const gg = this.ctx.createGain(); gg.gain.setValueAtTime(0, t)
+        for (let k = 0; k < 6; k++) gg.gain.setValueAtTime(Math.random() < 0.5 ? 0.025 : 0, t + k * 0.06)
+        gg.gain.setValueAtTime(0, t + 0.4)
+        o.connect(bp).connect(gg).connect(pan); o.start(t); o.stop(t + 0.42)
       }
     } else if (BIOME === 'ice') {
       // A creak: a low groan sliding down, then a sharp crack.

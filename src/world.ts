@@ -3,8 +3,8 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CITY, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
-import { cityNear, cityStanding, citySurface, cityTop } from './citylayout'
+import { BIOME, CITY, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
+import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
 import { CITY_REFL_U } from './cityreflect'
 /** Where the painted ranges on the horizon give way to real ones (mountains()): the direction from the camera to POLAR
@@ -81,7 +81,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
     side: THREE.BackSide,
     depthWrite: false,
     // (Fades out as you climb to space: the space pass behind it shows through.)
-    uniforms: { uTime: { value: 0 }, uAurT: AUR_T, uCloudOff: { value: new THREE.Vector2() }, tNoise: { value: NOISE_TEX }, uAir: { value: 1 }, uDip: { value: 0 }, uCloudFade: { value: 1 }, ...MOUND_U, ...MOON_SKY_U, uSkyM: SPACE_U.uSkyM },
+    uniforms: { uTime: { value: 0 }, uAurT: AUR_T, uCloudOff: { value: new THREE.Vector2() }, tNoise: { value: NOISE_TEX }, uAir: { value: 1 }, uDip: { value: 0 }, uCloudFade: { value: 1 }, ...MOUND_U, ...MOON_SKY_U, ...(CITY ? CITY_TINT_U : {}), uSkyM: SPACE_U.uSkyM },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -510,6 +510,8 @@ vec3 cityGround(vec3 w) {
   bool onU = adu < hu, onV = adv < hv;
   vec3 V = normalize(cameraPosition - w);
   float dist = length(cameraPosition - w);
+  // The districts here (downtown, old town, bay, rain quarter), blended at their borders.
+  vec4 wD = cityDistricts(vec2(u, v) / CITY_CELL);
   float n3 = fbmT(p * 0.05);
   vec3 base = vec3(0.012, 0.012, 0.016) * (0.75 + 0.5 * n3);
   vec3 em = vec3(0.0);
@@ -518,20 +520,29 @@ vec3 cityGround(vec3 w) {
   if (onU || onV) {
     // Puddles: patches where the road is a mirror; elsewhere it's wet and rough.
     float puddle = smoothstep(0.5, 0.64, fbmT(p * 0.004 + 3.1) * 0.65 + fbmT(p * 0.02) * 0.35);
-    wet = mix(0.4, 0.95, puddle);
-    vec3 laneC = vec3(0.35, 0.8, 1.0), centreC = vec3(1.0, 0.2, 0.7);
+    // The old town's road is wet stone; the bay's is black glass, a mirror; the rain quarter's is all puddle.
+    wet = mix(0.4, 0.95, puddle) * (wD.x + wD.y * 0.8) + wD.z + wD.w * mix(0.8, 1.0, puddle);
+    vec2 fl = vec2(p.x / 9.0, p.y / 9.0 + floor(p.x / 9.0) * 0.5);
+    vec3 stone = vec3(0.03, 0.026, 0.022) * (0.75 + 0.5 * n3) * (0.75 + 0.25 * (1.0 - max(cAline(fract(fl.x) - 0.5, 0.02), cAline(fract(fl.y) - 0.5, 0.02))));
+    base = base * (wD.x + wD.w) + stone * wD.y + vec3(0.002, 0.002, 0.006) * wD.z;
+    vec3 laneC = vec3(0.35, 0.8, 1.0) * wD.x + vec3(0.2, 0.6, 1.0) * 0.4 * wD.z + vec3(0.1, 0.9, 0.8) * wD.w, centreC = vec3(1.0, 0.2, 0.7) * (1.0 - wD.y);
+    // The bay: a cyan grid on the glass, a line of light down each carriageway's middle.
+    float grid = max(cAline(mod(p.x + 50.0, 100.0) - 50.0, 0.9), cAline(mod(p.y + 50.0, 100.0) - 50.0, 0.9));
+    em += vec3(0.1, 0.75, 1.0) * 1.6 * grid * wD.z * (1.0 - smoothstep(3000.0, 9000.0, dist));
     if (onU && !onV) {
       float lw = hu / 4.0;
       em += laneC * cAline(mod(du + lw * 0.5, lw) - lw * 0.5, 1.0) * step(fract(v / 400.0), 0.62) * step(lw * 0.5, adu);
       em += centreC * 0.35 * cAline(adu - 2.0, 0.35);
-      em += (du < 0.0 ? vec3(0.2, 0.32, 1.0) : vec3(1.0, 0.35, 0.08)) * 6.0 * cAline(adu - hu + 2.0, 1.6);
+      em += ((du < 0.0 ? vec3(0.2, 0.32, 1.0) : vec3(1.0, 0.35, 0.08)) * wD.x + vec3(1.0, 0.45, 0.12) * 0.7 * wD.y + (du < 0.0 ? vec3(0.15, 0.85, 1.0) : vec3(1.0, 0.15, 0.75)) * wD.z + (du < 0.0 ? vec3(0.1, 0.9, 0.8) : vec3(1.0, 0.45, 0.1)) * wD.w) * 6.0 * cAline(adu - hu + 2.0, 1.6);
+      em += vec3(0.25, 0.45, 1.0) * 2.2 * cAline(adu, 0.8) * wD.z;
       if (adv > hv && adv < hv + 45.0) em += vec3(0.6) * 0.14 * step(0.5, fract(du / 16.0));
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     } else if (onV && !onU) {
       float lw = hv / 4.0;
       em += laneC * cAline(mod(dv + lw * 0.5, lw) - lw * 0.5, 1.0) * step(fract(u / 400.0), 0.62) * step(lw * 0.5, adv);
       em += centreC * 0.35 * cAline(adv - 2.0, 0.35);
-      em += (dv < 0.0 ? vec3(1.0, 0.15, 0.6) : vec3(0.15, 0.8, 1.0)) * 6.0 * cAline(adv - hv + 2.0, 1.6);
+      em += ((dv < 0.0 ? vec3(1.0, 0.15, 0.6) : vec3(0.15, 0.8, 1.0)) * (wD.x + wD.z) + vec3(1.0, 0.45, 0.12) * 0.7 * wD.y + (dv < 0.0 ? vec3(1.0, 0.3, 0.55) : vec3(0.1, 0.9, 0.8)) * wD.w) * 6.0 * cAline(adv - hv + 2.0, 1.6);
+      em += vec3(0.25, 0.45, 1.0) * 2.2 * cAline(adv, 0.8) * wD.z;
       if (adu > hu && adu < hu + 45.0) em += vec3(0.6) * 0.14 * step(0.5, fract(dv / 16.0));
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     } else {
@@ -569,7 +580,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   return new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U } : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
@@ -2130,6 +2141,12 @@ export interface Obstacle {
   fixedI?: number
 }
 
+/** YAKOU's districts' haze, × (1 + this) per channel: downtown its own, the old town warm, the bay pink, the rain
+ *  quarter teal. */
+const CITY_TINTS: [number, number, number][] = [[0, 0, 0], [0.4, 0.7, -0.6], [0.6, 0, 0.5], [-0.75, 1.5, -0.35]]
+const CITY_DA = { d1: 0 as District, d2: 0 as District, t: 1 }
+const CITY_TMP = new THREE.Vector3()
+
 export class World {
   readonly group = new THREE.Group()
   readonly sky: THREE.Mesh
@@ -2173,6 +2190,9 @@ export class World {
   private canopy: THREE.InstancedMesh | null = null
   /** YAKOU's buildings (src/cityview.ts), drawn round the camera; solid through near/topAt/surfaceAt. */
   readonly city: CityView | null = CITY ? new CityView() : null
+  /** YAKOU: how much of the rain quarter the camera is in (0…1, eased): its rain (main.ts). */
+  cityRain = 0
+  private cityT = -1
   /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
   placeCanopy(renderer: THREE.WebGLRenderer, cam: THREE.Vector3): void {
     const c = this.canopy, pass = c?.userData.place as PlacePass | undefined
@@ -2826,7 +2846,18 @@ export class World {
     if (this.courseRocks.visible) for (let i = 0; i < this.statics.length; i++) this.statics[i].update(lv, fx, fz, cosHalf)
     this.ground.uTime.value = time
     AUR_T.value = time
-    this.city?.update(cam, time)
+    if (this.city) {
+      this.city.update(cam, time)
+      // The haze takes the colour of the district you are in, easing across its border.
+      districtAt(cam.x, cam.z, CITY_DA)
+      const a = 0.5 + 0.5 * CITY_DA.t, T1 = CITY_TINTS[CITY_DA.d1], T2 = CITY_TINTS[CITY_DA.d2]
+      CITY_TMP.set(T1[0] * a + T2[0] * (1 - a), T1[1] * a + T2[1] * (1 - a), T1[2] * a + T2[2] * (1 - a))
+      const rain = (CITY_DA.d1 === District.Rain ? a : 0) + (CITY_DA.d2 === District.Rain ? 1 - a : 0)
+      const k = this.cityT < 0 ? 1 : 1 - Math.exp(-Math.max(0, time - this.cityT) * 1.5)
+      this.cityT = time
+      CITY_TINT_U.uCityTint.value.lerp(CITY_TMP, k)
+      this.cityRain += (rain - this.cityRain) * k
+    }
   }
 
   /**

@@ -55,19 +55,33 @@ export function xzOf(u: number, v: number, out: { x: number; z: number }): void 
 /** The districts (docs/YAKOU.md). */
 export const District = { Downtown: 0, Old: 1, Bay: 2, Rain: 3 } as const
 export type District = (typeof District)[keyof typeof District]
-// (Seeds on the 80×80-cell torus; a block belongs to the nearest. Downtown round the origin: the first course.)
-const SEEDS: [number, number, District][] = [[2, 6, District.Downtown], [42, 10, District.Old], [22, 46, District.Bay], [60, 54, District.Rain], [66, 22, District.Downtown], [14, 30, District.Rain], [46, 68, District.Old], [74, 76, District.Bay], [34, 32, District.Downtown], [54, 38, District.Bay]]
-export function districtOf(i: number, j: number): District {
-  let best = 1e9, d: District = District.Downtown
-  const a = mod(i, NC), b = mod(j, NC)
+// The districts sit round seeds on the 80×80-cell torus, a block belonging to the nearest (docs/YAKOU.md). Placed
+// so NEON CANYON's corridor (avenue 0, cells 0–26) is all downtown; each district ~100 km across, two of each.
+const SEEDS: [number, number, District][] = [[0, 12, District.Downtown], [40, 52, District.Downtown], [24, 4, District.Old], [64, 40, District.Old], [58, 10, District.Bay], [18, 46, District.Bay], [30, 26, District.Rain], [72, 66, District.Rain]]
+/** The district at a point in cell units (u / CELL, v / CELL): the nearest seed's, the next one's, and how far in
+ *  (0 on the border — half and half — to 1 over ~1.2 cells in). */
+export function districtAtCells(cu: number, cv: number, out: { d1: District; d2: District; t: number }): void {
+  let b1 = 1e9, b2 = 1e9
+  out.d1 = District.Downtown; out.d2 = District.Downtown
+  const a = mod(cu, NC), b = mod(cv, NC)
   for (let s = 0; s < SEEDS.length; s++) {
     let dx = Math.abs(a - SEEDS[s][0]), dz = Math.abs(b - SEEDS[s][1])
     dx = Math.min(dx, NC - dx); dz = Math.min(dz, NC - dz)
-    const q = dx * dx + dz * dz
-    if (q < best) { best = q; d = SEEDS[s][2] }
+    const q = Math.sqrt(dx * dx + dz * dz)
+    if (q < b1) { b2 = b1; out.d2 = out.d1; b1 = q; out.d1 = SEEDS[s][2] } else if (q < b2) { b2 = q; out.d2 = SEEDS[s][2] }
   }
-  return d
+  const x = Math.min(1, Math.max(0, (b2 - b1) / 1.2))
+  out.t = out.d1 === out.d2 ? 1 : x * x * (3 - 2 * x)
 }
+const DA = { d1: District.Downtown as District, d2: District.Downtown as District, t: 1 }
+/** Block (i, j)'s district (its centre's). */
+export function districtOf(i: number, j: number): District { districtAtCells(i + 0.5, j + 0.5, DA); return DA.d1 }
+/** At a world point (the camera's: the haze's tint, the rain). */
+export function districtAt(x: number, z: number, out: { d1: District; d2: District; t: number }): void {
+  uvOf(x, z, UV0)
+  districtAtCells(UV0.u / CELL, UV0.v / CELL, out)
+}
+const UV0 = { u: 0, v: 0 }
 
 function rng(seed: number): () => number {
   let a = seed >>> 0
@@ -77,48 +91,53 @@ function rng(seed: number): () => number {
 /** A building part: a box standing on the ground or on the part below. Stride B: x, z (centre), hx, hz (half sizes
  *  in its own frame), yaw (about y, from +x toward +z… see boxLocal), y0, y1, seed, style, flags. */
 export const B = 10
-/** style: 0 a tower, 1 a podium/low block, 2 a crown (lit top). flags: bit 0 a screen on its street face. */
-const blocks = new Map<number, Float32Array>()
-const signSets = new Map<number, Float32Array>()
+/** style: 0 a tower, 1 a podium (shopfronts), 2 a crown (lit top), 3 a torii (vermilion), 4 an old town's wood front,
+ *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
+export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6 } as const
 /** A sign: stride S — x, y, z (its centre), w, h, rx, rz (its width's direction), cell (the word, signs.png), style
- *  (0 neon letters on dark, 1 a lightbox, 2 a screen), seed, colour index, kind (0 on a wall, 1 a blade sticking out). */
+ *  (0 neon letters on dark, 1 a lightbox, 2 a screen), seed, colour index, kind (0 on a wall, 1 a blade sticking out).
+ *  The rain quarter's holograms use the same layout. */
 export const S = 12
+/** A lantern: stride LS — x, y, z, size (m), colour (0 red, 1 amber, 2 white), seed. */
+export const LS = 6
+export interface Block { b: Float32Array; s: Float32Array; roof: Float32Array; lamp: Float32Array; holo: Float32Array; d: District }
+const blocks = new Map<number, Block>()
 const keyOf = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096)
 
 // (Cut out of each block's corners, round each junction: avenue×avenue, avenue×street, street×street — the turn's
 //  room; at 1.5 km the avenues lost their walls near every junction and the canyon read as an open plain.)
 const cornerR = (a: number, b: number) => (a === AVE_HALF && b === AVE_HALF ? 760 : a === AVE_HALF || b === AVE_HALF ? 480 : 320)
 
-/** The buildings of block (i, j) (the cell between lines i, i+1 and j, j+1), made once and kept. */
-export function block(i: number, j: number): Float32Array {
+/** Block (i, j) (the cell between lines i, i+1 and j, j+1): its buildings, signs, roofs, lanterns and holograms —
+ *  made once and kept. */
+export function blockAll(i: number, j: number): Block {
   const k = keyOf(i, j)
-  let b = blocks.get(k)
-  if (b) return b
-  if (blocks.size > 1200) { blocks.clear(); signSets.clear() }
-  const m = makeBlock(i, j)
-  blocks.set(k, m.b); signSets.set(k, m.s)
-  return m.b
+  let m = blocks.get(k)
+  if (m) return m
+  if (blocks.size > 1200) blocks.clear()
+  m = makeBlock(i, j)
+  blocks.set(k, m)
+  return m
 }
+/** The buildings of block (i, j). */
+export function block(i: number, j: number): Float32Array { return blockAll(i, j).b }
 /** The signs of block (i, j). */
-export function blockSigns(i: number, j: number): Float32Array {
-  const k = keyOf(i, j)
-  let s = signSets.get(k)
-  if (!s) { block(i, j); s = signSets.get(k)! }
-  return s
-}
+export function blockSigns(i: number, j: number): Float32Array { return blockAll(i, j).s }
 
 const TMPXZ = { x: 0, z: 0 }
 // Kinds: 0 a podium (40–200 m), 1 a mid-rise (300–800), 2 a tower (1–2.5 km), 3 a landmark (3–5 km).
 const heightOf = (kind: number, r: () => number) => (kind === 0 ? 40 + r() * 160 : kind === 1 ? 300 + r() * 500 : kind === 2 ? 1000 + Math.pow(r(), 1.3) * 1500 : 3000 + r() * 2000)
-function makeBlock(i: number, j: number): { b: Float32Array; s: Float32Array } {
+function makeBlock(i: number, j: number): Block {
   const r = rng(mod(i, NC) * 977 + mod(j, NC) * 131 + 7)
+  const D = districtOf(i, j)
+  const OLD = D === District.Old, BAY = D === District.Bay, RAIN = D === District.Rain
   const hL = lineHalf(i), hR = lineHalf(i + 1), hB = lineHalf(j), hT = lineHalf(j + 1)
   // The buildable rect, in the block's own street coordinates (0…CELL).
   const u0 = hL + WALK + 40, u1 = CELL - hR - WALK - 40, v0 = hB + WALK + 40, v1 = CELL - hT - WALK - 40
   const corners: [number, number, number][] = [[0, 0, cornerR(hL, hB)], [CELL, 0, cornerR(hR, hB)], [0, CELL, cornerR(hL, hT)], [CELL, CELL, cornerR(hR, hT)]]
   const placed: number[] = [] // u, v, hu, hv
-  const out: number[] = [], sg: number[] = []
-  let mega = r() < 0.07
+  const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = []
+  let mega = r() < (RAIN ? 0.1 : 0.07)
   const fits = (cu: number, cv: number, hu: number, hv: number, gap: number): boolean => {
     if (cu - hu < u0 - 1 || cu + hu > u1 + 1 || cv - hv < v0 - 1 || cv + hv > v1 + 1) return false
     for (const [cx, cz, rc] of corners) {
@@ -128,14 +147,28 @@ function makeBlock(i: number, j: number): { b: Float32Array; s: Float32Array } {
     for (let p = 0; p < placed.length; p += 4) if (Math.abs(cu - placed[p]) < hu + placed[p + 2] + gap && Math.abs(cv - placed[p + 1]) < hv + placed[p + 3] + gap) return false
     return true
   }
+  // A point of the block (street coordinates) into the world, and the street along z's heading there.
+  const toWorld = (cu: number, cv: number) => { xzOf(i * CELL + cu, j * CELL + cv, TMPXZ); return { x: TMPXZ.x, z: TMPXZ.z, yaw: Math.atan(warpXd(TMPXZ.z)) } }
+  const flagsOf = (screen: boolean) => (screen ? 1 : 0) + 2 * D
   const add = (cu: number, cv: number, hu: number, hv: number, kind: number, side = -1, ave = false) => {
     placed.push(cu, cv, hu, hv)
+    const { x, z, yaw } = toWorld(cu, cv)
+    // The old town's fronts: low wood and paper under a tiled roof, lanterns along the eaves.
+    if (OLD && kind === 0) {
+      const h = 60 + r() * 150
+      out.push(x, z, hu, hv, yaw, 0, h, r(), Style.Wood, flagsOf(false))
+      // (The ridge along the long side: the roof's prism runs along its own z.)
+      if (hu > hv) roof.push(x, z, hv + 22, hu + 22, yaw + Math.PI / 2, h, h + Math.min(hu, hv) * 0.55, r(), 9, 0)
+      else roof.push(x, z, hu + 22, hv + 22, yaw, h, h + Math.min(hu, hv) * 0.55, r(), 9, 0)
+      // (Its eaves' lanterns are the wood front's shader's own — src/cityview.ts — not sprites: thousands of them were
+      //  a third of LOW's frame.)
+      if (side >= 0) signsOn(x, z, hu, hv, yaw, h, 0, side, ave)
+      return
+    }
     const h = heightOf(kind, r)
-    // Into the world: the centre through the warp, turned to follow the street along z there.
-    xzOf(i * CELL + cu, j * CELL + cv, TMPXZ)
-    const x = TMPXZ.x, z = TMPXZ.z, yaw = Math.atan(warpXd(z))
-    out.push(x, z, hu, hv, yaw, 0, h, r(), kind === 0 ? 1 : 0, r() < 0.35 ? 1 : 0)
-    if (side >= 0) signsOn(x, z, hu, hv, yaw, h, kind, side, ave)
+    const style = BAY && kind >= 1 ? Style.Slab : kind === 0 ? Style.Podium : Style.Tower
+    out.push(x, z, hu, hv, yaw, 0, h, r(), style, flagsOf(r() < (RAIN ? 0.7 : BAY ? 0.15 : 0.35)))
+    if (side >= 0 && !(BAY && r() < 0.7)) signsOn(x, z, hu, hv, yaw, h, kind, side, ave)
     // Towers step back as they rise, and some wear a lit crown.
     if (kind >= 2) {
       let y = h, sx = hu, sz = hv
@@ -143,87 +176,204 @@ function makeBlock(i: number, j: number): { b: Float32Array; s: Float32Array } {
       for (let s = 0; s < steps; s++) {
         sx *= 0.62 + r() * 0.15; sz *= 0.62 + r() * 0.15
         const hh = h * (0.12 + r() * 0.18)
-        out.push(x, z, sx, sz, yaw, y, y + hh, r(), 0, 0)
+        out.push(x, z, sx, sz, yaw, y, y + hh, r(), style, flagsOf(false))
         y += hh
       }
-      if (r() < 0.55) out.push(x, z, sx * 0.5, sz * 0.5, yaw, y, y + 40 + r() * 70, r(), 2, 0)
+      if (r() < 0.55) out.push(x, z, sx * 0.5, sz * 0.5, yaw, y, y + 40 + r() * 70, r(), Style.Crown, flagsOf(false))
     }
+  }
+  // The building's own axes in the world for a side of the block: the face's outward normal n and its tangent t.
+  const faceOf = (x: number, z: number, hu: number, hv: number, yaw: number, side: number) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw)
+    const ax = side < 2, sgn = side === 0 || side === 2 ? -1 : 1
+    const nx = ax ? sgn * c : sgn * s, nz = ax ? -sgn * s : sgn * c
+    const tx = ax ? s : c, tz = ax ? c : -s
+    const half = ax ? hv : hu, depth = ax ? hu : hv
+    return { nx, nz, tx, tz, half, fx: x + nx * depth, fz: z + nz * depth }
   }
   // The signs on a building's face to the street (side: which edge of the block it stands on). Blade signs — the
   // vertical ones sticking out over the walk, often stacked in a column — face along the street (you read them
   // coming); wall signs and billboards lie flat on the face, 4 m out.
   function signsOn(x: number, z: number, hu: number, hv: number, yaw: number, h: number, kind: number, side: number, ave: boolean): void {
-    const c = Math.cos(yaw), s = Math.sin(yaw)
-    // The building's own axes in the world: local x → (c, −s), local z → (s, c).
-    const ax = side < 2, sgn = side === 0 || side === 2 ? -1 : 1
-    const nx = ax ? sgn * c : sgn * s, nz = ax ? -sgn * s : sgn * c
-    const tx = ax ? s : c, tz = ax ? c : -s
-    const half = ax ? hv : hu, depth = ax ? hu : hv
-    const fx = x + nx * depth, fz = z + nz * depth
+    const { nx, nz, tx, tz, half, fx, fz } = faceOf(x, z, hu, hv, yaw, side)
     const top = kind === 0 ? h * 0.85 : Math.min(h * 0.55, 950)
     const per = (k: number) => Math.round(((2 * half) / 100) * k * (0.5 + r()))
-    const sty = () => { const u = r(); return u < 0.58 ? 0 : u < 0.86 ? 1 : 2 }
+    const sty = () => { const u = r(); return OLD ? (u < 0.4 ? 0 : 1) : u < 0.58 ? 0 : u < 0.86 ? 1 : 2 }
+    const col = () => (OLD ? [0, 3, 5, 7, 8][Math.floor(r() * 5)] : Math.floor(r() * 9))
     const nb = per(ave ? 1.1 : 0.55)
     for (let q = 0; q < nb; q++) {
-      const w = 22 + r() * 34, a = (r() * 2 - 1) * (half - 20)
+      const w = (OLD ? 16 : 22) + r() * (OLD ? 14 : 34), a = (r() * 2 - 1) * (half - 20)
       let y = 14 + Math.pow(r(), 1.8) * top * 0.6
-      const stack = 1 + Math.floor(Math.pow(r(), 2) * 3.4)
+      const stack = OLD ? 1 : 1 + Math.floor(Math.pow(r(), 2) * 3.4)
       for (let k = 0; k < stack && y < top; k++) {
-        const hh = 70 + r() * 190
-        sg.push(fx + nx * (w / 2 + 3) + tx * a, y + hh / 2, fz + nz * (w / 2 + 3) + tz * a, w, hh, nx, nz, Math.floor(r() * 16), sty(), r(), Math.floor(r() * 9), 1)
+        const hh = (OLD ? 50 : 70) + r() * (OLD ? 60 : 190)
+        sg.push(fx + nx * (w / 2 + 3) + tx * a, y + hh / 2, fz + nz * (w / 2 + 3) + tz * a, w, hh, nx, nz, Math.floor(r() * 16), sty(), r(), col(), 1)
         y += hh + 8 + r() * 30
       }
     }
     const nw = per(ave ? 0.6 : 0.35)
     for (let q = 0; q < nw; q++) {
-      const vert = r() < 0.5
-      const w = vert ? 50 + r() * 60 : Math.min(2 * half - 30, 160 + r() * 280), hh = vert ? 170 + r() * 330 : 50 + r() * 90
+      const vert = OLD || r() < 0.5
+      const w = vert ? 50 + r() * 60 : Math.min(2 * half - 30, 160 + r() * 280), hh = vert ? (OLD ? 90 + r() * 80 : 170 + r() * 330) : 50 + r() * 90
       if (w < 40 || hh > top) continue
       const a = (r() * 2 - 1) * Math.max(0, half - w / 2 - 12)
       const y = 26 + hh / 2 + Math.pow(r(), 1.5) * Math.max(0, Math.min(h * 0.6, 1300) - hh - 26)
-      sg.push(fx + nx * 4 + tx * a, y, fz + nz * 4 + tz * a, w, hh, tx, tz, vert ? Math.floor(r() * 16) : 16 + Math.floor(r() * 8), sty(), r(), Math.floor(r() * 9), 0)
+      sg.push(fx + nx * 4 + tx * a, y, fz + nz * 4 + tz * a, w, hh, tx, tz, vert ? Math.floor(r() * 16) : 16 + Math.floor(r() * 8), sty(), r(), col(), 0)
     }
   }
+  // Over the line on this block's low side (line i or j, so each stretch is done once): the old town's lantern strings
+  // and its torii across the avenue; the rain quarter's holograms.
+  function overLine(along: 'u' | 'v'): void {
+    const ave = along === 'u' ? hL === AVE_HALF : hB === AVE_HALF
+    if (!ave) return
+    const W = AVE_HALF + WALK
+    const lo = along === 'u' ? v0 : u0, hi = along === 'u' ? v1 : u1
+    // A point at a across the line (from its centre) and b along it, in this block's coordinates.
+    const at = (a: number, b: number) => (along === 'u' ? toWorld(a, b) : toWorld(b, a))
+    if (OLD) {
+      for (let b = lo + 150; b < hi - 100; b += 600) {
+        const n = Math.round((2 * W) / 36)
+        for (let k = 0; k <= n; k++) {
+          const a = -W + (2 * W * k) / n, uu = a / W, p = at(a, b + (r() - 0.5) * 6)
+          lamp.push(p.x, 112 + 78 * uu * uu + (r() - 0.5) * 3, p.z, 8, k % 3 === 0 ? 1 : k % 7 === 0 ? 2 : 0, r())
+        }
+      }
+      // A torii every third block: pillars on the walks, beams across the avenue (solid: flying, you go under).
+      if (mod(along === 'u' ? j : i, 3) === 0) {
+        const b = (lo + hi) / 2
+        for (const sd of [-1, 1]) { const p = at(sd * (AVE_HALF + 45), b); out.push(p.x, p.z, 20, 20, p.yaw, 0, 640, r(), Style.Torii, flagsOf(false)) }
+        const p = at(0, b), rot = along === 'u' ? 0 : Math.PI / 2
+        out.push(p.x, p.z, AVE_HALF + 80, 14, p.yaw + rot, 480, 506, r(), Style.Torii, flagsOf(false))
+        out.push(p.x, p.z, AVE_HALF + 110, 18, p.yaw + rot, 560, 582, r(), Style.Torii, flagsOf(false))
+        out.push(p.x, p.z, AVE_HALF + 150, 28, p.yaw + rot, 640, 672, r(), Style.Torii, flagsOf(true))
+      }
+    }
+    if (RAIN) {
+      // Holograms hung over the avenue: giant words facing along it, scanlined, see-through.
+      for (let b = lo + 200; b < hi - 150; b += 700 + r() * 500) {
+        const vert = r() < 0.6, hh = vert ? 380 + r() * 420 : 140 + r() * 120, w = vert ? hh / 4 : hh * 4
+        const p = at((r() * 2 - 1) * AVE_HALF * 0.6, b)
+        // (Facing along the line: its width across it.)
+        const c = Math.cos(p.yaw), s = Math.sin(p.yaw)
+        const rx = along === 'u' ? c : s, rz = along === 'u' ? -s : c
+        holo.push(p.x, 260 + r() * 900 + hh / 2, p.z, w, hh, rx, rz, vert ? Math.floor(r() * 16) : 16 + Math.floor(r() * 8), 0, r(), Math.floor(r() * 3), 1)
+      }
+    }
+  }
+  overLine('u'); overLine('v')
+  const done = (): Block => ({ b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), d: D })
   // A few blocks are open: a plaza with a low hall or two (room to drive round, and to breathe).
-  if (r() < 0.08) {
+  if (r() < (BAY ? 0.12 : 0.05)) {
     for (let t = 0; t < 12 && placed.length < 8; t++) {
       const hu = 130 + r() * 170, hv = 130 + r() * 170
       const cu = u0 + hu + r() * (u1 - u0 - 2 * hu), cv = v0 + hv + r() * (v1 - v0 - 2 * hv)
-      if (fits(cu, cv, hu, hv, 300)) add(cu, cv, hu, hv, 0)
+      if (fits(cu, cv, hu, hv, 300)) add(cu, cv, hu, hv, OLD ? 0 : 1)
     }
-    return { b: new Float32Array(out), s: new Float32Array(0) }
+    return done()
   }
   // The street walls: along each side of the block, a run of buildings with gaps between — tall where the side is an
-  // avenue (its canyon), lower and broken where it is a street.
+  // avenue (its canyon), lower and broken where it is a street. The old town's fronts are low wood all round.
   const sides: [number, boolean][] = [[0, hL === AVE_HALF], [1, hR === AVE_HALF], [2, hB === AVE_HALF], [3, hT === AVE_HALF]]
   for (const [side, ave] of sides) {
     const along = side < 2 ? [v0, v1] : [u0, u1]
-    let a = along[0] + r() * 120
+    let a = along[0] + r() * 100
     while (a < along[1] - 150) {
-      const len = ave ? 200 + r() * 260 : 180 + r() * 220, depth = ave ? 200 + r() * 200 : 170 + r() * 180
+      const len = OLD ? 150 + r() * 160 : ave ? 200 + r() * 260 : 180 + r() * 220, depth = OLD ? 140 + r() * 120 : ave ? 200 + r() * 200 : 170 + r() * 180
       const roll = r()
-      const kind = ave ? (mega && roll < 0.35 ? 3 : roll < 0.62 ? 2 : roll < 0.9 ? 1 : 0) : roll < 0.35 ? 1 : roll < 0.75 ? 0 : 2
+      const kind = OLD ? 0 : ave ? (mega && roll < 0.35 ? 3 : roll < 0.62 ? 2 : roll < 0.9 ? 1 : 0) : roll < 0.35 ? 1 : roll < 0.75 ? 0 : 2
       const hl = len / 2, hd = depth / 2
       const ca = a + hl
       // (The side's face on the block's edge: a street wall.)
       const [cu, cv, hu, hv] = side === 0 ? [u0 + hd, ca, hd, hl] : side === 1 ? [u1 - hd, ca, hd, hl] : side === 2 ? [ca, v0 + hd, hl, hd] : [ca, v1 - hd, hl, hd]
-      if ((ave || r() < 0.55) && fits(cu, cv, hu, hv, ave ? 110 : 160)) {
+      // (Denser by a third than the first build — the player: "a little bit denser, slightly not too much".)
+      if ((ave || OLD || r() < 0.7) && fits(cu, cv, hu, hv, OLD ? 50 : ave ? 90 : 140)) {
         add(cu, cv, hu, hv, kind === 3 && mega ? 3 : kind === 3 ? 2 : kind, side, ave)
         if (kind === 3) mega = false
       }
-      a += len + (ave ? 110 + r() * 260 : 200 + r() * 400)
+      a += len + (OLD ? 40 + r() * 90 : ave ? 80 + r() * 180 : 150 + r() * 300)
     }
   }
-  // Inside: one or two, sparse (room to fly between).
-  const inner = Math.floor(r() * 3)
-  for (let t = 0, n = 0; t < 20 && n < inner; t++) {
-    const kind = r() < 0.5 ? 1 : r() < 0.7 ? 2 : 0
+  // Inside: a few, sparse (room to fly between). The old town's are its towers, standing behind the low fronts, and
+  // now and then a pagoda.
+  if (OLD && r() < 0.3) {
+    const pw = 150 + r() * 60, cu = (u0 + u1) / 2 + (r() - 0.5) * 400, cv = (v0 + v1) / 2 + (r() - 0.5) * 400
+    if (fits(cu, cv, pw / 2 + 40, pw / 2 + 40, 120)) {
+      placed.push(cu, cv, pw / 2 + 40, pw / 2 + 40)
+      const { x, z, yaw } = toWorld(cu, cv)
+      let y = 0
+      for (let tier = 0; tier < 5; tier++) {
+        const tw = pw * (1 - tier * 0.12), th = 70 - tier * 4
+        out.push(x, z, tw / 2, tw / 2, yaw, y, y + th, r(), Style.Pagoda, flagsOf(false))
+        roof.push(x, z, tw / 2 + 36, tw / 2 + 36, yaw, y + th, y + th + 26, r(), 9, 0)
+        for (let q = 0; q < 4; q++) { const ang = yaw + (q * Math.PI) / 2; lamp.push(x + Math.cos(ang) * (tw / 2 + 30), y + th - 6, z - Math.sin(ang) * (tw / 2 + 30), 8, 0, r()) }
+        y += th + 22
+      }
+    }
+  }
+  // (The old town's skyline: two to four towers rising behind its roofs, as in the sketch.)
+  const inner = OLD ? 2 + Math.floor(r() * 3) : 1 + Math.floor(r() * 3)
+  for (let t = 0, n = 0; t < 32 && n < inner; t++) {
+    const kind = OLD ? (r() < 0.7 ? 2 : 1) : r() < 0.5 ? 1 : r() < 0.7 ? 2 : 0
     const hu = 110 + r() * 140, hv = 110 + r() * 140
     const cu = u0 + hu + r() * (u1 - u0 - 2 * hu), cv = v0 + hv + r() * (v1 - v0 - 2 * hv)
-    if (fits(cu, cv, hu, hv, 260)) { add(cu, cv, hu, hv, kind); n++ }
+    if (fits(cu, cv, hu, hv, 220)) {
+      // (Inside the old town the towers are downtown's kind: neon over the roofs.)
+      if (OLD) { placed.push(cu, cv, hu, hv); const { x, z, yaw } = toWorld(cu, cv), h = heightOf(kind, r); out.push(x, z, hu, hv, yaw, 0, h, r(), Style.Tower, flagsOf(r() < 0.3)); if (kind >= 2 && r() < 0.5) out.push(x, z, hu * 0.5, hv * 0.5, yaw, h, h + 60, r(), Style.Crown, flagsOf(false)) }
+      else add(cu, cv, hu, hv, kind)
+      n++
+    }
   }
-  return { b: new Float32Array(out), s: new Float32Array(sg) }
+  return done()
 }
+
+// ---------- routes (YAKOU's courses: src/course.ts) ----------
+
+/** A route through the street lattice: the junctions (i, j) it turns at, in order (each leg along one line), the
+ *  corners rounded with radius R (m — an avenue crossing has room for ~2.7 km); closed back to the first. Returns
+ *  u (0…1) → (x, z), by distance along it. */
+export function streetLoop(js: [number, number][], R: number): (u: number) => [number, number] {
+  const n = js.length, P = js.map(([i, j]) => [i * CELL, j * CELL])
+  const pts: number[] = []
+  const unit = (a: number[], b: number[]) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); return [dx / l, dz / l] }
+  for (let k = 0; k < n; k++) {
+    const a = P[(k + n - 1) % n], c = P[k], d = P[(k + 1) % n]
+    const din = unit(a, c), dout = unit(c, d)
+    const th = Math.acos(Math.max(-1, Math.min(1, din[0] * dout[0] + din[1] * dout[1])))
+    const t = R * Math.tan(th / 2)
+    const t1 = [c[0] - din[0] * t, c[1] - din[1] * t], t2 = [c[0] + dout[0] * t, c[1] + dout[1] * t]
+    // The arc from t1 to t2: its centre R to the turn's side of t1.
+    const turn = Math.sign(din[0] * dout[1] - din[1] * dout[0]) || 1
+    const nx = -din[1] * turn, nz = din[0] * turn, cx = t1[0] + nx * R, cz = t1[1] + nz * R
+    const a0 = Math.atan2(t1[1] - cz, t1[0] - cx), a1 = Math.atan2(t2[1] - cz, t2[0] - cx)
+    let da = a1 - a0
+    while (da > Math.PI) da -= 2 * Math.PI
+    while (da < -Math.PI) da += 2 * Math.PI
+    const m = Math.max(2, Math.ceil((Math.abs(da) * R) / 60))
+    for (let q = 0; q <= m; q++) { const ang = a0 + (da * q) / m; pts.push(cx + Math.cos(ang) * R, cz + Math.sin(ang) * R) }
+    // The straight to the next corner's arc (its points come with that corner).
+  }
+  // Into the world, every ~60 m along the straights too.
+  const W: number[] = []
+  const o = { x: 0, z: 0 }
+  const N = pts.length / 2
+  for (let q = 0; q < N; q++) {
+    const ax = pts[q * 2], az = pts[q * 2 + 1], bx = pts[((q + 1) % N) * 2], bz = pts[((q + 1) % N) * 2 + 1]
+    const m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 60))
+    for (let r = 0; r < m; r++) { xzOf(ax + ((bx - ax) * r) / m, az + ((bz - az) * r) / m, o); W.push(o.x, o.z) }
+  }
+  const M = W.length / 2, cum = new Float64Array(M + 1)
+  for (let q = 0; q < M; q++) cum[q + 1] = cum[q] + Math.hypot(W[((q + 1) % M) * 2] - W[q * 2], W[((q + 1) % M) * 2 + 1] - W[q * 2 + 1])
+  const L = cum[M]
+  return (u: number): [number, number] => {
+    const s = (((u % 1) + 1) % 1) * L
+    let lo = 0, hi = M
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= s) lo = mid; else hi = mid }
+    const f = (s - cum[lo]) / Math.max(1e-6, cum[lo + 1] - cum[lo]), q2 = (lo + 1) % M
+    return [W[lo * 2] + (W[q2 * 2] - W[lo * 2]) * f, W[lo * 2 + 1] + (W[q2 * 2 + 1] - W[lo * 2 + 1]) * f]
+  }
+}
+/** An open course down avenue i (a line along z): its x at a world z. */
+export const avenueX = (i: number) => (z: number): number => i * CELL + warpX(z)
 
 // ---------- queries (collisions, flight, placement) ----------
 
@@ -330,6 +480,16 @@ const float CITY_WALK = ${g(WALK)};
 ${glslWarp('cityWarpX', WX, WX0)}
 ${glslWarp('cityWarpZ', WZ, WZ0)}
 float cityLineHalf(float i) { return mod(i, 4.0) < 0.5 ? AVE_HALF : ST_HALF; }
+// The districts' weights at a point in cell units (downtown, old town, bay, rain quarter) — districtAtCells, blended
+// across ~1.2 cells at each border.
+vec4 cityDistrictVec(float d) { return d < 0.5 ? vec4(1.0, 0.0, 0.0, 0.0) : d < 1.5 ? vec4(0.0, 1.0, 0.0, 0.0) : d < 2.5 ? vec4(0.0, 0.0, 1.0, 0.0) : vec4(0.0, 0.0, 0.0, 1.0); }
+vec4 cityDistricts(vec2 c) {
+  c = mod(c, ${NC.toFixed(1)});
+  float b1 = 1e9, b2 = 1e9, d1 = 0.0, d2 = 0.0;
+  ${SEEDS.map(([x, z, d]) => `{ vec2 q = abs(c - vec2(${x.toFixed(1)}, ${z.toFixed(1)})); q = min(q, ${NC.toFixed(1)} - q); float l = length(q); if (l < b1) { b2 = b1; d2 = d1; b1 = l; d1 = ${d.toFixed(1)}; } else if (l < b2) { b2 = l; d2 = ${d.toFixed(1)}; } }`).join(' ')}
+  float a = d1 == d2 ? 1.0 : 0.5 + 0.5 * smoothstep(0.0, 1.2, b2 - b1);
+  return cityDistrictVec(d1) * a + cityDistrictVec(d2) * (1.0 - a);
+}
 float cityH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float cityN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(cityH(i), cityH(i + vec2(1.0, 0.0)), f.x), mix(cityH(i + vec2(0.0, 1.0)), cityH(i + 1.0), f.x), f.y); }
 // The city's light as seen from above (px: a pixel's footprint, m): each stretch of street between two junctions lit

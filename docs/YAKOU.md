@@ -25,16 +25,22 @@ a hundredth of a second. So:
 
 ## Districts
 
-| District | Look (from the sketches) | Races |
-|---|---|---|
-| Downtown | Neon canyon: towers, vertical shop signs, wet mirror road, magenta haze | NEON CANYON (built), more |
-| Old town | Lantern ward: wood fronts, tiled roofs, lantern strings across the avenue, giant torii, pagodas | — |
-| Bay | Mirror grid: glass floor, cyan grid, PEARL (the moon) low on the horizon | a canal runway |
-| Rain quarter | Holo rain: teal rain, holograms (floating signs, rings, koi), giant screens | ring gates |
-| Expressway | Elevated decks between towers, across the districts | a ring road |
+| District | Look | Built | Course |
+|---|---|---|---|
+| Downtown | Neon canyon: towers, vertical shop signs, wet mirror road, violet haze | yes | NEON CANYON (92 km sprint, avenue 0), SCRAMBLE (14.4 km square of avenues, 2 laps) |
+| Old town | Low wood fronts with paper screens and tiled roofs, lanterns under the eaves and strung across the avenues every 600 m, a vermilion torii across the avenue every 10.8 km, pagodas, towers behind; warm haze, wet stone | yes | LANTERN ROW (52 km sprint, avenue 24) |
+| Bay | LED-dot slabs, few signs, more open blocks; the streets black glass under a cyan grid with a light line down each carriageway; pink haze | yes | MIRROR BAY (40 km drag, avenue −24) |
+| Rain quarter | Teal haze, rain, giant screens on most towers, holograms of words hung over the avenues | yes | RAINLINE (14.4 km square, 2 laps) |
+| Expressway | Elevated decks between towers, across the districts | not yet | — |
 
-`districtOf(i, j)` already maps blocks to districts (Voronoi seeds on the 80×80-cell torus); only downtown's look is
-built so far.
+Districts are Voronoi regions round 8 seeds on the 80×80-cell torus (`SEEDS`, src/citylayout.ts), two per district,
+placed so NEON CANYON's corridor is all downtown. A block takes its centre's district; the street's look, the haze's
+tint (CITY_TINT_U, eased as you cross) and the rain blend over ~1.2 cells at each border (`cityDistricts` in GLSL).
+Density: +~30% over the first build (the player: "a little bit denser, slightly not too much").
+
+Loop corners are 1.2 km arcs: at 2 km a racer cutting inside by the gates' 620 m left the carriageway into a corner
+building, and the rivals don't see buildings (race.ts knows course rocks only) — the line keeps the whole field on the
+road instead.
 
 ## How it's built
 
@@ -58,13 +64,21 @@ built so far.
 
 ## Cost
 
-LOW on SwiftShader (960×540, a frozen race frame, 2026-12-06): NEON CANYON 91 ms, THE SPRINT 115 ms, MISTRIVER 157 ms.
+LOW on SwiftShader (960×540, a frozen race frame, 2026-12-06): NEON CANYON 79 ms, RAINLINE 82, LANTERN ROW 94; THE
+SPRINT 112, MISTRIVER 157. The old town first measured 218 ms: 10,000 lantern sprites (75 ms — many small quads are
+what software rendering pays for, not their pixels) and thousands of low far fronts and roofs. Now the eaves' lanterns
+are drawn by the wood fronts' shader, strings are every 600 m, the far set holds only what stands over 250 m, and LOW
+draws ±6 cells (not 8), lanterns to 2.5 km and signs to 4.5 km.
+
+## Sound
+
+Its own ambience (src/audio.ts): the city's far roar, the neon's mains hum and buzz; now and then a crossing's
+chirps, a train far off, a tube flickering.
 
 ## Next
 
 1. The view from high up / orbit: the streets' light washes into colour under space's exposure; the lattice reads
    too regular from hundreds of km.
-2. The districts' looks: old town, bay, rain quarter (rain + holograms), then the expressway decks.
-3. A course per district; more downtown courses (a junction loop).
+2. The expressway decks (a ring road between the districts, a course on it).
+3. Holograms' koi and rings in the rain quarter; PEARL low over the bay.
 4. Hunt tuned for the towers (drones weaving between them).
-5. Its own sound (the city's hum, rain in the rain quarter).
