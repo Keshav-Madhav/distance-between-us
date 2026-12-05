@@ -440,6 +440,11 @@ export interface GroundUniforms {
 const RING2_C = { value: new THREE.Vector2() }
 /** mode: 0 the ground; 1 a far ring — the gorge's land on it averaged to its scale (sampled sharp at its 400 m
  *  cells, the land's edges came out as staircases from the air). */
+/** The planet view's province colour over its mean ground colour (src/space.ts LOOK): the provinces' tone on the ground. */
+const PROV_TINT = (() => {
+  const t = LOOK.g3.map((c, i) => Math.min(2.5, Math.max(0.3, c / Math.max(0.01, (LOOK.g1[i] + LOOK.g2[i]) / 2))))
+  return `vec3(${t.map((x) => x.toFixed(3)).join(', ')})`
+})()
 function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false, plain = false): THREE.ShaderMaterial {
   const defines: Record<string, number> = mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {}
   if (skirt) defines.SKIRT = 1
@@ -464,6 +469,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vH;
       varying float vRiver;
       varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
+      varying float vProv; // (the planet view's provinces, here on the ground)
       varying float vLand;
       #ifdef LAND2
       varying float vMtn;
@@ -486,7 +492,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // and normals, the ground's look.
           vec3 w = position;
           vN = normalize(normal);
-          vH = w.y; vLand = 60.0; vRiver = 0.0; vLakeD = -1000.0;
+          vH = w.y; vLand = 60.0; vRiver = 0.0; vLakeD = -1000.0; vProv = 0.0;
           #ifdef LAND2
           vMtn = 0.0;
           #endif
@@ -510,7 +516,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float dp = length(xz - cameraPosition.xz);
           vec3 wp = vec3(xz.x, -20.0, xz.y);
           wp.y -= uWorldFade.z * dp * dp / ${(2 * PLANET_R).toFixed(1)};
-          vW = wp; vN = vec3(0.0, 1.0, 0.0); vH = 0.0; vRiver = 0.0; vLand = 60.0; vLakeD = -1000.0;
+          vW = wp; vN = vec3(0.0, 1.0, 0.0); vH = 0.0; vRiver = 0.0; vLand = 60.0; vLakeD = -1000.0; vProv = 0.0;
           #ifdef LAND2
           vMtn = 0.0;
           #endif
@@ -542,7 +548,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           }
           vec3 ws = vec3(xz.x, hs - uDrop * smoothstep(0.0, 400.0, ds) - dr, xz.y);
           ws.y -= uWorldFade.z * ds * ds / ${(2 * PLANET_R).toFixed(1)};
-          vW = ws; vN = vec3(0.0, 1.0, 0.0); vH = hs; vRiver = 0.0; vLand = 60.0; vLakeD = -1000.0;
+          vW = ws; vN = vec3(0.0, 1.0, 0.0); vH = hs; vRiver = 0.0; vLand = 60.0; vLakeD = -1000.0; vProv = 0.0;
           #ifdef LAND2
           vMtn = 0.0;
           #endif
@@ -613,6 +619,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // it) — crisply at the waterline: a soft one left the shallows as green blots on the water.
         vRiver = max(vRiver, smoothstep(-0.15, 0.25, lakeD));
         vLakeD = lakeD;
+        vProv = provAt(xz);
         vec3 w = vec3(xz.x, h - uDrop * smoothstep(0.0, 400.0, d), xz.y);
         // Climbing (src/space.ts): the ground bends away to the planet's curvature, so its edge meets
         // the planet drawn behind it. (Zero on the ground: nothing changes there.)
@@ -643,11 +650,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       #if defined(LAND_MODE) && LAND_MODE >= 3 && LAND_MODE != 5
       #define uTrackOn 0.0
       #endif
+      // The provinces' tone, relative to the ground's: the planet view's province colour over its mean ground colour.
+      const vec3 PROV_TINT = ${PROV_TINT};
       varying vec3 vW;
       varying vec3 vN;
       varying float vH;
       varying float vRiver;
       varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
+      varying float vProv; // (the planet view's provinces, here on the ground)
       varying float vLand;
       #ifdef LAND2
       varying float vMtn;
@@ -785,6 +795,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 alb = mix(sandT, grav, gm * 0.85);
         // (The clay only where a riverbed is: a texture read every pixel for the few that are.)
         if (river > 0.004) alb = mix(alb, texture2D(tClay, p / 13.0, bias).rgb * vec3(1.0, 0.92, 0.85), river);
+        #if !(defined(BIOME_FOREST) && !defined(BIOME_JUNGLE))
+        // The planet view's darker provinces, here on the ground too (its tone, the ground's own texture kept): from
+        // orbit a region read dark, and flying down into it the land was the same as anywhere. Hundreds of km across,
+        // the nearest ~100 km from every course's start.
+        alb *= mix(vec3(1.0), PROV_TINT, smoothstep(0.52, 0.7, vProv) * 0.85);
+        #endif
         #if defined(BIOME_FOREST) && !defined(BIOME_JUNGLE)
         // A sand beach round VERDANT's lakes, up to ~4 m above their water.
         alb = mix(alb, vec3(0.62, 0.55, 0.4) * (0.85 + 0.3 * fbmT(p * 0.02)), smoothstep(-4.5, -1.0, vLakeD) * (1.0 - smoothstep(-0.15, 0.25, vLakeD)) * 0.85);
@@ -1219,7 +1235,20 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float lane = (uTrackOn > 0.01 && tl.x > 0.0 && tl.y > 0.0 && tl.x < 1.0 && tl.y < 1.0) ? smoothstep(0.25, 0.75, texture2D(tTrack, tl, 1.5).b) : 0.0;
           float cracks = smoothstep(0.03, 0.0, abs(fbmT(p * 0.02) - 0.5)) + 0.5 * smoothstep(0.02, 0.0, abs(fbmT(p * 0.06 + 3.0) - 0.5));
           crust = mix(crust, 1.0 - min(1.0, cracks) * 0.3, lane);
-          vec3 hot = mix(vec3(3.4, 0.7, 0.09), vec3(4.6, 1.9, 0.35), fl) * (1.0 - mix(0.93, 0.985, lane) * crust);
+          // CINDER's lava lakes (its hot fields): mostly a dark crust of plates with glowing seams between and a few
+          // open pools — warped, as the rivers' crust repeats every 444 m and across a lake it tiled into plaid.
+          float lakeK = smoothstep(0.2, 2.0, vLakeD);
+          if (lakeK > 0.0) {
+            vec2 pw = p + (vec2(fbmT(p * 0.0006 + 1.0), fbmT(p * 0.0006 + 7.0)) - 0.5) * 1800.0;
+            float plates = fbmT(pw * 0.0045 + 2.0) * 0.6 + fbmT(pw * 0.018 + vec2(uTime * 0.03, uTime * 0.01)) * 0.4;
+            // (Thin seams: the noise sits near 0.5 so often that wide ones lit most of the lake.)
+            float seams = smoothstep(0.01, 0.0, abs(fbmT(pw * 0.007 + 9.0) - 0.5)) + 0.6 * smoothstep(0.006, 0.0, abs(fbmT(pw * 0.025 + 4.0) - 0.5));
+            float pool = smoothstep(0.68, 0.76, fbmT(pw * 0.0012 + 13.0));
+            float crustL = clamp(smoothstep(0.28, 0.42, plates) - min(1.0, seams) * 0.9, 0.0, 1.0) * (1.0 - pool);
+            crust = mix(crust, crustL, lakeK);
+            fl = mix(fl, fbmT(pw * 0.0011 + vec2(uTime * 0.004, 0.0)), lakeK);
+          }
+          vec3 hot = mix(vec3(3.4, 0.7, 0.09), vec3(4.6, 1.9, 0.35), fl) * (1.0 - mix(mix(0.93, 0.97, lakeK), 0.985, lane) * crust);
           col = mix(col, hot, smoothstep(0.3, 0.72, river));
           col += vec3(0.5, 0.13, 0.03) * 0.5 * smoothstep(0.12, 0.32, river) * (1.0 - smoothstep(0.32, 0.72, river)) * (1.0 - lane);
         }

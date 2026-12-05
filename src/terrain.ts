@@ -327,14 +327,21 @@ export function groundH(x: number, z: number): number {
  *  seen from orbit and never reachable, until now. In a lake's province the land sinks under a flat water level over
  *  a ~15 km shore; the coast is wherever the sinking land crosses it, so hills stand as islands and capes. 6 m deep
  *  for now (an underwater race is a later plan). Far from every course: the nearest is ~125 km from the start. */
-export const LAKES = BIOME === 'forest'
-export const LAKE_W = -1, LAKE_DEPTH = 6
+export const LAKES = BIOME === 'forest' || BIOME === 'lava'
+/** (CINDER: its hot fields — the glowing patches the planet view shows from orbit — are lava lakes, the same way.) */
+export const LAKE_W = BIOME === 'lava' ? -2 : -1, LAKE_DEPTH = BIOME === 'lava' ? 4 : 6
 /** The wrap's shift so far (main.ts rebase): the lakes sit at the unwrapped place, as the planet view's do. */
 export const WORLD_SHIFT = { x: 0, z: 0 }
 export function setWorldShift(x: number, z: number): void { WORLD_SHIFT.x = x; WORLD_SHIFT.z = z; MOUND_U.uWorldShift.value.set(x, z) }
 /** How much of a lake's province a point is in (0 dry land … 1 the lake proper). */
 export function lakeAt(x: number, z: number): number {
   if (!LAKES) return 0
+  if (BIOME === 'lava') {
+    // (The planet view's hot fields, src/space.ts: regions ~400 km across, lit in patches tens of km wide.)
+    const X = x - WORLD_SHIFT.x, Z = z - WORLD_SHIFT.z
+    const hot = smooth(0.62, 0.74, fbmTJS(X * 2.5e-6 + 11, Z * 2.5e-6 + 11)) * smooth(0.45, 0.7, fbmTJS(X * 2e-5 + 3, Z * 2e-5 + 3))
+    return smooth(0.35, 0.55, hot)
+  }
   const qx = (x - WORLD_SHIFT.x) * 0.0000012, qz = (z - WORLD_SHIFT.z) * 0.0000012
   const wx = fbmTJS(qx + 1.3, qz + 1.3) - 0.5, wz = fbmTJS(qx + 8.1, qz + 8.1) - 0.5
   return smooth(0.585, 0.615, fbmTJS(qx * 1.7 + wx * 2.2 + 5.0, qz * 1.7 + wz * 2.2 + 5.0))
@@ -516,6 +523,14 @@ float lakeAt(vec2 p) {
   vec2 wq = vec2(textureLod(tLakeNoise, (q + 1.3) * 0.125, 0.0).r, textureLod(tLakeNoise, (q + 8.1) * 0.125, 0.0).r) - 0.5;
   return smoothstep(0.585, 0.615, textureLod(tLakeNoise, (q * 1.7 + wq * 2.2 + 5.0) * 0.125, 0.0).r);
 }
+#elif defined(BIOME_LAVA)
+float lakeAt(vec2 p) {
+  vec2 X = p - uWorldShift;
+  float hot = smoothstep(0.62, 0.74, textureLod(tLakeNoise, (X * 2.5e-6 + 11.0) * 0.125, 0.0).r) * smoothstep(0.45, 0.7, textureLod(tLakeNoise, (X * 2e-5 + 3.0) * 0.125, 0.0).r);
+  return smoothstep(0.35, 0.55, hot);
+}
+#endif
+#if (defined(BIOME_FOREST) && !defined(BIOME_JUNGLE)) || defined(BIOME_LAVA)
 float lakeApply(vec2 p, float h) {
   float m = lakeAt(p);
   if (m <= 0.0) { gLakeDepth = -1000.0; return h; }
@@ -526,6 +541,13 @@ float lakeApply(vec2 p, float h) {
 #else
 float lakeApply(vec2 p, float h) { return h; }
 #endif
+// The planet view's provinces (src/space.ts spgroundCol), on the ground too: its darker regions, hundreds of km
+// across (VERDANT's are its lakes). Read per vertex: they change over tens of km.
+float provAt(vec2 p) {
+  vec2 q = (p - uWorldShift) * 0.0000012;
+  vec2 wq = vec2(textureLod(tLakeNoise, (q + 1.3) * 0.125, 0.0).r, textureLod(tLakeNoise, (q + 8.1) * 0.125, 0.0).r) - 0.5;
+  return textureLod(tLakeNoise, (q * 1.7 + wq * 2.2 + 5.0) * 0.125, 0.0).r;
+}
 float groundH(vec2 p) {
   float h = 0.0;
   for (int i = 0; i < MAX_MOUNDS; i++) {
