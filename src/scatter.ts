@@ -159,20 +159,41 @@ const sulphur = (): Build => () => {
   return col(g, [0.74, 0.6, 0.2], 0.35)
 }
 const crack = (): Build => () => {
-  // A jagged glowing seam lying on the ground (three thin bent segments).
-  // (Irregular bends and a fork: three even zig-zag segments read as a letter Z close up.)
-  const gs: THREE.BufferGeometry[] = []
-  let x = -1.3, z = 0
-  const bends = [0.12, -0.31, 0.05, 0.22, -0.08]
-  for (let i = 0; i < 5; i++) {
-    const nx = x + 0.45 + 0.2 * ((i * 7) % 3) / 2, nz = z + bends[i]
-    const len = Math.hypot(nx - x, nz - z), ang = Math.atan2(nz - z, nx - x)
-    gs.push(col(new THREE.PlaneGeometry(len, 0.07).rotateX(-Math.PI / 2).rotateY(-ang).translate((x + nx) / 2, 0.03, (z + nz) / 2), [3.0, 0.9, 0.18]))
-    x = nx; z = nz
+  // A molten seam lying on the ground: hot at its heart, dull red at its lips, tapering to nothing at both ends and at
+  // its fork's tip. (An even-width strip of one colour read as yellow road paint — the art critic; irregular bends and
+  // a fork: three even zig-zags read as a letter Z close up.)
+  const pos: number[] = [], cl: number[] = []
+  const HOT = [3.2, 1.0, 0.2], LIP = [0.5, 0.07, 0.01]
+  const tri = (a: number[], b: number[], c: number[], ca: number[], cb: number[], cc: number[]) => {
+    // (Facing up: a basic material draws front faces only.)
+    const up = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]) < 0
+    const [q, r, cq, cr] = up ? [b, c, cb, cc] : [c, b, cc, cb]
+    pos.push(...a, ...q, ...r); cl.push(...ca, ...cq, ...cr)
   }
-  // A short branch off the middle.
-  gs.push(col(new THREE.PlaneGeometry(0.55, 0.05).rotateX(-Math.PI / 2).rotateY(-0.9).translate(-0.1, 0.03, 0.22), [2.6, 0.75, 0.15]))
-  return merge(gs)
+  const seam = (pts: [number, number][], wMax: number, t0 = 0) => {
+    const L = [0]
+    for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    const T = L[L.length - 1]
+    const at = (i: number) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1
+      const t = t0 + (1 - t0) * (L[i] / T), w = wMax * Math.pow(Math.sin(Math.PI * t), 0.6) + 0.003
+      const [x, z] = pts[i]
+      return { l: [x - (dz / l) * w, 0.03, z + (dx / l) * w], c: [x, 0.03, z], r: [x + (dz / l) * w, 0.03, z - (dx / l) * w] }
+    }
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = at(i), b = at(i + 1)
+      tri(a.l, a.c, b.l, LIP, HOT, LIP); tri(b.l, a.c, b.c, LIP, HOT, HOT)
+      tri(a.c, a.r, b.c, HOT, LIP, HOT); tri(b.c, a.r, b.r, HOT, LIP, LIP)
+    }
+  }
+  seam([[-1.3, 0], [-1.07, 0.07], [-0.85, 0.12], [-0.58, -0.05], [-0.3, -0.19], [0.02, -0.15], [0.35, -0.14], [0.58, -0.02], [0.8, 0.08], [1.08, 0.05], [1.35, 0.0]], 0.075)
+  // The fork, leaving the seam at its widest (so it starts half way along its own taper).
+  seam([[-0.3, -0.19], [-0.12, 0.05], [0.0, 0.25], [0.15, 0.48]], 0.05, 0.5)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3))
+  return merge([g])
 }
 const shard = (c: [number, number, number]): Build => () => col(new THREE.ConeGeometry(0.22, 0.9, 4).translate(0, 0.4, 0), c, 0.2)
 const lilies = (): Build => () => col(new THREE.CircleGeometry(0.7, 7).rotateX(-Math.PI / 2).translate(0, 0.05, 0), [0.25, 0.5, 0.2], 0.3)
@@ -221,7 +242,7 @@ const KINDS: Record<string, Kind[]> = {
   ]),
   lava: SEEDED([
     { name: 'pebble', build: pebble([0.26, 0.19, 0.16]), cell: 4, grid: 66, density: 0.5, scale: [0.5, 1.4], debris: true },
-    { name: 'ash', build: () => col(new THREE.ConeGeometry(0.9, 0.36, 9, 1, true).translate(0, 0.16, 0), [0.5, 0.45, 0.42], 0.25), cell: 13, grid: 56, density: 0.4, scale: [0.6, 1.3] },
+    { name: 'ash', build: () => col(new THREE.ConeGeometry(0.9, 0.36, 9, 1, true).translate(0, 0.16, 0), [0.24, 0.215, 0.2], 0.25), cell: 13, grid: 56, density: 0.4, scale: [0.6, 1.3] },
     { name: 'ember', build: ember(), cell: 7, grid: 60, density: 0.2, scale: [0.35, 0.9], glow: true, debris: true },
     { name: 'pillar', build: pillar([0.14, 0.11, 0.1]), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30 },
     { name: 'spatter', build: ember(), cell: 6, grid: 90, density: 0.25, scale: [0.6, 1.6], glow: true, where: 'river', debris: true },
@@ -234,7 +255,8 @@ const KINDS: Record<string, Kind[]> = {
     // Contrast for a dark world (its props were black on black: 0.7-1.4% of the screen at speed):
     { name: 'sulphur', build: sulphur(), cell: 9, grid: 56, density: 0.4, scale: [0.8, 2.4] },
     // (Pumice and heat cracks are debris: they belong on a raced lava floor — CINDER's worn floor fills the view.)
-    { name: 'pumice', build: lowRock([0.56, 0.52, 0.48]), cell: 8, grid: 60, density: 0.35, scale: [0.4, 1.2], debris: true },
+    // (Warm grey, not lavender: as pale as they were they were the brightest things in the frame — the art critic.)
+    { name: 'pumice', build: lowRock([0.44, 0.39, 0.34]), cell: 8, grid: 60, density: 0.35, scale: [0.4, 1.2], debris: true },
     { name: 'crack', build: crack(), cell: 9, grid: 60, density: 0.5, scale: [1.2, 3.0], glow: true, debris: true },
     { name: 'obsidian', build: shard([0.05, 0.05, 0.08]), cell: 8, grid: 60, density: 0.35, scale: [0.5, 1.4], tilt: 0.3 },
   ]),
@@ -387,6 +409,7 @@ uniform vec2 uScatG;
 uniform vec4 uCrater;
 ${this.tex ? 'uniform highp sampler2D tScatP;' : ''}
 float scHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 vec3 scPos; float scS; float scA; float scT;`
       const place = `{
         float cellM = uK1.x, sd = uK1.y;
@@ -400,7 +423,9 @@ vec3 scPos; float scS; float scA; float scT;`
         vec3 wear = (uTrackOn > 0.01 && wuv.x > 0.0 && wuv.y > 0.0 && wuv.x < 1.0 && wuv.y < 1.0) ? texture2D(tTrack, wuv).rgb : vec3(0.0);
         // Nothing grows on the worn floor; the growth gathers along its shoulder (the verge) instead.
         float edge = uK3.x > 0.5 ? 0.0 : smoothstep(0.02, 0.15, wear.r) * (1.0 - smoothstep(0.25, 0.6, wear.r));
-        float dens = uK3.x > 0.5 ? uK1.z : min(0.95, uK1.z * (1.0 + 2.0 * edge));
+        // (Debris in drifts — wind, run-off, rockfall — not sprinkled evenly like confetti (the art critic): thin where
+        //  it's bare (a third — all bare, the floor lost its speed), about twice as thick in the drifts; the same count.)
+        float dens = uK3.x > 0.5 ? min(0.95, uK1.z * (0.35 + 1.3 * smoothstep(0.38, 0.62, scNoise(xz * 0.011 + sd)))) : min(0.95, uK1.z * (1.0 + 2.0 * edge));
         float keep = step(h1, dens) * (1.0 - smoothstep(uScatR * 0.72, uScatR * 0.96, d)) * uScatOn;
         if (uK4.x > 0.5) keep *= uK4.x < 1.5 ? 1.0 - step(uNearR, d) : step(uNearR, d);
         if (uK3.y > 0.5) keep *= 1.0 - smoothstep(0.25, 0.6, wear.r);
@@ -506,6 +531,7 @@ vec3 scPos; float scS; float scA; float scT;`
           uniform float uTrackOn;
           uniform vec4 uCrater;
           float scHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y); }
           void main() {
             vec2 fc = floor(gl_FragCoord.xy);
             int k = 0;
@@ -521,7 +547,7 @@ vec3 scPos; float scS; float scA; float scT;`
             vec2 wuv = (xz - uTrackBox.xy) / uTrackBox.zw;
             vec3 wear = (uTrackOn > 0.01 && wuv.x > 0.0 && wuv.y > 0.0 && wuv.x < 1.0 && wuv.y < 1.0) ? texture2D(tTrack, wuv).rgb : vec3(0.0);
             float edge = K3.x > 0.5 ? 0.0 : smoothstep(0.02, 0.15, wear.r) * (1.0 - smoothstep(0.25, 0.6, wear.r));
-            float dens = K3.x > 0.5 ? K1.z : min(0.95, K1.z * (1.0 + 2.0 * edge));
+            float dens = K3.x > 0.5 ? min(0.95, K1.z * (0.35 + 1.3 * smoothstep(0.38, 0.62, scNoise(xz * 0.011 + sd)))) : min(0.95, K1.z * (1.0 + 2.0 * edge));
             float keep = step(h1, dens);
             if (K3.y > 0.5) keep *= 1.0 - smoothstep(0.25, 0.6, wear.r);
             if (uCrater.w > 0.5 && length(xz - uCrater.xy) < uCrater.z * 1.4) keep = 0.0;

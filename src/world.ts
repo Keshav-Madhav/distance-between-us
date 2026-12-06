@@ -348,7 +348,10 @@ function mountains(): THREE.Mesh {
         // The face's normal, faked: toward the camera, turned along the ring by the slope, leaning up
         // near the crest; and gullies (vertical noise) breaking it up.
         vec3 radial = normalize(vec3(d.x, 0.0, d.z)), along = vec3(-radial.z, 0.0, radial.x);
-        float gully = vnoise(vec2(az * 520.0, h * 0.004)) * 0.6 + vnoise(vec2(az * 1500.0, h * 0.012)) * 0.4;
+        // (Sized in metres along the face, near-square: stretched 4:1 up the face they hung down every range like a
+        //  curtain — the art critic, all five worlds.)
+        float arc = az * length(vDir.xz);
+        float gully = vnoise(vec2(arc * 0.016, h * 0.01)) * 0.6 + vnoise(vec2(arc * 0.045, h * 0.028)) * 0.4;
         vec3 n = normalize(-radial + along * (-slope * 2.2 + (gully - 0.5) * 0.9) + vec3(0.0, 0.25 + 0.9 * smoothstep(0.55, 1.0, v), 0.0));
         float sun = clamp(dot(n, SUN_DIR) * 0.8 + 0.25, 0.0, 1.0);
         // Rock and what grows / lies on it, per world.
@@ -367,6 +370,13 @@ function mountains(): THREE.Mesh {
         snowLine = 1e9; // (green to the summits: the rainforest's ridges, half lost in cloud)
         #endif
         vec3 c = mix(shade, lit, sun) * (0.85 + 0.3 * gully);
+        #if !defined(BIOME_ICE) && !defined(BIOME_LAVA) && !defined(BIOME_FOREST) && !defined(BIOME_CITY)
+        // RED MESA's ranges are the mesas' own rock: level beds, thick and thin, wandering a little (pale paper
+        // scenery with streaks before, next to strata on every mesa).
+        float bedH = h + 70.0 * vnoise(vec2(arc * 0.0005, 1.3));
+        float bed = vnoise(vec2(arc * 0.0008, bedH * 0.011)) * 0.7 + vnoise(vec2(arc * 0.002, bedH * 0.03 + 4.0)) * 0.3;
+        c *= mix(vec3(0.78, 0.72, 0.74), vec3(1.14, 1.02, 0.9), smoothstep(0.28, 0.72, bed));
+        #endif
         // Forest on the lower slopes (VERDANT): dark green giving way to rock above the tree line.
         float tl = 1300.0 + 400.0 * (vnoise(vec2(az * 90.0, 3.0)) - 0.5);
         #ifdef BIOME_JUNGLE
@@ -1038,6 +1048,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         vec3 sandT = mix(s1, sFar, mix(0.4, 1.0, smoothstep(140.0, 800.0, length(vW - cameraPosition))));
         vec3 alb = mix(sandT, grav, gm * 0.85);
+        #if !defined(BIOME_ICE) && !defined(BIOME_LAVA) && !defined(BIOME_FOREST) && !defined(BIOME_CITY)
+        // Darker coarse patches and paler blown sand (~150 m), a finer mottle (~30 m): the floor was one flat orange
+        // across 60% of every frame (the art critic).
+        alb *= (0.84 + 0.32 * fbmT(p * 0.0065 + 2.9)) * (0.93 + 0.14 * fbmT(p * 0.033 + 6.1));
+        #endif
         // (The clay only where a riverbed is: a texture read every pixel for the few that are.)
         if (river > 0.004) alb = mix(alb, texture2D(tClay, p / 13.0, bias).rgb * vec3(1.0, 0.92, 0.85), river);
         #if !(defined(BIOME_FOREST) && !defined(BIOME_JUNGLE))
@@ -1167,7 +1182,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec2 wr = texture2D(tTrack, tuv).rg;
           float pack = smoothstep(0.05, 0.8, wr.r) * uTrackOn;
           #if defined(BIOME_ICE)
-          alb = mix(alb, alb * vec3(0.8, 0.86, 0.97), pack * 0.8);
+          // (Half as dark: at 0.8 the corridor — what fills every frame — read as open sea (the art critic); the
+          //  grooves below keep the blue.)
+          alb = mix(alb, alb * vec3(0.8, 0.86, 0.97), pack * 0.4);
           #elif defined(BIOME_LAVA)
           // (Dark crust: a grey "packed ash" road made CINDER's lower
           //  frame murky — the world critic.)
@@ -1470,11 +1487,19 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float fr = pow(1.0 - max(dot(Vw, n), 0.0), 5.0);
           float dryK = 1.0 - smoothstep(0.05, 0.3, river);
           // (Puddles: ~1 in 6 of the floor, crisp-edged pools some tens of metres long — at 1 in 3 it read as flooded.)
-          float pud = smoothstep(0.585, 0.62, fbmT(p * 0.018 + 5.0)) * dryK;
+          float pf = fbmT(p * 0.018 + 5.0);
+          float pud = smoothstep(0.585, 0.62, pf) * dryK;
           vec3 sk = skyColor(vec3(Rw.x, abs(Rw.y), Rw.z)) * mix(0.3, 1.0, DAYK);
           col += sk * fr * 0.07 * dryK;
-          // (Dark water looking down, the sky only at a grazing angle: a pale sheet otherwise.)
-          col = mix(col, mix(vec3(0.05, 0.045, 0.03) * mix(0.3, 1.0, DAYK), sk * 0.55, 0.2 + 0.8 * fr), pud * 0.75);
+          // The mud darkens in a rim round each pool (soaked).
+          col *= 1.0 - 0.35 * (smoothstep(0.55, 0.585, pf) - pud) * dryK;
+          // Still water: its own flat face (the ground's ripples made it read as wet sand), stirred by rain; at a
+          // racer's grazing angle it mirrors the forest wall — near black — and the overcast only higher up.
+          vec2 rr = vec2(vnoise(p * 1.7 + uTime * 1.3), vnoise(p * 1.7 - uTime * 1.1 + 9.0)) - 0.5;
+          vec3 Rp = reflect(-Vw, normalize(vec3(rr.x * 0.06, 1.0, rr.y * 0.06)));
+          float fp = pow(1.0 - max(Vw.y, 0.0), 5.0);
+          vec3 mir = mix(vec3(0.02, 0.035, 0.022), skyColor(Rp) * 0.6, smoothstep(0.04, 0.3, Rp.y)) * mix(0.3, 1.0, DAYK);
+          col = mix(col, mix(vec3(0.03, 0.028, 0.02) * mix(0.3, 1.0, DAYK), mir, 0.25 + 0.75 * fp), pud * 0.85);
         }
         #endif
         // Sunlit grass glows a little (it scatters light): a warm fill so the meadow is never dull.
