@@ -45,7 +45,26 @@ export const TRACKS: Record<string, { name: string; file: string; climax?: strin
 const SPACE_TRACK = 'space-adventure'
 /** Each course's own track (AUTO). */
 export const COURSE_TRACK: Record<string, string> = { avalanche: 'hyperflight', sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', orbit: 'space-adventure' }
-const MENU_TRACK = 'empty-stretch'
+/** The menu's music: one of these, a different one from last time (the player: "tired of always hearing the same
+ *  music"). */
+const MENU_TRACKS = ['empty-stretch', 'sky-trance', 'cool-city']
+/** The tracks heard lately (newest first, kept across sessions): a race, the menu and free roam each pick one not
+ *  among them where they can. */
+const RECENT_KEY = 'dbu-music-recent'
+const readRecent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as string[] } catch { return [] } }
+function noteRecent(id: string): void {
+  const r = readRecent().filter((x) => x !== id)
+  r.unshift(id)
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(r.slice(0, 8))) } catch { /* private mode */ }
+}
+/** One of pool, not among the last few heard (the least recently heard if all are); random among the fresh. */
+function pickFresh(pool: string[], avoid = 3): string {
+  const recent = readRecent(), fresh = pool.filter((t) => !recent.slice(0, avoid).includes(t))
+  if (fresh.length) return fresh[Math.floor(Math.random() * fresh.length)]
+  return [...pool].sort((a, b) => recent.indexOf(b) - recent.indexOf(a))[0]
+}
+const shuffle = <T,>(a: T[]): T[] => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]] } return b }
+const MENU_TRACK = pickFresh(MENU_TRACKS, 1)
 /** Each world's race playlist: a race starts on its course's track and moves through these by thirds. */
 const WORLD_LIST: Record<string, string[]> = {
   desert: ['neon-circuit', 'hot-roadway', 'fever-stadium', 'hyperflight', 'cool-highway', 'drive'],
@@ -612,18 +631,30 @@ export class Sound {
   setCourse(id: string, world = 'desert'): void {
     this.courseTrack = COURSE_TRACK[id] ?? (world === 'orbit' ? 'space-battle' : 'neon-circuit')
     this.orbitRace = world === 'orbit'
-    // The course's own track first, then the world's others (more music per race: it changes by thirds).
-    const list = WORLD_LIST[world] ?? WORLD_LIST.desert
-    this.playlist = [this.courseTrack, ...list.filter((t) => t !== this.courseTrack)]
-    this.plIdx = 0
+    this.world = world
+    this.shufflePlaylist()
     this.refreshMusic()
+  }
+  private world = 'desert'
+  /** A fresh order for the next race (or roam): the course's track and its world's, shuffled, starting on one not
+   *  heard lately. (It was always the course's own track, then the same order — the same music every time.) */
+  private shufflePlaylist(): void {
+    const list = WORLD_LIST[this.world] ?? WORLD_LIST.desert
+    const pool = [this.courseTrack, ...list.filter((t) => t !== this.courseTrack)]
+    const first = pickFresh(pool)
+    this.playlist = [first, ...shuffle(pool.filter((t) => t !== first))]
+    this.plIdx = 0
   }
   private playlist: string[] = ['neon-circuit']
   /** The loaded course is an ORBIT race: up there the whole time, its playlist is its score (not SPACE_TRACK). */
   private orbitRace = false
   private plIdx = 0
+  /** Seconds the current track has played; since a race last reported its progress. */
+  private trackT = 0
+  private progT = 99
   /** How far through the race (0 … 1): the score moves to the next track at each third. */
   setRaceProgress(f: number): void {
+    this.progT = 0
     const i = Math.max(0, Math.min(2, Math.floor(f * 3)))
     if (i === this.plIdx || this.section !== 'drop') return
     this.plIdx = i
@@ -662,6 +693,8 @@ export class Sound {
     // (Only if still wanted: a slow load finishing after the section moved on used to win.)
     if (this.wantFile !== file || this.playing?.id === file) return
     this.fadeTrack({ id: file, ...this.loopSrc(b, this.trackBus, 0) })
+    this.trackT = 0
+    noteRecent(file.replace(/-climax$/, ''))
   }
 
   private fadeTrack(next: { id: string; src: AudioBufferSourceNode; g: GainNode } | null): void {
@@ -682,7 +715,7 @@ export class Sound {
     this.volume = { master, music, sfx }
     if (!this.ctx) return
     this.master.gain.value = master
-    this.music.gain.value = music * 0.5 * (this.section === 'drop' || this.section === 'final' || this.section === 'break' ? 1.6 : 1)
+    this.music.gain.value = music * 0.5 * (this.section === 'drop' || this.section === 'final' || this.section === 'break' ? 2.1 : 1)
     this.sfx.gain.value = sfx
   }
 
@@ -709,12 +742,13 @@ export class Sound {
   /** The music's section (see the header). */
   setSection(s: Section): void {
     if (s === this.section) return
-    if (s === 'build') this.plIdx = 0
+    if (s === 'build') this.shufflePlaylist()
     this.section = s
     this.sectionT = 0
     if (!this.ctx) return
     // Racing, the score sits forward (it was under the engine and wind at Mach 6: "music while racing").
-    this.music.gain.setTargetAtTime(this.volume.music * 0.5 * (s === 'drop' || s === 'final' || s === 'break' ? 1.6 : 1), this.ctx.currentTime, 0.4)
+    // (×2.1 racing, up from 1.6: the player wanted it louder, "even in races, for effect".)
+    this.music.gain.setTargetAtTime(this.volume.music * 0.5 * (s === 'drop' || s === 'final' || s === 'break' ? 2.1 : 1), this.ctx.currentTime, 0.4)
     this.refreshMusic()
     const t = this.ctx.currentTime
     if (s === 'drop') {
@@ -748,6 +782,14 @@ export class Sound {
   /** High-altitude turbulence (0 … 1, set by the game): gusts in the wind layer. */
   gust = 0
   update(dt: number, machIn: number, boost: number, brake: number, lockProg: number, locked: boolean, alive: boolean, heat: number, burning = false, rivals: RivalVoice[] = [], vac = 0): void {
+    // Free roam and hunt (no race reporting its thirds): a new track every ~2.5 min, a riser into it.
+    this.trackT += dt; this.progT += dt
+    if (this.section === 'drop' && this.progT > 3 && this.trackT > 150 && this.musicChoice === 'auto' && this.ctx && !this.inSpace) {
+      this.plIdx++
+      this.trackT = 0
+      this.burst(this.ctx.currentTime, 1.6, 'highpass', 300, 7000, 0.1, 0.7, this.music, 1.4)
+      this.refreshMusic()
+    }
     // (Every pitch and level here was tuned for Mach 1-10: in ORBIT, at Mach 60,000, the burner's sub was
     //  asked for 130 kHz and the wind kept growing — "very weird whooshing". Capped; and in vacuum there
     //  is no air: no wind, the engines a quieter hum through the hull.)

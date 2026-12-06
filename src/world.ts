@@ -243,6 +243,19 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         #else
         c += vec3(1.0, 0.9, 0.75) * (smoothstep(0.99955, 0.9998, s) * 40.0 + pow(s, 900.0) * 4.0 + (pow(s, 30.0) * 0.4 + pow(s, 4.0) * 0.1) * ${BIOME === 'forest' ? '0.45' : '1.0'});
         #endif
+        #ifdef BIOME_CITY
+        // The bay's sun (your second picture): a huge striped disc low in the north, at the end of its avenues; behind
+        // the city, in the haze.
+        if (uCityBay > 0.01) {
+          vec3 bd = normalize(vec3(0.0, 0.13, 1.0));
+          float br = acos(clamp(dot(d, bd), -1.0, 1.0)), R = 0.19, by = (d.y - bd.y) / R;
+          vec3 bc = mix(vec3(1.0, 0.1, 0.5), vec3(1.0, 0.78, 0.25), smoothstep(-0.9, 0.9, by)) * 2.2;
+          float gap = by < 0.1 ? step(fract((by - 0.1) * 7.0), 0.18 + 0.5 * clamp(-by, 0.0, 1.0)) : 0.0;
+          float disc = (1.0 - smoothstep(R - 0.003, R, br)) * (1.0 - gap) * step(-0.01, d.y);
+          c = mix(c, bc, disc * uCityBay);
+          c += vec3(1.0, 0.2, 0.55) * 0.5 * exp(-max(br - R, 0.0) * 8.0) * uCityBay * step(-0.01, d.y);
+        }
+        #endif
         // (In space mode only the sky above the horizon: below it the planet shows, not a painted ground.)
         gl_FragColor = vec4(c, uAir < 0.999 ? uAir * smoothstep(-0.04, 0.01, dh.y) : 1.0);
       }`,
@@ -481,6 +494,8 @@ const PROV_TINT = (() => {
  *  ray is followed to the street wall beside it, and gets that wall's neon if it lands low enough on it, the sky's
  *  glow if it clears it. */
 const CITY_GROUND = /* glsl */ `
+uniform vec2 uCityVel;
+// (uCraft, uFwd: the ground's own uniforms — the craft and its heading.)
 uniform sampler2D tCityRefl;
 uniform mat4 uCityReflM;
 uniform float uCityReflOn;
@@ -500,6 +515,20 @@ vec3 cityRefl(vec3 w, vec3 sky, float rough) {
   return mix(sky, acc.rgb, clamp(acc.a, 0.0, 1.0));
 }
 float cAline(float d, float w) { float fw = max(fwidth(d), 1e-4); d = abs(d); return clamp((min(d + 0.5 * fw, w) - max(d - 0.5 * fw, -w)) / fw, 0.0, 1.0); }
+// The road's own surface where it is near (the strongest cue to speed there is: at 4 m up its texture streams under
+// you — a mirror of the far walls moved only as fast as they do, and Mach 0.9 read as 50 km/h): aggregate, sealed
+// cracks, expansion joints at random spacing, lane paint (8 m dashes, 20 m apart; every 40 m across) and road studs.
+// x the asphalt's brightness, y paint, z studs. (across, along): in the street's frame.
+vec3 cityRoad(vec2 q, float across, float along) {
+  float ag = 0.55 + 0.9 * fbmT(q * 0.9) * (0.6 + 0.8 * fbmT(q * 0.21 + 3.0));
+  float crack = cAline(fbmT(q * 0.045 + 7.0) - 0.5, 0.012) * 0.6;
+  float jc = floor(along / 46.0), jp = (jc + 0.15 + 0.7 * hash12(vec2(jc, 3.0))) * 46.0;
+  float joint = cAline(along - jp, 0.35);
+  float ln = mod(across + 20.0, 40.0) - 20.0;
+  float paint = cAline(ln, 0.22) * step(fract(along / 20.0), 0.4) * step(6.0, abs(across));
+  float stud = (1.0 - smoothstep(0.18, 0.4, length(vec2(ln, mod(along + 10.0, 20.0) - 10.0)))) * step(0.35, hash12(vec2(floor((across + 20.0) / 40.0), floor((along + 10.0) / 20.0))));
+  return vec3(ag * (1.0 - crack) * (1.0 - joint * 0.6), paint, stud);
+}
 vec3 cityGround(vec3 w) {
   vec2 p = w.xz;
   float u = p.x - cityWarpX(p.y), v = p.y - cityWarpZ(p.x);
@@ -527,7 +556,8 @@ vec3 cityGround(vec3 w) {
     base = base * (wD.x + wD.w) + stone * wD.y + vec3(0.002, 0.002, 0.006) * wD.z;
     vec3 laneC = vec3(0.35, 0.8, 1.0) * wD.x + vec3(0.2, 0.6, 1.0) * 0.4 * wD.z + vec3(0.1, 0.9, 0.8) * wD.w, centreC = vec3(1.0, 0.2, 0.7) * (1.0 - wD.y);
     // The bay: a cyan grid on the glass, a line of light down each carriageway's middle.
-    float grid = max(cAline(mod(p.x + 50.0, 100.0) - 50.0, 0.9), cAline(mod(p.y + 50.0, 100.0) - 50.0, 0.9));
+    // (Along the streets — their own coordinates — every 50 m: in world x/z it crossed the avenue at random angles.)
+    float grid = max(cAline(mod(u + 25.0, 50.0) - 25.0, 0.6), cAline(mod(v + 25.0, 50.0) - 25.0, 0.6));
     em += vec3(0.1, 0.75, 1.0) * 1.6 * grid * wD.z * (1.0 - smoothstep(3000.0, 9000.0, dist));
     if (onU && !onV) {
       float lw = hu / 4.0;
@@ -549,11 +579,42 @@ vec3 cityGround(vec3 w) {
       // The junction: open asphalt, the sky's glow in it.
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     }
+    // Near: the road itself, smeared along your velocity over a frame's shutter (as the eye sees it — no strobing: at
+    // speed the dashes run together into lines and the aggregate into streaks), lit by your headlights.
+    float nearK = (1.0 - smoothstep(250.0, 700.0, dist)) * (1.0 - wD.z);
+    if (nearK > 0.0) {
+      bool alongU = !(onV && !onU);
+      float across = alongU ? du : dv, along = alongU ? v : u;
+      float sp = length(uCityVel);
+      vec2 sdir = sp > 1.0 ? uCityVel / sp : vec2(0.0, 1.0);
+      float bl = min(sp * 0.016, 45.0);
+      vec3 acc = vec3(0.0);
+      for (int k = 0; k < 5; k++) {
+        vec2 off = sdir * bl * (float(k) * 0.25 - 0.5);
+        acc += cityRoad(p + off, across + (alongU ? off.x : off.y), along + (alongU ? off.y : off.x));
+      }
+      acc *= 0.2;
+      // Headlights: a pool ahead of the craft, widening with distance; the hover glow under it; the city's own glow.
+      vec2 rc = p - uCraft.xz;
+      float fwdD = dot(rc, uFwd), latD = dot(rc, vec2(uFwd.y, -uFwd.x)), sw = 9.0 + 0.32 * max(fwdD, 0.0);
+      float head = smoothstep(-6.0, 14.0, fwdD) * exp(-max(fwdD, 0.0) / 240.0) * exp(-latD * latD / (2.0 * sw * sw)) * smoothstep(60.0, 8.0, uCraft.y - w.y);
+      vec3 light = vec3(0.07, 0.055, 0.08) + vec3(0.95, 0.97, 1.0) * head * 1.6;
+      vec3 road = vec3(0.06, 0.058, 0.064) * acc.x * light + vec3(0.85) * acc.y * (light + 0.06) + vec3(1.0, 0.72, 0.3) * acc.z * 2.2;
+      base = mix(base, road, nearK);
+      // (Rougher where it's lit and near: the surface shows, the mirror less.)
+      wet *= 1.0 - 0.45 * nearK * (1.0 - wD.w);
+    }
   } else {
-    // Walks and the blocks' paving: big pale flags, a little wet.
-    base = vec3(0.022, 0.02, 0.026) * (0.8 + 0.4 * n3);
+    // Walks and the blocks' paving: dark flags, a little wet (pale, they read as a daylit kerb — the art critic), the
+    // shopfronts' light spilling onto them at the building line, in the district's colours.
+    base = vec3(0.011, 0.01, 0.014) * (0.8 + 0.4 * n3);
     base *= 0.82 + 0.18 * (1.0 - max(cAline(fract(p.x / 12.0) - 0.5, 0.02), cAline(fract(p.y / 12.0) - 0.5, 0.02)));
-    wet = 0.25;
+    wet = 0.15;
+    float dEdge = min(adu - hu, adv - hv);
+    if (dEdge > 0.0 && dEdge < CITY_WALK + 60.0) {
+      vec3 spill = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.25, 0.7) * wD.x + vec3(1.0, 0.4, 0.12) * wD.y + vec3(0.2, 0.8, 1.0) * wD.z + vec3(0.1, 0.9, 0.8) * wD.w, step(0.5, hash12(floor(p / 40.0))));
+      em += spill * 0.5 * smoothstep(CITY_WALK - 20.0, CITY_WALK + 40.0, dEdge);
+    }
     refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), 0.04);
     // Plaza lamps: warm pools of light here and there.
     vec2 lc = floor(p / 160.0), lf = fract(p / 160.0) - 0.5;
@@ -580,7 +641,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   return new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U } : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
@@ -2143,8 +2204,11 @@ export interface Obstacle {
 
 /** YAKOU's districts' haze, × (1 + this) per channel: downtown its own, the old town warm, the bay pink, the rain
  *  quarter teal. */
-const CITY_TINTS: [number, number, number][] = [[0, 0, 0], [0.4, 0.7, -0.6], [0.6, 0, 0.5], [-0.75, 1.5, -0.35]]
+const CITY_TINTS: [number, number, number][] = [[0, 0, 0], [0.4, 0.7, -0.6], [1.3, -0.25, 0.55], [-0.75, 1.5, -0.35]]
 const CITY_DA = { d1: 0 as District, d2: 0 as District, t: 1 }
+/** YAKOU: the camera's velocity (m/s, xz) — the road's motion blur (cityRoad). */
+const CITY_VEL_U = { uCityVel: { value: new THREE.Vector2() } }
+const CITY_PREV = new THREE.Vector3(), CITY_V2 = new THREE.Vector2()
 const CITY_TMP = new THREE.Vector3()
 
 export class World {
@@ -2193,6 +2257,7 @@ export class World {
   /** YAKOU: how much of the rain quarter the camera is in (0…1, eased): its rain (main.ts). */
   cityRain = 0
   private cityT = -1
+  private cityVt: number | undefined
   /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
   placeCanopy(renderer: THREE.WebGLRenderer, cam: THREE.Vector3): void {
     const c = this.canopy, pass = c?.userData.place as PlacePass | undefined
@@ -2856,7 +2921,14 @@ export class World {
       const k = this.cityT < 0 ? 1 : 1 - Math.exp(-Math.max(0, time - this.cityT) * 1.5)
       this.cityT = time
       CITY_TINT_U.uCityTint.value.lerp(CITY_TMP, k)
+      // The camera's own velocity (any mode: racing, flying, free roam), eased over a few frames.
+      const dt = Math.max(1e-3, time - (this.cityVt ?? time - 0.016))
+      this.cityVt = time
+      if (CITY_PREV.lengthSq() > 0) { const vx = (cam.x - CITY_PREV.x) / dt, vz = (cam.z - CITY_PREV.z) / dt; if (Math.abs(vx) + Math.abs(vz) < 2e4) CITY_VEL_U.uCityVel.value.lerp(CITY_V2.set(vx, vz), 0.5) }
+      CITY_PREV.copy(cam)
       this.cityRain += (rain - this.cityRain) * k
+      const bay = (CITY_DA.d1 === District.Bay ? a : 0) + (CITY_DA.d2 === District.Bay ? 1 - a : 0)
+      CITY_TINT_U.uCityBay.value += (bay - CITY_TINT_U.uCityBay.value) * k
     }
   }
 

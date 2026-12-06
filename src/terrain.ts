@@ -12,7 +12,7 @@ export const WORLD_FADE = { uWorldFade: { value: new Vector4() } }
  *  there (its bowl, a mesh of its own, drawn in its place) and the scatter cleared round it. */
 export const CRATER_U = { uCrater: { value: new Vector4() } }
 /** YAKOU's haze, tinted by the district the camera is in (src/world.ts): each channel × (1 + this). */
-export const CITY_TINT_U = { uCityTint: { value: new Vector3() } }
+export const CITY_TINT_U = { uCityTint: { value: new Vector3() }, /** How much of the bay you are in (its striped sun in the sky). */ uCityBay: { value: 0 } }
 
 /** The course this page was loaded for (a switch is a reload): picks the light and the world. */
 const COURSE_ID: string = (() => {
@@ -752,6 +752,7 @@ vec3 aurora(vec3 d) {
 // YAKOU: the haze takes the district's colour (src/world.ts sets it from where the camera is; 0 = downtown's own, and
 // any material without the uniform keeps downtown's).
 uniform vec3 uCityTint;
+uniform float uCityBay;
 #endif
 vec3 skyColor(vec3 d) {
   float up = clamp(d.y, -0.2, 1.0);

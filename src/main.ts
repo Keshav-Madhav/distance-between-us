@@ -4918,14 +4918,15 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   }
   // YAKOU's rain quarter: rain streaking past, as MONSOON's, teal in the haze.
   if (isMe && airLow && world.city && world.cityRain > 0.05) {
-    const n = Math.round(26 * world.cityRain)
+    // (Heavier than MONSOON's: the critics saw no rain at all in RAINLINE.)
+    const n = Math.round(70 * world.cityRain)
     for (let i = 0; i < n; i++) {
       const e = resetE()
-      const ahead = -20 + Math.random() * 200, side = (Math.random() - 0.5) * 160
+      const ahead = -20 + Math.random() * 220, side = (Math.random() - 0.5) * 180
       e.x = tmp.x + p.fwd.x * ahead + p.right.x * side; e.z = tmp.z + p.fwd.z * ahead + p.right.z * side
-      e.y = tmp.y + 4 + Math.random() * 45
-      e.vx = 3; e.vy = -70 - Math.random() * 25; e.vz = 1
-      e.life = 0.5; e.size0 = 0.05; e.size1 = 0.05; e.r = 0.7; e.g = 1.0; e.b = 1.0; e.a = 0.4; e.streak = 1
+      e.y = tmp.y + 2 + Math.random() * 50
+      e.vx = 3; e.vy = -80 - Math.random() * 25; e.vz = 1
+      e.life = 0.5; e.size0 = 0.08; e.size1 = 0.08; e.r = 0.8; e.g = 1.1; e.b = 1.15; e.a = 0.6; e.streak = 1
       fx.glow.emit(e)
     }
   }

@@ -12,7 +12,10 @@ export const CELL = 3600
 /** Cells in the world's wrap (80). */
 export const NC = Math.round(REBASE / CELL)
 /** Half-widths of a carriageway (m): an avenue, a street; the walk beside either. */
-export const AVE_HALF = 800, ST_HALF = 330, WALK = 90
+// (Avenues 1.2 km, streets 220 m — the player: "it feels like 50–60 km/h, not 1,100… definitely a scale issue": the
+//  streets were 1.6 km and 660 m, the walls ~900 m off; closer walls, the road's own surface and things overhead read as
+//  the speed it is.)
+export const AVE_HALF = 600, ST_HALF = 110, WALK = 60
 const TAU = Math.PI * 2
 // The warp: every period divides REBASE (the city repeats with the world). Gentle: the tightest bend ~20 km.
 const WX: [number, number, number][] = [[1700, 96000, 0.6], [520, 32000, 2.1], [240, 14400, 4.0]]
@@ -93,14 +96,16 @@ function rng(seed: number): () => number {
 export const B = 10
 /** style: 0 a tower, 1 a podium (shopfronts), 2 a crown (lit top), 3 a torii (vermilion), 4 an old town's wood front,
  *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
-export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11 } as const
+export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12 } as const
 /** A sign: stride S — x, y, z (its centre), w, h, rx, rz (its width's direction), cell (the word, signs.png), style
  *  (0 neon letters on dark, 1 a lightbox, 2 a screen), seed, colour index, kind (0 on a wall, 1 a blade sticking out).
  *  The rain quarter's holograms use the same layout. */
 export const S = 12
 /** A lantern: stride LS — x, y, z, size (m), colour (0 red, 1 amber, 2 white), seed. */
 export const LS = 6
-export interface Block { b: Float32Array; s: Float32Array; roof: Float32Array; lamp: Float32Array; holo: Float32Array; d: District }
+export interface Block { b: Float32Array; s: Float32Array; roof: Float32Array; lamp: Float32Array; holo: Float32Array; d: District
+  /** Parts at least this tall make the far set (the block's skyline): its 16 tallest; on LOW its 8. */
+  farMin: number; farMinLow: number }
 const blocks = new Map<number, Block>()
 const keyOf = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096)
 
@@ -114,13 +119,16 @@ export function blockAll(i: number, j: number): Block {
   const k = keyOf(i, j)
   let m = blocks.get(k)
   if (m) return m
-  if (blocks.size > 1200) blocks.clear()
+  // (Room for the whole drawn square and the ring made ahead, several times over.)
+  if (blocks.size > 2400) blocks.clear()
   m = makeBlock(i, j)
   blocks.set(k, m)
   return m
 }
 /** The buildings of block (i, j). */
 export function block(i: number, j: number): Float32Array { return blockAll(i, j).b }
+/** Is block (i, j) made yet? (The renderer makes the ones ahead of you in spare frames.) */
+export const hasBlock = (i: number, j: number): boolean => blocks.has(keyOf(i, j))
 /** The signs of block (i, j). */
 export function blockSigns(i: number, j: number): Float32Array { return blockAll(i, j).s }
 
@@ -138,15 +146,6 @@ function makeBlock(i: number, j: number): Block {
   const placed: number[] = [] // u, v, hu, hv
   const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = []
   let mega = r() < (RAIN ? 0.1 : 0.07)
-  const fits = (cu: number, cv: number, hu: number, hv: number, gap: number): boolean => {
-    if (cu - hu < u0 - 1 || cu + hu > u1 + 1 || cv - hv < v0 - 1 || cv + hv > v1 + 1) return false
-    for (const [cx, cz, rc] of corners) {
-      const dx = Math.max(Math.abs(cu - cx) - hu, 0), dz = Math.max(Math.abs(cv - cz) - hv, 0)
-      if (dx * dx + dz * dz < rc * rc) return false
-    }
-    for (let p = 0; p < placed.length; p += 4) if (Math.abs(cu - placed[p]) < hu + placed[p + 2] + gap && Math.abs(cv - placed[p + 1]) < hv + placed[p + 3] + gap) return false
-    return true
-  }
   // A point of the block (street coordinates) into the world, and the street along z's heading there.
   const toWorld = (cu: number, cv: number) => { xzOf(i * CELL + cu, j * CELL + cv, TMPXZ); return { x: TMPXZ.x, z: TMPXZ.z, yaw: Math.atan(warpXd(TMPXZ.z)) } }
   const flagsOf = (screen: boolean) => (screen ? 1 : 0) + 2 * D
@@ -225,17 +224,34 @@ function makeBlock(i: number, j: number): Block {
   // and its torii across the avenue; the rain quarter's holograms.
   function overLine(along: 'u' | 'v'): void {
     const ave = along === 'u' ? hL === AVE_HALF : hB === AVE_HALF
-    if (!ave) return
-    const W = AVE_HALF + WALK
     const lo = along === 'u' ? v0 : u0, hi = along === 'u' ? v1 : u1
     // A point at a across the line (from its centre) and b along it, in this block's coordinates.
     const at = (a: number, b: number) => (along === 'u' ? toWorld(a, b) : toWorld(b, a))
+    // Gantries over the road at irregular spacing, 40–110 m up, lit banners on both faces — overhead things are what
+    // you feel speed by (at 60 m one sweeps the top of the frame in a blink). Solid: flying, you go under them.
+    {
+      const H = (ave ? AVE_HALF : ST_HALF) + WALK + 10, rot = along === 'u' ? 0 : Math.PI / 2
+      for (let b = lo + 100 + r() * 400; b < hi - 60; b += (ave ? 450 : 700) + r() * (ave ? 1800 : 2200)) {
+        const y = 40 + r() * 70, th = 8 + r() * 6, p = at(0, b), dz = 4 + r() * 3
+        out.push(p.x, p.z, H, dz, p.yaw + rot, y, y + th, r(), Style.Gantry, flagsOf(false))
+        for (const sd of [-1, 1]) { const q = at(sd * (H - 6), b); out.push(q.x, q.z, 3, 3, q.yaw, 0, y, r(), Style.Post, flagsOf(false)) }
+        // Its banners: a row of words along it, facing along the road both ways.
+        const c = Math.cos(p.yaw + rot), sn = Math.sin(p.yaw + rot)
+        for (let k = -2; k <= 2; k++) if (r() < 0.75) {
+          const w = 80 + r() * 90, q = at(k * (H / 2.6), b), cell = 16 + Math.floor(r() * 8), st = r() < 0.5 ? 2 : 0, col = Math.floor(r() * 9)
+          // (On each face, just off it: a quad in the beam's middle plane was inside the beam.)
+          for (const f of [-1, 1]) sg.push(q.x + sn * f * (dz + 1), y + th / 2 + 1, q.z + c * f * (dz + 1), w, th + 10, c, -sn, cell, st, r(), col, 1)
+        }
+      }
+    }
+    if (!ave) return
+    const W = AVE_HALF + WALK
     if (OLD) {
       for (let b = lo + 150; b < hi - 100; b += 600) {
         const n = Math.round((2 * W) / 36)
         for (let k = 0; k <= n; k++) {
           const a = -W + (2 * W * k) / n, uu = a / W, p = at(a, b + (r() - 0.5) * 6)
-          lamp.push(p.x, 112 + 78 * uu * uu + (r() - 0.5) * 3, p.z, 8, k % 3 === 0 ? 1 : k % 7 === 0 ? 2 : 0, r())
+          lamp.push(p.x, 112 + 78 * uu * uu + (r() - 0.5) * 3, p.z, 12, k % 3 === 0 ? 1 : k % 7 === 0 ? 2 : 0, r())
         }
       }
       // A torii every third block: pillars on the walks, beams across the avenue (solid: flying, you go under).
@@ -285,67 +301,68 @@ function makeBlock(i: number, j: number): Block {
       }
     }
   }
-  const done = (): Block => ({ b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), d: D })
-  // A few blocks are open: a plaza with a low hall or two (room to drive round, and to breathe).
-  if (r() < (BAY ? 0.12 : 0.05)) {
-    for (let t = 0; t < 12 && placed.length < 8; t++) {
-      const hu = 130 + r() * 170, hv = 130 + r() * 170
-      const cu = u0 + hu + r() * (u1 - u0 - 2 * hu), cv = v0 + hv + r() * (v1 - v0 - 2 * hv)
-      if (fits(cu, cv, hu, hv, 300)) add(cu, cv, hu, hv, OLD ? 0 : 1)
-    }
-    return done()
-  }
-  // The street walls: along each side of the block, a run of buildings with gaps between — tall where the side is an
-  // avenue (its canyon), lower and broken where it is a street. The old town's fronts are low wood all round.
-  const sides: [number, boolean][] = [[0, hL === AVE_HALF], [1, hR === AVE_HALF], [2, hB === AVE_HALF], [3, hT === AVE_HALF]]
-  for (const [side, ave] of sides) {
-    const along = side < 2 ? [v0, v1] : [u0, u1]
-    let a = along[0] + r() * 100
-    while (a < along[1] - 150) {
-      const len = OLD ? 150 + r() * 160 : ave ? 200 + r() * 260 : 180 + r() * 220, depth = OLD ? 140 + r() * 120 : ave ? 200 + r() * 200 : 170 + r() * 180
-      const roll = r()
-      const kind = OLD ? 0 : ave ? (mega && roll < 0.35 ? 3 : roll < 0.62 ? 2 : roll < 0.9 ? 1 : 0) : roll < 0.35 ? 1 : roll < 0.75 ? 0 : 2
-      const hl = len / 2, hd = depth / 2
-      const ca = a + hl
-      // (The side's face on the block's edge: a street wall.)
-      const [cu, cv, hu, hv] = side === 0 ? [u0 + hd, ca, hd, hl] : side === 1 ? [u1 - hd, ca, hd, hl] : side === 2 ? [ca, v0 + hd, hl, hd] : [ca, v1 - hd, hl, hd]
-      // (Denser by a third than the first build — the player: "a little bit denser, slightly not too much".)
-      if ((ave || OLD || r() < 0.7) && fits(cu, cv, hu, hv, OLD ? 50 : ave ? 90 : 140)) {
-        add(cu, cv, hu, hv, kind === 3 && mega ? 3 : kind === 3 ? 2 : kind, side, ave)
-        if (kind === 3) mega = false
-      }
-      a += len + (OLD ? 40 + r() * 90 : ave ? 80 + r() * 180 : 150 + r() * 300)
+  // A pagoda: five tiers of dark red wood under wide roofs, lanterns at each tier's corners.
+  function pagoda(cu: number, cv: number, pw: number): void {
+    placed.push(cu, cv, pw / 2 + 40, pw / 2 + 40)
+    const { x, z, yaw } = toWorld(cu, cv)
+    let y = 0
+    for (let tier = 0; tier < 5; tier++) {
+      const tw = pw * (1 - tier * 0.12), th = 70 - tier * 4
+      out.push(x, z, tw / 2, tw / 2, yaw, y, y + th, r(), Style.Pagoda, flagsOf(false))
+      roof.push(x, z, tw / 2 + 36, tw / 2 + 36, yaw, y + th, y + th + 26, r(), 9, 0)
+      for (let q = 0; q < 4; q++) { const ang = yaw + (q * Math.PI) / 2; lamp.push(x + Math.cos(ang) * (tw / 2 + 30), y + th - 6, z - Math.sin(ang) * (tw / 2 + 30), 8, 0, r()) }
+      y += th + 22
     }
   }
-  // Inside: a few, sparse (room to fly between). The old town's are its towers, standing behind the low fronts, and
-  // now and then a pagoda.
-  if (OLD && r() < 0.3) {
-    const pw = 150 + r() * 60, cu = (u0 + u1) / 2 + (r() - 0.5) * 400, cv = (v0 + v1) / 2 + (r() - 0.5) * 400
-    if (fits(cu, cv, pw / 2 + 40, pw / 2 + 40, 120)) {
-      placed.push(cu, cv, pw / 2 + 40, pw / 2 + 40)
-      const { x, z, yaw } = toWorld(cu, cv)
-      let y = 0
-      for (let tier = 0; tier < 5; tier++) {
-        const tw = pw * (1 - tier * 0.12), th = 70 - tier * 4
-        out.push(x, z, tw / 2, tw / 2, yaw, y, y + th, r(), Style.Pagoda, flagsOf(false))
-        roof.push(x, z, tw / 2 + 36, tw / 2 + 36, yaw, y + th, y + th + 26, r(), 9, 0)
-        for (let q = 0; q < 4; q++) { const ang = yaw + (q * Math.PI) / 2; lamp.push(x + Math.cos(ang) * (tw / 2 + 30), y + th - 6, z - Math.sin(ang) * (tw / 2 + 30), 8, 0, r()) }
-        y += th + 22
-      }
-    }
+  // The far set's cut: a block's skyline — its 16 tallest buildings (from 12 km off the rest are behind them or in the
+  // haze, and a full block's 60-odd lots, 240 blocks over, would be most of a frame).
+  const done = (): Block => {
+    const hs: number[] = []
+    for (let o = 0; o < out.length; o += B) if (out[o + 5] < 1) hs.push(out[o + 6])
+    hs.sort((a, b) => b - a)
+    return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), d: D, farMin: Math.max(250, hs[Math.min(hs.length - 1, 15)] ?? 250), farMinLow: Math.max(250, hs[Math.min(hs.length - 1, 7)] ?? 250) }
   }
-  // (The old town's skyline: two to four towers rising behind its roofs, as in the sketch.)
-  const inner = OLD ? 2 + Math.floor(r() * 3) : 1 + Math.floor(r() * 3)
-  for (let t = 0, n = 0; t < 32 && n < inner; t++) {
-    const kind = OLD ? (r() < 0.7 ? 2 : 1) : r() < 0.5 ? 1 : r() < 0.7 ? 2 : 0
-    const hu = 110 + r() * 140, hv = 110 + r() * 140
-    const cu = u0 + hu + r() * (u1 - u0 - 2 * hu), cv = v0 + hv + r() * (v1 - v0 - 2 * hv)
-    if (fits(cu, cv, hu, hv, 220)) {
-      // (Inside the old town the towers are downtown's kind: neon over the roofs.)
-      if (OLD) { placed.push(cu, cv, hu, hv); const { x, z, yaw } = toWorld(cu, cv), h = heightOf(kind, r); out.push(x, z, hu, hv, yaw, 0, h, r(), Style.Tower, flagsOf(r() < 0.3)); if (kind >= 2 && r() < 0.5) out.push(x, z, hu * 0.5, hv * 0.5, yaw, h, h + 60, r(), Style.Crown, flagsOf(false)) }
-      else add(cu, cv, hu, hv, kind)
-      n++
+  // Full blocks (the player, 2026-12-06: "each block should be full… full density with very thin alleys"): the block
+  // cut by alleys 22–45 m wide into lots, recursively — each lot a building nearly edge to edge. Along the avenues the
+  // tall ones (their canyon), the streets' fronts lower, mixed heights inside (podiums among towers: somewhere to fly).
+  const lots: number[] = []
+  const split = (a0: number, a1: number, b0: number, b1: number, depth: number): void => {
+    const w = a1 - a0, h = b1 - b0, big = Math.max(w, h)
+    if (big < 220 || (big < 380 && r() < 0.7) || depth > 10) { lots.push(a0, a1, b0, b1); return }
+    const alley = 22 + r() * 23
+    if (w >= h) { const m = a0 + w * (0.35 + 0.3 * r()); split(a0, m - alley / 2, b0, b1, depth + 1); split(m + alley / 2, a1, b0, b1, depth + 1) }
+    else { const m = b0 + h * (0.35 + 0.3 * r()); split(a0, a1, b0, m - alley / 2, depth + 1); split(a0, a1, m + alley / 2, b1, depth + 1) }
+  }
+  split(u0, u1, v0, v1, 0)
+  const aveSide = [hL === AVE_HALF, hR === AVE_HALF, hB === AVE_HALF, hT === AVE_HALF]
+  for (let q = 0; q < lots.length; q += 4) {
+    const a0 = lots[q], a1 = lots[q + 1], b0 = lots[q + 2], b1 = lots[q + 3]
+    const cu = (a0 + a1) / 2, cv = (b0 + b1) / 2, hu = (a1 - a0) / 2 - 4, hv = (b1 - b0) / 2 - 4
+    if (hu < 30 || hv < 30) continue
+    // Not into a junction's rounded corner (its plaza).
+    let bad = false
+    for (const [cx, cz, rc] of corners) {
+      const dx = Math.max(Math.abs(cu - cx) - hu, 0), dz = Math.max(Math.abs(cv - cz) - hv, 0)
+      if (dx * dx + dz * dz < rc * rc) { bad = true; break }
     }
+    if (bad) continue
+    // Which street it fronts (an avenue first), if any.
+    const touch = [a0 - u0 < 30, u1 - a1 < 30, b0 - v0 < 30, v1 - b1 < 30]
+    let side = -1
+    for (let k = 0; k < 4; k++) if (touch[k] && (side < 0 || (aveSide[k] && !aveSide[side]))) side = k
+    const ave = side >= 0 && aveSide[side]
+    const roll = r()
+    if (side < 0) {
+      // Inside: now and then an open court (4%), in the old town a pagoda; else mixed heights.
+      if (roll < 0.04) continue
+      if (OLD && roll < 0.1 && hu > 90 && hv > 90) { pagoda(cu, cv, Math.min(hu, hv) * 1.5); continue }
+      // (The old town's towers mostly mid-rise: at 1–2.5 km they crushed its wood and lanterns to a strip — the art critic.)
+      add(cu, cv, hu, hv, OLD ? (r() < 0.25 ? 2 : 1) : roll < 0.38 ? 0 : roll < 0.75 ? 1 : 2)
+      continue
+    }
+    const kind = OLD ? 0 : ave ? (mega && roll < 0.08 ? 3 : roll < 0.55 ? 2 : roll < 0.88 ? 1 : 0) : roll < 0.28 ? 2 : roll < 0.68 ? 1 : 0
+    if (kind === 3) mega = false
+    add(cu, cv, hu, hv, kind, side, ave)
   }
   return done()
 }
@@ -454,17 +471,23 @@ export const avenueX = (i: number) => (z: number): number => i * CELL + warpX(z)
 // ---------- queries (collisions, flight, placement) ----------
 
 const UV = { u: 0, v: 0 }
-/** Calls f(b, o) for every part within `range` (m) of (x, z) — over the blocks round it. */
-function eachNear(x: number, z: number, range: number, f: (b: Float32Array, o: number) => void): void {
+/** The blocks round (x, z) a query of `range` m can reach (NB[0…NBn)): no closure, no allocation — these queries run
+ *  for every racer every step, and Firefox's collector felt the garbage as stutter. */
+const NB: Float32Array[] = []
+let NBn = 0
+function nearBlocks(x: number, z: number, range: number): void {
   uvOf(x, z, UV)
-  // (+350 m: an expressway piece belongs to the block its middle is in, and reaches ~310 m over the line.)
+  // (+350 m: an expressway piece belongs to the block its middle is in, and reaches ~250 m over the line.)
   const R = range + 350
   const i0 = Math.floor((UV.u - R) / CELL), i1 = Math.floor((UV.u + R) / CELL)
   const j0 = Math.floor((UV.v - R) / CELL), j1 = Math.floor((UV.v + R) / CELL)
-  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-    const b = block(i, j)
-    for (let o = 0; o < b.length; o += B) f(b, o)
-  }
+  NBn = 0
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) NB[NBn++] = block(i, j)
+}
+/** Roughly whether part o can be within r of (x, z): its centre against its half-diagonal (no trig). */
+const mayReach = (b: Float32Array, o: number, x: number, z: number, r: number): boolean => {
+  const dx = b[o] - x, dz = b[o + 1] - z, e = b[o + 2] + b[o + 3] + r
+  return dx * dx + dz * dz < e * e
 }
 
 /** A point in a part's own frame: local x along its yaw's axis, local z across. */
@@ -486,57 +509,73 @@ export interface CityObstacle { x: number; z: number; cr: number; big: boolean; 
 /** Building faces within `range` of (x, z) at height y, as World.near's obstacles: each face a huge circle tangent to
  *  it at the nearest point (the gorge's walls do the same) — solid, and you glance along it. */
 export function cityNear(x: number, z: number, y: number, range: number, out: CityObstacle[], n: number): number {
-  eachNear(x, z, range + 10, (b, o) => {
-    if (y > b[o + 6] - 1 || y < b[o + 5] - 30) return
-    boxLocal(b, o, x, z, LOC)
-    const hx = b[o + 2], hz = b[o + 3]
-    let nx: number, nz: number, d: number
-    const ex = Math.abs(LOC.x) - hx, ez = Math.abs(LOC.z) - hz
-    if (ex <= 0 && ez <= 0) {
-      // Inside: out through the nearer face.
-      if (ex > ez) { nx = Math.sign(LOC.x) || 1; nz = 0; d = ex } else { nx = 0; nz = Math.sign(LOC.z) || 1; d = ez }
-    } else {
-      const qx = Math.max(ex, 0) * (Math.sign(LOC.x) || 1), qz = Math.max(ez, 0) * (Math.sign(LOC.z) || 1)
-      d = Math.hypot(qx, qz)
-      if (d > range) return
-      nx = qx / d; nz = qz / d
+  nearBlocks(x, z, range + 10)
+  for (let k = 0; k < NBn; k++) {
+    const b = NB[k]
+    for (let o = 0; o < b.length; o += B) {
+      if (y > b[o + 6] - 1 || y < b[o + 5] - 30 || !mayReach(b, o, x, z, range)) continue
+      boxLocal(b, o, x, z, LOC)
+      const hx = b[o + 2], hz = b[o + 3]
+      let nx: number, nz: number, d: number
+      const ex = Math.abs(LOC.x) - hx, ez = Math.abs(LOC.z) - hz
+      if (ex <= 0 && ez <= 0) {
+        // Inside: out through the nearer face.
+        if (ex > ez) { nx = Math.sign(LOC.x) || 1; nz = 0; d = ex } else { nx = 0; nz = Math.sign(LOC.z) || 1; d = ez }
+      } else {
+        const qx = Math.max(ex, 0) * (Math.sign(LOC.x) || 1), qz = Math.max(ez, 0) * (Math.sign(LOC.z) || 1)
+        d = Math.sqrt(qx * qx + qz * qz)
+        if (d > range) continue
+        nx = qx / d; nz = qz / d
+      }
+      // Back to the world: the face's outward normal, and the circle's centre BIG behind the nearest point.
+      const c = Math.cos(b[o + 4]), s = Math.sin(b[o + 4])
+      const wx = nx * c + nz * s, wz = -nx * s + nz * c
+      let ob = out[n]
+      if (!ob) out[n] = ob = { x: 0, z: 0, cr: 0, big: false, wall: true, fixedI: -1 }
+      ob.big = false; ob.wall = true; ob.fixedI = -1
+      ob.x = x - wx * (d + BIG); ob.z = z - wz * (d + BIG); ob.cr = BIG
+      n++
     }
-    // Back to the world: the face's outward normal, and the circle's centre BIG behind the nearest point.
-    const c = Math.cos(b[o + 4]), s = Math.sin(b[o + 4])
-    const wx = nx * c + nz * s, wz = -nx * s + nz * c
-    let ob = out[n]
-    if (!ob) out[n] = ob = { x: 0, z: 0, cr: 0, big: false }
-    ob.big = false; ob.wall = true; ob.fixedI = -1
-    ob.x = x - wx * (d + BIG); ob.z = z - wz * (d + BIG); ob.cr = BIG
-    n++
-  })
+  }
   return n
 }
 
 /** The highest roof within r of (x, z) (0 if none): flight and the hunt's drones keep over it. */
 export function cityTop(x: number, z: number, r: number): number {
   let top = 0
-  eachNear(x, z, r, (b, o) => { if (b[o + 6] > top && boxDist(b, o, x, z) < r) top = b[o + 6] })
+  nearBlocks(x, z, r)
+  for (let k = 0; k < NBn; k++) {
+    const b = NB[k]
+    for (let o = 0; o < b.length; o += B) if (b[o + 6] > top && mayReach(b, o, x, z, r) && boxDist(b, o, x, z) < r) top = b[o + 6]
+  }
   return top
 }
 
 /** The ground under (x, z) for something at height y: a roof it is over (and not under), else the street. */
 export function citySurface(x: number, z: number, y: number): number {
   let top = 0
-  eachNear(x, z, 1, (b, o) => {
-    const t = b[o + 6]
-    if (t > top && t <= y + 4 && boxDist(b, o, x, z) <= 0) top = t
-  })
+  nearBlocks(x, z, 1)
+  for (let k = 0; k < NBn; k++) {
+    const b = NB[k]
+    for (let o = 0; o < b.length; o += B) {
+      const t = b[o + 6]
+      if (t > top && t <= y + 4 && mayReach(b, o, x, z, 1) && boxDist(b, o, x, z) <= 0) top = t
+    }
+  }
   return top
 }
 
 /** Buildings round (cx, cz) whose roofs are over minTop: x, z, reach, top for each (World.standingAround). */
 export function cityStanding(cx: number, cz: number, range: number, out: number[], minTop: number): void {
-  eachNear(cx, cz, range, (b, o) => {
-    if (b[o + 6] <= minTop || b[o + 5] > 1) return
-    const reach = Math.hypot(b[o + 2], b[o + 3])
-    if (Math.max(Math.abs(b[o] - cx), Math.abs(b[o + 1] - cz)) < range + reach) out.push(b[o], b[o + 1], reach, b[o + 6])
-  })
+  nearBlocks(cx, cz, range)
+  for (let k = 0; k < NBn; k++) {
+    const b = NB[k]
+    for (let o = 0; o < b.length; o += B) {
+      if (b[o + 6] <= minTop || b[o + 5] > 1) continue
+      const reach = Math.sqrt(b[o + 2] * b[o + 2] + b[o + 3] * b[o + 3])
+      if (Math.max(Math.abs(b[o] - cx), Math.abs(b[o + 1] - cz)) < range + reach) out.push(b[o], b[o + 1], reach, b[o + 6])
+    }
+  }
 }
 
 /** How far (m) (x, z) is inside a carriageway (positive) or out of it (negative): the open road. */

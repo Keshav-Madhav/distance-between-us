@@ -869,7 +869,7 @@ export const NEON: CourseDef = {
   km: 92,
   xAt: (z) => warpX(z),
   gateEvery: 5000,
-  gateHalf: 620,
+  gateHalf: 450,
   clearance: 900,
   wear: 0,
   jumps: [],
@@ -881,20 +881,20 @@ export const NEON: CourseDef = {
   sections: [[6, 'INTO THE CANYON'], [30, 'UNDER THE BRIDGES'], [58, 'THE SCRAMBLE'], [80, 'LAST STRAIGHT']],
 }
 /** YAKOU, downtown: SCRAMBLE — two laps of a 14.4 km square of avenues, each corner a junction on a 1.2 km arc: tight
- *  enough that the whole field's width (the gates' 620 m either side) stays on the carriageways through the turn — the
+ *  enough that the whole field's width (the gates' 450 m either side) stays clear of the buildings through the turn — the
  *  rivals don't see buildings, so the line must keep them off — and braked for, the towers walling every side. */
 const scramblePath = streetLoop([[0, 4], [4, 4], [4, 8], [0, 8]], 1200)
 export const SCRAMBLE: CourseDef = {
   id: 'scramble', name: 'SCRAMBLE', blurb: 'LOOP · DOWNTOWN · FOUR JUNCTIONS · TWO LAPS',
   km: Math.round(loopLength(scramblePath) / 100) / 10, loop: scramblePath, laps: 2,
-  gateEvery: 5000, gateHalf: 620, clearance: 900, wear: 0, tightR: 1500,
+  gateEvery: 5000, gateHalf: 450, clearance: 900, wear: 0, tightR: 1500,
   jumps: [], whoops: [], padEvery: 7000, spireGap: () => null, rockGateP: 0, seed: 213, sections: [],
 }
 /** YAKOU, the old town: LANTERN ROW — 52 km down avenue 24 under strings of lanterns, through a torii every 10.8 km. */
 export const LANTERN_ROW: CourseDef = {
   id: 'lantern', name: 'LANTERN ROW', blurb: 'SPRINT · THE OLD TOWN · LANTERNS OVERHEAD · TORII',
   km: 52, xAt: avenueX(24),
-  gateEvery: 5000, gateHalf: 620, clearance: 900, wear: 0,
+  gateEvery: 5000, gateHalf: 450, clearance: 900, wear: 0,
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 217,
   sections: [[5, 'UNDER THE LANTERNS'], [22, 'THE TORII'], [42, 'LAST STRETCH']],
 }
@@ -902,7 +902,7 @@ export const LANTERN_ROW: CourseDef = {
 export const MIRROR_BAY: CourseDef = {
   id: 'mirror', name: 'MIRROR BAY', blurb: 'DRAG · THE BAY · A GLASS AVENUE · FLAT OUT',
   km: 40, xAt: avenueX(-24), drag: true,
-  gateEvery: 5000, gateHalf: 620, clearance: 900, wear: 0,
+  gateEvery: 5000, gateHalf: 450, clearance: 900, wear: 0,
   jumps: [], whoops: [], padEvery: 5000, spireGap: () => null, rockGateP: 0, seed: 219, sections: [],
 }
 /** YAKOU, the rain quarter: RAINLINE — two laps of its avenues in the rain, under the holograms. */
@@ -910,7 +910,7 @@ const rainPath = streetLoop([[28, 24], [32, 24], [32, 28], [28, 28]], 1200)
 export const RAINLINE: CourseDef = {
   id: 'rainline', name: 'RAINLINE', blurb: 'LOOP · THE RAIN QUARTER · HOLOGRAMS · TWO LAPS',
   km: Math.round(loopLength(rainPath) / 100) / 10, loop: rainPath, laps: 2,
-  gateEvery: 5000, gateHalf: 620, clearance: 900, wear: 0, tightR: 1500,
+  gateEvery: 5000, gateHalf: 450, clearance: 900, wear: 0, tightR: 1500,
   jumps: [], whoops: [], padEvery: 7000, spireGap: () => null, rockGateP: 0, seed: 223, sections: [],
 }
 /** YAKOU: SKYWAY — one lap of the expressway (src/citylayout.ts SKY_JS): a 113 km ring of deck 240 m up over four

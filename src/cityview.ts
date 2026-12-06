@@ -2,14 +2,14 @@
 // their whole facades (lit windows in floor bands, neon trims, screens, crowns), the far ones in a cheap shader — rebuilt
 // only when the camera crosses into another block (at Mach 8, about once a second: a few thousand floats).
 import * as THREE from 'three'
-import { B, blockAll, CELL, LS, S, uvOf } from './citylayout'
+import { B, blockAll, CELL, hasBlock, LS, S, uvOf } from './citylayout'
 import { CITY_TINT_U, MOUND_U, WORLD_FADE } from './terrain'
 import { WORLD_GLSL } from './shaders'
 import { CITY_LAYER } from './cityreflect'
 
 /** Blocks drawn with their whole facades (± cells round the camera), and in all (past that the haze has them). */
 const NEAR = 3, FAR = 8
-const MAX_NEAR = 4500, MAX_FAR = 9000, MAX_SIGNS = 7000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
+const MAX_NEAR = 9000, MAX_FAR = 9000, MAX_SIGNS = 12000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
 
 const VS = /* glsl */ `
 ${WORLD_GLSL}
@@ -83,7 +83,7 @@ vec3 woodFront(float seed, bool pagoda, bool toStreet) {
   c += vec3(1.0, 0.3, 0.1) * exp(-max(vSize.y - vF.y, 0.0) / 30.0) * 0.12;
   if (!pagoda) {
     float lx = vF.x + 0.5 * vF.z, ci = floor(lx / 30.0), red = step(0.25, h21(vec2(ci, seed)));
-    vec2 q = vec2(lx - (ci + 0.5) * 30.0, vF.y - (vSize.y - 14.0)) / vec2(6.0, 8.5);
+    vec2 q = vec2(lx - (ci + 0.5) * 30.0, vF.y - (vSize.y - 16.0)) / vec2(9.0, 12.0);
     vec2 q2 = vec2(lx - (ci + 0.5) * 30.0 - 9.0, vF.y - 30.0) / vec2(5.0, 7.0);
     float l1 = 1.0 - smoothstep(0.85, 1.0, length(q)), l2 = (1.0 - smoothstep(0.85, 1.0, length(q2))) * step(0.5, h21(vec2(ci, seed + 3.0)));
     vec3 lc = mix(vec3(1.0, 0.5, 0.14), vec3(1.0, 0.1, 0.04), red) * 3.0;
@@ -100,7 +100,12 @@ void main() {
   vec3 N = normalize(vN);
   vec3 col;
   float edgeD = min(vF.x + 0.5 * vF.z, 0.5 * vF.z - vF.x);
-  if (style > 10.5) {
+  if (style > 11.5) {
+    // A gantry over the road: dark steel, a row of white lights along its underside, an edge line of colour.
+    col = vec3(0.02, 0.02, 0.024);
+    if (vF.w < -0.5) col += vec3(1.0, 0.95, 0.9) * 3.0 * aline(mod(vLp.x, 24.0) - 12.0, 1.2) * aline(vLp.z, 1.0);
+    else if (abs(vF.w) < 0.5) col += neonOf(h11(seed * 9.0)) * 1.6 * (aline(vF.y - 1.0, 0.5) + aline(vF.y - vSize.y + 1.0, 0.5));
+  } else if (style > 10.5) {
     // The expressway's lamp heads: sodium, bright underneath.
     col = vec3(1.0, 0.5, 0.13) * (vF.w < -0.5 ? 5.0 : 1.2);
   } else if (style > 9.5) {
@@ -171,7 +176,8 @@ void main() {
     float win = m.x * m.y;
     float band = floor(id.y / (3.0 + floor(h11(seed * 5.0) * 7.0)));
     float pb = h21(vec2(band, seed * 13.1 + N.x * 3.0 + N.z * 7.0));
-    float pLit = 0.3 * (pb < 0.3 ? 0.12 : pb > 0.82 ? 2.1 : 1.0);
+    // (Darker than they were — the signs carry the light, as in the reference; lit floors in clusters, most dark.)
+    float pLit = 0.2 * (pb < 0.35 ? 0.08 : pb > 0.85 ? 2.4 : 1.0);
     vec2 lid = ft < 0.5 ? id : ft < 1.5 ? vec2(floor(id.x / 4.0), id.y) : vec2(floor(id.x / 12.0), id.y);
     // Floors lit or dark as wholes (an office's lights are on or off), a few windows the other way: calm bands, not
     // a speckle of random windows (the user: "less noisy").
@@ -179,14 +185,18 @@ void main() {
     float lit = step(h21(lid + seed * 71.3), mix(0.05, 0.88, floorLit));
     float ci = h21(vec2(band, seed * 3.7 + id.x * 0.05));
     vec3 wc = winOf(ci);
-    wc *= 0.5 + 0.25 * h21(id * 1.7 + seed);
+    wc *= 0.3 + 0.2 * h21(id * 1.7 + seed);
     float lod = smoothstep(0.3, 0.9, max(fw.x, fw.y));
-    vec3 avg = winAvg() * min(pLit, 1.0) * 0.21;
+    vec3 avg = winAvg() * min(pLit, 1.0) * 0.12;
     vec3 fac = ft > 1.5 ? vec3(0.008, 0.012, 0.022) : vec3(0.006, 0.007, 0.012);
     col = fac + mix(wc * lit * win, avg * (ft > 1.5 ? 0.6 : 1.0), lod);
     col += STREET * exp(-vW.y / 260.0) * 0.07;
+    // (LOW: no panel seams, neon bands or screens — the near facades fill most of its frame.)
+    #ifndef CITY_LOW
     col += vec3(0.01, 0.012, 0.02) * aline(mod(vF.x + 0.5 * vF.z, 36.0) - 18.0, 1.0);
-    if (h11(seed * 17.0) < 0.5) col += neonOf(h11(seed * 19.0)) * aline(edgeD - 2.0, 1.1) * 1.3;
+    #endif
+    if (h11(seed * 17.0) < 0.2) col += neonOf(h11(seed * 19.0)) * aline(edgeD - 2.0, 1.1) * 1.3;
+    #ifndef CITY_LOW
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
       if (h11(seed * 29.0 + fi * 3.1) < 0.45) {
@@ -194,9 +204,11 @@ void main() {
         col += neonOf(h11(seed * 53.0 + fi)) * aline(vF.y - y, 1.6) * 1.1;
       }
     }
-    // Shopfronts: the foot of a podium lit warm.
-    if (style > 0.5 && vF.y < 24.0) col = mix(col, vec3(1.0, 0.7, 0.45) * (0.6 + 0.8 * h21(vec2(floor(vF.x / 30.0), seed))), 0.55);
+    #endif
+    // Shopfronts: the foot of every building lit, warm or in its district's neon.
+    if (vF.y < 22.0) { float sh = h21(vec2(floor((vF.x + 0.5 * vF.z) / 30.0), seed)); col = mix(col, (sh < 0.55 ? winOf(0.3) * 0.45 : neonOf(sh * 3.7) * 0.32) * step(0.3, sh), 0.6); }
     // A giant screen on one face of a tower.
+    #ifndef CITY_LOW
     if (scr > 0.5 && style < 0.5) {
       float h0 = min(120.0 + vSize.y * 0.08, 400.0), h1 = h0 + min(vSize.y * 0.35, 760.0), hw = vF.z * 0.38;
       float fs = h11(seed * 3.3);
@@ -211,6 +223,7 @@ void main() {
         col = sc + vec3(1.0) * aline(min(min(s.x, 1.0 - s.x) * 2.0 * hw, min(s.y, 1.0 - s.y) * (h1 - h0)), 2.0) * 0.6;
       }
     }
+    #endif
   }
   gl_FragColor = vec4(applyFog(col, vW), 1.0);
 }`
@@ -223,7 +236,8 @@ void main() {
   float seed = vMeta.x, style = vMeta.y;
   gD = floor(vMeta.z / 2.0);
   vec3 col;
-  if (style > 10.5) col = vec3(1.0, 0.5, 0.13) * 4.0;
+  if (style > 11.5) col = vec3(0.02) + neonOf(h11(seed * 9.0)) * 0.5;
+  else if (style > 10.5) col = vec3(1.0, 0.5, 0.13) * 4.0;
   else if (style > 9.5) col = vec3(0.02);
   else if (style > 8.5) col = vec3(0.012, 0.011, 0.014);
   else if (style > 7.5) col = vec3(1.0, 0.45, 0.12) * 0.8;
@@ -237,7 +251,7 @@ void main() {
     float pb = h21(vec2(band, seed * 13.1));
     col = vec3(0.007) + winAvg() * 0.063 * (pb < 0.3 ? 0.2 : pb > 0.82 ? 2.0 : 1.0);
     float edgeD = min(vF.x + 0.5 * vF.z, 0.5 * vF.z - vF.x);
-    if (h11(seed * 17.0) < 0.5) col += neonOf(h11(seed * 19.0)) * aline(edgeD - 2.0, 1.1) * 1.3;
+    if (h11(seed * 17.0) < 0.2) col += neonOf(h11(seed * 19.0)) * aline(edgeD - 2.0, 1.1) * 1.3;
   }
   gl_FragColor = vec4(applyFog(col, vW), 1.0);
 }`
@@ -360,6 +374,14 @@ void main() {
   gl_FragColor = vec4(c * exp(-k * k), 1.0);
 }`
 
+/** Upload only the instances in use (the arrays are sized for the most there can be: whole, they were ~1.6 MB a block
+ *  crossing — about once a second at Mach 8 — and Firefox stuttered on it). */
+function upload(a: THREE.InstancedBufferAttribute, n: number): void {
+  a.clearUpdateRanges()
+  a.addUpdateRange(0, Math.max(1, n) * a.itemSize)
+  a.needsUpdate = true
+}
+
 class LampSet {
   readonly mesh: THREE.Mesh
   private readonly g = new THREE.InstancedBufferGeometry()
@@ -383,7 +405,7 @@ class LampSet {
     this.b[k * 2] = l[o + 4]; this.b[k * 2 + 1] = l[o + 5]
   }
   commit(): void {
-    for (const n of ['iLamp', 'iLamp2']) (this.g.getAttribute(n) as THREE.InstancedBufferAttribute).needsUpdate = true
+    for (const n of ['iLamp', 'iLamp2']) upload(this.g.getAttribute(n) as THREE.InstancedBufferAttribute, this.n)
     this.g.instanceCount = this.n
   }
 }
@@ -414,7 +436,7 @@ class SignSet {
     A.meta[k * 4] = s[o + 7]; A.meta[k * 4 + 1] = s[o + 8]; A.meta[k * 4 + 2] = s[o + 9]; A.meta[k * 4 + 3] = s[o + 10]
   }
   commit(): void {
-    for (const n of ['iPos', 'iSize', 'iRight', 'iMeta']) (this.g.getAttribute(n) as THREE.InstancedBufferAttribute).needsUpdate = true
+    for (const n of ['iPos', 'iSize', 'iRight', 'iMeta']) upload(this.g.getAttribute(n) as THREE.InstancedBufferAttribute, this.n)
     this.g.instanceCount = this.n
   }
 }
@@ -445,7 +467,7 @@ class Set {
     this.meta[k * 4] = b[o + 7]; this.meta[k * 4 + 1] = b[o + 8]; this.meta[k * 4 + 2] = b[o + 9]; this.meta[k * 4 + 3] = b[o + 4]
   }
   commit(): void {
-    for (const a of ['iPos', 'iSize', 'iYaw', 'iMeta']) (this.g.getAttribute(a) as THREE.InstancedBufferAttribute).needsUpdate = true
+    for (const a of ['iPos', 'iSize', 'iYaw', 'iMeta']) upload(this.g.getAttribute(a) as THREE.InstancedBufferAttribute, this.n)
     this.g.instanceCount = this.n
   }
 }
@@ -465,6 +487,9 @@ export class CityView {
   /** Blocks drawn in all (± cells): fewer on LOW. */
   private farR = FAR
   private low = false
+  private nearMat!: THREE.ShaderMaterial
+  private farDue = false
+  private scan = 0
   private ci = 1e9
   private cj = 1e9
   private readonly uv = { u: 0, v: 0 }
@@ -472,6 +497,7 @@ export class CityView {
     const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
     const mk = (fs: string) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uT: this.uT } })
     const nearMat = mk(FS_NEAR), farMat = mk(FS_FAR)
+    this.nearMat = nearMat
     this.near = new Set(MAX_NEAR, nearMat, box)
     this.far = new Set(MAX_FAR, farMat, box)
     // The old town's roofs: a gabled prism, its ridge along its own z, the eaves at y 0 and the ridge at 1.
@@ -495,10 +521,12 @@ export class CityView {
     for (const m of [this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh]) m.layers.enable(CITY_LAYER)
     this.group.name = 'city'
   }
-  /** LOW: the city drawn to ±6 cells, not 8 (past ~20 km it is most of the way into the haze), lanterns to 2.5 km and
-   *  signs to 4.5 km (each a few pixels past that). */
+  /** LOW: the city drawn to ±5 cells, not 8 (past ~18 km it is most of the way into the haze), whole blocks two round,
+   *  a simpler facade near, lanterns and signs from fewer blocks. */
   setLow(low: boolean): void {
-    this.farR = low ? 6 : FAR
+    this.farR = low ? 5 : FAR
+    // (A define, not a uniform: a branch the shader still carries costs a software renderer all the same.)
+    if (low !== !!this.nearMat.defines.CITY_LOW) { if (low) this.nearMat.defines.CITY_LOW = 1; else delete this.nearMat.defines.CITY_LOW; this.nearMat.needsUpdate = true }
     this.uLampCull.value = low ? 2000 : 5000
     this.low = low
     this.uSignCull.value = low ? 4500 : 8000
@@ -508,27 +536,51 @@ export class CityView {
     this.uT.value = time
     uvOf(cam.x, cam.z, this.uv)
     const ci = Math.floor(this.uv.u / CELL), cj = Math.floor(this.uv.v / CELL)
-    if (ci === this.ci && cj === this.cj) return
-    this.ci = ci; this.cj = cj
-    this.near.n = 0; this.far.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.roofFar.n = 0; this.lamps.n = 0; this.holos.n = 0
-    for (let i = ci - this.farR; i <= ci + this.farR; i++) for (let j = cj - this.farR; j <= cj + this.farR; j++) {
-      const m = blockAll(i, j), near = Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= NEAR
-      const s = near ? this.near : this.far, rs = near ? this.roofNear : this.roofFar
-      // (Far, only what stands over 250 m: the low fronts and their roofs are hidden there by the haze and the street
-      //  walls in front — the old town's thousands of them were half of LOW's frame.)
-      for (let o = 0; o < m.b.length; o += B) if (near || m.b[o + 6] > 250) s.push(m.b, o)
-      // (LOW: roofs only within two blocks — from up on the expressway the old town's thousand roofs were a seventh of
-      //  the frame.)
-      if (near && (!this.low || Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= 2)) for (let o = 0; o < m.roof.length; o += B) rs.push(m.roof, o)
-      if (near) {
-        // (LOW: signs from two blocks round, lanterns from the one you're in and those touching it — a software
-        //  renderer pays per instance drawn, culled or not: 4,500 lanterns were a fifth of SKYWAY's frame.)
-        const d = Math.max(Math.abs(i - ci), Math.abs(j - cj))
-        if (!this.low || d <= 2) for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
-        if (!this.low || d <= 1) for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o)
-        for (let o = 0; o < m.holo.length; o += S) this.holos.push(m.holo, o)
-      }
+    if (ci !== this.ci || cj !== this.cj) {
+      // Into another block: the near blocks now; the far ones the next frame (a block stale at 12+ km for one frame
+      // shows nothing) — a crossing's work split over two frames.
+      this.ci = ci; this.cj = cj
+      this.rebuildNear()
+      this.farDue = true
+      return
     }
-    this.near.commit(); this.far.commit(); this.signs.commit(); this.roofNear.commit(); this.roofFar.commit(); this.lamps.commit(); this.holos.commit()
+    if (this.farDue) { this.farDue = false; this.rebuildFar(); return }
+    // A spare frame: make a couple of the blocks just past the drawn square (where you're headed or not), so a
+    // crossing finds them made.
+    const R = this.farR + 1, side = 2 * R + 1
+    for (let made = 0, tries = 0; made < 2 && tries < 24; tries++) {
+      const q = this.scan++ % (side * side), i = ci - R + (q % side), j = cj - R + Math.floor(q / side)
+      if (!hasBlock(i, j)) { blockAll(i, j); made++ }
+    }
+  }
+  private rebuildNear(): void {
+    const ci = this.ci, cj = this.cj
+    this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0
+    // (LOW: whole blocks only two round — full blocks doubled LOW's frame; the third ring is drawn as skyline.)
+    const N = this.low ? NEAR - 1 : NEAR
+    for (let i = ci - N; i <= ci + N; i++) for (let j = cj - N; j <= cj + N; j++) {
+      const m = blockAll(i, j), d = Math.max(Math.abs(i - ci), Math.abs(j - cj))
+      for (let o = 0; o < m.b.length; o += B) this.near.push(m.b, o)
+      // (LOW: roofs only within two blocks — from up on the expressway the old town's thousand roofs were a seventh of
+      //  the frame; signs from two blocks round, lanterns from the one you're in and those touching it — a software
+      //  renderer pays per instance drawn, culled or not.)
+      if (!this.low || d <= 2) for (let o = 0; o < m.roof.length; o += B) this.roofNear.push(m.roof, o)
+      if (!this.low || d <= 2) for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
+      if (!this.low || d <= 1) for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o)
+      for (let o = 0; o < m.holo.length; o += S) this.holos.push(m.holo, o)
+    }
+    this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit()
+  }
+  private rebuildFar(): void {
+    const ci = this.ci, cj = this.cj
+    this.far.n = 0; this.roofFar.n = 0
+    for (let i = ci - this.farR; i <= ci + this.farR; i++) for (let j = cj - this.farR; j <= cj + this.farR; j++) {
+      if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= (this.low ? NEAR - 1 : NEAR)) continue
+      // (Far, only each block's skyline — its tallest, src/citylayout.ts farMin: the rest is behind them or in the haze.)
+      const m = blockAll(i, j)
+      const cut = this.low ? m.farMinLow : m.farMin
+      for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= cut) this.far.push(m.b, o)
+    }
+    this.far.commit(); this.roofFar.commit()
   }
 }
