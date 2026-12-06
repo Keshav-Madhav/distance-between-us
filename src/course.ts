@@ -13,7 +13,7 @@ const CURT = BIOME === 'ice' ? [1.3, 0.6, 0.15] : [0.2, 1.4, 2.0]
 import { patchStandard, SKY_FOG_ONLY } from './shaders'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { AVA_FLANK, AVA_FLOOR, AVA_HALF, AVA_LIPS, AVA_WALL, AVA_XAT, AVALANCHE_TOP } from './avashape'
-import { avenueX, streetLoop, warpX } from './citylayout'
+import { avenueX, SKY_JS, SKY_R, streetLoop, warpX } from './citylayout'
 export { AVA_LIPS, AVALANCHE_TOP } from './avashape'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -913,7 +913,17 @@ export const RAINLINE: CourseDef = {
   gateEvery: 5000, gateHalf: 620, clearance: 900, wear: 0, tightR: 1500,
   jumps: [], whoops: [], padEvery: 7000, spireGap: () => null, rockGateP: 0, seed: 223, sections: [],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, ORBIT, AURORA]
+/** YAKOU: SKYWAY — one lap of the expressway (src/citylayout.ts SKY_JS): a 113 km ring of deck 240 m up over four
+ *  avenues, across downtown, the old town and the rain quarter; barriers both sides, lamps on the median, 1.5 km
+ *  bends you brake for. Its deck is the ground while you race it (terrain.ts DECK). */
+const skyPath = streetLoop(SKY_JS, SKY_R)
+export const SKYWAY: CourseDef = {
+  id: 'skyway', name: 'SKYWAY', blurb: 'LOOP · THE EXPRESSWAY · 240 M UP · ACROSS THE DISTRICTS',
+  km: Math.round(loopLength(skyPath) / 100) / 10, loop: skyPath,
+  gateEvery: 6000, gateHalf: 190, clearance: 600, wear: 0, tightR: 1300,
+  jumps: [], whoops: [], padEvery: 8000, spireGap: () => null, rockGateP: 0, seed: 227, sections: [],
+}
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 
@@ -1503,8 +1513,9 @@ export class Course {
    * ~250 m), G = scorch lanes (broken streaks from a thousand exhausts). Box = (minX, minZ, w, h).
    */
   wearTexture(): { tex: THREE.Texture; box: THREE.Vector4 } {
-    // (An ORBIT race wears no ground.)
-    if (this.def.air) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return { tex: t, box: new THREE.Vector4(0, 0, 1, 1) } }
+    // (An ORBIT race wears no ground; nor do YAKOU's (wear 0): their streets never read it, and its 8192² canvas was
+    //  ~256 MB of texture for nothing — enough for a software renderer to lose its context.)
+    if (this.def.air || this.def.wear === 0) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return { tex: t, box: new THREE.Vector4(0, 0, 1, 1) } }
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
     for (let i = 0; i < this.n; i++) { x0 = Math.min(x0, this.px[i]); x1 = Math.max(x1, this.px[i]); z0 = Math.min(z0, this.pz[i]); z1 = Math.max(z1, this.pz[i]) }
     const m = 700

@@ -93,7 +93,7 @@ function rng(seed: number): () => number {
 export const B = 10
 /** style: 0 a tower, 1 a podium (shopfronts), 2 a crown (lit top), 3 a torii (vermilion), 4 an old town's wood front,
  *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
-export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6 } as const
+export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11 } as const
 /** A sign: stride S — x, y, z (its centre), w, h, rx, rz (its width's direction), cell (the word, signs.png), style
  *  (0 neon letters on dark, 1 a lightbox, 2 a screen), seed, colour index, kind (0 on a wall, 1 a blade sticking out).
  *  The rain quarter's holograms use the same layout. */
@@ -261,6 +261,30 @@ function makeBlock(i: number, j: number): Block {
     }
   }
   overLine('u'); overLine('v')
+  // The expressway's pieces whose middles fall in this block (its deck crosses the lines; each piece is one block's).
+  {
+    const segs = DECK_SEGS.get(mod(i, NC) * 1000 + mod(j, NC))
+    if (segs) {
+      const ou = (i - mod(i, NC)) * CELL, ov = (j - mod(j, NC)) * CELL, A = { x: 0, z: 0 }, Bp = { x: 0, z: 0 }
+      for (const g of segs) {
+        xzOf(g.u0 + ou, g.v0 + ov, A); xzOf(g.u1 + ou, g.v1 + ov, Bp)
+        const dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz)
+        const cx = (A.x + Bp.x) / 2, cz = (A.z + Bp.z) / 2, ax = Math.cos(yaw), az = -Math.sin(yaw), tx = dx / L, tz = dz / L
+        // (Each piece a little long: the bends' pieces overlap at their outer edge, not gap.)
+        out.push(cx, cz, DECK_HALF, L / 2 + 10, yaw, DECK_Y - DECK_T, DECK_Y, r(), Style.Deck, flagsOf(false))
+        for (const sd of [-1, 1]) out.push(cx + ax * sd * (DECK_HALF - 3), cz + az * sd * (DECK_HALF - 3), 3, L / 2 + 10, yaw, DECK_Y, DECK_Y + 8, r(), Style.Barrier, flagsOf(false))
+        // Lamps along both edges every 160 m, the sides staggered, each arm reaching over the lanes (the deck is one-way,
+        // no median: the race's line runs down its middle — lamps there were posts in the way); pillars every 640 m.
+        for (let sl = Math.ceil(g.s0 / 80) * 80; sl < g.s1; sl += 80) {
+          const f = (sl - g.s0) / (g.s1 - g.s0) - 0.5, px = cx + tx * f * L, pz = cz + tz * f * L
+          const sd = Math.round(sl / 80) % 2 === 0 ? 1 : -1, e = DECK_HALF - 12
+          out.push(px + ax * sd * e, pz + az * sd * e, 1.4, 1.4, yaw, DECK_Y, DECK_Y + 30, r(), Style.Post, flagsOf(false))
+          out.push(px + ax * sd * (e - 14), pz + az * sd * (e - 14), 14, 1.2, yaw, DECK_Y + 28.6, DECK_Y + 30, r(), Style.Lamp, flagsOf(false))
+          if (Math.round(sl) % 640 === 0) for (const q of [-1, 1]) out.push(px + ax * q * 150, pz + az * q * 150, 22, 22, yaw, 0, DECK_Y - DECK_T, r(), Style.Post, flagsOf(false))
+        }
+      }
+    }
+  }
   const done = (): Block => ({ b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), d: D })
   // A few blocks are open: a plaza with a low hall or two (room to drive round, and to breathe).
   if (r() < (BAY ? 0.12 : 0.05)) {
@@ -326,6 +350,58 @@ function makeBlock(i: number, j: number): Block {
   return done()
 }
 
+// ---------- the expressway (docs/YAKOU.md): a ring of deck 380 m up over four avenues ----------
+
+/** The ring: the junctions it turns at (cells; corners rounded with SKY_R), its deck's height, its half-width. */
+export const SKY_JS: [number, number][] = [[12, 12], [20, 12], [20, 20], [12, 20]]
+export const SKY_R = 1500, DECK_Y = 240, DECK_HALF = 240, DECK_T = 30
+const SKY_C = [16 * CELL, 16 * CELL], SKY_B = [4 * CELL, 4 * CELL]
+/** Signed distance (m, in street coordinates) from (u, v) to the ring's centre line: |d| < DECK_HALF is on the deck.
+ *  (A rounded square: the course's own line, streetLoop(SKY_JS, SKY_R), is exactly it.) */
+export function skyDist(u: number, v: number): number {
+  // (Its nearest copy in the 288 km wrap.)
+  const W = NC * CELL
+  let px = u - SKY_C[0], pz = v - SKY_C[1]
+  px -= W * Math.round(px / W); pz -= W * Math.round(pz / W)
+  const qx = Math.abs(px) - SKY_B[0] + SKY_R, qz = Math.abs(pz) - SKY_B[1] + SKY_R
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - SKY_R
+}
+/** Is (x, z) on the deck (its footprint)? */
+export function onDeck(x: number, z: number): boolean { uvOf(x, z, UVD); return Math.abs(skyDist(UVD.u, UVD.v)) < DECK_HALF }
+const UVD = { u: 0, v: 0 }
+
+// The ring's centre line in street coordinates, cut into pieces (~300 m on the straights, ~100 m on the bends), each
+// built by the block its middle falls in.
+interface DeckSeg { u0: number; v0: number; u1: number; v1: number; s0: number; s1: number }
+const DECK_SEGS = new Map<number, DeckSeg[]>()
+{
+  const n = SKY_JS.length, P = SKY_JS.map(([i, j]) => [i * CELL, j * CELL])
+  const pts: number[] = []
+  for (let k = 0; k < n; k++) {
+    const a = P[(k + n - 1) % n], c = P[k], d = P[(k + 1) % n]
+    const li = Math.hypot(c[0] - a[0], c[1] - a[1]), lo = Math.hypot(d[0] - c[0], d[1] - c[1])
+    const din = [(c[0] - a[0]) / li, (c[1] - a[1]) / li], dout = [(d[0] - c[0]) / lo, (d[1] - c[1]) / lo]
+    const turn = Math.sign(din[0] * dout[1] - din[1] * dout[0]) || 1
+    const t1 = [c[0] - din[0] * SKY_R, c[1] - din[1] * SKY_R]
+    const cx = t1[0] - din[1] * turn * SKY_R, cz = t1[1] + din[0] * turn * SKY_R
+    const a0 = Math.atan2(t1[1] - cz, t1[0] - cx)
+    for (let q = 0; q <= 24; q++) { const ang = a0 + (turn * Math.PI * q) / 48; pts.push(cx + Math.cos(ang) * SKY_R, cz + Math.sin(ang) * SKY_R) }
+  }
+  const N = pts.length / 2
+  let s0 = 0
+  for (let q = 0; q < N; q++) {
+    const ax = pts[q * 2], az = pts[q * 2 + 1], bx = pts[((q + 1) % N) * 2], bz = pts[((q + 1) % N) * 2 + 1]
+    const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.round(L / 300))
+    for (let r = 0; r < m; r++) {
+      const seg: DeckSeg = { u0: ax + ((bx - ax) * r) / m, v0: az + ((bz - az) * r) / m, u1: ax + ((bx - ax) * (r + 1)) / m, v1: az + ((bz - az) * (r + 1)) / m, s0: s0 + (L * r) / m, s1: s0 + (L * (r + 1)) / m }
+      const key = Math.floor((seg.u0 + seg.u1) / 2 / CELL) * 1000 + Math.floor((seg.v0 + seg.v1) / 2 / CELL)
+      const list = DECK_SEGS.get(key) ?? []
+      list.push(seg); DECK_SEGS.set(key, list)
+    }
+    s0 += L
+  }
+}
+
 // ---------- routes (YAKOU's courses: src/course.ts) ----------
 
 /** A route through the street lattice: the junctions (i, j) it turns at, in order (each leg along one line), the
@@ -381,8 +457,10 @@ const UV = { u: 0, v: 0 }
 /** Calls f(b, o) for every part within `range` (m) of (x, z) — over the blocks round it. */
 function eachNear(x: number, z: number, range: number, f: (b: Float32Array, o: number) => void): void {
   uvOf(x, z, UV)
-  const i0 = Math.floor((UV.u - range) / CELL), i1 = Math.floor((UV.u + range) / CELL)
-  const j0 = Math.floor((UV.v - range) / CELL), j1 = Math.floor((UV.v + range) / CELL)
+  // (+350 m: an expressway piece belongs to the block its middle is in, and reaches ~310 m over the line.)
+  const R = range + 350
+  const i0 = Math.floor((UV.u - R) / CELL), i1 = Math.floor((UV.u + R) / CELL)
+  const j0 = Math.floor((UV.v - R) / CELL), j1 = Math.floor((UV.v + R) / CELL)
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
     const b = block(i, j)
     for (let o = 0; o < b.length; o += B) f(b, o)

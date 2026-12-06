@@ -9,7 +9,7 @@ import { CITY_LAYER } from './cityreflect'
 
 /** Blocks drawn with their whole facades (± cells round the camera), and in all (past that the haze has them). */
 const NEAR = 3, FAR = 8
-const MAX_NEAR = 2000, MAX_FAR = 9000, MAX_SIGNS = 7000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
+const MAX_NEAR = 4500, MAX_FAR = 9000, MAX_SIGNS = 7000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
 
 const VS = /* glsl */ `
 ${WORLD_GLSL}
@@ -100,10 +100,32 @@ void main() {
   vec3 N = normalize(vN);
   vec3 col;
   float edgeD = min(vF.x + 0.5 * vF.z, 0.5 * vF.z - vF.x);
-  if (style > 8.5) {
+  if (style > 10.5) {
+    // The expressway's lamp heads: sodium, bright underneath.
+    col = vec3(1.0, 0.5, 0.13) * (vF.w < -0.5 ? 5.0 : 1.2);
+  } else if (style > 9.5) {
+    // Posts and pillars: dark concrete, the street's light on their feet.
+    col = vec3(0.02, 0.019, 0.022) + STREET * exp(-vW.y / 200.0) * 0.05;
+  } else if (style > 8.5) {
     // A tiled roof: dark tiles in rows down the slope, the eaves' lanterns lighting its edge.
     col = vec3(0.012, 0.012, 0.016) * (0.7 + 0.3 * aline(fract(vLp.y / 3.0) - 0.5, 0.2));
     col += vec3(1.0, 0.35, 0.1) * 0.3 * exp(-max(vLp.y, 0.0) / 6.0);
+  } else if (style > 7.5) {
+    // The expressway's barriers: concrete, a strip of orange light along the face to the road.
+    col = vec3(0.03, 0.028, 0.032) + vec3(1.0, 0.45, 0.12) * 2.4 * aline(vF.y - 4.0, 0.6);
+  } else if (style > 6.5) {
+    // The expressway's deck: asphalt with its lanes on top (dashes on a 400 m beat, a double line on the median, white
+    // edges), its concrete side with a line of light, lit underneath.
+    if (vF.w > 0.5) {
+      float along = dot(vW.xz, vec2(sin(vMeta.w), cos(vMeta.w))), aax = abs(vLp.x);
+      col = vec3(0.018, 0.018, 0.022) * (0.8 + 0.4 * h21(floor(vW.xz / 3.0)));
+      col += vec3(0.85) * 0.55 * aline(mod(vLp.x + 30.0, 60.0) - 30.0, 0.6) * step(fract(along / 400.0), 0.6) * step(40.0, aax) * step(aax, vSize.x * 0.5 - 30.0);
+      col += vec3(0.85) * 0.5 * aline(aax, 0.6) * step(fract(along / 400.0 + 0.5), 0.6);
+      col += vec3(1.0) * 0.7 * aline(aax - vSize.x * 0.5 + 15.0, 0.8);
+      // (The edge lamps' light, pooled on the lanes under their arms.)
+      col += vec3(1.0, 0.5, 0.15) * 0.05 * exp(-(vSize.x * 0.5 - aax) / 50.0);
+    } else if (vF.w < -0.5) col = vec3(0.012) + vec3(1.0, 0.6, 0.25) * 1.5 * aline(mod(vLp.z, 50.0) - 25.0, 2.0) * aline(abs(vLp.x) - vSize.x * 0.3, 3.0);
+    else col = vec3(0.022, 0.022, 0.026) + vec3(1.0, 0.95, 0.85) * 1.6 * aline(vF.y - vSize.y + 4.0, 1.0);
   } else if (style > 5.5) {
     // The bay's slabs: dark glass, a grid of LED dots lit in runs, a line of light at some floors.
     if (abs(vF.w) > 0.5) col = vec3(0.006, 0.008, 0.014);
@@ -201,7 +223,11 @@ void main() {
   float seed = vMeta.x, style = vMeta.y;
   gD = floor(vMeta.z / 2.0);
   vec3 col;
-  if (style > 8.5) col = vec3(0.012, 0.011, 0.014);
+  if (style > 10.5) col = vec3(1.0, 0.5, 0.13) * 4.0;
+  else if (style > 9.5) col = vec3(0.02);
+  else if (style > 8.5) col = vec3(0.012, 0.011, 0.014);
+  else if (style > 7.5) col = vec3(1.0, 0.45, 0.12) * 0.8;
+  else if (style > 6.5) col = vF.w > 0.5 ? vec3(0.02) : vec3(0.022) + vec3(1.0, 0.95, 0.85) * 1.6 * aline(vF.y - vSize.y + 4.0, 1.0);
   else if (style > 3.5 && style < 5.5) col = abs(vF.w) > 0.5 ? vec3(0.01) : vec3(0.02, 0.01, 0.006) + vec3(1.0, 0.55, 0.24) * 0.06;
   else if (style > 2.5 && style < 3.5) col = vec3(0.8, 0.07, 0.015) * 0.5;
   else if (style > 1.5 && style < 2.5) col = neonOf(h11(seed * 7.0)) * 0.9;
@@ -285,7 +311,8 @@ void main() {
   vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   float s = iLamp.w;
   // (Past 5 km a lantern is under a pixel: gone, not drawn as a speck — 10,000 of them were a third of LOW's frame.)
-  if (length(iLamp.xyz - cameraPosition) > uLampCull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vCol = 0.0; vW = vec3(0.0); return; }
+  // (LOW: every other one too.)
+  if (length(iLamp.xyz - cameraPosition) > uLampCull || (uLampCull < 3000.0 && gl_InstanceID % 2 == 1)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vCol = 0.0; vW = vec3(0.0); return; }
   vec3 w = iLamp.xyz + right * position.x * s * 1.2 + up * position.y * s * 1.6;
   vUv = position.xy * vec2(1.2, 1.6); vCol = iLamp2.x; vW = w;
   float d = length(w.xz - cameraPosition.xz);
@@ -437,6 +464,7 @@ export class CityView {
   private readonly uSignCull = { value: 8000 }
   /** Blocks drawn in all (± cells): fewer on LOW. */
   private farR = FAR
+  private low = false
   private ci = 1e9
   private cj = 1e9
   private readonly uv = { u: 0, v: 0 }
@@ -471,7 +499,8 @@ export class CityView {
    *  signs to 4.5 km (each a few pixels past that). */
   setLow(low: boolean): void {
     this.farR = low ? 6 : FAR
-    this.uLampCull.value = low ? 2500 : 5000
+    this.uLampCull.value = low ? 2000 : 5000
+    this.low = low
     this.uSignCull.value = low ? 4500 : 8000
     this.ci = 1e9
   }
@@ -488,10 +517,15 @@ export class CityView {
       // (Far, only what stands over 250 m: the low fronts and their roofs are hidden there by the haze and the street
       //  walls in front — the old town's thousands of them were half of LOW's frame.)
       for (let o = 0; o < m.b.length; o += B) if (near || m.b[o + 6] > 250) s.push(m.b, o)
-      if (near) for (let o = 0; o < m.roof.length; o += B) rs.push(m.roof, o)
+      // (LOW: roofs only within two blocks — from up on the expressway the old town's thousand roofs were a seventh of
+      //  the frame.)
+      if (near && (!this.low || Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= 2)) for (let o = 0; o < m.roof.length; o += B) rs.push(m.roof, o)
       if (near) {
-        for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
-        for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o)
+        // (LOW: signs from two blocks round, lanterns from the one you're in and those touching it — a software
+        //  renderer pays per instance drawn, culled or not: 4,500 lanterns were a fifth of SKYWAY's frame.)
+        const d = Math.max(Math.abs(i - ci), Math.abs(j - cj))
+        if (!this.low || d <= 2) for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
+        if (!this.low || d <= 1) for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o)
         for (let o = 0; o < m.holo.length; o += S) this.holos.push(m.holo, o)
       }
     }

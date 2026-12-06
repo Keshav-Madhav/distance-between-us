@@ -36,7 +36,7 @@ import { Scatter } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BIOME, biomeOf, type Biome, CRATER_U, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
 import { MOON_KEEP, MOON_LAYERS_U, MOONS_PER_WORLD } from './moons'
@@ -3052,6 +3052,8 @@ void (async () => {
 })()
 
 function startRace(): void {
+  // (SKYWAY: its deck is the ground while you race it — terrain.ts DECK.)
+  DECK.on = course.def.id === 'skyway'
   // (A restart — from a race, not the menu: AVALANCHE's intro cut short.)
   const restart = mode === 'race'
   // Your steering assist (a replay may have flown with its own) — and the menu shows it again.
@@ -3121,6 +3123,7 @@ function startRace(): void {
 function startHunt(): void {
   ;(document.activeElement as HTMLElement | null)?.blur?.() // (see Input: a focused START restarted the run on Space)
   freeOff()
+  DECK.on = false
   // (The gorge's land is ground in the air too: its massif, its plateaus.)
   if (canyon) flight.ground = (x, z) => world.surfaceAt(x, z, flight.pos.y)
   applyPending()
@@ -3292,6 +3295,7 @@ function freeOff(): void {
 }
 function startFree(): void {
   UP_REF.set(0, 1, 0); FLY_LEVEL.k = 1
+  DECK.on = false
   ;(document.activeElement as HTMLElement | null)?.blur?.() // (see Input: a focused START restarted the run on Space)
   freeOff()
   applyPending()
