@@ -190,7 +190,8 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
             vec2 wg = vec2(az / cw * 6.0, d.y * 1600.0);
             float wl = step(0.82, hash12(floor(wg))) * step(0.25, fract(wg.x)) * step(0.3, fract(wg.y));
             vec3 sil = vec3(0.02, 0.01, 0.035) + vec3(1.0, 0.6, 0.7) * wl * 0.25;
-            c = mix(c, mix(sil, skyColor(vec3(d.x, 0.0, d.z)), 0.55), smoothstep(0.0, 0.002, hgt - d.y));
+            // (Mostly the haze: darker than the hazed towers in front of it, it read as nearer than they were.)
+            c = mix(c, mix(sil, skyColor(vec3(d.x, 0.0, d.z)), 0.8), smoothstep(0.0, 0.002, hgt - d.y));
           }
         }
         #endif
@@ -502,14 +503,16 @@ uniform float uCityReflOn;
 // The city in the wet street (src/cityreflect.ts's mirror): smeared down the screen by the road's roughness, the sky's
 // glow wherever no building is.
 vec3 cityRefl(vec3 w, vec3 sky, float rough) {
-  if (uCityReflOn < 0.5) return sky;
+  // (Without the mirror — LOW, MEDIUM — the sky's glow alone, dimmed: on a wet road at a glancing angle it was a flat
+  //  glowing magenta plane.)
+  if (uCityReflOn < 0.5) return sky * 0.35;
   vec4 p = uCityReflM * vec4(w, 1.0);
   vec2 uv = p.xy / p.w;
   vec4 acc = vec4(0.0);
-  float ws = 0.0;
+  float ws = 0.0, lod = log2(1.0 + rough * 260.0);
   for (int i = -2; i <= 2; i++) {
-    float o = float(i) * 0.5, wt = 1.0 - abs(o) * 0.5;
-    acc += texture2D(tCityRefl, uv + vec2(0.0, o * rough)) * wt; ws += wt;
+    float o = float(i) * 0.35, wt = 1.0 - abs(o) * 0.6;
+    acc += texture2D(tCityRefl, uv + vec2(0.0, o * rough), lod) * wt; ws += wt;
   }
   acc /= ws;
   return mix(sky, acc.rgb, clamp(acc.a, 0.0, 1.0));
@@ -589,11 +592,16 @@ vec3 cityGround(vec3 w) {
       vec2 sdir = sp > 1.0 ? uCityVel / sp : vec2(0.0, 1.0);
       float bl = min(sp * 0.016, 45.0);
       vec3 acc = vec3(0.0);
+      // (LOW: one sample, its pattern's contrast eased with speed instead — five were a weak GPU's ground cost ×5.)
+      #ifdef CITY_LOW
+      acc = mix(cityRoad(p, across, along), vec3(1.0, 0.2, 0.05), min(0.8, bl / 30.0));
+      #else
       for (int k = 0; k < 5; k++) {
         vec2 off = sdir * bl * (float(k) * 0.25 - 0.5);
         acc += cityRoad(p + off, across + (alongU ? off.x : off.y), along + (alongU ? off.y : off.x));
       }
       acc *= 0.2;
+      #endif
       // Headlights: a pool ahead of the craft, widening with distance; the hover glow under it; the city's own glow.
       vec2 rc = p - uCraft.xz;
       float fwdD = dot(rc, uFwd), latD = dot(rc, vec2(uFwd.y, -uFwd.x)), sw = 9.0 + 0.32 * max(fwdD, 0.0);
@@ -634,11 +642,14 @@ vec3 cityGround(vec3 w) {
 }
 `
 
+/** Every ground material YAKOU's street is drawn with. */
+const CITY_GROUND_MATS: THREE.ShaderMaterial[] = []
+
 function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false, plain = false): THREE.ShaderMaterial {
   const defines: Record<string, number> = mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {}
   if (skirt) defines.SKIRT = 1
   if (plain) defines.FARPLAIN = 1
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
     uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
@@ -1508,6 +1519,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         gl_FragColor = vec4(col, 1.0);
       }`,
   })
+  // (YAKOU's street: switched to its LOW build with the rest of the ground — World.setTerrainLow.)
+  if (CITY) CITY_GROUND_MATS.push(mat)
+  return mat
 }
 
 // ───────────────────────────── pebbles (shader-wrapped) ─────────────────────────────
@@ -2848,6 +2862,8 @@ export class World {
   /** The ground's fine layers: 1 all, 0.5 MEDIUM's, 0 LOW's (a uniform: nothing recompiles). */
   setGroundDetail(v: number): void { this.ground.uDetail.value = v }
   setTerrainLow(low: boolean): void {
+    // (YAKOU's street on LOW: a cheaper near road — a define, so the low build carries none of the full one's code.)
+    if (CITY) for (const m of CITY_GROUND_MATS) if (low !== !!m.defines.CITY_LOW) { if (low) m.defines.CITY_LOW = 1; else delete m.defines.CITY_LOW; m.needsUpdate = true }
     // (LOW: a third of the pebbles — they are placed at random, so the first third are a third as dense.)
     if (this.pebbles) this.pebbles.count = low ? 600 : 1800
     if (this.canopy) { (this.canopy.material as THREE.ShaderMaterial).uniforms.uLeaf.value = low ? 0 : 1; this.canopy.geometry = low ? this.canopy.userData.low : this.canopy.userData.full }

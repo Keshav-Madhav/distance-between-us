@@ -9,7 +9,7 @@ import { CITY_LAYER } from './cityreflect'
 
 /** Blocks drawn with their whole facades (± cells round the camera), and in all (past that the haze has them). */
 const NEAR = 3, FAR = 8
-const MAX_NEAR = 9000, MAX_FAR = 9000, MAX_SIGNS = 12000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
+const MAX_NEAR = 14000, MAX_FAR = 9000, MAX_SIGNS = 12000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
 
 const VS = /* glsl */ `
 ${WORLD_GLSL}
@@ -123,7 +123,7 @@ void main() {
     // edges), its concrete side with a line of light, lit underneath.
     if (vF.w > 0.5) {
       float along = dot(vW.xz, vec2(sin(vMeta.w), cos(vMeta.w))), aax = abs(vLp.x);
-      col = vec3(0.018, 0.018, 0.022) * (0.8 + 0.4 * h21(floor(vW.xz / 3.0)));
+      col = vec3(0.018, 0.018, 0.022) * (0.8 + 0.4 * mix(cityN(vW.xz / 3.0), 0.5, smoothstep(150.0, 700.0, length(vW - cameraPosition))));
       col += vec3(0.85) * 0.55 * aline(mod(vLp.x + 30.0, 60.0) - 30.0, 0.6) * step(fract(along / 400.0), 0.6) * step(40.0, aax) * step(aax, vSize.x * 0.5 - 30.0);
       col += vec3(0.85) * 0.5 * aline(aax, 0.6) * step(fract(along / 400.0 + 0.5), 0.6);
       col += vec3(1.0) * 0.7 * aline(aax - vSize.x * 0.5 + 15.0, 0.8);
@@ -151,7 +151,7 @@ void main() {
   } else if (style > 2.5) {
     // A torii: lacquered vermilion, floodlit from below; its top beam black.
     vec3 verm = vec3(0.8, 0.07, 0.015);
-    col = verm * (0.12 + 1.1 * exp(-vW.y / 300.0) + 0.25 * step(400.0, vW.y));
+    col = verm * (0.12 + 1.1 * exp(-vW.y / 300.0) + 0.25 * smoothstep(380.0, 520.0, vW.y)) * (0.75 + 0.25 * dot(N, normalize(vec3(0.3, 0.5, 0.8))));
     if (scr > 0.5) col = vF.w > 0.5 ? vec3(0.006) : mix(vec3(0.008), verm * 0.5, step(vLp.y, vSize.y * 0.35));
   } else if (style > 1.5) {
     // A crown: bands of light.
@@ -187,7 +187,8 @@ void main() {
     vec3 wc = winOf(ci);
     wc *= 0.3 + 0.2 * h21(id * 1.7 + seed);
     float lod = smoothstep(0.3, 0.9, max(fw.x, fw.y));
-    vec3 avg = winAvg() * min(pLit, 1.0) * 0.12;
+    // (Far, the floor bands' contrast halved: they read as grey stripes on every tower at the vanishing point.)
+    vec3 avg = winAvg() * mix(min(pLit, 1.0), 0.2, 0.5) * 0.12;
     vec3 fac = ft > 1.5 ? vec3(0.008, 0.012, 0.022) : vec3(0.006, 0.007, 0.012);
     col = fac + mix(wc * lit * win, avg * (ft > 1.5 ? 0.6 : 1.0), lod);
     col += STREET * exp(-vW.y / 260.0) * 0.07;
@@ -218,7 +219,7 @@ void main() {
         float t = uT * 0.35 + seed * 10.0;
         vec3 a = neonOf(fract(seed * 3.0)), b = neonOf(fract(seed * 3.0 + 0.5));
         float wave = 0.5 + 0.5 * sin(s.y * 6.0 + t * 3.0 + sin(s.x * 4.0 + t) * 2.0);
-        vec3 sc = mix(a, b, wave) * 0.55 * (0.75 + 0.25 * sin(vF.y * 3.0));
+        vec3 sc = mix(a, b, wave) * 0.34 * (0.75 + 0.25 * sin(vF.y * 3.0) * (1.0 - smoothstep(0.4, 1.5, fwidth(vF.y * 3.0))));
         sc += mix(a, b, 0.5) * step(0.5, h21(floor(vec2(s.x * 6.0, s.y * 10.0 - t * 2.0)))) * 0.25;
         col = sc + vec3(1.0) * aline(min(min(s.x, 1.0 - s.x) * 2.0 * hw, min(s.y, 1.0 - s.y) * (h1 - h0)), 2.0) * 0.6;
       }
@@ -247,9 +248,13 @@ void main() {
   else if (style > 1.5 && style < 2.5) col = neonOf(h11(seed * 7.0)) * 0.9;
   else if (abs(vF.w) > 0.5) col = vec3(0.008);
   else {
-    float band = floor(vF.y / 40.0);
-    float pb = h21(vec2(band, seed * 13.1));
-    col = vec3(0.007) + winAvg() * 0.063 * (pb < 0.3 ? 0.2 : pb > 0.82 ? 2.0 : 1.0);
+    // (The near facade's floor bands, hashed the same way — the swap at the near set's edge kept changing the pattern.)
+    vec3 Nf = normalize(vN);
+    float ft = floor(h11(seed * 61.0) * 3.0);
+    float band = floor(floor(vF.y / (style > 0.5 ? 9.0 : 6.5)) / (3.0 + floor(h11(seed * 5.0) * 7.0)));
+    float pb = h21(vec2(band, seed * 13.1 + Nf.x * 3.0 + Nf.z * 7.0));
+    float pLit = 0.2 * (pb < 0.35 ? 0.08 : pb > 0.85 ? 2.4 : 1.0);
+    col = vec3(0.006, 0.007, 0.012) + winAvg() * mix(min(pLit, 1.0), 0.2, 0.5) * 0.12 * (ft > 1.5 ? 0.6 : 1.0);
     float edgeD = min(vF.x + 0.5 * vF.z, 0.5 * vF.z - vF.x);
     if (h11(seed * 17.0) < 0.2) col += neonOf(h11(seed * 19.0)) * aline(edgeD - 2.0, 1.1) * 1.3;
   }
@@ -260,10 +265,12 @@ const SIGN_VS = /* glsl */ `
 ${WORLD_GLSL}
 uniform float uSignCull;
 attribute vec3 iPos; attribute vec2 iSize; attribute vec2 iRight; attribute vec4 iMeta;
-varying vec2 vUv; varying vec3 vW; varying vec4 vS; varying vec2 vSz;
+varying vec2 vUv; varying vec3 vW; varying vec4 vS; varying vec2 vSz; varying float vFade;
 void main() {
+  // (Dissolving over the last quarter of its reach — cut whole at the limit, a 500 m sign popped in and out.)
+  vFade = 1.0 - smoothstep(uSignCull * 0.72, uSignCull, length(iPos - cameraPosition));
   // (Signs past 8 km: a few pixels each in the haze — gone.)
-  if (length(iPos - cameraPosition) > uSignCull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vW = vec3(0.0); vS = vec4(0.0); vSz = vec2(0.0); return; }
+  if (length(iPos - cameraPosition) > uSignCull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vW = vec3(0.0); vS = vec4(0.0); vSz = vec2(0.0); vFade = 0.0; return; }
   vec3 w = iPos + vec3(iRight.x, 0.0, iRight.y) * position.x * iSize.x + vec3(0.0, position.y * iSize.y, 0.0);
   vUv = uv; vW = w; vS = iMeta; vSz = iSize;
   float d = length(w.xz - cameraPosition.xz);
@@ -276,7 +283,7 @@ void main() {
 const SIGN_FS = /* glsl */ `
 ${FS_HEAD}
 uniform sampler2D tSigns;
-varying vec2 vUv; varying vec4 vS; varying vec2 vSz;
+varying vec2 vUv; varying vec4 vS; varying vec2 vSz; varying float vFade;
 vec3 signCol(float i) {
   return i < 0.5 ? vec3(1.0, 0.15, 0.75) : i < 1.5 ? vec3(0.15, 0.85, 1.0) : i < 2.5 ? vec3(0.2, 0.32, 1.0) : i < 3.5 ? vec3(1.0, 0.42, 0.08) : i < 4.5 ? vec3(1.0, 0.3, 0.55) : i < 5.5 ? vec3(1.0, 0.85, 0.25) : i < 6.5 ? vec3(0.3, 1.0, 0.45) : i < 7.5 ? vec3(1.0) : vec3(1.0, 0.12, 0.08);
 }
@@ -287,7 +294,7 @@ float glyph(vec2 uv) {
   return texture2D(tSigns, a).r;
 }
 void main() {
-  if (worldCut(vW, gl_FragCoord.xy)) discard;
+  if (worldCut(vW, gl_FragCoord.xy) || ign(gl_FragCoord.xy) > vFade) discard;
   float style = vS.y, seed = vS.z;
   vec3 col = signCol(vS.w);
   vec2 uv = vUv;
@@ -306,7 +313,7 @@ void main() {
     float t = uT * 1.6 + seed * 20.0;
     vec3 bg = col * (0.35 + 0.35 * sin(uv.y * 18.0 - t * 2.0) + 0.3 * step(0.7, fract(uv.x * 3.0 + t * 0.2)));
     vec2 g2 = vec2(guv.x, fract(guv.y + floor(t * 0.5) * 0.25));
-    c = bg * (0.82 + 0.18 * sin(vW.y * 2.2)) + vec3(1.0) * glyph(g2) * 2.0 + col * tube * 1.5;
+    c = bg * (0.82 + 0.18 * sin(vW.y * 2.2) * (1.0 - smoothstep(0.4, 1.5, fwidth(vW.y * 2.2)))) + vec3(1.0) * glyph(g2) * 2.0 + col * tube * 1.5;
   }
   // A few flicker, as old tubes do.
   if (h11(seed * 77.0) < 0.06) c *= step(0.25, h11(floor(uT * 14.0) + seed * 100.0));
@@ -351,7 +358,7 @@ void main() {
 const HOLO_FS = /* glsl */ `
 ${FS_HEAD}
 uniform sampler2D tSigns;
-varying vec2 vUv; varying vec4 vS; varying vec2 vSz;
+varying vec2 vUv; varying vec4 vS; varying vec2 vSz; varying float vFade;
 float glyphH(vec2 uv) {
   float cell = vS.x; vec2 a;
   if (cell < 15.5) a = vec2((cell + uv.x) / 16.0, 0.5 + uv.y * 0.5);
@@ -367,7 +374,7 @@ void main() {
   float a = max(glyphH(uv), glyphH(uv + vec2(gl * 0.03 * sin(vW.y * 0.2), 0.0)) * gl);
   float ed = min(min(uv.x, 1.0 - uv.x) * vSz.x, min(uv.y, 1.0 - uv.y) * vSz.y);
   vec3 col = vS.w < 0.5 ? vec3(0.2, 0.95, 1.0) : vS.w < 1.5 ? vec3(1.0, 0.45, 0.1) : vec3(1.0, 0.3, 0.6);
-  vec3 c = col * (a * 2.4 * (0.6 + 0.4 * sin(vW.y * 0.9 - uT * 30.0)) + aline(ed - 4.0, 1.0) * 0.6 + 0.04);
+  vec3 c = col * (a * 2.4 * (0.6 + 0.4 * sin(vW.y * 0.9 - uT * 30.0) * (1.0 - smoothstep(0.4, 1.5, fwidth(vW.y * 0.9)))) + aline(ed - 4.0, 1.0) * 0.6 + 0.04);
   c *= 0.85 + 0.15 * sin(uT * 7.0 + seed * 30.0);
   // (Additive: fade with the haze, don't tint toward it.)
   float k = length(vW - cameraPosition) * 0.00007;
@@ -380,6 +387,36 @@ function upload(a: THREE.InstancedBufferAttribute, n: number): void {
   a.clearUpdateRanges()
   a.addUpdateRange(0, Math.max(1, n) * a.itemSize)
   a.needsUpdate = true
+}
+
+/** The lantern strings' wires: thin dark lines, warm where the lanterns light them. */
+class WireSet {
+  readonly mesh: THREE.LineSegments
+  private readonly pos: Float32Array
+  private readonly g = new THREE.BufferGeometry()
+  n = 0
+  constructor(readonly max: number) {
+    this.pos = new Float32Array(max * 6)
+    this.g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
+    this.g.setDrawRange(0, 0)
+    this.mesh = new THREE.LineSegments(this.g, new THREE.ShaderMaterial({
+      uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U },
+      vertexShader: `${WORLD_GLSL}\nvarying vec3 vW;\nvoid main() { vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `${WORLD_GLSL}\nvarying vec3 vW;\nvoid main() { if (worldCut(vW, gl_FragCoord.xy)) discard; gl_FragColor = vec4(applyFog(vec3(0.05, 0.03, 0.025), vW), 1.0); }`,
+    }))
+    this.mesh.frustumCulled = false
+  }
+  push(w: Float32Array): void {
+    const k = Math.min(w.length / 6, this.max - this.n)
+    if (k <= 0) return
+    this.pos.set(w.subarray(0, k * 6), this.n * 6)
+    this.n += k
+  }
+  commit(): void {
+    const a = this.g.getAttribute('position') as THREE.BufferAttribute
+    a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, this.n) * 6); a.needsUpdate = true
+    this.g.setDrawRange(0, this.n * 2)
+  }
 }
 
 class LampSet {
@@ -481,6 +518,7 @@ export class CityView {
   private readonly roofFar: Set
   private readonly lamps: LampSet
   private readonly holos: SignSet
+  private readonly wires = new WireSet(40000)
   private readonly uT = { value: 0 }
   private readonly uLampCull = { value: 5000 }
   private readonly uSignCull = { value: 8000 }
@@ -516,7 +554,7 @@ export class CityView {
     this.signs = new SignSet(MAX_SIGNS, new THREE.ShaderMaterial({ vertexShader: SIGN_VS, fragmentShader: SIGN_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uT: this.uT, tSigns: { value: tex }, uSignCull: this.uSignCull }, side: THREE.DoubleSide }))
     this.holos = new SignSet(MAX_HOLO, new THREE.ShaderMaterial({ vertexShader: SIGN_VS, fragmentShader: HOLO_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uT: this.uT, tSigns: { value: tex }, uSignCull: { value: 1e7 } }, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
     this.holos.mesh.renderOrder = 3
-    this.group.add(this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh)
+    this.group.add(this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh, this.wires.mesh)
     // (Also on the mirror's layer: the wet streets reflect them — src/cityreflect.ts.)
     for (const m of [this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh]) m.layers.enable(CITY_LAYER)
     this.group.name = 'city'
@@ -555,21 +593,26 @@ export class CityView {
   }
   private rebuildNear(): void {
     const ci = this.ci, cj = this.cj
-    this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0
+    this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0; this.wires.n = 0
     // (LOW: whole blocks only two round — full blocks doubled LOW's frame; the third ring is drawn as skyline.)
     const N = this.low ? NEAR - 1 : NEAR
-    for (let i = ci - N; i <= ci + N; i++) for (let j = cj - N; j <= cj + N; j++) {
-      const m = blockAll(i, j), d = Math.max(Math.abs(i - ci), Math.abs(j - cj))
-      for (let o = 0; o < m.b.length; o += B) this.near.push(m.b, o)
+    // (Nearest blocks first: if the set ever fills, what's left out is the farthest.)
+    for (let d = 0; d <= N; d++) for (let i = ci - d; i <= ci + d; i++) for (let j = cj - d; j <= cj + d; j++) {
+      if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== d) continue
+      const m = blockAll(i, j)
+      // (LOW: whole blocks only those touching yours; the next ring its 16 tallest — narrower streets left room for a
+      //  third more lots, and LOW's frame rose with them.)
+      if (this.low && d >= 2) { for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= m.farMin) this.near.push(m.b, o) }
+      else for (let o = 0; o < m.b.length; o += B) this.near.push(m.b, o)
       // (LOW: roofs only within two blocks — from up on the expressway the old town's thousand roofs were a seventh of
       //  the frame; signs from two blocks round, lanterns from the one you're in and those touching it — a software
       //  renderer pays per instance drawn, culled or not.)
       if (!this.low || d <= 2) for (let o = 0; o < m.roof.length; o += B) this.roofNear.push(m.roof, o)
-      if (!this.low || d <= 2) for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
-      if (!this.low || d <= 1) for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o)
+      if (!this.low || d <= 1) for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
+      if (!this.low || d <= 1) { for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o); this.wires.push(m.wire) }
       for (let o = 0; o < m.holo.length; o += S) this.holos.push(m.holo, o)
     }
-    this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit()
+    this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit(); this.wires.commit()
   }
   private rebuildFar(): void {
     const ci = this.ci, cj = this.cj

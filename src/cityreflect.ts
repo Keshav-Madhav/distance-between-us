@@ -16,13 +16,14 @@ export const CITY_REFL_U = {
 const N = new THREE.Vector3(0, 1, 0)
 const view = new THREE.Vector3(), target = new THREE.Vector3(), look = new THREE.Vector3(), camPos = new THREE.Vector3()
 const rot = new THREE.Matrix4()
+const HID: THREE.Object3D[] = []
 
 export class CityMirror {
   readonly cam = new THREE.PerspectiveCamera()
   private rt: THREE.WebGLRenderTarget | null = null
   on = false
 
-  constructor() { this.cam.layers.set(CITY_LAYER) }
+  constructor() { this.cam.layers.set(CITY_LAYER); this.cam.layers.enable(0) }
 
   setOn(on: boolean): void {
     this.on = on
@@ -30,7 +31,9 @@ export class CityMirror {
     if (!on && this.rt) { this.rt.dispose(); this.rt = null; CITY_REFL_U.tCityRefl.value = null }
   }
 
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+  /** world: its group's own things (the ground, the sky, the clouds) are hidden while the mirror draws — keep (the city)
+   *  stays; everything else in the scene (your craft, the rivals, the gates, the trails) is mirrored too. */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, world?: THREE.Object3D, keep?: THREE.Object3D): void {
     if (!this.on) return
     camPos.setFromMatrixPosition(camera.matrixWorld)
     // (Under the street — a crater's floor: nothing to mirror.)
@@ -41,7 +44,8 @@ export class CityMirror {
     const w = Math.max(64, Math.min(1280, Math.round(buf.x * 0.5))), h = Math.max(36, Math.round((w * buf.y) / Math.max(1, buf.x)))
     if (!this.rt || this.rt.width !== w || this.rt.height !== h) {
       this.rt?.dispose()
-      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType })
+      // (Mipmapped: the street's roughness reads it blurred by a level — five taps alone showed stacked copies.)
+      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
       CITY_REFL_U.tCityRefl.value = this.rt.texture
     }
     // The camera mirrored in the plane y = 0.
@@ -67,7 +71,11 @@ export class CityMirror {
     renderer.setClearAlpha(0)
     renderer.autoClear = true
     renderer.clear()
+    const hid: THREE.Object3D[] = HID
+    hid.length = 0
+    if (world) for (const o of world.children) if (o !== keep && o.visible) { o.visible = false; hid.push(o) }
     renderer.render(scene, c)
+    for (const o of hid) o.visible = true
     renderer.setRenderTarget(prevRT)
     renderer.setClearAlpha(prevClear)
     renderer.autoClear = prevAuto

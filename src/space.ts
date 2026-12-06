@@ -275,7 +275,7 @@ export const SPACE_FN = /* glsl */ `
             // (Only where it is day, a faint floor on the night side — as ORBIT's own planets: this fill lit the whole
             //  night side, and arriving out of the dark the world below came up orange and bright.)
             float dayK = mix(0.05, 1.0, smoothstep(-0.25, 0.05, dot(normalize(p), SP_SUN)));
-            back = gc * (lit * sunN * shade + skyL + ${v3(LOOK.amb)} * dayK);
+            back = gc * (lit * sunN * shade + skyL + ${v3(LOOK.amb)} * dayK)${BIOME === 'city' ? ' * 0.08' : ''};
             // (Snow is lit by the whole sky, not the low sun: the same cold ambient the ground's snow has.)
             ${BIOME === 'ice' ? `back += gc * vec3(0.38, 0.44, 0.58) * ${DARK_ICE ? '0.1' : '0.6'} * dayK;` : ''}
             // Sun glint off water, close in (rivers, lakes).

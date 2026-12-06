@@ -96,7 +96,7 @@ const FINAL = {
       float r = length(da);
       // Heat haze: a shimmer low in the frame (the hot ground), calmer at speed.
       vec2 uv = vUv;
-      float haze = (1.0 - smoothstep(0.0, 0.42, vUv.y)) * (1.0 - 0.6 * uSpeed);
+      float haze = (1.0 - smoothstep(0.0, 0.42, vUv.y)) * (1.0 - 0.6 * uSpeed)${BIOME === 'city' ? ' * 0.0' : ''};
       uv.x += haze * 0.0016 * sin(vUv.y * 160.0 + uTime * 9.0) * sin(vUv.x * 40.0 - uTime * 3.0);
       // Engine heat: the air behind each nozzle wobbles (a plume that widens and fades with length).
       if (uJetK > 0.0) {

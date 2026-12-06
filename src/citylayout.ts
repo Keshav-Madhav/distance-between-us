@@ -104,6 +104,8 @@ export const S = 12
 /** A lantern: stride LS — x, y, z, size (m), colour (0 red, 1 amber, 2 white), seed. */
 export const LS = 6
 export interface Block { b: Float32Array; s: Float32Array; roof: Float32Array; lamp: Float32Array; holo: Float32Array; d: District
+  /** The lantern strings' wires: segments x1 y1 z1 x2 y2 z2. */
+  wire: Float32Array
   /** Parts at least this tall make the far set (the block's skyline): its 16 tallest; on LOW its 8. */
   farMin: number; farMinLow: number }
 const blocks = new Map<number, Block>()
@@ -144,7 +146,7 @@ function makeBlock(i: number, j: number): Block {
   const u0 = hL + WALK + 40, u1 = CELL - hR - WALK - 40, v0 = hB + WALK + 40, v1 = CELL - hT - WALK - 40
   const corners: [number, number, number][] = [[0, 0, cornerR(hL, hB)], [CELL, 0, cornerR(hR, hB)], [0, CELL, cornerR(hL, hT)], [CELL, CELL, cornerR(hR, hT)]]
   const placed: number[] = [] // u, v, hu, hv
-  const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = []
+  const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = [], wire: number[] = []
   let mega = r() < (RAIN ? 0.1 : 0.07)
   // A point of the block (street coordinates) into the world, and the street along z's heading there.
   const toWorld = (cu: number, cv: number) => { xzOf(i * CELL + cu, j * CELL + cv, TMPXZ); return { x: TMPXZ.x, z: TMPXZ.z, yaw: Math.atan(warpXd(TMPXZ.z)) } }
@@ -206,18 +208,28 @@ function makeBlock(i: number, j: number): Block {
       const stack = OLD ? 1 : 1 + Math.floor(Math.pow(r(), 2) * 3.4)
       for (let k = 0; k < stack && y < top; k++) {
         const hh = (OLD ? 50 : 70) + r() * (OLD ? 60 : 190)
-        sg.push(fx + nx * (w / 2 + 3) + tx * a, y + hh / 2, fz + nz * (w / 2 + 3) + tz * a, w, hh, nx, nz, Math.floor(r() * 16), sty(), r(), col(), 1)
+        // (Not over the roof — or the old fronts' eaves: a fifth of the columns ran up past them.)
+        if (y + hh > h - (OLD ? 24 : 8)) break
+        // (From 5 m off the face: the wall signs lie at 4–5 m, and blades started inside them.)
+        sg.push(fx + nx * (w / 2 + 6) + tx * a, y + hh / 2, fz + nz * (w / 2 + 6) + tz * a, w, hh, nx, nz, Math.floor(r() * 16), sty(), r(), col(), 1)
         y += hh + 8 + r() * 30
       }
     }
     const nw = per(ave ? 0.6 : 0.35)
+    // (No two on a face overlapping — they shared a plane and fought over it — each a hair further out than the last.)
+    const used: number[] = []
     for (let q = 0; q < nw; q++) {
       const vert = OLD || r() < 0.5
       const w = vert ? 50 + r() * 60 : Math.min(2 * half - 30, 160 + r() * 280), hh = vert ? (OLD ? 90 + r() * 80 : 170 + r() * 330) : 50 + r() * 90
       if (w < 40 || hh > top) continue
       const a = (r() * 2 - 1) * Math.max(0, half - w / 2 - 12)
       const y = 26 + hh / 2 + Math.pow(r(), 1.5) * Math.max(0, Math.min(h * 0.6, 1300) - hh - 26)
-      sg.push(fx + nx * 4 + tx * a, y, fz + nz * 4 + tz * a, w, hh, tx, tz, vert ? Math.floor(r() * 16) : 16 + Math.floor(r() * 8), sty(), r(), col(), 0)
+      let hit = false
+      for (let k = 0; k < used.length && !hit; k += 4) if (Math.abs(a - used[k]) < (w + used[k + 2]) / 2 + 6 && Math.abs(y - used[k + 1]) < (hh + used[k + 3]) / 2 + 6) hit = true
+      if (hit) continue
+      used.push(a, y, w, hh)
+      const off = 4 + used.length * 0.06
+      sg.push(fx + nx * off + tx * a, y, fz + nz * off + tz * a, w, hh, tx, tz, vert ? Math.floor(r() * 16) : 16 + Math.floor(r() * 8), sty(), r(), col(), 0)
     }
   }
   // Over the line on this block's low side (line i or j, so each stretch is done once): the old town's lantern strings
@@ -249,10 +261,18 @@ function makeBlock(i: number, j: number): Block {
     if (OLD) {
       for (let b = lo + 150; b < hi - 100; b += 600) {
         const n = Math.round((2 * W) / 36)
+        // Its wire, sagging from facade to facade, the lanterns hanging under it (without one they floated — the
+        // critics).
+        const F = W + 44, wy = (a: number) => 120 + 78 * (a / W) * (a / W)
+        let px = 0, py = 0, pz = 0, has = false
+        const wireTo = (a: number) => { const p = at(a, b), y = wy(a); if (has) wire.push(px, py, pz, p.x, y, p.z); px = p.x; py = y; pz = p.z; has = true }
+        wireTo(-F)
         for (let k = 0; k <= n; k++) {
-          const a = -W + (2 * W * k) / n, uu = a / W, p = at(a, b + (r() - 0.5) * 6)
-          lamp.push(p.x, 112 + 78 * uu * uu + (r() - 0.5) * 3, p.z, 12, k % 3 === 0 ? 1 : k % 7 === 0 ? 2 : 0, r())
+          const a = -W + (2 * W * k) / n, uu = a / W, p = at(a, b)
+          lamp.push(p.x, 112 + 78 * uu * uu, p.z, 12, k % 3 === 0 ? 1 : k % 7 === 0 ? 2 : 0, r())
+          wireTo(a)
         }
+        wireTo(F)
       }
       // A torii every third block: pillars on the walks, beams across the avenue (solid: flying, you go under).
       if (mod(along === 'u' ? j : i, 3) === 0) {
@@ -320,7 +340,7 @@ function makeBlock(i: number, j: number): Block {
     const hs: number[] = []
     for (let o = 0; o < out.length; o += B) if (out[o + 5] < 1) hs.push(out[o + 6])
     hs.sort((a, b) => b - a)
-    return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), d: D, farMin: Math.max(250, hs[Math.min(hs.length - 1, 15)] ?? 250), farMinLow: Math.max(250, hs[Math.min(hs.length - 1, 7)] ?? 250) }
+    return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), wire: new Float32Array(wire), d: D, farMin: Math.max(250, hs[Math.min(hs.length - 1, 15)] ?? 250), farMinLow: Math.max(250, hs[Math.min(hs.length - 1, 7)] ?? 250) }
   }
   // Full blocks (the player, 2026-12-06: "each block should be full… full density with very thin alleys"): the block
   // cut by alleys 22–45 m wide into lots, recursively — each lot a building nearly edge to edge. Along the avenues the
@@ -626,7 +646,8 @@ vec3 cityAbove(vec2 xz, float px) {
   vec2 bc = floor(xz / 420.0);
   float speck = step(0.8, cityH(bc + 5.0)) * (1.0 - smoothstep(55.0 - px * 0.2, 55.0 + px, length(xz - (bc + 0.5) * 420.0)));
   // (Once a street is under a pixel: its mean.)
-  float lineK = 1.0 - smoothstep(px * 0.5, px * 2.0, 660.0);
+  // (1 while a street is wider than a pixel — it was the wrong way round, and from above the streets never lit.)
+  float lineK = 1.0 - smoothstep(330.0, 1320.0, px);
   st = mix(0.25, max(st, speck * 0.6), lineK);
   float dens = smoothstep(0.3, 0.75, cityN(xz * 0.0000021 + 4.0) * 0.7 + cityN(xz * 0.000013 + 1.0) * 0.3);
   // (Districts hundreds of km across: at tens of km the hues made a camouflage of the whole ground.)

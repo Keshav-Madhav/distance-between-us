@@ -5619,7 +5619,7 @@ function frame(now: number): void {
   sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)
   pm('shadow')
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
-  cityMirror?.render(renderer, scene, camera)
+  cityMirror?.render(renderer, scene, camera, world.group, world.city?.group)
   post.render(realDt)
   pm('render')
   if (freezeWanted) {
