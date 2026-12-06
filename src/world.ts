@@ -585,13 +585,24 @@ vec3 cityGround(vec3 w) {
       // The junction: open asphalt, the sky's glow in it.
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     }
-    // The shrine hills' paths: granite flags, no paint or rails, damp.
+    // The shrine hills' paths: granite flags down the middle, raked gravel either side; no paint or rails. Down an
+    // avenue (its torii tunnel, ±80 m), pools of light under the lamps hung from every fifth gate (every 150 m).
     if (wS > 0.0) {
-      vec2 f2 = p / 4.0;
-      vec3 granite = vec3(0.026, 0.024, 0.022) * (0.8 + 0.35 * n3) * (0.82 + 0.18 * (1.0 - max(cAline(fract(f2.x) - 0.5, 0.03), cAline(fract(f2.y + floor(f2.x) * 0.5) - 0.5, 0.03))));
-      base = mix(base, granite, wS);
+      bool aU = onU && mod(iu, 4.0) < 0.5, aV = onV && !onU && mod(iv, 4.0) < 0.5;
+      float across2 = onU ? adu : adv, along2 = onU ? v : u;
+      vec2 f2 = vec2(across2, along2) / vec2(6.0, 3.5);
+      vec3 granite = vec3(0.03, 0.028, 0.026) * (0.8 + 0.35 * n3) * (0.8 + 0.2 * (1.0 - max(cAline(fract(f2.x) - 0.5, 0.025), cAline(fract(f2.y + floor(f2.x) * 0.5) - 0.5, 0.03))));
+      vec3 gravel = vec3(0.022, 0.021, 0.02) * (0.55 + 0.9 * hash12(floor(p * 1.7))) * (0.85 + 0.15 * sin(across2 * 1.3));
+      float pathW = (aU || aV) ? 48.0 : 22.0;
+      base = mix(base, mix(granite, gravel, smoothstep(pathW, pathW + 2.0, across2)), wS);
       em *= 1.0 - wS;
-      wet = mix(wet, 0.22, wS);
+      if (aU || aV) {
+        float a2 = mod(along2 + 75.0, 150.0) - 75.0;
+        em += vec3(1.0, 0.7, 0.4) * 0.12 * exp(-(across2 * across2 + a2 * a2) / 900.0) * wS;
+        // (The gates' feet in a line of shade either side.)
+        em += vec3(1.0, 0.45, 0.15) * 0.008 * smoothstep(90.0, 70.0, across2) * wS;
+      }
+      wet = mix(wet, 0.18, wS);
     }
     // Near: the road itself, smeared along your velocity over a frame's shutter (as the eye sees it — no strobing: at
     // speed the dashes run together into lines and the aggregate into streaks), lit by your headlights.
@@ -2291,6 +2302,8 @@ export class World {
   readonly cityTrain: CityTrains | null = CITY ? new CityTrains() : null
   /** YAKOU: how much of the rain quarter the camera is in (0…1, eased): its rain (main.ts). */
   cityRain = 0
+  /** How far into a shrine hill the camera is (0…1, eased): its sound. */
+  cityShrine = 0
   private cityT = -1
   private cityVt: number | undefined
   /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
@@ -2966,6 +2979,8 @@ export class World {
       if (CITY_PREV.lengthSq() > 0) { const vx = (cam.x - CITY_PREV.x) / dt, vz = (cam.z - CITY_PREV.z) / dt; if (Math.abs(vx) + Math.abs(vz) < 2e4) CITY_VEL_U.uCityVel.value.lerp(CITY_V2.set(vx, vz), 0.5) }
       CITY_PREV.copy(cam)
       this.cityRain += (rain - this.cityRain) * k
+      const shr = (CITY_DA.d1 === District.Shrine ? a : 0) + (CITY_DA.d2 === District.Shrine ? 1 - a : 0)
+      this.cityShrine += (shr - this.cityShrine) * k
       const bay = (CITY_DA.d1 === District.Bay ? a : 0) + (CITY_DA.d2 === District.Bay ? 1 - a : 0)
       CITY_TINT_U.uCityBay.value += (bay - CITY_TINT_U.uCityBay.value) * k
     }

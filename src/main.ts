@@ -5621,6 +5621,7 @@ function frame(now: number): void {
   if (world.cityTrain) {
     const tr = world.cityTrain
     sound.trains(tr.nearest, tr.booms)
+    sound.setShrine(world.cityShrine)
     for (const d of tr.booms) shake(Math.min(0.6, 300 / (d + 200)))
     if (tr.nearest < 400) cam.trauma = Math.max(cam.trauma, 0.12 * (1 - tr.nearest / 400))
   }

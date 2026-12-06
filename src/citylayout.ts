@@ -148,7 +148,11 @@ function rng(seed: number): () => number {
 export const B = 10
 /** style: 0 a tower, 1 a podium (shopfronts), 2 a crown (lit top), 3 a torii (vermilion), 4 an old town's wood front,
  *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
-export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Rail: 14, Mast: 15, Cedar: 16, Stone: 17 } as const
+export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Rail: 14, Mast: 15, Cedar: 16, Stone: 17, Hidden: 18 } as const
+/** A torii gate or a stone lantern, drawn whole (src/cityview.ts): stride GS — x, y, z (its foot), yaw (its beams along
+ *  its own x), scale (design metres a model metre: 1 a tunnel's gate, ~4 the old town's great ones), seed. Solid by
+ *  Hidden parts (collision only, not drawn). */
+export const GS = 6
 
 /** The railways (docs/YAKOU.md): a viaduct beside each of three avenues, on its +u side over the first row of lots, round
  *  the whole world along z (a line closes on itself through the 288 km wrap); two tracks TRAIN_TRACK either side of its
@@ -165,6 +169,8 @@ export const S = 12
 /** A lantern: stride LS — x, y, z, size (m), colour (0 red, 1 amber, 2 white), seed. */
 export const LS = 6
 export interface Block { b: Float32Array; s: Float32Array; roof: Float32Array; lamp: Float32Array; holo: Float32Array; d: District
+  /** Torii gates and stone lanterns, drawn whole (stride GS). */
+  gate: Float32Array; toro: Float32Array
   /** The lantern strings' wires: segments x1 y1 z1 x2 y2 z2. */
   wire: Float32Array
   /** Parts at least this tall make the far set (the block's skyline): its 6 tallest; on LOW its 3 (at half the scale, four
@@ -216,7 +222,15 @@ function makeBlock(i: number, j: number): Block {
   const jc = (a: number, b: number, r0: number) => (RACE_JUNCTIONS.has(mod(a, NC) * 1000 + mod(b, NC)) ? RACE_CUT : r0)
   const corners: [number, number, number][] = [[0, 0, jc(i, j, cornerR(hL, hB))], [CD, 0, jc(i + 1, j, cornerR(hR, hB))], [0, CD, jc(i, j + 1, cornerR(hL, hT))], [CD, CD, jc(i + 1, j + 1, cornerR(hR, hT))]]
   const placed: number[] = [] // u, v, hu, hv
-  const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = [], wire: number[] = []
+  const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = [], wire: number[] = [], gate: number[] = [], toro: number[] = []
+  // A torii at (x, z) in the design frame, its beams across at yaw, s times a tunnel gate's size (400 m across the
+  // kasagi, 158 tall), solid: its pillars, and its beams as one.
+  const torii = (x: number, z: number, yaw: number, s: number) => {
+    gate.push(x, 0, z, yaw, s, r())
+    const c = Math.cos(yaw), sn = Math.sin(yaw)
+    for (const sd of [-1, 1]) out.push(x + c * sd * 160 * s, z - sn * sd * 160 * s, 8 * s, 8 * s, yaw, 0, 150 * s, r(), Style.Hidden, flagsOf(false))
+    out.push(x, z, 205 * s, 9 * s, yaw, 118 * s, 160 * s, r(), Style.Hidden, flagsOf(false))
+  }
   let mega = r() < (RAIN ? 0.1 : 0.07)
   // A point of the block (street coordinates) into the world, and the street along z's heading there.
   // (In the block's own design frame — cu, cv along its lines, metres at design size, no warp: done() takes everything
@@ -318,16 +332,21 @@ function makeBlock(i: number, j: number): Block {
       const lineH = ave ? AH : SH, rot = along === 'u' ? 0 : Math.PI / 2
       for (const sd of [-1, 1]) for (let b = lo + 40; b < hi; b += 120) {
         const p = at(sd * (lineH + WK * 0.5), b)
-        out.push(p.x, p.z, 6, 6, 0, 0, 26, r(), Style.Stone, flagsOf(false))
-        lamp.push(p.x, 21, p.z, 8, 1, r())
+        toro.push(p.x, 0, p.z, rot, 1, r())
+        out.push(p.x, p.z, 7, 7, 0, 0, 33, r(), Style.Hidden, flagsOf(false))
+        lamp.push(p.x, 21, p.z, 7, 1, r())
       }
-      if (ave) for (let b = 0; b < CD; b += 60) {
-        for (const sd of [-1, 1]) { const p = at(sd * 160, b); out.push(p.x, p.z, 7, 7, 0, 0, 150, r(), Style.Torii, flagsOf(false)) }
-        const p = at(0, b)
-        out.push(p.x, p.z, 176, 6, rot, 118, 128, r(), Style.Torii, flagsOf(false))
-        out.push(p.x, p.z, 190, 8, rot, 142, 158, r(), Style.Torii, flagsOf(true))
-        // (A lamp hung from every fifth gate.)
-        if (Math.round(b / 60) % 5 === 0) lamp.push(p.x, 108, p.z, 12, 2, r())
+      if (ave) {
+        for (let b = 0; b < CD; b += 60) {
+          const p = at(0, b)
+          torii(p.x, p.z, rot, 1)
+          // (A lamp hung from every fifth gate, under its beam.)
+          if (Math.round(b / 60) % 5 === 0) lamp.push(p.x, 110, p.z, 12, 2, r())
+        }
+        // Where the tunnel comes up out of the city, a great torii over the whole avenue.
+        const prev = along === 'u' ? districtOf(i, j - 1) : districtOf(i - 1, j), next = along === 'u' ? districtOf(i, j + 1) : districtOf(i + 1, j)
+        if (prev !== District.Shrine) { const p = at(0, 30); torii(p.x, p.z, rot, (AH + 50) / 160) }
+        if (next !== District.Shrine) { const p = at(0, CD - 30); torii(p.x, p.z, rot, (AH + 50) / 160) }
       }
       return
     }
@@ -390,11 +409,8 @@ function makeBlock(i: number, j: number): Block {
       // A torii every third block: pillars on the walks, beams across the avenue (solid: flying, you go under).
       if (mod(along === 'u' ? j : i, 3) === 0) {
         const b = (lo + hi) / 2
-        for (const sd of [-1, 1]) { const p = at(sd * (AH + 45), b); out.push(p.x, p.z, 20, 20, p.yaw, 0, 640, r(), Style.Torii, flagsOf(false)) }
         const p = at(0, b), rot = along === 'u' ? 0 : Math.PI / 2
-        out.push(p.x, p.z, AH + 80, 14, p.yaw + rot, 480, 506, r(), Style.Torii, flagsOf(false))
-        out.push(p.x, p.z, AH + 110, 18, p.yaw + rot, 560, 582, r(), Style.Torii, flagsOf(false))
-        out.push(p.x, p.z, AH + 150, 28, p.yaw + rot, 640, 672, r(), Style.Torii, flagsOf(true))
+        torii(p.x, p.z, rot, (AH + 45) / 160)
       }
     }
     if (RAIN) {
@@ -469,11 +485,15 @@ function makeBlock(i: number, j: number): Block {
     }
     for (let o = 0; o < lamp.length; o += LS) { place(lamp[o], lamp[o + 2]); lamp[o] = P.x; lamp[o + 1] = lamp[o + 1] * K + (SHRINE ? hillH(P.x, P.z) : 0); lamp[o + 2] = P.z; lamp[o + 3] *= K }
     for (let o = 0; o < wire.length; o += 3) { place(wire[o], wire[o + 2]); wire[o] = P.x; wire[o + 1] *= K; wire[o + 2] = P.z }
+    for (const arr of [gate, toro]) for (let o = 0; o < arr.length; o += GS) {
+      const w = place(arr[o], arr[o + 2])
+      arr[o] = P.x; arr[o + 1] = arr[o + 1] * K + (SHRINE ? hillH(P.x, P.z) : 0); arr[o + 2] = P.z; arr[o + 3] += w; arr[o + 4] *= K
+    }
     const hs: number[] = []
     for (let o = 0; o < out.length; o += B) if (out[o + 5] < 1) hs.push(out[o + 6])
     hs.sort((a, b) => b - a)
     const F = 125
-    return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), wire: new Float32Array(wire), d: D, farMin: Math.max(F, hs[Math.min(hs.length - 1, 5)] ?? F), farMinLow: Math.max(F, hs[Math.min(hs.length - 1, 2)] ?? F) }
+    return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), wire: new Float32Array(wire), gate: new Float32Array(gate), toro: new Float32Array(toro), d: D, farMin: Math.max(F, hs[Math.min(hs.length - 1, 5)] ?? F), farMinLow: Math.max(F, hs[Math.min(hs.length - 1, 2)] ?? F) }
   }
   // The shrine hills' woods: giant cedars — dense in a band along the paths (what you see from them), sparse inside —
   // and on a summit (a hill's centre at this block's corner) its shrine: a hall under a great roof, and a pagoda.

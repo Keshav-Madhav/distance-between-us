@@ -2,7 +2,7 @@
 // their whole facades (lit windows in floor bands, neon trims, screens, crowns), the far ones in a cheap shader — rebuilt
 // only when the camera crosses into another block (at Mach 8, about once a second: a few thousand floats).
 import * as THREE from 'three'
-import { B, blockAll, CELL, CITY_K, hasBlock, LS, S, TRAIN_TRACK, uvOf } from './citylayout'
+import { B, blockAll, CELL, CITY_K, GS, hasBlock, LS, S, TRAIN_TRACK, uvOf } from './citylayout'
 import { CITY_TINT_U, MOUND_U, WORLD_FADE } from './terrain'
 import { WORLD_GLSL } from './shaders'
 import { CITY_LAYER } from './cityreflect'
@@ -433,6 +433,131 @@ function upload(a: THREE.InstancedBufferAttribute, n: number): void {
   a.needsUpdate = true
 }
 
+// ---------- torii gates and stone lanterns, drawn whole (citylayout's gate / toro: stride GS) ----------
+
+/** Pieces merged into one geometry (non-indexed), each vertex tagged with its piece's part (aPart). */
+function mergeParts(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
+  const pos: number[] = [], nrm: number[] = [], part: number[] = []
+  for (const [g0, k] of parts) {
+    const g = g0.index ? g0.toNonIndexed() : g0
+    g.computeVertexNormals()
+    const p = g.attributes.position.array as Float32Array, n = g.attributes.normal.array as Float32Array
+    for (let i = 0; i < p.length; i++) { pos.push(p[i]); nrm.push(n[i]) }
+    for (let i = 0; i < p.length / 3; i++) part.push(k)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+  g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1))
+  return g
+}
+/** A torii in design metres (a tunnel's gate; the old town's great ones scaled up): two round pillars a little
+ *  tapered (part 0), the nuki tie beam and the gakuzuka strut (1), the shimaki (2), the kasagi on top, its ends swept
+ *  up (3). Beams along x. */
+function toriiGeometry(): THREE.BufferGeometry {
+  const parts: [THREE.BufferGeometry, number][] = []
+  for (const sd of [-1, 1]) parts.push([new THREE.CylinderGeometry(7, 8.5, 150, 16, 1, false).translate(sd * 160, 75, 0), 0])
+  parts.push([new THREE.BoxGeometry(368, 9, 10).translate(0, 122.5, 0), 1])
+  parts.push([new THREE.BoxGeometry(10, 14, 8).translate(0, 134, 0), 1])
+  parts.push([new THREE.BoxGeometry(384, 6, 14).translate(0, 143, 0), 2])
+  const kasagi = new THREE.BoxGeometry(412, 12, 20, 32, 1, 1).translate(0, 152, 0)
+  const a = kasagi.attributes.position as THREE.BufferAttribute
+  for (let i = 0; i < a.count; i++) {
+    const x = a.getX(i), t = Math.abs(x) / 206
+    a.setY(i, a.getY(i) + 11 * t * t * t + (a.getY(i) > 152 ? 3 * t * t : 0))
+  }
+  parts.push([kasagi, 3])
+  return mergeParts(parts)
+}
+/** A stone lantern (tōrō) in design metres, 33 tall: a base, a post, a platform, the firebox (part 1), a four-sided
+ *  roof and its finial. */
+function toroGeometry(): THREE.BufferGeometry {
+  return mergeParts([
+    [new THREE.BoxGeometry(13, 4, 13).translate(0, 2, 0), 0],
+    [new THREE.CylinderGeometry(3.2, 3.8, 10, 10).translate(0, 9, 0), 0],
+    [new THREE.BoxGeometry(14, 3, 14).translate(0, 15.5, 0), 0],
+    [new THREE.BoxGeometry(10, 8, 10).translate(0, 21, 0), 1],
+    [new THREE.ConeGeometry(11, 6, 4).rotateY(Math.PI / 4).translate(0, 28, 0), 0],
+    [new THREE.SphereGeometry(1.8, 8, 6).translate(0, 32, 0), 0],
+  ])
+}
+const MODEL_VS = /* glsl */ `
+${WORLD_GLSL}
+attribute vec4 iA; attribute vec2 iB; attribute float aPart;
+varying vec3 vW; varying vec3 vN; varying vec3 vLp; varying vec3 vLn; varying float vPart; varying float vSeed;
+void main() {
+  float c = cos(iA.w), s = sin(iA.w);
+  vec3 lp = position * iB.x;
+  vec3 w = iA.xyz + vec3(c * lp.x + s * lp.z, lp.y, -s * lp.x + c * lp.z);
+  vN = vec3(c * normal.x + s * normal.z, normal.y, -s * normal.x + c * normal.z);
+  vLp = position; vLn = normal; vW = w; vPart = aPart; vSeed = iB.y;
+  float d = length(w.xz - cameraPosition.xz);
+  w.y -= uWorldFade.z * d * d / 12742000.0;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}`
+const MODEL_HEAD = /* glsl */ `
+${WORLD_GLSL}
+varying vec3 vW; varying vec3 vN; varying vec3 vLp; varying vec3 vLn; varying float vPart; varying float vSeed;
+float mh(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+`
+/** A torii: lacquered vermilion lit from the path below (bright low, dark high; the faces into the tunnel brighter), the
+ *  pillars' feet black, the kasagi black on top (as Fushimi's are). */
+const TORII_FS = /* glsl */ `
+${MODEL_HEAD}
+void main() {
+  if (worldCut(vW, gl_FragCoord.xy)) discard;
+  vec3 verm = vec3(0.8, 0.07, 0.015);
+  float inward = vPart < 0.5 ? -sign(vLp.x) * vLn.x : 0.0;
+  vec3 col = verm * (0.04 + 0.7 * exp(-vLp.y / 75.0)) * (0.55 + 0.3 * inward + 0.25 * max(-vLn.y, 0.0)) * (0.8 + 0.2 * mh(vec2(vSeed * 91.0, vPart)));
+  // (A glint of the lacquer: the sky's glow off the faces turned to it.)
+  vec3 V = normalize(cameraPosition - vW), N = normalize(vN);
+  col += vec3(0.5, 0.2, 0.3) * 0.04 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  if (vPart < 0.5 && vLp.y < 17.0) col = vec3(0.006, 0.005, 0.005);
+  if (vPart > 2.5) col = vLn.y > 0.5 ? vec3(0.012, 0.011, 0.013) : mix(col * 0.6, vec3(0.008), step(150.0, vLp.y + 3.0 * step(0.5, -vLn.y)));
+  gl_FragColor = vec4(applyFog(col, vW), 1.0);
+}`
+/** A stone lantern: weathered granite (lichen in the joints), its firebox's windows lit. */
+const TORO_FS = /* glsl */ `
+${MODEL_HEAD}
+void main() {
+  if (worldCut(vW, gl_FragCoord.xy)) discard;
+  vec3 col = vec3(0.05, 0.048, 0.044) * (0.7 + 0.3 * mh(floor(vLp.xy * 1.5) + vSeed * 7.0)) * (0.6 + 0.4 * max(vLn.y, 0.0) + 0.2 * abs(vLn.x));
+  col = mix(col, vec3(0.012, 0.02, 0.01), 0.35 * mh(floor(vLp.xz * 0.7) + vSeed));
+  if (vPart > 0.5) {
+    vec2 f = abs(vLn.x) > 0.5 ? vec2(vLp.z, vLp.y - 21.0) : vec2(vLp.x, vLp.y - 21.0);
+    float win = step(abs(f.x), 3.2) * step(abs(f.y), 2.6) * step(abs(vLn.y), 0.5);
+    col = mix(col, vec3(1.0, 0.55, 0.2) * 2.6, win);
+  }
+  col += vec3(1.0, 0.5, 0.18) * 0.05 * exp(-abs(vLp.y - 21.0) / 4.0);
+  gl_FragColor = vec4(applyFog(col, vW), 1.0);
+}`
+class ModelSet {
+  readonly mesh: THREE.Mesh
+  private readonly g = new THREE.InstancedBufferGeometry()
+  private readonly a: Float32Array
+  private readonly b: Float32Array
+  n = 0
+  constructor(readonly max: number, geo: THREE.BufferGeometry, fs: string) {
+    const g = this.g
+    for (const k of ['position', 'normal', 'aPart']) g.setAttribute(k, geo.attributes[k])
+    this.a = new Float32Array(max * 4); this.b = new Float32Array(max * 2)
+    g.setAttribute('iA', new THREE.InstancedBufferAttribute(this.a, 4).setUsage(THREE.DynamicDrawUsage))
+    g.setAttribute('iB', new THREE.InstancedBufferAttribute(this.b, 2).setUsage(THREE.DynamicDrawUsage))
+    g.instanceCount = 0
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: MODEL_VS, fragmentShader: fs, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U } }))
+    this.mesh.frustumCulled = false
+  }
+  push(m: Float32Array, o: number): void {
+    if (this.n >= this.max) return
+    const k = this.n++
+    this.a[k * 4] = m[o]; this.a[k * 4 + 1] = m[o + 1]; this.a[k * 4 + 2] = m[o + 2]; this.a[k * 4 + 3] = m[o + 3]
+    this.b[k * 2] = m[o + 4]; this.b[k * 2 + 1] = m[o + 5]
+  }
+  commit(): void {
+    for (const n of ['iA', 'iB']) upload(this.g.getAttribute(n) as THREE.InstancedBufferAttribute, this.n)
+    this.g.instanceCount = this.n
+  }
+}
+
 /** The lantern strings' wires: dark ribbons turned to the camera, never thinner than about a pixel (as GL lines, one
  *  pixel wide at any distance, they all but vanished). */
 class WireSet {
@@ -580,8 +705,11 @@ export class CityView {
   private readonly roofFar: Set
   private readonly lamps: LampSet
   private readonly holos: SignSet
-  /** The shrine hills' cedars (style Cedar): a trunk and a cone. */
+  /** The shrine hills' cedars (style Cedar): a trunk and tiers of cones. */
   private readonly trees: Set
+  /** Torii (the shrine hills' tunnels, the old town's great ones) and stone lanterns, drawn whole. */
+  private readonly gates = new ModelSet(9000, toriiGeometry(), TORII_FS)
+  private readonly toros = new ModelSet(9000, toroGeometry(), TORO_FS)
   private readonly wires = new WireSet(40000)
   private readonly uT = { value: 0 }
   private readonly uLampCull = { value: 3000 }
@@ -612,7 +740,8 @@ export class CityView {
     }
     this.roofNear = new Set(MAX_ROOF, nearMat, roof)
     {
-      const parts = [new THREE.CylinderGeometry(0.07, 0.1, 0.3, 6, 1, true).translate(0, 0.15, 0), new THREE.ConeGeometry(0.5, 0.88, 9, 1, true).translate(0, 0.56, 0)].map((g) => g.toNonIndexed())
+      // (A sugi's silhouette: tall, narrow, in tiers.)
+      const parts = [new THREE.CylinderGeometry(0.06, 0.09, 0.3, 6, 1, true).translate(0, 0.15, 0), new THREE.ConeGeometry(0.5, 0.38, 9, 1, true).translate(0, 0.33, 0), new THREE.ConeGeometry(0.42, 0.36, 9, 1, true).translate(0, 0.5, 0), new THREE.ConeGeometry(0.33, 0.33, 9, 1, true).translate(0, 0.67, 0), new THREE.ConeGeometry(0.22, 0.32, 8, 1, true).translate(0, 0.84, 0)].map((g) => g.toNonIndexed())
       const pos: number[] = [], nrm: number[] = []
       for (const g of parts) { pos.push(...(g.attributes.position.array as Float32Array)); nrm.push(...(g.attributes.normal.array as Float32Array)) }
       const tree = new THREE.BufferGeometry()
@@ -627,9 +756,9 @@ export class CityView {
     this.signs = new SignSet(MAX_SIGNS, new THREE.ShaderMaterial({ vertexShader: SIGN_VS, fragmentShader: SIGN_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uT: this.uT, tSigns: { value: tex }, uSignCull: this.uSignCull }, side: THREE.DoubleSide }))
     this.holos = new SignSet(MAX_HOLO, new THREE.ShaderMaterial({ vertexShader: SIGN_VS, fragmentShader: HOLO_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uT: this.uT, tSigns: { value: tex }, uSignCull: { value: 1e7 } }, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
     this.holos.mesh.renderOrder = 3
-    this.group.add(this.trees.mesh, this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh, this.wires.mesh)
+    this.group.add(this.gates.mesh, this.toros.mesh, this.trees.mesh, this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh, this.wires.mesh)
     // (Also on the mirror's layer: the wet streets reflect them — src/cityreflect.ts.)
-    for (const m of [this.trees.mesh, this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh]) m.layers.enable(CITY_LAYER)
+    for (const m of [this.gates.mesh, this.toros.mesh, this.trees.mesh, this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh]) m.layers.enable(CITY_LAYER)
     this.group.name = 'city'
   }
   /** LOW: the city drawn to ±5 cells, not 8 (past ~18 km it is most of the way into the haze), whole blocks two round,
@@ -666,7 +795,7 @@ export class CityView {
   }
   private rebuildNear(): void {
     const ci = this.ci, cj = this.cj
-    this.trees.n = 0; this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0; this.wires.n = 0
+    this.gates.n = 0; this.toros.n = 0; this.trees.n = 0; this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0; this.wires.n = 0
     // (LOW: whole blocks only two round — full blocks doubled LOW's frame; the third ring is drawn as skyline.)
     const N = this.low ? NEAR - 1 : NEAR
     // (Nearest blocks first: if the set ever fills, what's left out is the farthest.)
@@ -676,8 +805,12 @@ export class CityView {
       // (LOW: whole blocks only those touching yours; the next ring its 16 tallest — narrower streets left room for a
       //  third more lots, and LOW's frame rose with them.)
       // (Cedars, style 16, to the trees — within three blocks: past that the hill's own ground is its woods.)
-      if (this.low && d >= 3) { for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= m.farMin && m.b[o + 8] !== 16) this.near.push(m.b, o) }
-      else for (let o = 0; o < m.b.length; o += B) if (m.b[o + 8] !== 16) this.near.push(m.b, o); else if (d <= (this.low ? 1 : 3)) this.trees.push(m.b, o)
+      // (Hidden parts, style 18 — the torii's and lanterns' collision — not drawn.)
+      if (this.low && d >= 3) { for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= m.farMin && m.b[o + 8] < 16) this.near.push(m.b, o) }
+      else for (let o = 0; o < m.b.length; o += B) { const st = m.b[o + 8]; if (st < 16 || st === 17) this.near.push(m.b, o); else if (st === 16 && d <= (this.low ? 1 : 3)) this.trees.push(m.b, o) }
+      // Torii: a tunnel's within three blocks (two on LOW), the great ones everywhere near; lanterns within two.
+      for (let o = 0; o < m.gate.length; o += GS) if (d <= (this.low ? 2 : 3) || m.gate[o + 4] > 1.5) this.gates.push(m.gate, o)
+      if (d <= (this.low ? 1 : 2)) for (let o = 0; o < m.toro.length; o += GS) this.toros.push(m.toro, o)
       // (LOW: roofs only within two blocks — from up on the expressway the old town's thousand roofs were a seventh of
       //  the frame; signs from two blocks round, lanterns from the one you're in and those touching it — a software
       //  renderer pays per instance drawn, culled or not.)
@@ -686,7 +819,7 @@ export class CityView {
       if (!this.low || d <= 2) { for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o); this.wires.push(m.wire) }
       for (let o = 0; o < m.holo.length; o += S) this.holos.push(m.holo, o)
     }
-    this.trees.commit(); this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit(); this.wires.commit()
+    this.gates.commit(); this.toros.commit(); this.trees.commit(); this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit(); this.wires.commit()
   }
   private rebuildFar(): void {
     const ci = this.ci, cj = this.cj
@@ -696,7 +829,7 @@ export class CityView {
       // (Far, only each block's skyline — its tallest, src/citylayout.ts farMin: the rest is behind them or in the haze.)
       const m = blockAll(i, j)
       const cut = this.low ? m.farMinLow : m.farMin
-      for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= cut && m.b[o + 8] !== 16) this.far.push(m.b, o)
+      for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= cut && m.b[o + 8] < 16) this.far.push(m.b, o)
     }
     this.far.commit(); this.roofFar.commit()
   }

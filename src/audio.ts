@@ -441,6 +441,17 @@ export class Sound {
   // a bed under the engine, louder when you slow down.
   private ambG: GainNode | null = null
   private ambT = 0
+  /** YAKOU: its city layers and its shrine hills' woods, crossfaded by how far onto a hill you are. */
+  private cityG: GainNode | null = null
+  private shrineG: GainNode | null = null
+  private shrineK = 0
+  setShrine(k: number): void {
+    this.shrineK = k
+    if (!this.ctx || !this.cityG || !this.shrineG) return
+    const t = this.ctx.currentTime
+    this.cityG.gain.setTargetAtTime(1 - 0.85 * k, t, 0.4)
+    this.shrineG.gain.setTargetAtTime(k, t, 0.4)
+  }
   private startAmbience(): void {
     if (BIOME === 'desert' || BIOME === 'space' || !this.ctx) return
     const ctx = this.ctx
@@ -470,8 +481,24 @@ export class Sound {
       lfo(vg.gain, 0.12, 0.25)
       src(this.noise).connect(bp).connect(vg).connect(g)
     } else if (BIOME === 'city') {
+      // (The shrine hills: the city's layers fade out on one, the woods' fade in — setShrine.)
+      const cg = ctx.createGain(); cg.connect(g); this.cityG = cg
+      const sg = ctx.createGain(); sg.gain.value = 0; sg.connect(g); this.shrineG = sg
+      // The woods: wind through the cedars — a soft rush, gusting — and crickets, a high pulsing trill.
+      const wb = ctx.createBiquadFilter(); wb.type = 'bandpass'; wb.frequency.value = 1100; wb.Q.value = 0.45
+      const wg = ctx.createGain(); wg.gain.value = 0.9
+      lfo(wg.gain, 0.07, 0.55); lfo(wb.frequency, 0.05, 400)
+      src(this.noise).connect(wb).connect(wg).connect(sg)
+      for (const [f, hz] of [[4300, 17], [5100, 23]] as const) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f
+        const ig = ctx.createGain(); ig.gain.value = 0.008
+        lfo(ig.gain, hz, 0.008)
+        o.connect(ig).connect(sg); o.start()
+      }
       // YAKOU: the city's far roar (traffic, air, machines) low and slow, and the neon's hum — mains and its harmonic,
       // with a faint buzz riding on it.
+      // (Into the city layers' own gain.)
+      { const g = cg
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160
       const rg = ctx.createGain(); rg.gain.value = 1.1
       lfo(rg.gain, 0.06, 0.35)
@@ -490,6 +517,7 @@ export class Sound {
       const bg = ctx.createGain(); bg.gain.value = 0.004
       lfo(bg.gain, 0.3, 0.003)
       bz.connect(bf).connect(bg).connect(g); bz.start()
+      }
     } else if (BIOME === 'ice') {
       for (const [f, q, v, hz] of [[520, 9, 0.5, 0.07], [880, 12, 0.3, 0.11]] as const) {
         const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q
@@ -540,6 +568,26 @@ export class Sound {
         o.frequency.setValueAtTime(base * (1 + Math.random() * 0.2), t0); o.frequency.exponentialRampToValueAtTime(base * (1.3 + Math.random() * 0.3), t0 + 0.05)
         const gg = this.ctx.createGain(); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(0.18, t0 + 0.01); gg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.07)
         o.connect(gg).connect(pan); o.start(t0); o.stop(t0 + 0.08)
+      }
+    } else if (BIOME === 'city' && this.shrineK > 0.5) {
+      // On a shrine hill: now and then the temple bell (a bonshō's deep inharmonic strike, ringing for seconds), else
+      // a gust through the cedars or a crow's call far off.
+      const r = Math.random()
+      if (r < 0.22) {
+        for (const [m, v, d] of [[1, 0.2, 9], [2.0, 0.08, 6], [2.76, 0.07, 5], [5.4, 0.03, 3], [8.9, 0.015, 2]] as const) {
+          const o = this.ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 92 * m * (1 + (Math.random() - 0.5) * 0.004)
+          const gg = this.ctx.createGain(); gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(v, t + 0.02); gg.gain.exponentialRampToValueAtTime(0.0005, t + d)
+          o.connect(gg).connect(pan); o.start(t); o.stop(t + d + 0.1)
+        }
+        this.burst(t, 0.15, 'lowpass', 600, 200, 0.5, 0.7, pan)
+        this.ambT = 9 + Math.random() * 12
+      } else if (r < 0.7) this.burst(t, 3.5, 'bandpass', 900 + Math.random() * 600, 500, 0.9, 0.6, pan, 1.2)
+      else for (let i = 0; i < 2 + Math.floor(Math.random() * 2); i++) {
+        const t0 = t + i * 0.45, o = this.ctx.createOscillator(); o.type = 'sawtooth'
+        o.frequency.setValueAtTime(720, t0); o.frequency.exponentialRampToValueAtTime(560, t0 + 0.3)
+        const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 2
+        const gg = this.ctx.createGain(); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(0.03, t0 + 0.04); gg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34)
+        o.connect(bp).connect(gg).connect(pan); o.start(t0); o.stop(t0 + 0.36)
       }
     } else if (BIOME === 'city') {
       const r = Math.random()
