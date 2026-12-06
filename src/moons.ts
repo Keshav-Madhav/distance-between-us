@@ -27,12 +27,12 @@ export interface MoonDef {
   seed: number
 }
 export const MOON_DEFS: MoonDef[] = [
-  { name: 'BRIMSTONE', world: 'lava', r: 2.25e+06, dist: 5.76e+07, ph: 80, th: 50, kind: 1, c1: [0.62, 0.48, 0.1], c2: [0.42, 0.12, 0.025], seed: 3.1 },
+  { name: 'BRIMSTONE', world: 'lava', r: 2.25e+06, dist: 5.76e+07, ph: 80, th: 50, kind: 1, c1: [0.68, 0.55, 0.2], c2: [0.42, 0.12, 0.025], seed: 3.1 },
   { name: 'ASH', world: 'desert', r: 2.5e+06, dist: 6.4e+07, ph: 80, th: 50, kind: 0, c1: [0.3, 0.29, 0.28], c2: [0.1, 0.1, 0.11], seed: 7.7 },
   { name: 'FLINT', world: 'desert', r: 5.62e+05, dist: 2.56e+07, ph: 40, th: -30, kind: 0, c1: [0.17, 0.155, 0.14], c2: [0.08, 0.075, 0.07], seed: 12.4 },
   { name: 'GLASS', world: 'forest', r: 1.88e+06, dist: 4.8e+07, ph: 80, th: 50, kind: 2, c1: [0.7, 0.76, 0.82], c2: [0.3, 0.16, 0.07], seed: 5.3 },
   { name: 'TIDE', world: 'jungle', r: 3.25e+06, dist: 6.72e+07, ph: 80, th: 45, kind: 0, c1: [0.34, 0.33, 0.31], c2: [0.085, 0.085, 0.095], seed: 9.2 },
-  { name: 'RUST', world: 'ice', r: 1.88e+06, dist: 5.12e+07, ph: 80, th: 50, kind: 3, c1: [0.42, 0.15, 0.055], c2: [0.13, 0.055, 0.03], seed: 2.6 },
+  { name: 'RUST', world: 'ice', r: 1.88e+06, dist: 5.12e+07, ph: 80, th: 50, kind: 3, c1: [0.36, 0.2, 0.1], c2: [0.13, 0.055, 0.03], seed: 2.6 },
   // YAKOU's moon: big and pale, low over its bay (the mirror grid's disc on the horizon).
   { name: 'PEARL', world: 'city', r: 3.0e+06, dist: 6.2e+07, ph: 80, th: 40, kind: 0, c1: [0.62, 0.6, 0.66], c2: [0.3, 0.28, 0.34], seed: 4.4 },
   { name: 'SHARD', world: 'ice', r: 6.25e+05, dist: 2.72e+07, ph: 40, th: -30, kind: 0, c1: [0.2, 0.2, 0.21], c2: [0.1, 0.1, 0.11], seed: 14.8 },
@@ -79,10 +79,17 @@ export const MOON_GLSL = /* glsl */ `
             // Its age (h.w): old ones worn shallow with soft rims, fresh ones deep and sharp, a bright splash round them.
             float age = h.w, sharp = mix(7.0, 18.0, age);
             float e = r - 1.0, ge = exp(-e * e * sharp);
-            float dH = ((r < 1.0 ? 1.5 * r : 0.0) - 0.6 * sharp * e * ge) * mix(0.3, 1.0, age);
+            // A flat floor and a wall steepening into the rim, smoothly — a bowl sloped all the way across, cut off
+            // at the rim, put a hard-edged black half-moon in every big crater at a low sun (the critics).
+            float wall = 2.2 * smoothstep(0.45, 0.93, r) * (1.0 - smoothstep(0.93, 1.03, r));
+            float dH = (wall - 0.6 * sharp * e * ge) * mix(0.3, 1.0, age);
             g2 += dH * v / max(d, 1e-4);
             fl += smoothstep(0.85, 0.5, r) * (1.0 - age);
-            ej += smoothstep(1.4, 1.0, r) * step(1.0, r) * step(0.82, age);
+            // Fresh ones' bright splash: soft off the rim, thinning outward, broken into rays.
+            if (age > 0.82 && r > 0.9) {
+              float a = atan(v.y, v.x) * 1.59 + h.y * 7.0;
+              ej += smoothstep(0.95, 1.06, r) * (1.0 / (r * r * r)) * (0.35 + 0.65 * smoothstep(0.25, 0.85, abs(fract(a) * 2.0 - 1.0)));
+            }
           }
           return vec4(g2, ej, fl);
         }
@@ -95,9 +102,18 @@ export const MOON_GLSL = /* glsl */ `
           if (w.z > 0.05) { vec4 c = mo_craters(n.xy * s + o + 6.6, dens); G += vec3(c.x, c.y, 0.0) * w.z; acc += c * w.z; }
           return acc;
         }
-        vec3 moonFace(vec3 n, vec3 L, vec4 k, vec3 c1, vec3 c2, float fp) {
+        // A fixed turn of the sphere (by k): each noise layer turned its own way, so the noise texture's lattice — it
+        // repeats every 8 — doesn't line up layer on layer into a weave (the critics).
+        vec3 mo_rot(vec3 n, float k) {
+          float c = cos(k), s = sin(k), c2 = cos(k * 1.7), s2 = sin(k * 1.7);
+          vec3 r = vec3(c * n.x - s * n.z, n.y, s * n.x + c * n.z);
+          return vec3(r.x, c2 * r.y - s2 * r.z, s2 * r.y + c2 * r.z);
+        }
+        vec3 moonFace(vec3 n, vec3 L, vec4 k, vec3 c1, vec3 c2, float fp, vec3 V) {
           int kind = int(k.x + 0.5);
           float sd = k.y;
+          // (The seas first: fewer craters on them, from the third scale down — evenly everywhere read as a golf ball.)
+          float sea0 = kind == 0 || kind == 3 ? smoothstep(0.5, 0.64, mo_tri(n, 2.2, sd) * 0.75 + mo_tri(n, 7.0, sd + 2.0) * 0.25) : 0.0;
           // Craters on four scales (a cell spans 1/s of a radius), each only once it spans a few pixels.
           float dens = kind == 0 ? 0.8 : kind == 3 ? 0.65 : kind == 2 ? 0.18 : 0.1;
           vec3 G = vec3(0.0), Gi;
@@ -111,7 +127,9 @@ export const MOON_GLSL = /* glsl */ `
             float fd = smoothstep(2.0, 6.0, (1.0 / s) / fp);
             if (fd <= 0.0) break;
             // (Young surfaces — ice, sulphur — keep a few big ones and very few small: peppered, they were shot full of holes.)
-            vec4 c = mo_crater3(n, s, dens * (l == 0 ? 0.7 : 1.0) * (kind == 1 || kind == 2 ? 1.0 / (1.0 + float(l) * 1.5) : 1.0), sd + float(l) * 11.0, Gi);
+            vec4 c = mo_crater3(n, s, dens * (l == 0 ? 0.7 : 1.0) * (kind == 1 || kind == 2 ? 1.0 / (1.0 + float(l) * 1.5) : 1.0) * (l >= 2 ? mix(1.0, 0.35, sea0) : 1.0), sd + float(l) * 11.0, Gi);
+            // (RUST: the small ones filled with dust — half as deep: the same crater field as ASH in orange, otherwise.)
+            if (kind == 3 && l >= 4) Gi *= 0.5;
             // (The biggest bowls' slopes softened: tipped full, a crater 300 km across threw a hard-edged black smear
             //  over the ground beside you.)
             G += Gi * fd * (l == 0 ? 0.35 : l == 1 ? 0.6 : 1.0); ej += c.z * fd; fl += c.w * fd * 0.25;
@@ -121,15 +139,20 @@ export const MOON_GLSL = /* glsl */ `
           // ~100 m, ~12 m on a big moon), each faded in by what a pixel spans — its bumps tip the light too.
           // (LOW: the first only.)
           float hi = step(6.5, uMoonLayers);
-          float r1 = smoothstep(2.0, 6.0, (1.0 / 3000.0) / fp), r2 = smoothstep(2.0, 6.0, (1.0 / 24000.0) / fp) * hi, r3 = smoothstep(2.0, 6.0, (1.0 / 190000.0) / fp) * hi;
+          float r1 = smoothstep(2.0, 6.0, (1.0 / 2700.0) / fp), r2 = smoothstep(2.0, 6.0, (1.0 / 19300.0) / fp) * hi, r3 = smoothstep(2.0, 6.0, (1.0 / 151000.0) / fp) * hi;
+          vec3 n1 = mo_rot(n, 0.7), n2 = mo_rot(n, 1.9), n3 = mo_rot(n, 2.8);
           vec3 tg = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), bg = cross(n, tg);
           float rough = 0.0;
-          if (r1 > 0.0) { float a = mo_tri(n, 3000.0, sd + 21.0), b = mo_tri(n + tg * 0.00012, 3000.0, sd + 21.0), c = mo_tri(n + bg * 0.00012, 3000.0, sd + 21.0); G += (tg * (b - a) + bg * (c - a)) * 3.5 * r1; rough += (a - 0.5) * 0.25 * r1; }
-          if (r2 > 0.0) { float a = mo_tri(n, 24000.0, sd + 27.0), b = mo_tri(n + tg * 0.000015, 24000.0, sd + 27.0), c = mo_tri(n + bg * 0.000015, 24000.0, sd + 27.0); G += (tg * (b - a) + bg * (c - a)) * 2.5 * r2; rough += (a - 0.5) * 0.3 * r2; }
-          if (r3 > 0.0) { float a = mo_tri(n, 190000.0, sd + 33.0); rough += (a - 0.5) * 0.35 * r3; }
+          vec3 tg1 = mo_rot(tg, 0.7), bg1 = mo_rot(bg, 0.7), tg2 = mo_rot(tg, 1.9), bg2 = mo_rot(bg, 1.9);
+          if (r1 > 0.0) { float a = mo_tri(n1, 2700.0, sd + 21.0), b = mo_tri(n1 + tg1 * 0.00013, 2700.0, sd + 21.0), c = mo_tri(n1 + bg1 * 0.00013, 2700.0, sd + 21.0); G += (tg * (b - a) + bg * (c - a)) * 3.5 * r1; rough += (a - 0.5) * 0.25 * r1; }
+          if (r2 > 0.0) { float a = mo_tri(n2, 19300.0, sd + 27.0), b = mo_tri(n2 + tg2 * 0.000018, 19300.0, sd + 27.0), c = mo_tri(n2 + bg2 * 0.000018, 19300.0, sd + 27.0); G += (tg * (b - a) + bg * (c - a)) * 2.5 * r2; rough += (a - 0.5) * 0.3 * r2; }
+          if (r3 > 0.0) { float a = mo_tri(n3, 151000.0, sd + 33.0); rough += (a - 0.5) * 0.35 * r3; }
           // The light on the cratered ground: the normal tipped by the slopes (along the surface only).
           vec3 nb = normalize(n - (G - n * dot(G, n)) * 0.4);
-          float lit = max(dot(nb, L), 0.0) * smoothstep(-0.02, 0.06, dot(n, L));
+          // Lit as a dusty airless surface is (lunar-Lambert: bright right to its edge, toward the sun's side), not as
+          // plaster (plain Lambert: the craters read as dimples in plastic — the critics).
+          float muL = max(dot(nb, L), 0.0), muV = max(dot(nb, V), 0.05);
+          float lit = mix(muL, 2.0 * muL / (muL + muV), 0.7) * smoothstep(-0.02, 0.06, dot(n, L));
           vec3 alb;
           if (kind == 1) {
             // Sulphur: yellows and oranges, white frost, black vents ringed in red.
@@ -140,23 +163,34 @@ export const MOON_GLSL = /* glsl */ `
             alb = mix(alb, vec3(0.45, 0.07, 0.02), smoothstep(0.72, 0.8, t3) * smoothstep(0.55, 0.4, t2) * 0.8);
             alb = mix(alb, vec3(0.03, 0.025, 0.02), vent);
             // Close in: lava flows' lobes and crusted plains — flat yellow paint, up close, before.
-            float t4 = mo_tri(n, 90.0, sd + 5.0), t5 = mo_tri(n, 700.0, sd + 9.0);
-            alb *= 0.75 + 0.5 * mix(0.5, t4, smoothstep(2.0, 6.0, (1.0 / 90.0) / fp)) * mix(0.6, 0.4 + t5, smoothstep(2.0, 6.0, (1.0 / 700.0) / fp));
-            alb = mix(alb, c2 * 0.6, smoothstep(0.62, 0.7, t4) * smoothstep(2.0, 6.0, (1.0 / 90.0) / fp) * 0.6);
+            float t4 = mo_tri(mo_rot(n, 1.3), 83.0, sd + 5.0), t5 = mo_tri(mo_rot(n, 2.2), 611.0, sd + 9.0);
+            alb *= 0.75 + 0.5 * mix(0.5, t4, smoothstep(2.0, 6.0, (1.0 / 83.0) / fp)) * mix(0.6, 0.4 + t5, smoothstep(2.0, 6.0, (1.0 / 611.0) / fp));
+            alb = mix(alb, c2 * 0.6, smoothstep(0.62, 0.7, t4) * smoothstep(2.0, 6.0, (1.0 / 83.0) / fp) * 0.6);
+            // (Frost on the flows' high ground.)
+            alb = mix(alb, vec3(0.85, 0.84, 0.76), smoothstep(0.7, 0.8, t5) * smoothstep(2.0, 6.0, (1.0 / 611.0) / fp) * 0.5);
           } else if (kind == 2) {
             // Ice: a white shell, cracked across by long brown bands (each fades where it is finer than a pixel).
             alb = c1 * (0.88 + 0.16 * mo_tri(n, 4.0, sd));
             float a = abs(mo_tri(n, 3.0, sd + 2.0) - 0.5), b = abs(mo_tri(n, 8.0, sd + 4.0) - 0.5);
             float wa = 0.012 + fwidth(a), wb = 0.01 + fwidth(b);
             float lin = max(smoothstep(wa, 0.0, a) * min(1.0, 0.012 / wa), smoothstep(wb, 0.0, b) * min(1.0, 0.01 / wb) * 0.7);
-            alb = mix(alb, c2, lin * 0.75);
+            // (Faint now — the great-circle ridges below carry the shell; at full these contours read as a map's.)
+            alb = mix(alb, c2, lin * 0.3);
             // Close in: finer cracks (each faded in when it's a few pixels wide) and the frost's grain.
-            float cc = abs(mo_tri(n, 40.0, sd + 6.0) - 0.5), wc = 0.008 + fwidth(cc);
-            alb = mix(alb, c2 * 1.2, smoothstep(wc, 0.0, cc) * min(1.0, 0.008 / wc) * 0.55 * smoothstep(2.0, 6.0, (1.0 / 40.0) / fp));
-            alb *= 0.92 + 0.16 * mo_tri(n, 400.0, sd + 7.0) * smoothstep(2.0, 6.0, (1.0 / 400.0) / fp);
+            float cc = abs(mo_tri(mo_rot(n, 1.1), 37.0, sd + 6.0) - 0.5), wc = 0.008 + fwidth(cc);
+            alb = mix(alb, c2 * 1.2, smoothstep(wc, 0.0, cc) * min(1.0, 0.008 / wc) * 0.55 * smoothstep(2.0, 6.0, (1.0 / 37.0) / fp));
+            alb *= 0.92 + 0.16 * mo_tri(mo_rot(n, 2.4), 353.0, sd + 7.0) * smoothstep(2.0, 6.0, (1.0 / 353.0) / fp);
+            // Long ridges along great circles across the shell — a bright crest between dark flanks (the old lines
+            // alone were noise's contours: closed loops, a contour map).
+            for (int q = 0; q < 5; q++) {
+              vec3 ax = normalize(vec3(fract(sd * (1.7 + float(q) * 0.37)) - 0.5, fract(sd * (2.3 + float(q) * 0.53)) - 0.5, fract(sd * (3.1 + float(q) * 0.71)) - 0.5));
+              float g = abs(dot(n, ax) + (mo_tri(n, 5.0, sd + float(q)) - 0.5) * 0.02), wg = 0.0035 + fwidth(g);
+              alb = mix(alb, c2 * 0.8, smoothstep(wg * 2.2, wg, g) * (1.0 - smoothstep(wg, 0.0, g)) * 0.8);
+              alb = mix(alb, c1 * 1.08, smoothstep(wg * 0.7, 0.0, g) * 0.5);
+            }
           } else {
             // Rock and rust: bright highlands and dark seas (fewer craters on the seas), mottled.
-            float sea = smoothstep(0.5, 0.64, mo_tri(n, 2.2, sd) * 0.75 + mo_tri(n, 7.0, sd + 2.0) * 0.25) * (kind == 0 ? 1.0 : 0.6);
+            float sea = sea0 * (kind == 0 ? 1.0 : 0.6);
             alb = mix(c1, c2, sea) * (0.82 + 0.3 * mo_tri(n, 12.0, sd + 5.0));
             fl *= 1.0 - 0.6 * sea;
           }
@@ -164,8 +198,8 @@ export const MOON_GLSL = /* glsl */ `
           alb *= (1.0 + min(ej, 1.0) * 0.55) * (1.0 - min(fl, 1.0) * 0.18);
           // (Two fixed octaves faded in by what a pixel spans — a scale following the distance made the dust swim.)
           float d1 = smoothstep(2.0, 6.0, (1.0 / 600.0) / fp), d2 = smoothstep(2.0, 6.0, (1.0 / 5000.0) / fp);
-          if (d1 > 0.0) alb *= 1.0 + (mo_tri(n, 600.0, sd + 8.0) - 0.5) * 0.22 * d1;
-          if (d2 > 0.0) alb *= 1.0 + (mo_tri(n, 5000.0, sd + 4.0) - 0.5) * 0.2 * d2;
+          if (d1 > 0.0) alb *= 1.0 + (mo_tri(mo_rot(n, 0.4), 540.0, sd + 8.0) - 0.5) * 0.22 * d1;
+          if (d2 > 0.0) alb *= 1.0 + (mo_tri(mo_rot(n, 1.6), 4100.0, sd + 4.0) - 0.5) * 0.2 * d2;
           // (Its grain darkens and lightens the ground a little; and a little darker overall up close: lit full, the
           //  grey highlands read as plastic.)
           alb *= 1.0 + rough;
@@ -202,7 +236,7 @@ export const MOON_SKY_GLSL = /* glsl */ `
             float edge = 1.0 - smoothstep(a - pxA, a + pxA * 0.5, sqrt(pp));
             float t = b - sqrt(max(a * a - pp, 0.0));
             vec3 nS = normalize(skyM * ((d * t - md.xyz) / a));
-            vec3 c = moonFace(nS, uMoonL, uMoonK[j], uMoonC1[j], uMoonC2[j], pxA / a);
+            vec3 c = moonFace(nS, uMoonL, uMoonK[j], uMoonC1[j], uMoonC2[j], pxA / a, normalize(skyM * -d));
             acc = vec4(mix(acc.rgb, c, edge), max(acc.a, edge));
           }
           return acc;

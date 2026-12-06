@@ -50,6 +50,8 @@ export class ChaseCam {
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
 
+  /** The lens's spring put at `f` (degrees), at rest: a handover from another camera doesn't pop. */
+  syncFov(f: number): void { this.fov.x = f; this.fov.v = 0 }
   snap(heading: number): void {
     this.yaw.x = heading
     this.yaw.v = 0

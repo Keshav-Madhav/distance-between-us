@@ -58,10 +58,14 @@ export class SpaceDust {
     const speed = vel.length()
     if (speed > 1) this.dir.copy(vel).divideScalar(speed)
     // Streams past at the ship's speed, up to VCAP; the streaks lengthen with it (by orders of magnitude under cruise).
-    this.travel.addScaledVector(this.dir, Math.min(speed, VCAP) * dt)
+    // (Past VCAP the stream keeps quickening, by orders of magnitude — held at VCAP, 3 km/s, 334 km/s and a tenth of
+    //  light speed streamed past alike: the critics.)
+    const decades = Math.log10(Math.max(1, speed / VCAP))
+    this.travel.addScaledVector(this.dir, Math.min(speed, VCAP * (1 + decades * 1.2)) * dt)
     this.travel.set(((this.travel.x % S) + S) % S, ((this.travel.y % S) + S) % S, ((this.travel.z % S) + S) % S)
     // (Sparks a few metres long at a ship's speeds — at Mach 3 they were already warp lines — long lines only under cruise.)
-    const len = THREE.MathUtils.clamp(Math.min(speed, VCAP) * 0.008 + Math.max(0, Math.log10(Math.max(speed, 1) / VCAP)) * 16, 0.3, 0.42 * S)
+    // (Over the whole range, VCAP to a tenth of light speed — 4.5 decades — so each one looks longer than the last.)
+    const len = THREE.MathUtils.clamp(Math.min(speed, VCAP) * 0.008 + Math.pow(Math.min(1, decades / 4.52), 1.3) * 0.42 * S, 0.3, 0.42 * S)
     const u = this.mat.uniforms
     u.uTravel.value.copy(this.travel)
     u.uStreak.value.copy(this.dir).multiplyScalar(len)

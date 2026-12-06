@@ -336,9 +336,11 @@ export class Player {
         if (this.barrierT > 1.2) { this.barrier = 'none'; this.barrierCooldown = 4 }
       }
       if (this.speed < 5.4 * MACH) this.barrierCooldown = Math.min(this.barrierCooldown, 0)
+      // (Each Mach called once until you've dropped 0.25 below it: hovering at Mach 1 over hills, the boom — shake,
+      //  punch, rumble — fired at every crossing.)
       const mi = Math.floor(this.speed / MACH)
       if (mi > this.lastMach && mi >= 1 && mi <= 5) this.onMach?.(mi)
-      this.lastMach = mi
+      if (mi > this.lastMach || this.speed / MACH < this.lastMach - 0.25) this.lastMach = mi
     }
     this.accel = (this.speed - before) / dt
     this.topMach = Math.max(this.topMach, this.speed / MACH)
@@ -534,7 +536,8 @@ export class Player {
         if (this.spin <= 0 && this.recover <= 0 && this.tumble <= 0 && this.airTime > 0.3) {
           if (lb > 1.15 + this.assist * 0.3 && hs > 700) this.startSpin(true)
           // (0.62 until 2026-11-28: a little crooked now bites too.)
-          else if (lb > 0.5 + this.assist * 0.3) this.startSpin(false)
+          // (At speed only: at walking pace a crooked landing span you out with the freeze, the whirl and the crash.)
+          else if (lb > 0.5 + this.assist * 0.3 && hs > 300) this.startSpin(false)
         }
       }
     }
@@ -874,7 +877,8 @@ export class Player {
       else this.setHorizontal(nvx, nvz)
       this.yawRate *= 0.3
       // (A race: clipping the rock at speed — it survived, just — kicks the tail out: a spin-out.)
-      if (this.raceRules && -vn > 35 && hyp(nvx, nvz) > 600 && !this.unwreckable) this.startSpin(false)
+      // (From 60 m/s into it: at 35, a 3° graze at Mach 1.75 span you out.)
+      if (this.raceRules && -vn > 60 && hyp(nvx, nvz) > 600 && !this.unwreckable) this.startSpin(false)
       this.scrape = Math.min(1, this.scrape + 0.5 + sev)
       this.scrapeAt.set(o.x + nx * o.cr, this.pos.y - 0.5, o.z + nz * o.cr)
       if (sev > 0.02 || !o.big) this.onCrash?.(sev, o.big, this.scrapeAt.x, this.scrapeAt.y, this.scrapeAt.z, nx, nz)

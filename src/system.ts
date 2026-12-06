@@ -273,13 +273,14 @@ export class StarSystem {
           // How many pixels a cell spans (cell km / distance / the pixel's angle): each layer fades in once it spans a few.
           float px = max(fwidth(ang0(d, c)), 1e-6);
           float f90 = smoothstep(1.0, 4.0, (STAR_R / 90.0 / t) / px);
-          float fB = smoothstep(1.5, 5.0, (2.0 * STAR_R / 470.0 / t) / px);
+          float fB = smoothstep(1.5, 5.0, (2.0 * STAR_R / 300.0 / t) / px);
           float g90 = tri(ns, 90.0, uTime * 0.01), g3 = tri(ns, 4.0, 11.0), g14 = tri(ns, 14.0, 31.0);
           // Granules: bright cells in darker lanes (~1,500 km), riding on the supergranulation's gentle swell.
           // (One coarse layer up close was camouflage blobs the size of worlds; a second, coarser layer of cells drew a
           //  net of lines across the disc.) A gentle boil (±10-20%), and how strongly it shows varies over the disc: an
           //  even, hard net of cells everywhere read as a reptile's skin.
-          float cB = fB > 0.0 ? cells3(ns, 470.0, uTime * 0.12) : 0.6;
+          // (Granules a little larger than the sun's: the hero of a close look — at 250,000 km they were a few pixels.)
+          float cB = fB > 0.0 ? cells3(ns, 300.0, uTime * 0.12) : 0.6;
           float cv = 0.4 + 0.9 * g14;
           // (Nearer, the granules stronger: from 1.5 million km in, their contrast doubles as you close.)
           float closeK = smoothstep(1.6e6, 2.5e5, t);
@@ -287,7 +288,8 @@ export class StarSystem {
           // The supergranules' network — bright lanes ~12,000 km apart — and dark filaments snaking over the quiet
           // regions: what a closer look resolves, each faded in by what a pixel spans.
           float fN = smoothstep(1.5, 5.0, (2.0 * STAR_R / 60.0 / t) / px) * (0.4 + 0.6 * closeK);
-          if (fN > 0.0) { float net = cells3F(ns, 60.0, uTime * 0.02); gran *= 1.0 + smoothstep(0.3, 0.0, net) * 0.16 * fN; }
+          // (A gentle swell, not lines: drawn as bright 1-px lanes it read as crazed glaze — the critics.)
+          if (fN > 0.0) { float net = cells3F(ns, 60.0, uTime * 0.02); gran *= 1.0 + (net - 0.55) * 0.1 * fN; }
           float fil = abs(tri(ns, 9.0, 41.0) - 0.5), wf = 0.006 + fwidth(fil);
           gran *= 1.0 - 0.4 * smoothstep(wf, 0.0, fil) * min(1.0, 0.006 / wf) * smoothstep(0.55, 0.7, tri(ns, 3.0, 55.0)) * (0.3 + 0.7 * closeK);
           float lanes = max(0.0, 0.6 - cB) * fB * cv * 0.8;
@@ -325,6 +327,10 @@ export class StarSystem {
           // The corona: pearly, close in, with a few broad streamers reaching out and fine rays along them. (A
           // smooth wide glow made the sky beside the star a grey fog.)
           float corona = exp(-h / 0.022) * 0.55 + pow(1.0 / (1.0 + h), 4.0) * 0.025;
+          // (Close to it, a broad glow round it — the sky beside its limb was the darkest thing on screen, the star
+          //  sitting in a black moat: the critics.)
+          //  (Strong enough to read against the disc's exposure: at a quarter of it, it still sat black beside it.)
+          corona += (0.08 + 1.3 * smoothstep(0.1, 0.6, sAng)) * exp(-h / 0.3);
           // (Its noise only within three radii, where the streamers still show: every pixel of the sky paid for it.)
           if (h < 3.0) {
             vec3 cd = normalize(c);
@@ -345,7 +351,8 @@ export class StarSystem {
               // (Close in, finer strands through them, once the limb spans enough of the screen to hold them.)
               float near = smoothstep(0.12, 0.5, sAng);
               if (near > 0.0) fl = mix(fl, fl * 0.75 + fbmT(e * (520.0 + h * 90.0) + vec2(0.0, uTime * 0.01)) * 0.4, near);
-              col += vec3(1.0, 0.3, 0.12) * 3.5 * smoothstep(0.4, 0.62, fl) * (1.0 - smoothstep(0.15 * H, H, h));
+              // (The spicules' fringe fainter where there's no prominence: everywhere at full it was brown fur.)
+              col += vec3(1.0, 0.3, 0.12) * 3.5 * (0.35 + 0.65 * act) * smoothstep(0.4, 0.62, fl) * (1.0 - smoothstep(0.15 * H, H, h));
             }
           }
           col += vec3(1.0, 0.96, 0.92) * corona * 1.6;
@@ -395,8 +402,9 @@ export class StarSystem {
             for (int j = 0; j < NM; j++) if (j == mhit) { mo = uMo[j]; mk = uMoK[j]; m1 = uMoC1[j]; m2 = uMoC2[j]; }
             vec3 n = normalize(d * best - mo.xyz);
             // What one pixel spans on its surface (radii), wider where the ground is seen edge-on.
-            float fp = best * pxA / mo.w / max(dot(n, -d), 0.15);
-            col = moonFace(n, normalize(uStar - d * best), mk, m1, m2, fp);
+            // (Down to a grazing 0.03: at 0.15 the horizon's detail never faded and shimmered in a band — the critics.)
+            float fp = best * pxA / mo.w / max(dot(n, -d), 0.03);
+            col = moonFace(n, normalize(uStar - d * best), mk, m1, m2, fp, -d);
           } else if (starFirst) {
             col = starSurface(d, ts, uStar);
           } else {

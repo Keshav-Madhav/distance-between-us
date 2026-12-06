@@ -150,6 +150,7 @@ export interface FlightControls {
 }
 
 const _q = new THREE.Quaternion()
+const _qI = new THREE.Quaternion(), _qN = new THREE.Quaternion()
 const _v = new THREE.Vector3()
 const _w = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
@@ -311,6 +312,13 @@ export class FlightCraft {
     this.aim.copy(this.fwd)
   }
 
+  /** Turns the nose toward `to` by the shortest way, at most `maxA` rad — the roll kept, no snap (contacts). */
+  nudgeNose(to: THREE.Vector3, maxA: number): void {
+    _q.setFromUnitVectors(this.fwd, to)
+    const a = 2 * Math.acos(THREE.MathUtils.clamp(_q.w, -1, 1))
+    if (a > maxA) _q.slerpQuaternions(_qI, _qN.copy(_q), maxA / a)
+    this.quat.premultiply(_q).normalize(); this.axes()
+  }
   private axes(): void {
     this.fwd.copy(AZ).applyQuaternion(this.quat)
     this.right.copy(AX).applyQuaternion(this.quat).negate() // three's +x is the craft's left
@@ -443,7 +451,9 @@ export class FlightCraft {
       const lift = creep(this.levelT)
       // (In vacuum the brake is a retro, to a standstill, and five times as strong: from Mach 85 you stop in ~4 s. The
       //  player: "S for brake should be way stronger, in space I can never stop".)
-      if (c.brake) this.speed += Math.max(F.brakeMach * MACH * (1 - vac) - this.speed, -F.decel * 1.6 * boost * (1 + 4 * vac) * dt)
+      // (And harder the faster you go past the burner's speed: down from space at Mach 85, the air's brake took a
+      //  minute.)
+      if (c.brake) this.speed += Math.max(F.brakeMach * MACH * (1 - vac) - this.speed, -F.decel * 1.6 * boost * (1 + 4 * vac) * Math.max(1, this.speed / vB) * dt)
       else if (this.burning && this.speed < vB + lift) this.speed += F.accel * 1.5 * boost * dt
       else if (c.throttle && this.speed < vW + lift) this.speed += F.accel * boost * dt
       this.speed -= this.speed * 0.012 * (1 - vac) * dt
@@ -572,11 +582,13 @@ export class FlightCraft {
         const k = this.onRock && -vn < 300 ? 0.08 : 0.55 * Math.min(1, -vn / Math.max(1, this.speed))
         this.speed = Math.max(F.floorMach * MACH, this.speed * (1 - k))
       }
-      // The nose off the face: along the wall, a few degrees out.
+      // The nose off the face: along the wall, a few degrees out — by how hard it was, and a few degrees a step at
+      // most, the next contacts finishing the turn (all at once, a touch at Mach 1 swung the nose ~50° in a frame and
+      // the camera whipped round after it).
       const fn = this.fwd.x * nx + this.fwd.z * nz
       if (fn < 0.06) {
         _w.copy(this.fwd); _w.x += nx * (0.06 - fn); _w.z += nz * (0.06 - fn); _w.normalize()
-        _q.setFromUnitVectors(this.fwd, _w); this.quat.premultiply(_q).normalize(); this.axes()
+        this.nudgeNose(_w, 0.035 + 0.12 * THREE.MathUtils.smoothstep(-vn, 15, 260))
       }
       const impact = -vn
       if (this.onRock) { if (impact > 0) this.onRock(impact, nx, nz, o.big || !!o.wall) }
@@ -702,6 +714,9 @@ export class FlightCam {
   private init = false
   /** How much of the craft's roll the view takes (0 = horizon locked, 1 = cockpit). */
   horizon = 0.3
+  /** What it keeps above: the surface the craft flies over (main.ts sets the flight's own — mesas, roofs, a gorge's
+   *  floor; on bare groundH a wide swing in a turn put it inside them). */
+  ground: (x: number, z: number) => number = groundH
   /** Turbulence shake (0 … 1, set by the game each frame): a small, slow wobble of the view. */
   shake = 0
   private shakeT = 0
@@ -766,7 +781,7 @@ export class FlightCam {
     //  and the worlds read small beside it.)
     const sp = this.space
     cam.position.copy(at).addScaledVector(this.back, -(14 + 3 * k + 5 * l + 6 * sp)).addScaledVector(this.upS, 4.6 + 0.6 * k + 3.4 * l + 1.4 * sp)
-    const g = groundH(cam.position.x, cam.position.z)
+    const g = this.ground(cam.position.x, cam.position.z)
     if (cam.position.y < g + 1.6) cam.position.y = g + 1.6
     cam.up.copy(this.upS)
     const lu = 1.2 + 2.6 * l

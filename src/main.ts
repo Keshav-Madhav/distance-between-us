@@ -1153,7 +1153,10 @@ function closeCall(gap: number, lat: number): void {
   player.vel.multiplyScalar(1 + Math.min(0.03, 0.012 + 0.004 * closeChain))
 }
 
-const shake = (t: number) => { cam.trauma = Math.min(1, cam.trauma + t) }
+// (Flying, it shakes the flight camera: the ground camera's trauma only played out at the next landing.)
+const shake = (t: number) => { if (flyingCam()) airShake = Math.min(1, airShake + t); else cam.trauma = Math.min(1, cam.trauma + t) }
+let airShake = 0
+const flyingCam = () => (mode === 'free' && freeAir) || mode === 'hunt' || IN_SYSTEM || (mode === 'race' && race.isAir)
 const huntObs: import('./world').Obstacle[] = []
 
 bootMark('pre-race')
@@ -1251,12 +1254,14 @@ const race = new Race(course, player, {
     // (Wide: it counted — 'MISSED GATE' beside 'GATE 3/21' read as a penalty for a gate you made.)
     warn(wide ? 'WIDE OF THE GATE' : 'MISSED GATE', wide ? 'COUNTED · SPEED LOST' : 'SPEED LOST')
     sound.missed()
-    sound.crash(false)
-    damageFlash = Math.max(damageFlash, 0.7)
-    impactPulse = 1
-    shake(0.6)
-    cam.punch -= 8
-    input.rumble(1, 0.6, 400)
+    // (By your speed: at a crawl, a full impact for a missed gate read as a crash.)
+    const gk = THREE.MathUtils.smoothstep(player.mach, 0.5, 3)
+    if (gk > 0.2) sound.crash(false)
+    damageFlash = Math.max(damageFlash, 0.7 * gk)
+    impactPulse = Math.max(impactPulse, gk)
+    shake(0.6 * gk)
+    cam.punch -= 8 * gk
+    input.rumble(gk, 0.6, 400)
   },
   missedFinish(r) {
     if (r.p !== player) return
@@ -1849,6 +1854,8 @@ rings.onSet = () => { flash(`SET ${rings.sets} · ${rings.passed} RINGS`); sound
 const flight = new FlightCraft()
 const flightQ = new THREE.Quaternion()
 const fcam = new FlightCam(camera)
+// (The flight camera keeps above whatever the flight flies over — its ground changes with the mode.)
+fcam.ground = (x, z) => Math.max(groundH(x, z), flight.ground(x, z))
 const fc: FlightControls = { pitch: 0, turn: 0, roll: 0, throttle: false, brake: false, burner: false, aim: null }
 /** An ORBIT race (docs/ORBIT-RACE.md): its rings, curtains and debris (src/airtrack.ts); your craft flies it. The
  *  view reaches far: rings 36 km apart, curtains 160 km tall. */
@@ -3484,6 +3491,8 @@ function takeOff(pitchUp: number, auto = false): void {
   flight.ghost = 0
   fTurn = fPitch = 0
   fcam.snap()
+  // (The ground camera's kicks don't wait in the air to play out at the landing.)
+  cam.punch = 0; cam.trauma = 0
 }
 /** Back on the ground: the hover takes over where the craft touched, heading along the travel. */
 function touchDown(): void {
@@ -3501,6 +3510,8 @@ function touchDown(): void {
   player.prev.copy(flight.prev)
   player.squash = Math.min(1, Math.max(0, -v.y) / 70)
   cam.snap(h)
+  // (Its lens from where the flight camera's is: left at its pre-takeoff width, the first ground frame popped ~25°.)
+  cam.syncFov(camera.fov)
   sinceLand = 0
 }
 let sinceLand = 9
@@ -4048,10 +4059,11 @@ function systemStep(): void {
       sysPos.copy(mo.pos).addScaledVector(_sn, mo.r + MOON_TOUCH + 300)
       const vn = flight.fwd.dot(_sn), vin = Math.max(0, -vn) * flight.speed, amp = THREE.MathUtils.smoothstep(vin, 20, 1500)
       if (vn < 0.2) {
-        // (The nose turned off the ground — mirrored by how hard you came in, tipped up a little: you glance off, not
-        //  stick; a touch at a crawl only lifts it.)
+        // (The nose turned off the ground — mirrored by how hard you came in, tipped up a little — a few degrees a
+        //  step, the roll kept: set whole, a touch at a crawl flipped the craft 180° and levelled its wings in a frame.)
         _sv.copy(flight.fwd).addScaledVector(_sn, -(1 + amp) * Math.min(vn, 0) + 0.05 + 0.2 * amp).normalize()
-        setAttitude(_sv.clone(), _sn.clone(), flight.speed * (1 - 0.65 * amp))
+        flight.nudgeNose(_sv, 0.03 + 0.15 * amp)
+        flight.speed *= 1 - 0.65 * amp
       }
       flight.cruise = 0; cruiseArmed = false; cruiseRearm = 'release'
       beltBump = Math.max(beltBump, amp); flightPunch = Math.min(flightPunch, -5 * amp); shake(0.6 * amp)
@@ -5477,6 +5489,8 @@ function frame(now: number): void {
     fcam.warp = system && flight.cruise > 0 ? cruiseRamp : 0
     if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2 + flight.wake * 0.3))
     if (beltBump > 0) fcam.shake = Math.max(fcam.shake, beltBump)
+    airShake *= Math.exp(-realDt * 2.5)
+    if (airShake > 0.01) fcam.shake = Math.max(fcam.shake, airShake)
     fcam.update(realDt, renderPos, flightQ, flight.vel, flight.mach, fovMax, flightPunch, flight.omega)
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
     if (dmgT > 0) { dmgT -= realDt; if (dmgT <= 0) $('#dmgarc').style.opacity = '0' }
