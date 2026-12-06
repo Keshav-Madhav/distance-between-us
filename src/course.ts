@@ -943,7 +943,7 @@ export const BULLET: CourseDef = {
 export const SENBON: CourseDef = {
   id: 'senbon', name: 'SENBON', blurb: 'SPRINT · THE SHRINE HILL · A THOUSAND TORII · SIX RACERS',
   km: 36, xAt: avenueX(28), racers: 6,
-  gateEvery: 5000, gateHalf: 62, clearance: 160, wear: 0,
+  gateEvery: 5000, gateHalf: 48, clearance: 160, wear: 0,
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 231,
   sections: [[4, 'INTO THE GATES'], [14, 'THE SUMMIT'], [26, 'DOWN THE HILL']],
 }

@@ -98,7 +98,14 @@ export function districtAtCells(cu: number, cv: number, out: { d1: District; d2:
  *  ground — round districts over the rest, each a wooded hill HILL_H high, its torii tunnels down the avenues. Centres in
  *  cells (on an avenue, so one runs over each summit); radius in cells. */
 export const HILLS: [number, number][] = [[28, 8], [104, 140]]
-export const HILL_R = 12, HILL_H = 320
+export const HILL_R = 12, HILL_H = 200, HILL_W = 13000
+/** A hill's height at r m from its summit: a broad smooth dome, offset so it comes down to nothing at its district's
+ *  edge. (No ridges, and no steeper: raced over at Mach 6–9, any crest sharper than this threw the field into the air —
+ *  v²·curvature must stay near g; this one floats you a little over the top.) */
+const HILL_E = Math.exp(-((HILL_R * CELL / HILL_W) ** 2))
+export function hillProfile(r: number): number {
+  return r >= HILL_R * CELL ? 0 : (HILL_H * (Math.exp(-((r / HILL_W) ** 2)) - HILL_E)) / (1 - HILL_E)
+}
 /** Distance (cells) from (cu, cv) to the nearest hill's centre, through the wrap. */
 function hillCells(cu: number, cv: number): number {
   let best = 1e9
@@ -114,19 +121,7 @@ const UVH = { u: 0, v: 0 }
 export function hillH(x: number, z: number): number {
   uvOf(x, z, UVH)
   const cu = UVH.u / CELL, cv = UVH.v / CELL
-  let bx = 0, bz = 0, best = 1e9
-  for (const [hx, hz] of HILLS) {
-    let dx = mod(cu, NC) - hx, dz = mod(cv, NC) - hz
-    dx -= NC * Math.round(dx / NC); dz -= NC * Math.round(dz / NC)
-    const d = dx * dx + dz * dz
-    if (d < best) { best = d; bx = dx; bz = dz }
-  }
-  const r = Math.sqrt(best) * CELL, R = HILL_R * CELL
-  if (r >= R) return 0
-  const e = Math.min(1, Math.max(0, (r - 0.7 * R) / (0.3 * R)))
-  // (Its ridges fade out toward the summit: they meet there, and crossing it the ground jumped their height.)
-  const q = Math.min(1, r / 4000)
-  return HILL_H * Math.exp(-((r / 9000) ** 2)) * (1 + 0.13 * q * q * Math.sin(Math.atan2(bz, bx) * 5 + r / 1700)) * (1 - e * e * (3 - 2 * e))
+  return hillProfile(hillCells(cu, cv) * CELL)
 }
 const DA = { d1: District.Downtown as District, d2: District.Downtown as District, t: 1 }
 /** Block (i, j)'s district (its centre's). */
@@ -337,16 +332,19 @@ function makeBlock(i: number, j: number): Block {
         lamp.push(p.x, 21, p.z, 7, 1, r())
       }
       if (ave) {
-        for (let b = 0; b < CD; b += 60) {
+        // (The tunnels along v stop short of each junction, its crossing open: run through, their gates stood across
+        //  the tunnel along u — SENBON's, on avenue 28 — and the field struck their pillars at Mach 7.)
+        const b0 = along === 'u' ? 0 : hL + 160, b1 = along === 'u' ? CD : CD - hR - 160
+        for (let b = Math.ceil(b0 / 60) * 60; b < b1; b += 60) {
           const p = at(0, b)
           torii(p.x, p.z, rot, 1)
           // (A lamp hung from every fifth gate, under its beam.)
           if (Math.round(b / 60) % 5 === 0) lamp.push(p.x, 110, p.z, 12, 2, r())
         }
-        // Where the tunnel comes up out of the city, a great torii over the whole avenue.
+        // Where the tunnel comes up out of the city, a great torii over the whole avenue (clear of the junction).
         const prev = along === 'u' ? districtOf(i, j - 1) : districtOf(i - 1, j), next = along === 'u' ? districtOf(i, j + 1) : districtOf(i + 1, j)
-        if (prev !== District.Shrine) { const p = at(0, 30); torii(p.x, p.z, rot, (AH + 50) / 160) }
-        if (next !== District.Shrine) { const p = at(0, CD - 30); torii(p.x, p.z, rot, (AH + 50) / 160) }
+        if (prev !== District.Shrine) { const p = at(0, along === 'u' ? 30 : b0 + 140); torii(p.x, p.z, rot, (AH + 50) / 160) }
+        if (next !== District.Shrine) { const p = at(0, along === 'u' ? CD - 30 : b1 - 140); torii(p.x, p.z, rot, (AH + 50) / 160) }
       }
       return
     }
@@ -805,12 +803,8 @@ vec2 cityHillD(vec2 c) {
   return best;
 }
 float cityHill(vec2 xz) {
-  vec2 d = cityHillD(vec2(xz.x - cityWarpX(xz.y), xz.y - cityWarpZ(xz.x)) / CITY_CELL);
-  float r = length(d) * CITY_CELL, R = ${(HILL_R * CELL).toFixed(1)};
-  if (r >= R) return 0.0;
-  float e = clamp((r - 0.7 * R) / (0.3 * R), 0.0, 1.0);
-  float q = min(1.0, r / 4000.0);
-  return ${HILL_H.toFixed(1)} * exp(-(r / 9000.0) * (r / 9000.0)) * (1.0 + 0.13 * q * q * sin(atan(d.y, d.x) * 5.0 + r / 1700.0)) * (1.0 - e * e * (3.0 - 2.0 * e));
+  float r = length(cityHillD(vec2(xz.x - cityWarpX(xz.y), xz.y - cityWarpZ(xz.x)) / CITY_CELL)) * CITY_CELL;
+  return r >= ${(HILL_R * CELL).toFixed(1)} ? 0.0 : ${HILL_H.toFixed(1)} * (exp(-(r / ${HILL_W.toFixed(1)}) * (r / ${HILL_W.toFixed(1)})) - ${HILL_E.toFixed(6)}) / ${(1 - HILL_E).toFixed(6)};
 }
 // The districts' weights at a point in cell units (downtown, old town, bay, rain quarter) — districtAtCells, blended
 // across ~1.2 cells at each border.
