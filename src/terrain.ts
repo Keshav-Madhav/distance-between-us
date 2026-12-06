@@ -1,7 +1,7 @@
 import { DataTexture, FloatType, NearestFilter, RedFormat, Vector2, Vector3, Vector4 } from 'three'
 import { fbmTJS } from './noisedata'
 import { REBASE } from './config'
-import { CITY_GLSL, DECK_Y, hillH, onDeck } from './citylayout'
+import { CITY_GLSL, DECK_Y, hillH, onDeck, onTrunk, TRUNK_Y } from './citylayout'
 
 /** Climbing out to space (src/space.ts): x the radius where the flat world dissolves into the planet
  *  (0 = off), y how much of all of it is gone (0…1), z climbing (0…1: the haze thins, the ground bends
@@ -30,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -44,7 +44,9 @@ export const CITY = BIOME === 'city'
  *  rivals, the course's own pieces (built at boot, so on from the start on its page). The GLSL ground stays the street:
  *  the deck is drawn by the city (src/cityview.ts). FREE ROAM and HUNT turn it off (they ride World.surfaceAt, which
  *  finds the deck as a roof when you are on it, the street when you are under it). */
-export const DECK = { on: COURSE_ID === 'skyway' }
+/** An elevated course's deck as the ground while its race is on: SKYWAY's expressway (`on`), LAST TRAIN's trunk line
+ *  (`trunk`). */
+export const DECK = { on: COURSE_ID === 'skyway', trunk: COURSE_ID === 'lasttrain' }
 /** Dust / spray colour for the particles (sand, snow, or ash). */
 export const DUST: [number, number, number] = BIOME === 'ice' ? [0.8, 0.86, 0.96] : BIOME === 'lava' ? [0.32, 0.27, 0.26] : BIOME === 'forest' ? [0.52, 0.47, 0.32] : BIOME === 'jungle' ? [0.26, 0.24, 0.16] : BIOME === 'city' ? [0.32, 0.28, 0.36] : [0.8, 0.42, 0.21]
 /** The GLSL define naming the world (every world shader gets it). */
@@ -329,7 +331,7 @@ export function groundH(x: number, z: number): number {
   }
   // (YAKOU: flat streets — only the course's mounds; racing SKYWAY, its deck is the ground — DECK.)
   // (Its shrine hills: the city's only high ground — citylayout hillH.)
-  if (CITY) return (DECK.on && onDeck(x, z) ? h + DECK_Y : h) + hillH(x, z)
+  if (CITY) return (DECK.on && onDeck(x, z) ? h + DECK_Y : DECK.trunk && onTrunk(x, z) ? h + TRUNK_Y : h) + hillH(x, z)
   for (let i = 0; i < WAVES.length; i++) {
     const w = WAVES[i]
     h += w[2] * Math.sin(k(w[0], w[1], x, z) + w[3])
@@ -649,7 +651,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {

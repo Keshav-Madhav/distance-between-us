@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core'
 import { calm } from './loadguard.mjs'
 const port = process.argv[2] ?? '4495', BASE = `http://localhost:${port}/`
 const ONLY = process.env.ONLY?.split(',')
-const COURSES = ['sprint', 'dry-river', 'drag', 'circuit', 'oval', 'canyon', 'frostline', 'icefall', 'whiteout', 'icecave', 'avalanche', 'caldera', 'faultline', 'obsidian', 'magma', 'greenway', 'riverrun', 'timberline', 'whitewater', 'mistriver', 'understory', 'neon', 'scramble', 'lantern', 'mirror', 'rainline', 'skyway', 'bullet', 'senbon', 'aurora']
+const COURSES = ['sprint', 'dry-river', 'drag', 'circuit', 'oval', 'canyon', 'frostline', 'icefall', 'whiteout', 'icecave', 'avalanche', 'caldera', 'faultline', 'obsidian', 'magma', 'greenway', 'riverrun', 'timberline', 'whitewater', 'mistriver', 'understory', 'neon', 'scramble', 'lantern', 'mirror', 'rainline', 'skyway', 'bullet', 'senbon', 'lasttrain', 'aurora']
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] })
 const fails = [], passes = []
 const IGNORE = [/GPU stall due to ReadPixels/, /Autoplay/, /AudioContext was not allowed/, /favicon/]

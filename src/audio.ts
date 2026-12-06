@@ -808,6 +808,17 @@ export class Sound {
     }
   }
 
+  /** LAST TRAIN's horn: a three-note chord held a second and more — as it comes for you. `v` its loudness (0…1). */
+  horn(v: number): void {
+    const ctx = this.ctx
+    if (!ctx) return
+    const t = ctx.currentTime, out = ctx.createGain()
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(0.3 * v, t + 0.06); out.gain.setValueAtTime(0.3 * v, t + 1.3); out.gain.linearRampToValueAtTime(0, t + 1.8)
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1600; f.Q.value = 0.8
+    f.connect(out).connect(this.sfx)
+    for (const hz of [277, 330, 415]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz; o.detune.value = (Math.random() - 0.5) * 12; o.connect(f); o.start(t); o.stop(t + 1.9) }
+  }
+
   /** Everything down to silence over s seconds (an instance handing over to the next). */
   fadeOut(s: number): void {
     if (!this.ctx) return

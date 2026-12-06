@@ -154,7 +154,7 @@ function rng(seed: number): () => number {
 export const B = 10
 /** style: 0 a tower, 1 a podium (shopfronts), 2 a crown (lit top), 3 a torii (vermilion), 4 an old town's wood front,
  *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
-export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Rail: 14, Mast: 15, Cedar: 16, Stone: 17, Hidden: 18 } as const
+export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Trunk: 13, Rail: 14, Mast: 15, Cedar: 16, Stone: 17, Hidden: 18 } as const
 /** A torii gate or a stone lantern, drawn whole (src/cityview.ts): stride GS — x, y, z (its foot), yaw (its beams along
  *  its own x), scale (design metres a model metre: 1 a tunnel's gate, ~4 the old town's great ones), seed, its height's
  *  stretch (a tunnel's gates 1.5: taller than wide, as Fushimi's). Solid by Hidden parts (collision only, not drawn). */
@@ -263,6 +263,8 @@ function makeBlock(i: number, j: number): Block {
   const hL = lh(i), hR = lh(i + 1), hB = lh(j), hT = lh(j + 1)
   // (A railway's corridor: the lots on its line's +u side start past its viaduct.)
   const RAILB = RAIL_I.has(mod(i, NC))
+  // (LAST TRAIN's trunk line down the avenue at this block's left edge: its deck, and no gantries under it.)
+  const TRUNKB = mod(i, NC) === TRUNK_I && ((jj) => jj >= TRUNK_J0 && jj < TRUNK_J1)(j - NC * Math.round((j - (TRUNK_J0 + TRUNK_J1) / 2) / NC))
   // (Is any loop's turn near this block at all? Then its lots and gantries are tested against it — RACE_ARCS.)
   const nearArc = raceArcDist(i * CELL + CELL / 2, j * CELL + CELL / 2) < CELL * 1.3 + RACE_ARC_CLEAR
   // The buildable rect, in the block's own street coordinates (0…CD).
@@ -415,7 +417,7 @@ function makeBlock(i: number, j: number): Block {
     }
     // Gantries over the road at irregular spacing, 40–110 m up, lit banners on both faces — overhead things are what
     // you feel speed by (at 60 m one sweeps the top of the frame in a blink). Solid: flying, you go under them.
-    {
+    if (!(along === 'u' && TRUNKB)) {
       const H = (ave ? AH : SH) + WK + 10, rot = along === 'u' ? 0 : Math.PI / 2
       for (let b = lo + 100 + r() * 400; b < hi - 60; b += (ave ? 450 : 700) + r() * (ave ? 1800 : 2200)) {
         // (Under a railway's viaduct where one runs beside the line.)
@@ -519,6 +521,25 @@ function makeBlock(i: number, j: number): Block {
         }
       }
     }
+  }
+  // LAST TRAIN's trunk line over the avenue at this block's left edge: its deck in ~300 m pieces the block's length (one
+  // span over the cross streets), a parapet along both edges, piers in pairs, and a catenary portal over all nine tracks
+  // every 200 m — the overhead beat you feel the speed by. A buffer stop across each end.
+  if (TRUNKB) {
+    const TY = TRUNK_Y / K, TH = TRUNK_HALF / K, TT = TRUNK_T / K, n = 12
+    for (let k = 0; k < n; k++) {
+      const b0 = (CD * k) / n, b1 = (CD * (k + 1)) / n, L = b1 - b0, cz = (b0 + b1) / 2
+      out.push(0, cz, TH, L / 2 + 4, 0, TY - TT, TY, r(), Style.Trunk, flagsOf(false))
+      for (const sd of [-1, 1]) out.push(sd * (TH - 3), cz, 3, L / 2 + 4, 0, TY, TY + 10, r(), Style.Barrier, flagsOf(false))
+    }
+    for (let b = hB + WK + 160; b < CD - hT - WK - 100; b += 560) for (const sd of [-1, 1]) out.push(sd * (TH - 50), b, 15, 15, 0, 0, TY - TT, r(), Style.Post, flagsOf(false))
+    for (let b = 200; b < CD; b += 400) {
+      for (const sd of [-1, 1]) out.push(sd * (TH - 9), b, 2.2, 2.2, 0, TY, TY + 104, r(), Style.Mast, flagsOf(false))
+      out.push(0, b, TH - 6, 3, 0, TY + 94, TY + 104, r(), Style.Gantry, flagsOf(false))
+    }
+    const jj = j - NC * Math.round((j - (TRUNK_J0 + TRUNK_J1) / 2) / NC)
+    if (jj === TRUNK_J0) out.push(0, 20, TH, 8, 0, TY, TY + 40, r(), Style.Barrier, flagsOf(false))
+    if (jj === TRUNK_J1 - 1) out.push(0, CD - 20, TH, 8, 0, TY, TY + 40, r(), Style.Barrier, flagsOf(false))
   }
   // A pagoda: five tiers of dark red wood under wide roofs, lanterns at each tier's corners.
   function pagoda(cu: number, cv: number, pw: number): void {
@@ -652,6 +673,20 @@ export function skyDist(u: number, v: number): number {
   const qx = Math.abs(px) - SKY_B[0] + SKY_R, qz = Math.abs(pz) - SKY_B[1] + SKY_R
   return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - SKY_R
 }
+/** LAST TRAIN's trunk line (src/course.ts): a nine-track viaduct 360 m wide (SKYWAY's deck's width: at Mach 10 the city's gentle bends slide you 100 m across) down the middle of avenue TRUNK_I, 160 m
+ *  up, from cell TRUNK_J0 to TRUNK_J1 — downtown all the way (no hill, no hologram through its deck). Built by the
+ *  blocks whose left edge is the avenue; its deck is the ground while you race it (terrain.ts DECK). Tracks every
+ *  TRUNK_TRACK m across, the middle one the last train's. */
+export const TRUNK_I = 12, TRUNK_J0 = -8, TRUNK_J1 = 64, TRUNK_Y = 160, TRUNK_HALF = 180, TRUNK_T = 14, TRUNK_TRACK = 40
+/** Street coordinates (u, v) on the trunk's deck? (Its nearest copy in the wrap.) */
+export function trunkAt(u: number, v: number): boolean {
+  const W = NC * CELL, mid = ((TRUNK_J0 + TRUNK_J1) / 2) * CELL
+  let du = u - TRUNK_I * CELL
+  du -= W * Math.round(du / W)
+  const vv = v - W * Math.round((v - mid) / W)
+  return Math.abs(du) < TRUNK_HALF && vv > TRUNK_J0 * CELL && vv < TRUNK_J1 * CELL
+}
+export function onTrunk(x: number, z: number): boolean { uvOf(x, z, UVD); return trunkAt(UVD.u, UVD.v) }
 /** Is (x, z) on the deck (its footprint)? */
 export function onDeck(x: number, z: number): boolean { uvOf(x, z, UVD); return Math.abs(skyDist(UVD.u, UVD.v)) < DECK_HALF }
 const UVD = { u: 0, v: 0 }

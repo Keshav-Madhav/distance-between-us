@@ -66,11 +66,50 @@ has its own look (the player: "all 3, different areas have different"):
 - The viaduct takes the first row of lots on its avenue's +u side; steel bridges over the cross streets, catenary
   masts; the +v train on the track nearer the avenue (most races run that way; the far track shows less over the deck).
 - **Solid**: their cars are walls (World.near, citylayout `partsNear`, as buildings are).
-- **BULLET LINE** (course 'bullet'): 80 km down avenue 80 from the old town into the rain quarter; the pearl express
-  is held so its nose is 400 m ahead when the lights go (CourseDef.train, main.ts) — it pulls away while you spool
-  up, you run it down near Mach 6.
 - **Sound**: a low rumble by distance; a **sonic boom** (an N-wave's double crack, a thud under each, a rolling tail,
-  a shake) when a nose's shock cone reaches you — once the nose is ~2.3× your distance from its track past you.
+  a shake) when a nose's shock cone reaches you — once the nose is √(M²−1)× your distance from its track past you.
+- **Built facing out** (2026-12-06): the loft's sides were wound inward until the player saw it ("the face/plane
+  rendering order") — every train was drawn inside out, the far wall's inside through the culled near one.
+
+### A race's own train (`CityTrains.race`, main.ts `setRaceTrain`)
+
+A race can run its own train, drawn in place of its line's timetabled ones (the line is cleared for it), placed each
+frame from the race (src/race.ts) so it is deterministic and replays: its head at the course's arc `s` turned into a
+street v (`streetVAt`), at its own speed, height, size and look.
+
+- **BULLET LINE** (`train.mach` 5.5): the pearl express comes up behind the grid and blows past the start line as the
+  count shows 3 (`pacer.s = v · (3 − countdown)`), then runs at Mach 5.5: off the line it pulls away, flat out you run
+  it down ~15 s in. (It was the timetable's Mach 2.5 train, 400 m ahead at GO: "way too slow", the player.)
+- **MIRROR BAY** (`train.pace` [6, 12]): now 84 km down avenue 120, the bay's whole length, beside the maglev's tube.
+  The maglev runs alongside YOU: its nose ~450 m ahead, drifting ±350 m over ~20 s as if racing you, at your speed held
+  between Mach 6 and 12 once it's up to 6 (it gains or sheds ~2.6 Mach/s). The player asked for 6–7 "so it roughly
+  stays by the player"; flat out a drag runs Mach 9–12, and at 7 it was 20 km behind by the line — the band follows
+  the intent.
+- **LAST TRAIN** (`chase`, below): the chaser, twice the size, look 3.
+
+### LAST TRAIN (終電)
+
+AVALANCHE's chase on rails (the player: "we are on train tracks and racing to stay ahead of the train while it's high
+speed and coming behind us"). Course 'lasttrain': 100 km down **the trunk line** — a nine-track viaduct 360 m wide,
+160 m up, down the middle of avenue 12 from cell −8 to 64 (downtown the whole way: no hill, no hologram through it).
+Its deck is the ground while you race it (terrain.ts `DECK.trunk`, as SKYWAY's). Parapets, piers, a catenary portal
+over all nine tracks every 200 m (the overhead beat). Eight racers.
+
+- **The train** runs `race.aval` (the avalanche's pacing — hangs 7→3 km behind you, lunges in to ~600–900 m, a
+  predator not a clock), on the middle track: twice the size (36 m wide, 44 tall, 2.5 km), black with neon lines,
+  lit warm windows, big headlights — **glares** visible from 10 km and a **pool of light** 600 m down the rails ahead.
+- **Its horn** as it pulls out in the intro, at GO and at each lunge (`ev.lunge`).
+- **Run down**: whoever its nose reaches is out — you and rivals alike (no 4.5 s grace: a train is no cloud to hide
+  in). So it holds back behind any rival within 2.5 km behind you until the quota (one every 11 s from 26 s) lets it
+  take one — on a rival's tail it reads as hunting it. Without that it took all seven rivals in 20 s.
+- **Intro**: the snow's shot from the deck looked along the portals' lit beams with the train 11 km off; now first
+  low on the deck in front of its nose as it pulls out, then a cut to the grid, a long lens down the line on its lights.
+- **HUD**: the avalanche's bar ("LAST TRAIN 1.2 KM"); its headlights at your back flood the screen from below as it
+  closes (`#snowveil.train`), white when it reaches you. (The veil now sits outside #hud: when the camera went
+  cinematic #hud faded to 0.3 and took the whiteout with it — AVALANCHE's too.)
+- **The field** on a 360 m deck at Mach 11–14: they steer by the line 0.1 s ahead with a firmer pull (at 0.45 s,
+  1.7 km down the city's 15 km S-bends, they weaved parapet to parapet), light the burner only pointing down the line
+  and where its steering holds the bend with room to spare. Bughunt-clean: no crashes in 100 km.
 
 ## Shrine hills
 

@@ -2,7 +2,7 @@
 // their whole facades (lit windows in floor bands, neon trims, screens, crowns), the far ones in a cheap shader — rebuilt
 // only when the camera crosses into another block (at Mach 8, about once a second: a few thousand floats).
 import * as THREE from 'three'
-import { B, blockAll, CELL, CITY_K, GS, hasBlock, LS, S, TRAIN_TRACK, uvOf } from './citylayout'
+import { B, blockAll, CELL, CITY_K, GS, hasBlock, LS, S, TRAIN_TRACK, TRUNK_TRACK, uvOf } from './citylayout'
 import { CITY_TINT_U, MOUND_U, WORLD_FADE } from './terrain'
 import { WORLD_GLSL } from './shaders'
 import { CITY_LAYER } from './cityreflect'
@@ -136,6 +136,18 @@ void main() {
     } else if (vF.w < -0.5) col = vec3(0.012) + vec3(1.0, 0.8, 0.5) * 0.8 * aline(mod(vLp.z, 60.0) - 30.0, 2.0) * aline(aax - vSize.x * 0.3, 2.0);
     else if (scr > 0.5) col = vec3(0.016, 0.024, 0.022) * (0.7 + 0.3 * aline(mod(vF.x, 12.0) - 6.0, 0.6)) + vec3(0.06) * aline(vF.y - 3.0, 0.5) + vec3(0.06) * aline(vF.y - vSize.y + 3.0, 0.5);
     else col = vec3(0.022, 0.021, 0.024) + vec3(1.0, 0.92, 0.8) * 2.2 * aline(vF.y - vSize.y + 3.0, 0.7) * step(0.5, fract(vF.x / 20.0));
+  } else if (style > 12.5) {
+    // LAST TRAIN's trunk line: a dark concrete deck, nine tracks across it — ballast a shade lighter, sleepers, the rails
+    // catching the light — a white line inside each parapet; lit underneath in cold white; its sides a line of light.
+    float ax = vLp.x, aax = abs(ax);
+    if (vF.w > 0.5) {
+      float T = ${(TRUNK_TRACK / CITY_K).toFixed(1)}, tr = abs(ax - T * clamp(floor(ax / T + 0.5), -4.0, 4.0));
+      col = vec3(0.016, 0.016, 0.019) + vec3(0.012, 0.011, 0.01) * step(tr, 16.0);
+      col += vec3(0.55, 0.58, 0.68) * 0.4 * aline(abs(tr - 7.0), 0.5);
+      col += vec3(0.035) * step(tr, 11.0) * aline(mod(vLp.z, 4.0) - 2.0, 0.6);
+      col += vec3(1.0) * 0.5 * aline(aax - vSize.x * 0.5 + 12.0, 0.8);
+    } else if (vF.w < -0.5) col = vec3(0.012) + vec3(0.6, 0.8, 1.0) * 1.2 * aline(mod(vLp.z, 60.0) - 30.0, 2.0) * aline(aax - vSize.x * 0.3, 3.0);
+    else col = vec3(0.022, 0.021, 0.024) + vec3(0.6, 0.85, 1.0) * 1.4 * aline(vF.y - vSize.y + 3.0, 0.8);
   } else if (style > 11.5) {
     // A gantry over the road: dark steel, a row of white lights along its underside, an edge line of colour.
     col = vec3(0.02, 0.02, 0.024);
@@ -289,6 +301,7 @@ void main() {
   gD = floor(vMeta.z / 2.0);
   vec3 col;
   if (style > 13.5) col = vec3(0.022);
+  else if (style > 12.5) col = vec3(0.02);
   else if (style > 11.5) col = vec3(0.02) + neonOf(h11(seed * 9.0)) * 0.5;
   else if (style > 10.5) col = vec3(1.0, 0.5, 0.13) * 4.0;
   else if (style > 9.5) col = vec3(0.02);

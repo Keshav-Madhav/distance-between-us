@@ -1,7 +1,8 @@
 // The Distance Between Us — entry. Loop, modes (race / hunt), rendering of every racer, impacts,
 // HUD, quality, test hooks.
 import { TurnArrows } from './cityarrows'
-import { DECK_Y, uvOf } from './citylayout'
+import { CELL, DECK_Y, TRAIN_LINES, TRAIN_TRACK, TRAIN_Y, TRUNK_I, TRUNK_Y, uvOf, xzOf } from './citylayout'
+import { CityTrains } from './citytrain'
 import '@fontsource/chakra-petch/400.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
@@ -735,7 +736,6 @@ const cityMirror = world.city ? new CityMirror() : null
 const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
 /** What the wet streets mirror of the world's own things: the city and its trains. */
 /** BULLET LINE's start in street coordinates (scratch). */
-const TRAIN_UV = { u: 0, v: 0 }
 const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group].filter((o): o is THREE.Group => !!o)
 scene.add(raceLine.mesh)
 if (turnArrows) scene.add(turnArrows.mesh)
@@ -1197,19 +1197,21 @@ const race = new Race(course, player, {
     if (r.passed === race.K - 1) flash('FINAL GATE')
   },
   avalanche() {
-    flash('AVALANCHE!')
+    // (LAST TRAIN: its horn as it comes up the line at GO.)
+    if (course.def.chase) { flash('LAST TRAIN!'); sound.horn(0.8) } else flash('AVALANCHE!')
     shake(0.6)
     sound.boostKick()
   },
+  lunge() { if (course.def.chase) sound.horn(1) },
   buried(r) {
     if (r.p === player) {
-      flash('BURIED')
+      flash(caughtWord())
       buriedT = 1
       shake(1)
       spectate = true
       sound.explosion(0, 2)
       setTimeout(showResults, 3200)
-    } else pop(`${r.name} BURIED`)
+    } else pop(`${r.name} ${caughtWord()}`)
   },
   finish(r) {
     if (r.p === player) {
@@ -1860,6 +1862,29 @@ const airFl = new Map<Player, FlightCraft>()
 if (airTrack) for (const r of race.racers) if (r.fl) airFl.set(r.p, r.fl)
 /** An ORBIT race: a glowing head on each rival, seen from kilometres off. */
 const heads = airTrack ? makeHeads(race.racers.length) : null
+/** What the chase does to whoever it reaches: the snow buries, LAST TRAIN's train runs you down. */
+const caughtWord = () => (course.def.chase ? 'RUN DOWN' : 'BURIED')
+/** A course's arc (m from the start line) as a street v (citylayout) — where a race's own train runs, its head level with
+ *  that point of the course. (Past the line's ends, straight on.) */
+const _tv = { u: 0, v: 0 }, _txz = { x: 0, z: 0 }
+function streetVAt(s: number): number {
+  const f = course.startI + s / 40, i0 = Math.max(0, Math.min(course.n - 2, Math.floor(f))), t = f - i0
+  uvOf(course.px[i0] + (course.px[i0 + 1] - course.px[i0]) * t, course.pz[i0] + (course.pz[i0 + 1] - course.pz[i0]) * t, _tv)
+  return _tv.v
+}
+/** YAKOU: a race's own train, set before the world draws — MIRROR BAY's maglev alongside you (race.ts pacer), LAST
+ *  TRAIN's chaser on the trunk's middle track (race.aval), twice the size, its windows lit. */
+function setRaceTrain(): void {
+  const tr = world.cityTrain
+  if (!tr) return
+  tr.race = null
+  if (mode !== 'race' || IN_SYSTEM) return
+  if (race.pacer && course.def.train) {
+    const l = course.def.train.line
+    uvOf(course.px[course.startI], course.pz[course.startI], _tv)
+    tr.race = { l, u: CityTrains.lineU(l, _tv.u) - TRAIN_TRACK, v: streetVAt(race.pacer.s), way: 1, speed: race.pacer.v, y: TRAIN_Y, scale: 1, look: TRAIN_LINES[l].look }
+  } else if (race.aval && course.def.chase) tr.race = { l: -1, u: TRUNK_I * CELL, v: streetVAt(race.aval.s), way: 1, speed: race.aval.v, y: TRUNK_Y, scale: 2, look: 3 }
+}
 /** AVALANCHE: the snow's cloud (src/avalanche.ts), drawn where the race says its front is. */
 const avalCloud = course.def.mountain?.avalanche ? new AvalancheCloud(course) : null
 if (avalCloud) scene.add(avalCloud.mesh)
@@ -2854,7 +2879,7 @@ function renderResults(): void {
   const rows = [...race.racers].sort((a, b) => a.place - b.place)
   // Everyone (the player asked why not). A big field goes in two columns side by side: 1-10 | 11-20.
   const cells = (r: (typeof rows)[number] | undefined) => !r ? '<td></td><td></td><td></td>'
-    : `<td class="${r.ai ? '' : 'me'}">${r.place}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? 'BURIED' : r.finished ? fmtLap(r.finishTime) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
+    : `<td class="${r.ai ? '' : 'me'}">${r.place}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? caughtWord() : r.finished ? fmtLap(r.finishTime) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
   let html = ''
   if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r.ai ? '' : 'me'}">${cells(r)}</tr>` })
   else {
@@ -2880,12 +2905,13 @@ function showResults(): void {
     // Your best run is the ghost from the next race on (any mode).
     if (newBest || !loadGhost()) { saveGhost(); saveInputs() }
   }
-  $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? 'BURIED' : `${ord(race.racers[0].place)} PLACE`
+  $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? caughtWord() : `${ord(race.racers[0].place)} PLACE`
   const md = me0.finished && !buriedMe && !runIsReplay ? medalOf(course.def, me0.finishTime) : 0, [mg, ms, mb] = medals(course.def)
   const next = md === 3 ? '' : ` · NEXT: ${['BRONZE', 'SILVER', 'GOLD'][md]} ${fmtLap([mb, ms, mg][md])}`
   $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ''} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>${md ? `<span class="medalbig">${medalSvg(md, 44)}<b>${['', 'BRONZE', 'SILVER', 'GOLD'][md]} TIME</b><small style="opacity:.7;margin-left:10px;letter-spacing:.12em">UNDER ${fmtLap([0, mb, ms, mg][md])}</small></span>` : 'NO MEDAL TIME'}${next}`
   // A replay is watched, not raced: no medal line, just that it doesn't count.
   if (runIsReplay) $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>REPLAY · NOT COUNTED`
+  else if (buriedMe && course.def.chase) $('#over-stats').innerHTML = `${course.def.name} · THE TRAIN RAN YOU DOWN ${(race.arcOf(me0) / 1000).toFixed(1)} KM DOWN THE LINE, AT ${fmtLap(me0.buried!)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>STAY AHEAD OF THE TRAIN · ${course.def.km} KM TO THE TERMINUS`
   else if (buriedMe) $('#over-stats').innerHTML = `${course.def.name} · THE AVALANCHE TOOK YOU ${(race.arcOf(me0) / 1000).toFixed(1)} KM DOWN, AT ${fmtLap(me0.buried!)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>STAY AHEAD OF THE SNOW · ${course.def.km} KM TO THE SHELF`
   resultsOpen = true
   renderResults()
@@ -3067,6 +3093,7 @@ void (async () => {
 function startRace(): void {
   // (SKYWAY: its deck is the ground while you race it — terrain.ts DECK.)
   DECK.on = course.def.id === 'skyway'
+  DECK.trunk = course.def.id === 'lasttrain'
   // (A restart — from a race, not the menu: AVALANCHE's intro cut short.)
   const restart = mode === 'race'
   // Your steering assist (a replay may have flown with its own) — and the menu shows it again.
@@ -3136,7 +3163,7 @@ function startRace(): void {
 function startHunt(): void {
   ;(document.activeElement as HTMLElement | null)?.blur?.() // (see Input: a focused START restarted the run on Space)
   freeOff()
-  DECK.on = false
+  DECK.on = false; DECK.trunk = false
   // (The gorge's land is ground in the air too: its massif, its plateaus.)
   if (canyon) flight.ground = (x, z) => world.surfaceAt(x, z, flight.pos.y)
   applyPending()
@@ -3230,6 +3257,8 @@ const FREE_HINTS = ['<b>W · SHIFT</b>THROTTLE · BURNER (GROUND AND AIR)', '<b>
 function camBlendStart(): void { camFromOff.subVectors(camera.position, renderPos); camFromQ.copy(camera.quaternion); camBlend = 1 }
 /** AVALANCHE's intro is on (the grid, before the count): its shot, then the swing round behind you. */
 let avIntro = false
+/** LAST TRAIN: its horn sounded in this grid's intro. */
+let chaseHorned = false
 /** The snow bar's last fill (%). */
 let avalK = -1
 const _ip = new THREE.Vector3(), _id = new THREE.Vector3(), _id2 = new THREE.Vector3(), _idC = new THREE.Vector3()
@@ -3241,19 +3270,48 @@ const ease3 = (k: number) => k * k * (3 - 2 * k)
  *  the snow held large behind. (It ends 28 m in front of you and 16 m outside the grid: the rival 45 m ahead in your
  *  column stood in the picture at 64 m.) */
 function avalShotPose(k: number, P: THREE.Vector3, fx: number, fz: number): void {
+  if (course.def.chase) { chaseShotPose(k, P, fx, fz); return }
   const b = ease3(THREE.MathUtils.smoothstep(k, 0.5, 1))
   // (Outside: on your side of the course's line.)
   const c0 = course.cps[0], out = Math.sign((P.x - c0.x) * fz - (P.z - c0.z) * fx) || 1
   const D = THREE.MathUtils.lerp(380 - 50 * k, 28, b), H = THREE.MathUtils.lerp(70, 3.5, b), S = THREE.MathUtils.lerp(-90 + 40 * k, 16, b) * out
   _ip.set(P.x + fx * D + fz * S, 0, P.z + fz * D - fx * S)
   _ip.y = Math.max(P.y + H, groundH(_ip.x, _ip.z) + H * 0.6 + 3)
-  const A = race.aval!, L = lineAt(course, A.s, _iL)
-  _id.set(L[0], groundH(L[0], L[1]) + 100 + 450 * THREE.MathUtils.smoothstep(A.t, 0, 3.5), L[1]).sub(_ip).normalize()
+  const A = race.aval!
+  // (LAST TRAIN: on its headlights, coming up the trunk's middle track.)
+  if (course.def.chase) { xzOf(TRUNK_I * CELL, streetVAt(A.s), _txz); _id.set(_txz.x, TRUNK_Y + 22, _txz.z).sub(_ip).normalize() } else {
+    const L = lineAt(course, A.s, _iL)
+    _id.set(L[0], groundH(L[0], L[1]) + 100 + 450 * THREE.MathUtils.smoothstep(A.t, 0, 3.5), L[1]).sub(_ip).normalize()
+  }
   _id2.set(P.x, P.y + 1.5, P.z).sub(_ip).normalize()
   _id.lerp(_id2, 0.5 * b).normalize()
   _ifov = THREE.MathUtils.lerp(16 + 5 * k, 46, b)
 }
 let _ifov = 46
+/** LAST TRAIN's intro shot `k` (0 … 1) into it (as avalShotPose): first at the train — low on the deck ahead of its
+ *  nose, off to the side, riding with it as it pulls out and comes on, its headlights and its lit windows over you;
+ *  then a cut to the grid: low over the rails in front of the field, a long lens down the line on its lights, widening
+ *  onto your ship. (The snow's shot — 380 m out and 70 m up on the mountain — from the trunk's deck looked along the
+ *  portals' lit beams, and the train, 11 km off, was not in it.) */
+function chaseShotPose(k: number, P: THREE.Vector3, fx: number, fz: number): void {
+  const A = race.aval!, L = lineAt(course, A.s, _iL), tx = L[2], tz = L[3]
+  xzOf(TRUNK_I * CELL, streetVAt(A.s), _txz)
+  if (k < 0.45) {
+    const D = 230 - 130 * (k / 0.45), S = 52
+    _ip.set(_txz.x + tx * D + tz * S, TRUNK_Y + 8, _txz.z + tz * D - tx * S)
+    _id.set(_txz.x - tx * 80, TRUNK_Y + 24, _txz.z - tz * 80).sub(_ip).normalize()
+    _ifov = 40
+    return
+  }
+  const b = ease3(THREE.MathUtils.smoothstep(k, 0.6, 1))
+  const c0 = course.cps[0], out = Math.sign((P.x - c0.x) * fz - (P.z - c0.z) * fx) || 1
+  const D = THREE.MathUtils.lerp(320, 28, b), H = THREE.MathUtils.lerp(6, 3.5, b), S = THREE.MathUtils.lerp(-30, 16, b) * out
+  _ip.set(P.x + fx * D + fz * S, P.y + H, P.z + fz * D - fx * S)
+  _id.set(_txz.x, TRUNK_Y + 20, _txz.z).sub(_ip).normalize()
+  _id2.set(P.x, P.y + 1.5, P.z).sub(_ip).normalize()
+  _id.lerp(_id2, 0.5 * b).normalize()
+  _ifov = THREE.MathUtils.lerp(12, 46, b)
+}
 /** AVALANCHE's grid camera, over the chase camera's pose (already set this frame): the shot (race.ts AVAL_GRID; a
  *  restart's shorter grid comes in late on it), then the swing round your ship to the chase camera, which has the
  *  count — its aim turning from the snow to your ship and on to the chase camera's. */
@@ -3308,7 +3366,7 @@ function freeOff(): void {
 }
 function startFree(): void {
   UP_REF.set(0, 1, 0); FLY_LEVEL.k = 1
-  DECK.on = false
+  DECK.on = false; DECK.trunk = false
   ;(document.activeElement as HTMLElement | null)?.blur?.() // (see Input: a focused START restarted the run on Space)
   freeOff()
   applyPending()
@@ -5350,6 +5408,9 @@ function frame(now: number): void {
   // AVALANCHE's grid: the shot of the snow breaking away and pouring down, then the swing round behind you.
   avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
   if (avIntro) avalIntroCam()
+  // (LAST TRAIN: its horn as it pulls out, in the intro's first shot.)
+  if (avIntro && course.def.chase && !chaseHorned && race.aval!.t > 0.4 && race.aval!.t < 2) { chaseHorned = true; sound.horn(0.7) }
+  if (race.state !== 'grid') chaseHorned = false
   document.body.classList.toggle('avintro', avIntro && race.countdown > 3 + AVAL_SETTLE * 0.4)
 
   const me = race.racers[0]
@@ -5361,19 +5422,21 @@ function frame(now: number): void {
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
   // closes, and the whiteout when it takes you.
-  if (avalCloud) {
+  // (LAST TRAIN: the same bar, veil and shaking for its train — no cloud, no mirror.)
+  setRaceTrain()
+  if (avalCloud || course.def.chase) {
     // (On the grid too: it breaks away above it as the grid forms — race.ts avalOnGrid.)
     const on = mode === 'race' && !!race.aval
     camera.updateMatrixWorld()
     const grow = THREE.MathUtils.smoothstep(race.aval?.t ?? 0, 0, 3.5)
-    avalCloud.update(race.aval?.s ?? -1e9, camera, time, on, grow)
+    avalCloud?.update(race.aval?.s ?? -1e9, camera, time, on, grow)
     const me = race.racers[0], av = $('#aval'), veil = $('#snowveil')
     // (Its bar from the count: in the intro the picture says it.)
     const gap = on && me.buried === undefined && !me.finished && !avIntro ? race.arcOf(me) - race.aval!.s : Infinity
     av.style.display = Number.isFinite(gap) ? 'block' : 'none'
     document.body.classList.toggle('avalbar', Number.isFinite(gap))
     if (Number.isFinite(gap)) {
-      setText(av.querySelector('span')!, `AVALANCHE  ${gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'}`)
+      setText(av.querySelector('span')!, `${course.def.chase ? 'LAST TRAIN' : 'AVALANCHE'}  ${gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'}`)
       // (Written only when it changes: a style write a frame restyles the HUD every frame.)
       const kk = Math.round(100 * (1 - THREE.MathUtils.smoothstep(gap, 300, 6000)))
       if (kk !== avalK) { avalK = kk; (av.querySelector('b') as HTMLElement).style.setProperty('--k', `${kk}%`) }
@@ -5384,7 +5447,7 @@ function frame(now: number): void {
     // (Not on LOW: on a weak GPU — SwiftShader — the mirror's frames cost 18% more; the bar, the veil and the rumble
     //  still tell you.)
     // (From the count: the snow has broken away by then — at GO, before the intro, it showed an empty horizon.)
-    mirOn = mirForce || (tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
+    mirOn = mirForce || (!!avalCloud && tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
     const nearK = Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 150, 1400) : 0
     // (Buried: the whiteout held until the results — it lifted after 0.3 s onto a sunny view of the smoking wreck.)
     buriedT = race.racers[0].buried !== undefined && overEl.classList.contains('hide') ? 1 : Math.max(0, buriedT - realDt * 0.25)
@@ -5392,13 +5455,14 @@ function frame(now: number): void {
     // (Buried: a near-white-out all over, not the edges' veil — at 30%, crisp ground and blue sky in the middle, the
     //  cloud read as clouds in the sky.)
     veil.classList.toggle('buried', buriedT > 0.02)
-    veil.style.opacity = String(buriedT > 0.02 ? 0.95 * Math.min(1, buriedT * 1.4) : nearK * 0.45)
+    veil.classList.toggle('train', !!course.def.chase)
+    veil.style.opacity = String(buriedT > 0.02 ? 0.95 * Math.min(1, buriedT * 1.4) : nearK * (course.def.chase ? 0.6 : 0.45))
     document.body.classList.toggle('mirror-on', mirOn)
     if (nearK > 0.05) cam.trauma = Math.max(cam.trauma, nearK * 0.5)
     // (In the intro, its roar as the camera hears it: far off, swelling as it comes down.)
     const roar = avIntro ? 0.3 + 0.25 * THREE.MathUtils.smoothstep(race.aval!.t, 0, 6) : Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 200, 9000) : buriedT
-    sound.avalanche(on ? roar : 0)
-  }
+    sound.avalanche(on ? roar * (course.def.chase ? 0.7 : 1) : 0)
+  } else setRaceTrain()
   course.group.visible = (mode === 'race' || mode === 'title') && !IN_SYSTEM
   if (canyonMesh) {
     const on = !!course.def.gorge || mode === 'free' || mode === 'hunt'
@@ -5602,11 +5666,6 @@ function frame(now: number): void {
       if (Math.sign(was) !== Math.sign(ahead) && Math.abs(lat) < 60) sound.whoosh(0.7, lat > 0 ? 0.7 : -0.7)
     }
     // The music's sections.
-    // BULLET LINE (CourseDef.train): its express held so its nose is `lead` ahead of the start when the lights go.
-    if (race.state === 'grid' && course.def.train && world.cityTrain) {
-      uvOf(course.px[course.startI], course.pz[course.startI], TRAIN_UV)
-      world.cityTrain.place(course.def.train.line, 0, 1, TRAIN_UV.v + course.def.train.lead, time + Math.max(0, race.countdown))
-    }
     if (race.state === 'grid') sound.setSection('build')
     else if (me.finished) sound.setSection('outro')
     else if (player.crashing || (crashBreak > 0 && (crashBreak -= realDt) > 0)) sound.setSection('break')
@@ -5817,7 +5876,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         if (N > standEls.length && k >= 3 && Math.abs(k + 1 - myP) > 3 && !(myP <= 7 && k < 10)) continue
         const r = standRows[k], row = standEls[shown++]
         row.el.style.display = ''
-        const gap = r.buried !== undefined ? 'BURIED' : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : `+${((lead - race.progress(r)) / Math.max(800, player.speed)).toFixed(2)}`
+        const gap = r.buried !== undefined ? caughtWord() : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : `+${((lead - race.progress(r)) / Math.max(800, player.speed)).toFixed(2)}`
         const name = `${r.place}\u00a0\u00a0${r.name}`
         if (row.who !== r) { row.who = r; row.el.className = r.ai ? '' : 'me'; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
@@ -6404,7 +6463,7 @@ function drawMini(): void {
     if (k > 0.02) for (let q = 0; q < 3; q++) m.box(MW / 2, MAP_H + 8 - (q + 1) * 6 * (0.5 + k), (MW - 16) / 2, 6 * (0.5 + k) * (q + 1), 0, rgba(240, 246, 255, 0.22 * k))
     const fi = Math.max(0, Math.min(course.n - 1, course.startI + Math.round(race.aval.s / 40)))
     if (fi >= i0 && fi <= i1) {
-      const [tx, tz] = course.tangent(fi), h = (course.def.mountain?.half(Math.max(0, race.aval.s)) ?? 1500) * 1.4
+      const [tx, tz] = course.tangent(fi), h = (course.def.mountain?.half(Math.max(0, race.aval.s)) ?? (course.def.chase ? 140 : 1500)) * 1.4
       m.capsule(course.px[fi] - tz * h, course.pz[fi] + tx * h, course.px[fi] + tz * h, course.pz[fi] - tx * h, 6, MC_SNOW, true)
     }
   }
@@ -6631,7 +6690,7 @@ if (window.parent !== window) {
 
 // Test hooks for tools/.
 // ── savestates (tests): every primitive, vector and plain sub-object of an object, copied and put back ──
-type SimSnap = { p: Record<string, unknown>; race: Record<string, unknown>; racers: { r: Record<string, unknown>; p: Record<string, unknown>; c: Record<string, unknown>; fl?: Record<string, unknown> | null; buried?: number }[]; fc?: Partial<FlightControls>; aval?: { s: number; v: number } | null; rng: number; runTime: number; missedCount: number; time: number; repair: number[] }
+type SimSnap = { p: Record<string, unknown>; race: Record<string, unknown>; racers: { r: Record<string, unknown>; p: Record<string, unknown>; c: Record<string, unknown>; fl?: Record<string, unknown> | null; buried?: number }[]; fc?: Partial<FlightControls>; aval?: { s: number; v: number } | null; pacer?: { s: number; v: number; cruise: boolean } | null; rng: number; runTime: number; missedCount: number; time: number; repair: number[] }
 function snapObj(o: object): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(o)) {
@@ -6683,8 +6742,8 @@ const g = {
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */
   // (An ORBIT race's racers fly FlightCraft: theirs too, and your flight controls.)
   // (AVALANCHE: its front, and who it has buried — `buried` undefined is no number, so it is carried as −1.)
-  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls }, fl: r.fl ? snapObj(r.fl) : null, buried: r.buried ?? -1 })), fc: { ...fc, aim: null }, aval: race.aval ? { ...race.aval } : null, rng: rngState(), runTime, missedCount, time, repair: [repairSince, reassembleT] }),
-  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c); r.buried = (st.racers[k].buried ?? -1) >= 0 ? st.racers[k].buried : undefined; const sf = st.racers[k].fl; if (r.fl && sf) { restoreObj(r.fl, sf); r.fl.lethal = (sf.lethal as typeof r.fl.lethal) ?? null } }); if (st.fc) Object.assign(fc, st.fc); if (st.aval && race.aval) Object.assign(race.aval, st.aval); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
+  snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls }, fl: r.fl ? snapObj(r.fl) : null, buried: r.buried ?? -1 })), fc: { ...fc, aim: null }, aval: race.aval ? { ...race.aval } : null, pacer: race.pacer ? { ...race.pacer } : null, rng: rngState(), runTime, missedCount, time, repair: [repairSince, reassembleT] }),
+  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c); r.buried = (st.racers[k].buried ?? -1) >= 0 ? st.racers[k].buried : undefined; const sf = st.racers[k].fl; if (r.fl && sf) { restoreObj(r.fl, sf); r.fl.lethal = (sf.lethal as typeof r.fl.lethal) ?? null } }); if (st.fc) Object.assign(fc, st.fc); if (st.aval && race.aval) Object.assign(race.aval, st.aval); if (st.pacer && race.pacer) Object.assign(race.pacer, st.pacer); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
   prof: () => profSummary(), profReset: () => { profLog.length = 0 },
   snapCam: () => { cam.snap(player.heading) },
   /** Tests (tools/airrogue.mjs): one simulation step (no world streaming); your flight controls are `fc`. */

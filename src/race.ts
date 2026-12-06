@@ -132,6 +132,8 @@ export interface RaceEvents {
   /** AVALANCHE: the snow loosed at GO, and a racer it has buried. */
   avalanche?(): void
   buried?(r: Racer): void
+  /** The chase going for you (its lunge begins): LAST TRAIN's horn. */
+  lunge?(): void
 }
 
 
@@ -217,7 +219,11 @@ export class Race {
     // The race's randomness from the course (a run is reproducible: see src/rng.ts).
     seedRng(c.def.seed * 7919 + 17)
     // AVALANCHE: the snow, loosed from the release zone above the grid (avalOnGrid).
-    this.aval = c.def.mountain?.avalanche ? { s: AV_S0, v: 0, t: 0 } : null
+    this.aval = c.def.mountain?.avalanche || c.def.chase ? { s: AV_S0, v: 0, t: 0 } : null
+    // MIRROR BAY's maglev: waiting with its nose `lead` down the course (stepPacer).
+    // BULLET LINE's express (train.mach): at its speed from the first, its nose on the start line as the count shows 3.
+    const tm = c.def.train?.mach
+    this.pacer = c.def.train?.pace ? { s: c.def.train.lead, v: 0, cruise: false } : tm ? { s: -tm * MACH * 1.4, v: tm * MACH, cruise: true } : null
     for (const r of this.all) r.buried = undefined
     this.racers.forEach((r, i) => { r.p.windPh = (i * 37.1) % 100; r.p.windT = 0 })
     const start = c.cps[0]
@@ -299,6 +305,9 @@ export class Race {
   /** AVALANCHE's snow: how far down the course its front has come (m from the start line), its speed, and the
    *  seconds since it broke away. */
   aval: { s: number; v: number; t: number } | null = null
+  /** MIRROR BAY's train (CourseDef.train.pace): its nose's metres down the course from the start line, its speed, and
+   *  whether it has come up to its cruising band yet. */
+  pacer: { s: number; v: number; cruise: boolean } | null = null
   /** The pace the snow runs at while it hunts you: your speed, smoothed (stepAval). */
   private snowPace = 0
   /** Its lunge: seconds into it (−1: none), how deep, when the last ended, when the next comes (stepAval). */
@@ -346,6 +355,7 @@ export class Race {
       const meArc = this.arcOf(me)
       if (this.lungeT < 0 && this.clock >= 9 && (this.clock >= this.lungeNext || (me.p.speed < 0.82 * pace && this.clock - this.lungeEnd > 4))) {
         this.lungeT = 0
+        this.ev.lunge?.()
         this.lungeDepth = me.p.speed < 0.82 * pace ? 0.85 : 0.8 + 0.2 * ((meArc * 0.000731) % 1)
       }
       let lunge = 0
@@ -371,6 +381,20 @@ export class Race {
     //  run.)
     A.v += (want - A.v) * Math.min(1, dt * (A.v < want ? 0.8 : 1.2))
     A.s += A.v * dt
+    // LAST TRAIN: no cloud to hide a rival in — whoever its nose reaches is run down — so it holds back behind any rival
+    // racing within 2.5 km behind you until its quota (below) lets it take one: right on a rival's tail, it reads as the
+    // train hunting it. (Run down on reaching, with no such hold, it took all seven rivals in 20 s behind a burning
+    // autopilot.) A rival further back than that is its own lookout.
+    if (this.course.def.chase && meIn && this.clock > 8) {
+      let taken = 0
+      for (const r of this.racers) if (r.ai && r.buried !== undefined) taken++
+      if (taken >= Math.max(0, Math.floor((this.clock - 15) / 11))) {
+        const meArc = this.arcOf(me)
+        let hold = Infinity
+        for (const r of this.racers) if (r.ai && r.buried === undefined && !r.finished && !r.replay) { const a = this.arcOf(r); if (a > meArc - 2500 && a > A.s - 40) hold = Math.min(hold, a - 60) }
+        if (A.s > hold) { A.s = hold; A.v = Math.min(A.v, Math.max(this.racers.find((r) => r.ai && this.arcOf(r) - 60 === hold)?.p.speed ?? A.v, 3 * MACH)) }
+      }
+    }
     if (this.clock <= 8) return
     // You: the moment it reaches you.
     const bury = (r: Racer) => {
@@ -385,7 +409,9 @@ export class Race {
     // "the rivals on elite all got burried".)
     // (Not one deep in it, though — more than ~4.5 s at its own speed behind the front: a rival a minute back that still
     //  finished, behind you by more than the snow ever was, would give the game away.)
-    for (const r of this.racers) if (r.ai && r.buried === undefined && !r.finished && !r.replay && this.arcOf(r) < A.s - 4.5 * Math.max(r.p.speed, 4 * MACH)) bury(r)
+    // (LAST TRAIN: none — a train is no cloud to hide in; whoever its nose reaches, it runs down.)
+    const grace = this.course.def.chase ? 0 : 4.5
+    for (const r of this.racers) if (r.ai && r.buried === undefined && !r.finished && !r.replay && this.arcOf(r) < A.s - grace * Math.max(r.p.speed, 4 * MACH)) bury(r)
     const quota = Math.max(0, Math.floor((this.clock - 15) / 11))
     let taken = 0
     for (const r of this.racers) if (r.ai && r.buried !== undefined) taken++
@@ -397,6 +423,26 @@ export class Race {
     }
     // (With you out of it — buried, finished, watching — the same: the field keeps its race.)
     if (last) bury(last)
+  }
+
+  /** MIRROR BAY's maglev, run alongside you: its nose about `lead` ahead of you — drifting up to ~350 m ahead and back
+   *  over ~20 s, as if racing you — at your speed, held between the course's Mach band once it's up to it (pulling
+   *  away if you crash, left behind if you burn past its top). Its own momentum: it gains or sheds ~2.6 Mach a second (at 1.4 your launch
+   *  left it a kilometre behind). */
+  private stepPacer(dt: number): void {
+    const P = this.pacer!, tr = this.course.def.train!
+    // (BULLET LINE's express: its own speed, whatever you do.)
+    if (!tr.pace) { P.s += P.v * dt; return }
+    const [lo, hi] = tr.pace, me = this.racers[0]
+    let want = P.v
+    if (me && !me.finished && !me.replay) {
+      const target = this.arcOf(me) + tr.lead + 350 * Math.sin((this.clock * 2 * Math.PI) / 20)
+      want = me.p.speed + (target - P.s) * 0.5
+    }
+    if (P.v >= lo * MACH) P.cruise = true
+    want = THREE.MathUtils.clamp(want, P.cruise ? lo * MACH : 0, hi * MACH)
+    P.v += THREE.MathUtils.clamp(want - P.v, -900 * dt, 900 * dt)
+    P.s += P.v * dt
   }
 
   progress(r: Racer): number {
@@ -418,6 +464,7 @@ export class Race {
       if (n !== this.lastCount && n >= 1 && n <= 3) { this.ev.countdown(n); this.lastCount = n }
       if (playerControls.boost) { if (this.boostHeldSince < 0) this.boostHeldSince = this.countdown } else this.boostHeldSince = -1
       if (this.aval) avalOnGrid(Math.max(0, this.countdown), this.aval)
+      if (this.pacer && this.course.def.train?.mach) this.pacer.s = this.pacer.v * (3 - this.countdown)
       for (const r of this.racers) if (r.replay) this.playback(r, 0); else r.p.step(dt, r.ai ? r.controls : playerControls, world, true)
       const sorted0 = [...this.racers].sort((a, b) => this.progress(b) - this.progress(a))
       sorted0.forEach((r, i) => (r.place = i + 1))
@@ -486,6 +533,7 @@ export class Race {
       for (let j = i + 1; j < this.racers.length; j++)
         if (!this.racers[i].replay && !this.racers[j].replay && this.racers[i].buried === undefined && this.racers[j].buried === undefined) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
     if (this.aval) this.stepAval(dt)
+    if (this.pacer) this.stepPacer(dt)
     // Places (a reused array: no garbage at 60 Hz).
     this.order.length = 0
     for (const r of this.racers) { r.prog = this.progress(r); this.order.push(r) }
@@ -1047,11 +1095,15 @@ export class Race {
     // heading, 0.2 rad off the line it was on — at Mach 5 it crossed 300 m sideways in the last km.)
     // (YAKOU's loops: a nearer look — taken 0.45 s ahead the line's heading round a 1.5 km junction turn, it cut the
     //  corner ~200 m, off SKYWAY's deck.)
-    const look = Math.min(n - 1, r.idx + Math.round((p.speed * (autoFin ? 0.1 : c.def.brakeAhead ? 0.2 : 0.45) + 60) / 40))
+    // (LAST TRAIN: the near look and the firm pull of the finish all the way — at Mach 11 the 0.45 s look is 1.7 km down
+    //  the city's 15 km S-bends: the field weaved parapet to parapet across its 360 m deck and struck them.)
+    const tight = autoFin || !!c.def.chase
+    const look = Math.min(n - 1, r.idx + Math.round((p.speed * (tight ? 0.1 : c.def.brakeAhead ? 0.2 : 0.45) + 60) / 40))
     const _tx = c.tangent(look), tx = _tx[0], tz = _tx[1]
     const lineH = Math.atan2(tx, tz)
     const cte = lane - myLat
-    const want = lineH - Math.atan2((autoFin ? 5 : 3) * cte, p.speed + 60)
+    // (The firmer pull only at speed: off the grid at Mach 1 it threw them across the deck into the far parapet.)
+    const want = lineH - Math.atan2((autoFin ? 5 : tight ? 3 + 2 * THREE.MathUtils.smoothstep(p.mach, 4, 8) : 3) * cte, p.speed + 60)
     let err = want - p.heading
     err = Math.atan2(Math.sin(err), Math.cos(err))
     void aimI
@@ -1162,7 +1214,11 @@ export class Race {
       //  holds: with the field's usual tests — settled in a lane clear for ~1 s — they burned 17–33% of the race, and
       //  you on Shift all of it.)
       const blocked = this.course.rocks.some((rk) => rk.i > r.idx && rk.i < r.idx + (p.speed * 0.45) / 40 && Math.abs(rk.lat - myLat) < rk.r * 1.2 + 25)
-      ctl.burner = p.mach > 2.5 && !blocked && p.speed * kap < burnTurn * (0.9 + 0.4 * L)
+      // (LAST TRAIN: only where the burner's steering holds the bend with room to spare — its deck is 360 m between
+      //  parapets, and burning on through the city's 15 km bends at Mach 13 the whole field slid into them together.)
+      // (And pointing down the line: lit 14° off it, the burner's tenth of a stick couldn't bring it back before the far
+      //  parapet.)
+      ctl.burner = p.mach > 2.5 && !blocked && p.speed * kap < burnTurn * (this.course.def.chase ? 0.7 : 0.9 + 0.4 * L) && (!this.course.def.chase || Math.abs(err) < 0.05)
       if (ctl.burner) ctl.boost = true
     }
     // Drag race: they race their own race, flat out — the same physics as you, a skill spread of a few

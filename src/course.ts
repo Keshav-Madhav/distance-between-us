@@ -13,7 +13,7 @@ const CURT = BIOME === 'ice' ? [1.3, 0.6, 0.15] : [0.2, 1.4, 2.0]
 import { patchStandard, SKY_FOG_ONLY } from './shaders'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { AVA_FLANK, AVA_FLOOR, AVA_HALF, AVA_LIPS, AVA_WALL, AVA_XAT, AVALANCHE_TOP } from './avashape'
-import { avenueX, LOOP_JS, SKY_JS, SKY_R, streetLoop, warpX } from './citylayout'
+import { avenueX, LOOP_JS, SKY_JS, SKY_R, streetLoop, TRUNK_I, warpX } from './citylayout'
 export { AVA_LIPS, AVALANCHE_TOP } from './avashape'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -40,8 +40,13 @@ export interface CourseDef {
    *  allow a wider turn radius"). */
   bendWide?: number
   /** YAKOU: a train of this line (citylayout TRAIN_LINES) placed lead m ahead of the start when the lights go
-   *  (main.ts), toward the finish — a race against the express. */
-  train?: { line: number; lead: number }
+   *  (main.ts), toward the finish — a race against the express. With `pace` (Mach, low and high) it is the race's own:
+   *  it runs alongside YOU, its nose about `lead` ahead, between those speeds once it's up to them (race.ts pacer). With
+   *  `mach` it is the race's own at that speed, its nose past the start line on the count's 3 (BULLET LINE). */
+  train?: { line: number; lead: number; pace?: [number, number]; mach?: number }
+  /** YAKOU's LAST TRAIN: a train comes up the line behind the field and runs down whoever it reaches — AVALANCHE's
+   *  chase (race.ts aval) on rails. */
+  chase?: boolean
   /** Loops: bends tighter than this (m) get three gates through them (default 1400). */
   tightR?: number
   name: string
@@ -907,10 +912,12 @@ export const LANTERN_ROW: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 217,
   sections: [[5, 'UNDER THE LANTERNS'], [22, 'THE TORII'], [42, 'LAST STRETCH']],
 }
-/** YAKOU, the bay: MIRROR BAY — a 40 km drag down a glass avenue, the grid streaming under you. */
+/** YAKOU, the bay: MIRROR BAY — an 84 km drag down a glass avenue the length of the bay, the grid streaming under you,
+ *  beside the maglev's tube: its train runs with you at Mach 6–7 the whole way (the player: "make it be parallel to a
+ *  train… 6–7 Mach so it roughly stays by the player"). */
 export const MIRROR_BAY: CourseDef = {
-  id: 'mirror', name: 'MIRROR BAY', blurb: 'DRAG · THE BAY · A GLASS AVENUE · FLAT OUT',
-  km: 40, xAt: avenueX(-48), drag: true,
+  id: 'mirror', name: 'MIRROR BAY', blurb: 'DRAG · THE BAY · A GLASS AVENUE · THE MAGLEV BESIDE YOU',
+  km: 84, xAt: avenueX(120), drag: true, train: { line: 1, lead: 450, pace: [6, 12] },
   gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0,
   jumps: [], whoops: [], padEvery: 5000, spireGap: () => null, rockGateP: 0, seed: 219, sections: [],
 }
@@ -933,11 +940,13 @@ export const SKYWAY: CourseDef = {
   jumps: [], whoops: [], padEvery: 8000, spireGap: () => null, rockGateP: 0, seed: 227, sections: [],
 }
 /** YAKOU: BULLET LINE — 80 km down avenue 80 beside the pearl express's viaduct, from the old town into the rain
- *  quarter. The express pulls away off the grid at Mach 2.5; flat out, you run it down. */
+ *  quarter. The express comes up behind the grid and blows past the start line on the count's 3 at Mach 5.5 (the
+ *  player: at 2.5 "way too slow… should pass players in starting line on 3 only so we catch up and surpass it"); flat
+ *  out, you run it down. */
 export const BULLET: CourseDef = {
-  id: 'bullet', name: 'BULLET LINE', blurb: 'SPRINT · RACE THE MACH 2.5 EXPRESS · OLD TOWN TO THE RAIN',
+  id: 'bullet', name: 'BULLET LINE', blurb: 'SPRINT · RACE THE MACH 5.5 EXPRESS · OLD TOWN TO THE RAIN',
   km: 80, xAt: avenueX(80),
-  gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0, train: { line: 0, lead: 400 },
+  gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0, train: { line: 0, lead: 0, mach: 5.5 },
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 229,
   sections: [[4, 'THE EXPRESS'], [42, 'INTO THE RAIN'], [70, 'LAST STRETCH']],
 }
@@ -950,7 +959,18 @@ export const SENBON: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 231,
   sections: [[4, 'INTO THE GATES'], [14, 'THE SUMMIT'], [26, 'DOWN THE HILL']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, ORBIT, AURORA]
+/** YAKOU: LAST TRAIN (終電) — 100 km down the trunk line, a nine-track viaduct 160 m over downtown, with the night's
+ *  last train coming up the line behind you at Mach 7 and more. AVALANCHE's chase on rails (the player: "we are on
+ *  train tracks and racing to stay ahead of the train while it's high speed and coming behind us"). Eight racers: the
+ *  deck is 360 m wide. */
+export const LAST_TRAIN: CourseDef = {
+  id: 'lasttrain', name: 'LAST TRAIN', blurb: 'CHASE · THE TRUNK LINE · 160 M UP · THE LAST TRAIN BEHIND YOU',
+  km: 100, xAt: avenueX(TRUNK_I), racers: 8, chase: true,
+  gateEvery: 5000, gateHalf: 120, clearance: 160, wear: 0,
+  jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
+  sections: [[4, 'THE TRUNK LINE'], [50, 'HALFWAY'], [85, 'THE TERMINUS']],
+}
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

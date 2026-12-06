@@ -37,7 +37,9 @@ function loft(rings: number[], N: number): THREE.BufferGeometry {
   const R = rings.length / (3 * N), idx: number[] = []
   for (let r = 0; r + 1 < R; r++) for (let k = 0; k < N; k++) {
     const a = r * N + k, b = r * N + ((k + 1) % N), c = (r + 1) * N + k, d = (r + 1) * N + ((k + 1) % N)
-    idx.push(a, c, b, b, c, d)
+    // (Wound to face out: wound the other way the sides faced in — every train drawn inside out, the far wall's inside
+    //  seen through the near one and the end caps over it — "the face/plane rendering order", the player.)
+    idx.push(a, b, c, b, d, c)
   }
   const pos = [...rings]
   // Caps: a centre point fanned to each end ring (their own vertices: flat).
@@ -77,12 +79,13 @@ function noseGeometry(): THREE.BufferGeometry {
 
 const VS = /* glsl */ `
 ${WORLD_GLSL}
-attribute vec3 iPos; attribute float iYaw; attribute vec4 iMeta; attribute float iLook;
+attribute vec3 iPos; attribute float iYaw; attribute vec4 iMeta; attribute vec2 iLook;
 varying vec3 vW; varying vec3 vN; varying vec3 vLp; varying vec3 vLn; varying vec4 vMeta; varying float vLook;
 void main() {
+  // (iLook: the look, and the train's size — LAST TRAIN's is twice the rest.)
   float c = cos(iYaw), s = sin(iYaw);
-  vec3 lp = position * ${K.toFixed(4)};
-  vLook = iLook;
+  vec3 lp = position * (${K.toFixed(4)} * iLook.y);
+  vLook = iLook.x;
   vec3 w = iPos + vec3(c * lp.x + s * lp.z, lp.y, -s * lp.x + c * lp.z);
   vN = vec3(c * normal.x + s * normal.z, normal.y, -s * normal.x + c * normal.z);
   vLp = position; vLn = normal; vW = w; vMeta = iMeta;
@@ -137,16 +140,60 @@ void main() {
     float hi = (t > 0.0 ? (${BODY_H.toFixed(1)} - (${BODY_H.toFixed(1)} - 9.0) * pow(t, 1.15)) : ${BODY_H.toFixed(1)}) - 7.0;
     col += vec3(1.0, 0.15, 0.7) * 3.4 * tl(y - hi, 0.8) * step(0.2, abs(vLn.x) + abs(vLn.z));
     col += vec3(0.15, 0.85, 1.0) * 3.4 * tl(y - 10.0 - 7.0 * t * t, 0.7);
-    col = mix(col, vec3(0.4, 0.6, 1.0) * 0.5, win);
+    // (LAST TRAIN's, look 3: its windows warm and lit — the night's last service — and headlights, below.)
+    col = mix(col, vLook > 2.5 ? vec3(1.0, 0.78, 0.45) * 1.8 : vec3(0.4, 0.6, 1.0) * 0.5, win);
     col += vec3(1.0) * 4.0 * step(0.9, t) * step(t, 0.95) * step(abs(y - 11.0), 2.0) * lead;
   }
   // Headlights (the lead) / tail lights (the tail): two, low on the taper.
-  vec2 hd = vec2((ax - 6.5) / 3.2, (t - 0.86) * ${TAPER.toFixed(1)} / 9.0);
-  float lamp = (1.0 - smoothstep(0.7, 1.0, length(hd))) * step(abs(y - 12.0), 4.5) * step(0.5, kind) * step(vLook, 1.5);
-  col = mix(col, lead > 0.5 ? vec3(1.0, 0.97, 0.9) * 9.0 : vec3(1.0, 0.05, 0.03) * 5.0, lamp);
+  // (LAST TRAIN's, look 3, half as big again: it's coming for you.)
+  vec2 hd = vec2((ax - 6.5) / 3.2, (t - 0.86) * ${TAPER.toFixed(1)} / 9.0) / (vLook > 2.5 ? 1.5 : 1.0);
+  float lamp = (1.0 - smoothstep(0.7, 1.0, length(hd))) * step(abs(y - 12.0), 4.5) * step(0.5, kind) * (step(vLook, 1.5) + step(2.5, vLook));
+  col = mix(col, lead > 0.5 ? vec3(1.0, 0.97, 0.9) * (vLook > 2.5 ? 16.0 : 9.0) : vec3(1.0, 0.05, 0.03) * 5.0, lamp);
   // The gangway between cars: dark, the end's middle.
   col = mix(col, vec3(0.006), step(0.9, abs(vLn.z)) * step(t, 0.001) * step(ax, 7.0) * step(abs(y - 20.0), 14.0));
   gl_FragColor = vec4(applyFog(col, vW), 1.0);
+}`
+
+/** LAST TRAIN's headlights from afar (look 3): a glare facing you at each lamp — at least ~1.2% of the distance across,
+ *  so from 10 km down the line it's two stars — and their light on the rails ahead of it. */
+const GLARE_VS = /* glsl */ `
+uniform vec3 uC; uniform float uS;
+varying vec2 vP;
+void main() {
+  vP = position.xy;
+  vec4 v = viewMatrix * vec4(uC, 1.0);
+  v.xy += position.xy * uS;
+  gl_Position = projectionMatrix * v;
+}`
+const GLARE_FS = /* glsl */ `
+uniform float uI;
+varying vec2 vP;
+void main() {
+  float r = length(vP);
+  float g = exp(-r * r * 22.0) + 0.22 * exp(-r * 5.0) + 0.35 * exp(-abs(vP.y) * 70.0) * exp(-abs(vP.x) * 2.5);
+  gl_FragColor = vec4(vec3(1.0, 0.95, 0.86) * g * uI * (1.0 - smoothstep(0.85, 1.0, r)), 1.0);
+}`
+const POOL_VS = /* glsl */ `
+${WORLD_GLSL}
+varying vec2 vU; varying vec3 vW;
+void main() {
+  vU = uv;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  float d = length(w.xz - cameraPosition.xz);
+  w.y -= uWorldFade.z * d * d / 12742000.0;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`
+const POOL_FS = /* glsl */ `
+${WORLD_GLSL}
+uniform float uI;
+varying vec2 vU; varying vec3 vW;
+void main() {
+  if (worldCut(vW, gl_FragCoord.xy)) discard;
+  // (uv.y 0 at the nose, 1 its far end: bright by the nose, the beam spreading and fading ahead.)
+  float x = abs(vU.x - 0.5) * 2.0, y = vU.y, w = 0.25 + 0.75 * y;
+  float g = pow(1.0 - y, 1.6) * (1.0 - smoothstep(w * 0.6, w, x)) * smoothstep(0.0, 0.04, y);
+  gl_FragColor = vec4(vec3(1.0, 0.93, 0.8) * g * uI, 1.0);
 }`
 
 /** The maglev's glass tube (look 1): segments along each track near you, a ring at each joint lit as a train comes. */
@@ -187,19 +234,19 @@ class Cars {
   constructor(readonly max: number, geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial) {
     const g = this.g
     g.index = geo.index; g.setAttribute('position', geo.attributes.position); g.setAttribute('normal', geo.attributes.normal)
-    this.pos = new Float32Array(max * 3); this.yaw = new Float32Array(max); this.meta = new Float32Array(max * 4); this.look = new Float32Array(max)
+    this.pos = new Float32Array(max * 3); this.yaw = new Float32Array(max); this.meta = new Float32Array(max * 4); this.look = new Float32Array(max * 2)
     g.setAttribute('iPos', new THREE.InstancedBufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
     g.setAttribute('iYaw', new THREE.InstancedBufferAttribute(this.yaw, 1).setUsage(THREE.DynamicDrawUsage))
     g.setAttribute('iMeta', new THREE.InstancedBufferAttribute(this.meta, 4).setUsage(THREE.DynamicDrawUsage))
-    g.setAttribute('iLook', new THREE.InstancedBufferAttribute(this.look, 1).setUsage(THREE.DynamicDrawUsage))
+    g.setAttribute('iLook', new THREE.InstancedBufferAttribute(this.look, 2).setUsage(THREE.DynamicDrawUsage))
     g.instanceCount = 0
     this.mesh = new THREE.Mesh(g, mat)
     this.mesh.frustumCulled = false
   }
-  push(x: number, y: number, z: number, yaw: number, a: number, b: number, c: number, d: number, look: number): void {
+  push(x: number, y: number, z: number, yaw: number, a: number, b: number, c: number, d: number, look: number, scale: number): void {
     if (this.n >= this.max) return
     const k = this.n++
-    this.pos[k * 3] = x; this.pos[k * 3 + 1] = y; this.pos[k * 3 + 2] = z; this.yaw[k] = yaw; this.look[k] = look
+    this.pos[k * 3] = x; this.pos[k * 3 + 1] = y; this.pos[k * 3 + 2] = z; this.yaw[k] = yaw; this.look[k * 2] = look; this.look[k * 2 + 1] = scale
     this.meta[k * 4] = a; this.meta[k * 4 + 1] = b; this.meta[k * 4 + 2] = c; this.meta[k * 4 + 3] = d
   }
   commit(): void {
@@ -207,6 +254,11 @@ class Cars {
     this.g.instanceCount = this.n
   }
 }
+
+/** A race's own train (main.ts), drawn in place of its line's timetabled ones: line `l` (−1: LAST TRAIN's trunk, no
+ *  timetable), its track's u and its head's v (street coordinates — v unwrapped near the camera), which way, its speed
+ *  (m/s), the height it runs at, its size and look. */
+export interface RaceTrain { l: number; u: number; v: number; way: number; speed: number; y: number; scale: number; look: number }
 
 export class CityTrains {
   readonly group = new THREE.Group()
@@ -223,20 +275,30 @@ export class CityTrains {
   /** The heads (v along the line) of the maglev line's trains drawn this frame, and their ways — its tube's rings light
    *  by them. */
   private heads: number[] = []
-  /** The cars drawn this frame as boxes (citylayout's part layout, stride B): solid (World.near). */
-  readonly boxes = new Float32Array(LINES * PER_DIR * 2 * CARS * B)
+  /** The cars drawn this frame as boxes (citylayout's part layout, stride B): solid (World.near). (One train more: a
+   *  race's own.) */
+  readonly boxes = new Float32Array((LINES * PER_DIR * 2 + 1) * CARS * B)
   boxN = 0
   /** For the sound: the nearest train's distance from the camera (m), and each boom this frame (its distance) — the
-   *  shock cone off a Mach 2.5 nose reaches you once the nose is ~2.3× your distance from its track past you. */
+   *  shock cone off a supersonic nose reaches you once the nose is √(M²−1)× your distance from its track past you. */
   nearest = 1e9
   readonly booms: number[] = []
   private readonly shockA = new Map<number, number>()
   /** Seconds added to the clock (tests: put a train where it can be seen). */
   offset = 0
+  /** A race's own train (MIRROR BAY's maglev pacing you, LAST TRAIN's chaser), or none. */
+  race: RaceTrain | null = null
+  /** The race train's head this frame, in the world (main.ts: its glare, the intro's aim). */
+  readonly raceHead = { x: 0, z: 0, on: false }
+  private camV = 0
+  private len = 0
+  /** LAST TRAIN's headlights: their glares and their light ahead on the rails. */
+  private readonly glare: THREE.Mesh[] = []
+  private readonly pool: THREE.Mesh
   constructor() {
     const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U } })
-    this.body = new Cars(LINES * PER_DIR * 2 * (CARS - 2), bodyGeometry(), mat)
-    this.nose = new Cars(LINES * PER_DIR * 2 * 2, noseGeometry(), mat)
+    this.body = new Cars((LINES * PER_DIR * 2 + 1) * (CARS - 2), bodyGeometry(), mat)
+    this.nose = new Cars((LINES * PER_DIR * 2 + 1) * 2, noseGeometry(), mat)
     const cyl = new THREE.CylinderGeometry(40, 40, 200, 32, 1, true).rotateX(Math.PI / 2).translate(0, 24, 0)
     const g = this.tubeG, MAXT = 400
     g.index = cyl.index; g.setAttribute('position', cyl.attributes.position); g.setAttribute('normal', cyl.attributes.normal)
@@ -249,6 +311,17 @@ export class CityTrains {
     this.tube.frustumCulled = false
     this.tube.renderOrder = 3
     this.group.add(this.body.mesh, this.nose.mesh, this.tube)
+    const quad = new THREE.PlaneGeometry(2, 2)
+    for (let k = 0; k < 2; k++) {
+      const m = new THREE.Mesh(quad, new THREE.ShaderMaterial({ vertexShader: GLARE_VS, fragmentShader: GLARE_FS, uniforms: { uC: { value: new THREE.Vector3() }, uS: { value: 20 }, uI: { value: 6 } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
+      m.frustumCulled = false; m.renderOrder = 5; m.visible = false
+      this.glare.push(m); this.group.add(m)
+    }
+    // (Its length along local −z… laid flat: x across, y along — uv.y from the nose.)
+    const pg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5)
+    this.pool = new THREE.Mesh(pg, new THREE.ShaderMaterial({ vertexShader: POOL_VS, fragmentShader: POOL_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, uI: { value: 0.5 } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
+    this.pool.frustumCulled = false; this.pool.renderOrder = 4; this.pool.visible = false
+    this.group.add(this.pool)
     for (const m of [this.body.mesh, this.nose.mesh]) m.layers.enable(CITY_LAYER)
     this.group.name = 'trains'
   }
@@ -259,58 +332,56 @@ export class CityTrains {
     return ((s % WRAP) + WRAP) % WRAP
   }
   /** Line l's nearest copy to street coordinate u (its middle, m). */
-  private static lineU(l: number, u: number): number { const L0 = TRAIN_LINES[l].i * CELL + TRAIN_OFF; return L0 + WRAP * Math.round((u - L0) / WRAP) }
+  static lineU(l: number, u: number): number { const L0 = TRAIN_LINES[l].i * CELL + TRAIN_OFF; return L0 + WRAP * Math.round((u - L0) / WRAP) }
   update(cam: THREE.Vector3, time: number): void {
     const t = time + this.offset
     uvOf(cam.x, cam.z, this.uv)
     // The camera's speed along the lines (each train's blur is how fast it passes you).
     const dt = Math.max(1e-3, time - this.prevT)
-    const camV = Number.isFinite(this.prevV) && dt < 0.5 ? (this.uv.v - this.prevV) / dt : 0
+    this.camV = Number.isFinite(this.prevV) && dt < 0.5 ? (this.uv.v - this.prevV) / dt : 0
     this.prevV = this.uv.v; this.prevT = time
     this.body.n = 0; this.nose.n = 0; this.heads.length = 0; this.boxN = 0; this.booms.length = 0
     this.nearest = 1e9
-    const len = (2 * NOSE_L + (CARS - 2) * (CAR_L + GAP) + 2 * GAP) * K
+    this.len = (2 * NOSE_L + (CARS - 2) * (CAR_L + GAP) + 2 * GAP) * K
     let tubeU = NaN
+    const R = this.race
     for (let l = 0; l < LINES; l++) {
       const U = CityTrains.lineU(l, this.uv.u), look = TRAIN_LINES[l].look
       if (Math.abs(this.uv.u - U) > 40000) continue
       if (look === 1) tubeU = U
+      // (A race's own train has its line to itself.)
+      if (R && R.l === l) continue
       for (const way of [1, -1]) {
         // (Toward +v on the track nearer the avenue: most races run that way, and from the street the far track's train
         //  shows less over the deck's edge.)
         const Ut = U - way * TRAIN_TRACK
-        // (In design metres a frame: its windows run together past ~10.)
-        const blur = Math.abs(way * TRAIN_SPEED - camV) / 60 / K
         for (let k = 0; k < PER_DIR; k++) {
           let sh = CityTrains.headAt(t, k, way, l)
           sh += WRAP * Math.round((this.uv.v - sh) / WRAP)
           if (Math.abs(sh - this.uv.v) > REACH) continue
           if (look === 1) this.heads.push(sh, way)
-          // Its sound: how near it is (to the segment it spans), and its shock cone reaching you.
-          const lat = Math.hypot(this.uv.u - Ut, cam.y - TRAIN_Y - 11), along = (this.uv.v - sh) * way
-          const alongD = along > 0 ? along : along < -len ? -len - along : 0
-          this.nearest = Math.min(this.nearest, Math.hypot(lat, alongD))
-          const key = l * 100 + k * 2 + (way > 0 ? 0 : 1), cone = -2.29 * lat, prev = this.shockA.get(key)
-          if (prev !== undefined && prev > cone && along <= cone && lat < 5000 && along > cone - 2000) this.booms.push(Math.hypot(lat, cone))
-          this.shockA.set(key, along)
-          const seed = k * 7 + (way > 0 ? 0 : 3) + l * 31
-          const put = (cars: Cars, s: number, back: boolean, car: number, kind: number, half: number) => {
-            xzOf(Ut, s, this.p); xzOf(Ut, s + way * 4, this.q)
-            const yaw = Math.atan2(this.q.x - this.p.x, this.q.z - this.p.z) + (back ? Math.PI : 0)
-            cars.push(this.p.x, TRAIN_Y, this.p.z, yaw, car, seed, kind, blur, look)
-            const o = this.boxN++ * B, bx = this.boxes
-            bx[o] = this.p.x; bx[o + 1] = this.p.z; bx[o + 2] = HALF_W * K; bx[o + 3] = half; bx[o + 4] = yaw; bx[o + 5] = TRAIN_Y; bx[o + 6] = TRAIN_Y + BODY_H * K
-          }
-          put(this.nose, sh - way * (NOSE_L / 2) * K, false, 0, 1, (NOSE_L / 2) * K)
-          let off = (NOSE_L + GAP) * K
-          for (let c = 1; c < CARS - 1; c++) { put(this.body, sh - way * (off + (CAR_L / 2) * K), false, c, 0, (CAR_L / 2) * K); off += (CAR_L + GAP) * K }
-          put(this.nose, sh - way * (off + (NOSE_L / 2) * K), true, CARS - 1, 2, (NOSE_L / 2) * K)
+          this.train(cam, Ut, sh, way, TRAIN_SPEED, TRAIN_Y, 1, look, k * 7 + (way > 0 ? 0 : 3) + l * 31, l * 100 + k * 2 + (way > 0 ? 0 : 1))
         }
       }
     }
+    this.raceHead.on = false
+    let lit = false
+    if (R) {
+      const sh = R.v + WRAP * Math.round((this.uv.v - R.v) / WRAP)
+      if (Math.abs(sh - this.uv.v) < REACH + 20000) {
+        if (R.look === 1) this.heads.push(sh, R.way)
+        this.train(cam, R.u, sh, R.way, R.speed, R.y, R.scale, R.look, 97, 9999)
+        xzOf(R.u, sh, this.p)
+        this.raceHead.x = this.p.x; this.raceHead.z = this.p.z; this.raceHead.on = true
+        if (R.look === 3) { lit = true; this.headlights(cam, R, sh) }
+      }
+    }
+    for (const m of this.glare) m.visible = lit
+    this.pool.visible = lit
     this.body.commit(); this.nose.commit()
     // The maglev line's tube: every 100 m of both tracks within 8 km, its rings lit near a train.
     let n = 0
+    const len = this.len
     if (Number.isFinite(tubeU)) {
       const A = this.tubeA, S = 200 * K, v0 = Math.floor((this.uv.v - 8000) / S) * S
       for (const way of [1, -1]) {
@@ -333,6 +404,56 @@ export class CityTrains {
     }
     this.tubeG.instanceCount = n
     this.tube.visible = n > 0
+  }
+  /** One train: its head at v = sh on the track at u = Ut, running `way` at `speed` (m/s), `y` up, `scale` times the
+   *  usual size — its cars drawn and made solid, its sound (how near it is; its shock cone reaching you). */
+  private train(cam: THREE.Vector3, Ut: number, sh: number, way: number, speed: number, y: number, scale: number, look: number, seed: number, key: number): void {
+    const len = this.len * scale, Ks = K * scale
+    // (In design metres a frame: its windows run together past ~10.)
+    const blur = Math.abs(way * speed - this.camV) / 60 / Ks
+    // Its sound: how near it is (to the segment it spans), and its shock cone reaching you.
+    const lat = Math.hypot(this.uv.u - Ut, cam.y - y - 11 * scale), along = (this.uv.v - sh) * way
+    const alongD = along > 0 ? along : along < -len ? -len - along : 0
+    this.nearest = Math.min(this.nearest, Math.hypot(lat, alongD))
+    const M = speed / 340.3
+    if (M > 1.05) {
+      const cone = -Math.sqrt(M * M - 1) * lat, prev = this.shockA.get(key)
+      if (prev !== undefined && prev > cone && along <= cone && lat < 5000 && along > cone - 2000) this.booms.push(Math.hypot(lat, cone))
+      this.shockA.set(key, along)
+    }
+    const put = (cars: Cars, s: number, back: boolean, car: number, kind: number, half: number) => {
+      xzOf(Ut, s, this.p); xzOf(Ut, s + way * 4, this.q)
+      const yaw = Math.atan2(this.q.x - this.p.x, this.q.z - this.p.z) + (back ? Math.PI : 0)
+      cars.push(this.p.x, y, this.p.z, yaw, car, seed, kind, blur, look, scale)
+      const o = this.boxN++ * B, bx = this.boxes
+      bx[o] = this.p.x; bx[o + 1] = this.p.z; bx[o + 2] = HALF_W * Ks; bx[o + 3] = half; bx[o + 4] = yaw; bx[o + 5] = y; bx[o + 6] = y + BODY_H * Ks
+    }
+    put(this.nose, sh - way * (NOSE_L / 2) * Ks, false, 0, 1, (NOSE_L / 2) * Ks)
+    let off = (NOSE_L + GAP) * Ks
+    for (let c = 1; c < CARS - 1; c++) { put(this.body, sh - way * (off + (CAR_L / 2) * Ks), false, c, 0, (CAR_L / 2) * Ks); off += (CAR_L + GAP) * Ks }
+    put(this.nose, sh - way * (off + (NOSE_L / 2) * Ks), true, CARS - 1, 2, (NOSE_L / 2) * Ks)
+  }
+  /** LAST TRAIN's headlights (look 3): a glare at each lamp, low on the nose's taper, and their light on the deck
+   *  ahead — 600 m of it, the width of the middle tracks spreading to ~3× (it reaches you before the nose does). */
+  private headlights(cam: THREE.Vector3, R: RaceTrain, sh: number): void {
+    const Ks = K * R.scale, back = (1 - 0.86) * TAPER * Ks
+    xzOf(R.u, sh - R.way * back, this.p); xzOf(R.u, sh - R.way * (back + 20), this.q)
+    const fx = this.p.x - this.q.x, fz = this.p.z - this.q.z, fl = Math.hypot(fx, fz) || 1, ax = fz / fl, az = -fx / fl
+    for (let k = 0; k < 2; k++) {
+      const sd = k ? 1 : -1, u = this.glare[k].material as THREE.ShaderMaterial
+      const x = this.p.x + ax * sd * 6.5 * Ks + (fx / fl) * 2, z = this.p.z + az * sd * 6.5 * Ks + (fz / fl) * 2, y = R.y + 12 * Ks
+      const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z)
+      ;(u.uniforms.uC.value as THREE.Vector3).set(x, y, z)
+      u.uniforms.uS.value = Math.max(9 * R.scale, d * 0.012)
+      // (Seen from ahead — what it lights; from the side a little, from behind not at all: run down, its glare was a bar
+      //  of light across the whiteout.)
+      const ahead = ((cam.x - x) * fx + (cam.z - z) * fz) / fl / Math.max(d, 1)
+      u.uniforms.uI.value = 6 * THREE.MathUtils.smoothstep(ahead, -0.15, 0.9) * (0.5 + 0.5 * Math.exp(-d / 12000))
+    }
+    const L = 600
+    this.pool.position.set(this.p.x, R.y + 0.6, this.p.z)
+    this.pool.rotation.set(0, Math.atan2(-fx, -fz), 0)
+    this.pool.scale.set(60 * R.scale, 1, L)
   }
   /** The cars as walls (World.near): as the city's buildings are (citylayout partsNear). */
   near(x: number, z: number, y: number, range: number, out: CityObstacle[], n: number): number {

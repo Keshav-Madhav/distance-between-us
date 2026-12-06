@@ -82,9 +82,13 @@
   body.avalbar.mirror-on #warn { top: calc(156px + min(34vw, 520px) / 3.6); }
   body.avalbar.mirror-on #flash { top: 52%; }
   #snowveil.buried { background: rgb(236, 242, 252); }
+  /* LAST TRAIN: its headlights at your back — warm light flooding up from under you and in at the sides — and white
+     when it reaches you. */
+  #snowveil.train { background: radial-gradient(ellipse 130% 75% at 50% 118%, rgba(255,240,214,0.95) 0%, rgba(255,236,204,0.5) 42%, rgba(255,236,204,0) 78%); }
+  #snowveil.train.buried { background: rgb(255, 247, 234); }
   body.buried #mini, body.buried #mirror { visibility: hidden; }
   /* The snow at your back: white creeping in from the edges, and the whiteout when it takes you. */
-  #snowveil { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(235,243,255,0) 30%, rgba(235,243,255,0.9) 85%); }
+  #snowveil { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(235,243,255,0) 30%, rgba(235,243,255,0.9) 85%); }
   #drift { display: none !important; width: 300px; height: 5px; margin: 7px auto 0; background: rgba(255,255,255,0.1); transform: skewX(-20deg); opacity: 0; transition: opacity 0.2s; position: relative; }
   #drift i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #5fd6ff; box-shadow: 0 0 10px #5fd6ff; }
   #drift.l2 i { background: #ff7a1a; box-shadow: 0 0 12px #ff7a1a; }
@@ -570,6 +574,8 @@
 <div id="fpsbox" aria-hidden="true"></div>
 <div id="inpview" aria-hidden="true"><div class="k up"><i></i><b>▲</b></div><div class="k lt"><i></i><b>◀</b></div><div class="k mid">INPUT</div><div class="k rt"><i></i><b>▶</b></div><div class="k dn"><i></i><b>▼</b></div><div class="k sf"><i></i></div><div class="k bn"><i></i><b>BURNER</b></div></div>
 <div id="swapcard" aria-live="polite"><small>Loading</small><b id="ld-world"></b><span id="ld-course"></span><i><em id="ld-bar"></em></i></div>
+<!-- (Outside the HUD: when the camera goes cinematic the HUD fades to 0.3, and the whiteout with it.) -->
+<div id="snowveil"></div>
 <div id="hud" class="layer">
   <div id="frost"></div>
   <div id="reticle"></div>
@@ -593,7 +599,6 @@
   <div id="mirror"></div>
   <div id="align"></div>
   <div id="aval"><b></b><span></span></div>
-  <div id="snowveil"></div>
   <div id="burn"></div>
   <div id="gmark"><div class="d"></div><div class="t"></div></div>
   <div id="tip"></div>
