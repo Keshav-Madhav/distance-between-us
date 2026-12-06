@@ -33,6 +33,14 @@ Now (world metres):
 - Courses kept their places in metres (junction indices doubled), their corners and gates halved (gates 225 m either
   side; SKYWAY's deck 120 m up, 240 m wide).
 
+## Turn markers
+
+The player (2026-12-06): "big neon obvious turn arrows floating for turns, like in SCRAMBLE". src/cityarrows.ts finds
+every bend of a course's line (more than ~30° over ±0.8 km; a loop's laps share their markers) and puts up holograms
+(additive, not solid, mirrored in the wet streets): **chevron boards** 160 × 100 m floating along the outside of the
+bend every 120 m, three yellow chevrons each, their light chasing the way it turns; and **bent arrows** 260 × 130 m hung
+low over the road 2.4, 1.6 and 0.9 km before it. SKYWAY's at its deck's height.
+
 ## Trains
 
 The city's first things that move on their own (src/citytrain.ts): trains at **Mach 2.5** on viaducts beside three

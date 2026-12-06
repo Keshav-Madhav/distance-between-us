@@ -1,6 +1,7 @@
 // The Distance Between Us — entry. Loop, modes (race / hunt), rendering of every racer, impacts,
 // HUD, quality, test hooks.
-import { uvOf } from './citylayout'
+import { TurnArrows } from './cityarrows'
+import { DECK_Y, uvOf } from './citylayout'
 import '@fontsource/chakra-petch/400.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
@@ -400,6 +401,9 @@ if (FREE_MTN) {
   void startMountain(AVA_SHAPE, 'region').then((t) => { t.x0 += MTN_AT[0]; t.z0 += MTN_AT[1]; freeRegion = t })
 }
 const course = new Course(courseDef)
+/** YAKOU: neon turn markers at its courses' bends (src/cityarrows.ts). */
+// (SKYWAY's at its deck's height: DECK isn't on until its race starts.)
+const turnArrows = BIOME === 'city' ? new TurnArrows(course, (x, z) => groundH(x, z) + (courseDef.id === 'skyway' ? DECK_Y : 0), course.gateHalf) : null
 bootMark('course')
 await breathe()
 let pickedCourse = COURSES.indexOf(courseDef)
@@ -731,6 +735,7 @@ const cityMirror = world.city ? new CityMirror() : null
 const TRAIN_UV = { u: 0, v: 0 }
 const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group].filter((o): o is THREE.Group => !!o)
 scene.add(raceLine.mesh)
+if (turnArrows) scene.add(turnArrows.mesh)
 const env = world.makeEnv(renderer)
 bootMark('heroes+env')
 await breathe()
@@ -5622,6 +5627,7 @@ function frame(now: number): void {
     const tr = world.cityTrain
     sound.trains(tr.nearest, tr.booms)
     sound.setShrine(world.cityShrine)
+    turnArrows?.update(time)
     for (const d of tr.booms) shake(Math.min(0.6, 300 / (d + 200)))
     if (tr.nearest < 400) cam.trauma = Math.max(cam.trauma, 0.12 * (1 - tr.nearest / 400))
   }
@@ -6649,6 +6655,8 @@ const g = {
   city: world.city,
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
+  /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
+  arrows: turnArrows,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),
   get mode() { return mode },
   start: () => startRace(),
