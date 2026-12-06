@@ -41,8 +41,8 @@ import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
-import { MOONS, PLANETS, StarSystem, STAR_KEEP, STAR_R } from './system'
-import { MOON_KEEP, MOON_LAYERS_U, MOONS_PER_WORLD } from './moons'
+import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
+import { MOON_KEEP, MOON_LAYERS_U, MOON_TOUCH, MOONS_PER_WORLD } from './moons'
 import { Belt, BELT_RI, BELT_RO, beltDensity, beltEntry } from './belt'
 import { SpaceDust } from './spacedust'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
@@ -1234,13 +1234,15 @@ const race = new Race(course, player, {
     const mine = a.p === player || b.p === player
     sparks(x, y, z, a.p.vel, Math.round(14 + sev * 30), mine ? 1 : 0.6)
     if (mine) {
+      // (By how hard: a nudge at a crawl, a clang at speed — fixed floors made every rub a hit.)
+      const amp = THREE.MathUtils.smoothstep(sev, 0.02, 0.4)
       sound.clang(Math.min(1, sev))
-      shake(0.25 + sev * 0.5)
-      hitstop = Math.max(hitstop, 0.03)
-      impactPulse = Math.max(impactPulse, 0.5)
-      input.rumble(0.7, 1, 220)
+      shake((0.25 + sev * 0.5) * amp)
+      if (amp > 0.5) hitstop = Math.max(hitstop, 0.03)
+      impactPulse = Math.max(impactPulse, 0.5 * amp)
+      input.rumble(0.7 * amp, 1, 220)
       const o = a.p === player ? b.p : a.p
-      cam.impulse(Math.sign(player.pos.x - o.pos.x) * 0.5, 0.2, Math.sign(player.pos.z - o.pos.z) * 0.5, 0.6 + sev)
+      cam.impulse(Math.sign(player.pos.x - o.pos.x) * 0.5, 0.2, Math.sign(player.pos.z - o.pos.z) * 0.5, (0.6 + sev) * amp)
     } else if (camera.position.distanceTo(a.p.pos) < 500) sound.clang(0.3)
   },
   missedGate(r, wide) {
@@ -2079,28 +2081,32 @@ player.onCrash = (sev, big, x, y, z, nx, nz) => {
   // FREE ROAM: grinding along a face is a contact every step — one cue (sound, sparks, kick) a quarter
   // second, unless it is a real hit. (Every step, with freeRock's own on top, it rattled.)
   if (mode === 'free') { if (freeGrindCool > 0 && sev < 0.5) return; freeGrindCool = 0.25 }
+  // Everything by how hard it was (amp: 0 at a touch, 1 by ~200 m/s into the face): with fixed floors — a freeze, a
+  // zoom, a camera kick, a red flash — a bump at Mach 0.1 played as a Mach 100 hit (the player).
+  const amp = THREE.MathUtils.smoothstep(sev, 0.015, 0.33)
+  if (amp < 0.04) { sparks(x, y, z, player.vel, 4, 0.5); if (player.hull <= 0) die(); return }
   sound.crash(big)
-  sparks(x, y, z, player.vel, big ? Math.round(30 + sev * 80) : 18, 1 + sev)
+  sparks(x, y, z, player.vel, Math.round((big ? 30 + sev * 80 : 18) * amp), 1 + sev)
   if (big) {
     // A wall: freeze a beat, zoom in, kick the camera off the rock, spray rock and sand.
     const hard = Math.min(1, sev * 1.5)
-    hitstop = Math.max(hitstop, 0.04 + hard * 0.08)
-    shake(0.35 + hard * 0.7)
-    damageFlash = Math.max(damageFlash, 0.3 + hard * 0.7)
-    impactPulse = 1
-    cam.punch -= 3 + hard * 6
-    cam.impulse(nx, 0.3, nz, 0.8 + hard * 2.5)
-    input.rumble(0.6 + hard * 0.4, 1, 200 + hard * 400)
-    fx.dust(x, y - 2, z, nx * 40 + player.vel.x * 0.3, nz * 40 + player.vel.z * 0.3, Math.round(10 + hard * 20), 10 + hard * 14, 25 + hard * 25)
-    debris(x, y, z, nx, nz, Math.round(6 + hard * 18))
+    if (amp > 0.5) hitstop = Math.max(hitstop, 0.04 + hard * 0.08)
+    shake((0.35 + hard * 0.7) * amp)
+    damageFlash = Math.max(damageFlash, (0.3 + hard * 0.7) * amp)
+    impactPulse = Math.max(impactPulse, amp)
+    cam.punch -= (3 + hard * 6) * amp
+    cam.impulse(nx, 0.3, nz, (0.8 + hard * 2.5) * amp)
+    input.rumble((0.6 + hard * 0.4) * amp, 1, 200 + hard * 400)
+    fx.dust(x, y - 2, z, nx * 40 + player.vel.x * 0.3, nz * 40 + player.vel.z * 0.3, Math.round((10 + hard * 20) * amp), 10 + hard * 14, 25 + hard * 25)
+    debris(x, y, z, nx, nz, Math.round((6 + hard * 18) * amp))
     if (hard > 0.5) fx.explosion(x, y, z, player.vel.x * 0.4, 0, player.vel.z * 0.4, 0.4)
   } else {
-    shake(0.3)
-    damageFlash = Math.max(damageFlash, 0.25)
-    impactPulse = Math.max(impactPulse, 0.4)
-    cam.impulse(nx, 0.4, nz, 0.5)
-    input.rumble(0.5, 0.8, 120)
-    debris(x, y, z, nx, nz, 6)
+    shake(0.3 * amp)
+    damageFlash = Math.max(damageFlash, 0.25 * amp)
+    impactPulse = Math.max(impactPulse, 0.4 * amp)
+    cam.impulse(nx, 0.4, nz, 0.5 * amp)
+    input.rumble(0.5 * amp, 0.8, 120)
+    debris(x, y, z, nx, nz, Math.round(6 * amp))
   }
   if (player.hull <= 0) die()
 }
@@ -3617,7 +3623,7 @@ function freeRock(imp: number, at: THREE.Vector3, auto = false): void {
     freeHurt(auto ? Math.min(dmg, freeHull * 0.5) : dmg)
     pop('ROCK STRIKE', 'bad')
     shake(Math.min(0.9, 0.3 + imp / 2000))
-  } else shake(0.12 + imp / 1500)
+  } else shake(Math.min(0.3, imp / 1200))
 }
 /** Each FREE ROAM step: healing, the safe point, the near misses. */
 function freeTick(): void {
@@ -3750,7 +3756,7 @@ const _sv = new THREE.Vector3(), _sn = new THREE.Vector3()
 function startSystem(): void {
   startFree()
   // The system's own controls (the world's card talked about crystals and climbing to orbit).
-  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE HIGHER YOU ARE)', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE'])
+  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE FARTHER OUT, A TENTH OF LIGHT SPEED AT MOST)', '<b>S</b>BRAKE · ENDS THE CRUISE · DOWN TO A STANDSTILL', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE', '<b>MOONS</b>SKIM THEM LOW · TOUCH THE GROUND AND YOU BOUNCE OFF', '<b>THE STAR</b>ITS HEAT BURNS YOU UP NEARER THAN 200,000 KM'])
   showHints('system', 12)
   // Out here the ship is lit by the star, not by a sky: its reflections of the world's sky turned it
   // flat white.
@@ -3891,6 +3897,12 @@ let cometT = 0
 /** ORBIT's Shift cruises only once pressed here: false on arriving (a Shift held through a climb from a world is
  *  carried over with the keys, and cruised you off at once), true once it has been let go. */
 let cruiseArmed = true
+/** The fastest a cruise goes: a tenth of light speed (m/s). */
+const C_MAX = 0.1 * 299_792_458
+/** The star's heat on you (0 … 1), and its burn-up flash fading. */
+let sunHeat = 0, sunFlash = 0
+/** A moon's ground touched (once per touch: its pop and its thud). */
+let moonScrape = false
 /** How the cruise re-arms when it was cut: 'steady' — by itself once the nose has held still ~0.75 s with Shift
  *  still down (arriving from a world: you climbed out at the moon with Shift held, and it ignored you — 19 minutes
  *  to it at Mach 85); 'release' — only when Shift is let go (the belt: you stop among its rocks). */
@@ -3932,14 +3944,17 @@ function systemStep(): void {
     // (A plain loop: a closure each step for this added up.)
     for (let i = 0; i < PLANETS.length; i++) { _sv.subVectors(PLANETS[i].pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - PLANET_R) }
     const ds = sysPos.length()
-    if (-sysPos.dot(f) > 0.5 * ds) ahead = Math.min(ahead, ds - STAR_R - STAR_KEEP)
+    // (The star: its surface — you can fly in, and burn: below.)
+    if (-sysPos.dot(f) > 0.5 * ds) ahead = Math.min(ahead, ds - STAR_R)
     for (let j = 0; j < MOONS.length; j++) { _sv.subVectors(MOONS[j].pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - MOONS[j].r - MOON_KEEP) }
     // (The belt, from outside it: you arrive 60,000 km in, where the rocks are thick.)
     if (beltDensity(sysPos) < 0.05) { const e = beltEntry(sysPos, f); if (e < Infinity) ahead = Math.min(ahead, e + 6e7) }
     // (The comet: you arrive at its coma's edge.)
     { const co = system!.comet; _sv.subVectors(co.pos, sysPos); const d = _sv.length(); if (_sv.dot(f) > 0.5 * d) ahead = Math.min(ahead, d - co.coma * 0.6) }
   }
-  let safe = 0.5 * Math.max(ahead < Infinity ? ahead : nb.alt, 0)
+  // (Never past a tenth of light speed — the player: "going multiple light speeds is very annoying, max should be 1/10
+  //  light speed". It went to 0.5× the distance ahead per second: tens of millions of km/s far out.)
+  let safe = Math.min(C_MAX, 0.5 * Math.max(ahead < Infinity ? ahead : nb.alt, 0))
   const top = 85 * MACH
   // (In the belt with the cruise ended: down to the ship's own top speed, among the rocks — the far world ahead set
   //  the slow-down, and it took minutes to come down from 37,000 km/s.)
@@ -3950,12 +3965,20 @@ function systemStep(): void {
   const steering = Math.abs(fc.pitch) > 0.05 || Math.abs(fc.turn) > 0.05
   steadyT = steering ? 0 : steadyT + STEP
   if (!fc.burner || (cruiseRearm === 'steady' && steadyT > 0.75)) cruiseArmed = true
+  // S is the retro (the player: "in space I can never stop if I want to"): it ends the cruise — Shift again to go on —
+  // sheds it in a couple of seconds, and below Mach 85 the craft's own brake takes you to a stop (flight.ts).
+  if (fc.brake) { cruiseArmed = false; cruiseRearm = 'release' }
   const burn = fc.burner && cruiseArmed
   const was = flight.cruise
   cruiseRamp = burn ? (steering ? cruiseRamp : Math.min(1, cruiseRamp + STEP / 2)) : 0
   if (burn && safe > top) flight.cruise = Math.max(flight.speed > top ? Math.min(flight.speed, safe) : top, top * Math.pow(safe / top, cruiseRamp * cruiseRamp * (3 - 2 * cruiseRamp)))
-  else if (flight.speed > top) flight.cruise = Math.min(flight.speed * Math.exp(-1.4 * STEP), Math.max(safe, top))
-  else flight.cruise = 0
+  else if (flight.speed > top) {
+    // Off Shift the cruise winds down by itself, S four times as fast — on the speed itself: as a cruise target re-taken
+    // from the speed each step, the craft's easing toward it shed a tenth of light speed at ~15% a second.
+    // (Braking, on through Mach 85 — held there as a cruise, the craft's own brake never got its turn.)
+    flight.speed = fc.brake ? flight.speed * Math.exp(-4 * STEP) : Math.max(top, flight.speed * Math.exp(-1.4 * STEP))
+    flight.cruise = fc.brake ? (flight.speed > top ? flight.speed : 0) : Math.min(flight.speed, Math.max(safe, top))
+  } else flight.cruise = 0
   if (steering && flight.cruise > Math.max(was, top)) flight.cruise = Math.max(was, top)
   if (testSpeed > 0) flight.cruise = testSpeed
   flight.step(STEP, fc, world)
@@ -3977,8 +4000,10 @@ function systemStep(): void {
     if (d2 >= rr * rr) continue
     const d = Math.sqrt(d2) || 1
     sysPos.set(r.x + (dx / d) * rr, r.y + (dy / d) * rr, r.z + (dz / d) * rr)
-    flight.speed *= 0.4; flight.cruise = 0
-    beltBump = 1; flightPunch = -5
+    // (By the speed into it: a touch at a crawl slides you off; a fixed 60% and a full kick made a nudge a smash.)
+    const vin = Math.max(0, -(flight.fwd.x * dx + flight.fwd.y * dy + flight.fwd.z * dz) / d) * flight.speed, amp = THREE.MathUtils.smoothstep(vin, 20, 1500)
+    flight.speed *= 1 - 0.6 * amp; flight.cruise = 0
+    beltBump = Math.max(beltBump, amp); flightPunch = Math.min(flightPunch, -5 * amp)
   }
   beltBump = Math.max(0, beltBump - STEP * 1.5)
   // Cruising into the belt ends the cruise, as arriving at a world does: you coast down among the rocks, and Shift
@@ -3994,18 +4019,44 @@ function systemStep(): void {
   flight.pos.sub(_sv); flight.prev.copy(flight.pos)
   // Never into the star: no nearer than its corona's heat lets you — the cruise eases you to it (ahead, above), and
   // there the way in is shut (it ran on at 25,000 km/s into an invisible wall, the screen white).
-  if (sysPos.length() < STAR_R + STAR_KEEP) {
-    sysPos.setLength(STAR_R + STAR_KEEP)
-    if (flight.fwd.dot(_sv.copy(sysPos).negate().normalize()) > 0) { flight.speed = Math.min(flight.speed, 3 * MACH); flight.cruise = 0 }
+  // (Now no wall — "fly in and burn": its heat, from 1.5 million km over its surface — the HEAT gauge, the hull aglow,
+  //  the screen reddening — and at 200,000 km you burn up and come to again 3 million km out, facing away. The wall at
+  //  30,000 km stopped you with no reason you could see.)
+  {
+    const alt = sysPos.length() - STAR_R
+    sunHeat = 1 - THREE.MathUtils.smoothstep(alt, STAR_BURN, STAR_HOT)
+    if (alt < STAR_BURN) {
+      flash('BURNT UP'); pop('THE STAR\'S HEAT · KEEP OUT OF 200,000 KM'); sound.explosion(0, 2); shake(1); sunFlash = 1
+      _sn.copy(sysPos).normalize()
+      sysPos.copy(_sn).multiplyScalar(STAR_R + STAR_RESPAWN)
+      const side = new THREE.Vector3().crossVectors(_sn, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(side, _sn)
+      flight.launch(ANCHOR, 0, 0, 0)
+      setAttitude(_sn.clone(), up, 0)
+      cruiseRamp = 0; cruiseArmed = false; cruiseRearm = 'release'
+      fcam.snap(); camBlend = 0
+      sunHeat = 0
+    }
   }
-  // Nor into a moon: held at MOON_KEEP over its ground, nosing in slows you to Mach 3 (skim it, don't hit it).
+  // Nor through a moon: skim it as low as you dare (the player: "skim low, hit = bounce"; it held you 60 km up with no
+  // reason you could see) — touch its ground and you're thrown off it, your travel turned up off the surface and most
+  // of your speed gone, with a jolt, as off the belt's rocks.
   {
     const nm = system!.nearestMoon(sysPos)
-    if (nm.alt < MOON_KEEP) {
+    if (nm.alt < MOON_TOUCH) {
       const mo = MOONS[nm.j]
-      sysPos.sub(mo.pos).setLength(mo.r + MOON_KEEP).add(mo.pos)
-      if (flight.fwd.dot(_sv.subVectors(mo.pos, sysPos).normalize()) > 0) { flight.speed = Math.min(flight.speed, 3 * MACH); flight.cruise = 0 }
-    }
+      _sn.subVectors(sysPos, mo.pos).normalize()
+      sysPos.copy(mo.pos).addScaledVector(_sn, mo.r + MOON_TOUCH + 300)
+      const vn = flight.fwd.dot(_sn), vin = Math.max(0, -vn) * flight.speed, amp = THREE.MathUtils.smoothstep(vin, 20, 1500)
+      if (vn < 0.2) {
+        // (The nose turned off the ground — mirrored by how hard you came in, tipped up a little: you glance off, not
+        //  stick; a touch at a crawl only lifts it.)
+        _sv.copy(flight.fwd).addScaledVector(_sn, -(1 + amp) * Math.min(vn, 0) + 0.05 + 0.2 * amp).normalize()
+        setAttitude(_sv.clone(), _sn.clone(), flight.speed * (1 - 0.65 * amp))
+      }
+      flight.cruise = 0; cruiseArmed = false; cruiseRearm = 'release'
+      beltBump = Math.max(beltBump, amp); flightPunch = Math.min(flightPunch, -5 * amp); shake(0.6 * amp)
+      if (!moonScrape && amp > 0.15) { sound.explosion(0, 0.3 + 0.5 * amp); pop('SCRAPED THE SURFACE'); moonScrape = true }
+    } else if (nm.alt > MOON_TOUCH * 4) moonScrape = false
   }
   flight.syncTo(player)
   player.hull = 100
@@ -4233,7 +4284,8 @@ function applyTier(): void {
   post.bloom.enabled = t.bloom
   fx.smoke.density = t.density
   // (A moon filling the view: its six crater scales doubled LOW's frame; four keep it to the near ground's ~1 km.)
-  MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 4 : 6
+  // (Down to ~100 m craters at HIGH: skimming at 2 km, six scales left the ground smooth as clay — the player.)
+  MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 5 : tier === 'medium' ? 7 : 9
   system?.setLow(tier === 'low')
   cityMirror?.setOn(tier !== 'low' && tier !== 'medium')
   world.city?.setLow(tier === 'low')
@@ -4684,8 +4736,9 @@ function simStep(): void {
         const top = 85 * MACH, safe = 0.5 * Math.max(h - 60000, 0)
         // Arriving: carried down hands-off, faster on Shift — until 60 km, the brake, or the nose up.
         if (arriving && (h < 60000 || fc.brake || flight.fwd.y > 0.05)) arriving = false
-        if (arriving && safe > top) flight.cruise = fc.burner ? safe * 1.8 : safe
-        else if (flight.vac > 0.95 && fc.burner && safe > top) flight.cruise = safe
+        if (arriving && safe > top) flight.cruise = Math.min(C_MAX, fc.burner ? safe * 1.8 : safe)
+        else if (flight.vac > 0.95 && fc.burner && !fc.brake && safe > top) flight.cruise = Math.min(C_MAX, safe)
+        else if (flight.speed > top && fc.brake) { flight.speed *= Math.exp(-4 * STEP); flight.cruise = flight.speed > top ? flight.speed : 0 }
         else if (flight.speed > top) flight.cruise = Math.min(flight.speed * Math.exp(-1.4 * STEP), Math.max(safe, top))
         else flight.cruise = 0
         if (testSpeed > 0) flight.cruise = testSpeed
@@ -4852,7 +4905,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   const afl = mode === 'race' && race.isAir ? airFl.get(p) : undefined
   if (afl) { craft.root.quaternion.slerpQuaternions(afl.prevQuat, afl.quat, alpha); v.plasma?.set(p.dead ? 0 : Math.max(afl.heat, THREE.MathUtils.smoothstep(afl.flux, 0.3, 1.8)), time) }
   else if ((mode === 'hunt' || (mode === 'free' && freeAir)) && isMe) craft.root.quaternion.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
-  if (!afl) v.plasma?.set(0, time)
+  // (THE SYSTEM: the star's heat on your hull.)
+  if (!afl) v.plasma?.set(IN_SYSTEM && p === player ? sunHeat : 0, time)
   // Just touched down from flight: the hull eases from its flying attitude onto the hover.
   else if (isMe && landBlend > 0) {
     landBlend = Math.max(0, landBlend - dt)
@@ -5870,6 +5924,12 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, ht).toFixed(3)})`
     setCls(gg, flight.overheat || ht > 0.8 ? 'danger' : ht > 0.55 ? 'slide' : ht > 0.3 ? 'edge' : '')
     setText(gg.querySelector('span')!, flight.overheat ? 'OVERHEAT' : ht > 0.8 ? 'HOT' : 'HEAT')
+  } else if (IN_SYSTEM && sunHeat > 0.005) {
+    // THE SYSTEM, near the star: the gauge is its HEAT — full, you burn up.
+    gg.style.opacity = '1'
+    ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${sunHeat.toFixed(3)})`
+    setCls(gg, sunHeat > 0.8 ? 'danger' : sunHeat > 0.55 ? 'slide' : sunHeat > 0.3 ? 'edge' : '')
+    setText(gg.querySelector('span')!, sunHeat > 0.8 ? 'BURNING · TURN AWAY' : sunHeat > 0.5 ? 'HOT' : 'HEAT')
   } else {
   gg.style.opacity = mode === 'race' ? (player.airborne ? '0.35' : '1') : '0'
   // (Scaled, not sized: a width change re-laid out and repainted the bar and its glow every frame.)
@@ -5879,6 +5939,9 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
   setText(gg.querySelector('span')!, player.spin > 0 ? 'SPIN' : player.spinRisk > 0.55 ? 'CATCH IT' : load > 1 ? 'SLIDING' : 'GRIP')
   }
   // The afterburner: say plainly that the steering is locked, and say it louder if you try to turn.
+  // The star's heat on the screen: its edges reddening as it builds, a flash as you burn up.
+  sunFlash = Math.max(0, sunFlash - dt * 0.8)
+  { const sv = $('#sunveil'), o = IN_SYSTEM ? Math.max(Math.pow(sunHeat, 1.6) * 0.6, sunFlash) : 0; sv.style.opacity = o.toFixed(3); sv.classList.toggle('flash', sunFlash > 0.02) }
   const bn = $('#burn')
   const fighting = player.burning && Math.abs(player.steerWant) > 0.3
   // (Not in the air: HUNT's Shift is a throttle and steering stays free.)
@@ -6091,7 +6154,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const km = (comet ? dc : moon ? nm.alt : nb.alt) / 1000
       scoreNum.textContent = name
       if ($('#score .lab').textContent !== 'NEAREST') $('#score .lab').textContent = 'NEAREST'
-      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `TOO HOT NEARER THAN ${(STAR_KEEP / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
+      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `YOU BURN UP NEARER THAN ${(STAR_BURN / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
     } else if (slow && arriving) {
       // Down from ORBIT: the world you are coming to, how high, what Shift does — not the crystal count.
       const alt = Math.max(0, player.pos.y - groundH(player.pos.x, player.pos.z)) / 1000

@@ -16,8 +16,9 @@ export interface Planet { biome: PlanetBiome; name: string; pos: THREE.Vector3 }
 
 /** The star at the origin (its radius lives in src/space.ts, which each world's sky shares); the worlds round it (m). */
 export { STAR_R }
-/** How close the star lets you (m above its surface): the corona's heat. */
-export const STAR_KEEP = 30_000_000
+/** The star's heat (m over its surface): the HEAT gauge starts at STAR_HOT, you burn up at STAR_BURN (the player: "fly
+ *  in and burn, but not 30k, way higher"), and come to again STAR_RESPAWN out. No wall. */
+export const STAR_HOT = 1.5e9, STAR_BURN = 2.0e8, STAR_RESPAWN = 3.0e9
 const at = (dist: number, ang: number, y: number) => new THREE.Vector3(Math.sin(ang) * dist, y, Math.cos(ang) * dist)
 export const PLANETS: Planet[] = [
   { biome: 'lava', name: 'CINDER', pos: at(3.1e9, 4.0, 1.2e8) },
@@ -244,6 +245,24 @@ export class StarSystem {
           vec3 w = abs(n); w = w * w * w; w /= (w.x + w.y + w.z);
           return cellEdge(n.yz * s, t) * w.x + cellEdge(n.zx * s + 7.1, t) * w.y + cellEdge(n.xy * s + 3.7, t) * w.z;
         }
+        // The same cells finer — a hash with no sin() (at these scales sin's argument runs to 10^6 and its randomness
+        // falls apart into stripes), and one projection where it dominates (they're only drawn up close).
+        vec2 whF(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.103, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+        float cellEdgeF(vec2 p, float t) {
+          vec2 i = floor(p), f = fract(p);
+          float d1 = 8.0, d2 = 8.0;
+          for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+            vec2 g = vec2(float(x), float(y)), o = whF(i + g);
+            o = 0.5 + 0.42 * sin(t + 6.2831 * o);
+            float dd = length(g + o - f);
+            if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd;
+          }
+          return (1.0 - smoothstep(0.0, 0.85, d1)) * 0.55 + smoothstep(0.0, 0.42, d2 - d1) * 0.45;
+        }
+        float cells3F(vec3 n, float s, float t) {
+          vec3 a = abs(n);
+          return a.x > max(a.y, a.z) ? cellEdgeF(n.yz * s, t) : a.y > a.z ? cellEdgeF(n.zx * s + 7.1, t) : cellEdgeF(n.xy * s + 3.7, t);
+        }
         // Its surface (the ray meets it at t): granulation boiling on two scales, sunspots, limb darkening and reddening.
         // Detail fades where it would be finer than a pixel.
         vec3 starSurface(vec3 d, float t, vec3 c) {
@@ -262,8 +281,27 @@ export class StarSystem {
           //  even, hard net of cells everywhere read as a reptile's skin.
           float cB = fB > 0.0 ? cells3(ns, 470.0, uTime * 0.12) : 0.6;
           float cv = 0.4 + 0.9 * g14;
-          float gran = mix(1.0, 0.9 + 0.2 * g90, f90) * (1.0 + (cB - 0.6) * 0.4 * cv * fB) * (0.86 + 0.28 * g3);
+          // (Nearer, the granules stronger: from 1.5 million km in, their contrast doubles as you close.)
+          float closeK = smoothstep(1.6e6, 2.5e5, t);
+          float gran = mix(1.0, 0.9 + 0.2 * g90, f90) * (1.0 + (cB - 0.6) * 0.4 * cv * fB * (1.0 + closeK)) * (0.86 + 0.28 * g3);
+          // The supergranules' network — bright lanes ~12,000 km apart — and dark filaments snaking over the quiet
+          // regions: what a closer look resolves, each faded in by what a pixel spans.
+          float fN = smoothstep(1.5, 5.0, (2.0 * STAR_R / 60.0 / t) / px) * (0.4 + 0.6 * closeK);
+          if (fN > 0.0) { float net = cells3F(ns, 60.0, uTime * 0.02); gran *= 1.0 + smoothstep(0.3, 0.0, net) * 0.16 * fN; }
+          float fil = abs(tri(ns, 9.0, 41.0) - 0.5), wf = 0.006 + fwidth(fil);
+          gran *= 1.0 - 0.4 * smoothstep(wf, 0.0, fil) * min(1.0, 0.006 / wf) * smoothstep(0.55, 0.7, tri(ns, 3.0, 55.0)) * (0.3 + 0.7 * closeK);
           float lanes = max(0.0, 0.6 - cB) * fB * cv * 0.8;
+          // Closer, the granules resolve into finer cells boiling faster, and in the lanes between them the bright
+          // points of the magnetic network — each faded in by what a pixel spans (the player: "the closer we get, the
+          // surface gets more realistic looking").
+          float fF = smoothstep(1.5, 5.0, (2.0 * STAR_R / 1600.0 / t) / px);
+          if (fF > 0.0) {
+            float cF = cells3F(ns, 1600.0, uTime * 0.35);
+            gran *= 1.0 + (cF - 0.6) * 0.32 * fF;
+            lanes += max(0.0, 0.5 - cF) * fF * 0.45;
+            float fP = smoothstep(1.5, 5.0, (2.0 * STAR_R / 5200.0 / t) / px);
+            if (fP > 0.0) { float bp = cells3F(ns, 5200.0, uTime * 0.9); gran *= 1.0 + (bp - 0.62) * 0.2 * fP + smoothstep(0.12, 0.0, bp) * 0.25 * fP * max(0.0, 0.5 - cF); }
+          }
           // Sunspots: a few dark umbrae in grey penumbrae, drifting with the surface, in bright faculae that
           // show most toward the limb.
           float sp = tri(ns, 5.5, 23.0 + uTime * 0.0004);
@@ -304,6 +342,9 @@ export class StarSystem {
               float act = smoothstep(0.58, 0.76, fbmT(e * 3.1 + vec2(7.0, uTime * 0.0015)));
               float H = 0.008 + 0.09 * act * smoothstep(0.3, 0.8, fbmT(e * 14.0 + 2.0));
               float fl = fbmT(e * (64.0 + h * 5.0 - uTime * 0.04)) * 0.7 + fbmT(e * (150.0 + h * 20.0)) * 0.3;
+              // (Close in, finer strands through them, once the limb spans enough of the screen to hold them.)
+              float near = smoothstep(0.12, 0.5, sAng);
+              if (near > 0.0) fl = mix(fl, fl * 0.75 + fbmT(e * (520.0 + h * 90.0) + vec2(0.0, uTime * 0.01)) * 0.4, near);
               col += vec3(1.0, 0.3, 0.12) * 3.5 * smoothstep(0.4, 0.62, fl) * (1.0 - smoothstep(0.15 * H, H, h));
             }
           }

@@ -25,7 +25,8 @@ async function one(port, c) {
   })
   if (process.env.SCALE) await p.addInitScript((s) => { window.__scale = s }, process.env.SCALE)
   await p.goto(`http://localhost:${port}/?course=${c}&q=${Q}&fixed=1`)
-  await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 })
+  // (BOOT=ms: a software GPU compiles a big world's shaders for minutes.)
+  await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: +(process.env.BOOT ?? 120000) })
   if (CPU > 1) { const cdp = await ctx.newCDPSession(p); await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU }) }
   const m = await p.evaluate(async (T) => {
     const g = window.__g

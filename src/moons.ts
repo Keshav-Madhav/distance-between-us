@@ -39,8 +39,10 @@ export const MOON_DEFS: MoonDef[] = [
 ]
 /** The most moons any one world has (its sky's uniforms). */
 export const MOONS_PER_WORLD = 2
-/** How close a moon lets you (m above its surface). */
-export const MOON_KEEP = 60_000
+/** The cruise eases you down to this over a moon's ground (m) — below it, W and Shift are yours. */
+export const MOON_KEEP = 2_000
+/** Lower and you've touched it (m): thrown off, most of your speed gone (src/main.ts). */
+export const MOON_TOUCH = 120
 
 /** GLSL: a moon's face. moonFace(n, L, k, c1, c2, fp): n = the surface normal in the system's frame (moons don't
  *  turn), L = toward the star, k = (kind, seed, -, -), fp = the surface (in moon radii) one pixel spans. Needs fbmT. */
@@ -100,18 +102,31 @@ export const MOON_GLSL = /* glsl */ `
           float dens = kind == 0 ? 0.8 : kind == 3 ? 0.65 : kind == 2 ? 0.18 : 0.1;
           vec3 G = vec3(0.0), Gi;
           float ej = 0.0, fl = 0.0;
-          // (Six scales, down to ~1 km craters on the big moons: skimming at 60 km, four left the ground between them
-          //  smooth as plastic.)
+          // (Nine scales at HIGH, down to ~100 m craters on the big moons — each only once it spans a few pixels, so far
+          //  off it costs nothing: skimming at 2 km, six left the ground smooth as clay — the player: "moons' surfaces
+          //  look very weird".)
           float s = 3.0;
-          for (int l = 0; l < 6; l++) {
+          for (int l = 0; l < 9; l++) {
             if (float(l) >= uMoonLayers) break;
             float fd = smoothstep(2.0, 6.0, (1.0 / s) / fp);
             if (fd <= 0.0) break;
             // (Young surfaces — ice, sulphur — keep a few big ones and very few small: peppered, they were shot full of holes.)
             vec4 c = mo_crater3(n, s, dens * (l == 0 ? 0.7 : 1.0) * (kind == 1 || kind == 2 ? 1.0 / (1.0 + float(l) * 1.5) : 1.0), sd + float(l) * 11.0, Gi);
-            G += Gi * fd * (l == 0 ? 0.6 : 1.0); ej += c.z * fd; fl += c.w * fd * 0.25;
+            // (The biggest bowls' slopes softened: tipped full, a crater 300 km across threw a hard-edged black smear
+            //  over the ground beside you.)
+            G += Gi * fd * (l == 0 ? 0.35 : l == 1 ? 0.6 : 1.0); ej += c.z * fd; fl += c.w * fd * 0.25;
             s *= 3.0;
           }
+          // Close in, the regolith: rolling ground and small rocks' grain on three scales below the craters (~800 m,
+          // ~100 m, ~12 m on a big moon), each faded in by what a pixel spans — its bumps tip the light too.
+          // (LOW: the first only.)
+          float hi = step(6.5, uMoonLayers);
+          float r1 = smoothstep(2.0, 6.0, (1.0 / 3000.0) / fp), r2 = smoothstep(2.0, 6.0, (1.0 / 24000.0) / fp) * hi, r3 = smoothstep(2.0, 6.0, (1.0 / 190000.0) / fp) * hi;
+          vec3 tg = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), bg = cross(n, tg);
+          float rough = 0.0;
+          if (r1 > 0.0) { float a = mo_tri(n, 3000.0, sd + 21.0), b = mo_tri(n + tg * 0.00012, 3000.0, sd + 21.0), c = mo_tri(n + bg * 0.00012, 3000.0, sd + 21.0); G += (tg * (b - a) + bg * (c - a)) * 3.5 * r1; rough += (a - 0.5) * 0.25 * r1; }
+          if (r2 > 0.0) { float a = mo_tri(n, 24000.0, sd + 27.0), b = mo_tri(n + tg * 0.000015, 24000.0, sd + 27.0), c = mo_tri(n + bg * 0.000015, 24000.0, sd + 27.0); G += (tg * (b - a) + bg * (c - a)) * 2.5 * r2; rough += (a - 0.5) * 0.3 * r2; }
+          if (r3 > 0.0) { float a = mo_tri(n, 190000.0, sd + 33.0); rough += (a - 0.5) * 0.35 * r3; }
           // The light on the cratered ground: the normal tipped by the slopes (along the surface only).
           vec3 nb = normalize(n - (G - n * dot(G, n)) * 0.4);
           float lit = max(dot(nb, L), 0.0) * smoothstep(-0.02, 0.06, dot(n, L));
@@ -124,6 +139,10 @@ export const MOON_GLSL = /* glsl */ `
             float vent = smoothstep(0.8, 0.86, t3) * smoothstep(0.55, 0.4, t2);
             alb = mix(alb, vec3(0.45, 0.07, 0.02), smoothstep(0.72, 0.8, t3) * smoothstep(0.55, 0.4, t2) * 0.8);
             alb = mix(alb, vec3(0.03, 0.025, 0.02), vent);
+            // Close in: lava flows' lobes and crusted plains — flat yellow paint, up close, before.
+            float t4 = mo_tri(n, 90.0, sd + 5.0), t5 = mo_tri(n, 700.0, sd + 9.0);
+            alb *= 0.75 + 0.5 * mix(0.5, t4, smoothstep(2.0, 6.0, (1.0 / 90.0) / fp)) * mix(0.6, 0.4 + t5, smoothstep(2.0, 6.0, (1.0 / 700.0) / fp));
+            alb = mix(alb, c2 * 0.6, smoothstep(0.62, 0.7, t4) * smoothstep(2.0, 6.0, (1.0 / 90.0) / fp) * 0.6);
           } else if (kind == 2) {
             // Ice: a white shell, cracked across by long brown bands (each fades where it is finer than a pixel).
             alb = c1 * (0.88 + 0.16 * mo_tri(n, 4.0, sd));
@@ -131,6 +150,10 @@ export const MOON_GLSL = /* glsl */ `
             float wa = 0.012 + fwidth(a), wb = 0.01 + fwidth(b);
             float lin = max(smoothstep(wa, 0.0, a) * min(1.0, 0.012 / wa), smoothstep(wb, 0.0, b) * min(1.0, 0.01 / wb) * 0.7);
             alb = mix(alb, c2, lin * 0.75);
+            // Close in: finer cracks (each faded in when it's a few pixels wide) and the frost's grain.
+            float cc = abs(mo_tri(n, 40.0, sd + 6.0) - 0.5), wc = 0.008 + fwidth(cc);
+            alb = mix(alb, c2 * 1.2, smoothstep(wc, 0.0, cc) * min(1.0, 0.008 / wc) * 0.55 * smoothstep(2.0, 6.0, (1.0 / 40.0) / fp));
+            alb *= 0.92 + 0.16 * mo_tri(n, 400.0, sd + 7.0) * smoothstep(2.0, 6.0, (1.0 / 400.0) / fp);
           } else {
             // Rock and rust: bright highlands and dark seas (fewer craters on the seas), mottled.
             float sea = smoothstep(0.5, 0.64, mo_tri(n, 2.2, sd) * 0.75 + mo_tri(n, 7.0, sd + 2.0) * 0.25) * (kind == 0 ? 1.0 : 0.6);
@@ -143,7 +166,10 @@ export const MOON_GLSL = /* glsl */ `
           float d1 = smoothstep(2.0, 6.0, (1.0 / 600.0) / fp), d2 = smoothstep(2.0, 6.0, (1.0 / 5000.0) / fp);
           if (d1 > 0.0) alb *= 1.0 + (mo_tri(n, 600.0, sd + 8.0) - 0.5) * 0.22 * d1;
           if (d2 > 0.0) alb *= 1.0 + (mo_tri(n, 5000.0, sd + 4.0) - 0.5) * 0.2 * d2;
-          return alb * (lit * 1.35 + 0.004);
+          // (Its grain darkens and lightens the ground a little; and a little darker overall up close: lit full, the
+          //  grey highlands read as plastic.)
+          alb *= 1.0 + rough;
+          return alb * (lit * 1.25 + 0.004);
         }
 `
 

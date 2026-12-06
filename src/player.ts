@@ -860,7 +860,14 @@ export class Player {
       }
       let dh = nh - this.heading
       dh = Math.atan2(Math.sin(dh), Math.cos(dh))
-      this.heading += dh * (this.onRockFree ? 1 : o.big ? 0.65 : 0.3)
+      // (By how hard it was: a touch at a crawl only nudges the nose, a real hit turns it — at a fixed share, a bump
+      //  at Mach 0.1 swung the nose, and the camera behind it, up to 90° in one step: "like a Mach 100 collision",
+      //  the player.)
+      const hard = THREE.MathUtils.smoothstep(-vn, 15, 260)
+      // (And never all at once: at most ~2-9° a step, so even a hard hit turns it over a few frames — at 54° a step a
+      //  head-on bump at Mach 1 flung the camera round.)
+      dh = THREE.MathUtils.clamp(dh, -(0.035 + 0.12 * hard), 0.035 + 0.12 * hard)
+      this.heading += dh * (this.onRockFree ? 1 : o.big ? 0.65 : 0.3) * (0.2 + 0.8 * hard)
       this.updateAxes()
       // IMPOSSIBLE rivals slide along the rock at full speed (only its direction changes).
       if (this.unwreckable) { const sp0 = hyp(this.vel.x, this.vel.z), k = sp0 / Math.max(1, hyp(nvx, nvz)); this.setHorizontal(nvx * k, nvz * k) }
@@ -873,7 +880,8 @@ export class Player {
       if (sev > 0.02 || !o.big) this.onCrash?.(sev, o.big, this.scrapeAt.x, this.scrapeAt.y, this.scrapeAt.z, nx, nz)
       if (this.onRockFree) this.onRockFree(-vn, o.big || !!o.wall)
       else if (this.unwreckable) { /* no damage */ } else if (o.big) this.hull -= Math.min(45, sev * 40)
-      else this.hull -= 2 + sev * 10
+      // (A rub at a crawl costs next to nothing: 2 a step, grinding a wall slowly drained the hull.)
+      else this.hull -= (2 + sev * 10) * hard
       this.sinceHurt = 0
     }
   }

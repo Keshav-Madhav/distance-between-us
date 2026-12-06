@@ -441,7 +441,9 @@ export class FlightCraft {
       if ((this.burning || c.throttle) && !c.brake) this.levelT = this.speed >= (this.burning ? vB : vW) - 0.3 * MACH ? this.levelT + dt : this.levelT
       else this.levelT = 0
       const lift = creep(this.levelT)
-      if (c.brake) this.speed += Math.max(F.brakeMach * MACH - this.speed, -F.decel * 1.6 * boost * dt)
+      // (In vacuum the brake is a retro, to a standstill, and five times as strong: from Mach 85 you stop in ~4 s. The
+      //  player: "S for brake should be way stronger, in space I can never stop".)
+      if (c.brake) this.speed += Math.max(F.brakeMach * MACH * (1 - vac) - this.speed, -F.decel * 1.6 * boost * (1 + 4 * vac) * dt)
       else if (this.burning && this.speed < vB + lift) this.speed += F.accel * 1.5 * boost * dt
       else if (c.throttle && this.speed < vW + lift) this.speed += F.accel * boost * dt
       this.speed -= this.speed * 0.012 * (1 - vac) * dt
@@ -471,7 +473,8 @@ export class FlightCraft {
     // Drag in manoeuvres: pulling, turning and rolling hard all bleed speed (turns cost, straights pay).
     this.speed -= this.speed * (this.orbitRules ? ORBIT_F.turnBleed : 1) * (0.1 * Math.min(1, Math.abs(this.rates.x) / pitchMax) + 0.07 * Math.min(1, Math.abs(this.rates.y) / turnMax) + 0.02 * Math.min(1, Math.abs(this.rates.z) / F.rollRate)) * dt
     // (A floor, never a ceiling: it used to clamp at Mach 6.2 in HUNT and 14–85 in FREE ROAM.)
-    this.speed = Math.max(this.speed, (this.orbitRules ? ORBIT_F.floorMach : F.floorMach) * MACH)
+    // (In vacuum, none: nothing to stall in — you can stop.)
+    this.speed = Math.max(this.speed, (this.orbitRules ? ORBIT_F.floorMach : F.floorMach * (1 - THREE.MathUtils.smoothstep(this.vac, 0.6, 0.95))) * MACH)
     // The top of the air (ORBIT race): drag, and heat that builds with speed³ — at 1, burnt up. (Never while
     // a respawn's grace lasts.)
     if (this.orbitRules) {
