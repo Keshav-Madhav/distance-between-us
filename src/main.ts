@@ -35,7 +35,7 @@ import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
 import { Input } from './input'
 import { Post } from './post'
-import { Scatter } from './scatter'
+import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
@@ -6899,7 +6899,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH,
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES,
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),

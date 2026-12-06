@@ -278,7 +278,7 @@ export class Scatter {
   private readonly view = { value: new THREE.Vector3(0, 0, -2) }
   private readonly nearR = { value: 0 }
   private readonly nears: { g: THREE.InstancedBufferGeometry; m: number; centre: { value: THREE.Vector2 }; mesh: THREE.Mesh }[] = []
-  private readonly lods: { g: THREE.InstancedBufferGeometry; n: number; R: number; cell: number; radius: { value: number }; centre: { value: THREE.Vector2 }; fine: boolean }[] = []
+  private readonly lods: { g: THREE.InstancedBufferGeometry; n: number; R: number; cell: number; radius: { value: number }; centre: { value: THREE.Vector2 }; fine: boolean; sec: Sectors }[] = []
 
   /** The course's wear map (R: where races actually run): big props stay off it. */
   private readonly track: { tTrack: { value: THREE.Texture | null }; uTrackBox: { value: THREE.Vector4 }; uTrackOn: { value: number } }
@@ -325,7 +325,7 @@ export class Scatter {
     const R = (k.cell * k.grid) / 2
     // Fine props (pebbles, chips, tufts, embers…): at speed their field shrinks to ~55% of its radius.
     const radius = { value: R }, centre = { value: new THREE.Vector2() }
-    if (!near) this.lods.push({ g, n, R, cell: k.cell, radius, centre, fine: k.scale[1] < 2 && !k.near })
+    if (!near) this.lods.push({ g, n, R, cell: k.cell, radius, centre, fine: k.scale[1] < 2 && !k.near, sec: sectors(order, k.cell, g.getAttribute('aCell') as THREE.InstancedBufferAttribute) })
     // (The near twin follows the camera too: its centre was never set, so its ring was drawn round the
     // world's origin and the first 70 m beside you were empty.)
     else this.nears.push({ g, m: Math.min(n, Math.ceil(Math.PI * (NEAR_MAX / k.cell + 1.5) ** 2)), centre, mesh: null as unknown as THREE.Mesh })
@@ -582,14 +582,72 @@ vec3 scPos; float scS; float scA; float scT;`
     for (const n of this.nears) { n.g.instanceCount = this.nearR.value > 0 ? n.m : 0; n.mesh.visible = this.nearR.value > 0; n.centre.value.set(cam.x, cam.z) }
     this.cam.value.set(cam.x, cam.z)
     const f = 1 - 0.45 * THREE.MathUtils.smoothstep(mach, 1.5, 6.5)
+    // The view's slices (of 16 round you) it can reach, with a wide margin: see sectors() below.
+    const mask = SCATTER_SLICES.on ? viewSlices(fx, fz, cosHalf) : ALL
     for (const l of this.lods) {
       const r = (l.fine ? l.R * f : l.R) * this.rangeK
       l.radius.value = r
       l.centre.value.set(cam.x, cam.z)
       // (Cells whose centres lie within r, plus a ring for the cell offset: π(r/cell + 1.5)².)
-      l.g.instanceCount = Math.min(l.n, Math.ceil(Math.PI * (r / l.cell + 1.5) ** 2))
+      const rc = Math.ceil(r / l.cell + 1.5)
+      if (mask === ALL) { if (l.sec.mask !== ALL || l.sec.rc !== rc) { l.sec.restore(); l.sec.mask = ALL; l.sec.rc = rc } l.g.instanceCount = Math.min(l.n, Math.ceil(Math.PI * (r / l.cell + 1.5) ** 2)) }
+      else if (mask !== l.sec.mask || rc !== l.sec.rc) { l.g.instanceCount = l.sec.fill(mask, rc); l.sec.mask = mask; l.sec.rc = rc }
     }
     this.on.value = visible ? 1 : 0
     this.group.visible = visible
   }
+}
+
+// ── Slices: the instances drawn only where they can be seen ──
+// Each kind's grid draws every cell as an instance and its vertex shader collapses those outside the view cone
+// (past ~40 m) — after running all of the prop's vertices. On a weak GPU (SwiftShader) that work, for the ~70% of cells
+// behind and beside you, was most of the scatter's cost. So the cells are sorted into 16 slices round the camera (by
+// distance within each) and only the slices the view can reach are drawn, plus every cell near you: exactly what the
+// shader would have kept (its own test still runs on what is drawn), with a margin wider than the shader's. No
+// instance that could show is left out. (aCell is a cell's offset: reordering the buffer moves nothing.)
+const NS = 16, ALL = (1 << NS) - 1
+/** The slices' switch (tests: off draws every cell, as before). */
+export const SCATTER_SLICES = { on: true }
+interface Sectors { mask: number; rc: number; fill(mask: number, rc: number): number; restore(): void }
+function sectors(order: (readonly [number, number])[], cellM: number, attr: THREE.InstancedBufferAttribute): Sectors {
+  const buf = attr.array as Float32Array, orig = buf.slice()
+  // The ring kept whatever the view (the shader's 40 m, plus cells for the offset and a big prop's reach), and each
+  // slice's cells beyond it, nearest first.
+  const nearC = 40 / cellM + 2.5
+  const near: number[] = [], nearD: number[] = []
+  const slices: number[][] = Array.from({ length: NS }, () => []), sliceD: number[][] = Array.from({ length: NS }, () => [])
+  for (const [x, z] of order) {
+    const d = Math.hypot(x, z)
+    if (d <= nearC) { near.push(x - 0.5, z - 0.5); nearD.push(d); continue }
+    const a = Math.atan2(z, x), k = Math.min(NS - 1, Math.floor(((a + Math.PI) / (2 * Math.PI)) * NS))
+    slices[k].push(x - 0.5, z - 0.5); sliceD[k].push(d)
+  }
+  return {
+    mask: ALL, rc: -1,
+    restore() { buf.set(orig); attr.needsUpdate = true },
+    fill(mask: number, rc: number): number {
+      let n = 0
+      const put = (src: number[], ds: number[]) => { for (let i = 0; i < ds.length && ds[i] <= rc; i++) { buf[n * 2] = src[i * 2]; buf[n * 2 + 1] = src[i * 2 + 1]; n++ } }
+      put(near, nearD)
+      for (let k = 0; k < NS; k++) if (mask & (1 << k)) put(slices[k], sliceD[k])
+      attr.needsUpdate = true
+      return n
+    },
+  }
+}
+/** The slices (a bit mask of 16) the view cone (look (fx, fz), cos of its half-angle; −2: none) can reach, each widened
+ *  by 15° — wider than the shader's own size margin past its 40 m ring — and its own half-width. */
+function viewSlices(fx: number, fz: number, cosHalf: number): number {
+  if (cosHalf <= -1) return ALL
+  const half = Math.acos(Math.min(1, cosHalf)) + (15 * Math.PI) / 180 + Math.PI / NS
+  if (half >= Math.PI) return ALL
+  const th = Math.atan2(fz, fx)
+  let m = 0
+  for (let k = 0; k < NS; k++) {
+    const mid = -Math.PI + ((k + 0.5) * 2 * Math.PI) / NS
+    let d = mid - th
+    d = Math.atan2(Math.sin(d), Math.cos(d))
+    if (Math.abs(d) <= half) m |= 1 << k
+  }
+  return m
 }
