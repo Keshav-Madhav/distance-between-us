@@ -4,9 +4,10 @@ import { TEX } from './shaders'
 
 export interface Textures { sand: THREE.Texture; rock: THREE.Texture; clay: THREE.Texture; gravel: THREE.Texture }
 
-export async function loadTextures(renderer: THREE.WebGLRenderer): Promise<Textures> {
+/** aniso: the boot tier's filtering (16 on the big GPUs: the ground is seen at a grazing angle in every frame). */
+export async function loadTextures(renderer: THREE.WebGLRenderer, maxAniso = 8): Promise<Textures> {
   const loader = new THREE.TextureLoader()
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+  const aniso = Math.min(maxAniso, renderer.capabilities.getMaxAnisotropy())
   const load = async (name: string, mirrorV = false) => {
     const t = await loader.loadAsync(`./tex/${name}.jpg`)
     t.colorSpace = THREE.SRGBColorSpace

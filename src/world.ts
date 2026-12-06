@@ -1169,7 +1169,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #if defined(BIOME_ICE)
           alb = mix(alb, alb * vec3(0.8, 0.86, 0.97), pack * 0.8);
           #elif defined(BIOME_LAVA)
-          // (Dark crust, the shader's lava seams through it — below: a grey "packed ash" road made CINDER's lower
+          // (Dark crust: a grey "packed ash" road made CINDER's lower
           //  frame murky — the world critic.)
           alb = mix(alb, vec3(0.09, 0.075, 0.07), pack * 0.75);
           #elif defined(BIOME_JUNGLE)
@@ -1479,6 +1479,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         // The lava: flowing, glowing, crusting over in plates; and its glow on the sand beside it.
         col += alb * vec3(0.16, 0.12, 0.12) + alb * vec3(0.35, 0.12, 0.04) * 0.6; // the orange sky's light on the ground
+        // Basalt and cinder glass take the orange sky at a grazing angle: a dull sheen deepening toward the horizon,
+        // broken by the grain — dark, the crust had no form at all (the lower frame a flat black).
+        {
+          vec3 Vs = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - max(dot(n, Vs), 0.0), 5.0);
+          col += vec3(0.5, 0.22, 0.09) * fres * 0.09 * (0.55 + 0.9 * vnoise(p * 0.11)) * (1.0 - river);
+        }
         if (river > 0.01) {
           float fl = fbmT(p * 0.0035 + vec2(uTime * 0.012, uTime * 0.008));
           float crust = smoothstep(0.5, 0.62, fbmT(p * 0.018 + vec2(uTime * 0.03, uTime * 0.01)));

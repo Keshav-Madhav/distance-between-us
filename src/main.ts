@@ -747,15 +747,25 @@ const env = world.makeEnv(renderer)
 bootMark('heroes+env')
 await breathe()
 loadBar.style.width = '30%'
-const tex = await loadTextures(renderer)
+// (The quality isn't settled yet here: the tier asked for, last settled on, or guessed from the GPU's name.)
+const bootTier: string = (() => {
+  const q = params.get('q')
+  if (q && q !== 'auto') return q
+  try { const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null'); return v ? String(v.tier) : guessTier() } catch { return guessTier() }
+})()
+// Ground filtering: 16× on BALANCED and up — the course is a plane seen edge-on in every frame (a little crisper past
+// ~150 m: +1–3% detail there, measured); LOW and MEDIUM as they were (8× the textures, 4× the wear).
+const bigGpu = bootTier !== 'low' && bootTier !== 'medium'
+const bootAniso = bigGpu ? 16 : 8
+const tex = await loadTextures(renderer, bootAniso)
 world.applyTextures(tex)
 bootMark('textures')
 await breathe()
 {
-  // (The quality isn't settled yet here: LOW asked for, last settled on, or guessed from the GPU's name — half size.)
-  let bootLow = params.get('q') === 'low'
-  if (!params.get('q') || params.get('q') === 'auto') { try { const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null'); bootLow = v ? v.tier === 'low' : guessTier() === 'low' } catch { /* fresh */ } }
+  // (LOW: the wear half size.)
+  const bootLow = bootTier === 'low'
   const w = course.wearTexture(bootLow ? 4096 : 8192)
+  if (bigGpu) w.tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy())
   world.ground.tTrack.value = w.tex
   world.ground.uTrackBox.value.copy(w.box)
 }
