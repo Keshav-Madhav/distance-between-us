@@ -1579,14 +1579,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 dc = p - uCraft.xz;
         float near = exp(-uShadowK * 0.25);
         float hov = exp(-dot(dc, dc) / 22.0) * near;
-        // The hover's glow on the ground, in each world's own key (the same cold blue under the craft on
-        // every world read as a HUD backing in the warm ones).
+        // The hover's glow on the ground: the thrusters' own warm light, on every world. (A cold blue on the ice and
+        // a teal on VERDANT and MONSOON read as a stain on the mud and the snow — the art critic, the user's pick.)
         #if defined(BIOME_ICE)
-        col += vec3(0.1, 0.5, 1.0) * hov * 0.5;
-        #elif defined(BIOME_FOREST)
-        col += vec3(0.35, 0.75, 0.6) * hov * 0.35;
+        col += vec3(1.0, 0.5, 0.2) * hov * 0.26;
         #else
-        col += vec3(1.0, 0.55, 0.28) * hov * 0.32;
+        col += vec3(1.0, 0.5, 0.2) * hov * 0.32;
         #endif
         float ba = dot(dc, uFwd);
         float sd = dot(dc, side) / 3.5;
