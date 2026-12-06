@@ -120,8 +120,19 @@ const UVH = { u: 0, v: 0 }
 /** The hills' height at (x, z): a broad rounded hill, ridged, falling to nothing at its district's edge. */
 export function hillH(x: number, z: number): number {
   uvOf(x, z, UVH)
-  const cu = UVH.u / CELL, cv = UVH.v / CELL
-  return hillProfile(hillCells(cu, cv) * CELL)
+  const r = hillCells(UVH.u / CELL, UVH.v / CELL) * CELL
+  return r >= HILL_R * CELL ? 0 : hillProfile(r) + hillKnoll(UVH.u, UVH.v, r)
+}
+/** Its knolls: between the avenues the hill heaves up in wooded mounds (to KNOLL_H), steep, the avenues — the torii
+ *  tunnels, the races — left in cuttings at the dome's own smooth height (the critics: "it doesn't read as a hill";
+ *  the race can't take a steeper one at Mach 7). Fading out toward the hill's edge. */
+export const KNOLL_H = 260
+const sm01 = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t) }
+function hillKnoll(u: number, v: number, r: number): number {
+  const R = HILL_R * CELL, env = 1 - sm01((r - 0.5 * R) / (0.42 * R))
+  if (env <= 0) return 0
+  const A = 4 * CELL, du = Math.abs(u - A * Math.round(u / A)), dv = Math.abs(v - A * Math.round(v / A))
+  return KNOLL_H * env * sm01((Math.min(du, dv) - AVE_HALF - 30) / 650) * (0.72 + 0.28 * Math.sin(u / 900 + 1.3) * Math.sin(v / 1150 + 0.4))
 }
 const DA = { d1: District.Downtown as District, d2: District.Downtown as District, t: 1 }
 /** Block (i, j)'s district (its centre's). */
@@ -145,9 +156,9 @@ export const B = 10
  *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
 export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Rail: 14, Mast: 15, Cedar: 16, Stone: 17, Hidden: 18 } as const
 /** A torii gate or a stone lantern, drawn whole (src/cityview.ts): stride GS — x, y, z (its foot), yaw (its beams along
- *  its own x), scale (design metres a model metre: 1 a tunnel's gate, ~4 the old town's great ones), seed. Solid by
- *  Hidden parts (collision only, not drawn). */
-export const GS = 6
+ *  its own x), scale (design metres a model metre: 1 a tunnel's gate, ~4 the old town's great ones), seed, its height's
+ *  stretch (a tunnel's gates 1.5: taller than wide, as Fushimi's). Solid by Hidden parts (collision only, not drawn). */
+export const GS = 7
 
 /** The railways (docs/YAKOU.md): a viaduct beside each of three avenues, on its +u side over the first row of lots, round
  *  the whole world along z (a line closes on itself through the 288 km wrap); two tracks TRAIN_TRACK either side of its
@@ -220,11 +231,11 @@ function makeBlock(i: number, j: number): Block {
   const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = [], wire: number[] = [], gate: number[] = [], toro: number[] = []
   // A torii at (x, z) in the design frame, its beams across at yaw, s times a tunnel gate's size (400 m across the
   // kasagi, 158 tall), solid: its pillars, and its beams as one.
-  const torii = (x: number, z: number, yaw: number, s: number) => {
-    gate.push(x, 0, z, yaw, s, r())
+  const torii = (x: number, z: number, yaw: number, s: number, sy = 1) => {
+    gate.push(x, 0, z, yaw, s, r(), sy)
     const c = Math.cos(yaw), sn = Math.sin(yaw)
-    for (const sd of [-1, 1]) out.push(x + c * sd * 160 * s, z - sn * sd * 160 * s, 8 * s, 8 * s, yaw, 0, 150 * s, r(), Style.Hidden, flagsOf(false))
-    out.push(x, z, 205 * s, 9 * s, yaw, 118 * s, 160 * s, r(), Style.Hidden, flagsOf(false))
+    for (const sd of [-1, 1]) out.push(x + c * sd * 160 * s, z - sn * sd * 160 * s, 9 * s, 9 * s, yaw, 0, 150 * s * sy, r(), Style.Hidden, flagsOf(false))
+    out.push(x, z, 210 * s, 10 * s, yaw, 118 * s * sy, 165 * s * sy, r(), Style.Hidden, flagsOf(false))
   }
   let mega = r() < (RAIN ? 0.1 : 0.07)
   // A point of the block (street coordinates) into the world, and the street along z's heading there.
@@ -324,23 +335,35 @@ function makeBlock(i: number, j: number): Block {
     // tunnel — vermilion gates every 60 m, 320 m wide, 160 tall (at design size; built at K: 160 m and 80 m — narrower,
     // the field at Mach 6 struck the pillars). No gantries, no signs.
     if (SHRINE) {
-      const lineH = ave ? AH : SH, rot = along === 'u' ? 0 : Math.PI / 2
-      for (const sd of [-1, 1]) for (let b = lo + 40; b < hi; b += 120) {
-        const p = at(sd * (lineH + WK * 0.5), b)
-        toro.push(p.x, 0, p.z, rot, 1, r())
-        out.push(p.x, p.z, 7, 7, 0, 0, 33, r(), Style.Hidden, flagsOf(false))
-        lamp.push(p.x, 21, p.z, 7, 1, r())
+      const rot = along === 'u' ? 0 : Math.PI / 2
+      // (The woods come right up to the paths — the critics: "a colonnade on a parking lot". A street here is a 24 m
+      //  footpath between stone lanterns; an avenue, its tunnel with cedars crowding its pillars.)
+      const cedar = (a: number, b: number) => { const p = at(a, b); out.push(p.x, p.z, 26 + r() * 18, 26 + r() * 18, r() * 6, 0, 200 + r() * 140, r(), Style.Cedar, flagsOf(false)) }
+      // (Not in the junctions: along v they stood in the tunnel along u — SENBON's — and along u in the crossing.)
+      const jA = along === 'u' ? hB + WK : hL + 200, jB = along === 'u' ? CD - hT - WK : CD - hR - 200
+      if (ave) for (const sd of [-1, 1]) for (let b = jA + 20 + r() * 40; b < jB - 15; b += 55 + r() * 30) { const a0 = 215 + r() * 40; for (let a = a0; a < AH + WK + 40; a += 100 + r() * 30) cedar(sd * a, Math.min(jB - 15, b + (r() - 0.5) * 30)) }
+      if (!ave) {
+        for (const sd of [-1, 1]) for (let b = lo + 40; b < hi; b += 120) {
+          const p = at(sd * 36, b)
+          toro.push(p.x, 0, p.z, rot, 1, r(), 1)
+          out.push(p.x, p.z, 7, 7, 0, 0, 33, r(), Style.Hidden, flagsOf(false))
+          lamp.push(p.x, 21, p.z, 7, 1, r())
+        }
+        for (const sd of [-1, 1]) for (let b = lo; b < hi; b += 70 + r() * 30) cedar(sd * (75 + r() * 80), b)
       }
       if (ave) {
         // (The tunnels along v stop short of each junction, its crossing open: run through, their gates stood across
         //  the tunnel along u — SENBON's, on avenue 28 — and the field struck their pillars at Mach 7.)
+        // (Gates every 30 m — their walls ~60% solid red, Fushimi's; at speed they run together — and taller than wide.)
         const b0 = along === 'u' ? 0 : hL + 160, b1 = along === 'u' ? CD : CD - hR - 160
-        for (let b = Math.ceil(b0 / 60) * 60; b < b1; b += 60) {
+        for (let b = Math.ceil(b0 / 30) * 30; b < b1; b += 30) {
           const p = at(0, b)
-          torii(p.x, p.z, rot, 1)
-          // (A lamp hung from every fifth gate, under its beam.)
-          if (Math.round(b / 60) % 5 === 0) lamp.push(p.x, 110, p.z, 12, 2, r())
+          torii(p.x, p.z, rot, 1, 1.5)
+          // (Paper lanterns hung under the nuki by both pillars, every fourth gate: the tunnel's light.)
+          if (Math.round(b / 30) % 4 === 0) for (const sd of [-1, 1]) { const q = at(sd * 124, b); lamp.push(q.x, 158, q.z, 15, 1, r()) }
         }
+        // Where a cross tunnel stops short of the junction, a taller gate marks it.
+        if (along === 'v') for (const b of [b0, b1]) { const p = at(0, b); torii(p.x, p.z, rot, 1.25, 1.6) }
         // Where the tunnel comes up out of the city, a great torii over the whole avenue (clear of the junction).
         const prev = along === 'u' ? districtOf(i, j - 1) : districtOf(i - 1, j), next = along === 'u' ? districtOf(i, j + 1) : districtOf(i + 1, j)
         if (prev !== District.Shrine) { const p = at(0, along === 'u' ? 30 : b0 + 140); torii(p.x, p.z, rot, (AH + 50) / 160) }
@@ -408,7 +431,7 @@ function makeBlock(i: number, j: number): Block {
       if (mod(along === 'u' ? j : i, 3) === 0) {
         const b = (lo + hi) / 2
         const p = at(0, b), rot = along === 'u' ? 0 : Math.PI / 2
-        torii(p.x, p.z, rot, (AH + 45) / 160)
+        torii(p.x, p.z, rot, (AH + 45) / 160, 1)
       }
     }
     if (RAIN) {
@@ -500,18 +523,20 @@ function makeBlock(i: number, j: number): Block {
       const cu = gu + r() * 120, cv = gv + r() * 120
       if (cu > u1 || cv > v1) continue
       const edge = Math.min(cu - u0, u1 - cu, cv - v0, v1 - cv)
-      if (edge > 320 && r() < 0.8) continue
+      if (edge > 320 && r() < 0.45) continue
       let bad = false
       for (const [cx, cz, rc] of corners) if ((cu - cx) ** 2 + (cv - cz) ** 2 < rc * rc) { bad = true; break }
       if (bad) continue
-      const R = 40 + r() * 30
-      out.push(cu, cv, R, R, r() * 6, 0, 170 + r() * 150, r(), Style.Cedar, flagsOf(false))
+      const R = 26 + r() * 20
+      out.push(cu, cv, R, R, r() * 6, 0, 200 + r() * 140, r(), Style.Cedar, flagsOf(false))
     }
     if (HILLS.some(([hx, hz]) => mod(i, NC) === hx && mod(j, NC) === hz)) {
-      const hx = AH + 520, hz = AH + 470
+      // (Up on the knoll beside the junction, above the tunnels: seen from them, lit, high on its slope.)
+      const hx = 2400, hz = 2200
       out.push(hx, hz, 170, 110, 0, 0, 90, r(), Style.Pagoda, flagsOf(false))
       roof.push(hx, hz, 140, 200, Math.PI / 2, 90, 170, r(), 9, 0)
-      pagoda(AH + 900, AH + 1250, 150)
+      for (const sd of [-1, 1]) { toro.push(hx + sd * 120, 0, hz - 220, 0, 1.6, r(), 1); lamp.push(hx + sd * 120, 34, hz - 220, 11, 1, r()) }
+      pagoda(2950, 2850, 150)
     }
     return done()
   }
@@ -803,8 +828,13 @@ vec2 cityHillD(vec2 c) {
   return best;
 }
 float cityHill(vec2 xz) {
-  float r = length(cityHillD(vec2(xz.x - cityWarpX(xz.y), xz.y - cityWarpZ(xz.x)) / CITY_CELL)) * CITY_CELL;
-  return r >= ${(HILL_R * CELL).toFixed(1)} ? 0.0 : ${HILL_H.toFixed(1)} * (exp(-(r / ${HILL_W.toFixed(1)}) * (r / ${HILL_W.toFixed(1)})) - ${HILL_E.toFixed(6)}) / ${(1 - HILL_E).toFixed(6)};
+  vec2 uv = vec2(xz.x - cityWarpX(xz.y), xz.y - cityWarpZ(xz.x));
+  float r = length(cityHillD(uv / CITY_CELL)) * CITY_CELL, R = ${(HILL_R * CELL).toFixed(1)};
+  if (r >= R) return 0.0;
+  float h = ${HILL_H.toFixed(1)} * (exp(-(r / ${HILL_W.toFixed(1)}) * (r / ${HILL_W.toFixed(1)})) - ${HILL_E.toFixed(6)}) / ${(1 - HILL_E).toFixed(6)};
+  float env = 1.0 - smoothstep(0.0, 1.0, (r - 0.5 * R) / (0.42 * R));
+  vec2 dd = abs(uv - ${(4 * CELL).toFixed(1)} * floor(uv / ${(4 * CELL).toFixed(1)} + 0.5));
+  return h + ${KNOLL_H.toFixed(1)} * env * smoothstep(0.0, 1.0, (min(dd.x, dd.y) - ${(AVE_HALF + 30).toFixed(1)}) / 650.0) * (0.72 + 0.28 * sin(uv.x / 900.0 + 1.3) * sin(uv.y / 1150.0 + 0.4));
 }
 // The districts' weights at a point in cell units (downtown, old town, bay, rain quarter) — districtAtCells, blended
 // across ~1.2 cells at each border.

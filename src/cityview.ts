@@ -114,7 +114,7 @@ void main() {
   } else if (style > 15.5) {
     // A cedar: a dark trunk, its crown in tiers of needles, the paths' lanterns warming it from below.
     float hy = vLp.y / max(vSize.y, 1.0);
-    if (hy < 0.13) col = vec3(0.02, 0.01, 0.007);
+    if (hy < 0.13) col = vec3(0.008, 0.005, 0.004);
     else {
       float tier = aline(mod(vLp.y, 22.0) - 2.0, 2.5);
       col = vec3(0.006, 0.016, 0.01) * (0.7 + 0.6 * h11(seed * 7.0)) * (0.8 + 0.4 * tier);
@@ -439,8 +439,9 @@ function upload(a: THREE.InstancedBufferAttribute, n: number): void {
 function mergeParts(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
   const pos: number[] = [], nrm: number[] = [], part: number[] = []
   for (const [g0, k] of parts) {
+    // (Each piece's own smooth normals, taken before it is unwelded: computed after, the pillars came out faceted.)
+    g0.computeVertexNormals()
     const g = g0.index ? g0.toNonIndexed() : g0
-    g.computeVertexNormals()
     const p = g.attributes.position.array as Float32Array, n = g.attributes.normal.array as Float32Array
     for (let i = 0; i < p.length; i++) { pos.push(p[i]); nrm.push(n[i]) }
     for (let i = 0; i < p.length / 3; i++) part.push(k)
@@ -455,7 +456,8 @@ function mergeParts(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeomet
  *  up (3). Beams along x. */
 function toriiGeometry(): THREE.BufferGeometry {
   const parts: [THREE.BufferGeometry, number][] = []
-  for (const sd of [-1, 1]) parts.push([new THREE.CylinderGeometry(7, 8.5, 150, 16, 1, false).translate(sd * 160, 75, 0), 0])
+  // (Leaning in a little, as torii pillars do.)
+  for (const sd of [-1, 1]) parts.push([new THREE.CylinderGeometry(7, 8.5, 150, 28, 1, false).translate(0, 75, 0).rotateZ(sd * 0.022).translate(sd * 160, 0, 0), 0])
   parts.push([new THREE.BoxGeometry(368, 9, 10).translate(0, 122.5, 0), 1])
   parts.push([new THREE.BoxGeometry(10, 14, 8).translate(0, 134, 0), 1])
   parts.push([new THREE.BoxGeometry(384, 6, 14).translate(0, 143, 0), 2])
@@ -463,7 +465,7 @@ function toriiGeometry(): THREE.BufferGeometry {
   const a = kasagi.attributes.position as THREE.BufferAttribute
   for (let i = 0; i < a.count; i++) {
     const x = a.getX(i), t = Math.abs(x) / 206
-    a.setY(i, a.getY(i) + 11 * t * t * t + (a.getY(i) > 152 ? 3 * t * t : 0))
+    a.setY(i, a.getY(i) + 20 * t * t * t + (a.getY(i) > 152 ? 4 * t * t : 0))
   }
   parts.push([kasagi, 3])
   return mergeParts(parts)
@@ -482,11 +484,11 @@ function toroGeometry(): THREE.BufferGeometry {
 }
 const MODEL_VS = /* glsl */ `
 ${WORLD_GLSL}
-attribute vec4 iA; attribute vec2 iB; attribute float aPart;
+attribute vec4 iA; attribute vec3 iB; attribute float aPart;
 varying vec3 vW; varying vec3 vN; varying vec3 vLp; varying vec3 vLn; varying float vPart; varying float vSeed;
 void main() {
   float c = cos(iA.w), s = sin(iA.w);
-  vec3 lp = position * iB.x;
+  vec3 lp = position * vec3(iB.x, iB.x * iB.z, iB.x);
   vec3 w = iA.xyz + vec3(c * lp.x + s * lp.z, lp.y, -s * lp.x + c * lp.z);
   vN = vec3(c * normal.x + s * normal.z, normal.y, -s * normal.x + c * normal.z);
   vLp = position; vLn = normal; vW = w; vPart = aPart; vSeed = iB.y;
@@ -507,11 +509,21 @@ void main() {
   if (worldCut(vW, gl_FragCoord.xy)) discard;
   vec3 verm = vec3(0.8, 0.07, 0.015);
   float inward = vPart < 0.5 ? -sign(vLp.x) * vLn.x : 0.0;
-  vec3 col = verm * (0.04 + 0.7 * exp(-vLp.y / 75.0)) * (0.55 + 0.3 * inward + 0.25 * max(-vLn.y, 0.0)) * (0.8 + 0.2 * mh(vec2(vSeed * 91.0, vPart)));
+  // Lit from below (the path's lanterns): warm amber-red at the foot, crimson, near-black under the beams; some bays
+  // lit brighter than the next (a lantern under them), the faces into the tunnel brightest.
+  float lit = 0.7 + 0.5 * step(0.65, mh(vec2(vSeed * 37.0, 1.0)));
+  float hk = exp(-vLp.y / 55.0);
+  vec3 col = mix(verm * vec3(0.35, 0.2, 0.3), verm * vec3(1.15, 1.6, 1.0), hk) * (0.03 + 0.75 * hk * lit) * (0.5 + 0.4 * inward + 0.25 * max(-vLn.y, 0.0)) * (0.85 + 0.15 * mh(vec2(vSeed * 91.0, vPart)));
+  // (Up close, the pillars' inscriptions: a column of black characters down the face into the path.)
+  if (vPart < 0.5 && inward > 0.6 && vLp.y > 28.0 && vLp.y < 120.0) {
+    float row = floor(vLp.y / 5.5), fy = fract(vLp.y / 5.5);
+    col = mix(col, vec3(0.004), step(0.35, mh(vec2(row, vSeed * 13.0))) * step(abs(vLp.z), 2.4) * step(0.15, fy) * step(fy, 0.85));
+  }
   // (A glint of the lacquer: the sky's glow off the faces turned to it.)
   vec3 V = normalize(cameraPosition - vW), N = normalize(vN);
   col += vec3(0.5, 0.2, 0.3) * 0.04 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  if (vPart < 0.5 && vLp.y < 17.0) col = vec3(0.006, 0.005, 0.005);
+  // The pillars' black feet: lacquered, the lanterns' light catching their curve (not a hole).
+  if (vPart < 0.5 && vLp.y < 17.0) col = vec3(0.007, 0.006, 0.006) * (0.6 + 0.6 * max(inward, 0.0)) + vec3(0.6, 0.25, 0.1) * 0.05 * pow(1.0 - max(dot(N, V), 0.0), 2.0);
   if (vPart > 2.5) col = vLn.y > 0.5 ? vec3(0.012, 0.011, 0.013) : mix(col * 0.6, vec3(0.008), step(150.0, vLp.y + 3.0 * step(0.5, -vLn.y)));
   gl_FragColor = vec4(applyFog(col, vW), 1.0);
 }`
@@ -539,9 +551,9 @@ class ModelSet {
   constructor(readonly max: number, geo: THREE.BufferGeometry, fs: string) {
     const g = this.g
     for (const k of ['position', 'normal', 'aPart']) g.setAttribute(k, geo.attributes[k])
-    this.a = new Float32Array(max * 4); this.b = new Float32Array(max * 2)
+    this.a = new Float32Array(max * 4); this.b = new Float32Array(max * 3)
     g.setAttribute('iA', new THREE.InstancedBufferAttribute(this.a, 4).setUsage(THREE.DynamicDrawUsage))
-    g.setAttribute('iB', new THREE.InstancedBufferAttribute(this.b, 2).setUsage(THREE.DynamicDrawUsage))
+    g.setAttribute('iB', new THREE.InstancedBufferAttribute(this.b, 3).setUsage(THREE.DynamicDrawUsage))
     g.instanceCount = 0
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: MODEL_VS, fragmentShader: fs, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U } }))
     this.mesh.frustumCulled = false
@@ -550,7 +562,7 @@ class ModelSet {
     if (this.n >= this.max) return
     const k = this.n++
     this.a[k * 4] = m[o]; this.a[k * 4 + 1] = m[o + 1]; this.a[k * 4 + 2] = m[o + 2]; this.a[k * 4 + 3] = m[o + 3]
-    this.b[k * 2] = m[o + 4]; this.b[k * 2 + 1] = m[o + 5]
+    this.b[k * 3] = m[o + 4]; this.b[k * 3 + 1] = m[o + 5]; this.b[k * 3 + 2] = m[o + 6]
   }
   commit(): void {
     for (const n of ['iA', 'iB']) upload(this.g.getAttribute(n) as THREE.InstancedBufferAttribute, this.n)
@@ -708,7 +720,7 @@ export class CityView {
   /** The shrine hills' cedars (style Cedar): a trunk and tiers of cones. */
   private readonly trees: Set
   /** Torii (the shrine hills' tunnels, the old town's great ones) and stone lanterns, drawn whole. */
-  private readonly gates = new ModelSet(9000, toriiGeometry(), TORII_FS)
+  private readonly gates = new ModelSet(14000, toriiGeometry(), TORII_FS)
   private readonly toros = new ModelSet(9000, toroGeometry(), TORO_FS)
   private readonly wires = new WireSet(40000)
   private readonly uT = { value: 0 }

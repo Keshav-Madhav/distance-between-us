@@ -539,14 +539,16 @@ vec3 cityGround(vec3 w) {
   float iu = floor(u / CITY_CELL + 0.5), iv = floor(v / CITY_CELL + 0.5);
   float du = u - iu * CITY_CELL, dv = v - iv * CITY_CELL;
   float hu = cityLineHalf(iu), hv = cityLineHalf(iv);
+  // The districts here (downtown, old town, bay, rain quarter), blended at their borders.
+  vec4 wD = cityDistricts(vec2(u, v) / CITY_CELL);
+  // (The shrine hills: their own weight — and on them a street is a footpath 24 m wide, an avenue its torii tunnel's
+  //  180 m: the woods everywhere else, up to the gates.)
+  float wS = cityShrine, sK = smoothstep(0.35, 0.65, wS);
+  hu = mix(hu, mod(iu, 4.0) < 0.5 ? 90.0 : 12.0, sK); hv = mix(hv, mod(iv, 4.0) < 0.5 ? 90.0 : 12.0, sK);
   float adu = abs(du), adv = abs(dv);
   bool onU = adu < hu, onV = adv < hv;
   vec3 V = normalize(cameraPosition - w);
   float dist = length(cameraPosition - w);
-  // The districts here (downtown, old town, bay, rain quarter), blended at their borders.
-  vec4 wD = cityDistricts(vec2(u, v) / CITY_CELL);
-  // (The shrine hills: their own weight — stone paths, the woods' floor.)
-  float wS = cityShrine;
   float n3 = fbmT(p * 0.05);
   vec3 base = vec3(0.012, 0.012, 0.016) * (0.75 + 0.5 * n3);
   vec3 em = vec3(0.0);
@@ -585,24 +587,25 @@ vec3 cityGround(vec3 w) {
       // The junction: open asphalt, the sky's glow in it.
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     }
-    // The shrine hills' paths: granite flags down the middle, raked gravel either side; no paint or rails. Down an
-    // avenue (its torii tunnel, ±80 m), pools of light under the lamps hung from every fifth gate (every 150 m).
+    // The shrine hills' paths: big dark flags, damp (the lanterns in them), no paint or rails. In a tunnel, pools of
+    // light under the paper lanterns hung by both walls every fourth gate (60 m), a warm wash between; on a footpath,
+    // under its stone lanterns either side (every 60 m).
     if (wS > 0.0) {
       bool aU = onU && mod(iu, 4.0) < 0.5, aV = onV && !onU && mod(iv, 4.0) < 0.5;
       float across2 = onU ? adu : adv, along2 = onU ? v : u;
-      vec2 f2 = vec2(across2, along2) / vec2(6.0, 3.5);
-      vec3 granite = vec3(0.03, 0.028, 0.026) * (0.8 + 0.35 * n3) * (0.8 + 0.2 * (1.0 - max(cAline(fract(f2.x) - 0.5, 0.025), cAline(fract(f2.y + floor(f2.x) * 0.5) - 0.5, 0.03))));
-      vec3 gravel = vec3(0.022, 0.021, 0.02) * (0.55 + 0.9 * hash12(floor(p * 1.7))) * (0.85 + 0.15 * sin(across2 * 1.3));
-      float pathW = (aU || aV) ? 48.0 : 22.0;
-      base = mix(base, mix(granite, gravel, smoothstep(pathW, pathW + 2.0, across2)), wS);
+      vec2 f2 = vec2(across2, along2) / vec2(7.5, 5.0);
+      float joint = max(cAline(fract(f2.x) - 0.5, 0.02), cAline(fract(f2.y + floor(f2.x) * 0.5) - 0.5, 0.025));
+      vec3 flags = vec3(0.02, 0.019, 0.018) * (0.75 + 0.35 * n3 + 0.2 * fbmT(p * 0.3)) * (1.0 - 0.45 * joint);
+      base = mix(base, flags, wS);
       em *= 1.0 - wS;
       if (aU || aV) {
-        float a2 = mod(along2 + 75.0, 150.0) - 75.0;
-        em += vec3(1.0, 0.7, 0.4) * 0.12 * exp(-(across2 * across2 + a2 * a2) / 900.0) * wS;
-        // (The gates' feet in a line of shade either side.)
-        em += vec3(1.0, 0.45, 0.15) * 0.008 * smoothstep(90.0, 70.0, across2) * wS;
+        float a2 = mod(along2 + 30.0, 60.0) - 30.0, c2 = across2 - 62.0;
+        em += (vec3(1.0, 0.55, 0.22) * 0.16 * exp(-(c2 * c2 + a2 * a2) / 500.0) + vec3(1.0, 0.45, 0.18) * 0.012 * smoothstep(85.0, 40.0, across2)) * wS;
+      } else {
+        float a2 = mod(along2 + 30.0, 60.0) - 30.0, c2 = across2 - 18.0;
+        em += vec3(1.0, 0.55, 0.22) * 0.1 * exp(-(c2 * c2 + a2 * a2) / 120.0) * wS;
       }
-      wet = mix(wet, 0.18, wS);
+      wet = mix(wet, 0.45, wS);
     }
     // Near: the road itself, smeared along your velocity over a frame's shutter (as the eye sees it — no strobing: at
     // speed the dashes run together into lines and the aggregate into streaks), lit by your headlights.
@@ -651,7 +654,7 @@ vec3 cityGround(vec3 w) {
     if (wS > 0.0) {
       float cr = cityN(p / 38.0) * 0.6 + cityN(p / 13.0) * 0.4;
       base = mix(base, vec3(0.004, 0.011, 0.006) * (0.45 + 1.1 * cr), wS);
-      em = mix(em, vec3(1.0, 0.5, 0.18) * 0.12 * smoothstep(CITY_WALK + 30.0, CITY_WALK - 10.0, dEdge) * step(0.0, dEdge), wS);
+      em *= 1.0 - wS;
       wet *= 1.0 - wS;
     }
     // Plaza lamps: warm pools of light here and there.
@@ -2248,7 +2251,7 @@ export interface Obstacle {
 
 /** YAKOU's districts' haze, × (1 + this) per channel: downtown its own, the old town warm, the bay pink, the rain
  *  quarter teal. */
-const CITY_TINTS: [number, number, number][] = [[0, 0, 0], [0.4, 0.7, -0.6], [1.3, -0.25, 0.55], [-0.75, 1.5, -0.35], [-0.45, 0.4, 0.05]]
+const CITY_TINTS: [number, number, number][] = [[0, 0, 0], [0.4, 0.7, -0.6], [1.3, -0.25, 0.55], [-0.75, 1.5, -0.35], [-0.6, -0.2, -0.35]]
 const CITY_DA = { d1: 0 as District, d2: 0 as District, t: 1 }
 /** YAKOU: the camera's velocity (m/s, xz) — the road's motion blur (cityRoad). */
 const CITY_VEL_U = { uCityVel: { value: new THREE.Vector2() } }
