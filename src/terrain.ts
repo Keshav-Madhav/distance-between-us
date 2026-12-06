@@ -646,12 +646,16 @@ const LIGHTS: Record<string, Light> = {
   // YAKOU: night always — a dark violet sky, a horizon glowing magenta with the city's light. Its star is under the
   // horizon (the city is on the world's night side: ORBIT's view of it agrees — src/space.ts climbing out).
   yakou: { zenith: [0.006, 0.004, 0.02], horizon: [0.1, 0.035, 0.17], haze: [0.36, 0.08, 0.3], sunDir: [0.28, -0.42, 0.86], fogK: 0.00007, sunCol: [0.02, 0.018, 0.025], tint: [1.0, 0.9, 1.05] },
-  polar: { zenith: [0.006, 0.014, 0.05], horizon: [0.17, 0.21, 0.38], haze: [0.78, 0.48, 0.52], sunDir: [0.6, 0.04, -0.8], fogK: 0.00006, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
+  // (Fog a little thicker: the far glacier blocks sink into the lilac air, not painted boxes — the world critic.)
+  polar: { zenith: [0.006, 0.014, 0.05], horizon: [0.17, 0.21, 0.38], haze: [0.78, 0.48, 0.52], sunDir: [0.6, 0.04, -0.8], fogK: 0.00008, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
+  // ICEFALL: its own light — alpenglow, the sun just over the ridges from the other side, the snow rose and the sky
+  // above it violet (it shared FROSTLINE's and the two read as one place — the world critic).
+  alpenglow: { zenith: [0.012, 0.014, 0.06], horizon: [0.3, 0.2, 0.36], haze: [0.95, 0.55, 0.6], sunDir: [-0.72, 0.05, -0.69], fogK: 0.00007, sunCol: [1.75, 0.9, 0.78], tint: [0.95, 0.84, 0.95] },
   // Canyon Run: dawn — cool blue-pink sky, a low sun from the east, rose light on the rock.
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'polar', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {

@@ -71,9 +71,10 @@ const dryBush = (): Build => () => {
   const gs: THREE.BufferGeometry[] = []
   for (let i = 0; i < 11; i++) {
     const a = i * 2.4, e = 0.4 + 0.5 * ((i * 17) % 9) / 9
-    gs.push(col(new THREE.CylinderGeometry(0.02, 0.04, 0.65, 3).translate(0, 0.32, 0).rotateZ(e).rotateY(a), [0.62, 0.55, 0.38], 0.3))
+    // (Sage-grey, not bleached: pale, they read as white hands against RED MESA's sand — the world critic.)
+    gs.push(col(new THREE.CylinderGeometry(0.02, 0.04, 0.65, 3).translate(0, 0.32, 0).rotateZ(e).rotateY(a), [0.44, 0.4, 0.28], 0.3))
   }
-  gs.push(col(new THREE.IcosahedronGeometry(0.3, 0).scale(1, 0.55, 1).translate(0, 0.2, 0), [0.58, 0.52, 0.34], 0.2))
+  gs.push(col(new THREE.IcosahedronGeometry(0.3, 0).scale(1, 0.55, 1).translate(0, 0.2, 0), [0.4, 0.37, 0.25], 0.2))
   return merge(gs)
 }
 // (A dome with a soft lumpy top and some height: at h 0.56 of r the drifts read as flat paper plates.)
@@ -195,7 +196,8 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'tallpillar', build: pillar([0.62, 0.34, 0.2]), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true },
   ]),
   ice: SEEDED([
-    { name: 'chip', build: iceChip(), cell: 3.5, grid: 76, density: 0.5, scale: [0.6, 1.6], debris: true },
+    // (Half: on the worn band's darker blue, white chips read as confetti — the world critic.)
+    { name: 'chip', build: iceChip(), cell: 3.5, grid: 76, density: 0.25, scale: [0.6, 1.6], debris: true },
     { name: 'mound', build: mound([0.78, 0.86, 1.0], 1.6, 0.56), cell: 14, grid: 56, density: 0.6, scale: [0.6, 1.6] },
     { name: 'spike', build: spike(), cell: 30, grid: 24, density: 0.4, scale: [0.5, 1.3], near: 30, tilt: 0.25 },
     { name: 'shrub', build: bush([0.86, 0.92, 1.0], 1.0, 1.6), cell: 13, grid: 44, density: 0.5, scale: [1.0, 2.2] },
@@ -220,9 +222,9 @@ const KINDS: Record<string, Kind[]> = {
   lava: SEEDED([
     { name: 'pebble', build: pebble([0.26, 0.19, 0.16]), cell: 4, grid: 66, density: 0.5, scale: [0.5, 1.4], debris: true },
     { name: 'ash', build: () => col(new THREE.ConeGeometry(0.9, 0.36, 9, 1, true).translate(0, 0.16, 0), [0.5, 0.45, 0.42], 0.25), cell: 13, grid: 56, density: 0.4, scale: [0.6, 1.3] },
-    { name: 'ember', build: ember(), cell: 7, grid: 60, density: 0.35, scale: [0.35, 0.9], glow: true, debris: true },
+    { name: 'ember', build: ember(), cell: 7, grid: 60, density: 0.2, scale: [0.35, 0.9], glow: true, debris: true },
     { name: 'pillar', build: pillar([0.14, 0.11, 0.1]), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30 },
-    { name: 'spatter', build: ember(), cell: 6, grid: 90, density: 0.45, scale: [0.6, 1.6], glow: true, where: 'river', debris: true },
+    { name: 'spatter', build: ember(), cell: 6, grid: 90, density: 0.25, scale: [0.6, 1.6], glow: true, where: 'river', debris: true },
     { name: 'charred', build: charred(), cell: 12, grid: 60, density: 0.5, scale: [1.0, 2.0], tilt: 0.15 },
     { name: 'vent', build: vent(), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], near: 14 },
     { name: 'ventglow', build: ventGlow(), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], glow: true, near: 14 },

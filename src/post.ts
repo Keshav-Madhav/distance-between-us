@@ -16,14 +16,16 @@ const GRADE = BIOME === 'ice'
   ? { sh: 'vec3(0.9, 0.95, 1.08)', hi: 'vec3(1.02, 0.98, 1.04)', sat: '1.15', lift: '0.0' }
   : BIOME === 'jungle'
     // MONSOON: deep, cool, a touch of green in the shadows, muted, the blacks lifted by the mist.
-    ? { sh: 'vec3(0.86, 1.0, 0.95)', hi: 'vec3(0.97, 1.03, 0.94)', sat: '0.92', lift: '0.014' }
+    // (A little less muted and lifted: it read as mud — the world critic; still dark and misty.)
+    ? { sh: 'vec3(0.86, 1.0, 0.95)', hi: 'vec3(0.97, 1.03, 0.94)', sat: '0.97', lift: '0.008' }
   : BIOME === 'forest'
     ? { sh: 'vec3(0.9, 0.98, 1.06)', hi: 'vec3(1.05, 1.02, 0.93)', sat: '1.1', lift: '0.0' }
   : BIOME === 'city'
     // YAKOU: neon at night — saturated, the shadows violet, the blacks kept black.
     ? { sh: 'vec3(0.95, 0.88, 1.1)', hi: 'vec3(1.04, 0.98, 1.02)', sat: '1.22', lift: '0.0' }
   : BIOME === 'lava'
-    ? { sh: 'vec3(0.85, 0.84, 0.97)', hi: 'vec3(1.12, 0.95, 0.8)', sat: '1.2', lift: '0.012' }
+    // (Blacks black, the shadows less blue: the lava's glow stands out of real dark.)
+    ? { sh: 'vec3(0.9, 0.86, 0.93)', hi: 'vec3(1.12, 0.95, 0.8)', sat: '1.2', lift: '0.0' }
     : { sh: 'vec3(0.92, 0.98, 1.1)', hi: 'vec3(1.05, 1.0, 0.94)', sat: '1.12', lift: '0.0' }
 
 const FINAL = {

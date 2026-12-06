@@ -1169,7 +1169,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #if defined(BIOME_ICE)
           alb = mix(alb, alb * vec3(0.8, 0.86, 0.97), pack * 0.8);
           #elif defined(BIOME_LAVA)
-          alb = mix(alb, vec3(0.32, 0.3, 0.29), pack * 0.75); // packed ash: a grey road on black sand
+          // (Dark crust, the shader's lava seams through it — below: a grey "packed ash" road made CINDER's lower
+          //  frame murky — the world critic.)
+          alb = mix(alb, vec3(0.09, 0.075, 0.07), pack * 0.75);
           #elif defined(BIOME_JUNGLE)
           alb = mix(alb, vec3(0.13, 0.1, 0.06), pack * 0.4); // a mud track through the moss (thin: the green shows)
           #elif defined(BIOME_FOREST)
@@ -1430,6 +1432,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (Snow: bright under an open twilight sky — the old sand bounce removed, a cool ambient added.)
         col -= alb * vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK);
         col += alb * (skyColor(n) * 0.5 + vec3(0.3, 0.36, 0.48) * mix(0.18, 1.0, DAYK));
+        // The low sun's path across the snow: a broad glare leading off to the horizon toward it (depth, and the
+        // speed reads in its shimmer — the world critic). One reflect, one pow; nothing on the ice (it mirrors).
+        {
+          vec3 Vg = normalize(cameraPosition - vW);
+          col += SUN_COL * pow(max(dot(reflect(-Vg, n), SUN_DIR), 0.0), 8.0) * 0.12 * (1.0 - river) * DAYK;
+        }
         // (Only where there is ice: the reflection — sky and aurora — cost every snow pixel 5 ms.)
         if (river > 0.01) {
           vec3 Vw = normalize(cameraPosition - vW), Rw = reflect(-Vw, n);
