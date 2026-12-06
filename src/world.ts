@@ -1462,6 +1462,21 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           water += vec3(0.9, 0.85, 0.7) * pow(max(dot(Rw, SUN_DIR), 0.0), 160.0) * 1.2;
           col = mix(col, water, w);
         }
+        #ifdef BIOME_JUNGLE
+        // MONSOON's floor is wet: the mud and litter take the grey sky at a grazing angle, and standing water in the
+        // hollows mirrors it (the track read as flat brown felt). Off the rivers (they have their own water above).
+        {
+          vec3 Vw = normalize(cameraPosition - vW), Rw = reflect(-Vw, n);
+          float fr = pow(1.0 - max(dot(Vw, n), 0.0), 5.0);
+          float dryK = 1.0 - smoothstep(0.05, 0.3, river);
+          // (Puddles: ~1 in 6 of the floor, crisp-edged pools some tens of metres long — at 1 in 3 it read as flooded.)
+          float pud = smoothstep(0.585, 0.62, fbmT(p * 0.018 + 5.0)) * dryK;
+          vec3 sk = skyColor(vec3(Rw.x, abs(Rw.y), Rw.z)) * mix(0.3, 1.0, DAYK);
+          col += sk * fr * 0.07 * dryK;
+          // (Dark water looking down, the sky only at a grazing angle: a pale sheet otherwise.)
+          col = mix(col, mix(vec3(0.05, 0.045, 0.03) * mix(0.3, 1.0, DAYK), sk * 0.55, 0.2 + 0.8 * fr), pud * 0.75);
+        }
+        #endif
         // Sunlit grass glows a little (it scatters light): a warm fill so the meadow is never dull.
         #ifndef BIOME_JUNGLE
         // (Not on rock turned down — an arch's underside: there it tinted the granite khaki.)
