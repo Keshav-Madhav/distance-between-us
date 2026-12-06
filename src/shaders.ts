@@ -199,6 +199,9 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
       // (Climbing, rocks and trees sink into the ground in the vertex shader instead: see WORLD_FADE above.)
     if (opts.forest) {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vCrev;\nvarying vec2 vOrg;`)
+        // A dome's granite (forest.ts ROCK_SMOOTH): its own smooth normal, not the material's flat facet.
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        if (abs(vCrev - 0.1) < 0.05) normal = normalize(mat3(viewMatrix) * vWN);`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
           float hy = vFogW.y - vBaseY;
@@ -207,11 +210,12 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           float fh = hash12(floor(vWN.xz * 5.0 + 40.0) + floor(vFogW.xz / 7.0) + sd * 51.0);
           vec3 c;
           if (vCrev < 0.25) {
-            // Granite: pale grey, streaked, moss and grass on every gentle slope.
+            // Granite: pale grey, streaked, moss and grass on every gentle slope (a crisp line where it gives way: the
+            // wide blend, wobbled by 33 m blobs, read as a grey smudge across a dome's flanks).
             // (Its grain smooth, not hashed by 7 m cells: across a gorge's km-long faces those read as square pixels.)
             c = vec3(0.52, 0.5, 0.47) * (0.8 + 0.3 * mix(fh, vnoise(vFogW.xz / 9.0 + vFogW.y / 13.0), 0.8));
             c *= 0.85 + 0.15 * vnoise(vec2((vFogW.x + vFogW.z) * 0.02, vFogW.y * 0.004));
-            c = mix(c, vec3(0.16, 0.28, 0.08), smoothstep(0.55, 0.8, vWN.y + 0.15 * vnoise(vFogW.xz * 0.03)));
+            c = mix(c, vec3(0.16, 0.28, 0.08), smoothstep(0.6, 0.68, vWN.y + 0.1 * vnoise(vFogW.xz * 0.06)));
           } else if (vCrev < 0.75) {
             c = vec3(0.26, 0.17, 0.11) * (0.8 + 0.3 * fh); // bark
           } else {

@@ -13,6 +13,8 @@ export const FOREST_VARIANTS: Record<ForestKind, number> = { mesa: 3, butte: 3, 
 
 export const FOOT = -0.08
 export const ROCK = 0, BARK = 0.5, LEAF = 1
+/** A dome's granite: lit by its own smooth normal (the shader, geomath's refined form), not flat per facet. */
+export const ROCK_SMOOTH = 0.1
 export function rng(seed: number) {
   let s = seed >>> 0
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 }
@@ -21,6 +23,8 @@ export function rng(seed: number) {
 export class Mesh {
   readonly pos: number[] = []
   readonly mask: number[] = []
+  /** Smooth normals for the first nrm.length / 3 vertices (the rest keep their flat ones). */
+  readonly nrm: number[] = []
   /** A geometry's triangles, moved to (x, y, z) and scaled, with one mask value. */
   add(g: THREE.BufferGeometry, m: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0): void {
     const geo = g.index ? g.toNonIndexed() : g
@@ -37,6 +41,14 @@ export class Mesh {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3))
     g.setAttribute('aCrev', new THREE.Float32BufferAttribute(this.mask, 1))
     g.computeVertexNormals()
+    if (this.nrm.length) {
+      // (Facing the flat normal's way, whatever the winding.)
+      const n = g.attributes.normal.array as Float32Array, s = this.nrm
+      for (let i = 0; i < s.length; i += 3) {
+        const f = s[i] * n[i] + s[i + 1] * n[i + 1] + s[i + 2] * n[i + 2] < 0 ? -1 : 1
+        n[i] = s[i] * f; n[i + 1] = s[i + 1] * f; n[i + 2] = s[i + 2] * f
+      }
+    }
     return g
   }
 }
@@ -106,10 +118,19 @@ function dome(seed: number, v: number) {
     const k = prof(th, t)
     return [Math.cos(th) * k, FOOT + (1 - FOOT) * t, Math.sin(th) * k]
   }
+  // The lathe's true normal at (i, j): the 28 facets each lit flat read as a dome of painted panels, and with the moss
+  // following each facet's slope, every row was all grass or all granite (a grey smudge in bands).
+  const sn = (i: number, j: number): [number, number, number] => {
+    const s = i >= rows ? -1 : 1, a = pt(i, j), u = pt(i, j + 0.01), w = pt(i + 0.01 * s, j)
+    const vx = (w[0] - a[0]) * s, vy = (w[1] - a[1]) * s, vz = (w[2] - a[2]) * s, tx = u[0] - a[0], ty = u[1] - a[1], tz = u[2] - a[2]
+    const nx = vy * tz - vz * ty, ny = vz * tx - vx * tz, nz = vx * ty - vy * tx, l = Math.hypot(nx, ny, nz) || 1
+    return [nx / l, ny / l, nz / l]
+  }
   for (let i = 0; i < rows; i++) for (let j = 0; j < seg; j++) {
     const a = pt(i, j), b = pt(i, j + 1), c = pt(i + 1, j), d = pt(i + 1, j + 1)
     M.pos.push(...a, ...c, ...b, ...b, ...c, ...d)
-    for (let k = 0; k < 6; k++) M.mask.push(ROCK)
+    M.nrm.push(...sn(i, j), ...sn(i + 1, j), ...sn(i, j + 1), ...sn(i, j + 1), ...sn(i + 1, j), ...sn(i + 1, j + 1))
+    for (let k = 0; k < 6; k++) M.mask.push(ROCK_SMOOTH)
   }
   // Trees on the crown and shoulders (not on the half dome's sheer face).
   const n = [7, 10, 4][v]

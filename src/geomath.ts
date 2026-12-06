@@ -19,7 +19,11 @@ function noise3(x: number, y: number, z: number): number {
 }
 export function refinedRaw(g: THREE.BufferGeometry): THREE.BufferGeometry {
   let src = g.index ? g.toNonIndexed() : g
-  const names = Object.keys(src.attributes).filter((k) => k !== 'normal' && k !== 'aKeep')
+  // (Normals ride along only for a dome's smooth granite — forest.ts ROCK_SMOOTH; everything else is re-faceted below.)
+  const crev = src.attributes.aCrev as THREE.BufferAttribute | undefined
+  let smooth = false
+  if (crev && src.attributes.normal) for (let i = 0; i < crev.count && !smooth; i++) smooth = Math.abs(crev.getX(i) - 0.1) < 0.05
+  const names = Object.keys(src.attributes).filter((k) => (smooth || k !== 'normal') && k !== 'aKeep')
   // One split (two for light shapes): 4x or 16x the triangles, only ever drawn close and slow.
   const passes = src.attributes.position.count / 3 < 1500 ? 2 : 1
   for (let pass = 0; pass < passes; pass++) {
@@ -42,6 +46,9 @@ export function refinedRaw(g: THREE.BufferGeometry): THREE.BufferGeometry {
     src = out
   }
   src.computeBoundingSphere()
+  // The smooth normals split with the triangles, and the facets' own before the bumps (their difference after: the bump).
+  let sm: Float32Array | null = null, f0: Float32Array | null = null
+  if (smooth) { sm = (src.attributes.normal.array as Float32Array).slice(); src.computeVertexNormals(); f0 = (src.attributes.normal.array as Float32Array).slice() }
   const R = src.boundingSphere!.radius || 1, amp = R * 0.035, k = 7 / R
   const P = src.attributes.position as THREE.BufferAttribute
   for (let i = 0; i < P.count; i++) {
@@ -49,6 +56,15 @@ export function refinedRaw(g: THREE.BufferGeometry): THREE.BufferGeometry {
     P.setXYZ(i, x + (noise3(x * k, y * k, z * k) - 0.5) * amp, y + (noise3(x * k + 17, y * k, z * k) - 0.5) * amp * 0.6, z + (noise3(x * k, y * k + 31, z * k) - 0.5) * amp)
   }
   src.computeVertexNormals()
+  if (sm && f0) {
+    const n = src.attributes.normal.array as Float32Array, cv = src.attributes.aCrev as THREE.BufferAttribute
+    for (let v = 0; v < cv.count; v++) {
+      if (Math.abs(cv.getX(v) - 0.1) >= 0.05) continue
+      const i = v * 3, l = Math.hypot(sm[i], sm[i + 1], sm[i + 2]) || 1
+      const x = sm[i] / l + n[i] - f0[i], y = sm[i + 1] / l + n[i + 1] - f0[i + 1], z = sm[i + 2] / l + n[i + 2] - f0[i + 2], m = Math.hypot(x, y, z) || 1
+      n[i] = x / m; n[i + 1] = y / m; n[i + 2] = z / m
+    }
+  }
   src.computeBoundingSphere()
   return src
 }

@@ -107,7 +107,8 @@ function job(op: 'refine' | 'simplify', g: THREE.BufferGeometry, keep: number, l
   const id = nextJob++
   return new Promise<THREE.BufferGeometry | null>((done) => {
     pending.set(id, (d) => { if (d.fail) void afterBoot().then(local).then(done); else done(d.none ? null : fromArrays(d)) })
-    const msg = { id, op, keep, ...toArrays(g, true, ['normal', 'aKeep']) }
+    // (A refine keeps the normals: a dome's smooth granite rides on them — geomath.refinedRaw.)
+    const msg = { id, op, keep, ...toArrays(g, true, op === 'refine' ? ['aKeep'] : ['normal', 'aKeep']) }
     try { w.postMessage(msg, [...msg.attrs.map((a) => a[1].buffer), ...(msg.index ? [msg.index.buffer] : [])]) }
     catch { pending.delete(id); void afterBoot().then(local).then(done) }
   })
