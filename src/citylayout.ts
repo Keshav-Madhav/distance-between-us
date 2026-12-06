@@ -194,6 +194,46 @@ export const LOOP_JS: Record<string, [number, number][]> = { scramble: [[0, 8], 
 // near Mach 2) keeps the room it had at the old scale. (Halved with the rest, the racers ran wide into the corners.)
 const RACE_JUNCTIONS = new Set([...LOOP_JS.scramble, ...LOOP_JS.rainline, ...SKY_JS_].map(([i, j]) => ((i % 160) + 160) % 160 * 1000 + (((j % 160) + 160) % 160)))
 const RACE_CUT = 1640
+/** The loops' turns as arcs, in street coordinates (world metres): centre, radius, the tangent points, and its angular
+ *  span about the centre — the same arcs streetLoop lays (SCRAMBLE and RAINLINE at 1.2 km, SKYWAY at SKY_R). Every lot
+ *  within RACE_ARC_CLEAR of one is left empty: the field's line through a turn — its racing line cutting in, the bends'
+ *  wide gates, the chevrons outside — swept clear of buildings the whole way round, not just the junction (the player:
+ *  "the racing line is going through the corner of the block and through buildings in turns"). */
+const RACE_ARC_CLEAR = 470
+const RACE_ARCS: { cx: number; cz: number; R: number; t1x: number; t1z: number; t2x: number; t2z: number; a0: number; da: number }[] = []
+for (const [js, R] of [[LOOP_JS.scramble, 1200], [LOOP_JS.rainline, 1200], [SKY_JS_, 1500]] as [[number, number][], number][]) {
+  const n = js.length, P = js.map(([i, j]) => [i * CELL, j * CELL])
+  for (let k = 0; k < n; k++) {
+    const a = P[(k + n - 1) % n], c = P[k], d = P[(k + 1) % n]
+    const li = Math.hypot(c[0] - a[0], c[1] - a[1]), lo = Math.hypot(d[0] - c[0], d[1] - c[1])
+    const din = [(c[0] - a[0]) / li, (c[1] - a[1]) / li], dout = [(d[0] - c[0]) / lo, (d[1] - c[1]) / lo]
+    const turn = Math.sign(din[0] * dout[1] - din[1] * dout[0]) || 1
+    const t1 = [c[0] - din[0] * R, c[1] - din[1] * R], t2 = [c[0] + dout[0] * R, c[1] + dout[1] * R]
+    const cx = t1[0] - din[1] * turn * R, cz = t1[1] + din[0] * turn * R
+    const a0 = Math.atan2(t1[1] - cz, t1[0] - cx), a1 = Math.atan2(t2[1] - cz, t2[0] - cx)
+    let da = a1 - a0
+    while (da > Math.PI) da -= 2 * Math.PI
+    while (da < -Math.PI) da += 2 * Math.PI
+    RACE_ARCS.push({ cx, cz, R, t1x: t1[0], t1z: t1[1], t2x: t2[0], t2z: t2[1], a0, da })
+  }
+}
+/** How far (m) street point (u, v) is from the nearest loop-turn arc (through the wrap). */
+function raceArcDist(u: number, v: number): number {
+  const W = NC * CELL
+  let best = 1e9
+  for (const A of RACE_ARCS) {
+    let px = u - A.cx, pz = v - A.cz
+    px -= W * Math.round(px / W); pz -= W * Math.round(pz / W)
+    if (Math.abs(px) > A.R + 3000 || Math.abs(pz) > A.R + 3000) continue
+    let t = Math.atan2(pz, px) - A.a0
+    while (t > Math.PI) t -= 2 * Math.PI
+    while (t < -Math.PI) t += 2 * Math.PI
+    const inSpan = A.da > 0 ? t >= 0 && t <= A.da : t <= 0 && t >= A.da
+    const d = inSpan ? Math.abs(Math.hypot(px, pz) - A.R) : Math.min(Math.hypot(px + A.cx - A.t1x, pz + A.cz - A.t1z), Math.hypot(px + A.cx - A.t2x, pz + A.cz - A.t2z))
+    best = Math.min(best, d)
+  }
+  return best
+}
 
 /** Block (i, j) (the cell between lines i, i+1 and j, j+1): its buildings, signs, roofs, lanterns and holograms —
  *  made once and kept. */
@@ -223,6 +263,8 @@ function makeBlock(i: number, j: number): Block {
   const hL = lh(i), hR = lh(i + 1), hB = lh(j), hT = lh(j + 1)
   // (A railway's corridor: the lots on its line's +u side start past its viaduct.)
   const RAILB = RAIL_I.has(mod(i, NC))
+  // (Is any loop's turn near this block at all? Then its lots and gantries are tested against it — RACE_ARCS.)
+  const nearArc = raceArcDist(i * CELL + CELL / 2, j * CELL + CELL / 2) < CELL * 1.3 + RACE_ARC_CLEAR
   // The buildable rect, in the block's own street coordinates (0…CD).
   const u0 = RAILB ? (TRAIN_OFF + TRAIN_HALF) / K + 15 : hL + WK + 40, u1 = CD - hR - WK - 40, v0 = hB + WK + 40, v1 = CD - hT - WK - 40
   const jc = (a: number, b: number, r0: number) => (RACE_JUNCTIONS.has(mod(a, NC) * 1000 + mod(b, NC)) ? RACE_CUT : r0)
@@ -378,6 +420,11 @@ function makeBlock(i: number, j: number): Block {
       for (let b = lo + 100 + r() * 400; b < hi - 60; b += (ave ? 450 : 700) + r() * (ave ? 1800 : 2200)) {
         // (Under a railway's viaduct where one runs beside the line.)
         const y = 40 + r() * (along === 'u' && RAILB ? 45 : 70), th = 8 + r() * 6, p = at(0, b), dz = 4 + r() * 3
+        // (None whose posts stand in a loop's turn: the turn's line crosses the walks there — RACE_ARCS.)
+        if (nearArc) {
+          const st = (a: number) => (along === 'u' ? [i * CELL + a * K, j * CELL + b * K] : [i * CELL + b * K, j * CELL + a * K])
+          if ([-1, 1].some((sd) => { const [pu, pv] = st(sd * (H - 6)); return raceArcDist(pu, pv) < RACE_ARC_CLEAR })) continue
+        }
         out.push(p.x, p.z, H, dz, p.yaw + rot, y, y + th, r(), Style.Gantry, flagsOf(false))
         for (const sd of [-1, 1]) { const q = at(sd * (H - 6), b); out.push(q.x, q.z, 3, 3, q.yaw, 0, y, r(), Style.Post, flagsOf(false)) }
         // Its banners: a row of words along it, facing along the road both ways.
@@ -562,6 +609,10 @@ function makeBlock(i: number, j: number): Block {
     for (const [cx, cz, rc] of corners) {
       const dx = Math.max(Math.abs(cu - cx) - hu, 0), dz = Math.max(Math.abs(cv - cz) - hv, 0)
       if (dx * dx + dz * dz < rc * rc) { bad = true; break }
+    }
+    // Nor near a loop's turn (RACE_ARCS): its corners, edges' middles and centre tested, in street coordinates.
+    if (!bad && nearArc) for (const [fu, fv] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0], [0, 0]]) {
+      if (raceArcDist(i * CELL + (cu + fu * hu) * K, j * CELL + (cv + fv * hv) * K) < RACE_ARC_CLEAR) { bad = true; break }
     }
     if (bad) continue
     // Which street it fronts (an avenue first), if any.
