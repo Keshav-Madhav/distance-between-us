@@ -141,10 +141,13 @@ void main() {
     // catching the light — a white line inside each parapet; lit underneath in cold white; its sides a line of light.
     float ax = vLp.x, aax = abs(ax);
     if (vF.w > 0.5) {
-      float T = ${(TRUNK_TRACK / CITY_K).toFixed(1)}, tr = abs(ax - T * clamp(floor(ax / T + 0.5), -4.0, 4.0));
-      col = vec3(0.016, 0.016, 0.019) + vec3(0.012, 0.011, 0.01) * step(tr, 16.0);
-      col += vec3(0.55, 0.58, 0.68) * 0.4 * aline(abs(tr - 7.0), 0.5);
-      col += vec3(0.035) * step(tr, 11.0) * aline(mod(vLp.z, 4.0) - 2.0, 0.6);
+      // (Every edge soft by its own pixel size, and far off the sleepers their average: hard-edged, the far tracks'
+      //  ballast and sleeper ends ran in waves at a grazing angle — the critics.)
+      float T = ${(TRUNK_TRACK / CITY_K).toFixed(1)}, tr = abs(ax - T * clamp(floor(ax / T + 0.5), -4.0, 4.0)), fw = fwidth(tr);
+      float far = smoothstep(0.25, 0.8, fwidth(vLp.z) / 4.0);
+      col = vec3(0.016, 0.016, 0.019) + vec3(0.012, 0.011, 0.01) * (1.0 - smoothstep(16.0 - fw, 16.0 + fw, tr));
+      col += vec3(0.55, 0.58, 0.68) * 0.4 * aline(abs(tr - 7.0), 0.5) * (1.0 - 0.5 * far);
+      col += vec3(0.035) * (1.0 - smoothstep(11.0 - fw, 11.0 + fw, tr)) * mix(aline(mod(vLp.z, 4.0) - 2.0, 0.6), 0.3, far);
       col += vec3(1.0) * 0.5 * aline(aax - vSize.x * 0.5 + 12.0, 0.8);
     } else if (vF.w < -0.5) col = vec3(0.012) + vec3(0.6, 0.8, 1.0) * 1.2 * aline(mod(vLp.z, 60.0) - 30.0, 2.0) * aline(aax - vSize.x * 0.3, 3.0);
     else col = vec3(0.022, 0.021, 0.024) + vec3(0.6, 0.85, 1.0) * 1.4 * aline(vF.y - vSize.y + 3.0, 0.8);

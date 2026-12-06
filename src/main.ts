@@ -2,7 +2,7 @@
 // HUD, quality, test hooks.
 import { TurnArrows } from './cityarrows'
 import { CELL, DECK_Y, TRAIN_LINES, TRAIN_TRACK, TRAIN_Y, TRUNK_I, TRUNK_Y, uvOf, xzOf } from './citylayout'
-import { CityTrains } from './citytrain'
+import { CityTrains, type RaceTrain } from './citytrain'
 import '@fontsource/chakra-petch/400.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
@@ -415,7 +415,7 @@ const WORLDS = [
   { id: 'lava', name: 'CINDER', blurb: 'Lava fields at dusk' },
   { id: 'forest', name: 'VERDANT', blurb: 'Meadow and forest' },
   { id: 'jungle', name: 'MONSOON', blurb: 'Rainforest under mist' },
-  { id: 'city', name: 'YAKOU', blurb: 'Neon city, always night' },
+  { id: 'city', name: 'YAKOU', blurb: 'Neon city at night' },
   { id: 'space', name: 'ORBIT', blurb: 'The star and its worlds' },
 ] as const
 /** The world a course is listed under: its own — but an ORBIT race (built over a world, flown up in orbit)
@@ -1206,7 +1206,7 @@ const race = new Race(course, player, {
   buried(r) {
     if (r.p === player) {
       flash(caughtWord())
-      buriedT = 1
+      buriedT = 1; caughtT = 0; deathCam.set = false
       shake(1)
       spectate = true
       sound.explosion(0, 2)
@@ -1879,17 +1879,39 @@ function setRaceTrain(): void {
   if (!tr) return
   tr.race = null
   if (mode !== 'race' || IN_SYSTEM) return
+  const R = _rt
   if (race.pacer && course.def.train) {
     const l = course.def.train.line
     uvOf(course.px[course.startI], course.pz[course.startI], _tv)
-    tr.race = { l, u: CityTrains.lineU(l, _tv.u) - TRAIN_TRACK, v: streetVAt(race.pacer.s), way: 1, speed: race.pacer.v, y: TRAIN_Y, scale: 1, look: TRAIN_LINES[l].look }
-  } else if (race.aval && course.def.chase) tr.race = { l: -1, u: TRUNK_I * CELL, v: streetVAt(race.aval.s), way: 1, speed: race.aval.v, y: TRUNK_Y, scale: 2, look: 3 }
+    R.l = l; R.u = CityTrains.lineU(l, _tv.u) - TRAIN_TRACK; R.v = streetVAt(race.pacer.s); R.speed = race.pacer.v; R.y = TRAIN_Y; R.scale = 1; R.look = TRAIN_LINES[l].look
+  } else if (race.aval && course.def.chase) { R.l = -1; R.u = TRUNK_I * CELL; R.v = streetVAt(race.aval.s); R.speed = race.aval.v; R.y = TRUNK_Y; R.scale = 2; R.look = 3 } else return
+  tr.race = R
 }
+const _rt: RaceTrain = { l: 0, u: 0, v: 0, way: 1, speed: 0, y: 0, scale: 1, look: 0 }
 /** AVALANCHE: the snow's cloud (src/avalanche.ts), drawn where the race says its front is. */
 const avalCloud = course.def.mountain?.avalanche ? new AvalancheCloud(course) : null
 if (avalCloud) scene.add(avalCloud.mesh)
 /** AVALANCHE: the whiteout when the snow takes you (1 → fading). */
 let buriedT = 0
+/** Seconds since you were caught; the results shown for it (Esc closing them then leaves the veil to lift — pinned
+ *  while the results were hidden, it held you in the whiteout: the UI critic). */
+let caughtT = 0, caughtSeen = false
+/** LAST TRAIN's trackside shot when it runs you down: where the camera stands, what it looks at. */
+const deathCam = { set: false, pos: new THREE.Vector3(), at: new THREE.Vector3() }
+/** LAST TRAIN, run down: a trackside shot — fixed beside the line where it caught you, 170 m on and out to your side,
+ *  its 2.5 km blasting past your wreck as the flash fades — until the results. */
+function chaseDeathCam(): void {
+  if (!deathCam.set) {
+    const i = Math.max(0, Math.min(course.n - 1, race.racers[0].idx)), [tx, tz] = course.tangent(i), P = player.pos
+    const lat = (P.x - course.px[i]) * -tz + (P.z - course.pz[i]) * tx, sd = lat >= 0 ? 1 : -1
+    const x = course.px[i] + tx * 170 - tz * sd * 150, z = course.pz[i] + tz * 170 + tx * sd * 150
+    deathCam.pos.set(x, groundH(x, z) + 14, z)
+    deathCam.at.set(P.x - tx * 60, groundH(P.x, P.z) + 12, P.z - tz * 60)
+    deathCam.set = true
+  }
+  camera.position.copy(deathCam.pos); camera.up.set(0, 1, 0); camera.lookAt(deathCam.at)
+  camera.fov = 58; camera.updateProjectionMatrix()
+}
 const HEAD_WHITE = new THREE.Color(1, 1, 1)
 if (heads) scene.add(heads.points)
 flight.onHit = (dmg, kind) => { damageFlash = Math.min(1, damageFlash + dmg / 40); shake(Math.min(1, dmg / 30)); sound.bounce(Math.min(1, dmg / 30)); if (dmg >= 30) flash(kind === 'ground' ? 'GROUND' : 'ROCK') }
@@ -2333,10 +2355,13 @@ function showCourse(): void {
     el.style.display = inMenuWorld(d, pickedWorld, 'race') ? '' : 'none'
     // (Blurbs are written as tags in capitals: shown as a sentence.)
     const words = d.blurb.split(' · ').map((t) => t.toLowerCase())
-    const line = words.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.'
+    const line = words.join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach') + '.'
     const laps = d.laps && d.laps > 1 ? ` · ${d.laps} laps` : ''
     el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}</b><span class="best">${b !== null ? 'best ' + fmtLap(b) : d.km + ' km' + laps}</span><small>${line}</small>`
   })
+  // (The picked course scrolled into the list's view: YAKOU's list runs past its fold, and LAST TRAIN, picked, sat
+  //  under it — the UI critic.)
+  ;(cards.children[pickedCourse] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
   // Paint swatches (built once; the picked ones ringed).
   for (const [id, list, key] of [['#sw-body', BODY_COLORS, 'body'], ['#sw-trim', TRIM_COLORS, 'trim']] as const) {
     const box = $(id)
@@ -2527,7 +2552,7 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
     : { x: tx, y: ty, arc, L, u, loop: !!d.loop }
   // Header and stats.
   $('#tp-name').textContent = d.name
-  $('#tp-blurb').textContent = d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase())
+  $('#tp-blurb').textContent = d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach')
   let turning = 0, rmin = Infinity
   for (let i = 1; i < N - 1; i++) { const r = 1 / Math.max(1e-7, kap[i]); if (r < 6000) turning += arc[i + 1] - arc[i]; rmin = Math.min(rmin, r) }
   const spires = d.loop ? 0 : (() => { let n = 0; for (let i = 1; i < N; i++) if (zs[i] > 4000) { const gp = d.spireGap(zs[i] / 1000); if (gp) n += (arc[i] - arc[i - 1]) / ((gp[0] + gp[1]) / 2) } return Math.round(n) })()
@@ -2535,7 +2560,7 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
   // (Gates for the whole race, as the race screen counts them: the loaded course knows exactly.)
   // (Counted as the race counts them, start and finish lines aside: the menu said 35 where the HUD said 33.)
   const gates = d === course.def ? course.cps.length - 2 : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
-  $('#tp-stats').innerHTML = cell(`${d.km} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
+  $('#tp-stats').innerHTML = cell(`${d.km} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((turning / L) * 100)}%`, 'Turning') + cell(rmin > 20000 ? 'Straight' : `${(rmin / 1000).toFixed(1)} km`, 'Tightest') +
     (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   const best = bestOf(d.id)
@@ -2899,6 +2924,7 @@ function showResults(): void {
   let newBest = false
   // (Buried by the avalanche: out of the race — no time, no best, no medal.)
   const buriedMe = me0.buried !== undefined
+  if (buriedMe) caughtSeen = true
   if (me0.finished && !buriedMe && !runIsReplay) {
     const b = bestOf(course.def.id)
     if (b === null || me0.finishTime < b) { newBest = true; try { localStorage.setItem(bestKey(course.def.id), String(me0.finishTime)) } catch { /* blocked */ } }
@@ -2911,12 +2937,19 @@ function showResults(): void {
   $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ''} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>${md ? `<span class="medalbig">${medalSvg(md, 44)}<b>${['', 'BRONZE', 'SILVER', 'GOLD'][md]} TIME</b><small style="opacity:.7;margin-left:10px;letter-spacing:.12em">UNDER ${fmtLap([0, mb, ms, mg][md])}</small></span>` : 'NO MEDAL TIME'}${next}`
   // A replay is watched, not raced: no medal line, just that it doesn't count.
   if (runIsReplay) $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>REPLAY · NOT COUNTED`
-  else if (buriedMe && course.def.chase) $('#over-stats').innerHTML = `${course.def.name} · THE TRAIN RAN YOU DOWN ${(race.arcOf(me0) / 1000).toFixed(1)} KM DOWN THE LINE, AT ${fmtLap(me0.buried!)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>STAY AHEAD OF THE TRAIN · ${course.def.km} KM TO THE TERMINUS`
+  else if (buriedMe && course.def.chase) $('#over-stats').innerHTML = `${course.def.name} · CAUGHT AT ${fmtLap(me0.buried!)} · ${(race.toGo(me0) / 1000).toFixed(1)} KM TO GO · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>OUTRUN THE TRAIN TO THE TERMINUS`
   else if (buriedMe) $('#over-stats').innerHTML = `${course.def.name} · THE AVALANCHE TOOK YOU ${(race.arcOf(me0) / 1000).toFixed(1)} KM DOWN, AT ${fmtLap(me0.buried!)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>STAY AHEAD OF THE SNOW · ${course.def.km} KM TO THE SHELF`
+  // (BULLET LINE, MIRROR BAY: who won, you or the train — and by how much.)
+  else if (me0.finished && race.pacer && course.def.train) {
+    const P = race.pacer, fin = (course.finishI - course.startI) * 40, name = course.def.train.pace ? 'MAGLEV' : 'EXPRESS'
+    const its = race.pacerDone ?? race.clock + (fin - P.s) / Math.max(1, P.v), d = its - me0.finishTime
+    $('#over-stats').innerHTML += `<br/>${d >= 0 ? `YOU BEAT THE ${name} BY ${d.toFixed(1)} S` : `THE ${name} BEAT YOU BY ${(-d).toFixed(1)} S`}`
+  }
+  ;($('#over-h') as HTMLElement).style.color = buriedMe && course.def.chase ? '#ff5a46' : ''
   resultsOpen = true
   renderResults()
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || buriedMe || inputRec.length < 3
-  $('#over .go').textContent = 'R TO RACE AGAIN · H FOR HUNT · ESC TO KEEP FLYING'
+  $('#over .go').textContent = buriedMe ? 'R TO RACE AGAIN · H FOR HUNT · ESC TO WATCH' : 'R TO RACE AGAIN · H FOR HUNT · ESC TO KEEP FLYING'
   $('#over').classList.remove('hide')
 }
 function showHuntOver(won = false): void {
@@ -3094,6 +3127,7 @@ function startRace(): void {
   // (SKYWAY: its deck is the ground while you race it — terrain.ts DECK.)
   DECK.on = course.def.id === 'skyway'
   DECK.trunk = course.def.id === 'lasttrain'
+  chaseHorned = false; caughtSeen = false; deathCam.set = false
   // (A restart — from a race, not the menu: AVALANCHE's intro cut short.)
   const restart = mode === 'race'
   // Your steering assist (a replay may have flown with its own) — and the menu shows it again.
@@ -3259,6 +3293,8 @@ function camBlendStart(): void { camFromOff.subVectors(camera.position, renderPo
 let avIntro = false
 /** LAST TRAIN: its horn sounded in this grid's intro. */
 let chaseHorned = false
+/** BULLET LINE: the express still ahead of you (its passing is flashed once). */
+let expressAhead = true
 /** The snow bar's last fill (%). */
 let avalK = -1
 const _ip = new THREE.Vector3(), _id = new THREE.Vector3(), _id2 = new THREE.Vector3(), _idC = new THREE.Vector3()
@@ -3297,8 +3333,9 @@ function chaseShotPose(k: number, P: THREE.Vector3, fx: number, fz: number): voi
   const A = race.aval!, L = lineAt(course, A.s, _iL), tx = L[2], tz = L[3]
   xzOf(TRUNK_I * CELL, streetVAt(A.s), _txz)
   if (k < 0.45) {
-    const D = 230 - 130 * (k / 0.45), S = 52
-    _ip.set(_txz.x + tx * D + tz * S, TRUNK_Y + 8, _txz.z + tz * D - tx * S)
+    // (Low by the rails, close in and off its axis: further out on it, its headlights' glare was the whole shot.)
+    const D = 170 - 90 * (k / 0.45), S = 46
+    _ip.set(_txz.x + tx * D + tz * S, TRUNK_Y + 6, _txz.z + tz * D - tx * S)
     _id.set(_txz.x - tx * 80, TRUNK_Y + 24, _txz.z - tz * 80).sub(_ip).normalize()
     _ifov = 40
     return
@@ -3307,7 +3344,8 @@ function chaseShotPose(k: number, P: THREE.Vector3, fx: number, fz: number): voi
   const c0 = course.cps[0], out = Math.sign((P.x - c0.x) * fz - (P.z - c0.z) * fx) || 1
   const D = THREE.MathUtils.lerp(320, 28, b), H = THREE.MathUtils.lerp(6, 3.5, b), S = THREE.MathUtils.lerp(-30, 16, b) * out
   _ip.set(P.x + fx * D + fz * S, P.y + H, P.z + fz * D - fx * S)
-  _id.set(_txz.x, TRUNK_Y + 20, _txz.z).sub(_ip).normalize()
+  // (Aimed a little over its lights: level, the bottom half of the frame was empty deck.)
+  _id.set(_txz.x, TRUNK_Y + 20 + 0.004 * Math.hypot(_txz.x - _ip.x, _txz.z - _ip.z), _txz.z).sub(_ip).normalize()
   _id2.set(P.x, P.y + 1.5, P.z).sub(_ip).normalize()
   _id.lerp(_id2, 0.5 * b).normalize()
   _ifov = THREE.MathUtils.lerp(12, 46, b)
@@ -5408,8 +5446,10 @@ function frame(now: number): void {
   // AVALANCHE's grid: the shot of the snow breaking away and pouring down, then the swing round behind you.
   avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
   if (avIntro) avalIntroCam()
+  if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
   // (LAST TRAIN: its horn as it pulls out, in the intro's first shot.)
-  if (avIntro && course.def.chase && !chaseHorned && race.aval!.t > 0.4 && race.aval!.t < 2) { chaseHorned = true; sound.horn(0.7) }
+  // (By the intro's own clock: a restart's shorter grid starts the train later on, past any window on its.)
+  if (avIntro && course.def.chase && !chaseHorned && race.gridLen - race.countdown > 0.4) { chaseHorned = true; sound.horn(0.7) }
   if (race.state !== 'grid') chaseHorned = false
   document.body.classList.toggle('avintro', avIntro && race.countdown > 3 + AVAL_SETTLE * 0.4)
 
@@ -5436,33 +5476,61 @@ function frame(now: number): void {
     av.style.display = Number.isFinite(gap) ? 'block' : 'none'
     document.body.classList.toggle('avalbar', Number.isFinite(gap))
     if (Number.isFinite(gap)) {
-      setText(av.querySelector('span')!, `${course.def.chase ? 'LAST TRAIN' : 'AVALANCHE'}  ${gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'}`)
+      const ch = !!course.def.chase, dist = gap < 1000 ? Math.max(0, Math.round(gap)) + ' M' : (gap / 1000).toFixed(1) + ' KM'
+      // (LAST TRAIN: said to be behind — "LAST TRAIN 208 M" read like the gates' distances ahead: the UI critic.)
+      setText(av.querySelector('span')!, ch ? `LAST TRAIN  ${dist} BEHIND` : `AVALANCHE  ${dist}`)
       // (Written only when it changes: a style write a frame restyles the HUD every frame.)
-      const kk = Math.round(100 * (1 - THREE.MathUtils.smoothstep(gap, 300, 6000)))
+      // (LAST TRAIN's over 8 km, steepest near: a lunge to 900 m and a catch no longer read the same, full.)
+      const kk = Math.round(100 * (ch ? 1 - Math.pow(THREE.MathUtils.clamp((gap - 100) / 7900, 0, 1), 0.6) : 1 - THREE.MathUtils.smoothstep(gap, 300, 6000)))
       if (kk !== avalK) { avalK = kk; (av.querySelector('b') as HTMLElement).style.setProperty('--k', `${kk}%`) }
-      av.classList.toggle('near', gap < 2500 && gap >= 900)
-      av.classList.toggle('close', gap < 900)
+      av.classList.toggle('near', gap < (ch ? 3500 : 2500) && gap >= (ch ? 1200 : 900))
+      av.classList.toggle('close', gap < (ch ? 1200 : 900))
+      av.classList.remove('express')
     }
     // (The mirror: while the snow is within 6 km — and the race and the results allow.)
     // (Not on LOW: on a weak GPU — SwiftShader — the mirror's frames cost 18% more; the bar, the veil and the rumble
     //  still tell you.)
     // (From the count: the snow has broken away by then — at GO, before the intro, it showed an empty horizon.)
     mirOn = mirForce || (!!avalCloud && tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
-    const nearK = Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 150, 1400) : 0
+    // (LAST TRAIN: its headlights at your back from 2.5 km.)
+    const nearK = Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 150, course.def.chase ? 2500 : 1400) : 0
     // (Buried: the whiteout held until the results — it lifted after 0.3 s onto a sunny view of the smoking wreck.)
-    buriedT = race.racers[0].buried !== undefined && overEl.classList.contains('hide') ? 1 : Math.max(0, buriedT - realDt * 0.25)
-    document.body.classList.toggle('buried', race.racers[0].buried !== undefined && overEl.classList.contains('hide'))
+    const caught = race.racers[0].buried !== undefined && overEl.classList.contains('hide') && !caughtSeen
+    caughtT += realDt
+    buriedT = caught ? 1 : Math.max(0, buriedT - realDt * 0.25)
+    document.body.classList.toggle('buried', caught)
+    document.body.classList.toggle('traincaught', caught && !!course.def.chase)
     // (Buried: a near-white-out all over, not the edges' veil — at 30%, crisp ground and blue sky in the middle, the
     //  cloud read as clouds in the sky.)
     veil.classList.toggle('buried', buriedT > 0.02)
     veil.classList.toggle('train', !!course.def.chase)
-    veil.style.opacity = String(buriedT > 0.02 ? 0.95 * Math.min(1, buriedT * 1.4) : nearK * (course.def.chase ? 0.6 : 0.45))
+    // (LAST TRAIN: its headlights' flash, gone in ~0.6 s onto the trackside shot of it passing — held, the whiteout
+    //  hid the one thing to see: the critics.)
+    veil.style.opacity = String(buriedT > 0.02 ? (course.def.chase ? Math.min(1, buriedT * 1.4) * (0.12 + 0.8 * Math.exp(-caughtT * 4)) : 0.95 * Math.min(1, buriedT * 1.4)) : nearK * (course.def.chase ? 0.6 : 0.45))
     document.body.classList.toggle('mirror-on', mirOn)
     if (nearK > 0.05) cam.trauma = Math.max(cam.trauma, nearK * 0.5)
     // (In the intro, its roar as the camera hears it: far off, swelling as it comes down.)
     const roar = avIntro ? 0.3 + 0.25 * THREE.MathUtils.smoothstep(race.aval!.t, 0, 6) : Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 200, 9000) : buriedT
     sound.avalanche(on ? roar * (course.def.chase ? 0.7 : 1) : 0)
-  } else setRaceTrain()
+  } else if (world.cityTrain && course.def.train?.pace !== undefined || course.def.train?.mach) {
+    // BULLET LINE's express, MIRROR BAY's maglev: the same bar, cool, saying where it is — and the moment you pass the
+    // express (the critics: on the left viaduct, under the minimap, nothing said it was there).
+    const me = race.racers[0], av = $('#aval'), P = race.pacer
+    const gap = mode === 'race' && P && race.state === 'racing' && !me.finished && me.buried === undefined ? P.s - race.arcOf(me) : NaN
+    const show = Number.isFinite(gap)
+    av.style.display = show ? 'block' : 'none'
+    document.body.classList.toggle('avalbar', show)
+    if (show) {
+      const name = course.def.train?.pace ? 'MAGLEV' : 'EXPRESS', g = Math.abs(gap), dist = g < 1000 ? Math.round(g) + ' M' : (g / 1000).toFixed(1) + ' KM'
+      setText(av.querySelector('span')!, `${name} ${gap >= 0 ? '▲' : '▼'} ${dist} ${gap >= 0 ? 'AHEAD' : 'BEHIND'}`)
+      const kk = Math.round(100 * (1 - THREE.MathUtils.smoothstep(g, 100, 10000)))
+      if (kk !== avalK) { avalK = kk; (av.querySelector('b') as HTMLElement).style.setProperty('--k', `${kk}%`) }
+      av.classList.add('express'); av.classList.remove('near', 'close')
+      // (The express passed: a flash and its horn behind you.)
+      if (course.def.train?.mach && expressAhead && gap < 0) { flash('EXPRESS PASSED'); sound.horn(0.45) }
+      expressAhead = gap >= 0
+    } else expressAhead = true
+  }
   course.group.visible = (mode === 'race' || mode === 'title') && !IN_SYSTEM
   if (canyonMesh) {
     const on = !!course.def.gorge || mode === 'free' || mode === 'hunt'
@@ -5544,7 +5612,8 @@ function frame(now: number): void {
   }
   const play = mode !== 'title'
   const cine = mode === 'race' && spectate && race.racers[0].finished
-  hud.style.opacity = cine ? '0.3' : ''
+  // (Not while caught: the word on the flash faded with it to a third — the critics.)
+  hud.style.opacity = cine && !document.body.classList.contains('buried') ? '0.3' : ''
   damageFlash = Math.max(0, damageFlash - realDt * 1.8)
   frostFrame(play)
   impactPulse = Math.max(0, impactPulse - realDt * 3)
@@ -5836,6 +5905,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
   warnT = Math.max(0, warnT - dt)
   document.body.classList.toggle('warning', warnT > 0 || flashT > 0)
   warnEl.style.opacity = warnT > 0 ? String((Math.sin(warnT * 14) > -0.3 ? 1 : 0.2) * Math.min(1, warnT)) : '0'
+  // (The tip steps aside while a warning shows: they printed over each other — the critics.)
+  document.body.classList.toggle('warning', warnT > 0)
   countT = Math.max(0, countT - dt)
   // (Standings and gaps wait for the green light: before it they listed 0.00 gaps in grid order.)
   document.body.classList.toggle('counting', mode === 'race' && race.countdown > 0)

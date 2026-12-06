@@ -60,9 +60,15 @@
   #align.bad { color: #ff4a3a; } #align.ok { color: #7dff9a; }
   /* AVALANCHE: how far behind you the snow is — a bar that fills as it closes, red and pulsing when it's on you. */
   #aval { position: absolute; left: 50%; top: calc(15vh + 26px); transform: translateX(-50%); display: none; text-align: center; font-size: 12px; letter-spacing: 0.28em; font-weight: 700; color: #e8f2ff; text-shadow: 0 0 10px rgba(0,0,0,0.7); }
-  #aval b { display: block; width: 220px; height: 5px; margin: 0 auto 5px; border-radius: 3px; background: linear-gradient(90deg, #ff3b2f var(--k, 0%), rgba(255,255,255,0.16) var(--k, 0%)); }
-  #aval.near { color: #ffd27a; } #aval.close { color: #ff5a46; animation: avalp 0.5s steps(2) infinite; }
-  @keyframes avalp { 50% { opacity: 0.45; } }
+  #aval b { display: block; width: 220px; height: 5px; margin: 0 auto 5px; border-radius: 3px; background: linear-gradient(90deg, var(--c) var(--k, 0%), rgba(255,255,255,0.16) var(--k, 0%)); }
+  /* (Its fill the colour of the danger — cool, amber, red — and its words on a plate: over the bright sky the red text
+     alone, blinking to half, all but vanished: the critics.) */
+  #aval { --c: #8fd0ff; }
+  #aval span { display: inline-block; background: rgba(8,10,14,0.72); padding: 3px 10px; border-radius: 3px; }
+  #aval.near { color: #ffd27a; --c: #ffb340; } #aval.close { --c: #ff3b2f; animation: avalp 0.5s steps(2) infinite; }
+  #aval.close span { color: #fff; background: rgba(190,28,20,0.88); }
+  #aval.express { --c: #cfe6ff; color: #e8f2ff; }
+  @keyframes avalp { 50% { opacity: 0.75; } }
   @media (prefers-reduced-motion: reduce) { #aval.close { animation: none; } }
   /* AVALANCHE: the rear-view mirror while the snow is near — the 3D view drawn under this frame. */
   #mirror { position: absolute; left: 50%; top: 92px; width: min(34vw, 520px); aspect-ratio: 3.6; transform: translateX(-50%); display: none; border: 2px solid rgba(235,243,255,0.55); border-radius: 7px; box-shadow: 0 0 0 1px rgba(0,0,0,0.35), 0 6px 22px rgba(0,0,0,0.35); pointer-events: none; }
@@ -77,6 +83,7 @@
   /* (AVALANCHE's bar showing: the warnings, the banners and the tips stack below it, and below the mirror — WIDE OF THE
      GATE was printed over the snow's distance, and over the mirror.) */
   body.avalbar #warn { top: calc(15vh + 58px); }
+  body.warning #tip { opacity: 0 !important; }
   body.avalbar #flash { top: 38%; }
   body.avalbar #tip, body.avalbar.mirror-on #tip { top: auto; bottom: calc(5.5vh + 64px); left: 4vw; right: auto; margin-inline: 0; max-width: min(420px, 40vw); }
   body.avalbar.mirror-on #warn { top: calc(156px + min(34vw, 520px) / 3.6); }
@@ -87,6 +94,11 @@
   #snowveil.train { background: radial-gradient(ellipse 130% 75% at 50% 118%, rgba(255,240,214,0.95) 0%, rgba(255,236,204,0.5) 42%, rgba(255,236,204,0) 78%); }
   #snowveil.train.buried { background: rgb(255, 247, 234); }
   body.buried #mini, body.buried #mirror { visibility: hidden; }
+  /* Caught: the HUD steps aside for the word — dark on the flood (white on cream it couldn't be read). */
+  body.buried #hud > :not(#flash) { opacity: 0; transition: opacity 0.25s; }
+  body.buried #flash { color: #2b0d05; text-shadow: 0 0 18px #fff, 0 0 4px #fff; }
+  /* (LAST TRAIN's flash lifts in ~0.6 s onto the night: its word light, shadowed dark.) */
+  body.buried.traincaught #flash { color: #fff1e0; text-shadow: 0 2px 10px rgba(0,0,0,0.9), 0 0 26px rgba(255,90,70,0.8); }
   /* The snow at your back: white creeping in from the edges, and the whiteout when it takes you. */
   #snowveil { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(235,243,255,0) 30%, rgba(235,243,255,0.9) 85%); }
   #drift { display: none !important; width: 300px; height: 5px; margin: 7px auto 0; background: rgba(255,255,255,0.1); transform: skewX(-20deg); opacity: 0; transition: opacity 0.2s; position: relative; }

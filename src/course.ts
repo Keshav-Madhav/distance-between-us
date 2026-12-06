@@ -917,7 +917,7 @@ export const LANTERN_ROW: CourseDef = {
  *  train… 6–7 Mach so it roughly stays by the player"). */
 export const MIRROR_BAY: CourseDef = {
   id: 'mirror', name: 'MIRROR BAY', blurb: 'DRAG · THE BAY · A GLASS AVENUE · THE MAGLEV BESIDE YOU',
-  km: 84, xAt: avenueX(120), drag: true, train: { line: 1, lead: 450, pace: [6, 12] },
+  km: 84, xAt: avenueX(120), drag: true, train: { line: 1, lead: 80, pace: [6, 12] },
   gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0,
   jumps: [], whoops: [], padEvery: 5000, spireGap: () => null, rockGateP: 0, seed: 219, sections: [],
 }
@@ -959,16 +959,16 @@ export const SENBON: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 231,
   sections: [[4, 'INTO THE GATES'], [14, 'THE SUMMIT'], [26, 'DOWN THE HILL']],
 }
-/** YAKOU: LAST TRAIN (終電) — 100 km down the trunk line, a nine-track viaduct 160 m over downtown, with the night's
+/** YAKOU: LAST TRAIN (終電) — 110 km down the trunk line, its last few over the bay, a nine-track viaduct 160 m over downtown, with the night's
  *  last train coming up the line behind you at Mach 7 and more. AVALANCHE's chase on rails (the player: "we are on
  *  train tracks and racing to stay ahead of the train while it's high speed and coming behind us"). Eight racers: the
  *  deck is 360 m wide. */
 export const LAST_TRAIN: CourseDef = {
-  id: 'lasttrain', name: 'LAST TRAIN', blurb: 'CHASE · THE TRUNK LINE · 160 M UP · THE LAST TRAIN BEHIND YOU',
-  km: 100, xAt: avenueX(TRUNK_I), racers: 8, chase: true,
+  id: 'lasttrain', name: 'LAST TRAIN', blurb: 'CHASE · OUTRUN THE LAST TRAIN · 160 M UP THE TRUNK LINE · CAUGHT IS OUT',
+  km: 110, xAt: avenueX(TRUNK_I), racers: 8, chase: true,
   gateEvery: 5000, gateHalf: 120, clearance: 160, wear: 0,
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
-  sections: [[4, 'THE TRUNK LINE'], [50, 'HALFWAY'], [85, 'THE TERMINUS']],
+  sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
 export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]

@@ -268,7 +268,8 @@ function makeBlock(i: number, j: number): Block {
   // (Is any loop's turn near this block at all? Then its lots and gantries are tested against it — RACE_ARCS.)
   const nearArc = raceArcDist(i * CELL + CELL / 2, j * CELL + CELL / 2) < CELL * 1.3 + RACE_ARC_CLEAR
   // The buildable rect, in the block's own street coordinates (0…CD).
-  const u0 = RAILB ? (TRAIN_OFF + TRAIN_HALF) / K + 15 : hL + WK + 40, u1 = CD - hR - WK - 40, v0 = hB + WK + 40, v1 = CD - hT - WK - 40
+  // (Past a railway's viaduct by its eaves too: the old town's roofs, 22 m wider than their walls, overhung the deck.)
+  const u0 = RAILB ? (TRAIN_OFF + TRAIN_HALF) / K + 45 : hL + WK + 40, u1 = CD - hR - WK - 40, v0 = hB + WK + 40, v1 = CD - hT - WK - 40
   const jc = (a: number, b: number, r0: number) => (RACE_JUNCTIONS.has(mod(a, NC) * 1000 + mod(b, NC)) ? RACE_CUT : r0)
   const corners: [number, number, number][] = [[0, 0, jc(i, j, cornerR(hL, hB))], [CD, 0, jc(i + 1, j, cornerR(hR, hB))], [0, CD, jc(i, j + 1, cornerR(hL, hT))], [CD, CD, jc(i + 1, j + 1, cornerR(hR, hT))]]
   const placed: number[] = [] // u, v, hu, hv
@@ -452,7 +453,9 @@ function makeBlock(i: number, j: number): Block {
         out.push((A.x + Bq.x) / 2, (A.z + Bq.z) / 2, TH, L / 2 + 4, yaw, TY - TT, TY, r(), Style.Rail, (bridge ? 1 : 0) + 2 * D)
       }
       for (let b = hB + WK + 200; b < CD - hT - WK - 100; b += 420) { const p = P(b); out.push(p.x, p.z, 16, 22, p.yaw, 0, TY - TT, r(), Style.Post, flagsOf(false)) }
-      for (let b = 100; b < CD; b += 200) {
+      // (No catenary on the maglev's line: its masts and arms stood inside the glass tube — the critics.)
+      const tube = TRAIN_LINES.some((l) => l.i === mod(i, NC) && l.look === 1)
+      for (let b = 100; b < CD && !tube; b += 200) {
         const p = P(b)
         for (const sd of [-1, 1]) out.push(OFF + sd * (TH - 5), b, 1.6, 1.6, 0, TY, TY + 66, r(), Style.Mast, flagsOf(false))
         out.push(p.x, p.z, TH - 4, 1.4, p.yaw, TY + 60, TY + 63, r(), Style.Mast, flagsOf(false))
@@ -535,7 +538,9 @@ function makeBlock(i: number, j: number): Block {
     for (let b = hB + WK + 160; b < CD - hT - WK - 100; b += 560) for (const sd of [-1, 1]) out.push(sd * (TH - 50), b, 15, 15, 0, 0, TY - TT, r(), Style.Post, flagsOf(false))
     for (let b = 200; b < CD; b += 400) {
       for (const sd of [-1, 1]) out.push(sd * (TH - 9), b, 2.2, 2.2, 0, TY, TY + 104, r(), Style.Mast, flagsOf(false))
-      out.push(0, b, TH - 6, 3, 0, TY + 94, TY + 104, r(), Style.Gantry, flagsOf(false))
+      // (The deck's own concrete and cool line, not a street gantry's neon: stacked down the line on a long lens the
+      //  gantries' lights and colours were a wall of glow — the critics.)
+      out.push(0, b, TH - 6, 3, 0, TY + 94, TY + 104, r(), Style.Trunk, flagsOf(false))
     }
     const jj = j - NC * Math.round((j - (TRUNK_J0 + TRUNK_J1) / 2) / NC)
     if (jj === TRUNK_J0) out.push(0, 20, TH, 8, 0, TY, TY + 40, r(), Style.Barrier, flagsOf(false))
@@ -674,10 +679,10 @@ export function skyDist(u: number, v: number): number {
   return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - SKY_R
 }
 /** LAST TRAIN's trunk line (src/course.ts): a nine-track viaduct 360 m wide (SKYWAY's deck's width: at Mach 10 the city's gentle bends slide you 100 m across) down the middle of avenue TRUNK_I, 160 m
- *  up, from cell TRUNK_J0 to TRUNK_J1 — downtown all the way (no hill, no hologram through its deck). Built by the
+ *  up, from cell TRUNK_J0 to TRUNK_J1 — downtown, its last 9 cells over the bay (no hill, no hologram through its deck). Built by the
  *  blocks whose left edge is the avenue; its deck is the ground while you race it (terrain.ts DECK). Tracks every
  *  TRUNK_TRACK m across, the middle one the last train's. */
-export const TRUNK_I = 12, TRUNK_J0 = -8, TRUNK_J1 = 64, TRUNK_Y = 160, TRUNK_HALF = 180, TRUNK_T = 14, TRUNK_TRACK = 40
+export const TRUNK_I = 12, TRUNK_J0 = -8, TRUNK_J1 = 70, TRUNK_Y = 160, TRUNK_HALF = 180, TRUNK_T = 14, TRUNK_TRACK = 40
 /** Street coordinates (u, v) on the trunk's deck? (Its nearest copy in the wrap.) */
 export function trunkAt(u: number, v: number): boolean {
   const W = NC * CELL, mid = ((TRUNK_J0 + TRUNK_J1) / 2) * CELL

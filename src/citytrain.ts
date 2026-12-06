@@ -121,8 +121,9 @@ void main() {
   vec3 col;
   if (vLook < 0.5) {
     // Pearl: white, glossy; a belt line of electric blue under the windows; dark glass on the nose.
-    vec3 alb = vec3(0.86, 0.87, 0.9);
-    col = alb * amb + env * fres * 0.6;
+    // (A clear coat over it: lit by the city's tint alone it read matte lilac — the critics.)
+    vec3 alb = vec3(0.92, 0.9, 0.88);
+    col = alb * amb * 1.15 + env * (0.08 + fres * 0.7);
     col += vec3(0.2, 0.5, 1.0) * 2.6 * step(19.0, y) * step(y, 21.5) * step(0.4, abs(vLn.x)) * (1.0 - t * 0.6);
     col = mix(col, vec3(1.0, 0.85, 0.6) * 1.7, win);
     col = mix(col, vec3(0.04) * amb + env * fres * 0.4, step(y, 7.0) * step(t, 0.95) * 0.85);
@@ -136,7 +137,8 @@ void main() {
     col += vec3(0.3, 0.9, 1.0) * 1.8 * tl(y - 4.0, 0.6) * (1.0 - t);
   } else {
     // The night express: black, gloss only; a magenta line high and a cyan line low, round the nose too; windows dim.
-    col = vec3(0.008) + env * fres * 1.0;
+    // (A faint violet rim off the city's glow: black on the black deck it had no shape — the critics.)
+    col = vec3(0.008) + env * fres * 1.0 + vec3(0.45, 0.3, 1.0) * 0.16 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
     float hi = (t > 0.0 ? (${BODY_H.toFixed(1)} - (${BODY_H.toFixed(1)} - 9.0) * pow(t, 1.15)) : ${BODY_H.toFixed(1)}) - 7.0;
     col += vec3(1.0, 0.15, 0.7) * 3.4 * tl(y - hi, 0.8) * step(0.2, abs(vLn.x) + abs(vLn.z));
     col += vec3(0.15, 0.85, 1.0) * 3.4 * tl(y - 10.0 - 7.0 * t * t, 0.7);
@@ -191,9 +193,10 @@ varying vec2 vU; varying vec3 vW;
 void main() {
   if (worldCut(vW, gl_FragCoord.xy)) discard;
   // (uv.y 0 at the nose, 1 its far end: bright by the nose, the beam spreading and fading ahead.)
-  float x = abs(vU.x - 0.5) * 2.0, y = vU.y, w = 0.25 + 0.75 * y;
-  float g = pow(1.0 - y, 1.6) * (1.0 - smoothstep(w * 0.6, w, x)) * smoothstep(0.0, 0.04, y);
-  gl_FragColor = vec4(vec3(1.0, 0.93, 0.8) * g * uI, 1.0);
+  // (Soft-edged, warm and dim — added flat and hard-edged it read as grey paper laid on the deck: the critics.)
+  float x = abs(vU.x - 0.5) * 2.0, y = vU.y, w = 0.3 + 0.7 * y;
+  float g = pow(1.0 - y, 2.2) * (1.0 - smoothstep(w * 0.2, w, x)) * smoothstep(0.0, 0.05, y);
+  gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * g * uI, 1.0);
 }`
 
 /** The maglev's glass tube (look 1): segments along each track near you, a ring at each joint lit as a train comes. */
@@ -220,7 +223,7 @@ void main() {
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
   float rim = pow(1.0 - abs(dot(N, V)), 3.0);
   float ringL = tl(abs(vLp.z) - 99.0, 2.0);
-  vec3 c = vec3(0.35, 0.7, 1.0) * (0.03 + rim * 0.35) + vec3(0.3, 0.9, 1.0) * ringL * (0.25 + 3.5 * vGlow);
+  vec3 c = vec3(0.35, 0.7, 1.0) * (0.03 + rim * 0.35) + vec3(0.3, 0.9, 1.0) * ringL * (0.2 + 1.8 * vGlow);
   c += vec3(0.6, 0.95, 1.0) * 0.5 * vGlow * rim;
   float k = length(vW - cameraPosition) * 0.00007;
   gl_FragColor = vec4(c * exp(-k * k), 1.0);
@@ -299,7 +302,9 @@ export class CityTrains {
     const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U } })
     this.body = new Cars((LINES * PER_DIR * 2 + 1) * (CARS - 2), bodyGeometry(), mat)
     this.nose = new Cars((LINES * PER_DIR * 2 + 1) * 2, noseGeometry(), mat)
-    const cyl = new THREE.CylinderGeometry(40, 40, 200, 32, 1, true).rotateX(Math.PI / 2).translate(0, 24, 0)
+    // (Oval, 24 m across at design size, so a track's tube doesn't cut its neighbour's — at 40 round, the two
+    //  intersected and overhung the deck: the critics.)
+    const cyl = new THREE.CylinderGeometry(40, 40, 200, 32, 1, true).rotateX(Math.PI / 2).scale(0.6, 1, 1).translate(0, 24, 0)
     const g = this.tubeG, MAXT = 400
     g.index = cyl.index; g.setAttribute('position', cyl.attributes.position); g.setAttribute('normal', cyl.attributes.normal)
     this.tubeA = { pos: new Float32Array(MAXT * 3), yaw: new Float32Array(MAXT), glow: new Float32Array(MAXT) }
@@ -319,7 +324,7 @@ export class CityTrains {
     }
     // (Its length along local −z… laid flat: x across, y along — uv.y from the nose.)
     const pg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5)
-    this.pool = new THREE.Mesh(pg, new THREE.ShaderMaterial({ vertexShader: POOL_VS, fragmentShader: POOL_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, uI: { value: 0.5 } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
+    this.pool = new THREE.Mesh(pg, new THREE.ShaderMaterial({ vertexShader: POOL_VS, fragmentShader: POOL_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, uI: { value: 0.3 } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
     this.pool.frustumCulled = false; this.pool.renderOrder = 4; this.pool.visible = false
     this.group.add(this.pool)
     for (const m of [this.body.mesh, this.nose.mesh]) m.layers.enable(CITY_LAYER)
@@ -444,11 +449,13 @@ export class CityTrains {
       const x = this.p.x + ax * sd * 6.5 * Ks + (fx / fl) * 2, z = this.p.z + az * sd * 6.5 * Ks + (fz / fl) * 2, y = R.y + 12 * Ks
       const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z)
       ;(u.uniforms.uC.value as THREE.Vector3).set(x, y, z)
-      u.uniforms.uS.value = Math.max(9 * R.scale, d * 0.012)
+      u.uniforms.uS.value = Math.max(6 * R.scale, d * 0.008)
       // (Seen from ahead — what it lights; from the side a little, from behind not at all: run down, its glare was a bar
       //  of light across the whiteout.)
       const ahead = ((cam.x - x) * fx + (cam.z - z) * fz) / fl / Math.max(d, 1)
-      u.uniforms.uI.value = 6 * THREE.MathUtils.smoothstep(ahead, -0.15, 0.9) * (0.5 + 0.5 * Math.exp(-d / 12000))
+      // (Within ~50° of its axis, strongest straight down it: from the side it hid the train it belongs to — the critics.)
+      // (And faint up close, where it's the nose's own lamps you see: within 100 m it covered the screen.)
+      u.uniforms.uI.value = 4.5 * THREE.MathUtils.smoothstep(ahead, 0.6, 0.98) * (0.5 + 0.5 * Math.exp(-d / 12000)) * THREE.MathUtils.smoothstep(d, 40, 300)
     }
     const L = 600
     this.pool.position.set(this.p.x, R.y + 0.6, this.p.z)

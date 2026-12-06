@@ -111,6 +111,26 @@ over all nine tracks every 200 m (the overhead beat). Eight racers.
   1.7 km down the city's 15 km S-bends, they weaved parapet to parapet), light the burner only pointing down the line
   and where its steering holds the bend with room to spare. Bughunt-clean: no crashes in 100 km.
 
+### After the critics (2026-12-06)
+
+Five critics (code, art, rendering bugs, racing feel, UI) over 90 captures; fixed:
+- **The grace period**: before 8 s the train drove through a slow starter and "ran him down" at 8 s from 4 km up the
+  line. Now it's held 600 m behind the hindmost racer until then (`stepAval`, chase only).
+- **Pacing** (chase only, AVALANCHE untouched): `late` by course progress, not the clock (a flat-out run never got
+  late); top speed ≥ 1.3× your pace; first lunge at 10 s, then every 5–9 s. 110 km, its last stretch over the bay.
+- **Run down**: the flash peaks and is gone in ~0.6 s onto a **trackside shot** (`chaseDeathCam`) of the train
+  blasting past your wreck; the word readable (light on the flash, the HUD stepped aside); Esc on the results no
+  longer re-pins the whiteout (`caughtSeen`) — AVALANCHE had the same path.
+- **The bar**: "LAST TRAIN 1.2 KM BEHIND" on a plate; fill by state (cool → amber → red) over 8 km, steepest near;
+  near/close at 3.5/1.2 km; its headlights at your back from 2.5 km. BULLET LINE / MIRROR BAY get it too:
+  "EXPRESS ▲ 3.9 KM AHEAD", "EXPRESS PASSED" (and its horn) as you overtake; results say who beat whom, by how much.
+- **Looks**: smaller glare, only near its axis and faint up close; a dimmer, warm, soft light pool; a violet rim on the
+  black train; the pearl a clear coat (it read lilac); the maglev's tubes oval (they cut each other) with no catenary
+  inside them; the trunk's portals in its own concrete-and-line style (a wall of neon on a long lens); its rails and
+  sleepers antialiased (waves at a grazing angle); old-town roofs kept off the viaducts (eaves overhung the deck).
+- **MIRROR BAY**: the maglev's nose 80 m ahead ±180 m over 12 s — beside you, not ahead — off the line as hard as you.
+- **Menu**: the picked course scrolled into view; the card says Chase / Drag / Sprint; "Mach" kept in blurbs.
+
 ## Shrine hills
 
 Picked from an inspiration page of night photographs (Fushimi Inari's torii tunnels, stone stairs, lanterns, Kyoto's
