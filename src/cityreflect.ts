@@ -31,9 +31,9 @@ export class CityMirror {
     if (!on && this.rt) { this.rt.dispose(); this.rt = null; CITY_REFL_U.tCityRefl.value = null }
   }
 
-  /** world: its group's own things (the ground, the sky, the clouds) are hidden while the mirror draws — keep (the city)
+  /** world: its group's own things (the ground, the sky, the clouds) are hidden while the mirror draws — keep (the city, its trains)
    *  stays; everything else in the scene (your craft, the rivals, the gates, the trails) is mirrored too. */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, world?: THREE.Object3D, keep?: THREE.Object3D): void {
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, world?: THREE.Object3D, keep: THREE.Object3D[] = []): void {
     if (!this.on) return
     camPos.setFromMatrixPosition(camera.matrixWorld)
     // (Under the street — a crater's floor: nothing to mirror.)
@@ -73,7 +73,7 @@ export class CityMirror {
     renderer.clear()
     const hid: THREE.Object3D[] = HID
     hid.length = 0
-    if (world) for (const o of world.children) if (o !== keep && o.visible) { o.visible = false; hid.push(o) }
+    if (world) for (const o of world.children) if (!keep.includes(o) && o.visible) { o.visible = false; hid.push(o) }
     renderer.render(scene, c)
     for (const o of hid) o.visible = true
     renderer.setRenderTarget(prevRT)

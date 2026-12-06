@@ -2,13 +2,16 @@
 // their whole facades (lit windows in floor bands, neon trims, screens, crowns), the far ones in a cheap shader — rebuilt
 // only when the camera crosses into another block (at Mach 8, about once a second: a few thousand floats).
 import * as THREE from 'three'
-import { B, blockAll, CELL, hasBlock, LS, S, uvOf } from './citylayout'
+import { B, blockAll, CELL, CITY_K, hasBlock, LS, S, TRAIN_TRACK, uvOf } from './citylayout'
 import { CITY_TINT_U, MOUND_U, WORLD_FADE } from './terrain'
 import { WORLD_GLSL } from './shaders'
 import { CITY_LAYER } from './cityreflect'
 
-/** Blocks drawn with their whole facades (± cells round the camera), and in all (past that the haze has them). */
-const NEAR = 3, FAR = 8
+/** Blocks drawn with their whole facades (± cells round the camera), and in all (past that the haze has them). (At the
+ *  half scale, 2026-12-06: blocks a quarter of the ground they were, more of them — 9 km near, 22 km in all.) */
+const NEAR = 5, FAR = 12
+/** Design metres a world metre (1 / citylayout's K): the shaders draw facades, signs and lanterns at design size. */
+const DS = (1 / CITY_K).toFixed(4)
 const MAX_NEAR = 14000, MAX_FAR = 9000, MAX_SIGNS = 12000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
 
 const VS = /* glsl */ `
@@ -21,10 +24,11 @@ void main() {
   float c = cos(iYaw), s = sin(iYaw);
   vec3 w = iPos + vec3(c * lp.x + s * lp.z, lp.y, -s * lp.x + c * lp.z);
   vN = vec3(c * normal.x + s * normal.z, normal.y, -s * normal.x + c * normal.z);
-  vW = w; vMeta = iMeta; vSize = iSize; vLp = lp;
+  // (Its size and coordinates in design metres: ×${DS}.)
+  vW = w; vMeta = iMeta; vSize = iSize * ${DS}; vLp = lp * ${DS};
   bool sx = abs(normal.x) > 0.5;
   // The face's own coordinates: across it (m, centred), up it (m from the part's foot), its width, roof/floor.
-  vF = vec4(sx ? lp.z : lp.x, lp.y, sx ? iSize.z : iSize.x, normal.y);
+  vF = vec4((sx ? lp.z : lp.x) * ${DS}, lp.y * ${DS}, (sx ? iSize.z : iSize.x) * ${DS}, normal.y);
   // (Climbing to space: the city sinks with the ground's curvature, as the ground's own rings do.)
   float d = length(w.xz - cameraPosition.xz);
   w.y -= uWorldFade.z * d * d / 12742000.0;
@@ -33,6 +37,8 @@ void main() {
 
 const FS_HEAD = /* glsl */ `
 ${WORLD_GLSL}
+// (A height in design metres.)
+#define WY (vW.y * ${DS})
 uniform float uT;
 varying vec3 vW; varying vec3 vN; varying vec4 vF; varying vec4 vMeta; varying vec3 vSize; varying vec3 vLp; varying vec3 vLn;
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
@@ -100,7 +106,22 @@ void main() {
   vec3 N = normalize(vN);
   vec3 col;
   float edgeD = min(vF.x + 0.5 * vF.z, 0.5 * vF.z - vF.x);
-  if (style > 11.5) {
+  if (style > 14.5) {
+    // A railway's catenary masts and their arms: dark steel.
+    col = vec3(0.025, 0.026, 0.03);
+  } else if (style > 13.5) {
+    // A railway's viaduct: a concrete deck, its two tracks on top (rails catching the light, sleepers), a row of lamps
+    // along each side; over a cross street a steel girder bridge (flag).
+    float aax = abs(vLp.x);
+    if (vF.w > 0.5) {
+      col = vec3(0.02, 0.019, 0.022);
+      float tr = abs(aax - ${(TRAIN_TRACK / CITY_K).toFixed(1)});
+      col += vec3(0.5, 0.52, 0.6) * 0.35 * aline(abs(tr - 7.0), 0.5);
+      col += vec3(0.04) * step(tr, 11.0) * aline(mod(vLp.z, 4.0) - 2.0, 0.6);
+    } else if (vF.w < -0.5) col = vec3(0.012) + vec3(1.0, 0.8, 0.5) * 0.8 * aline(mod(vLp.z, 60.0) - 30.0, 2.0) * aline(aax - vSize.x * 0.3, 2.0);
+    else if (scr > 0.5) col = vec3(0.016, 0.024, 0.022) * (0.7 + 0.3 * aline(mod(vF.x, 12.0) - 6.0, 0.6)) + vec3(0.06) * aline(vF.y - 3.0, 0.5) + vec3(0.06) * aline(vF.y - vSize.y + 3.0, 0.5);
+    else col = vec3(0.022, 0.021, 0.024) + vec3(1.0, 0.92, 0.8) * 2.2 * aline(vF.y - vSize.y + 3.0, 0.7) * step(0.5, fract(vF.x / 20.0));
+  } else if (style > 11.5) {
     // A gantry over the road: dark steel, a row of white lights along its underside, an edge line of colour.
     col = vec3(0.02, 0.02, 0.024);
     if (vF.w < -0.5) col += vec3(1.0, 0.95, 0.9) * 3.0 * aline(mod(vLp.x, 24.0) - 12.0, 1.2) * aline(vLp.z, 1.0);
@@ -110,7 +131,7 @@ void main() {
     col = vec3(1.0, 0.5, 0.13) * (vF.w < -0.5 ? 5.0 : 1.2);
   } else if (style > 9.5) {
     // Posts and pillars: dark concrete, the street's light on their feet.
-    col = vec3(0.02, 0.019, 0.022) + STREET * exp(-vW.y / 200.0) * 0.05;
+    col = vec3(0.02, 0.019, 0.022) + STREET * exp(-WY / 200.0) * 0.05;
   } else if (style > 8.5) {
     // A tiled roof: dark tiles in rows down the slope, the eaves' lanterns lighting its edge.
     col = vec3(0.012, 0.012, 0.016) * (0.7 + 0.3 * aline(fract(vLp.y / 3.0) - 0.5, 0.2));
@@ -122,7 +143,7 @@ void main() {
     // The expressway's deck: asphalt with its lanes on top (dashes on a 400 m beat, a double line on the median, white
     // edges), its concrete side with a line of light, lit underneath.
     if (vF.w > 0.5) {
-      float along = dot(vW.xz, vec2(sin(vMeta.w), cos(vMeta.w))), aax = abs(vLp.x);
+      float along = dot(vW.xz, vec2(sin(vMeta.w), cos(vMeta.w))) * ${DS}, aax = abs(vLp.x);
       col = vec3(0.018, 0.018, 0.022) * (0.8 + 0.4 * mix(cityN(vW.xz / 3.0), 0.5, smoothstep(150.0, 700.0, length(vW - cameraPosition))));
       col += vec3(0.85) * 0.55 * aline(mod(vLp.x + 30.0, 60.0) - 30.0, 0.6) * step(fract(along / 400.0), 0.6) * step(40.0, aax) * step(aax, vSize.x * 0.5 - 30.0);
       col += vec3(0.85) * 0.5 * aline(aax, 0.6) * step(fract(along / 400.0 + 0.5), 0.6);
@@ -151,7 +172,7 @@ void main() {
   } else if (style > 2.5) {
     // A torii: lacquered vermilion, floodlit from below; its top beam black.
     vec3 verm = vec3(0.8, 0.07, 0.015);
-    col = verm * (0.12 + 1.1 * exp(-vW.y / 300.0) + 0.25 * smoothstep(380.0, 520.0, vW.y)) * (0.75 + 0.25 * dot(N, normalize(vec3(0.3, 0.5, 0.8))));
+    col = verm * (0.12 + 1.1 * exp(-WY / 300.0) + 0.25 * smoothstep(380.0, 520.0, WY)) * (0.75 + 0.25 * dot(N, normalize(vec3(0.3, 0.5, 0.8))));
     if (scr > 0.5) col = vF.w > 0.5 ? vec3(0.006) : mix(vec3(0.008), verm * 0.5, step(vLp.y, vSize.y * 0.35));
   } else if (style > 1.5) {
     // A crown: bands of light.
@@ -161,7 +182,7 @@ void main() {
     float ed = min(min(vLp.x + vSize.x * 0.5, vSize.x * 0.5 - vLp.x), min(vLp.z + vSize.z * 0.5, vSize.z * 0.5 - vLp.z));
     col += neonOf(h11(seed * 9.0)) * aline(ed - 3.0, 1.2) * step(0.5, h11(seed * 31.0));
     // Aircraft lights on the tall ones.
-    col += vec3(1.0, 0.05, 0.03) * 3.0 * step(0.75, fract(uT * 0.5 + seed * 5.0)) * (1.0 - smoothstep(4.0, 6.0, length(vLp.xz))) * step(600.0, vW.y);
+    col += vec3(1.0, 0.05, 0.03) * 3.0 * step(0.75, fract(uT * 0.5 + seed * 5.0)) * (1.0 - smoothstep(4.0, 6.0, length(vLp.xz))) * step(600.0, WY);
   } else if (vF.w < -0.5) {
     col = vec3(0.01) + STREET * 0.1;
   } else {
@@ -191,7 +212,7 @@ void main() {
     vec3 avg = winAvg() * mix(min(pLit, 1.0), 0.2, 0.5) * 0.12;
     vec3 fac = ft > 1.5 ? vec3(0.008, 0.012, 0.022) : vec3(0.006, 0.007, 0.012);
     col = fac + mix(wc * lit * win, avg * (ft > 1.5 ? 0.6 : 1.0), lod);
-    col += STREET * exp(-vW.y / 260.0) * 0.07;
+    col += STREET * exp(-WY / 260.0) * 0.07;
     // (LOW: no panel seams, neon bands or screens — the near facades fill most of its frame.)
     #ifndef CITY_LOW
     col += vec3(0.01, 0.012, 0.02) * aline(mod(vF.x + 0.5 * vF.z, 36.0) - 18.0, 1.0);
@@ -237,7 +258,8 @@ void main() {
   float seed = vMeta.x, style = vMeta.y;
   gD = floor(vMeta.z / 2.0);
   vec3 col;
-  if (style > 11.5) col = vec3(0.02) + neonOf(h11(seed * 9.0)) * 0.5;
+  if (style > 13.5) col = vec3(0.022);
+  else if (style > 11.5) col = vec3(0.02) + neonOf(h11(seed * 9.0)) * 0.5;
   else if (style > 10.5) col = vec3(1.0, 0.5, 0.13) * 4.0;
   else if (style > 9.5) col = vec3(0.02);
   else if (style > 8.5) col = vec3(0.012, 0.011, 0.014);
@@ -272,7 +294,7 @@ void main() {
   // (Signs past 8 km: a few pixels each in the haze — gone.)
   if (length(iPos - cameraPosition) > uSignCull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vW = vec3(0.0); vS = vec4(0.0); vSz = vec2(0.0); vFade = 0.0; return; }
   vec3 w = iPos + vec3(iRight.x, 0.0, iRight.y) * position.x * iSize.x + vec3(0.0, position.y * iSize.y, 0.0);
-  vUv = uv; vW = w; vS = iMeta; vSz = iSize;
+  vUv = uv; vW = w; vS = iMeta; vSz = iSize * ${DS};
   float d = length(w.xz - cameraPosition.xz);
   w.y -= uWorldFade.z * d * d / 12742000.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
@@ -313,7 +335,7 @@ void main() {
     float t = uT * 1.6 + seed * 20.0;
     vec3 bg = col * (0.35 + 0.35 * sin(uv.y * 18.0 - t * 2.0) + 0.3 * step(0.7, fract(uv.x * 3.0 + t * 0.2)));
     vec2 g2 = vec2(guv.x, fract(guv.y + floor(t * 0.5) * 0.25));
-    c = bg * (0.82 + 0.18 * sin(vW.y * 2.2) * (1.0 - smoothstep(0.4, 1.5, fwidth(vW.y * 2.2)))) + vec3(1.0) * glyph(g2) * 2.0 + col * tube * 1.5;
+    c = bg * (0.82 + 0.18 * sin(WY * 2.2) * (1.0 - smoothstep(0.4, 1.5, fwidth(WY * 2.2)))) + vec3(1.0) * glyph(g2) * 2.0 + col * tube * 1.5;
   }
   // A few flicker, as old tubes do.
   if (h11(seed * 77.0) < 0.06) c *= step(0.25, h11(floor(uT * 14.0) + seed * 100.0));
@@ -333,7 +355,7 @@ void main() {
   float s = iLamp.w;
   // (Past 5 km a lantern is under a pixel: gone, not drawn as a speck — 10,000 of them were a third of LOW's frame.)
   // (LOW: every other one too.)
-  if (length(iLamp.xyz - cameraPosition) > uLampCull || (uLampCull < 3000.0 && gl_InstanceID % 2 == 1)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vCol = 0.0; vW = vec3(0.0); return; }
+  if (length(iLamp.xyz - cameraPosition) > uLampCull || (uLampCull < 2000.0 && gl_InstanceID % 2 == 1)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vCol = 0.0; vW = vec3(0.0); return; }
   vec3 w = iLamp.xyz + right * position.x * s * 1.2 + up * position.y * s * 1.6;
   vUv = position.xy * vec2(1.2, 1.6); vCol = iLamp2.x; vW = w;
   float d = length(w.xz - cameraPosition.xz);
@@ -371,10 +393,10 @@ void main() {
   if (!gl_FrontFacing) uv.x = 1.0 - uv.x;
   float seed = vS.z;
   float gl = step(0.92, h11(floor(uT * 9.0) + seed * 50.0));
-  float a = max(glyphH(uv), glyphH(uv + vec2(gl * 0.03 * sin(vW.y * 0.2), 0.0)) * gl);
+  float a = max(glyphH(uv), glyphH(uv + vec2(gl * 0.03 * sin(WY * 0.2), 0.0)) * gl);
   float ed = min(min(uv.x, 1.0 - uv.x) * vSz.x, min(uv.y, 1.0 - uv.y) * vSz.y);
   vec3 col = vS.w < 0.5 ? vec3(0.2, 0.95, 1.0) : vS.w < 1.5 ? vec3(1.0, 0.45, 0.1) : vec3(1.0, 0.3, 0.6);
-  vec3 c = col * (a * 2.4 * (0.6 + 0.4 * sin(vW.y * 0.9 - uT * 30.0) * (1.0 - smoothstep(0.4, 1.5, fwidth(vW.y * 0.9)))) + aline(ed - 4.0, 1.0) * 0.6 + 0.04);
+  vec3 c = col * (a * 2.4 * (0.6 + 0.4 * sin(WY * 0.9 - uT * 30.0) * (1.0 - smoothstep(0.4, 1.5, fwidth(WY * 0.9)))) + aline(ed - 4.0, 1.0) * 0.6 + 0.04);
   c *= 0.85 + 0.15 * sin(uT * 7.0 + seed * 30.0);
   // (Additive: fade with the haze, don't tint toward it.)
   float k = length(vW - cameraPosition) * 0.00007;
@@ -389,20 +411,39 @@ function upload(a: THREE.InstancedBufferAttribute, n: number): void {
   a.needsUpdate = true
 }
 
-/** The lantern strings' wires: thin dark lines, warm where the lanterns light them. */
+/** The lantern strings' wires: dark ribbons turned to the camera, never thinner than about a pixel (as GL lines, one
+ *  pixel wide at any distance, they all but vanished). */
 class WireSet {
-  readonly mesh: THREE.LineSegments
+  readonly mesh: THREE.Mesh
   private readonly pos: Float32Array
-  private readonly g = new THREE.BufferGeometry()
+  private readonly ib: THREE.InstancedInterleavedBuffer
+  private readonly g = new THREE.InstancedBufferGeometry()
   n = 0
   constructor(readonly max: number) {
     this.pos = new Float32Array(max * 6)
-    this.g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
-    this.g.setDrawRange(0, 0)
-    this.mesh = new THREE.LineSegments(this.g, new THREE.ShaderMaterial({
+    const g = this.g
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 0, 1, 0, 1, 1, 0], 3))
+    g.setIndex([0, 1, 2, 2, 1, 3])
+    this.ib = new THREE.InstancedInterleavedBuffer(this.pos, 6).setUsage(THREE.DynamicDrawUsage)
+    g.setAttribute('iA', new THREE.InterleavedBufferAttribute(this.ib, 3, 0))
+    g.setAttribute('iB', new THREE.InterleavedBufferAttribute(this.ib, 3, 3))
+    g.instanceCount = 0
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U },
-      vertexShader: `${WORLD_GLSL}\nvarying vec3 vW;\nvoid main() { vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+      vertexShader: `${WORLD_GLSL}
+attribute vec3 iA; attribute vec3 iB;
+varying vec3 vW;
+void main() {
+  vec3 p = mix(iA, iB, position.x);
+  vec3 side = normalize(cross(normalize(iB - iA), normalize(cameraPosition - p)));
+  p += side * position.y * max(0.3, length(cameraPosition - p) * 0.0011);
+  vW = p;
+  float d = length(p.xz - cameraPosition.xz);
+  p.y -= uWorldFade.z * d * d / 12742000.0;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`,
       fragmentShader: `${WORLD_GLSL}\nvarying vec3 vW;\nvoid main() { if (worldCut(vW, gl_FragCoord.xy)) discard; gl_FragColor = vec4(applyFog(vec3(0.05, 0.03, 0.025), vW), 1.0); }`,
+      side: THREE.DoubleSide,
     }))
     this.mesh.frustumCulled = false
   }
@@ -413,9 +454,8 @@ class WireSet {
     this.n += k
   }
   commit(): void {
-    const a = this.g.getAttribute('position') as THREE.BufferAttribute
-    a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, this.n) * 6); a.needsUpdate = true
-    this.g.setDrawRange(0, this.n * 2)
+    this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, Math.max(1, this.n) * 6); this.ib.needsUpdate = true
+    this.g.instanceCount = this.n
   }
 }
 
@@ -520,8 +560,8 @@ export class CityView {
   private readonly holos: SignSet
   private readonly wires = new WireSet(40000)
   private readonly uT = { value: 0 }
-  private readonly uLampCull = { value: 5000 }
-  private readonly uSignCull = { value: 8000 }
+  private readonly uLampCull = { value: 3000 }
+  private readonly uSignCull = { value: 5000 }
   /** Blocks drawn in all (± cells): fewer on LOW. */
   private farR = FAR
   private low = false
@@ -562,12 +602,12 @@ export class CityView {
   /** LOW: the city drawn to ±5 cells, not 8 (past ~18 km it is most of the way into the haze), whole blocks two round,
    *  a simpler facade near, lanterns and signs from fewer blocks. */
   setLow(low: boolean): void {
-    this.farR = low ? 5 : FAR
+    this.farR = low ? 8 : FAR
     // (A define, not a uniform: a branch the shader still carries costs a software renderer all the same.)
     if (low !== !!this.nearMat.defines.CITY_LOW) { if (low) this.nearMat.defines.CITY_LOW = 1; else delete this.nearMat.defines.CITY_LOW; this.nearMat.needsUpdate = true }
-    this.uLampCull.value = low ? 2000 : 5000
+    this.uLampCull.value = low ? 1200 : 3000
     this.low = low
-    this.uSignCull.value = low ? 4500 : 8000
+    this.uSignCull.value = low ? 3000 : 5000
     this.ci = 1e9
   }
   update(cam: THREE.Vector3, time: number): void {
@@ -602,14 +642,14 @@ export class CityView {
       const m = blockAll(i, j)
       // (LOW: whole blocks only those touching yours; the next ring its 16 tallest — narrower streets left room for a
       //  third more lots, and LOW's frame rose with them.)
-      if (this.low && d >= 2) { for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= m.farMin) this.near.push(m.b, o) }
+      if (this.low && d >= 3) { for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= m.farMin) this.near.push(m.b, o) }
       else for (let o = 0; o < m.b.length; o += B) this.near.push(m.b, o)
       // (LOW: roofs only within two blocks — from up on the expressway the old town's thousand roofs were a seventh of
       //  the frame; signs from two blocks round, lanterns from the one you're in and those touching it — a software
       //  renderer pays per instance drawn, culled or not.)
-      if (!this.low || d <= 2) for (let o = 0; o < m.roof.length; o += B) this.roofNear.push(m.roof, o)
-      if (!this.low || d <= 1) for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
-      if (!this.low || d <= 1) { for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o); this.wires.push(m.wire) }
+      if (!this.low || d <= 4) for (let o = 0; o < m.roof.length; o += B) this.roofNear.push(m.roof, o)
+      if (!this.low || d <= 2) for (let o = 0; o < m.s.length; o += S) this.signs.push(m.s, o)
+      if (!this.low || d <= 2) { for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o); this.wires.push(m.wire) }
       for (let o = 0; o < m.holo.length; o += S) this.holos.push(m.holo, o)
     }
     this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit(); this.wires.commit()

@@ -7,21 +7,55 @@ camera and lens; the player chose **all five, as districts of one city, with dif
 asked for buildings "a little less noisy… more sparse", **wider streets and intersections**, room for **free driving**,
 and "very many skyscrapers… varying in height, tall and short, for hunt mode".
 
-## Scale (forced by speed)
+## Scale
 
-Race floors elsewhere are 1.4–2.6 km wide because Mach 6–12 covers 2–4 km a second. A real 30 m street is crossed in
-a hundredth of a second. So:
+Race floors elsewhere are 1.4–2.6 km wide because Mach 6–12 covers 2–4 km a second, so the city was first built big:
+avenues 1.6 km, streets 660 m. Two rounds of the player's playtest brought it down:
 
-- **Streets** are a warped lattice (src/citylayout.ts): lines every 3.6 km both ways, every 4th an **avenue** (1.6 km
-  of carriageway), the rest **streets** (660 m). The warp bends them gently (tightest ~20 km); its periods divide the
-  world's 288 km wrap, so the city repeats with it and a rebase changes nothing.
-- **Junctions** have their corners cut round (760 / 480 / 320 m for avenue×avenue, avenue×street, street×street), so a
-  junction is a sweeping turn.
-- **Blocks** (~2.4–2.8 km of buildable ground) hold street walls along their sides — tall and close where the side
-  is an avenue (the canyon), lower and broken on streets — and one or two buildings inside, 260 m clear of the rest.
-  About 8% are open plazas.
-- **Heights, mixed on purpose**: podiums 40–200 m, mid-rises 300–800 m, towers 1–2.5 km (stepping back as they rise,
-  some with lit crowns), landmarks 3–5 km (rare).
+- 2026-12-06, "at Mach 0.9 it feels like 50–60 km/h… definitely a scale issue": avenues 1.2 km, streets 220 m, the
+  road's own texture near you (motion-blurred along your velocity), gantries overhead.
+- 2026-12-06, "a space ship would realistically be 2 lanes wide, let's not go that far, but currently a ship is 1/2 a
+  lane… it'll help speed show more": **everything halved**. Blocks are still laid out at their design size (3.6 km a
+  side, avenues 1.2 km, lanes 40 m) and built at **K = 0.5** (src/citylayout.ts makeBlock → done()); the shaders draw
+  facades, signs and lanterns in design metres (cityview's `DS`), so windows and signs shrink with the buildings. A
+  ship now fills about a lane.
+
+Now (world metres):
+
+- **Streets** are a warped lattice (src/citylayout.ts): lines every 1.8 km both ways (160 to the world's 288 km wrap),
+  every 4th an **avenue** (600 m of carriageway), the rest **streets** (110 m), walks 30 m. The warp bends them gently;
+  its periods divide the wrap, so the city repeats with it and a rebase changes nothing.
+- **Junctions** have their corners cut round (380 / 240 / 160 m), so a junction is a sweeping turn.
+- **Blocks** are full: cut by alleys 11–22 m wide into lots, each a building nearly edge to edge; tall along the
+  avenues (the canyon), lower on the streets, mixed inside.
+- **Heights**: podiums 20–100 m, mid-rises 150–400 m, towers 0.5–1.25 km, landmarks 1.5–2.5 km.
+- Drawn: whole facades ±5 blocks (9 km), skylines ±12 (22 km); LOW whole blocks ±2, skylines ±8.
+- Courses kept their places in metres (junction indices doubled), their corners and gates halved (gates 225 m either
+  side; SKYWAY's deck 120 m up, 240 m wide).
+
+## Trains
+
+The city's first things that move on their own (src/citytrain.ts): trains at **Mach 2.5** on viaducts beside three
+avenues (`TRAIN_LINES`), both ways round the whole world (a line along z closes on itself through the wrap). Each line
+has its own look (the player: "all 3, different areas have different"):
+
+| Line | Look | Through |
+|---|---|---|
+| avenue 80 | pearl: white long nose, blue belt line, lit windows, headlights | old town, rain quarter, downtown |
+| avenue 120 | maglev: dark chrome, a strip of light, in a glass tube whose rings light as a train comes | bay, old town, rain quarter |
+| avenue 144 | night express: black, magenta and cyan neon lines | rain quarter, old town, downtown |
+
+- 22 m tall, 1.3 km long (10 cars), 75 m up; three trains each way per line, one passing a point every ~2 min each way.
+- The viaduct takes the first row of lots on its avenue's +u side; steel bridges over the cross streets, catenary
+  masts; the +v train on the track nearer the avenue (most races run that way; the far track shows less over the deck).
+- **Solid**: their cars are walls (World.near, citylayout `partsNear`, as buildings are).
+- **Sound**: a low rumble by distance; a **sonic boom** (an N-wave's double crack, a thud under each, a rolling tail,
+  a shake) when a nose's shock cone reaches you — once the nose is ~2.3× your distance from its track past you.
+
+Electric Town (2026-12-06) was tried as a fifth district — three looks of light (signboard floors, poster wraps, arcade
+LEDs), then three of form (wires, under the tracks, a circuit board) — and the player turned all down ("too bright and
+don't feel distinct like old town did"; then "I don't like these… remove these"). New districts start from an
+inspiration page the player approves before any building.
 
 ## Districts
 

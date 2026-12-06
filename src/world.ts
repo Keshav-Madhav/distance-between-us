@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
 import { BIOME, CITY, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
+import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
 import { CITY_REFL_U } from './cityreflect'
@@ -554,13 +555,13 @@ vec3 cityGround(vec3 w) {
     float puddle = smoothstep(0.5, 0.64, fbmT(p * 0.004 + 3.1) * 0.65 + fbmT(p * 0.02) * 0.35);
     // The old town's road is wet stone; the bay's is black glass, a mirror; the rain quarter's is all puddle.
     wet = mix(0.4, 0.95, puddle) * (wD.x + wD.y * 0.8) + wD.z + wD.w * mix(0.8, 1.0, puddle);
-    vec2 fl = vec2(p.x / 9.0, p.y / 9.0 + floor(p.x / 9.0) * 0.5);
+    vec2 fl = vec2(p.x / 4.5, p.y / 4.5 + floor(p.x / 4.5) * 0.5);
     vec3 stone = vec3(0.03, 0.026, 0.022) * (0.75 + 0.5 * n3) * (0.75 + 0.25 * (1.0 - max(cAline(fract(fl.x) - 0.5, 0.02), cAline(fract(fl.y) - 0.5, 0.02))));
     base = base * (wD.x + wD.w) + stone * wD.y + vec3(0.002, 0.002, 0.006) * wD.z;
     vec3 laneC = vec3(0.35, 0.8, 1.0) * wD.x + vec3(0.2, 0.6, 1.0) * 0.4 * wD.z + vec3(0.1, 0.9, 0.8) * wD.w, centreC = vec3(1.0, 0.2, 0.7) * (1.0 - wD.y);
     // The bay: a cyan grid on the glass, a line of light down each carriageway's middle.
     // (Along the streets — their own coordinates — every 50 m: in world x/z it crossed the avenue at random angles.)
-    float grid = max(cAline(mod(u + 25.0, 50.0) - 25.0, 0.6), cAline(mod(v + 25.0, 50.0) - 25.0, 0.6));
+    float grid = max(cAline(mod(u + 12.5, 25.0) - 12.5, 0.4), cAline(mod(v + 12.5, 25.0) - 12.5, 0.4));
     em += vec3(0.1, 0.75, 1.0) * 1.6 * grid * wD.z * (1.0 - smoothstep(3000.0, 9000.0, dist));
     if (onU && !onV) {
       float lw = hu / 4.0;
@@ -568,7 +569,7 @@ vec3 cityGround(vec3 w) {
       em += centreC * 0.35 * cAline(adu - 2.0, 0.35);
       em += ((du < 0.0 ? vec3(0.2, 0.32, 1.0) : vec3(1.0, 0.35, 0.08)) * wD.x + vec3(1.0, 0.45, 0.12) * 0.7 * wD.y + (du < 0.0 ? vec3(0.15, 0.85, 1.0) : vec3(1.0, 0.15, 0.75)) * wD.z + (du < 0.0 ? vec3(0.1, 0.9, 0.8) : vec3(1.0, 0.45, 0.1)) * wD.w) * 6.0 * cAline(adu - hu + 2.0, 1.6);
       em += vec3(0.25, 0.45, 1.0) * 2.2 * cAline(adu, 0.8) * wD.z;
-      if (adv > hv && adv < hv + 45.0) em += vec3(0.6) * 0.14 * step(0.5, fract(du / 16.0));
+      if (adv > hv && adv < hv + 22.5) em += vec3(0.6) * 0.14 * step(0.5, fract(du / 8.0));
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     } else if (onV && !onU) {
       float lw = hv / 4.0;
@@ -576,7 +577,7 @@ vec3 cityGround(vec3 w) {
       em += centreC * 0.35 * cAline(adv - 2.0, 0.35);
       em += ((dv < 0.0 ? vec3(1.0, 0.15, 0.6) : vec3(0.15, 0.8, 1.0)) * (wD.x + wD.z) + vec3(1.0, 0.45, 0.12) * 0.7 * wD.y + (dv < 0.0 ? vec3(1.0, 0.3, 0.55) : vec3(0.1, 0.9, 0.8)) * wD.w) * 6.0 * cAline(adv - hv + 2.0, 1.6);
       em += vec3(0.25, 0.45, 1.0) * 2.2 * cAline(adv, 0.8) * wD.z;
-      if (adu > hu && adu < hu + 45.0) em += vec3(0.6) * 0.14 * step(0.5, fract(dv / 16.0));
+      if (adu > hu && adu < hu + 22.5) em += vec3(0.6) * 0.14 * step(0.5, fract(dv / 8.0));
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     } else {
       // The junction: open asphalt, the sky's glow in it.
@@ -594,11 +595,12 @@ vec3 cityGround(vec3 w) {
       vec3 acc = vec3(0.0);
       // (LOW: one sample, its pattern's contrast eased with speed instead — five were a weak GPU's ground cost ×5.)
       #ifdef CITY_LOW
-      acc = mix(cityRoad(p, across, along), vec3(1.0, 0.2, 0.05), min(0.8, bl / 30.0));
+      acc = mix(cityRoad(p * 2.0, across * 2.0, along * 2.0), vec3(1.0, 0.2, 0.05), min(0.8, bl / 30.0));
       #else
       for (int k = 0; k < 5; k++) {
         vec2 off = sdir * bl * (float(k) * 0.25 - 0.5);
-        acc += cityRoad(p + off, across + (alongU ? off.x : off.y), along + (alongU ? off.y : off.x));
+        // (In design metres — the road's paint and texture at the city's half scale.)
+        acc += cityRoad((p + off) * 2.0, (across + (alongU ? off.x : off.y)) * 2.0, (along + (alongU ? off.y : off.x)) * 2.0);
       }
       acc *= 0.2;
       #endif
@@ -616,16 +618,16 @@ vec3 cityGround(vec3 w) {
     // Walks and the blocks' paving: dark flags, a little wet (pale, they read as a daylit kerb — the art critic), the
     // shopfronts' light spilling onto them at the building line, in the district's colours.
     base = vec3(0.011, 0.01, 0.014) * (0.8 + 0.4 * n3);
-    base *= 0.82 + 0.18 * (1.0 - max(cAline(fract(p.x / 12.0) - 0.5, 0.02), cAline(fract(p.y / 12.0) - 0.5, 0.02)));
+    base *= 0.82 + 0.18 * (1.0 - max(cAline(fract(p.x / 6.0) - 0.5, 0.02), cAline(fract(p.y / 6.0) - 0.5, 0.02)));
     wet = 0.15;
     float dEdge = min(adu - hu, adv - hv);
-    if (dEdge > 0.0 && dEdge < CITY_WALK + 60.0) {
+    if (dEdge > 0.0 && dEdge < CITY_WALK + 30.0) {
       vec3 spill = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.25, 0.7) * wD.x + vec3(1.0, 0.4, 0.12) * wD.y + vec3(0.2, 0.8, 1.0) * wD.z + vec3(0.1, 0.9, 0.8) * wD.w, step(0.5, hash12(floor(p / 40.0))));
-      em += spill * 0.5 * smoothstep(CITY_WALK - 20.0, CITY_WALK + 40.0, dEdge);
+      em += spill * 0.5 * smoothstep(CITY_WALK - 10.0, CITY_WALK + 20.0, dEdge);
     }
     refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), 0.04);
     // Plaza lamps: warm pools of light here and there.
-    vec2 lc = floor(p / 160.0), lf = fract(p / 160.0) - 0.5;
+    vec2 lc = floor(p / 80.0), lf = fract(p / 80.0) - 0.5;
     em += vec3(1.0, 0.6, 0.3) * 0.25 * step(0.7, hash12(lc)) * (1.0 - smoothstep(0.0, 0.25, length(lf)));
   }
   float fres = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0);
@@ -2268,6 +2270,8 @@ export class World {
   private canopy: THREE.InstancedMesh | null = null
   /** YAKOU's buildings (src/cityview.ts), drawn round the camera; solid through near/topAt/surfaceAt. */
   readonly city: CityView | null = CITY ? new CityView() : null
+  /** YAKOU's trains (src/citytrain.ts). */
+  readonly cityTrain: CityTrains | null = CITY ? new CityTrains() : null
   /** YAKOU: how much of the rain quarter the camera is in (0…1, eased): its rain (main.ts). */
   cityRain = 0
   private cityT = -1
@@ -2434,6 +2438,7 @@ export class World {
     this.group.add(this.deck)
     if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
     // YAKOU: the city stands instead of the painted ranges and the pebbles.
+    if (this.cityTrain) this.group.add(this.cityTrain.group)
     if (this.city) { this.group.add(this.city.group); this.hills.visible = false; this.pebbles.visible = false }
 
     const mesaMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, flatShading: true })
@@ -2929,6 +2934,7 @@ export class World {
     AUR_T.value = time
     if (this.city) {
       this.city.update(cam, time)
+      this.cityTrain?.update(cam, time)
       // The haze takes the colour of the district you are in, easing across its border.
       districtAt(cam.x, cam.z, CITY_DA)
       const a = 0.5 + 0.5 * CITY_DA.t, T1 = CITY_TINTS[CITY_DA.d1], T2 = CITY_TINTS[CITY_DA.d2]
@@ -2983,6 +2989,8 @@ export class World {
     }
     // YAKOU's buildings: every face a wall.
     if (this.city) n = cityNear(x, z, y, range, out, n)
+    // Its trains: their cars walls too, moving at Mach 2.5.
+    if (this.cityTrain) n = this.cityTrain.near(x, z, y, range, out, n)
     // CANYON RUN's walls (src/canyon.ts): solid the whole way round.
     if (this.canyon && this.canyonOn) { const n0 = n; n = this.canyon.wallsNear(x, z, y, out, n); for (let k = n0; k < n; k++) out[k].fixedI = -1 }
     if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {

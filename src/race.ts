@@ -972,7 +972,9 @@ export class Race {
     // purpose: rivals may still finish wide (see gates()), but you may not, and the autopilot needs it.)
     const fin = r.next >= this.K - 1
     const finNear = fin && toGate > 0 && toGate < p.speed * 2.0 + 300
-    const laneLim = toGate > 0 && toGate < p.speed * (fin ? 2.0 : 1.0) + 300 ? (fin ? 110 : 175) : 220
+    // (Never past most of the course's own width: YAKOU's halved avenues and SKYWAY's deck are narrower than 220 m a side.)
+    const gw = this.course.gateHalf
+    const laneLim = toGate > 0 && toGate < p.speed * (fin ? 2.0 : 1.0) + 300 ? Math.min(fin ? 110 : 175, gw * (fin ? 0.5 : 0.7)) : Math.min(220, gw * 0.85)
     // (tools/optline.mjs: a searched racing line for your autopilot — the lane at points along the course.)
     const pol = !r.ai ? this.playerPolicy : null
     if (pol) { const f = THREE.MathUtils.clamp(r.idx / pol.step, 0, pol.lane.length - 1.001), k = Math.floor(f), u = f - k; lane = pol.lane[k] + (pol.lane[k + 1] - pol.lane[k]) * u }
@@ -1043,7 +1045,9 @@ export class Race {
     // (Into the finish, flying you: the line's heading only ~0.1 s ahead and a firmer pull onto the lane.
     // Looking 0.45 s ahead across CIRCUIT's S-bend at the finish pointed the craft along the next bend's
     // heading, 0.2 rad off the line it was on — at Mach 5 it crossed 300 m sideways in the last km.)
-    const look = Math.min(n - 1, r.idx + Math.round((p.speed * (autoFin ? 0.1 : 0.45) + 60) / 40))
+    // (YAKOU's loops: a nearer look — taken 0.45 s ahead the line's heading round a 1.5 km junction turn, it cut the
+    //  corner ~200 m, off SKYWAY's deck.)
+    const look = Math.min(n - 1, r.idx + Math.round((p.speed * (autoFin ? 0.1 : c.def.brakeAhead ? 0.2 : 0.45) + 60) / 40))
     const _tx = c.tangent(look), tx = _tx[0], tz = _tx[1]
     const lineH = Math.atan2(tx, tz)
     const cte = lane - myLat
@@ -1092,7 +1096,25 @@ export class Race {
     // IMPOSSIBLE: never wreck (hits glance off), and racer-to-racer knocks never wreck them either.
     p.unwreckable = this.aiBoost >= 4
     const gripSafe = kap > H.gripQ ? (H.gripK / (kap - H.gripQ)) * (0.84 + r.skill * 0.08 + (L - 1) * 0.3) / MACH : 99
-    const safe = Math.max((H.yawHigh * 1000) / Math.max(bend, 1e-3) / MACH, gripSafe)
+    let safe = Math.max((H.yawHigh * 1000) / Math.max(bend, 1e-3) / MACH, gripSafe)
+    // YAKOU's loops (CourseDef.brakeAhead): each bend ahead at its own sharpness, braked for in time. (The look above
+    // averages the turn from here, so a junction 6 km off read as a gentle curve and the field arrived at Mach 7; on
+    // the city's half-scale avenues the slide wide went into the corner's buildings.)
+    if (c.def.brakeAhead) {
+      const kB = CFG.speed.brakeK, reach = Math.round((p.speed * 4) / 40) + 10
+      for (let s = 5; s <= reach; s += 5) {
+        const i1 = Math.min(n - 1, r.idx + s), i0 = i1 - 5
+        if (i0 <= r.idx - 5) continue
+        const _a = c.tangent(i0), _b = c.tangent(i1)
+        const k = Math.acos(THREE.MathUtils.clamp(_a[0] * _b[0] + _a[1] * _b[1], -1, 1)) / 200
+        if (k < 2e-5) continue
+        const gs = k > H.gripQ ? (H.gripK / (k - H.gripQ)) * (0.84 + r.skill * 0.08 + (L - 1) * 0.3) : 99 * MACH
+        const vs = Math.max(H.yawHigh / k, gs) * 0.9
+        // (Exponential braking: Δv ≈ brakeK × distance, less the time the brake takes to come on — taken at 60%: the
+        //  brake is weaker steering, and at 100% the field still reached the turn at Mach 7.)
+        safe = Math.min(safe, (vs + 0.6 * kB * Math.max(0, s * 40 - p.speed * 0.6)) / MACH)
+      }
+    }
     // Rubber band toward the player (mild): ahead → a lower ceiling, behind → a higher one.
     const gap = this.progress(r) - this.progress(this.racers[0])
     // (Raised again, 2026-11-21: "I crashed twice and still won". Ahead of you they ease a little;

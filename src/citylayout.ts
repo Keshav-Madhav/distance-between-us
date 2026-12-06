@@ -8,14 +8,27 @@
 // sparse enough to drive and fly between (the user: "less noisy… wider streets and intersections… free driving").
 import { REBASE } from './config'
 
-export const CELL = 3600
+// (Half the scale it was — the player, 2026-12-06: "a space ship would realistically be 2 lanes wide, let's not go that
+//  far, but currently a ship is 1/2 a lane… it'll help speed show more". Blocks are still laid out at their design size
+//  and built at K of it: see makeBlock.)
+export const CELL = 1800
 /** Cells in the world's wrap (80). */
 export const NC = Math.round(REBASE / CELL)
 /** Half-widths of a carriageway (m): an avenue, a street; the walk beside either. */
 // (Avenues 1.2 km, streets 220 m — the player: "it feels like 50–60 km/h, not 1,100… definitely a scale issue": the
 //  streets were 1.6 km and 660 m, the walls ~900 m off; closer walls, the road's own surface and things overhead read as
 //  the speed it is.)
-export const AVE_HALF = 600, ST_HALF = 110, WALK = 60
+export const AVE_HALF = 300, ST_HALF = 55, WALK = 30
+/** The city's scale against its design (blocks 3.6 km, avenues 1.2 km, lanes 40 m): every block is laid out in design
+ *  metres and built at K of them. */
+const K = 0.5
+/** K, for the city's shaders: they draw in design metres (src/cityview.ts), so windows, signs and lanterns scale with the
+ *  buildings. */
+export const CITY_K = K
+const CD = CELL / K, AH = AVE_HALF / K, SH = ST_HALF / K, WK = WALK / K
+const lh = (i: number): number => lineHalf(i) / K
+/** SKYWAY's junctions (cells): see SKY_JS. */
+const SKY_JS_: [number, number][] = [[24, 24], [40, 24], [40, 40], [24, 40]]
 const TAU = Math.PI * 2
 // The warp: every period divides REBASE (the city repeats with the world). Gentle: the tightest bend ~20 km.
 const WX: [number, number, number][] = [[1700, 96000, 0.6], [520, 32000, 2.1], [240, 14400, 4.0]]
@@ -60,7 +73,8 @@ export const District = { Downtown: 0, Old: 1, Bay: 2, Rain: 3 } as const
 export type District = (typeof District)[keyof typeof District]
 // The districts sit round seeds on the 80×80-cell torus, a block belonging to the nearest (docs/YAKOU.md). Placed
 // so NEON CANYON's corridor (avenue 0, cells 0–26) is all downtown; each district ~100 km across, two of each.
-const SEEDS: [number, number, District][] = [[0, 12, District.Downtown], [40, 52, District.Downtown], [24, 4, District.Old], [64, 40, District.Old], [58, 10, District.Bay], [18, 46, District.Bay], [30, 26, District.Rain], [72, 66, District.Rain]]
+// (In cells: twice the numbers they were at the old scale — the same places in metres.)
+const SEEDS: [number, number, District][] = [[0, 24, District.Downtown], [80, 104, District.Downtown], [48, 8, District.Old], [128, 80, District.Old], [116, 20, District.Bay], [36, 92, District.Bay], [60, 52, District.Rain], [144, 132, District.Rain]]
 /** The district at a point in cell units (u / CELL, v / CELL): the nearest seed's, the next one's, and how far in
  *  (0 on the border — half and half — to 1 over ~1.2 cells in). */
 export function districtAtCells(cu: number, cv: number, out: { d1: District; d2: District; t: number }): void {
@@ -73,7 +87,7 @@ export function districtAtCells(cu: number, cv: number, out: { d1: District; d2:
     const q = Math.sqrt(dx * dx + dz * dz)
     if (q < b1) { b2 = b1; out.d2 = out.d1; b1 = q; out.d1 = SEEDS[s][2] } else if (q < b2) { b2 = q; out.d2 = SEEDS[s][2] }
   }
-  const x = Math.min(1, Math.max(0, (b2 - b1) / 1.2))
+  const x = Math.min(1, Math.max(0, (b2 - b1) / 2.4))
   out.t = out.d1 === out.d2 ? 1 : x * x * (3 - 2 * x)
 }
 const DA = { d1: District.Downtown as District, d2: District.Downtown as District, t: 1 }
@@ -96,7 +110,16 @@ function rng(seed: number): () => number {
 export const B = 10
 /** style: 0 a tower, 1 a podium (shopfronts), 2 a crown (lit top), 3 a torii (vermilion), 4 an old town's wood front,
  *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
-export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12 } as const
+export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Rail: 14, Mast: 15 } as const
+
+/** The railways (docs/YAKOU.md): a viaduct beside each of three avenues, on its +u side over the first row of lots, round
+ *  the whole world along z (a line closes on itself through the 288 km wrap); two tracks TRAIN_TRACK either side of its
+ *  middle (u = i·CELL + TRAIN_OFF), the rails TRAIN_Y up. Each line its own trains (src/citytrain.ts) — the player:
+ *  "all 3, different areas have different": the pearl express through downtown, the maglev through the bay and the old
+ *  town, the night express through the rain quarter. */
+export const TRAIN_LINES: { i: number; look: number }[] = [{ i: 80, look: 0 }, { i: 120, look: 1 }, { i: 144, look: 2 }]
+export const TRAIN_OFF = 362.5, TRAIN_Y = 75, TRAIN_HALF = 27.5, TRAIN_T = 11, TRAIN_TRACK = 13.5
+const RAIL_I = new Set(TRAIN_LINES.map((l) => l.i))
 /** A sign: stride S — x, y, z (its centre), w, h, rx, rz (its width's direction), cell (the word, signs.png), style
  *  (0 neon letters on dark, 1 a lightbox, 2 a screen), seed, colour index, kind (0 on a wall, 1 a blade sticking out).
  *  The rain quarter's holograms use the same layout. */
@@ -106,14 +129,21 @@ export const LS = 6
 export interface Block { b: Float32Array; s: Float32Array; roof: Float32Array; lamp: Float32Array; holo: Float32Array; d: District
   /** The lantern strings' wires: segments x1 y1 z1 x2 y2 z2. */
   wire: Float32Array
-  /** Parts at least this tall make the far set (the block's skyline): its 16 tallest; on LOW its 8. */
+  /** Parts at least this tall make the far set (the block's skyline): its 6 tallest; on LOW its 3 (at half the scale, four
+   *  blocks to a block's old ground). */
   farMin: number; farMinLow: number }
 const blocks = new Map<number, Block>()
 const keyOf = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096)
 
 // (Cut out of each block's corners, round each junction: avenue×avenue, avenue×street, street×street — the turn's
 //  room; at 1.5 km the avenues lost their walls near every junction and the canyon read as an open plain.)
-const cornerR = (a: number, b: number) => (a === AVE_HALF && b === AVE_HALF ? 760 : a === AVE_HALF || b === AVE_HALF ? 480 : 320)
+const cornerR = (a: number, b: number) => (a === AH && b === AH ? 760 : a === AH || b === AH ? 480 : 320)
+/** The loop courses' junctions (cells; src/course.ts). */
+export const LOOP_JS: Record<string, [number, number][]> = { scramble: [[0, 8], [8, 8], [8, 16], [0, 16]], rainline: [[56, 48], [64, 48], [64, 56], [56, 56]] }
+// Where a loop course turns (and SKYWAY's deck), the junction's corners cut wide — a plaza: its arc (1.2–1.5 km, taken
+// near Mach 2) keeps the room it had at the old scale. (Halved with the rest, the racers ran wide into the corners.)
+const RACE_JUNCTIONS = new Set([...LOOP_JS.scramble, ...LOOP_JS.rainline, ...SKY_JS_].map(([i, j]) => ((i % 160) + 160) % 160 * 1000 + (((j % 160) + 160) % 160)))
+const RACE_CUT = 1640
 
 /** Block (i, j) (the cell between lines i, i+1 and j, j+1): its buildings, signs, roofs, lanterns and holograms —
  *  made once and kept. */
@@ -134,22 +164,26 @@ export const hasBlock = (i: number, j: number): boolean => blocks.has(keyOf(i, j
 /** The signs of block (i, j). */
 export function blockSigns(i: number, j: number): Float32Array { return blockAll(i, j).s }
 
-const TMPXZ = { x: 0, z: 0 }
 // Kinds: 0 a podium (40–200 m), 1 a mid-rise (300–800), 2 a tower (1–2.5 km), 3 a landmark (3–5 km).
 const heightOf = (kind: number, r: () => number) => (kind === 0 ? 40 + r() * 160 : kind === 1 ? 300 + r() * 500 : kind === 2 ? 1000 + Math.pow(r(), 1.3) * 1500 : 3000 + r() * 2000)
 function makeBlock(i: number, j: number): Block {
   const r = rng(mod(i, NC) * 977 + mod(j, NC) * 131 + 7)
   const D = districtOf(i, j)
   const OLD = D === District.Old, BAY = D === District.Bay, RAIN = D === District.Rain
-  const hL = lineHalf(i), hR = lineHalf(i + 1), hB = lineHalf(j), hT = lineHalf(j + 1)
-  // The buildable rect, in the block's own street coordinates (0…CELL).
-  const u0 = hL + WALK + 40, u1 = CELL - hR - WALK - 40, v0 = hB + WALK + 40, v1 = CELL - hT - WALK - 40
-  const corners: [number, number, number][] = [[0, 0, cornerR(hL, hB)], [CELL, 0, cornerR(hR, hB)], [0, CELL, cornerR(hL, hT)], [CELL, CELL, cornerR(hR, hT)]]
+  const hL = lh(i), hR = lh(i + 1), hB = lh(j), hT = lh(j + 1)
+  // (A railway's corridor: the lots on its line's +u side start past its viaduct.)
+  const RAILB = RAIL_I.has(mod(i, NC))
+  // The buildable rect, in the block's own street coordinates (0…CD).
+  const u0 = RAILB ? (TRAIN_OFF + TRAIN_HALF) / K + 15 : hL + WK + 40, u1 = CD - hR - WK - 40, v0 = hB + WK + 40, v1 = CD - hT - WK - 40
+  const jc = (a: number, b: number, r0: number) => (RACE_JUNCTIONS.has(mod(a, NC) * 1000 + mod(b, NC)) ? RACE_CUT : r0)
+  const corners: [number, number, number][] = [[0, 0, jc(i, j, cornerR(hL, hB))], [CD, 0, jc(i + 1, j, cornerR(hR, hB))], [0, CD, jc(i, j + 1, cornerR(hL, hT))], [CD, CD, jc(i + 1, j + 1, cornerR(hR, hT))]]
   const placed: number[] = [] // u, v, hu, hv
   const out: number[] = [], sg: number[] = [], roof: number[] = [], lamp: number[] = [], holo: number[] = [], wire: number[] = []
   let mega = r() < (RAIN ? 0.1 : 0.07)
   // A point of the block (street coordinates) into the world, and the street along z's heading there.
-  const toWorld = (cu: number, cv: number) => { xzOf(i * CELL + cu, j * CELL + cv, TMPXZ); return { x: TMPXZ.x, z: TMPXZ.z, yaw: Math.atan(warpXd(TMPXZ.z)) } }
+  // (In the block's own design frame — cu, cv along its lines, metres at design size, no warp: done() takes everything
+  //  into the world at K.)
+  const toWorld = (cu: number, cv: number) => ({ x: cu, z: cv, yaw: 0 })
   const flagsOf = (screen: boolean) => (screen ? 1 : 0) + 2 * D
   const add = (cu: number, cv: number, hu: number, hv: number, kind: number, side = -1, ave = false) => {
     placed.push(cu, cv, hu, hv)
@@ -235,16 +269,17 @@ function makeBlock(i: number, j: number): Block {
   // Over the line on this block's low side (line i or j, so each stretch is done once): the old town's lantern strings
   // and its torii across the avenue; the rain quarter's holograms.
   function overLine(along: 'u' | 'v'): void {
-    const ave = along === 'u' ? hL === AVE_HALF : hB === AVE_HALF
+    const ave = along === 'u' ? hL === AH : hB === AH
     const lo = along === 'u' ? v0 : u0, hi = along === 'u' ? v1 : u1
     // A point at a across the line (from its centre) and b along it, in this block's coordinates.
     const at = (a: number, b: number) => (along === 'u' ? toWorld(a, b) : toWorld(b, a))
     // Gantries over the road at irregular spacing, 40–110 m up, lit banners on both faces — overhead things are what
     // you feel speed by (at 60 m one sweeps the top of the frame in a blink). Solid: flying, you go under them.
     {
-      const H = (ave ? AVE_HALF : ST_HALF) + WALK + 10, rot = along === 'u' ? 0 : Math.PI / 2
+      const H = (ave ? AH : SH) + WK + 10, rot = along === 'u' ? 0 : Math.PI / 2
       for (let b = lo + 100 + r() * 400; b < hi - 60; b += (ave ? 450 : 700) + r() * (ave ? 1800 : 2200)) {
-        const y = 40 + r() * 70, th = 8 + r() * 6, p = at(0, b), dz = 4 + r() * 3
+        // (Under a railway's viaduct where one runs beside the line.)
+        const y = 40 + r() * (along === 'u' && RAILB ? 45 : 70), th = 8 + r() * 6, p = at(0, b), dz = 4 + r() * 3
         out.push(p.x, p.z, H, dz, p.yaw + rot, y, y + th, r(), Style.Gantry, flagsOf(false))
         for (const sd of [-1, 1]) { const q = at(sd * (H - 6), b); out.push(q.x, q.z, 3, 3, q.yaw, 0, y, r(), Style.Post, flagsOf(false)) }
         // Its banners: a row of words along it, facing along the road both ways.
@@ -256,8 +291,28 @@ function makeBlock(i: number, j: number): Block {
         }
       }
     }
+    // A railway's viaduct beside its avenue (on this block's side of it): a deck in ~300 m pieces from junction to junction
+    // (a steel bridge over each cross street), piers between the streets, catenary masts along both edges.
+    if (along === 'u' && RAILB) {
+      const OFF = TRAIN_OFF / K, TY = TRAIN_Y / K, TH = TRAIN_HALF / K, TT = TRAIN_T / K
+      const P = (b: number) => toWorld(OFF, b)
+      const e0 = hB + WK, e1 = CD - hT - WK, n = Math.ceil((e1 - e0) / 300), cuts = [0]
+      for (let k = 0; k <= n; k++) cuts.push(e0 + ((e1 - e0) * k) / n)
+      cuts.push(CD)
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const A = P(cuts[k]), Bq = P(cuts[k + 1]), dx = Bq.x - A.x, dz = Bq.z - A.z, L = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz)
+        const bridge = k === 0 || k === cuts.length - 2
+        out.push((A.x + Bq.x) / 2, (A.z + Bq.z) / 2, TH, L / 2 + 4, yaw, TY - TT, TY, r(), Style.Rail, (bridge ? 1 : 0) + 2 * D)
+      }
+      for (let b = hB + WK + 200; b < CD - hT - WK - 100; b += 420) { const p = P(b); out.push(p.x, p.z, 16, 22, p.yaw, 0, TY - TT, r(), Style.Post, flagsOf(false)) }
+      for (let b = 100; b < CD; b += 200) {
+        const p = P(b)
+        for (const sd of [-1, 1]) out.push(OFF + sd * (TH - 5), b, 1.6, 1.6, 0, TY, TY + 66, r(), Style.Mast, flagsOf(false))
+        out.push(p.x, p.z, TH - 4, 1.4, p.yaw, TY + 60, TY + 63, r(), Style.Mast, flagsOf(false))
+      }
+    }
     if (!ave) return
-    const W = AVE_HALF + WALK
+    const W = AH + WK
     if (OLD) {
       for (let b = lo + 150; b < hi - 100; b += 600) {
         const n = Math.round((2 * W) / 36)
@@ -277,18 +332,18 @@ function makeBlock(i: number, j: number): Block {
       // A torii every third block: pillars on the walks, beams across the avenue (solid: flying, you go under).
       if (mod(along === 'u' ? j : i, 3) === 0) {
         const b = (lo + hi) / 2
-        for (const sd of [-1, 1]) { const p = at(sd * (AVE_HALF + 45), b); out.push(p.x, p.z, 20, 20, p.yaw, 0, 640, r(), Style.Torii, flagsOf(false)) }
+        for (const sd of [-1, 1]) { const p = at(sd * (AH + 45), b); out.push(p.x, p.z, 20, 20, p.yaw, 0, 640, r(), Style.Torii, flagsOf(false)) }
         const p = at(0, b), rot = along === 'u' ? 0 : Math.PI / 2
-        out.push(p.x, p.z, AVE_HALF + 80, 14, p.yaw + rot, 480, 506, r(), Style.Torii, flagsOf(false))
-        out.push(p.x, p.z, AVE_HALF + 110, 18, p.yaw + rot, 560, 582, r(), Style.Torii, flagsOf(false))
-        out.push(p.x, p.z, AVE_HALF + 150, 28, p.yaw + rot, 640, 672, r(), Style.Torii, flagsOf(true))
+        out.push(p.x, p.z, AH + 80, 14, p.yaw + rot, 480, 506, r(), Style.Torii, flagsOf(false))
+        out.push(p.x, p.z, AH + 110, 18, p.yaw + rot, 560, 582, r(), Style.Torii, flagsOf(false))
+        out.push(p.x, p.z, AH + 150, 28, p.yaw + rot, 640, 672, r(), Style.Torii, flagsOf(true))
       }
     }
     if (RAIN) {
       // Holograms hung over the avenue: giant words facing along it, scanlined, see-through.
       for (let b = lo + 200; b < hi - 150; b += 700 + r() * 500) {
         const vert = r() < 0.6, hh = vert ? 380 + r() * 420 : 140 + r() * 120, w = vert ? hh / 4 : hh * 4
-        const p = at((r() * 2 - 1) * AVE_HALF * 0.6, b)
+        const p = at((r() * 2 - 1) * AH * 0.6, b)
         // (Facing along the line: its width across it.)
         const c = Math.cos(p.yaw), s = Math.sin(p.yaw)
         const rx = along === 'u' ? c : s, rz = along === 'u' ? -s : c
@@ -301,22 +356,24 @@ function makeBlock(i: number, j: number): Block {
   {
     const segs = DECK_SEGS.get(mod(i, NC) * 1000 + mod(j, NC))
     if (segs) {
-      const ou = (i - mod(i, NC)) * CELL, ov = (j - mod(j, NC)) * CELL, A = { x: 0, z: 0 }, Bp = { x: 0, z: 0 }
+      // (Its pieces in street coordinates, into the block's design frame.)
+      const ou = (i - mod(i, NC)) * CELL - i * CELL, ov = (j - mod(j, NC)) * CELL - j * CELL, A = { x: 0, z: 0 }, Bp = { x: 0, z: 0 }
+      const DH = DECK_HALF / K, DY = DECK_Y / K, DT = DECK_T / K
       for (const g of segs) {
-        xzOf(g.u0 + ou, g.v0 + ov, A); xzOf(g.u1 + ou, g.v1 + ov, Bp)
+        A.x = (g.u0 + ou) / K; A.z = (g.v0 + ov) / K; Bp.x = (g.u1 + ou) / K; Bp.z = (g.v1 + ov) / K
         const dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz)
         const cx = (A.x + Bp.x) / 2, cz = (A.z + Bp.z) / 2, ax = Math.cos(yaw), az = -Math.sin(yaw), tx = dx / L, tz = dz / L
         // (Each piece a little long: the bends' pieces overlap at their outer edge, not gap.)
-        out.push(cx, cz, DECK_HALF, L / 2 + 10, yaw, DECK_Y - DECK_T, DECK_Y, r(), Style.Deck, flagsOf(false))
-        for (const sd of [-1, 1]) out.push(cx + ax * sd * (DECK_HALF - 3), cz + az * sd * (DECK_HALF - 3), 3, L / 2 + 10, yaw, DECK_Y, DECK_Y + 8, r(), Style.Barrier, flagsOf(false))
+        out.push(cx, cz, DH, L / 2 + 10, yaw, DY - DT, DY, r(), Style.Deck, flagsOf(false))
+        for (const sd of [-1, 1]) out.push(cx + ax * sd * (DH - 3), cz + az * sd * (DH - 3), 3, L / 2 + 10, yaw, DY, DY + 8, r(), Style.Barrier, flagsOf(false))
         // Lamps along both edges every 160 m, the sides staggered, each arm reaching over the lanes (the deck is one-way,
         // no median: the race's line runs down its middle — lamps there were posts in the way); pillars every 640 m.
-        for (let sl = Math.ceil(g.s0 / 80) * 80; sl < g.s1; sl += 80) {
-          const f = (sl - g.s0) / (g.s1 - g.s0) - 0.5, px = cx + tx * f * L, pz = cz + tz * f * L
-          const sd = Math.round(sl / 80) % 2 === 0 ? 1 : -1, e = DECK_HALF - 12
-          out.push(px + ax * sd * e, pz + az * sd * e, 1.4, 1.4, yaw, DECK_Y, DECK_Y + 30, r(), Style.Post, flagsOf(false))
-          out.push(px + ax * sd * (e - 14), pz + az * sd * (e - 14), 14, 1.2, yaw, DECK_Y + 28.6, DECK_Y + 30, r(), Style.Lamp, flagsOf(false))
-          if (Math.round(sl) % 640 === 0) for (const q of [-1, 1]) out.push(px + ax * q * 150, pz + az * q * 150, 22, 22, yaw, 0, DECK_Y - DECK_T, r(), Style.Post, flagsOf(false))
+        for (let sl = Math.ceil(g.s0 / K / 80) * 80; sl < g.s1 / K; sl += 80) {
+          const f = (sl - g.s0 / K) / ((g.s1 - g.s0) / K) - 0.5, px = cx + tx * f * L, pz = cz + tz * f * L
+          const sd = Math.round(sl / 80) % 2 === 0 ? 1 : -1, e = DH - 12
+          out.push(px + ax * sd * e, pz + az * sd * e, 1.4, 1.4, yaw, DY, DY + 30, r(), Style.Post, flagsOf(false))
+          out.push(px + ax * sd * (e - 14), pz + az * sd * (e - 14), 14, 1.2, yaw, DY + 28.6, DY + 30, r(), Style.Lamp, flagsOf(false))
+          if (Math.round(sl) % 640 === 0) for (const q of [-1, 1]) out.push(px + ax * q * 150, pz + az * q * 150, 22, 22, yaw, 0, DY - DT, r(), Style.Post, flagsOf(false))
         }
       }
     }
@@ -337,10 +394,26 @@ function makeBlock(i: number, j: number): Block {
   // The far set's cut: a block's skyline — its 16 tallest buildings (from 12 km off the rest are behind them or in the
   // haze, and a full block's 60-odd lots, 240 blocks over, would be most of a frame).
   const done = (): Block => {
+    // Into the world: the design frame at K, onto the warped lattice — positions placed, sizes and heights scaled, each
+    // part turned by the lattice's heading where it stands, each sign's facing with it.
+    const P = { x: 0, z: 0 }
+    const place = (lx: number, lz: number): number => { xzOf(i * CELL + lx * K, j * CELL + lz * K, P); return Math.atan(warpXd(P.z)) }
+    for (const arr of [out, roof]) for (let o = 0; o < arr.length; o += B) {
+      const w = place(arr[o], arr[o + 1])
+      arr[o] = P.x; arr[o + 1] = P.z; arr[o + 2] *= K; arr[o + 3] *= K; arr[o + 4] += w; arr[o + 5] *= K; arr[o + 6] *= K
+    }
+    for (const arr of [sg, holo]) for (let o = 0; o < arr.length; o += S) {
+      const w = place(arr[o], arr[o + 2]), c = Math.cos(w), sn = Math.sin(w), rx = arr[o + 5], rz = arr[o + 6]
+      arr[o] = P.x; arr[o + 1] *= K; arr[o + 2] = P.z; arr[o + 3] *= K; arr[o + 4] *= K
+      arr[o + 5] = rx * c + rz * sn; arr[o + 6] = -rx * sn + rz * c
+    }
+    for (let o = 0; o < lamp.length; o += LS) { place(lamp[o], lamp[o + 2]); lamp[o] = P.x; lamp[o + 1] *= K; lamp[o + 2] = P.z; lamp[o + 3] *= K }
+    for (let o = 0; o < wire.length; o += 3) { place(wire[o], wire[o + 2]); wire[o] = P.x; wire[o + 1] *= K; wire[o + 2] = P.z }
     const hs: number[] = []
     for (let o = 0; o < out.length; o += B) if (out[o + 5] < 1) hs.push(out[o + 6])
     hs.sort((a, b) => b - a)
-    return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), wire: new Float32Array(wire), d: D, farMin: Math.max(250, hs[Math.min(hs.length - 1, 15)] ?? 250), farMinLow: Math.max(250, hs[Math.min(hs.length - 1, 7)] ?? 250) }
+    const F = 125
+    return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), wire: new Float32Array(wire), d: D, farMin: Math.max(F, hs[Math.min(hs.length - 1, 5)] ?? F), farMinLow: Math.max(F, hs[Math.min(hs.length - 1, 2)] ?? F) }
   }
   // Full blocks (the player, 2026-12-06: "each block should be full… full density with very thin alleys"): the block
   // cut by alleys 22–45 m wide into lots, recursively — each lot a building nearly edge to edge. Along the avenues the
@@ -354,7 +427,7 @@ function makeBlock(i: number, j: number): Block {
     else { const m = b0 + h * (0.35 + 0.3 * r()); split(a0, a1, b0, m - alley / 2, depth + 1); split(a0, a1, m + alley / 2, b1, depth + 1) }
   }
   split(u0, u1, v0, v1, 0)
-  const aveSide = [hL === AVE_HALF, hR === AVE_HALF, hB === AVE_HALF, hT === AVE_HALF]
+  const aveSide = [hL === AH, hR === AH, hB === AH, hT === AH]
   for (let q = 0; q < lots.length; q += 4) {
     const a0 = lots[q], a1 = lots[q + 1], b0 = lots[q + 2], b1 = lots[q + 3]
     const cu = (a0 + a1) / 2, cv = (b0 + b1) / 2, hu = (a1 - a0) / 2 - 4, hv = (b1 - b0) / 2 - 4
@@ -390,9 +463,9 @@ function makeBlock(i: number, j: number): Block {
 // ---------- the expressway (docs/YAKOU.md): a ring of deck 380 m up over four avenues ----------
 
 /** The ring: the junctions it turns at (cells; corners rounded with SKY_R), its deck's height, its half-width. */
-export const SKY_JS: [number, number][] = [[12, 12], [20, 12], [20, 20], [12, 20]]
-export const SKY_R = 1500, DECK_Y = 240, DECK_HALF = 240, DECK_T = 30
-const SKY_C = [16 * CELL, 16 * CELL], SKY_B = [4 * CELL, 4 * CELL]
+export const SKY_JS: [number, number][] = SKY_JS_
+export const SKY_R = 1500, DECK_Y = 120, DECK_HALF = 180, DECK_T = 15
+const SKY_C = [32 * CELL, 32 * CELL], SKY_B = [8 * CELL, 8 * CELL]
 /** Signed distance (m, in street coordinates) from (u, v) to the ring's centre line: |d| < DECK_HALF is on the deck.
  *  (A rounded square: the course's own line, streetLoop(SKY_JS, SKY_R), is exactly it.) */
 export function skyDist(u: number, v: number): number {
@@ -428,7 +501,7 @@ const DECK_SEGS = new Map<number, DeckSeg[]>()
   let s0 = 0
   for (let q = 0; q < N; q++) {
     const ax = pts[q * 2], az = pts[q * 2 + 1], bx = pts[((q + 1) % N) * 2], bz = pts[((q + 1) % N) * 2 + 1]
-    const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.round(L / 300))
+    const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.round(L / 150))
     for (let r = 0; r < m; r++) {
       const seg: DeckSeg = { u0: ax + ((bx - ax) * r) / m, v0: az + ((bz - az) * r) / m, u1: ax + ((bx - ax) * (r + 1)) / m, v1: az + ((bz - az) * (r + 1)) / m, s0: s0 + (L * r) / m, s1: s0 + (L * (r + 1)) / m }
       const key = Math.floor((seg.u0 + seg.u1) / 2 / CELL) * 1000 + Math.floor((seg.v0 + seg.v1) / 2 / CELL)
@@ -530,32 +603,37 @@ export interface CityObstacle { x: number; z: number; cr: number; big: boolean; 
  *  it at the nearest point (the gorge's walls do the same) — solid, and you glance along it. */
 export function cityNear(x: number, z: number, y: number, range: number, out: CityObstacle[], n: number): number {
   nearBlocks(x, z, range + 10)
-  for (let k = 0; k < NBn; k++) {
-    const b = NB[k]
-    for (let o = 0; o < b.length; o += B) {
-      if (y > b[o + 6] - 1 || y < b[o + 5] - 30 || !mayReach(b, o, x, z, range)) continue
-      boxLocal(b, o, x, z, LOC)
-      const hx = b[o + 2], hz = b[o + 3]
-      let nx: number, nz: number, d: number
-      const ex = Math.abs(LOC.x) - hx, ez = Math.abs(LOC.z) - hz
-      if (ex <= 0 && ez <= 0) {
-        // Inside: out through the nearer face.
-        if (ex > ez) { nx = Math.sign(LOC.x) || 1; nz = 0; d = ex } else { nx = 0; nz = Math.sign(LOC.z) || 1; d = ez }
-      } else {
-        const qx = Math.max(ex, 0) * (Math.sign(LOC.x) || 1), qz = Math.max(ez, 0) * (Math.sign(LOC.z) || 1)
-        d = Math.sqrt(qx * qx + qz * qz)
-        if (d > range) continue
-        nx = qx / d; nz = qz / d
-      }
-      // Back to the world: the face's outward normal, and the circle's centre BIG behind the nearest point.
-      const c = Math.cos(b[o + 4]), s = Math.sin(b[o + 4])
-      const wx = nx * c + nz * s, wz = -nx * s + nz * c
-      let ob = out[n]
-      if (!ob) out[n] = ob = { x: 0, z: 0, cr: 0, big: false, wall: true, fixedI: -1 }
-      ob.big = false; ob.wall = true; ob.fixedI = -1
-      ob.x = x - wx * (d + BIG); ob.z = z - wz * (d + BIG); ob.cr = BIG
-      n++
+  for (let k = 0; k < NBn; k++) n = partsNear(NB[k], NB[k].length, x, z, y, range, out, n)
+  return n
+}
+/** Parts (stride B, the first len floats of b) near (x, z) as walls: each face a huge circle tangent to it (cityNear;
+ *  the trains' cars too). */
+export function partsNear(b: Float32Array, len: number, x: number, z: number, y: number, range: number, out: CityObstacle[], n: number): number {
+  for (let o = 0; o < len; o += B) {
+    // (A part's underside solid from 12 m under it: at the half scale the gantries hang 20 m up, and the old 30 m had
+    //  every racer at hover height striking them.)
+    if (y > b[o + 6] - 1 || y < b[o + 5] - 12 || !mayReach(b, o, x, z, range)) continue
+    boxLocal(b, o, x, z, LOC)
+    const hx = b[o + 2], hz = b[o + 3]
+    let nx: number, nz: number, d: number
+    const ex = Math.abs(LOC.x) - hx, ez = Math.abs(LOC.z) - hz
+    if (ex <= 0 && ez <= 0) {
+      // Inside: out through the nearer face.
+      if (ex > ez) { nx = Math.sign(LOC.x) || 1; nz = 0; d = ex } else { nx = 0; nz = Math.sign(LOC.z) || 1; d = ez }
+    } else {
+      const qx = Math.max(ex, 0) * (Math.sign(LOC.x) || 1), qz = Math.max(ez, 0) * (Math.sign(LOC.z) || 1)
+      d = Math.sqrt(qx * qx + qz * qz)
+      if (d > range) continue
+      nx = qx / d; nz = qz / d
     }
+    // Back to the world: the face's outward normal, and the circle's centre BIG behind the nearest point.
+    const c = Math.cos(b[o + 4]), s = Math.sin(b[o + 4])
+    const wx = nx * c + nz * s, wz = -nx * s + nz * c
+    let ob = out[n]
+    if (!ob) out[n] = ob = { x: 0, z: 0, cr: 0, big: false, wall: true, fixedI: -1 }
+    ob.big = false; ob.wall = true; ob.fixedI = -1
+    ob.x = x - wx * (d + BIG); ob.z = z - wz * (d + BIG); ob.cr = BIG
+    n++
   }
   return n
 }
@@ -624,7 +702,7 @@ vec4 cityDistricts(vec2 c) {
   c = mod(c, ${NC.toFixed(1)});
   float b1 = 1e9, b2 = 1e9, d1 = 0.0, d2 = 0.0;
   ${SEEDS.map(([x, z, d]) => `{ vec2 q = abs(c - vec2(${x.toFixed(1)}, ${z.toFixed(1)})); q = min(q, ${NC.toFixed(1)} - q); float l = length(q); if (l < b1) { b2 = b1; d2 = d1; b1 = l; d1 = ${d.toFixed(1)}; } else if (l < b2) { b2 = l; d2 = ${d.toFixed(1)}; } }`).join(' ')}
-  float a = d1 == d2 ? 1.0 : 0.5 + 0.5 * smoothstep(0.0, 1.2, b2 - b1);
+  float a = d1 == d2 ? 1.0 : 0.5 + 0.5 * smoothstep(0.0, 2.4, b2 - b1);
   return cityDistrictVec(d1) * a + cityDistrictVec(d2) * (1.0 - a);
 }
 float cityH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -643,11 +721,11 @@ vec3 cityAbove(vec2 xz, float px) {
   float bu = au ? 0.75 + 0.5 * su : su * su * 0.8, bv = av ? 0.75 + 0.5 * sv : sv * sv * 0.8;
   float onU = smoothstep(lu + px, lu - px, du), onV = smoothstep(lv + px, lv - px, dv);
   float st = max(onU * bu, onV * bv);
-  vec2 bc = floor(xz / 420.0);
-  float speck = step(0.8, cityH(bc + 5.0)) * (1.0 - smoothstep(55.0 - px * 0.2, 55.0 + px, length(xz - (bc + 0.5) * 420.0)));
+  vec2 bc = floor(xz / 210.0);
+  float speck = step(0.8, cityH(bc + 5.0)) * (1.0 - smoothstep(27.0 - px * 0.2, 27.0 + px, length(xz - (bc + 0.5) * 210.0)));
   // (Once a street is under a pixel: its mean.)
   // (1 while a street is wider than a pixel — it was the wrong way round, and from above the streets never lit.)
-  float lineK = 1.0 - smoothstep(330.0, 1320.0, px);
+  float lineK = 1.0 - smoothstep(165.0, 660.0, px);
   st = mix(0.25, max(st, speck * 0.6), lineK);
   float dens = smoothstep(0.3, 0.75, cityN(xz * 0.0000021 + 4.0) * 0.7 + cityN(xz * 0.000013 + 1.0) * 0.3);
   // (Districts hundreds of km across: at tens of km the hues made a camouflage of the whole ground.)

@@ -732,6 +732,34 @@ export class Sound {
     this.sfx.gain.value = sfx
   }
 
+  /** YAKOU's trains (src/citytrain.ts): the nearest one's rumble (m away), and a sonic boom for each shock cone that
+   *  reaches you this frame (its distance) — the double crack of an N-wave, a thud under each, a rolling tail. */
+  private rumble: { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode } | null = null
+  trains(nearest: number, booms: number[]): void {
+    const ctx = this.ctx
+    if (!ctx || !this.noise) return
+    const t = ctx.currentTime
+    if (!this.rumble && nearest < 3000) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 120; f.Q.value = 0.7
+      const g = ctx.createGain(); g.gain.value = 0
+      src.connect(f).connect(g).connect(this.sfx); src.start()
+      this.rumble = { src, g, f }
+    }
+    if (this.rumble) {
+      this.rumble.g.gain.setTargetAtTime(nearest < 3000 ? 0.9 * Math.exp(-nearest / 450) : 0, t, 0.15)
+      this.rumble.f.frequency.setTargetAtTime(80 + 280 * Math.exp(-nearest / 250), t, 0.2)
+    }
+    for (const d of booms) {
+      const v = Math.min(1.2, 900 / (d + 300))
+      this.burst(t, 0.09, 'lowpass', 2400, 400, v * 0.9, 0.7)
+      this.thump(t, 75, 28, 0.45, v * 0.8)
+      this.burst(t + 0.11, 0.09, 'lowpass', 2000, 350, v * 0.8, 0.7)
+      this.thump(t + 0.11, 65, 25, 0.5, v * 0.7)
+      this.burst(t + 0.15, 1.4, 'lowpass', 500, 60, v * 0.35, 0.6)
+    }
+  }
+
   /** Everything down to silence over s seconds (an instance handing over to the next). */
   fadeOut(s: number): void {
     if (!this.ctx) return

@@ -725,6 +725,8 @@ scene.add(course.group)
 const raceLine = new RaceLine()
 /** YAKOU's street mirror (null on every other world). */
 const cityMirror = world.city ? new CityMirror() : null
+/** What the wet streets mirror of the world's own things: the city and its trains. */
+const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group].filter((o): o is THREE.Group => !!o)
 scene.add(raceLine.mesh)
 const env = world.makeEnv(renderer)
 bootMark('heroes+env')
@@ -5607,6 +5609,13 @@ function frame(now: number): void {
   const orbitVac = mode === 'race' && race.isAir ? 1 - Math.min(1, flight.rho * 5) : mode === 'title' && race.isAir ? 1 : -1
   if (orbitVac > 0.5) rivalVoices.length = 0
   sound.update(realDt, engineMach, player.boost, player.brake, mode === 'hunt' ? combat.lockProgress : 0, mode === 'hunt' && combat.locked, play && !player.dead && !player.crashing, heat, player.burning, rivalVoices, orbitVac >= 0 ? orbitVac : mode === 'free' ? space.vac : 0)
+  // YAKOU's trains: their rumble and sonic booms, a shake you feel when one passes close.
+  if (world.cityTrain) {
+    const tr = world.cityTrain
+    sound.trains(tr.nearest, tr.booms)
+    for (const d of tr.booms) shake(Math.min(0.6, 300 / (d + 200)))
+    if (tr.nearest < 400) cam.trauma = Math.max(cam.trauma, 0.12 * (1 - tr.nearest / 400))
+  }
 
   sunShadow.enabled = tier !== 'low' && settings.shadows && detailCut < 2
   // (Far map on odd frames, the minimap on even ones: both every other frame, never the same frame —
@@ -5619,7 +5628,7 @@ function frame(now: number): void {
   sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)
   pm('shadow')
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
-  cityMirror?.render(renderer, scene, camera, world.group, world.city?.group)
+  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP)
   post.render(realDt)
   pm('render')
   if (freezeWanted) {
@@ -6629,6 +6638,9 @@ const g = {
   ready: true,
   /** YAKOU's city (null elsewhere): for the cost tools. */
   city: world.city,
+  /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
+  train: world.cityTrain,
+  mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),
   get mode() { return mode },
   start: () => startRace(),
   startHunt: () => startHunt(),
