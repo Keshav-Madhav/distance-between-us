@@ -45,9 +45,19 @@ export const TRACKS: Record<string, { name: string; file: string; climax?: strin
 const SPACE_TRACK = 'space-adventure'
 /** Each course's own track (AUTO). */
 export const COURSE_TRACK: Record<string, string> = { avalanche: 'hyperflight', sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', orbit: 'space-adventure' }
-/** The menu's music: one of these, a different one from last time (the player: "tired of always hearing the same
- *  music"). */
-const MENU_TRACKS = ['empty-stretch', 'sky-trance', 'cool-city']
+/** Each world's menu music, rotating: a fresh one (not heard lately) each time you come to the menu or back to the world,
+ *  and the next every ~2.5 min while you stay. (It was one of three tracks for every world, picked once a page load —
+ *  the player, 2026-12-06: "it always played the same one… even in menu music should be map specific but also
+ *  rotate".) */
+const MENU_LIST: Record<string, string[]> = {
+  desert: ['empty-stretch', 'drive', 'cool-highway', 'hot-roadway'],
+  ice: ['sky-trance', 'sky-blue-street', 'empty-stretch', 'cool-highway'],
+  lava: ['darkness-road', 'empty-stretch', 'hot-roadway', 'fever-stadium'],
+  forest: ['cool-city', 'sky-blue-street', 'empty-stretch', 'drive'],
+  jungle: ['sky-trance', 'darkness-road', 'cool-city', 'empty-stretch'],
+  city: ['cool-city', 'neon-circuit', 'sky-trance', 'darkness-road'],
+  orbit: ['space-adventure', 'sky-trance', 'space-battle'],
+}
 /** The tracks heard lately (newest first, kept across sessions): a race, the menu and free roam each pick one not
  *  among them where they can. */
 const RECENT_KEY = 'dbu-music-recent'
@@ -64,7 +74,6 @@ function pickFresh(pool: string[], avoid = 3): string {
   return [...pool].sort((a, b) => recent.indexOf(b) - recent.indexOf(a))[0]
 }
 const shuffle = <T,>(a: T[]): T[] => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]] } return b }
-const MENU_TRACK = pickFresh(MENU_TRACKS, 1)
 /** Each world's race playlist: a race starts on its course's track and moves through these by thirds. */
 const WORLD_LIST: Record<string, string[]> = {
   desert: ['neon-circuit', 'hot-roadway', 'fever-stadium', 'hyperflight', 'cool-highway', 'drive'],
@@ -633,9 +642,13 @@ export class Sound {
     this.orbitRace = world === 'orbit'
     this.world = world
     this.shufflePlaylist()
+    this.pickMenu()
     this.refreshMusic()
   }
   private world = 'desert'
+  /** The menu's track now (MENU_LIST). */
+  private menuTrack = 'empty-stretch'
+  private pickMenu(): void { this.menuTrack = pickFresh(MENU_LIST[this.world] ?? MENU_LIST.desert, 2); this.trackT = 0 }
   /** A fresh order for the next race (or roam): the course's track and its world's, shuffled, starting on one not
    *  heard lately. (It was always the course's own track, then the same order — the same music every time.) */
   private shufflePlaylist(): void {
@@ -679,7 +692,7 @@ export class Sound {
     const picked = this.musicChoice !== 'auto'
     const want = sec === 'build' ? null
       : picked ? (sec === 'final' && tr.climax ? tr.climax : tr.file)
-        : this.inSpace && !this.orbitRace && sec !== 'title' && sec !== 'outro' ? SPACE_TRACK : sec === 'title' || sec === 'outro' ? MENU_TRACK : sec === 'final' && tr.climax ? tr.climax : tr.file
+        : this.inSpace && !this.orbitRace && sec !== 'title' && sec !== 'outro' ? SPACE_TRACK : sec === 'title' || sec === 'outro' ? this.menuTrack : sec === 'final' && tr.climax ? tr.climax : tr.file
     void this.playFile(want)
   }
 
@@ -730,6 +743,8 @@ export class Sound {
   fadeIn(s: number): void {
     if (!this.ctx) return
     void this.ctx.resume()
+    // (Back to this world in the menu: a fresh one of its tracks, not the one it was left on.)
+    if (this.section === 'title') { this.pickMenu(); this.refreshMusic() }
     const g = this.master.gain, t = this.ctx.currentTime
     g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(this.volume.master, t + s)
   }
@@ -743,6 +758,8 @@ export class Sound {
   setSection(s: Section): void {
     if (s === this.section) return
     if (s === 'build') this.shufflePlaylist()
+    // (Back to the menu from a race or a roam: a fresh menu track.)
+    if ((s === 'title' || s === 'outro') && this.section !== 'title' && this.section !== 'outro') this.pickMenu()
     this.section = s
     this.sectionT = 0
     if (!this.ctx) return
@@ -788,6 +805,11 @@ export class Sound {
       this.plIdx++
       this.trackT = 0
       this.burst(this.ctx.currentTime, 1.6, 'highpass', 300, 7000, 0.1, 0.7, this.music, 1.4)
+      this.refreshMusic()
+    }
+    // The menu: the next of its world's tracks every ~2.5 min (crossfaded; no riser).
+    if ((this.section === 'title' || this.section === 'outro') && this.trackT > 150 && this.musicChoice === 'auto' && this.ctx) {
+      this.pickMenu()
       this.refreshMusic()
     }
     // (Every pitch and level here was tuned for Mach 1-10: in ORBIT, at Mach 60,000, the burner's sub was
