@@ -70,6 +70,14 @@ summit, where they met and the ground jumped).
 - **Summit**: a hall under a great roof and a pagoda where a hill's centre is (an avenue junction).
 - Parts on a hill stand on its ground: done() adds hillH to their heights.
 - Haze dusk violet; no gantries, no signs.
+- **After the critics (2026-12-06)** — "an open colonnade standing on a parking lot… doesn't read as a hill": gates
+  every 15 m (walls ~60% red, running together at speed), 1.5× taller than wide, kasagi swept up, pillars leaning in with
+  inscriptions, lit from below; paper lanterns by both walls with pools on wet flags. The hill heaves up in **knolls**
+  (`hillKnoll`, to 260 m) between the avenues, the tunnels left in cuttings at the dome's smooth height (the race can't
+  take a steeper one: v²·curvature must stay near g); streets are 24 m footpaths between stone lanterns; cedars crowd the
+  tunnels' pillars but are kept out of junctions; the summit's hall on a knoll — vermilion posts, lit screens.
+- Lessons: tunnels crossing at a junction put their pillars in each other's racing line (those along v stop short); the
+  hill's ridges threw the field into the air at Mach 6–7.
 - **SENBON** (course 'senbon'): 36 km up avenue 28 over the first hill through its tunnel, past the summit, down. Six
   racers, gates 62 m either side.
 

@@ -533,7 +533,7 @@ function makeBlock(i: number, j: number): Block {
     if (HILLS.some(([hx, hz]) => mod(i, NC) === hx && mod(j, NC) === hz)) {
       // (Up on the knoll beside the junction, above the tunnels: seen from them, lit, high on its slope.)
       const hx = 2400, hz = 2200
-      out.push(hx, hz, 170, 110, 0, 0, 90, r(), Style.Pagoda, flagsOf(false))
+      out.push(hx, hz, 170, 110, 0, 0, 90, r(), Style.Pagoda, flagsOf(true))
       roof.push(hx, hz, 140, 200, Math.PI / 2, 90, 170, r(), 9, 0)
       for (const sd of [-1, 1]) { toro.push(hx + sd * 120, 0, hz - 220, 0, 1.6, r(), 1); lamp.push(hx + sd * 120, 34, hz - 220, 11, 1, r()) }
       pagoda(2950, 2850, 150)

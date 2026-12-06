@@ -120,7 +120,7 @@ void main() {
       col = vec3(0.006, 0.016, 0.01) * (0.7 + 0.6 * h11(seed * 7.0)) * (0.8 + 0.4 * tier);
       col *= 0.8 + 0.4 * h21(floor(vec2(atan(vLp.z, vLp.x) * 6.0, vLp.y / 8.0)) + seed);
     }
-    col += vec3(1.0, 0.45, 0.15) * 0.025 * exp(-vLp.y / 50.0);
+    col += vec3(1.0, 0.45, 0.15) * 0.025 * exp(-vLp.y / 50.0) * step(0.13, hy);
   } else if (style > 14.5) {
     // A railway's catenary masts and their arms: dark steel.
     col = vec3(0.025, 0.026, 0.03);
@@ -182,6 +182,14 @@ void main() {
     }
   } else if (style > 4.5) {
     col = abs(vF.w) > 0.5 ? vec3(0.03, 0.006, 0.004) : woodFront(seed, true, false);
+    // A shrine's hall (flag): vermilion posts in a row, between them screens lit softly from within, a dark sill.
+    if (scr > 0.5 && abs(vF.w) < 0.5) {
+      float x = vF.x + 0.5 * vF.z, post = aline(mod(x, 24.0) - 12.0, 2.2);
+      vec3 verm = vec3(0.8, 0.07, 0.015) * (0.08 + 0.55 * exp(-vF.y / 50.0));
+      vec3 screen = vec3(1.0, 0.68, 0.38) * (0.18 + 0.1 * h21(vec2(floor(x / 24.0), seed))) * (1.0 - 0.6 * aline(mod(vF.y, 9.0) - 4.5, 0.35)) * step(12.0, vF.y) * step(vF.y, vSize.y - 10.0);
+      col = mix(screen + vec3(0.01, 0.005, 0.004), verm, max(post, step(vSize.y - 10.0, vF.y)));
+      col = mix(col, vec3(0.006), step(vF.y, 12.0) * (1.0 - post));
+    }
   } else if (style > 3.5) {
     col = abs(vF.w) > 0.5 ? vec3(0.01, 0.006, 0.004) : woodFront(seed, false, true);
   } else if (style > 2.5) {
