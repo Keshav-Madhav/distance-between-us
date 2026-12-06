@@ -1565,7 +1565,7 @@ export class Course {
    * Where races have worn the ground: R = packed, darker sand along the line (soft falloff over
    * ~250 m), G = scorch lanes (broken streaks from a thousand exhausts). Box = (minX, minZ, w, h).
    */
-  wearTexture(): { tex: THREE.Texture; box: THREE.Vector4 } {
+  wearTexture(size = 8192): { tex: THREE.Texture; box: THREE.Vector4 } {
     // (An ORBIT race wears no ground; nor do YAKOU's (wear 0): their streets never read it, and its 8192² canvas was
     //  ~256 MB of texture for nothing — enough for a software renderer to lose its context.)
     if (this.def.air || this.def.wear === 0) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return { tex: t, box: new THREE.Vector4(0, 0, 1, 1) } }
@@ -1573,7 +1573,8 @@ export class Course {
     for (let i = 0; i < this.n; i++) { x0 = Math.min(x0, this.px[i]); x1 = Math.max(x1, this.px[i]); z0 = Math.min(z0, this.pz[i]); z1 = Math.max(z1, this.pz[i]) }
     const m = 700
     x0 -= m; x1 += m; z0 -= m; z1 += m
-    const H = 8192, W = Math.max(64, Math.ceil(((x1 - x0) / (z1 - z0)) * H / 4) * 4)
+    // (A weak machine's at half: a loop's box is near square — 8192² is ~256 MB of texture, 4096² a quarter.)
+    const H = size, W = Math.max(64, Math.ceil(((x1 - x0) / (z1 - z0)) * H / 4) * 4)
     const kx = W / (x1 - x0), kz = H / (z1 - z0)
     const cv = document.createElement('canvas')
     cv.width = W; cv.height = H

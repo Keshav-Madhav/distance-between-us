@@ -221,7 +221,7 @@ export class Race {
     // AVALANCHE: the snow, loosed from the release zone above the grid (avalOnGrid).
     this.aval = c.def.mountain?.avalanche || c.def.chase ? { s: AV_S0, v: 0, t: 0 } : null
     // MIRROR BAY's maglev: waiting with its nose `lead` down the course (stepPacer).
-    this.pacerDone = null
+    this.pacerDone = null; this.jumpStart = false
     // BULLET LINE's express (train.mach): at its speed from the first, its nose on the start line as the count shows 3.
     const tm = c.def.train?.mach
     this.pacer = c.def.train?.pace ? { s: c.def.train.lead, v: 0, cruise: false } : tm ? { s: -tm * MACH * 1.4, v: tm * MACH, cruise: true } : null
@@ -312,6 +312,8 @@ export class Race {
   pacer: { s: number; v: number; cruise: boolean } | null = null
   /** When the race's train crossed the finish line (race seconds), or null. */
   pacerDone: number | null = null
+  /** Launched slow for holding the throttle from well before GO (main.ts says so). */
+  jumpStart = false
   /** The pace the snow runs at while it hunts you: your speed, smoothed (stepAval). */
   private snowPace = 0
   /** Its lunge: seconds into it (−1: none), how deep, when the last ended, when the next comes (stepAval). */
@@ -493,6 +495,7 @@ export class Race {
         // Perfect start: boost pressed in the last half second, not before.
         const perfect = this.boostHeldSince >= 0 && this.boostHeldSince < 0.5
         const early = this.boostHeldSince >= 1.2
+        this.jumpStart = early
         for (const r of this.racers) {
           // (A slow roll off the line: the engines spool up to Mach 1, then it goes.)
           // (Drag: the whole field leaves together — staggered launches had the back rows ramming the front.)
@@ -678,11 +681,20 @@ export class Race {
   respawn(r: Racer): void {
     if (this.isAir) { this.respawnAir(r); return }
     const c = this.course.cps[Math.max(0, Math.min(this.K - 1, r.next - 1))]
-    const heading = Math.atan2(c.tx, c.tz)
+    let x = c.x, z = c.z, tx = c.tx, tz = c.tz, at = c.i
+    // (AVALANCHE, LAST TRAIN: never back behind what's chasing you — the last gate could be kilometres back, under the
+    //  snow or the train: "R TO RETURN" and then BURIED. At least 2.5 km ahead of its front.)
+    if (this.aval) {
+      const need = Math.min(this.course.n - 1, this.course.startI + Math.ceil((this.aval.s + 2500) / 40))
+      if (c.i < need) { const t = this.course.tangent(need); x = this.course.px[need]; z = this.course.pz[need]; tx = t[0]; tz = t[1]; at = need }
+    }
+    const heading = Math.atan2(tx, tz)
     const off = r.ai ? (rand() - 0.5) * 80 : 0
-    r.p.reset(c.x + c.tx * 40 + c.tz * off, c.z + c.tz * 40 - c.tx * off, heading, 1.4)
+    r.p.reset(x + tx * 40 + tz * off, z + tz * 40 - tx * off, heading, 1.4)
     // (From the gate's own index: a global search put a lap-two respawn back on lap one.)
-    r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, c.i)
+    r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, at)
+    // (Put past gates by the chase: they count as flown — not missed.)
+    while (r.next < this.K - 1 && this.course.cps[r.next].i <= at) { r.next++; r.passed++ }
     r.respawnT = 0
     r.stuck = 0
     r.p.ghost = 2.5

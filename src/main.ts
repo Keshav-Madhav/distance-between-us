@@ -221,6 +221,10 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
     if (prev && !live) { prev.contentWindow?.postMessage({ type: 'dbu-sleep' }, location.origin) }
     else if (prev) prev.contentWindow?.postMessage({ type: 'dbu-retire' }, location.origin)
     else retire()
+    // (The keys to the new world now, not after the 1.4 s fade: a key let go in it stuck held — Space pulling the nose
+    //  up, Shift cruising on — and Esc went to the world being left.)
+    f.style.pointerEvents = 'auto'
+    f.contentWindow?.focus()
     setTimeout(() => {
       if (prev && !live) {
         // Into the warm slot (replacing whatever was there): the id it is running is what it was loaded as.
@@ -748,7 +752,10 @@ world.applyTextures(tex)
 bootMark('textures')
 await breathe()
 {
-  const w = course.wearTexture()
+  // (The quality isn't settled yet here: LOW asked for, last settled on, or guessed from the GPU's name — half size.)
+  let bootLow = params.get('q') === 'low'
+  if (!params.get('q') || params.get('q') === 'auto') { try { const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null'); bootLow = v ? v.tier === 'low' : guessTier() === 'low' } catch { /* fresh */ } }
+  const w = course.wearTexture(bootLow ? 4096 : 8192)
   world.ground.tTrack.value = w.tex
   world.ground.uTrackBox.value.copy(w.box)
 }
@@ -1213,17 +1220,20 @@ const race = new Race(course, player, {
       shake(1)
       spectate = true
       sound.explosion(0, 2)
-      setTimeout(showResults, 3200)
+      resultsSoon()
     } else pop(`${r.name} ${caughtWord()}`)
   },
   finish(r) {
     if (r.p === player) {
-      flash(`P${r.place} · FINISHED`)
+      // (By who crossed before you — the step's places rank by distance to the gate's middle, and crossing a wide
+      //  finish near its edge read P2 here, 1ST on the results.)
+      const pl = 1 + race.racers.filter((o) => o !== r && o.finished && o.buried === undefined && o.finishTime <= r.finishTime).length
+      flash(`P${pl} · FINISHED`)
       spectate = true
-      sound.fanfare(r.place <= 3)
+      sound.fanfare(pl <= 3)
       slowmoT = 1.2
       sound.slowmo(1)
-      setTimeout(showResults, 3200)
+      resultsSoon()
     } else pop(`${r.name} FINISHED P${r.place}`)
   },
   pad(r) {
@@ -1277,6 +1287,8 @@ const race = new Race(course, player, {
     sound.beep(true)
     showCount('GO')
     if (perfect) { flash('PERFECT START'); sound.boostKick(); cam.punch += 6 }
+    // (Said too: held from well before GO you launch slow — silently, it read as the craft being sluggish.)
+    else if (race.jumpStart) flash('TOO EARLY · SLOW START')
     shake(perfect ? 0.6 : 0.35)
   },
 })
@@ -1694,7 +1706,7 @@ function huntCombatStep(): void {
   if (darts.alive === 0 && directorOn && !huntDone) {
     waveT -= STEP
     if (waveT <= 0) {
-      if (huntWave >= HUNT_WAVES.length) { huntDone = true; setTimeout(() => showHuntOver(true), 1600); flash('HUNT COMPLETE'); sound.fanfare(true); return }
+      if (huntWave >= HUNT_WAVES.length) { huntDone = true; const id = runId; setTimeout(() => { if (id === runId) showHuntOver(true) }, 1600); flash('HUNT COMPLETE'); sound.fanfare(true); return }
       waveAge = 0
       const w = HUNT_WAVES[huntWave++]
       const h = Math.atan2(flight.fwd.x, flight.fwd.z)
@@ -2159,6 +2171,8 @@ function landDust(p: Player, impact: number): void {
 /** HUNT: the next craft, called (R / Y) after one was lost. */
 function huntNext(): void {
   huntLost = false; huntNextReq = false
+  // (Back up from the loss's duck: it stayed at 40% for the rest of the hunt.)
+  sound.revive()
   huntSpawn(flight.pos.x, flight.pos.z, Math.atan2(flight.fwd.x, flight.fwd.z), false)
   flight.ghost = 3
   flight.syncTo(player)
@@ -2197,7 +2211,7 @@ function die(): void {
   if (mode === 'race') {
     race.racers[0].respawnT = 1.8
     setTimeout(() => { if (mode === 'race') sound.revive() }, 1800)
-  } else setTimeout(() => showHuntOver(), 2200)
+  } else { const id = runId; setTimeout(() => { if (id === runId) showHuntOver() }, 2200) }
 }
 
 // ───────────────────────── HUD ─────────────────────────
@@ -2425,7 +2439,7 @@ function showCourse(): void {
     $('#tp-name').textContent = 'FREE ROAM'
     $('#tp-blurb').textContent = 'No race, no clock. Drive up any rock, take off on Space and fly, land anywhere — gently: hard landings and rock hurt.'
     const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
-    $('#tp-stats').innerHTML = cell(WORLDS.find((w) => w.id === BIOME)?.name ?? '', 'World') + cell('Off', 'Damage') + cell('Space · C', 'Nose up · down') + cell(String(shards.total), 'Crystals found')
+    $('#tp-stats').innerHTML = cell(WORLDS.find((w) => w.id === BIOME)?.name ?? '', 'World') + cell('Hull', 'Damage') + cell('Space · C', 'Nose up · down') + cell(String(shards.total), 'Crystals found')
     $('#tp-info').textContent = ''
   } else drawTrackPreview(COURSES[pickedCourse])
 }
@@ -2822,6 +2836,8 @@ function menuStart(): void {
 }
 function setPaused(on: boolean): void {
   paused = on
+  // (Its controls let go of the keyboard on resume: a dropdown kept focus, and D, S, H, A picked from it mid-race.)
+  if (!on) { const a = document.activeElement as HTMLElement | null; if (a && $('#pause').contains(a)) a.blur() }
   $('#pause').classList.toggle('hide', !on)
   $('#pause').classList.remove('from-title')
   sound.suspend(on)
@@ -2829,6 +2845,7 @@ function setPaused(on: boolean): void {
 }
 /** Back to the menu: everything off, the ship idling on the grid. */
 function toTitle(): void {
+  runId++
   setPaused(false)
   if (mode === 'free') shards.saveTotal()
   freeOff()
@@ -2927,6 +2944,10 @@ function renderResults(): void {
   $('#res').classList.toggle('two', rows.length > 10)
   if (html !== resHtml) { resHtml = html; $('#res').innerHTML = html }
 }
+/** Each run's number: a results screen timed from one run never lands in the next (a restart within 3.2 s of a
+ *  finish put "8TH PLACE … 0:00.000" over the new countdown). */
+let runId = 0
+function resultsSoon(): void { const id = runId; setTimeout(() => { if (id === runId) showResults() }, 3200) }
 function showResults(): void {
   if (mode !== 'race') return
   overlay = true
@@ -3141,6 +3162,7 @@ function startRace(): void {
   DECK.on = course.def.id === 'skyway'
   DECK.trunk = course.def.id === 'lasttrain'
   chaseHorned = false; caughtSeen = false; deathCam.set = false
+  runId++
   // (A restart — from a race, not the menu: AVALANCHE's intro cut short.)
   const restart = mode === 'race'
   // Your steering assist (a replay may have flown with its own) — and the menu shows it again.
@@ -3208,6 +3230,7 @@ function startRace(): void {
 }
 
 function startHunt(): void {
+  runId++
   ;(document.activeElement as HTMLElement | null)?.blur?.() // (see Input: a focused START restarted the run on Space)
   freeOff()
   DECK.on = false; DECK.trunk = false
@@ -6033,7 +6056,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       for (let k = shown; k < standEls.length; k++) standEls[k].el.style.display = 'none'
       // Who is just ahead and just behind, in seconds at your speed.
       const ahead = standRows[myP - 2], behind = standRows[myP]
-      const sec = (a: Racer, b: Racer) => ((race.progress(a) - race.progress(b)) / Math.max(300, player.speed)).toFixed(2)
+      // (The standings' own divisor: below ~Mach 2.3 the two read the same gap up to 2.7× apart.)
+      const sec = (a: Racer, b: Racer) => ((race.progress(a) - race.progress(b)) / Math.max(800, player.speed)).toFixed(2)
       // (A rival already finished: its progress is a finisher's sort key, not a distance — "+105578565.55".)
       setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} ${ahead.finished ? 'FINISHED' : '+' + sec(ahead, me)}</span>` : '')
       // (AVALANCHE: a buried rival behind you is out — its sort key is no distance either.)
@@ -6637,7 +6661,8 @@ function drawMini(): void {
 addEventListener('keydown', (e) => {
   sound.start()
   if (e.code === 'Backquote') debugEl.style.display = debugEl.style.display === 'block' ? 'none' : 'block'
-  if (e.code === 'KeyG') void import('./gui').then((g) => g.toggleGui())
+  // (The tuning panel only with the debug overlay up or ?dev — G is beside F, the missile, and opened it mid-hunt.)
+  if (e.code === 'KeyG' && (params.has('dev') || debugEl.style.display === 'block')) void import('./gui').then((g) => g.toggleGui())
   if (e.code === 'Escape' && mode !== 'title') {
     if (overlay) { overlay = false; spectate = false; $('#over').classList.add('hide'); cam.snap(player.heading); return }
     setPaused(!paused)
@@ -6650,24 +6675,30 @@ addEventListener('keydown', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { orbitKey = e.code === 'ArrowLeft' ? 1 : -1; e.preventDefault(); return }
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { orbitKeyP = e.code === 'ArrowUp' ? 1 : -1; e.preventDefault(); return }
     if (e.code === 'Enter') menuStart()
-    if (e.code === 'KeyH') { menuMode = 'hunt'; showCourse() }
+    // (Through the tab, with its guards — set directly, HUNT was picked where there is none: ORBIT.)
+    if (e.code === 'KeyH') (document.querySelector('.tabs button[data-mode=hunt]') as HTMLElement | null)?.click()
     return
   }
   if (overlay) {
     if (e.code === 'KeyR') { if (mode === 'race') startRace(); else startHunt() }
-    if (e.code === 'KeyH') startHunt()
+    // (Not on a page that can't hold a hunt — a mountain's, ORBIT's: there it went through the menu.)
+    if (e.code === 'KeyH') { if (course.def.mountain || IN_SYSTEM || race.isAir) toTitle(); else startHunt() }
     if (e.code === 'Enter') startRace()
     return
   }
+  // (Nothing through the pause screen: R there took you back a gate — in AVALANCHE, under the snow on resume.)
+  if (paused) return
   if (e.code === 'KeyH') { toggleHints(); return }
   if (mode === 'free') return
-  if (e.code === 'KeyR' && e.shiftKey) { if (mode === 'race') startRace(); else startHunt(); return }
+  // (Shift+R restarted the whole run, unannounced — and Shift is the burner: crash burning, press R for the repair,
+  //  and the run was gone. Restarting is the pause menu's.)
   if (e.code === 'KeyR') pressR()
 })
 // The first input of any kind starts the sound (browsers allow audio only after one): a key counts
 // too — the menu stayed silent for anyone who never clicked.
 for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) addEventListener(ev, () => sound.start(), { passive: true })
-document.addEventListener('visibilitychange', () => { sound.suspend(document.hidden); last = performance.now() })
+// (Back from another tab while paused: still paused, still quiet.)
+document.addEventListener('visibilitychange', () => { sound.suspend(document.hidden || paused); last = performance.now() })
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true })
 canvas.addEventListener('webglcontextrestored', () => { paused = false; last = performance.now() })
 
