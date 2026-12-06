@@ -69,7 +69,7 @@ export function xzOf(u: number, v: number, out: { x: number; z: number }): void 
 }
 
 /** The districts (docs/YAKOU.md). */
-export const District = { Downtown: 0, Old: 1, Bay: 2, Rain: 3 } as const
+export const District = { Downtown: 0, Old: 1, Bay: 2, Rain: 3, Shrine: 4 } as const
 export type District = (typeof District)[keyof typeof District]
 // The districts sit round seeds on the 80×80-cell torus, a block belonging to the nearest (docs/YAKOU.md). Placed
 // so NEON CANYON's corridor (avenue 0, cells 0–26) is all downtown; each district ~100 km across, two of each.
@@ -89,6 +89,44 @@ export function districtAtCells(cu: number, cv: number, out: { d1: District; d2:
   }
   const x = Math.min(1, Math.max(0, (b2 - b1) / 2.4))
   out.t = out.d1 === out.d2 ? 1 : x * x * (3 - 2 * x)
+  // The shrine hills: round, over the rest (blended over ±2.4 cells at their edge).
+  const dh = hillCells(cu, cv)
+  if (dh < HILL_R) { const y = Math.min(1, (HILL_R - dh) / 2.4); out.d2 = out.d1; out.d1 = District.Shrine; out.t = y * y * (3 - 2 * y) }
+  else if (dh < HILL_R + 2.4) { const y = (dh - HILL_R) / 2.4; out.d2 = District.Shrine; out.t = Math.min(out.t, y * y * (3 - 2 * y)) }
+}
+/** Shrine hills (docs/YAKOU.md; the player picked them from the inspiration page, 2026-12-06): the city's only high
+ *  ground — round districts over the rest, each a wooded hill HILL_H high, its torii tunnels down the avenues. Centres in
+ *  cells (on an avenue, so one runs over each summit); radius in cells. */
+export const HILLS: [number, number][] = [[28, 8], [104, 140]]
+export const HILL_R = 12, HILL_H = 320
+/** Distance (cells) from (cu, cv) to the nearest hill's centre, through the wrap. */
+function hillCells(cu: number, cv: number): number {
+  let best = 1e9
+  for (const [hx, hz] of HILLS) {
+    let dx = Math.abs(mod(cu, NC) - hx), dz = Math.abs(mod(cv, NC) - hz)
+    dx = Math.min(dx, NC - dx); dz = Math.min(dz, NC - dz)
+    best = Math.min(best, Math.sqrt(dx * dx + dz * dz))
+  }
+  return best
+}
+const UVH = { u: 0, v: 0 }
+/** The hills' height at (x, z): a broad rounded hill, ridged, falling to nothing at its district's edge. */
+export function hillH(x: number, z: number): number {
+  uvOf(x, z, UVH)
+  const cu = UVH.u / CELL, cv = UVH.v / CELL
+  let bx = 0, bz = 0, best = 1e9
+  for (const [hx, hz] of HILLS) {
+    let dx = mod(cu, NC) - hx, dz = mod(cv, NC) - hz
+    dx -= NC * Math.round(dx / NC); dz -= NC * Math.round(dz / NC)
+    const d = dx * dx + dz * dz
+    if (d < best) { best = d; bx = dx; bz = dz }
+  }
+  const r = Math.sqrt(best) * CELL, R = HILL_R * CELL
+  if (r >= R) return 0
+  const e = Math.min(1, Math.max(0, (r - 0.7 * R) / (0.3 * R)))
+  // (Its ridges fade out toward the summit: they meet there, and crossing it the ground jumped their height.)
+  const q = Math.min(1, r / 4000)
+  return HILL_H * Math.exp(-((r / 9000) ** 2)) * (1 + 0.13 * q * q * Math.sin(Math.atan2(bz, bx) * 5 + r / 1700)) * (1 - e * e * (3 - 2 * e))
 }
 const DA = { d1: District.Downtown as District, d2: District.Downtown as District, t: 1 }
 /** Block (i, j)'s district (its centre's). */
@@ -110,7 +148,7 @@ function rng(seed: number): () => number {
 export const B = 10
 /** style: 0 a tower, 1 a podium (shopfronts), 2 a crown (lit top), 3 a torii (vermilion), 4 an old town's wood front,
  *  5 a pagoda's tier, 6 the bay's slab (LED dots). flags: bit 0 a screen on one face; flags >> 1 the district. */
-export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Rail: 14, Mast: 15 } as const
+export const Style = { Tower: 0, Podium: 1, Crown: 2, Torii: 3, Wood: 4, Pagoda: 5, Slab: 6, Deck: 7, Barrier: 8, Post: 10, Lamp: 11, Gantry: 12, Rail: 14, Mast: 15, Cedar: 16, Stone: 17 } as const
 
 /** The railways (docs/YAKOU.md): a viaduct beside each of three avenues, on its +u side over the first row of lots, round
  *  the whole world along z (a line closes on itself through the 288 km wrap); two tracks TRAIN_TRACK either side of its
@@ -169,7 +207,7 @@ const heightOf = (kind: number, r: () => number) => (kind === 0 ? 40 + r() * 160
 function makeBlock(i: number, j: number): Block {
   const r = rng(mod(i, NC) * 977 + mod(j, NC) * 131 + 7)
   const D = districtOf(i, j)
-  const OLD = D === District.Old, BAY = D === District.Bay, RAIN = D === District.Rain
+  const OLD = D === District.Old, BAY = D === District.Bay, RAIN = D === District.Rain, SHRINE = D === District.Shrine
   const hL = lh(i), hR = lh(i + 1), hB = lh(j), hT = lh(j + 1)
   // (A railway's corridor: the lots on its line's +u side start past its viaduct.)
   const RAILB = RAIL_I.has(mod(i, NC))
@@ -273,6 +311,26 @@ function makeBlock(i: number, j: number): Block {
     const lo = along === 'u' ? v0 : u0, hi = along === 'u' ? v1 : u1
     // A point at a across the line (from its centre) and b along it, in this block's coordinates.
     const at = (a: number, b: number) => (along === 'u' ? toWorld(a, b) : toWorld(b, a))
+    // The shrine hills' paths: stone lanterns down both edges, every 120 m, a light in each; down each avenue a torii
+    // tunnel — vermilion gates every 60 m, 320 m wide, 160 tall (at design size; built at K: 160 m and 80 m — narrower,
+    // the field at Mach 6 struck the pillars). No gantries, no signs.
+    if (SHRINE) {
+      const lineH = ave ? AH : SH, rot = along === 'u' ? 0 : Math.PI / 2
+      for (const sd of [-1, 1]) for (let b = lo + 40; b < hi; b += 120) {
+        const p = at(sd * (lineH + WK * 0.5), b)
+        out.push(p.x, p.z, 6, 6, 0, 0, 26, r(), Style.Stone, flagsOf(false))
+        lamp.push(p.x, 21, p.z, 8, 1, r())
+      }
+      if (ave) for (let b = 0; b < CD; b += 60) {
+        for (const sd of [-1, 1]) { const p = at(sd * 160, b); out.push(p.x, p.z, 7, 7, 0, 0, 150, r(), Style.Torii, flagsOf(false)) }
+        const p = at(0, b)
+        out.push(p.x, p.z, 176, 6, rot, 118, 128, r(), Style.Torii, flagsOf(false))
+        out.push(p.x, p.z, 190, 8, rot, 142, 158, r(), Style.Torii, flagsOf(true))
+        // (A lamp hung from every fifth gate.)
+        if (Math.round(b / 60) % 5 === 0) lamp.push(p.x, 108, p.z, 12, 2, r())
+      }
+      return
+    }
     // Gantries over the road at irregular spacing, 40–110 m up, lit banners on both faces — overhead things are what
     // you feel speed by (at 60 m one sweeps the top of the frame in a blink). Solid: flying, you go under them.
     {
@@ -401,19 +459,43 @@ function makeBlock(i: number, j: number): Block {
     for (const arr of [out, roof]) for (let o = 0; o < arr.length; o += B) {
       const w = place(arr[o], arr[o + 1])
       arr[o] = P.x; arr[o + 1] = P.z; arr[o + 2] *= K; arr[o + 3] *= K; arr[o + 4] += w; arr[o + 5] *= K; arr[o + 6] *= K
+      // (On a shrine hill, standing on its ground.)
+      if (SHRINE) { const hh = hillH(P.x, P.z); arr[o + 5] += hh; arr[o + 6] += hh }
     }
     for (const arr of [sg, holo]) for (let o = 0; o < arr.length; o += S) {
       const w = place(arr[o], arr[o + 2]), c = Math.cos(w), sn = Math.sin(w), rx = arr[o + 5], rz = arr[o + 6]
       arr[o] = P.x; arr[o + 1] *= K; arr[o + 2] = P.z; arr[o + 3] *= K; arr[o + 4] *= K
       arr[o + 5] = rx * c + rz * sn; arr[o + 6] = -rx * sn + rz * c
     }
-    for (let o = 0; o < lamp.length; o += LS) { place(lamp[o], lamp[o + 2]); lamp[o] = P.x; lamp[o + 1] *= K; lamp[o + 2] = P.z; lamp[o + 3] *= K }
+    for (let o = 0; o < lamp.length; o += LS) { place(lamp[o], lamp[o + 2]); lamp[o] = P.x; lamp[o + 1] = lamp[o + 1] * K + (SHRINE ? hillH(P.x, P.z) : 0); lamp[o + 2] = P.z; lamp[o + 3] *= K }
     for (let o = 0; o < wire.length; o += 3) { place(wire[o], wire[o + 2]); wire[o] = P.x; wire[o + 1] *= K; wire[o + 2] = P.z }
     const hs: number[] = []
     for (let o = 0; o < out.length; o += B) if (out[o + 5] < 1) hs.push(out[o + 6])
     hs.sort((a, b) => b - a)
     const F = 125
     return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), wire: new Float32Array(wire), d: D, farMin: Math.max(F, hs[Math.min(hs.length - 1, 5)] ?? F), farMinLow: Math.max(F, hs[Math.min(hs.length - 1, 2)] ?? F) }
+  }
+  // The shrine hills' woods: giant cedars — dense in a band along the paths (what you see from them), sparse inside —
+  // and on a summit (a hill's centre at this block's corner) its shrine: a hall under a great roof, and a pagoda.
+  if (SHRINE) {
+    for (let gu = u0; gu < u1; gu += 150) for (let gv = v0; gv < v1; gv += 150) {
+      const cu = gu + r() * 120, cv = gv + r() * 120
+      if (cu > u1 || cv > v1) continue
+      const edge = Math.min(cu - u0, u1 - cu, cv - v0, v1 - cv)
+      if (edge > 320 && r() < 0.8) continue
+      let bad = false
+      for (const [cx, cz, rc] of corners) if ((cu - cx) ** 2 + (cv - cz) ** 2 < rc * rc) { bad = true; break }
+      if (bad) continue
+      const R = 40 + r() * 30
+      out.push(cu, cv, R, R, r() * 6, 0, 170 + r() * 150, r(), Style.Cedar, flagsOf(false))
+    }
+    if (HILLS.some(([hx, hz]) => mod(i, NC) === hx && mod(j, NC) === hz)) {
+      const hx = AH + 520, hz = AH + 470
+      out.push(hx, hz, 170, 110, 0, 0, 90, r(), Style.Pagoda, flagsOf(false))
+      roof.push(hx, hz, 140, 200, Math.PI / 2, 90, 170, r(), 9, 0)
+      pagoda(AH + 900, AH + 1250, 150)
+    }
+    return done()
   }
   // Full blocks (the player, 2026-12-06: "each block should be full… full density with very thin alleys"): the block
   // cut by alleys 22–45 m wide into lots, recursively — each lot a building nearly edge to edge. Along the avenues the
@@ -695,6 +777,21 @@ const float CITY_WALK = ${g(WALK)};
 ${glslWarp('cityWarpX', WX, WX0)}
 ${glslWarp('cityWarpZ', WZ, WZ0)}
 float cityLineHalf(float i) { return mod(i, 4.0) < 0.5 ? AVE_HALF : ST_HALF; }
+// The shrine hills (hillH): their height, and (cityShrine, set by cityDistricts) how much of one a point is in.
+float cityShrine = 0.0;
+vec2 cityHillD(vec2 c) {
+  vec2 best = vec2(1e9);
+  ${HILLS.map(([x, z]) => `{ vec2 d = mod(c, ${NC.toFixed(1)}) - vec2(${x.toFixed(1)}, ${z.toFixed(1)}); d -= ${NC.toFixed(1)} * floor(d / ${NC.toFixed(1)} + 0.5); if (dot(d, d) < dot(best, best)) best = d; }`).join(' ')}
+  return best;
+}
+float cityHill(vec2 xz) {
+  vec2 d = cityHillD(vec2(xz.x - cityWarpX(xz.y), xz.y - cityWarpZ(xz.x)) / CITY_CELL);
+  float r = length(d) * CITY_CELL, R = ${(HILL_R * CELL).toFixed(1)};
+  if (r >= R) return 0.0;
+  float e = clamp((r - 0.7 * R) / (0.3 * R), 0.0, 1.0);
+  float q = min(1.0, r / 4000.0);
+  return ${HILL_H.toFixed(1)} * exp(-(r / 9000.0) * (r / 9000.0)) * (1.0 + 0.13 * q * q * sin(atan(d.y, d.x) * 5.0 + r / 1700.0)) * (1.0 - e * e * (3.0 - 2.0 * e));
+}
 // The districts' weights at a point in cell units (downtown, old town, bay, rain quarter) — districtAtCells, blended
 // across ~1.2 cells at each border.
 vec4 cityDistrictVec(float d) { return d < 0.5 ? vec4(1.0, 0.0, 0.0, 0.0) : d < 1.5 ? vec4(0.0, 1.0, 0.0, 0.0) : d < 2.5 ? vec4(0.0, 0.0, 1.0, 0.0) : vec4(0.0, 0.0, 0.0, 1.0); }
@@ -703,7 +800,8 @@ vec4 cityDistricts(vec2 c) {
   float b1 = 1e9, b2 = 1e9, d1 = 0.0, d2 = 0.0;
   ${SEEDS.map(([x, z, d]) => `{ vec2 q = abs(c - vec2(${x.toFixed(1)}, ${z.toFixed(1)})); q = min(q, ${NC.toFixed(1)} - q); float l = length(q); if (l < b1) { b2 = b1; d2 = d1; b1 = l; d1 = ${d.toFixed(1)}; } else if (l < b2) { b2 = l; d2 = ${d.toFixed(1)}; } }`).join(' ')}
   float a = d1 == d2 ? 1.0 : 0.5 + 0.5 * smoothstep(0.0, 2.4, b2 - b1);
-  return cityDistrictVec(d1) * a + cityDistrictVec(d2) * (1.0 - a);
+  cityShrine = 1.0 - smoothstep(${(HILL_R - 2.4).toFixed(2)}, ${(HILL_R + 2.4).toFixed(2)}, length(cityHillD(c)));
+  return (1.0 - cityShrine) * (cityDistrictVec(d1) * a + cityDistrictVec(d2) * (1.0 - a));
 }
 float cityH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float cityN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(cityH(i), cityH(i + vec2(1.0, 0.0)), f.x), mix(cityH(i + vec2(0.0, 1.0)), cityH(i + 1.0), f.x), f.y); }

@@ -55,6 +55,24 @@ has its own look (the player: "all 3, different areas have different"):
 - **Sound**: a low rumble by distance; a **sonic boom** (an N-wave's double crack, a thud under each, a rolling tail,
   a shake) when a nose's shock cone reaches you — once the nose is ~2.3× your distance from its track past you.
 
+## Shrine hills
+
+Picked from an inspiration page of night photographs (Fushimi Inari's torii tunnels, stone stairs, lanterns, Kyoto's
+lights from Mount Inari). Two round districts over the rest (`HILLS`, citylayout; radius 12 cells, ~22 km), each the
+city's only high ground: a ridged hill 320 m high (`hillH`, JS and GLSL — groundH adds it; its ridges fade toward the
+summit, where they met and the ground jumped).
+
+- **Woods**: giant cedars (a trunk and a cone, cityview's tree set, drawn within three blocks), dense along the paths,
+  sparse inside; the ground between is the canopy (world.ts cityGround, `cityShrine`).
+- **Paths**: the streets become granite flags, stone lanterns along both edges every 120 m (design), a light in each.
+- **Torii tunnels** down every avenue on a hill: vermilion gates every 30 m, 160 m wide, 80 m tall (world), lit from
+  below, their feet black (as Fushimi's are), a lamp hung from every fifth. (110 m wide, the field struck the pillars.)
+- **Summit**: a hall under a great roof and a pagoda where a hill's centre is (an avenue junction).
+- Parts on a hill stand on its ground: done() adds hillH to their heights.
+- Haze dusk violet; no gantries, no signs.
+- **SENBON** (course 'senbon'): 36 km up avenue 28 over the first hill through its tunnel, past the summit, down. Six
+  racers, gates 62 m either side.
+
 Electric Town (2026-12-06) was tried as a fifth district — three looks of light (signboard floors, poster wraps, arcade
 LEDs), then three of form (wires, under the tracks, a circuit board) — and the player turned all down ("too bright and
 don't feel distinct like old town did"; then "I don't like these… remove these"). New districts start from an

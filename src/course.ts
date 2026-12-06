@@ -938,7 +938,16 @@ export const BULLET: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 229,
   sections: [[4, 'THE EXPRESS'], [42, 'INTO THE RAIN'], [70, 'LAST STRETCH']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, ORBIT, AURORA]
+/** YAKOU's shrine hill: SENBON (千本, "a thousand gates") — 36 km up avenue 28 over the hill through its torii tunnel,
+ *  the gates 160 m apart at either hand, past the shrine at the summit and down. Six racers: the tunnel is narrow. */
+export const SENBON: CourseDef = {
+  id: 'senbon', name: 'SENBON', blurb: 'SPRINT · THE SHRINE HILL · A THOUSAND TORII · SIX RACERS',
+  km: 36, xAt: avenueX(28), racers: 6,
+  gateEvery: 5000, gateHalf: 62, clearance: 160, wear: 0,
+  jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 231,
+  sections: [[4, 'INTO THE GATES'], [14, 'THE SUMMIT'], [26, 'DOWN THE HILL']],
+}
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

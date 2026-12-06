@@ -545,6 +545,8 @@ vec3 cityGround(vec3 w) {
   float dist = length(cameraPosition - w);
   // The districts here (downtown, old town, bay, rain quarter), blended at their borders.
   vec4 wD = cityDistricts(vec2(u, v) / CITY_CELL);
+  // (The shrine hills: their own weight — stone paths, the woods' floor.)
+  float wS = cityShrine;
   float n3 = fbmT(p * 0.05);
   vec3 base = vec3(0.012, 0.012, 0.016) * (0.75 + 0.5 * n3);
   vec3 em = vec3(0.0);
@@ -583,9 +585,17 @@ vec3 cityGround(vec3 w) {
       // The junction: open asphalt, the sky's glow in it.
       refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), mix(0.03, 0.004, puddle));
     }
+    // The shrine hills' paths: granite flags, no paint or rails, damp.
+    if (wS > 0.0) {
+      vec2 f2 = p / 4.0;
+      vec3 granite = vec3(0.026, 0.024, 0.022) * (0.8 + 0.35 * n3) * (0.82 + 0.18 * (1.0 - max(cAline(fract(f2.x) - 0.5, 0.03), cAline(fract(f2.y + floor(f2.x) * 0.5) - 0.5, 0.03))));
+      base = mix(base, granite, wS);
+      em *= 1.0 - wS;
+      wet = mix(wet, 0.22, wS);
+    }
     // Near: the road itself, smeared along your velocity over a frame's shutter (as the eye sees it — no strobing: at
     // speed the dashes run together into lines and the aggregate into streaks), lit by your headlights.
-    float nearK = (1.0 - smoothstep(250.0, 700.0, dist)) * (1.0 - wD.z);
+    float nearK = (1.0 - smoothstep(250.0, 700.0, dist)) * (1.0 - wD.z) * (1.0 - wS);
     if (nearK > 0.0) {
       bool alongU = !(onV && !onU);
       float across = alongU ? du : dv, along = alongU ? v : u;
@@ -626,9 +636,16 @@ vec3 cityGround(vec3 w) {
       em += spill * 0.5 * smoothstep(CITY_WALK - 10.0, CITY_WALK + 20.0, dEdge);
     }
     refl = cityRefl(w, skyColor(normalize(vec3(-V.x, abs(V.y), -V.z))), 0.04);
+    // The shrine hills' woods from above: the canopy, crown on crown; the lanterns' light along the paths.
+    if (wS > 0.0) {
+      float cr = cityN(p / 38.0) * 0.6 + cityN(p / 13.0) * 0.4;
+      base = mix(base, vec3(0.004, 0.011, 0.006) * (0.45 + 1.1 * cr), wS);
+      em = mix(em, vec3(1.0, 0.5, 0.18) * 0.12 * smoothstep(CITY_WALK + 30.0, CITY_WALK - 10.0, dEdge) * step(0.0, dEdge), wS);
+      wet *= 1.0 - wS;
+    }
     // Plaza lamps: warm pools of light here and there.
     vec2 lc = floor(p / 80.0), lf = fract(p / 80.0) - 0.5;
-    em += vec3(1.0, 0.6, 0.3) * 0.25 * step(0.7, hash12(lc)) * (1.0 - smoothstep(0.0, 0.25, length(lf)));
+    em += vec3(1.0, 0.6, 0.3) * 0.25 * step(0.7, hash12(lc)) * (1.0 - smoothstep(0.0, 0.25, length(lf))) * (1.0 - wS);
   }
   float fres = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0);
   // (Far off, the road's lines fade to nothing: thinner than a pixel they would shimmer.)
@@ -636,7 +653,7 @@ vec3 cityGround(vec3 w) {
   // From high over it, the streets as their light (as the planet below draws them, src/space.ts): faded in from ~1 km
   // up, so the street itself is unchanged where you drive.
   float upK = smoothstep(800.0, 6000.0, cameraPosition.y);
-  if (upK > 0.0) col = mix(col, cityAbove(p, max(2.0, dist * 0.0012)), upK * 0.85);
+  if (upK > 0.0) col = mix(col, cityAbove(p, max(2.0, dist * 0.0012)) * (1.0 - 0.85 * wS), upK * 0.85);
   // The craft's hover light on the road under it.
   vec2 dc = p - uCraft.xz;
   col += vec3(0.25, 0.8, 1.0) * 0.25 * exp(-dot(dc, dc) / 30.0) * smoothstep(40.0, 4.0, uCraft.y - w.y);
@@ -2220,7 +2237,7 @@ export interface Obstacle {
 
 /** YAKOU's districts' haze, × (1 + this) per channel: downtown its own, the old town warm, the bay pink, the rain
  *  quarter teal. */
-const CITY_TINTS: [number, number, number][] = [[0, 0, 0], [0.4, 0.7, -0.6], [1.3, -0.25, 0.55], [-0.75, 1.5, -0.35]]
+const CITY_TINTS: [number, number, number][] = [[0, 0, 0], [0.4, 0.7, -0.6], [1.3, -0.25, 0.55], [-0.75, 1.5, -0.35], [-0.45, 0.4, 0.05]]
 const CITY_DA = { d1: 0 as District, d2: 0 as District, t: 1 }
 /** YAKOU: the camera's velocity (m/s, xz) — the road's motion blur (cityRoad). */
 const CITY_VEL_U = { uCityVel: { value: new THREE.Vector2() } }

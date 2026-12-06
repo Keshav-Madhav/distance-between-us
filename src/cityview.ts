@@ -12,7 +12,7 @@ import { CITY_LAYER } from './cityreflect'
 const NEAR = 5, FAR = 12
 /** Design metres a world metre (1 / citylayout's K): the shaders draw facades, signs and lanterns at design size. */
 const DS = (1 / CITY_K).toFixed(4)
-const MAX_NEAR = 14000, MAX_FAR = 9000, MAX_SIGNS = 12000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
+const MAX_TREE = 12000, MAX_NEAR = 14000, MAX_FAR = 9000, MAX_SIGNS = 12000, MAX_ROOF = 3000, MAX_LAMP = 16000, MAX_HOLO = 600
 
 const VS = /* glsl */ `
 ${WORLD_GLSL}
@@ -106,7 +106,22 @@ void main() {
   vec3 N = normalize(vN);
   vec3 col;
   float edgeD = min(vF.x + 0.5 * vF.z, 0.5 * vF.z - vF.x);
-  if (style > 14.5) {
+  if (style > 16.5) {
+    // A shrine path's stone lantern: weathered granite, its firebox lit.
+    col = vec3(0.045, 0.043, 0.04) * (0.75 + 0.25 * h21(floor(vLp.xy / 1.5) + seed));
+    if (abs(vF.w) < 0.5 && vF.y > vSize.y * 0.6 && vF.y < vSize.y * 0.8 && abs(vF.x) < vF.z * 0.32) col = vec3(1.0, 0.55, 0.2) * 2.2;
+    col += vec3(1.0, 0.5, 0.18) * 0.25 * smoothstep(vSize.y * 0.85, vSize.y * 0.6, vF.y) * step(vSize.y * 0.8, vF.y + 6.0);
+  } else if (style > 15.5) {
+    // A cedar: a dark trunk, its crown in tiers of needles, the paths' lanterns warming it from below.
+    float hy = vLp.y / max(vSize.y, 1.0);
+    if (hy < 0.13) col = vec3(0.02, 0.01, 0.007);
+    else {
+      float tier = aline(mod(vLp.y, 22.0) - 2.0, 2.5);
+      col = vec3(0.006, 0.016, 0.01) * (0.7 + 0.6 * h11(seed * 7.0)) * (0.8 + 0.4 * tier);
+      col *= 0.8 + 0.4 * h21(floor(vec2(atan(vLp.z, vLp.x) * 6.0, vLp.y / 8.0)) + seed);
+    }
+    col += vec3(1.0, 0.45, 0.15) * 0.025 * exp(-vLp.y / 50.0);
+  } else if (style > 14.5) {
     // A railway's catenary masts and their arms: dark steel.
     col = vec3(0.025, 0.026, 0.03);
   } else if (style > 13.5) {
@@ -173,6 +188,13 @@ void main() {
     // A torii: lacquered vermilion, floodlit from below; its top beam black.
     vec3 verm = vec3(0.8, 0.07, 0.015);
     col = verm * (0.12 + 1.1 * exp(-WY / 300.0) + 0.25 * smoothstep(380.0, 520.0, WY)) * (0.75 + 0.25 * dot(N, normalize(vec3(0.3, 0.5, 0.8))));
+    // The shrine hills' tunnels: lit from the path's lamps below — bright low, dark high — the pillars' feet black
+    // (as Fushimi's are), each face a little its own.
+    if (gD > 3.5) {
+      // (The beams are parts of their own, their feet 120 m up: lit as that high.)
+      col = verm * (0.05 + 0.75 * exp(-(vF.y + (vSize.y < 100.0 ? 120.0 : 0.0)) / 70.0)) * (0.7 + 0.3 * h11(seed * 13.0)) * (0.7 + 0.3 * abs(N.x + N.z));
+      if (vSize.y > 100.0) col = mix(col, vec3(0.006), step(vF.y, 18.0));
+    }
     if (scr > 0.5) col = vF.w > 0.5 ? vec3(0.006) : mix(vec3(0.008), verm * 0.5, step(vLp.y, vSize.y * 0.35));
   } else if (style > 1.5) {
     // A crown: bands of light.
@@ -558,6 +580,8 @@ export class CityView {
   private readonly roofFar: Set
   private readonly lamps: LampSet
   private readonly holos: SignSet
+  /** The shrine hills' cedars (style Cedar): a trunk and a cone. */
+  private readonly trees: Set
   private readonly wires = new WireSet(40000)
   private readonly uT = { value: 0 }
   private readonly uLampCull = { value: 3000 }
@@ -587,6 +611,15 @@ export class CityView {
       roof.computeVertexNormals()
     }
     this.roofNear = new Set(MAX_ROOF, nearMat, roof)
+    {
+      const parts = [new THREE.CylinderGeometry(0.07, 0.1, 0.3, 6, 1, true).translate(0, 0.15, 0), new THREE.ConeGeometry(0.5, 0.88, 9, 1, true).translate(0, 0.56, 0)].map((g) => g.toNonIndexed())
+      const pos: number[] = [], nrm: number[] = []
+      for (const g of parts) { pos.push(...(g.attributes.position.array as Float32Array)); nrm.push(...(g.attributes.normal.array as Float32Array)) }
+      const tree = new THREE.BufferGeometry()
+      tree.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); tree.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+      tree.setIndex([...Array(pos.length / 3).keys()])
+      this.trees = new Set(MAX_TREE, nearMat, tree)
+    }
     this.roofFar = new Set(MAX_ROOF, farMat, roof)
     this.lamps = new LampSet(MAX_LAMP, new THREE.ShaderMaterial({ vertexShader: LAMP_VS, fragmentShader: LAMP_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uLampCull: this.uLampCull } }))
     const tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}tex/signs.png`)
@@ -594,9 +627,9 @@ export class CityView {
     this.signs = new SignSet(MAX_SIGNS, new THREE.ShaderMaterial({ vertexShader: SIGN_VS, fragmentShader: SIGN_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uT: this.uT, tSigns: { value: tex }, uSignCull: this.uSignCull }, side: THREE.DoubleSide }))
     this.holos = new SignSet(MAX_HOLO, new THREE.ShaderMaterial({ vertexShader: SIGN_VS, fragmentShader: HOLO_FS, uniforms: { ...MOUND_U, ...WORLD_FADE, ...CITY_TINT_U, uT: this.uT, tSigns: { value: tex }, uSignCull: { value: 1e7 } }, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
     this.holos.mesh.renderOrder = 3
-    this.group.add(this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh, this.wires.mesh)
+    this.group.add(this.trees.mesh, this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh, this.wires.mesh)
     // (Also on the mirror's layer: the wet streets reflect them — src/cityreflect.ts.)
-    for (const m of [this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh]) m.layers.enable(CITY_LAYER)
+    for (const m of [this.trees.mesh, this.near.mesh, this.far.mesh, this.signs.mesh, this.roofNear.mesh, this.roofFar.mesh, this.lamps.mesh, this.holos.mesh]) m.layers.enable(CITY_LAYER)
     this.group.name = 'city'
   }
   /** LOW: the city drawn to ±5 cells, not 8 (past ~18 km it is most of the way into the haze), whole blocks two round,
@@ -633,7 +666,7 @@ export class CityView {
   }
   private rebuildNear(): void {
     const ci = this.ci, cj = this.cj
-    this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0; this.wires.n = 0
+    this.trees.n = 0; this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0; this.wires.n = 0
     // (LOW: whole blocks only two round — full blocks doubled LOW's frame; the third ring is drawn as skyline.)
     const N = this.low ? NEAR - 1 : NEAR
     // (Nearest blocks first: if the set ever fills, what's left out is the farthest.)
@@ -642,8 +675,9 @@ export class CityView {
       const m = blockAll(i, j)
       // (LOW: whole blocks only those touching yours; the next ring its 16 tallest — narrower streets left room for a
       //  third more lots, and LOW's frame rose with them.)
-      if (this.low && d >= 3) { for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= m.farMin) this.near.push(m.b, o) }
-      else for (let o = 0; o < m.b.length; o += B) this.near.push(m.b, o)
+      // (Cedars, style 16, to the trees — within three blocks: past that the hill's own ground is its woods.)
+      if (this.low && d >= 3) { for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= m.farMin && m.b[o + 8] !== 16) this.near.push(m.b, o) }
+      else for (let o = 0; o < m.b.length; o += B) if (m.b[o + 8] !== 16) this.near.push(m.b, o); else if (d <= (this.low ? 1 : 3)) this.trees.push(m.b, o)
       // (LOW: roofs only within two blocks — from up on the expressway the old town's thousand roofs were a seventh of
       //  the frame; signs from two blocks round, lanterns from the one you're in and those touching it — a software
       //  renderer pays per instance drawn, culled or not.)
@@ -652,7 +686,7 @@ export class CityView {
       if (!this.low || d <= 2) { for (let o = 0; o < m.lamp.length; o += LS) this.lamps.push(m.lamp, o); this.wires.push(m.wire) }
       for (let o = 0; o < m.holo.length; o += S) this.holos.push(m.holo, o)
     }
-    this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit(); this.wires.commit()
+    this.trees.commit(); this.near.commit(); this.signs.commit(); this.roofNear.commit(); this.lamps.commit(); this.holos.commit(); this.wires.commit()
   }
   private rebuildFar(): void {
     const ci = this.ci, cj = this.cj
@@ -662,7 +696,7 @@ export class CityView {
       // (Far, only each block's skyline — its tallest, src/citylayout.ts farMin: the rest is behind them or in the haze.)
       const m = blockAll(i, j)
       const cut = this.low ? m.farMinLow : m.farMin
-      for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= cut) this.far.push(m.b, o)
+      for (let o = 0; o < m.b.length; o += B) if (m.b[o + 6] >= cut && m.b[o + 8] !== 16) this.far.push(m.b, o)
     }
     this.far.commit(); this.roofFar.commit()
   }
