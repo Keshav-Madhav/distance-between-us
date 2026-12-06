@@ -2087,6 +2087,9 @@ class StaticSet {
 }
 
 const TMP_M = new Float32Array(16)
+/** How far the wrapped props (stands, groves, rocks, clutter) are drawn (m, the view's square): LOW's is short. */
+export const PROP_REACH = { d: Infinity }
+
 /** A veto every landform and clutter set also asks, per copy (main.ts: where the free world's mountain stands —
  *  a mesa there poked out of its slopes, or stood buried in them). */
 export const LAND_VETO: { f: ((x: number, z: number, r: number) => boolean) | null } = { f: null }
@@ -2177,7 +2180,12 @@ class Wrapped {
       it.x = x
       it.z = z
       const cheb = Math.max(Math.abs(x - cx), Math.abs(z - cz))
-      const grow = 1 - smooth(this.sinkFrom, this.sinkTo, cheb)
+      // (LOW: not past a reach, the tall ones further — a mesa, an emergent — and sunk into the ground over its last
+      //  fifth, not popped: a software GPU pays per instance drawn, a speck as much as a giant. MONSOON on LOW: 1,014
+      //  props → 682, 194 → 163 ms a frame on SwiftShader.)
+      const reachD = PROP_REACH.d * Math.max(1, it.h / 90)
+      if (cheb > reachD) continue
+      const grow = (1 - smooth(this.sinkFrom, this.sinkTo, cheb)) * (reachD < Infinity ? 1 - smooth(reachD * 0.8, reachD, cheb) : 1)
       if ((this.veto || LAND_VETO.f) && (it.vx !== x || it.vz !== z)) {
         it.vx = x; it.vz = z
         // Height by distance from the course (this copy's place): short near the track, full far out.

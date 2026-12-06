@@ -12,7 +12,7 @@ import { startLand, startMountain } from './landjob'
 import { AVA_SHAPE } from './avashape'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE, TILE } from './config'
-import { LAND_VETO, World, prebuildLand } from './world'
+import { LAND_VETO, PROP_REACH, World, prebuildLand } from './world'
 import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE } from './particles'
@@ -4300,6 +4300,8 @@ function applyDetail(): void {
   LOD.up = (t.up ?? true) && d < 1
   LOD.cut = (t.cut ?? 0) + (d >= 3 ? 0.1 : d >= 2 ? 0.05 : 0)
   scatter.rangeK = (t.scatter ?? 1) * (d >= 3 ? 0.6 : d >= 2 ? 0.8 : 1)
+  // (LOW: the wrapped props drawn to 6 km — taller ones further; see world.ts PROP_REACH.)
+  PROP_REACH.d = tier === 'low' ? 6000 : d >= 3 ? 9000 : Infinity
   scatter.nearOn = (t.near ?? true) && d < 1
   world.setTerrainLow(tier === 'low' || d >= 3)
   avalCloud?.setLite(tier === 'low')
@@ -6896,6 +6898,8 @@ const g = {
   city: world.city,
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
+  /** Perf tests: the live LOD settings and the wrapped props' reach. */
+  lod: LOD, propReach: PROP_REACH,
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),
