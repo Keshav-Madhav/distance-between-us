@@ -1,5 +1,6 @@
 // The Distance Between Us — entry. Loop, modes (race / hunt), rendering of every racer, impacts,
 // HUD, quality, test hooks.
+import { uvOf } from './citylayout'
 import '@fontsource/chakra-petch/400.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
@@ -726,6 +727,8 @@ const raceLine = new RaceLine()
 /** YAKOU's street mirror (null on every other world). */
 const cityMirror = world.city ? new CityMirror() : null
 /** What the wet streets mirror of the world's own things: the city and its trains. */
+/** BULLET LINE's start in street coordinates (scratch). */
+const TRAIN_UV = { u: 0, v: 0 }
 const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group].filter((o): o is THREE.Group => !!o)
 scene.add(raceLine.mesh)
 const env = world.makeEnv(renderer)
@@ -5591,6 +5594,11 @@ function frame(now: number): void {
       if (Math.sign(was) !== Math.sign(ahead) && Math.abs(lat) < 60) sound.whoosh(0.7, lat > 0 ? 0.7 : -0.7)
     }
     // The music's sections.
+    // BULLET LINE (CourseDef.train): its express held so its nose is `lead` ahead of the start when the lights go.
+    if (race.state === 'grid' && course.def.train && world.cityTrain) {
+      uvOf(course.px[course.startI], course.pz[course.startI], TRAIN_UV)
+      world.cityTrain.place(course.def.train.line, 0, 1, TRAIN_UV.v + course.def.train.lead, time + Math.max(0, race.countdown))
+    }
     if (race.state === 'grid') sound.setSection('build')
     else if (me.finished) sound.setSection('outro')
     else if (player.crashing || (crashBreak > 0 && (crashBreak -= realDt) > 0)) sound.setSection('break')

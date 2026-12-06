@@ -36,6 +36,9 @@ export interface CourseDef {
   /** Rivals (and the autopilot) brake for each bend ahead in time, at its own sharpness (race.ts drive) — YAKOU's
    *  loops, whose junctions come up at Mach 7 between walls. */
   brakeAhead?: boolean
+  /** YAKOU: a train of this line (citylayout TRAIN_LINES) placed lead m ahead of the start when the lights go
+   *  (main.ts), toward the finish — a race against the express. */
+  train?: { line: number; lead: number }
   /** Loops: bends tighter than this (m) get three gates through them (default 1400). */
   tightR?: number
   name: string
@@ -926,7 +929,16 @@ export const SKYWAY: CourseDef = {
   gateEvery: 6000, gateHalf: 120, clearance: 300, wear: 0, tightR: 1300, brakeAhead: true,
   jumps: [], whoops: [], padEvery: 8000, spireGap: () => null, rockGateP: 0, seed: 227, sections: [],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, ORBIT, AURORA]
+/** YAKOU: BULLET LINE — 80 km down avenue 80 beside the pearl express's viaduct, from the old town into the rain
+ *  quarter. The express pulls away off the grid at Mach 2.5; flat out, you run it down. */
+export const BULLET: CourseDef = {
+  id: 'bullet', name: 'BULLET LINE', blurb: 'SPRINT · RACE THE MACH 2.5 EXPRESS · OLD TOWN TO THE RAIN',
+  km: 80, xAt: avenueX(80),
+  gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0, train: { line: 0, lead: 400 },
+  jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 229,
+  sections: [[4, 'THE EXPRESS'], [42, 'INTO THE RAIN'], [70, 'LAST STRETCH']],
+}
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

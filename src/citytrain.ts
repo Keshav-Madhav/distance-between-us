@@ -338,6 +338,14 @@ export class CityTrains {
   near(x: number, z: number, y: number, range: number, out: CityObstacle[], n: number): number {
     return this.boxN ? partsNear(this.boxes, this.boxN * B, x, z, y, range, out, n) : n
   }
+  /** Moves every train so line l's train (k, way) has its head at v (street coordinates) at time `at` (the clock's
+   *  offset: all the lines move with it). */
+  place(l: number, k: number, way: number, v: number, at: number): void {
+    const h = CityTrains.headAt(at + this.offset, k, way, l)
+    let d = v - h
+    d -= WRAP * Math.round(d / WRAP)
+    this.offset += (d * way) / TRAIN_SPEED
+  }
   /** Where line l's train (k, way) has its head now, in the world nearest (x, z) — tests and the review's camera. */
   headNear(x: number, z: number, time: number, k: number, way: number, l = 0): { x: number; z: number; v: number } {
     uvOf(x, z, this.uv)

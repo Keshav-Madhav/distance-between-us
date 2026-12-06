@@ -49,6 +49,9 @@ has its own look (the player: "all 3, different areas have different"):
 - The viaduct takes the first row of lots on its avenue's +u side; steel bridges over the cross streets, catenary
   masts; the +v train on the track nearer the avenue (most races run that way; the far track shows less over the deck).
 - **Solid**: their cars are walls (World.near, citylayout `partsNear`, as buildings are).
+- **BULLET LINE** (course 'bullet'): 80 km down avenue 80 from the old town into the rain quarter; the pearl express
+  is held so its nose is 400 m ahead when the lights go (CourseDef.train, main.ts) — it pulls away while you spool
+  up, you run it down near Mach 6.
 - **Sound**: a low rumble by distance; a **sonic boom** (an N-wave's double crack, a thud under each, a rolling tail,
   a shake) when a nose's shock cone reaches you — once the nose is ~2.3× your distance from its track past you.
 
