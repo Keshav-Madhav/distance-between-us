@@ -730,6 +730,9 @@ scene.add(course.group)
 const raceLine = new RaceLine()
 /** YAKOU's street mirror (null on every other world). */
 const cityMirror = world.city ? new CityMirror() : null
+/** YAKOU (a proof of concept, 2026-12-06 — the player: "try blurring so that racing maybe a little easier"): the speed
+ *  blur stronger and nearer the middle, the busy neon either side smeared, the road ahead sharp. ?cityblur=0: off. */
+const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
 /** What the wet streets mirror of the world's own things: the city and its trains. */
 /** BULLET LINE's start in street coordinates (scratch). */
 const TRAIN_UV = { u: 0, v: 0 }
@@ -5484,7 +5487,7 @@ function frame(now: number): void {
   if (player.barrier === 'silence') white = Math.min(1, white + realDt * 1.6)
   else white = Math.max(0, white - realDt * (player.barrier === 'boom' ? 1.6 : 4))
   P.uSpeed.value = play ? s : 0
-  P.uBlur.value = play ? settings.blur * (cine ? 0.3 : 1) * CFG.post.radialBlur * (s * s * 1.2 + player.boost * 0.4 + white * 0.6 + impactPulse * 0.8) * (1 - space.vac) : 0
+  P.uBlur.value = play ? settings.blur * (cine ? 0.3 : 1) * CFG.post.radialBlur * (s * s * 1.2 + player.boost * 0.4 + white * 0.6 + impactPulse * 0.8) * (1 - space.vac) * CITY_BLUR : 0
   // (Not in vacuum: at cruise speeds it split every star into red, green and blue copies.)
   P.uAberr.value = play ? CFG.post.aberration * (s + player.boost * 0.5 + damageFlash + impactPulse * 2.5) * (1 - space.vac) : 0
   // (Flying, the edge streaks come in sooner — near full by Mach 3, more on the burner: the ground's

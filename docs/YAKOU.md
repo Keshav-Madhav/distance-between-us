@@ -38,8 +38,17 @@ Now (world metres):
 The player (2026-12-06): "big neon obvious turn arrows floating for turns, like in SCRAMBLE". src/cityarrows.ts finds
 every bend of a course's line (more than ~30° over ±0.8 km; a loop's laps share their markers) and puts up holograms
 (additive, not solid, mirrored in the wet streets): **chevron boards** 160 × 100 m floating along the outside of the
-bend every 120 m, three yellow chevrons each, their light chasing the way it turns; and **bent arrows** 260 × 130 m hung
-low over the road 2.4, 1.6 and 0.9 km before it. SKYWAY's at its deck's height.
+arc (where the line turns tighter than 4 km) every 120 m, three yellow chevrons each; and **bent arrows** 260 × 130 m
+hung low over the road 1.2 and 0.55 km before the arc. SKYWAY's at its deck's height. Dot-matrix LED signs (a dot every
+4 m, their average past a pixel or two — no moiré), soft and slow (the player: "start too soon… go a little too long,
+flicker too much, too bright… try dot matrix").
+
+Gates in a tight bend are wider (CourseDef.bendWide, each checkpoint its own `half`): SCRAMBLE and RAINLINE ×1.7, SKYWAY
+×1.4 (its deck) — "make the checkpoints in turns wider to allow a wider turn radius".
+
+**Speed blur, a proof of concept** (the player: "try blurring so that racing maybe a little easier"): in YAKOU the
+radial speed blur is 2.2× and starts nearer the middle — the neon either side smeared, the road ahead sharp.
+`?cityblur=0` turns it off.
 
 ## Trains
 

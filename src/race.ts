@@ -512,7 +512,7 @@ export class Race {
       const lat = Math.abs((p.pos.x - c.x) * c.tz - (p.pos.z - c.z) * c.tx)
       if (lat > 2500) continue
       // Through the gate, beside it, or past it having skipped one: every skipped or missed gate costs speed (60% kept).
-      const wide = lat > this.course.gateHalf + 15
+      const wide = lat > c.half + 15
       // The finish is the one gate that must be flown through, by everyone (ROGUE too): beside it, or
       // reached by skipping the one before it wide, nothing counts — turn back through it (or R).
       // (Rivals are the exception: one that still crosses the line beside it finishes — rather than flying on

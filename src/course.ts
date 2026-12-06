@@ -36,6 +36,9 @@ export interface CourseDef {
   /** Rivals (and the autopilot) brake for each bend ahead in time, at its own sharpness (race.ts drive) — YAKOU's
    *  loops, whose junctions come up at Mach 7 between walls. */
   brakeAhead?: boolean
+  /** Gates in a tight bend this many times as wide (YAKOU's loops — the player: "make the checkpoints in turns wider to
+   *  allow a wider turn radius"). */
+  bendWide?: number
   /** YAKOU: a train of this line (citylayout TRAIN_LINES) placed lead m ahead of the start when the lights go
    *  (main.ts), toward the finish — a race against the express. */
   train?: { line: number; lead: number }
@@ -893,7 +896,7 @@ const scramblePath = streetLoop(LOOP_JS.scramble, 1200)
 export const SCRAMBLE: CourseDef = {
   id: 'scramble', name: 'SCRAMBLE', blurb: 'LOOP · DOWNTOWN · FOUR JUNCTIONS · TWO LAPS',
   km: Math.round(loopLength(scramblePath) / 100) / 10, loop: scramblePath, laps: 2,
-  gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0, tightR: 1500, brakeAhead: true,
+  gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0, tightR: 1500, brakeAhead: true, bendWide: 1.7,
   jumps: [], whoops: [], padEvery: 7000, spireGap: () => null, rockGateP: 0, seed: 213, sections: [],
 }
 /** YAKOU, the old town: LANTERN ROW — 52 km down avenue 24 under strings of lanterns, through a torii every 10.8 km. */
@@ -916,7 +919,7 @@ const rainPath = streetLoop(LOOP_JS.rainline, 1200)
 export const RAINLINE: CourseDef = {
   id: 'rainline', name: 'RAINLINE', blurb: 'LOOP · THE RAIN QUARTER · HOLOGRAMS · TWO LAPS',
   km: Math.round(loopLength(rainPath) / 100) / 10, loop: rainPath, laps: 2,
-  gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0, tightR: 1500, brakeAhead: true,
+  gateEvery: 5000, gateHalf: 225, clearance: 450, wear: 0, tightR: 1500, brakeAhead: true, bendWide: 1.7,
   jumps: [], whoops: [], padEvery: 7000, spireGap: () => null, rockGateP: 0, seed: 223, sections: [],
 }
 /** YAKOU: SKYWAY — one lap of the expressway (src/citylayout.ts SKY_JS): a 113 km ring of deck 240 m up over four
@@ -926,7 +929,7 @@ const skyPath = streetLoop(SKY_JS, SKY_R)
 export const SKYWAY: CourseDef = {
   id: 'skyway', name: 'SKYWAY', blurb: 'LOOP · THE EXPRESSWAY · 240 M UP · ACROSS THE DISTRICTS',
   km: Math.round(loopLength(skyPath) / 100) / 10, loop: skyPath,
-  gateEvery: 6000, gateHalf: 120, clearance: 300, wear: 0, tightR: 1300, brakeAhead: true,
+  gateEvery: 6000, gateHalf: 120, clearance: 300, wear: 0, tightR: 1300, brakeAhead: true, bendWide: 1.4,
   jumps: [], whoops: [], padEvery: 8000, spireGap: () => null, rockGateP: 0, seed: 227, sections: [],
 }
 /** YAKOU: BULLET LINE — 80 km down avenue 80 beside the pearl express's viaduct, from the old town into the rain
@@ -966,6 +969,8 @@ export interface Checkpoint {
   tx: number; tz: number
   /** Polyline index. */
   i: number
+  /** Its half-width (m): the course's gateHalf, wider in a tight bend where the course asks (CourseDef.bendWide). */
+  half: number
 }
 
 export interface Pad { x: number; z: number; tx: number; tz: number }
@@ -1092,12 +1097,15 @@ export class Course {
 
     // Gates: the start, one every ~5 km, the finish.
     const K0 = Math.round(raceLen / def.gateEvery) + 1
+    /** Gates in a tight bend (CourseDef.bendWide). */
+    const bendGates = new Set<number>()
     let gi: number[] = []
     for (let k = 0; k < K0; k++) gi.push(k === K0 - 1 ? finishI : startI + Math.round((k * raceLen) / (K0 - 1) / STEP))
     // The tight turns of a loop each get three gates through them — entry, apex, exit — so the
     // bend is laid out in front of you; the regular gates near them stand aside.
     if (def.loop) {
       const tightR = def.tightR ?? 1400
+      bendGates.clear()
       const W = 8
       const radiusAt = (i: number) => {
         const [ax, az] = this.tangent(i - W), [bx, bz] = this.tangent(i + W)
@@ -1118,6 +1126,7 @@ export class Course {
       for (const [r0, r1] of runs) {
         const len = r1 - r0
         const g3 = [r0 + Math.round(len * 0.15), Math.round((r0 + r1) / 2), r1 - Math.round(len * 0.15)]
+        for (const g of g3) bendGates.add(g)
         gi = gi.filter((i, k) => k === 0 || i === finishI || i < r0 - 1500 / STEP || i > r1 + 1500 / STEP)
         gi.push(...g3)
       }
@@ -1134,7 +1143,7 @@ export class Course {
     const K = gi.length
     for (const i of gi) {
       const [tx, tz] = this.tangent(i)
-      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0 })
+      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1) })
     }
 
     // Jumps: big mounds on the line, a few beside it (a choice of line); a few runs of whoops.
@@ -1240,7 +1249,7 @@ export class Course {
       let hmax = -1e9
       for (const side of [-1, 1]) {
         // Normal to the right: (tz, -tx).
-        const x = c.x + c.tz * this.gateHalf * side, z = c.z - c.tx * this.gateHalf * side
+        const x = c.x + c.tz * c.half * side, z = c.z - c.tx * c.half * side
         const g = groundH(x, z)
         hmax = Math.max(hmax, g)
         towers.setMatrixAt(k * 2 + (side > 0 ? 1 : 0), m.compose(v.set(x, g - 4, z), q, sTall))
@@ -1250,7 +1259,7 @@ export class Course {
           this.towerLights.setMatrixAt(k * 4 + (side > 0 ? 2 : 0) + (off > 0 ? 1 : 0), m.compose(v.set(lx, g - 4, lz), q, sTall))
         }
       }
-      this.beamMesh.setMatrixAt(k, m.compose(v.set(c.x, hmax + 132 * this.gateTall, c.z), q, s.set(1, this.gateTall, this.gateTall)))
+      this.beamMesh.setMatrixAt(k, m.compose(v.set(c.x, hmax + 132 * this.gateTall, c.z), q, s.set((c.half * 2 + 11) / (this.gateHalf * 2 + 11), this.gateTall, this.gateTall)))
       s.set(1, 1, 1)
     }
     for (const im of [towers, this.towerLights, this.beamMesh]) { im.frustumCulled = false; this.group.add(im) }
@@ -1769,12 +1778,12 @@ export class Course {
     if (this.towerLights.instanceColor) this.towerLights.instanceColor.needsUpdate = true
     const c = this.cps[next]
     if (c) {
-      const g = Math.max(groundH(c.x + c.tz * this.gateHalf, c.z - c.tx * this.gateHalf), groundH(c.x - c.tz * this.gateHalf, c.z + c.tx * this.gateHalf))
+      const g = Math.max(groundH(c.x + c.tz * c.half, c.z - c.tx * c.half), groundH(c.x - c.tz * c.half, c.z + c.tx * c.half))
       this.curtain.position.set(c.x, g + 62 * this.gateTall, c.z)
-      this.curtain.scale.set(1, this.gateTall, 1)
+      this.curtain.scale.set(c.half / this.gateHalf, this.gateTall, 1)
       for (let j = 0; j < 2; j++) {
         const sd = j === 0 ? 1 : -1
-        const x = c.x + c.tz * this.gateHalf * sd, z = c.z - c.tx * this.gateHalf * sd
+        const x = c.x + c.tz * c.half * sd, z = c.z - c.tx * c.half * sd
         this.pillars[j].position.set(x, groundH(x, z), z)
       }
       this.curtain.rotation.set(0, Math.atan2(c.tx, c.tz), 0)
@@ -1785,7 +1794,7 @@ export class Course {
     const c2 = next >= 0 ? this.cps[next + 1] : undefined
     if (c2) for (let j = 0; j < 2; j++) {
       const sd = j === 0 ? 1 : -1
-      const x = c2.x + c2.tz * this.gateHalf * sd, z = c2.z - c2.tx * this.gateHalf * sd
+      const x = c2.x + c2.tz * c2.half * sd, z = c2.z - c2.tx * c2.half * sd
       this.pillars[2 + j].position.set(x, groundH(x, z), z)
     }
     for (let j = 0; j < 4; j++) this.pillars[j].visible = j < 2 ? !!c : !!c2

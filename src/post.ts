@@ -119,7 +119,7 @@ const FINAL = {
       }
 
       // Radial blur: strength grows with r², so the middle (where you aim) stays sharp.
-      float amt = uBlur * smoothstep(0.16, 0.85, r) * r;
+      float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r;
       // (Cost: the old loop read 36 texels a pixel at full Retina resolution. Now the middle, where
       // there is no blur, reads 3; the edges read 8 for the blur + 2 for the fringe.)
       vec2 ca = d * uAberr * r * 2.0;
