@@ -161,7 +161,7 @@ export function balloonsNear(list: Balloon[], clock: () => number, x: number, z:
     if (dx * dx + dz * dz > reach * reach) continue
     let o = out[n]
     if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-    o.x = b.x; o.z = b.z; o.cr = b.r * 0.55; o.big = true; o.wall = false; o.fixedI = -1
+    o.x = b.x; o.z = b.z; o.cr = b.r * 0.55; o.big = true; o.wall = false; o.soft = false; o.fixedI = -1
     n++
   }
   return n

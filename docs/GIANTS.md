@@ -58,3 +58,28 @@ frozen frames along the run; critics on art and on code and play; IDEAL, ROGUE a
 - **The tunnel:** a narrow solid tube at Mach 10 — its mouth must funnel, its walls glance (never stop) a craft.
 - **Readability:** dark under the roof; the line, the gates and the rivals must read in the gloom.
 - **Performance:** hundreds of giant trunks and crowns: instanced, culled, low-poly with the detail in the shader.
+
+## Round 1 (critics, 2026-12-08)
+
+Art critic: not delivered — a dirt boulevard through a park of stubby conifers under open sky: no roof, the haze
+backwards (a low band from outside, muddy olive inside), no peak of scale, the fallen giants invisible, the hollow a
+stone culvert, rock-like flat-shaded material, a ploughed-field floor. Code critic: the fallen giants launched half the
+field (a sqrt ridge with a vertical foot), their meshes turned off their ridges, the hollow wrecked one or two a race
+and was an invisible wall at any height in FREE ROAM and HUNT, trunks shattered like spires, the grove's floor, haze and
+shade a band round the planet, ~4× GREENWAY's triangles. What changed:
+
+- **The fallen giants** a berm H·e^(−u²) (r 85) with a dip 26 m deep 60 m past its crest (the course mounds' shape):
+  ~80% of the field flies each, 2.5–3.7 s; their meshes built to that profile, square to it; at 15, 22.5 and 54 km
+  (none lands its flights at the hollow's mouth).
+- **The hollow** smooth, charred inside; its shell glances (`Obstacle.soft`: never a wreck — at 2° into it at Mach 9.6 a
+  wall's limit wrecked whoever brushed it); gone with the course and over its top.
+- **Trunks unbreakable** (`addFixed` `unbreakable`); redwood proportions (15–19× as tall as wide, tapering 0.3); smooth
+  bark and foliage with a fill (`crustMat`); crowns at a quarter of their triangles; the grove 1.8 km deep.
+- **The vault:** boughs from the first rank reaching in over the nave at 0.6 and 0.72 of their height, 280–460 m long —
+  a roof with gaps of sky; off the minimap (drawn by the scene).
+- **Titans** 0.9–1.4 km tall well off the line: the grove's mouth, the deep grove, the clearing.
+- **Light:** the haze warm gold and only while you are in the grove; the shafts every ~1 km, half on the line, 60–140
+  m wide, twice as strong; the floor, haze and shade by the grove's width and with the course on.
+- **Measured:** 0 wrecks at default (2 at hard: a swing to −448 m, one past the hollow).
+- **Still open:** the boughs' edges jagged; root plates and snapped tops for the fallen giants; a crack of sun in the
+  hollow; the clearing ringed with giants; the near ground's ripples under the grove.

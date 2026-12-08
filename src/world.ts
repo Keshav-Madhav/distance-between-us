@@ -1240,12 +1240,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // GIANTS (docs/GIANTS.md): under the grove, its floor — red-brown needle litter deep in drifts, ferns in sweeps,
         // sorrel green in the light; the meadow's grass outside it.
         {
-          float inG = smoothstep(${(GI.span[0] - 1200).toFixed(1)}, ${GI.span[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${GI.span[1].toFixed(1)}, ${(GI.span[1] + 1200).toFixed(1)}, p.y));
+          float inG = smoothstep(${(GI.span[0] - 1200).toFixed(1)}, ${GI.span[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${GI.span[1].toFixed(1)}, ${(GI.span[1] + 1200).toFixed(1)}, p.y)) * (1.0 - smoothstep(2200.0, 3000.0, abs(p.x - giLineXG(p.y))));
           if (inG > 0.0) {
             float fa = fbmT(p * 0.006 + 2.0), fb = fbmT(p * 0.03 + 7.0), fc = fbmT(p * 0.11 + 1.0);
             vec3 needles = mix(vec3(0.32, 0.17, 0.09), vec3(0.22, 0.12, 0.07), fb) * (0.85 + 0.3 * fc);
             vec3 fern = mix(vec3(0.12, 0.22, 0.07), vec3(0.2, 0.32, 0.1), fc);
-            vec3 floorC = mix(needles, fern, smoothstep(0.45, 0.62, fa) * 0.85);
+            // (A fern carpet over half the floor and more: at a fifth it read as a ploughed field.)
+            vec3 floorC = mix(needles, fern, smoothstep(0.3, 0.48, fa) * 0.85);
             floorC = mix(floorC, vec3(0.3, 0.42, 0.14), smoothstep(0.62, 0.72, fb) * 0.4);
             alb = mix(alb, floorC, inG);
           }
@@ -2901,6 +2902,8 @@ export interface Obstacle {
   big: boolean
   /** A gorge wall (src/canyon.ts): not `big` (a race glances along it), but a mountain all the same. */
   wall?: boolean
+  /** Glanced off, never a wreck (GIANTS' hollow: at 2° into it at Mach 9.6 a wall's 110 m/s limit wrecked whoever brushed it). */
+  soft?: boolean
   /** A course rock's index in World's fixed list (≥ 0), so a crash can break it; −1 for anything else. */
   fixedI?: number
 }
@@ -2950,7 +2953,7 @@ export class World {
     if (f) await f(pause)
   }
   /** Fixed rocks (the course's spires): not wrapped, always there. */
-  private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean; gone?: boolean; set?: StaticSet; si?: number }[] = []
+  private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean; gone?: boolean; set?: StaticSet; si?: number; solidAlways?: boolean }[] = []
   spikeMat: THREE.MeshStandardMaterial | null = null
   private fixedProf: Profile = () => 1
   private pebbles: THREE.InstancedMesh | null = null
@@ -3401,7 +3404,7 @@ export class World {
   get courseOn(): boolean { return this.courseRocks.visible }
   set courseOn(v: boolean) { this.courseRocks.visible = v }
   /** The course's own obstacles (its spires — `look` another shape: AVALANCHE's seracs, src/icefall.ts). */
-  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean; mat?: THREE.Material }): void {
+  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean; mat?: THREE.Material; unbreakable?: boolean }): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
     // (None on a course without spires — YAKOU's: its world has no rock shapes built at all.)
     if (!list.length) return
@@ -3411,7 +3414,7 @@ export class World {
     list.forEach((o, i) => {
       const yaw = (i * 2.399) % 6.283
       const by = groundH(o.x, o.z) - (look?.sink ?? 0.06) * o.h - 3
-      this.fixed.push({ ...o, yaw, by, prof })
+      this.fixed.push({ ...o, yaw, by, prof, solidAlways: !!look?.unbreakable })
       mats.push(new THREE.Matrix4().compose(v.set(o.x, by, o.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), sc.set(o.r, o.h, o.r)))
       at.push(o.x, o.z, o.r * 1.8 + o.h * 0.5, o.h)
     })
@@ -3517,7 +3520,7 @@ export class World {
   /** Course rock i as placed (x, z, radius, height, base height). */
   fixedAt(i: number): { x: number; z: number; r: number; h: number; by: number } | undefined { return this.fixed[i] }
   /** A course spire — not a mesa or a butte — that a hard enough crash can break. */
-  breakable(i: number): boolean { const it = this.fixed[i]; return !!it && !it.gone && it.r < 50 }
+  breakable(i: number): boolean { const it = this.fixed[i]; return !!it && !it.gone && it.r < 50 && !it.solidAlways }
   /** Break course spire i: gone from the scene and from every collision until restoreFixed(). */
   breakFixed(i: number): { x: number; z: number; r: number; h: number; by: number } | null {
     const it = this.fixed[i]
@@ -3711,7 +3714,7 @@ export class World {
         const cr = it.r * w.prof(Math.atan2(lz, lx), Math.max(0, t)) * 0.97
         let o = out[n]
         if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-        o.x = it.x; o.z = it.z; o.cr = cr; o.big = w.big; o.wall = false; o.fixedI = -1
+        o.x = it.x; o.z = it.z; o.cr = cr; o.big = w.big; o.wall = false; o.soft = false; o.fixedI = -1
         n++
       }
     }
@@ -3737,7 +3740,7 @@ export class World {
       const cr = it.r * it.prof(Math.atan2(dx * s + dz * c, dx * c - dz * s), Math.max(0, t)) * 0.97
       let o = out[n]
       if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-      o.x = it.x; o.z = it.z; o.cr = cr; o.big = it.big ?? true; o.wall = false; o.fixedI = fi
+      o.x = it.x; o.z = it.z; o.cr = cr; o.big = it.big ?? true; o.wall = false; o.soft = false; o.fixedI = fi
       n++
     }
     return n

@@ -572,7 +572,10 @@ function bvH(x: number, z: number, h: number): number {
 export const GIANTS = COURSE_ID === 'giants'
 export const GI = {
   span: [9000, 62000] as [number, number],
-  logs: [[22000, 26, 700, 42], [33000, 30, 650, 46], [46000, 28, 750, 44]] as [number, number, number, number][],
+  // (A berm H·e^(−u²) along the run, r 85, and a dip 26 m deep 60 m past its crest — the course mounds' shape that
+  //  launches at Mach 10: a sqrt ridge with a vertical foot launched half the field and hopped the rest. At 15, 22.5
+  //  and 54 km: the one at 33 km landed its flights in the hollow giant's mouth — the code critic.)
+  logs: [[15000, 36, 700, 85], [22500, 38, 650, 85], [54000, 37, 750, 85]] as [number, number, number, number][],
   // (On the straightest stretch, 13 km round: at 36.5 km, in a 7.8 km bend, the field cut the corner and slid along its
   //  outside.)
   hollow: [41500, 42600, 120] as [number, number, number],
@@ -591,9 +594,9 @@ function giLogs(x: number, z: number): number {
   const d = x - giLineX(z)
   for (const [lz, H, half, r] of GI.logs) {
     const dz = z - lz
-    if (dz > r * 1.2 || dz < -r * 1.2) continue
-    const u = dz / r, along = Math.max(0, 1 - u * u)
-    add = Math.max(add, H * Math.sqrt(along) * (1 - smooth(half * 0.8, half, Math.abs(d))))
+    if (dz > r * 3 || dz < -r * 3) continue
+    const u = dz / r, q = (dz - 60) / 55
+    add += (H * Math.exp(-u * u) - 26 * Math.exp(-q * q)) * (1 - smooth(half * 0.8, half, Math.abs(d)))
   }
   return add
 }
@@ -779,7 +782,7 @@ float giShaftG(vec2 p) { float l = 0.0; for (int i = 0; i < 16; i++) { vec4 s = 
 float giLineXG(float z) { return ${GI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float giLogsG(vec2 p) {
   float add = 0.0, d = p.x - giLineXG(p.y);
-  ${GI.logs.map(([lz, H, half, r]) => `{ float dz = p.y - ${lz.toFixed(1)}; if (abs(dz) < ${(r * 1.2).toFixed(1)}) { float u = dz / ${r.toFixed(1)}; add = max(add, ${H.toFixed(1)} * sqrt(max(0.0, 1.0 - u * u)) * (1.0 - smoothstep(${(half * 0.8).toFixed(1)}, ${half.toFixed(1)}, abs(d)))); } }`).join('\n  ')}
+  ${GI.logs.map(([lz, H, half, r]) => `{ float dz = p.y - ${lz.toFixed(1)}; if (abs(dz) < ${(r * 3).toFixed(1)}) { float u = dz / ${r.toFixed(1)}, q = (dz - 60.0) / 55.0; add += (${H.toFixed(1)} * exp(-u * u) - 26.0 * exp(-q * q)) * (1.0 - smoothstep(${(half * 0.8).toFixed(1)}, ${half.toFixed(1)}, abs(d))); } }`).join('\n  ')}
   return add;
 }` : ''}
 ${SULPH ? `// SULPHUR SPRINGS: the basin (terrain.ts suLineX, suT, suS, suFloor, suRaw, the same, term for term). gSuDepth: how
@@ -1385,6 +1388,8 @@ bool worldCut(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.3, 0.75); }
 /** The ground itself: it has already become the planet's colour by its rim; cut only there. */
 bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
 uniform float uMapView;
+${GIANTS ? `// GIANTS: its line (terrain.ts giLineX; its own copy here, as suTS).
+float giLineXS(float z) { return ${GI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }` : ''}
 ${SULPH ? `// SULPHUR SPRINGS: the basin's radius (terrain.ts suT; its own copy here: this chunk is drawn without the terrain's).
 float suTS(vec2 p) { float lx = ${SU_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; float d = (p.x - lx) / ${SU.rx.toFixed(1)}, e = (p.y - ${SU.cz.toFixed(1)}) / ${SU.rz.toFixed(1)}; return sqrt(d * d + e * e); }` : ''}
 #if defined(CFOREST) || defined(GIANTS) || defined(BALLOONS)
@@ -1457,13 +1462,15 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   }
   #endif
   #ifdef GIANTS
-  // GIANTS: under the roof the air is hazed gold-green — the far trunks stand back in it rank on rank (by where the
-  // point is: in the grove, under its roof).
+  // GIANTS: inside the grove the air is hazed warm gold — the far trunks stand back in it rank on rank and the nave ends
+  // in a door of light. Only from inside it (keyed to where the point is, from the meadow the grove faded into a low
+  // band, and inside it was a muddy olive — the art critic).
   {
-    float g = smoothstep(${(GI.span[0] - 1500).toFixed(1)}, ${GI.span[0].toFixed(1)}, wpos.z) * (1.0 - smoothstep(${GI.span[1].toFixed(1)}, ${(GI.span[1] + 1500).toFixed(1)}, wpos.z));
-    g *= 1.0 - smoothstep(180.0, 320.0, wpos.y);
-    float hz = (1.0 - exp(-dist * 0.00042)) * g * (1.0 - uMapView);
-    res = mix(res, vec3(0.5, 0.52, 0.4) * (0.55 + 0.35 * uSunK), hz * 0.6);
+    float cz = cameraPosition.z, cx = cameraPosition.x - giLineXS(cz);
+    float cin = smoothstep(${(GI.span[0] - 800).toFixed(1)}, ${(GI.span[0] + 800).toFixed(1)}, cz) * (1.0 - smoothstep(${(GI.span[1] - 800).toFixed(1)}, ${(GI.span[1] + 800).toFixed(1)}, cz)) * (1.0 - smoothstep(2000.0, 2800.0, abs(cx))) * (1.0 - smoothstep(300.0, 520.0, cameraPosition.y));
+    float g = cin * (1.0 - smoothstep(380.0, 620.0, wpos.y));
+    float hz = (1.0 - exp(-dist * 0.00038)) * g * (1.0 - uMapView);
+    res = mix(res, vec3(0.98, 0.86, 0.6) * (0.6 + 0.35 * uSunK), hz * 0.62);
   }
   #endif
   #ifdef SULPH

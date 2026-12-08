@@ -846,7 +846,7 @@ export class Player {
       // Hard into rock: not a deflection — a wreck. Off the race, only a real hit: more than 300 m/s into a big
       // rock (a shallow one at Mach 5 scrapes; walls and trackside blocks only ever glance you off). In a race
       // (raceRules) anything but a slow touch: 80 m/s into a rock, 110 into a gorge wall, 200 into a block.
-      const lim = this.raceRules ? (o.big ? 80 : o.wall ? 110 : 200) : o.big ? 300 : Infinity
+      const lim = o.soft ? Infinity : this.raceRules ? (o.big ? 80 : o.wall ? 110 : 200) : o.big ? 300 : Infinity
       if (-vn > lim && this.ghost <= 0 && !this.unwreckable && !this.onRockFree) {
         this.scrapeAt.set(o.x + nx * o.cr, this.pos.y - 0.5, o.z + nz * o.cr)
         // Hard enough (over ~1,200 m/s into it, Mach 3.5) a course spire does not survive it: it shatters and

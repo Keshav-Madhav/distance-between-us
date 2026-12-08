@@ -40,7 +40,7 @@ import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { BALLOONS, bvRise, CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
-import { crownGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
+import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
@@ -552,6 +552,7 @@ const dropAt: THREE.Vector3[] = []
 const wakeAdapt: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3; vel: THREE.Vector3; speed: number; water: number; airborne: boolean; dead: boolean }[] = []
 let sulphurSteam: SteamColumns | null = null
 let groveShafts: Shafts | null = null
+const shaftPick: [number, number][] = []
 let balloonsView: BalloonsView | null = null
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
@@ -577,14 +578,16 @@ if (course.def.mountain) {
   // GIANTS (src/giants.ts): the giants standing in the nave — the course's towers, 2.6× a spire's height, solid; the
   // grove either side (decoration) and every crown, a roof high over the line; the fallen giants on their ridges; the
   // hollow giant over the line; the shafts of sun.
-  const mat = world.chimneyMat(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), sc = new THREE.Vector3()
+  // (Smooth bark and foliage with a fill in their shade: flat-shaded, the giants read as sandstone and cork.)
+  const mat = world.crustMat(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), sc = new THREE.Vector3()
   // The giants in the nave: the course's towers, in course.rocks (the AI's way round them, by course index).
   // (No giants standing in the aisle: dodging one, the rivals' lanes widened to 280 m — into the colonnade; ten wrecks a
   //  race. The colonnade close either side is the threading.)
   const naveG = course.rocks
   const grove = layoutGrove(courseDef.seed, 400)
   // The colonnade and the grove near the line: solid (World.near); the rest, decoration.
-  world.addFixed(grove.filter((t) => t.solid), { geo: trunkGeometry(13), prof: trunkProf, sink: 0.02, mat })
+  // (Unbreakable: a Mach 6 hit shattered a 166 m trunk like a spire and left its crown floating — the code critic.)
+  world.addFixed(grove.filter((t) => t.solid), { geo: trunkGeometry(13), prof: trunkProf, sink: 0.02, mat, unbreakable: true })
   const tm: THREE.Matrix4[] = [], ta: number[] = [], cm: THREE.Matrix4[] = [], ca: number[] = []
   for (const t of grove.filter((g) => !g.solid)) {
     const gy = groundH(t.x, t.z)
@@ -594,27 +597,53 @@ if (course.def.mountain) {
   // The crowns: a redwood's — foliage up the top 45% of each trunk to its tip, a narrow spire; the grove's roof is
   // where they crowd.
   for (const t of [...grove, ...naveG]) {
-    const gy = groundH(t.x, t.z), ch = t.h * 0.5, cy = gy + t.h * 0.55
+    const gy = groundH(t.x, t.z), ch = t.h * 0.42, cy = gy + t.h * 0.62
     cm.push(new THREE.Matrix4().compose(v3.set(t.x, cy, t.z), q.setFromAxisAngle(up, t.z * 0.011), sc.set(ch, ch, ch)))
     ca.push(t.x, t.z, ch * 0.6, t.h)
   }
   world.addDecor(trunkGeometry(9), tm, ta, mat)
   world.addDecor(crownGeometry(4), cm, ca, mat)
+  // The vault: boughs from each giant of the first rank reaching in over the nave at ~0.6–0.72 of its height, 280–460 m
+  // long — off the minimap (drawn by the scene, not the world's group: the map draws every one of those).
+  {
+    // (In 4 km chunks, each culled whole by the view: as one mesh the grove's whole vault was drawn every frame — +1.2 ms on
+    //  HIGH.)
+    const first = grove.filter((t) => t.solid && Math.abs(t.x - giLineX(t.z)) < 520)
+    const bgeo = boughGeometry(7), CH = 4000
+    for (let z0 = GI.span[0]; z0 < GI.span[1]; z0 += CH) {
+      const these = first.filter((t) => t.z >= z0 && t.z < z0 + CH)
+      if (!these.length) continue
+      const bm = new THREE.InstancedMesh(bgeo, mat, these.length * 2)
+      let k = 0
+      for (const t of these) {
+        const side = Math.sign(giLineX(t.z) - t.x), gy = groundH(t.x, t.z)
+        for (const f of [0.6, 0.72]) {
+          const len = 280 + ((t.x * 0.37 + t.z * 0.11 + f * 100) % 180 + 180) % 180
+          q.setFromAxisAngle(up, side > 0 ? 0 : Math.PI)
+          bm.setMatrixAt(k++, new THREE.Matrix4().compose(v3.set(t.x, gy + t.h * f, t.z + (f - 0.66) * 120), q, sc.set(len, len * 0.9, len)))
+        }
+      }
+      bm.count = k
+      bm.computeBoundingSphere()
+      scene.add(bm)
+    }
+  }
   // The fallen giants: logs lying across the line on their ridges (terrain.ts giLogs: their tops the ground's).
   const lm: THREE.Matrix4[] = [], la: number[] = []
+  // (Square to their ridges — along world x, as terrain.ts lays them: turned to the line they stood 24–60 m off them.)
   for (const [lz, H, half, r] of GI.logs) {
-    const lx = giLineX(lz), base = groundH(lx, lz + r * 1.3), dx = giLineX(lz + 50) - giLineX(lz - 50)
-    q.setFromAxisAngle(up, Math.atan2(dx, 100))
-    lm.push(new THREE.Matrix4().compose(v3.set(lx, base, lz), q, sc.set(half * 1.15, H, r)))
+    const lx = giLineX(lz), base = groundH(lx, lz - r * 2.6)
+    q.identity()
+    lm.push(new THREE.Matrix4().compose(v3.set(lx, base, lz), q, sc.set(half * 0.95, H, r)))
     la.push(lx, lz, half * 1.2, H)
   }
-  world.addDecor(logGeometry(false), lm, la, mat)
+  world.addDecor(logGeometry(), lm, la, world.crustMat())
   // The hollow giant: along the line, its floor the ground, its walls solid (hollowNear).
   {
     const [z0, z1, R] = GI.hollow, zc = (z0 + z1) / 2, xc = giLineX(zc), dx = giLineX(z1) - giLineX(z0)
     q.setFromAxisAngle(up, -Math.PI / 2 + Math.atan2(dx, z1 - z0))
-    world.addDecor(logGeometry(true), [new THREE.Matrix4().compose(v3.set(xc, groundH(xc, zc), zc), q, sc.set((z1 - z0) / 2, R / 0.88, R / 0.88))], [xc, zc, (z1 - z0) * 0.6, R], world.chimneyMat(true))
-    world.ruinsNear = hollowNear
+    world.addDecor(hollowGeometry(), [new THREE.Matrix4().compose(v3.set(xc, groundH(xc, zc), zc), q, sc.set((z1 - z0) / 2, R / 0.88, R / 0.88))], [xc, zc, (z1 - z0) * 0.6, R], world.chimneyMat(true))
+    world.ruinsNear = (x, z, y, range, out, n) => hollowNear(x, z, y, range, out, n, world.courseOn)
   }
   groveShafts = new Shafts(scene, courseDef.seed)
 } else if (BALLOONS) {
@@ -5940,9 +5969,14 @@ function frame(now: number): void {
     groveShafts.update(time)
     const U = MOUND_U.uShaft.value, cx = camera.position.x, cz = camera.position.z, sp = groveShafts.spots
     let n = 0
-    for (const [x, z, r] of sp) { if (n >= U.length) break; if (Math.abs(z - cz) < 6000 && Math.abs(x - cx) < 4000) U[n++].set(x, z, r, 1) }
+    // (The nearest 16: the first 16 in z put 10 behind you.)
+    shaftPick.length = 0
+    for (let i = 0; i < sp.length; i++) { const d = Math.abs(sp[i][1] - cz) + Math.abs(sp[i][0] - cx) * 0.5; if (d < 7000) shaftPick.push([d, i]) }
+    shaftPick.sort((a, b) => a[0] - b[0])
+    for (const [, i] of shaftPick) { if (n >= U.length) break; U[n++].set(sp[i][0], sp[i][1], sp[i][2], 1) }
     for (; n < U.length; n++) U[n].set(0, 0, 0, 0)
-    const inG = THREE.MathUtils.smoothstep(cz, GI.span[0] - 800, GI.span[0] + 800) * (1 - THREE.MathUtils.smoothstep(cz, GI.span[1] - 800, GI.span[1] + 800)) * (1 - THREE.MathUtils.smoothstep(camera.position.y, 180, 320))
+    // (In the grove only — by the line too, and with the course on: by z alone it was a 55 km band round the planet.)
+    const inG = (world.courseOn ? 1 : 0) * THREE.MathUtils.smoothstep(cz, GI.span[0] - 800, GI.span[0] + 800) * (1 - THREE.MathUtils.smoothstep(cz, GI.span[1] - 800, GI.span[1] + 800)) * (1 - THREE.MathUtils.smoothstep(camera.position.y, 260, 480)) * (1 - THREE.MathUtils.smoothstep(Math.abs(cx - giLineX(cz)), 2000, 2800))
     const sk = 1 - 0.66 * inG
     MOUND_U.uSunK.value = sk
     if (sunBase < 0) sunBase = world.sunLight.intensity
