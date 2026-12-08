@@ -41,6 +41,7 @@ import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { MOUND_U, STORM } from './terrain'
 import { Storm } from './storm'
+import { Rain } from './rain'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
@@ -1121,6 +1122,7 @@ const sound = new Sound()
 // THUNDERHEAD's lightning (src/storm.ts): its thunder from the strike, late by the distance.
 const storm = STORM ? new Storm(scene, courseDef.seed) : null
 if (storm) storm.onStrike = (d, pan) => sound.thunder(d, pan)
+const rain = STORM ? new Rain(scene, 1400) : null
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
 const input = new Input()
 const player = new Player()
@@ -5578,6 +5580,7 @@ function frame(now: number): void {
     const i = Math.max(0, Math.min(course.n - 1, me.idx)), [tx, tz] = course.tangent(i)
     storm.update({ clock: mode === 'race' ? race.clock - Math.max(0, race.countdown) : time, cam: camera.position, px: player.pos.x, pz: player.pos.z, tx, tz })
   }
+  if (rain) { rain.setCount(tier === 'low' ? 500 : tier === 'medium' ? 900 : 1400); rain.update(camera.position, player.vel, time) }
   if (avalCloud || course.def.chase) {
     // (On the grid too: it breaks away above it as the grid forms — race.ts avalOnGrid.)
     const on = mode === 'race' && !!race.aval
