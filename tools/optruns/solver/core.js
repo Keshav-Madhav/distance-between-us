@@ -384,7 +384,8 @@
           }
           if (P.hull < h0) pen += (h0 - P.hull) * (MPC.hullPen ?? 100)
           if (g.snap().missedCount > miss0) pen += 1e6
-          const prog = me.finished ? 1e8 - me.finishTime * 1e5 : R.proj(P.pos.x, P.pos.z, s2.sCur) + Wv * P.speed
+          // (Caught by the snow or the train ends the race too: never a finish — the worst outcome there is.)
+        const prog = me.finished ? (me.buried !== undefined ? -1e9 : 1e8 - me.finishTime * 1e5) : R.proj(P.pos.x, P.pos.z, s2.sCur) + Wv * P.speed
           const sc = prog - pen
           if (sc > bestS) { bestS = sc; bestK = k }
         }
@@ -398,7 +399,7 @@
     g.force(null)
     race.ev.pad = op
     const missed = g.snap().missedCount - m0
-    return { time: me.finished ? +me.finishTime.toFixed(3) : null, missed, passed: me.passed, K, pads, maxLat: Math.round(maxLat * 10) / 10, crashes, hurt: Math.round(hurt), top: +(P.topMach ?? 0).toFixed(2), nobs: PL.nobs, nodes: PL.N, dropped: PL.dropped, polyFix: PL.polyFix, evs: evs.slice(0, 12), steps, ms: Math.round(performance.now() - t0) }
+    return { time: me.finished && me.buried === undefined ? +me.finishTime.toFixed(3) : null, missed, passed: me.passed, K, pads, maxLat: Math.round(maxLat * 10) / 10, crashes, hurt: Math.round(hurt), top: +(P.topMach ?? 0).toFixed(2), nobs: PL.nobs, nodes: PL.N, dropped: PL.dropped, polyFix: PL.polyFix, evs: evs.slice(0, 12), steps, ms: Math.round(performance.now() - t0) }
   }
   window.SOLV = { run, survey, bounds, plan, GORGE }
 })()

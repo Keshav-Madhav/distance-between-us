@@ -912,7 +912,8 @@ MEDAL_H.aurora = 140
  * Each course's IDEAL time: the fastest run a human could input (WASD + Shift, every key held >= 0.1 s, every
  * gate, on the track) — found by tools/optruns/solver, bench-verified, the RACING LINE in public/lines/.
  */
-export const IDEAL_T: Record<string, number> = {'caldera': 43.88, 'canyon': 23.92, 'circuit': 48.72, 'drag': 45.15, 'dry-river': 29.52, 'faultline': 30.27, 'frostline': 49.25, 'greenway': 43.65, 'icecave': 27.28, 'icefall': 41.53, 'magma': 22.72, 'mistriver': 26.92, 'obsidian': 39.33, 'oval': 55.12, 'riverrun': 27.77, 'sprint': 45.67, 'timberline': 37.15, 'understory': 38.77, 'whiteout': 28.37, 'whitewater': 22.13}
+// (YAKOU's six from the solver, 2026-12-08 — bench-verified, human-drivable; SENBON, SKYWAY, AVALANCHE, LAST TRAIN to come.)
+export const IDEAL_T: Record<string, number> = {'caldera': 43.88, 'canyon': 23.92, 'circuit': 48.72, 'drag': 45.15, 'dry-river': 29.52, 'faultline': 30.27, 'frostline': 49.25, 'greenway': 43.65, 'icecave': 27.28, 'icefall': 41.53, 'magma': 22.72, 'mistriver': 26.92, 'obsidian': 39.33, 'oval': 55.12, 'riverrun': 27.77, 'sprint': 45.67, 'timberline': 37.15, 'understory': 38.77, 'whiteout': 28.37, 'whitewater': 22.13, 'neon': 24.6, 'scramble': 47.5, 'lantern': 16.78, 'mirror': 22.48, 'rainline': 48.85, 'bullet': 22.45}
 /** Medal times (gold, silver, bronze) as multiples of IDEAL — the same bar on every course (2026-11-26). Set so a
  *  practised player takes silver comfortably and gold with a little more practice; a near-perfect gold
  *  discouraged. (They were from estimated human times, uneven: gold sat 11% off perfect on DRAG, 85% on SPRINT.) */

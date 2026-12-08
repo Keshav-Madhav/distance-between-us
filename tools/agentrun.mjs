@@ -145,7 +145,7 @@ if (cmd === 'export') {
       if (me.finished) break
       if (st % YIELD === 0) await new Promise((r) => setTimeout(r, 0))
     }
-    return { fired, line: { s: S, pose }, counted: me.finished, time: me.finished ? +me.finishTime.toFixed(3) : null, gatesTotal: g.race.K, passed: me.passed, missedGates: missed - m0, topMach: top, steps: st, gates, events: events.filter((e) => e.what !== 'airborne').concat(events.filter((e) => e.what === 'airborne').slice(0, 40)), trace }
+    return { fired, line: { s: S, pose }, counted: me.finished && me.buried === undefined, time: me.finished && me.buried === undefined ? +me.finishTime.toFixed(3) : null, gatesTotal: g.race.K, passed: me.passed, missedGates: missed - m0, topMach: top, steps: st, gates, events: events.filter((e) => e.what !== 'airborne').concat(events.filter((e) => e.what === 'airborne').slice(0, 40)), trace }
   }, [flat, +(process.env.YIELD ?? 2)])
   const { line, fired, ...out } = rep
   // --taps out.json: the same run with every held dodge turned into a tap on the step it fired.
