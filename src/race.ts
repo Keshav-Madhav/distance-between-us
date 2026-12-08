@@ -12,7 +12,7 @@ import { bump, Player, type Controls } from './player'
 import type { World } from './world'
 import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
 import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
-import { FALL, layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
+import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 const _aim = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _eul = new THREE.Euler()
@@ -240,8 +240,9 @@ export class Race {
           const mid = -(T.lat0 + T.lat1) / 2, half = (T.lat1 - T.lat0) / 2
           for (const i of T.is) {
             const [tx, tz] = c.tangent(i)
-            // (r: the AI reads a spire's footprint as r·1.8 — the fallen length's half-width, exactly.)
-            add.push({ rk: { x: c.px[i] - tz * mid, z: c.pz[i] + tx * mid, r: half / 1.8, h: 12, i: -1e9, lat: mid }, i, k })
+            // (r: the AI reads a spire's footprint as r·1.8 — the fallen length's half-width and 45 m more: the craft's own
+            //  width, and at Mach 7 its lane drifts tens of metres off its aim — with 30 the field still clipped the crown.)
+            add.push({ rk: { x: c.px[i] - tz * mid, z: c.pz[i] + tx * mid, r: (half + 45) / 1.8, h: 12, i: -1e9, lat: mid }, i, k })
           }
         })
         add.sort((a, b) => a.i - b.i)
@@ -478,13 +479,14 @@ export class Race {
    *  left behind if you burn past its top). Its own momentum: ~2.6 Mach a second, twice that off the line (slower,
    *  your launch left it a kilometre and more behind). */
   /** THUNDERHEAD's storm trees: each struck as the leader comes within STRIKE_AHEAD of it (~9 km — they see it fall);
-   *  down FALL s later, and from then on solid (World.near's hook, main.ts) and in the AI's rocks. */
+   *  in the AI's rocks from the strike (where it will lie: a human sees it go — told only once it was down, ~1.3 s out
+   *  at Mach 7, the field couldn't get across), solid once down FALL s later (World.near's hook, main.ts). */
   private stepStorm(): void {
     let lead = -1e9
     for (const r of this.racers) if (!r.p.dead && r.buried === undefined) lead = Math.max(lead, r.idx)
     const T = this.stormT!
     for (let k = 0; k < this.stormTrees.length; k++) if (T[k] < 0 && lead >= this.stormTrees[k].i - STRIKE_AHEAD) { T[k] = this.clock; this.ev.stormStrike?.(k) }
-    for (const s of this.stormRocks) s.rk.i = T[s.k] >= 0 && this.clock - T[s.k] >= FALL ? s.i : -1e9
+    for (const s of this.stormRocks) s.rk.i = T[s.k] >= 0 ? s.i : -1e9
   }
 
   private stepPacer(dt: number): void {
@@ -1170,7 +1172,8 @@ export class Race {
     //  corner ~200 m, off SKYWAY's deck.)
     // (LAST TRAIN: the near look and the firm pull of the finish all the way — at Mach 11 the 0.45 s look is 1.7 km down
     //  the city's 15 km S-bends: the field weaved parapet to parapet across its 360 m deck and struck them.)
-    const tight = autoFin || !!c.def.chase
+    // (THUNDERHEAD: the same while going round a fallen tree — on the 0.45 s look the field cut 100 m inside its lane.)
+    const tight = autoFin || !!c.def.chase || (!!c.def.storm && aimI >= 0)
     const look = Math.min(n - 1, r.idx + Math.round((p.speed * (tight ? 0.1 : c.def.brakeAhead ? 0.2 : 0.45) + 60) / 40))
     const _tx = c.tangent(look), tx = _tx[0], tz = _tx[1]
     const lineH = Math.atan2(tx, tz)

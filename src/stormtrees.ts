@@ -34,14 +34,30 @@ export function layoutStormTrees(c: Course, seed: number): StormTree[] {
   const laps = c.def.laps ?? 1, lapN = Math.round((c.finishI - c.startI) / laps)
   const F = [0.09, 0.24, 0.4, 0.55, 0.71, 0.86]
   const out: StormTree[] = []
+  const bendAt = (i: number) => { const [ax, az] = c.tangent(i), j = Math.min(c.n - 1, i + 50); return (c.px[j] - c.px[i]) * -az + (c.pz[j] - c.pz[i]) * ax }
   for (let k = 0; k < F.length; k++) {
     const h = (j: number) => hash(seed * 1.37 + k * 7.1 + j * 3.3)
-    let i = c.startI + Math.round(F[k] * lapN)
-    // (Clear of every gate, on either lap, by 600 m: the first came down beside gate 1, two obstacles in one place. The
-    //  gates are spaced over the whole race, not the lap — lap two's fall between lap one's, ~2.3 km apart folded.)
-    for (let g = 0; g < 40 && c.cps.some((cp) => Math.abs(((cp.i - i) % lapN + lapN + lapN / 2) % lapN - lapN / 2) < 15); g++) i += 4
+    // Where it stands: near its share of the lap, searched outward for a spot clear of every gate on either lap by 600 m
+    // (the first came down beside gate 1 — two obstacles in one place; the gates are spaced over the race, not the lap,
+    // so lap two's fall between lap one's), on a gentle stretch (the line 2 km on within 150 m of straight: in a hard
+    // bend the field cuts the inside and slides to the outside — a tree down in it took the whole field either way), and
+    // 3 km from the others (sliding along to the next valid spot stacked two in one place).
+    const ok = (i: number, bendMax: number) => {
+      if (i < c.startI + 40 || i > c.startI + lapN - 40) return false
+      if (c.cps.some((cp) => Math.abs(((cp.i - i) % lapN + lapN + lapN / 2) % lapN - lapN / 2) < 15)) return false
+      if (Math.abs(bendAt(i)) > bendMax) return false
+      return out.every((o) => Math.abs(o.i - i) > 75)
+    }
+    const t0 = c.startI + Math.round(F[k] * lapN)
+    let i = t0
+    search: for (const bendMax of [150, 260, 1e9]) for (let d = 0; d <= 100; d += 4) for (const sgn of [1, -1]) { if (ok(t0 + sgn * d, bendMax)) { i = t0 + sgn * d; break search } }
     const [tx, tz] = c.tangent(i)
-    const side = (k + (h(1) < 0.5 ? 0 : 1)) % 2 === 0 ? 1 : -1
+    // The side: the INSIDE of the bend it's in (where the line 1 km on swings to) — at Mach 6 a craft slides to the outside
+    // of a bend, and a tree down on the outside was where the whole field drifted into it, aim as they might (their lane
+    // clear by 70 m, they slid 100 m into it). On a straight, either side.
+    const j = Math.min(c.n - 1, i + 25), bend = (c.px[j] - c.px[i]) * -tz + (c.pz[j] - c.pz[i]) * tx
+    // (bend: course-lateral, right +; a tree's foot sits at course lateral −side·lat.)
+    const side = Math.abs(bend) > 25 ? (bend > 0 ? -1 : 1) : (k + (h(1) < 0.5 ? 0 : 1)) % 2 === 0 ? 1 : -1
     const lat = 300 + 45 * h(2)
     const x = c.px[i] + tz * lat * side, z = c.pz[i] - tx * lat * side
     const H = 200 + 40 * h(3), R = 46 + 10 * h(4)
@@ -50,10 +66,14 @@ export function layoutStormTrees(c: Course, seed: number): StormTree[] {
     const ax = -tz * side, az = tx * side
     let dx = ax * Math.cos(lean) + tx * Math.sin(lean), dz = az * Math.cos(lean) + tz * Math.sin(lean)
     const dl = Math.hypot(dx, dz); dx /= dl; dz /= dl
-    // How far across it reaches: its tip (crown's far edge) in lateral metres.
-    const reach = (H * CROWN_AT + R * 0.6) * Math.cos(lean)
+    // How far across it reaches: its tip — the crown's far edge as the collisions have it (stormNear: centred 0.3 R past
+    // the trunk's end, 0.62 R wide). (0.6 R here left the AI's picture 18 m short: they clipped the crown.)
+    const reach = (H * CROWN_AT + R * 0.92) * Math.cos(lean)
     const tip = side * (lat - reach)
-    out.push({ i, is: Array.from({ length: laps }, (_, L) => i + L * lapN), x, z, side, lat, h: H, r: R, dx, dz, lat0: Math.min(side * lat, tip), lat1: Math.max(side * lat, tip) })
+    // (Every pass of it on the line, the run-off's too: the field ran on into the first lap's fallen trees after the finish.)
+    const is: number[] = []
+    for (let L = 0; i + L * lapN < c.n; L++) is.push(i + L * lapN)
+    out.push({ i, is, x, z, side, lat, h: H, r: R, dx, dz, lat0: Math.min(side * lat, tip), lat1: Math.max(side * lat, tip) })
   }
   return out
 }

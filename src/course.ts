@@ -44,6 +44,9 @@ export interface CourseDef {
    *  it runs alongside YOU, its nose about `lead` ahead, between those speeds once it's up to them (race.ts pacer). With
    *  `mach` it is the race's own at that speed, its nose past the start line on the count's 3 (BULLET LINE). */
   train?: { line: number; lead: number; pace?: [number, number]; mach?: number }
+  /** The run-off past the finish (m, default 6 km). (THUNDERHEAD's field finishes at Mach 6: 6 km was 2.5 s, and they
+   *  flew off the end of the line behind the results — your craft too.) */
+  runoff?: number
   /** THUNDERHEAD (docs/THUNDERHEAD.md): the storm — night, lightning, and giant trees struck down across the line
    *  (src/stormtrees.ts, race.ts stepStorm). */
   storm?: boolean
@@ -739,6 +742,7 @@ export const THUNDERHEAD: CourseDef = {
   ribbons: true,
   name: 'THUNDERHEAD',
   storm: true,
+  runoff: 20000,
   blurb: 'NIGHT · THE STORM · LIGHTNING SHOWS THE WAY · TWO LAPS',
   km: Math.round(loopLength(thunderPath) / 100) / 10,
   loop: thunderPath,
@@ -1084,7 +1088,7 @@ export class Course {
     this.gateTall = def.gateTall ?? 1
     // A 3 km run-up holds the grid; a 6 km run-off past the finish.
     // (An ORBIT race's grid stands kilometres back, its rows 700 m apart: 25 km of run-up, 30 of run-off.)
-    const RUNUP = def.air ? 25000 : 3000, RACE = def.km * 1000, RUNOFF = def.air ? 30000 : 6000
+    const RUNUP = def.air ? 25000 : 3000, RACE = def.km * 1000, RUNOFF = def.air ? 30000 : def.runoff ?? 6000
     const raw: [number, number][] = []
     /** (An ORBIT race: each raw point's lap fraction, unwrapped — its height comes from it.) */
     const rawU: number[] = []
