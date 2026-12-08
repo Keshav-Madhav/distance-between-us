@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import type { Course } from './course'
 import { SPACE_U } from './space'
+import { groundH } from './terrain'
 
 /** A curtain of the aurora hung across the course: a tall wavy sheet, its bright fold the boost. */
 export interface Curtain {
@@ -137,6 +138,8 @@ export class AirTrack {
   private readonly flashRing: THREE.Mesh
   private flashT = -1
   private readonly corridor: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial }
+  private perRing = false
+  private flashR = 2500
   private readonly dust: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial }
 
   constructor(readonly course: Course) {
@@ -150,10 +153,14 @@ export class AirTrack {
     this.ringMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 } }, vertexShader: RING_VERT, fragmentShader: RING_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
     this.rings = new THREE.InstancedMesh(tor, this.ringMat, K)
     this.rings.frustumCulled = false
+    // (RE-ENTRY: each ring its own size — low down they stand on the ground as arches.)
+    const perRing = !!c.def.air?.ringAt
+    this.perRing = perRing
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(R, R, R), p = new THREE.Vector3()
     for (let k = 0; k < K; k++) {
       const g = c.cps[k]
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(g.tx, g.tz))
+      if (perRing) s.setScalar(g.half)
       this.rings.setMatrixAt(k, m.compose(p.set(g.x, g.y, g.z), q, s))
     }
     this.group.add(this.rings)
@@ -174,15 +181,21 @@ export class AirTrack {
     //    rings' strobes carried on between them; streaked by your speed, pulses racing on ahead ──
     {
       const every = 20, n0 = Math.floor((c.finishI - c.startI) / every), N = n0 * 4
+      let kk = 0
       this.corridor = streakMesh(N, (pos, dir, ph) => {
         for (let j = 0; j < n0; j++) {
           const i = c.startI + j * every, t = c.tangent(i), i2 = Math.min(c.n - 1, i + 1)
           const slope = (py[i2] - py[i]) / 40
           const L = Math.hypot(1, slope)
+          // (Per ring: the next ring's size.)
+          while (perRing && kk < K - 1 && c.cps[kk].i < i) kk++
+          const Rr = perRing ? c.cps[kk].half : R
           for (let r = 0; r < 4; r++) {
             const o = (j * 4 + r), a = (r * Math.PI) / 2
-            const lat = Math.cos(a) * R, up = Math.sin(a) * R
+            const lat = Math.cos(a) * Rr, up = Math.sin(a) * Rr
             pos[o * 3] = c.px[i] - t[1] * lat; pos[o * 3 + 1] = py[i] + up; pos[o * 3 + 2] = c.pz[i] + t[0] * lat
+            // (Under the ground — the low arches' bottom rail: none.)
+            if (perRing && pos[o * 3 + 1] < groundH(pos[o * 3], pos[o * 3 + 2]) + 4) pos[o * 3 + 1] = -1e7
             dir[o * 3] = t[0] / L; dir[o * 3 + 1] = slope / L; dir[o * 3 + 2] = t[1] / L
             ph[o] = j
           }
@@ -267,6 +280,7 @@ export class AirTrack {
     this.membrane.visible = !!g
     if (g) {
       this.membrane.position.set(g.x, g.y, g.z)
+      this.membrane.scale.setScalar(this.perRing ? g.half : c.ringR)
       this.membrane.rotation.set(0, Math.atan2(g.tx, g.tz), 0)
       this.membMat.uniforms.uT.value = time
       // (Faded out as the eye nears its plane: going through, the disc filled the screen for a frame — a cyan
@@ -279,7 +293,7 @@ export class AirTrack {
       this.flashT += dt
       const u = this.flashT / 0.7
       if (u >= 1) { this.flashT = -1; this.flashRing.visible = false }
-      else { this.flashRing.scale.setScalar(c.ringR * (1 + 0.9 * u)); (this.flashRing.material as THREE.MeshBasicMaterial).opacity = (1 - u) * (1 - u) }
+      else { this.flashRing.scale.setScalar(this.flashR * (1 + 0.9 * u)); (this.flashRing.material as THREE.MeshBasicMaterial).opacity = (1 - u) * (1 - u) }
     }
     const sp = vel.length()
     this.corridor.mat.uniforms.uT.value = time
@@ -297,6 +311,7 @@ export class AirTrack {
     this.flashRing.position.set(g.x, g.y, g.z)
     this.flashRing.rotation.set(0, Math.atan2(g.tx, g.tz), 0)
     this.flashRing.visible = true
+    this.flashR = this.perRing ? g.half : this.course.ringR
     this.flashT = 0
   }
 

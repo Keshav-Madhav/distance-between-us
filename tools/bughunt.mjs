@@ -58,7 +58,9 @@ const finite = (v) => Number.isFinite(v)
 const raceToEnd = (p, opts = {}) => p.evaluate(async (o) => {
   const g = window.__g
   if (o.level !== undefined) g.race.aiBoost = o.level
-  if (o.sub) g.race.setMode(o.sub)
+  // (Through the menu's own button: race.setMode alone was overwritten by startRace's — TRIAL and DUEL never ran.)
+  const subB = (m) => document.querySelector(`[data-sub="${m}"]`)
+  { const b = subB(o.sub ?? 'race'); if (b) b.click(); else if (o.sub) g.race.setMode(o.sub) }
   g.start(); g.skipCountdown(); g.autopilot(true)
   await new Promise((r) => setTimeout(r, 1500))
   g.hold(true)
@@ -70,7 +72,7 @@ const raceToEnd = (p, opts = {}) => p.evaluate(async (o) => {
   const me = g.race.racers[0], pos = g.player.pos
   return { finished: me.finished, time: me.finishTime, place: me.place, finite: [pos.x, pos.y, pos.z, me.finishTime].every(Number.isFinite),
     others: g.race.racers.filter((r) => r.finished).map((r) => r.finishTime).every(Number.isFinite),
-    results: !document.querySelector('#over').classList.contains('hide'), mode: g.mode }
+    results: !document.querySelector('#over').classList.contains('hide'), mode: g.mode, sub: g.race.sub, racers: g.race.racers.length }
 }, opts)
 function check(r, what) { if (!r.finished) throw new Error(`${what}: did not finish`); if (!r.finite || !r.others) throw new Error(`${what}: non-finite state ${JSON.stringify(r)}`); if (!r.results) throw new Error(`${what}: no results screen`) }
 
@@ -94,7 +96,10 @@ const MODES = process.env.C ? COURSES.flatMap((c) => [[c, { sub: 'trial' }], [c,
   : [['oval', { sub: 'trial' }], ['canyon', { sub: 'duel' }], ['sprint', { level: -0.7 }], ['caldera', { level: 4.5 }], ['greenway', { level: 4.5, sub: 'duel' }], ['aurora', { sub: 'duel' }], ['avalanche', { sub: 'trial' }]]
 for (const [c, o] of MODES) await scenario(`modes:${c}:${JSON.stringify(o)}`, async () => {
   const pg = await page(`?course=${c}&fixed=1`)
-  const r = await raceToEnd(pg.p, o); check(r, c); pg.note = `P${r.place} ${r.time.toFixed(2)} s`
+  const r = await raceToEnd(pg.p, o); check(r, c)
+  // (The mode it was asked for must be the one raced — it wasn't, and nobody knew.)
+  if ((o.sub ?? 'race') !== r.sub) throw new Error(`asked ${o.sub ?? 'race'}, raced ${r.sub}`)
+  pg.note = `${r.sub} ${r.racers} racers P${r.place} ${r.time.toFixed(2)} s`
   return pg
 })
 // 4. Ghost: race, reload, race again with it (real time, then sim) — finite, drawn, no errors; replay too.

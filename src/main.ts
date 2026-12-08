@@ -5258,7 +5258,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // Flying (HUNT): the craft's whole orientation, interpolated — loops and rolls included. (An ORBIT race: every
   // racer's, from its own flight craft; its plasma sheath as hot as it is.)
   const afl = mode === 'race' && race.isAir ? airFl.get(p) : undefined
-  if (afl) { craft.root.quaternion.slerpQuaternions(afl.prevQuat, afl.quat, alpha); v.plasma?.set(p.dead ? 0 : Math.max(afl.heat, THREE.MathUtils.smoothstep(afl.flux, 0.3, 1.8)), time) }
+  // (RE-ENTRY: the sheath from less flux — the field brakes for the heat, and through the burn it never glowed.)
+  if (afl) { craft.root.quaternion.slerpQuaternions(afl.prevQuat, afl.quat, alpha); v.plasma?.set(p.dead ? 0 : Math.max(afl.heat, afl.airModel ? THREE.MathUtils.smoothstep(afl.flux, 0.12, 0.9) : THREE.MathUtils.smoothstep(afl.flux, 0.3, 1.8)), time) }
   else if ((mode === 'hunt' || (mode === 'free' && freeAir)) && isMe) craft.root.quaternion.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
   // (THE SYSTEM: the star's heat on your hull.)
   if (!afl) v.plasma?.set(IN_SYSTEM && p === player ? sunHeat : 0, time)
@@ -6498,7 +6499,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
           : `${(v / 2.998e8).toFixed(v < 2.998e7 ? 3 : 2)} × LIGHT SPEED`
     }
     // (An ORBIT race: km/s, and how high — height is speed there.)
-    if (mode === 'race' && race.isAir) sub = `${kms.toFixed(2)} KM/S · ${Math.round(player.pos.y / 1000)} KM UP`
+    // (RE-ENTRY low down: metres over the ground.)
+    if (mode === 'race' && race.isAir) { const hg = player.pos.y - groundH(player.pos.x, player.pos.z); sub = hg < 10000 ? `${kms.toFixed(2)} KM/S · ${Math.round(hg)} M UP` : `${kms.toFixed(2)} KM/S · ${Math.round(player.pos.y / 1000)} KM UP` }
     // (A mountain course: how high you still are — the descent read off the dial.)
     else if (mode === 'race' && course.def.mountain) sub = `${sub} · ${Math.round(player.pos.y / 10) * 10} M`
     setText(kmsEl, mode === 'free' && flight.cruise > 0 ? `CRUISE · ${sub}` : sub)

@@ -5,7 +5,8 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, biLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
+import { REENTRY_AIR, type AirModel } from './flight'
+import { BIOME, biLineX, reLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -126,7 +127,13 @@ export interface CourseDef {
    *  2.5 km); no mounds, pads, spires, pylons or towers. Its menu world is ORBIT. */
   /** An ORBIT race: the height (m) at lap fraction u, the rings' radius, where the aurora's curtains hang (one
    *  in each gap between rings in these ranges of u) and where the ice is strewn. */
-  air?: { alt: (u: number) => number; ringR?: number; curtainU?: [number, number][]; iceU?: [number, number] }
+  air?: {
+    alt: (u: number, x?: number, z?: number) => number; ringR?: number; curtainU?: [number, number][]; iceU?: [number, number]
+    /** Each ring's own radius by u (RE-ENTRY: 2.5 km in orbit … ~150 m over the runway); else `ringR` for all. */
+    ringAt?: (u: number) => number
+    /** The race's own air (flight.ts AirModel: RE-ENTRY, down to the ground); else orbitAir. */
+    model?: AirModel
+  }
   /** A mountain course (src/mountain.ts, docs/AVALANCHE.md): the land rises into a massif round the line. `top`(z)
    *  the floor's height (m) along the course (world z), `half`(z) the floor's half-width, `wall`(z) how high its
    *  sides climb; `slopeG` how hard the slope pulls (m/s² per unit grade); `avalanche` chases the field. */
@@ -986,6 +993,56 @@ export const ORBIT: CourseDef = {
   sections: [],
 }
 
+/** RE-ENTRY (docs/REENTRY.md): ORBIT's second race, over RED MESA — from 160 km up through a derelict station's wreckage,
+ *  down through the burn and the air in one long dive, out low over the mesas onto the runway. High, the line's height
+ *  is absolute; low, it is over the ground. */
+const RE_KM = 285
+/** A ramp with parabolic ends (C1): linear in the middle, its slope there 1/(1−a) of the mean. */
+const trap = (t: number, a: number) => { t = Math.min(1, Math.max(0, t)); const v = 1 / (1 - a); return t < a ? (v * t * t) / (2 * a) : t > 1 - a ? 1 - (v * (1 - t) * (1 - t)) / (2 * a) : v * (t - a / 2) }
+export const RE_ALT = (u: number, x?: number, z?: number): number => {
+  // (By z where it's known: u stops at 1 at the finish, and the runoff's climb past the runway never came.)
+  const zz = z !== undefined ? z : u * RE_KM * 1000
+  // High: 160 km, the orbit; down to 100 km by ~112 km (deorbit), the burn shallow — 100 to 60 km over ~85 km, time to shed
+  // the speed the heat asks (one straight dive through it and the whole field overheated for 7 s) — then the dive, to ~1 km
+  // by 250 km. (Overlapping ramps: no level stretch between them.)
+  const hi = 160000 - 5000 * Math.min(1, zz / 70000) - 55000 * trap((zz - 70000) / 45000, 0.3) - 40000 * trap((zz - 105000) / 90000, 0.25) - 59000 * trap((zz - 185000) / 65000, 0.25)
+  // Low: over the ground — out of the dive at 1 km, down to ~120 m over the mesas by 262 km, to ~45 m over the runway.
+  // (Past the runway, up and away over the mesas — at 45 m the field flew into them in the runoff.)
+  const agl = 1000 - 880 * trap((zz - 250000) / 12000, 0.3) - 75 * trap((zz - 281000) / 4000, 0.3) + 800 * trap((zz - 290000) / 8000, 0.3)
+  const k = smooth01(244000, 252000, zz)
+  if (k <= 0) return hi
+  const g = x !== undefined && z !== undefined ? groundH(x, z) : 0
+  return hi * (1 - k) + (g + agl) * k
+}
+/** Each ring's radius by u: 2.5 km in orbit, closing through the burn and the dive, ~320 m over the mesas (arches on the
+ *  ground), the finish ~200 m over the runway. */
+const RE_RING = (u: number): number => {
+  const z = u * RE_KM * 1000
+  // (Low, 420 m: at 320 the field, flying at Mach 9 round the S-bends, missed one or two each.)
+  return z < 90000 ? 2500 : z < 170000 ? 2500 - 1000 * smooth01(90000, 170000, z) : z < 245000 ? 1500 - 800 * smooth01(170000, 245000, z) : z < 262000 ? 700 - 280 * smooth01(245000, 262000, z) : 420 - 180 * smooth01(279000, 286000, z)
+}
+export const REENTRY_DEF: CourseDef = {
+  id: 'reentry',
+  name: 'RE-ENTRY',
+  blurb: 'FROM ORBIT TO THE GROUND · THROUGH THE WRECKAGE · THE BURN · THE DIVE · LOW OVER THE MESAS · ONTO THE RUNWAY',
+  km: RE_KM,
+  // (Sweeping: the flight's turn is ~4.5 km round at Mach 9 — low down, 9+ km curves, the mesas beside them.)
+  xAt: reLineX,
+  air: { alt: RE_ALT, ringR: 2500, ringAt: RE_RING, iceU: [0.04, 0.24], model: REENTRY_AIR },
+  gateHalf: 2500,
+  gateEvery: 64000,
+  gatesAt: [25000, 50000, 75000, 95000, 115000, 135000, 155000, 175000, 195000, 212000, 228000, 242000, 252000, 258000, 264000, 270000, 276000, 281000],
+  // (Mesas and buttes beside the line low down: none within 400 m of it.)
+  clearance: 400,
+  jumps: [],
+  whoops: [],
+  padEvery: 9000,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 331,
+  sections: [[1, 'THE ORBIT'], [70, 'DEORBIT'], [95, 'THE BURN'], [190, 'THE DIVE'], [250, 'THE MESAS'], [281, 'THE RUNWAY']],
+}
+
 /** AURORA — the first ORBIT race (docs/ORBIT-RACE.md): one lap of POLAR SHELF's auroral oval, 250 km up at
  *  the start, 1,423 km round, flown counter-clockwise from the flattest side of the ellipse. The curtains
  *  (u 0.04–0.25, 250 → 220 km), the dive (to 100 km in ~15 s), the skim (u 0.38–0.52: one long dip to 95 km in
@@ -1151,6 +1208,8 @@ MEDAL_H.avalanche = 57
 // AURORA (the first ORBIT race): gold about the field's winner on NORMAL (~135 s), the ROGUE run (tools/airrogue.mjs)
 // ~13% under it — to re-tune from human runs. (The smoothed course, 2026-11-29; it was 150 on the old slalom.)
 MEDAL_H.aurora = 140
+// RE-ENTRY: NORMAL's field ~70–75 s (docs/REENTRY.md).
+MEDAL_H.reentry = 72
 /**
  * Each course's IDEAL time: the fastest run a human could input (WASD + Shift, every key held >= 0.1 s, every
  * gate, on the track) — found by tools/optruns/solver, bench-verified, the RACING LINE in public/lines/.
@@ -1294,7 +1353,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, CROSSING_DEF, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, BLACK_ICE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, DAWN_BALLOONS, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, CROSSING_DEF, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, BLACK_ICE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, DAWN_BALLOONS, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA, REENTRY_DEF]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 
@@ -1418,7 +1477,8 @@ export class Course {
     }
     if (def.air) {
       const py = new Float64Array(n), A = def.air.alt
-      for (let k = 0; k < n; k++) py[k] = A(pu ? ((pu[k] % 1) + 1) % 1 : Math.min(1, Math.max(0, this.pz[k] / RACE)))
+      // (With x and z: RE-ENTRY's line low down is its height over the ground.)
+      for (let k = 0; k < n; k++) py[k] = A(pu ? ((pu[k] % 1) + 1) % 1 : Math.min(1, Math.max(0, this.pz[k] / RACE)), this.px[k], this.pz[k])
       this.py = py
       this.ringR = def.air.ringR ?? 2500
     }
@@ -1488,7 +1548,8 @@ export class Course {
     const K = gi.length
     for (const i of gi) {
       const [tx, tz] = this.tangent(i)
-      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1) })
+      const ringAt = def.air?.ringAt
+      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE))) : this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1) })
     }
 
     // Jumps: big mounds on the line, a few beside it (a choice of line); a few runs of whoops.

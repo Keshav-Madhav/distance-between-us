@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BI, BLACKI, BIOME, CF, CFOREST, CITY, CR, GI, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BI, BLACKI, BIOME, CF, CFOREST, CITY, CR, RE, GI, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -1489,6 +1489,26 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           alb = mix(alb, vec3(0.16, 0.08, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
           #endif
         }
+        #ifdef REENTRY
+        // RE-ENTRY (docs/REENTRY.md): the runway — asphalt, its centreline dashed, its edges and its threshold painted.
+        float reRun = 0.0, reLights = 0.0;
+        {
+          float ru = p.x - reRunwayXG(p.y), rv = p.y - ${RE.z0.toFixed(1)};
+          reRun = step(abs(ru), ${RE.half.toFixed(1)}) * step(0.0, rv) * step(rv, ${(RE.z1 - RE.z0).toFixed(1)});
+          if (reRun > 0.0) {
+            float fw = max(fwidth(ru), 0.01);
+            vec3 asph = vec3(0.09, 0.085, 0.08) * (0.85 + 0.3 * fbmT(p * 0.05));
+            float paint = (1.0 - smoothstep(1.2 - fw, 1.2 + fw, abs(ru))) * step(fract(rv / 60.0), 0.5)
+              + (1.0 - smoothstep(1.0 - fw, 1.0 + fw, abs(abs(ru) - ${(RE.half - 6).toFixed(1)})))
+              + step(rv, 60.0) * step(fract(abs(ru) / 7.0), 0.55) * step(abs(ru), ${(RE.half - 12).toFixed(1)});
+            alb = mix(asph, vec3(0.85, 0.84, 0.8), clamp(paint, 0.0, 1.0));
+          }
+          // The edge lights every 60 m, and the approach's strobes on the centreline for 900 m before it.
+          float el = step(abs(abs(ru) - ${(RE.half + 2).toFixed(1)}), 1.6) * (1.0 - smoothstep(0.0, 1.6, abs(mod(rv, 60.0) - 30.0))) * step(0.0, rv) * step(rv, ${(RE.z1 - RE.z0).toFixed(1)});
+          float al = step(abs(ru), 3.0) * (1.0 - smoothstep(0.0, 1.8, abs(mod(rv, 30.0) - 15.0))) * step(-900.0, rv) * step(rv, 0.0);
+          reLights = max(el, al);
+        }
+        #endif
         #ifdef CROSS
         // THE CROSSING (docs/CROSSING.md): the routes' own ground — banded red sandstone wherever it's steep (the canyon's
         // walls, the mesa's cliffs, the fins), pale caprock on the mesa tops, white salt crusted in polygons on the pan, dark
@@ -1863,6 +1883,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 refl = skyColor(Rw) * 0.9 + aurora(Rw) * 0.9;
           col = mix(col, refl, river * (0.35 + 0.6 * fr));
         }
+        #endif
+        #ifdef REENTRY
+        col += vec3(3.0, 2.2, 1.1) * reLights * (1.0 - smoothstep(4000.0, 12000.0, length(vW - cameraPosition)));
         #endif
         #ifdef BLACKI
         {

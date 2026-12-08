@@ -59,7 +59,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
-const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '')
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '') + (COURSE_ID === 'reentry' ? '#ifndef REENTRY\n#define REENTRY\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -748,6 +748,22 @@ function crH(x: number, z: number, h: number): number {
   }
   return h
 }
+
+/** RE-ENTRY (docs/REENTRY.md): its line x(z) (course.ts REENTRY_DEF), and the runway at its end — a straight strip
+ *  (`z0`…`z1`, ±`half`) at `level`, the ground blended to it over ~250 m either side. */
+export const REENTRY = COURSE_ID === 'reentry'
+const reBaseX = (z: number) => 900 * Math.sin((TAU * z) / 36000) + 500 * Math.sin((TAU * (z - 248000)) / 16000) * smooth(246000, 252000, z) * (1 - smooth(278000, 282000, z))
+export const RE = { z0: 283000, z1: 292000, half: 90, level: 0 }
+const RE_X0 = reBaseX(RE.z0), RE_DX = (reBaseX(RE.z1) - RE_X0) / (RE.z1 - RE.z0)
+/** The runway's centreline x at z. */
+export const reRunwayX = (z: number) => RE_X0 + (z - RE.z0) * RE_DX
+/** The line: its sweeping curves, then onto the runway's centreline (straight) from 2.5 km before it. */
+export function reLineX(z: number): number { const k = smooth(RE.z0 - 3000, RE.z0 - 500, z); return k <= 0 ? reBaseX(z) : reBaseX(z) * (1 - k) + reRunwayX(z) * k }
+function reH(x: number, z: number, h: number): number {
+  if (z < RE.z0 - 600 || z > RE.z1 + 600) return h
+  const w = smooth(RE.z0 - 600, RE.z0, z) * (1 - smooth(RE.z1, RE.z1 + 600, z)) * (1 - smooth(RE.half, RE.half + 250, Math.abs(x - reRunwayX(z))))
+  return h + (RE.level - h) * w
+}
 /** The fallen giants' ridges over the ground (m): a log's round top across the line, its ends tapering into the floor. */
 function giLogs(x: number, z: number): number {
   let add = 0
@@ -840,6 +856,7 @@ export function groundH(x: number, z: number): number {
   if (BALLOONS) h = bvH(x, z, h)
   if (BLACKI) h = biH(x, z, h)
   if (CROSSING) h = crH(x, z, h)
+  if (REENTRY) h = reH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
@@ -961,6 +978,9 @@ float crAddG(vec2 p, out float damp, out vec3 look, out float wall) {
   }`).join(' else ')}
   return add;
 }` : ''}
+${REENTRY ? `// RE-ENTRY: the runway (terrain.ts reRunwayX, reH — the same).
+float reRunwayXG(float z) { return ${RE_X0.toFixed(3)} + (z - ${RE.z0.toFixed(1)}) * ${RE_DX.toExponential(6)}; }
+float reRunwayW(vec2 p) { return smoothstep(${(RE.z0 - 600).toFixed(1)}, ${RE.z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${RE.z1.toFixed(1)}, ${(RE.z1 + 600).toFixed(1)}, p.y)) * (1.0 - smoothstep(${RE.half.toFixed(1)}, ${(RE.half + 250).toFixed(1)}, abs(p.x - reRunwayXG(p.y)))); }` : ''}
 ${BLACKI ? `// BLACK ICE: the lake (terrain.ts biLineX, biHalf, biLake, biRidges, biH — the same).
 float biLineXG(float z) { return ${BI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float biHalfG(float z) { float n = smoothstep(${BI.narrow[0].toFixed(1)}, ${BI.narrow[1].toFixed(1)}, z); return (${BI.half.toFixed(1)} + 700.0 * sin(6.2831853 * z / 13000.0 + 1.1)) * (1.0 - n) + ${BI.narrow[2].toFixed(1)} * n; }
@@ -1243,6 +1263,10 @@ ${BALLOONS ? `{
     float wh = ${BV.wall.toFixed(1)} * (1.0 - smoothstep(${BV.open[0].toFixed(1)}, ${BV.open[1].toFixed(1)}, p.y));
     h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * xk * (bvRiseG(p.y) + wh * wl * wl * (3.0 - 2.0 * wl));
   }` : ''}
+${REENTRY ? `{
+    // RE-ENTRY's runway (the JS reH).
+    if (p.y > ${(RE.z0 - 600).toFixed(1)} && p.y < ${(RE.z1 + 600).toFixed(1)}) h = h + (${RE.level.toFixed(1)} - h) * reRunwayW(p);
+  }` : ''}
 ${CROSSING ? `{
     // THE CROSSING's routes and fins (the JS crH).
     float damp, wall; vec3 look;
@@ -1434,7 +1458,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', crossing: 'crossing', frostline: 'polar', icefall: 'alpenglow', blackice: 'blackice', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', reentry: 'dawn', crossing: 'crossing', frostline: 'polar', icefall: 'alpenglow', blackice: 'blackice', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {

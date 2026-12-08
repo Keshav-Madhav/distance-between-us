@@ -214,11 +214,13 @@ export class Race {
     // The rivals' flight craft (yours: setMeFlight).
     if (this.isAir) for (const r of this.racers) if (r.ai) {
       r.fl = new FlightCraft(); r.fl.orbitRules = true
+      // (RE-ENTRY: the race's own air down to the ground, and the ground's and the rocks' lethal hits there.)
+      if (course.def.air?.model) { r.fl.airModel = course.def.air.model; r.fl.hardHits = true }
       r.fc = { pitch: 0, turn: 0, roll: 0, throttle: true, brake: false, burner: false, aim: new THREE.Vector3(0, 0, 1) }
     }
   }
   /** An ORBIT race: your flight craft (main.ts's), flown by your controls (meFc). */
-  setMeFlight(f: FlightCraft): void { this.racers[0].fl = f; f.orbitRules = true }
+  setMeFlight(f: FlightCraft): void { this.racers[0].fl = f; f.orbitRules = true; f.airModel = this.course.def.air?.model ?? null; f.hardHits = !!f.airModel }
 
   private make(name: string, color: number, p: Player, ai: boolean, skill: number): Racer {
     return {
@@ -1001,8 +1003,10 @@ export class Race {
       if (r.respawnT > 0 || (!r.ai && r.waitRepair)) {
         f.prev.copy(f.pos)
         f.vel.y -= ORBIT_F.gravity * dt
-        f.vel.multiplyScalar(1 - Math.min(0.5, 0.04 + 40 * orbitAir(f.pos.y)) * dt)
+        f.vel.multiplyScalar(1 - Math.min(0.5, 0.04 + 40 * (f.airModel ? f.airModel.drag(f.pos.y) : orbitAir(f.pos.y))) * dt)
         f.pos.addScaledVector(f.vel, dt)
+        // (RE-ENTRY: it comes down on the ground and stays.)
+        if (f.airModel) { const g = groundH(f.pos.x, f.pos.z) + 2; if (f.pos.y < g) { f.pos.y = g; f.vel.set(0, 0, 0) } }
         f.syncTo(r.p); r.p.dead = true; r.p.hull = 0
         if (r.ai) { r.respawnT -= dt; if (r.respawnT <= 0) this.respawnAir(r) }
         r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
@@ -1064,7 +1068,7 @@ export class Race {
    *  or a skip costs speed as on the ground; the finish must be flown through. */
   private gatesAir(r: Racer): void {
     if (r.finished) return
-    const p = r.p, R = this.course.ringR, f = r.fl!
+    const p = r.p, f = r.fl!, perRing = !!this.course.def.air?.ringAt
     for (const ahead of [0, 1]) {
       const k = r.next + ahead
       if (k >= this.K) continue
@@ -1077,7 +1081,7 @@ export class Race {
       const x = p.prev.x + (p.pos.x - p.prev.x) * u, y = p.prev.y + (p.pos.y - p.prev.y) * u, z = p.prev.z + (p.pos.z - p.prev.z) * u
       const off = hyp((x - c.x) * c.tz - (z - c.z) * c.tx, y - c.y)
       if (off > 40000) continue
-      const wide = off > R
+      const wide = off > (perRing ? c.half : this.course.ringR)
       if (k === this.K - 1 && wide && !(r.ai && !r.replay)) { if (ahead === 0) this.ev.missedFinish?.(r); continue }
       const missed = wide || ahead === 1
       for (let q = 0; q < ahead + 1; q++) {
@@ -1109,9 +1113,11 @@ export class Race {
     const c = this.course.cps[Math.max(0, Math.min(this.K - 1, r.next - 1))]
     const f = r.fl!
     const off = r.ai ? (rand() - 0.5) * 1200 : 0
-    f.reset(c.x + c.tx * 600 + c.tz * off, c.z + c.tz * 600 - c.tx * off, Math.atan2(c.tx, c.tz), 0, 20)
+    // (RE-ENTRY: at the speed of the air there — Mach 20 a few hundred metres over the mesas would hit the next one.)
+    const am = this.course.def.air?.model ?? null
+    f.reset(c.x + c.tx * 600 + c.tz * off * (am ? Math.min(1, c.half / 2500) : 1), c.z + c.tz * 600 - c.tx * off * (am ? Math.min(1, c.half / 2500) : 1), Math.atan2(c.tx, c.tz), 0, am ? Math.min(20, am.throttle(c.y)) : 20)
     f.pos.y = c.y; f.prev.copy(f.pos)
-    f.orbitRules = true
+    f.orbitRules = true; f.airModel = am; f.hardHits = !!am
     f.ghost = 2.5
     f.syncTo(r.p)
     r.p.dead = false; r.p.hull = 100
@@ -1125,7 +1131,11 @@ export class Race {
   pilot(r: Racer): FlightControls {
     const c = this.course, f = r.fl!, fc = r.fc ?? (r.fc = { pitch: 0, turn: 0, roll: 0, throttle: true, brake: false, burner: false, aim: new THREE.Vector3(0, 0, 1) })
     const py = c.py!, n = c.n, i = r.idx
-    const j = Math.min(n - 1, i + Math.round(Math.min(18000, Math.max(6000, f.speed * 1.15)) / 40))
+    // (RE-ENTRY low down: nearer — 6 km ahead the chord across its curves strayed ~480 m off the line, wider than the arches.)
+    const lowK = c.def.air?.ringAt ? 1 - THREE.MathUtils.smoothstep(py[i] - groundH(c.px[i], c.pz[i]), 15000, 40000) : 0
+    // (~1 s: at 0.5 s the craft, slower to pitch than to aim, overshot the dive's pull-out into the ground.)
+    const ahead = Math.min(18000, Math.max(6000, f.speed * 1.15)) * (1 - lowK) + Math.min(6000, Math.max(3000, f.speed)) * lowK
+    const j = Math.min(n - 1, i + Math.round(ahead / 40))
     const t = c.tangent(j), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
     // slow wander of its own — not a fixed slot ("always flying in the same formations", 2026-11-30).
@@ -1162,10 +1172,13 @@ export class Race {
       if (r.foldLast !== q && (r.skill > 0.8 || roll < 0.2 + 0.5 * r.skill)) ly = cu.hf - py[cu.i]
       break
     }
-    // Inside the tube.
-    const lr = Math.sqrt(lx * lx + ly * ly), lim = c.ringR - 650
+    // Inside the tube. (RE-ENTRY: the next ring's own size; low down the wander up and down kept to a share of the height
+    //  over the ground, and never under it.)
+    const perRing = !!c.def.air?.ringAt, R = perRing ? c.cps[Math.min(this.K - 1, r.next)].half : c.ringR
+    const lr = Math.sqrt(lx * lx + ly * ly), lim = perRing ? R - Math.min(650, 0.55 * R) : c.ringR - 650
     if (lr > lim) { lx *= lim / lr; ly *= lim / lr }
-    const ty = py[j] + ly
+    let ty = py[j] + ly
+    if (perRing) { const g = groundH(c.px[j] - tz * lx, c.pz[j] + tx * lx), agl = py[j] - g; ty = Math.max(g + 40, py[j] + THREE.MathUtils.clamp(ly, -0.4 * agl, 0.6 * agl)) }
     _aim.set(c.px[j] - tz * lx, ty, c.pz[j] + tx * lx)
     // The ice ahead (the next ~4 s): the first chunk the path toward the aim would meet — that path carried on
     // past the aim — and the pilot aims beside it instead, on the side the path already passes it, until it is
@@ -1209,7 +1222,7 @@ export class Race {
     // better pilots run a little over it and let the heat build — braking only when it has.
     let hMin = Infinity
     for (let k = i; k < Math.min(n, i + Math.round((f.speed * 8) / 40)); k += 25) hMin = Math.min(hMin, py[k])
-    const rho = orbitAir(hMin)
+    const rho = f.airModel ? f.airModel.heat(hMin) : orbitAir(hMin)
     const sk = Math.min(1, r.skill)
     const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk) : Infinity
     // Its pace: the better pilots hold the throttle nearer its full speed and spend the burner more freely; the
@@ -1220,7 +1233,7 @@ export class Race {
     const me = this.racers[0]
     const band = r === me || this.noBand ? 0 : THREE.MathUtils.clamp(-((r.idx - me.idx) * 40) / 12000, -0.2, 0.3)
     r.band = band
-    const top = (ORBIT_F.throttleMach * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH * (1 + 0.1 * band)
+    const top = ((f.airModel ? f.airModel.throttle(f.pos.y) : ORBIT_F.throttleMach) * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH * (1 + 0.1 * band)
     fc.throttle = f.speed < Math.min(safe, top)
     fc.brake = f.speed > safe * 1.05 || f.heat > 0.4 + 0.28 * sk
     fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25
