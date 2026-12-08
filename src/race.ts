@@ -15,7 +15,7 @@ import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
 import { GATE_WALL, layoutRuins, PILLAR_C } from './lostcity'
 import { type Bomb, CRATER_D, CRATER_R, FLIGHT_S, HIT_R, layoutBombs, LEAD_S } from './eruption'
-import { setMounds } from './terrain'
+import { MAX_MOUNDS, setMounds } from './terrain'
 import { FLOOD_T, floodLevel, groundH } from './terrain'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -279,7 +279,8 @@ export class Race {
         c.rocks.sort((a, b) => a.i - b.i)
       }
       this.bombT = new Float64Array(this.bombs.length).fill(-1)
-      this.craterN = -1
+      this.bombL = new Float64Array(this.bombs.length)
+      this.#craterKey = ''
       this.syncBombs()
     }
     // THUNDERHEAD: the storm trees all standing; their place in course.rocks laid once (the AI's way round them, by
@@ -401,8 +402,12 @@ export class Race {
    *  typed array — the savestate carries it. */
   bombs: Bomb[] = []
   bombT: Float64Array | null = null
+  /** Each bomb landed (1) — its impact handled once (a window on the clock missed or doubled one at a binade's edge). */
+  bombL: Float64Array | null = null
   private bombRocks: { rk: { i: number }; i: number; k: number }[] = []
-  private craterN = -1
+  /** Which craters are in the ground now (their indices): not in the savestate (an ES private field: snapObj copies own
+   *  enumerable fields) — restored, the ground is laid again from the bombs, never kept from the abandoned future. */
+  #craterKey = ''
   /** LOST CITY's gate pillars laid in course.rocks. */
   private lcRocks = false
   /** Each fallen tree's entry in course.rocks on each lap: the AI's way round it once it's down (i −1e9 till then). */
@@ -560,29 +565,41 @@ export class Race {
   }
   /** EJECTA: each bomb thrown as the field's reference (you, racing; the leader otherwise) would reach its landing LEAD_S
    *  after it lands — at its own speed now; landed FLIGHT_S after the throw: whoever is within HIT_R is wrecked. */
-  private stepBombs(dt: number): void {
-    const me = this.racers[0], T = this.bombT!
-    let ref: Racer | null = null
-    if (!me.ai && !me.replay && !me.p.dead && !me.finished && me.buried === undefined) ref = me
-    else for (const r of this.racers) if (!r.p.dead && r.buried === undefined && (!ref || r.idx > ref.idx)) ref = r
+  private stepBombs(_dt: number): void {
+    const me = this.racers[0], T = this.bombT!, L = this.bombL!
+    // Who it is thrown for: you, racing; else the leading racer still racing. Cancelled (never thrown) only once every
+    // racer still racing is past it. (A finished or replayed racer counted: once one had finished, a wreck of yours
+    // cancelled every bomb left — a wreck rewrote the rest of the course.)
+    const live = (r: Racer) => !r.replay && !r.p.dead && !r.finished && r.buried === undefined
+    let ref: Racer | null = null, back: Racer | null = null
+    for (const r of this.racers) if (live(r)) { if (!ref || r.idx > ref.idx) ref = r; if (!back || r.idx < back.idx) back = r }
+    if (!me.ai && live(me)) ref = me
     if (ref && this.clock > 4) {
       const v = Math.max(400, ref.p.speed)
       for (let k = 0; k < this.bombs.length; k++) {
         if (T[k] !== -1) continue
         const d = (this.bombs[k].i - ref.idx) * 40
-        if (d < -100) T[k] = -2
-        else if (d <= v * (FLIGHT_S + LEAD_S)) { T[k] = this.clock; this.ev.bombThrown?.(k) }
+        if (back && (this.bombs[k].i - back.idx) * 40 < -100) T[k] = -2
+        // (Never one already closer than it can fly in its time: thrown as racing began, the first salvo came down behind.)
+        else if (d <= v * (FLIGHT_S + LEAD_S) && d > 0.85 * v * FLIGHT_S) { T[k] = this.clock; this.ev.bombThrown?.(k) }
+        else if (d <= 0.85 * v * FLIGHT_S && d > -100) T[k] = -2
       }
     }
-    for (let k = 0; k < this.bombs.length; k++) {
-      const tl = T[k] + FLIGHT_S
-      if (T[k] < 0 || !(this.clock - dt < tl && tl <= this.clock)) continue
+    // The landings this step: craters into the ground first (the fire set on the crater's floor, not 5 m over it).
+    let any = false
+    for (let k = 0; k < this.bombs.length; k++) if (T[k] >= 0 && !L[k] && this.clock >= T[k] + FLIGHT_S) { L[k] = 2; any = true }
+    if (any) this.syncBombs()
+    if (any) for (let k = 0; k < this.bombs.length; k++) {
+      if (L[k] !== 2) continue
+      L[k] = 1
       const B = this.bombs[k], hit: Racer[] = []
       for (const r of this.racers) {
         const p = r.p
         if (r.replay || p.dead || p.crashing || r.finished || r.buried !== undefined) continue
         const dx = p.pos.x - B.x, dz = p.pos.z - B.z, d = Math.hypot(dx, dz)
-        if (d > HIT_R || p.pos.y - p.agl > 1e9) continue
+        // (Over it — off a crater's rim or a bump, 40 m up and more — it passes under you; nor through the ghost after a
+        //  respawn.)
+        if (d > HIT_R || p.agl > 40 || p.ghost > 0) continue
         if (p.raceRules && !p.unwreckable) { p.startCrash(3.2, dx / (d || 1), dz / (d || 1)); hit.push(r) }
       }
       this.ev.bombLand?.(k, hit)
@@ -590,17 +607,31 @@ export class Race {
     this.syncBombs()
   }
   /** EJECTA: each thrown bomb's zone in the AI's rocks; the craters of the landed ones in the ground (terrain.ts MOUNDS —
-   *  the course's own mounds and theirs: the physics and the drawn ground the same). */
+   *  the course's own mounds and theirs: the physics and the drawn ground the same). The ground holds 32: the craters
+   *  nearest ahead of the rearmost racer still racing, lap by lap (lap 1's still there in lap 2 — the race's premise);
+   *  laid again whenever that set changes (by its indices: a count missed a change of which). */
   private syncBombs(): void {
-    const T = this.bombT!
+    const T = this.bombT!, L = this.bombL!, c = this.course
     for (const s of this.bombRocks) s.rk.i = T[s.k] >= 0 && this.clock < T[s.k] + FLIGHT_S + 0.5 ? s.i : -1e9
-    let n = 0
-    for (let k = 0; k < T.length; k++) if (T[k] >= 0 && this.clock >= T[k] + FLIGHT_S) n++
-    if (n === this.craterN) return
-    this.craterN = n
-    // (The newest first: the mounds hold 32 — past that the oldest craters go, not the new ones in front of you.)
-    const list = this.course.mounds.slice()
-    for (let k = T.length - 1; k >= 0; k--) if (T[k] >= 0 && this.clock >= T[k] + FLIGHT_S) list.push(this.bombs[k].x, this.bombs[k].z, -CRATER_D, CRATER_R)
+    let back = Infinity
+    for (const r of this.racers) if (!r.replay && !r.p.dead && !r.finished && r.buried === undefined) back = Math.min(back, r.idx)
+    if (back === Infinity) back = this.racers[0].idx
+    const lapI = Math.max(1, Math.round((c.finishI - c.startI) / (c.def.laps ?? 1)))
+    const room = Math.max(0, MAX_MOUNDS - c.mounds.length / 4)
+    const pick: number[] = []
+    for (let k = 0; k < T.length; k++) if (L[k] === 1 || L[k] === 2) pick.push(k)
+    if (pick.length > room) {
+      // (Behind the field by up to 2 km still counts as near: a crater just passed stays under the stragglers.)
+      const ahead = (k: number) => { const d = this.bombs[k].i - back + 50; return ((d % lapI) + lapI) % lapI }
+      pick.sort((a, b) => ahead(a) - ahead(b) || a - b)
+      pick.length = room
+      pick.sort((a, b) => a - b)
+    }
+    const key = pick.join(',')
+    if (key === this.#craterKey) return
+    this.#craterKey = key
+    const list = c.mounds.slice()
+    for (const k of pick) list.push(this.bombs[k].x, this.bombs[k].z, -CRATER_D, CRATER_R)
     setMounds(list)
   }
   /** Each tree in the AI's rocks from its strike (where it will lie). */

@@ -47,7 +47,7 @@ import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from 
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
-import { EruptionColumn, EruptionView, FLIGHT_S, layoutBombs, ventAt } from './eruption'
+import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
@@ -539,6 +539,10 @@ if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, x, z, 
 const eruptView = EJECTA ? new EruptionView(scene, layoutBombs(course, courseDef.seed)) : null
 const EJ_VENT = ventAt()
 const eruptCol = EJECTA ? new EruptionColumn(scene) : null
+const eruptUmb = EJECTA ? new EruptionUmbrella(scene) : null
+/** EJECTA's per-frame scratch: craters by distance, each bomb's trail laid up to (race clock), the fountains' carry. */
+const ejPick: number[] = [], ejD2 = new Float64Array(64), ejTrail: number[] = [], ejA = new THREE.Vector3(), ejB = new THREE.Vector3()
+let ejFount = 0
 const wakes = FLOOD || LOSTC ? new WakePlumes(scene) : null
 // FLASH FLOOD: stumps, snags and drift logs along the banks — what the water rises against (src/floodprops.ts).
 const floodProps = FLOOD ? new FloodProps(scene, course, courseDef.seed) : null
@@ -881,7 +885,8 @@ const brokenRocks: [{ i: number }, number][] = []
 /** A fire on the ground at (x, y, z): low flames and a dark column of smoke, for `life` s, dying down. */
 function addFire(x: number, y: number, z: number, life: number, k: number, pin = false): void {
   // (THUNDERHEAD: its fallen trees burn the whole race, two fires each — pinned: crash fires pushed them out.)
-  if (fires.length >= (STORM ? 18 : 10)) { const j = fires.findIndex((f) => !f.pin); fires.splice(j < 0 ? 0 : j, 1) }
+  // (EJECTA: a fire in every crater, lap 1's still burning in lap 2 — 24.)
+  if (fires.length >= (STORM ? 18 : EJECTA ? 24 : 10)) { const j = fires.findIndex((f) => !f.pin); fires.splice(j < 0 ? 0 : j, 1) }
   fires.push({ x, y, z, t: 0, life, k, fa: 0, sa: 0, pin })
 }
 function updateFires(dt: number): void {
@@ -1304,32 +1309,40 @@ const race = new Race(course, player, {
   bombLand(k) {
     const B = race.bombs[k], gy = groundH(B.x, B.z), d = Math.hypot(B.x - camera.position.x, B.z - camera.position.z)
     sound.explosion(d, 1.6, THREE.MathUtils.clamp(((B.x - camera.position.x) * camRight.x + (B.z - camera.position.z) * camRight.z) / Math.max(1, d), -1, 1))
-    if (d < 6000) shake(0.6 * (1 - d / 6000))
-    addFire(B.x, gy, B.z, 90, 1.3, true)
-    // (Sized to read from 1.5–3 km — where you are when it lands: sparks a few metres across and a little smoke were
-    //  nothing there.) The fireball's flash, the spray of molten rock, the column of smoke and ash.
-    for (let q = 0; q < 7; q++) {
+    if (d < 6000) shake(0.6 * (1 - d / 6000) * (settings.calm ? 0.5 : 1))
+    addFire(B.x, gy, B.z, 120, 1.6, true)
+    // The strike: a flash (an instant, not a sun), a fireball that turns to smoke within the second, molten rock thrown
+    // out in streaks, a dome of ash; the ejecta curtain and the dust wall racing out are eruption.ts's. (Seven round glows
+    // 220–400 m blooming into one disc cut flat by the ground read as a second sunset — the art critic.) Each sprite's
+    // centre at least half its size off the ground: the ground sliced the big ones into flat-bottomed loaves.
+    const calm = settings.calm ? 0.4 : 1
+    {
       const e = resetE()
-      e.x = B.x + (Math.random() - 0.5) * 80; e.y = gy + 40 + Math.random() * 80; e.z = B.z + (Math.random() - 0.5) * 80
-      e.vy = 40 + Math.random() * 60
-      e.life = 0.45 + Math.random() * 0.45; e.size0 = 220 + Math.random() * 180; e.size1 = 120
-      e.r = 6; e.g = 2.4; e.b = 0.6; e.a = 1
+      e.x = B.x; e.y = gy + 150; e.z = B.z; e.life = 0.15; e.size0 = 300; e.size1 = 260
+      e.r = 7 * calm; e.g = 4.2 * calm; e.b = 2 * calm; e.a = 1
       fx.glow.emit(e)
     }
-    for (let q = 0; q < 70; q++) {
-      const e = resetE(), a = Math.random() * 6.283, sp = 80 + Math.random() * 260
-      e.x = B.x; e.y = gy + 6; e.z = B.z
-      e.vx = Math.cos(a) * sp; e.vy = 90 + Math.random() * 260; e.vz = Math.sin(a) * sp
-      e.life = 1 + Math.random() * 1.4; e.size0 = 12 + Math.random() * 12; e.size1 = 4
+    for (let q = 0; q < 6; q++) {
+      const e = resetE(), sz = 140 + Math.random() * 60
+      e.x = B.x + (Math.random() - 0.5) * 90; e.y = gy + sz * 0.5 + Math.random() * 60; e.z = B.z + (Math.random() - 0.5) * 90
+      e.vy = 60 + Math.random() * 60; e.life = 0.3 + Math.random() * 0.2; e.size0 = sz; e.size1 = sz * 1.3
+      e.r = 3.2 * calm; e.g = 0.9 * calm; e.b = 0.18 * calm; e.a = 1
+      fx.glow.emit(e)
+    }
+    for (let q = 0; q < Math.round(40 * fx.glow.density); q++) {
+      const e = resetE(), a = Math.random() * 6.283, sp = 120 + Math.random() * 320
+      e.x = B.x; e.y = gy + 10; e.z = B.z
+      e.vx = Math.cos(a) * sp; e.vy = 120 + Math.random() * 300; e.vz = Math.sin(a) * sp
+      e.life = 1 + Math.random() * 1.4; e.size0 = 48 + Math.random() * 48; e.size1 = 16
       e.r = 5; e.g = 1.6; e.b = 0.35; e.a = 1; e.drag = 0.4; e.grav = 140; e.streak = 1
       fx.glow.emit(e)
     }
-    for (let q = 0; q < 22; q++) {
-      const e = resetE()
-      e.x = B.x + (Math.random() - 0.5) * 120; e.y = gy + 20 + Math.random() * 120; e.z = B.z + (Math.random() - 0.5) * 120
-      e.vx = (Math.random() - 0.5) * 50; e.vy = 50 + Math.random() * 90; e.vz = (Math.random() - 0.5) * 50
-      e.life = 4 + Math.random() * 3; e.size0 = 90; e.size1 = 260 + Math.random() * 160
-      e.r = 0.16; e.g = 0.12; e.b = 0.1; e.a = 0.75; e.drag = 0.9; e.grav = -6
+    for (let q = 0; q < Math.round(16 * fx.smoke.density); q++) {
+      const e = resetE(), sz = 90 + Math.random() * 60
+      e.x = B.x + (Math.random() - 0.5) * 140; e.y = gy + sz * 0.5 + Math.random() * 120; e.z = B.z + (Math.random() - 0.5) * 140
+      e.vx = (Math.random() - 0.5) * 60; e.vy = 60 + Math.random() * 100; e.vz = (Math.random() - 0.5) * 60
+      e.life = 4 + Math.random() * 3; e.size0 = sz; e.size1 = 330 + Math.random() * 160
+      e.r = 0.17; e.g = 0.11; e.b = 0.08; e.a = 0.8; e.drag = 0.9; e.grav = -6
       fx.smoke.emit(e)
     }
   },
@@ -5725,53 +5738,77 @@ function frame(now: number): void {
     storm.update(stormSee)
   }
   // EJECTA: the bombs in flight (a trail of fire and smoke behind each), the rings, the debris; the craters' scorch and
-  // glow (terrain.ts uCrat — the newest 32); the column over the summit.
+  // glow (terrain.ts uCrat); the column over the summit.
   if (eruptView && race.bombT) {
-    eruptView.update(race.bombT, race.clock, time)
+    eruptView.update(race.bombT, race.clock, time, settings.calm)
     MOUND_U.uEjT.value = race.clock
-    const U = MOUND_U.uCrat.value
-    let n = 0
-    for (let k = race.bombT.length - 1; k >= 0 && n < U.length; k--) {
+    // The craters' scorch and glow: the nearest 32 to the camera within 8 km, nearest first (the ground loops over them
+    // per pixel: every crater of the race on every pixel was ~1 ms by lap 2).
+    const U = MOUND_U.uCrat.value, cx = camera.position.x, cz = camera.position.z
+    ejPick.length = 0
+    for (let k = 0; k < race.bombT.length; k++) {
       const t0 = race.bombT[k]
       if (t0 < 0 || race.clock < t0 + FLIGHT_S) continue
-      const B = race.bombs[k]
-      U[n++].set(B.x, B.z, 55, t0 + FLIGHT_S)
+      const B = race.bombs[k], d2 = (B.x - cx) * (B.x - cx) + (B.z - cz) * (B.z - cz)
+      if (d2 < 8000 * 8000) { ejD2[k] = d2; ejPick.push(k) }
     }
+    ejPick.sort((a, b) => ejD2[a] - ejD2[b])
+    let n = 0
+    for (const k of ejPick) { if (n >= U.length) break; const B = race.bombs[k]; U[n++].set(B.x, B.z, 55, race.bombT[k] + FLIGHT_S) }
     MOUND_U.uCratN.value = n
     for (; n < U.length; n++) U[n].set(0, 0, 0, 0)
     const ek = THREE.MathUtils.smoothstep(race.clock, 2, 9)
     eruptCol?.update(time, ek)
-    // Lava fountains at the vent: molten rock thrown a kilometre up, glowing (only while you can see it: ~40 km).
-    if (ek > 0.2 && camera.position.distanceToSquared(EJ_VENT) < 40000 * 40000) for (let q = 0; q < 3; q++) {
-      const e = resetE(), a = Math.random() * 6.283, sp = 60 + Math.random() * 160
-      e.x = EJ_VENT.x + (Math.random() - 0.5) * 300; e.y = EJ_VENT.y; e.z = EJ_VENT.z + (Math.random() - 0.5) * 300
-      e.vx = Math.cos(a) * sp; e.vy = (300 + Math.random() * 500) * ek; e.vz = Math.sin(a) * sp
-      e.life = 2 + Math.random() * 1.5; e.size0 = 140 + Math.random() * 120; e.size1 = 50
-      e.r = 5; e.g = 1.7; e.b = 0.4; e.a = 1; e.drag = 0.2; e.grav = 240
-      fx.glow.emit(e)
+    eruptUmb?.update(time, race.clock)
+    // (The sky darkening toward a red-brown ash dusk as the race goes: the light, not the exposure — an 18% dip dimmed
+    //  the lava and the fire with everything else, and could not be seen.)
+    MOUND_U.uEjDark.value = 0.42 * THREE.MathUtils.smoothstep(race.clock, 4, 45)
+    // Lava fountains at the vent: molten rock thrown a kilometre up, glowing (only while you can see it: ~40 km) — by
+    // time, not by frame (at 144 Hz there were twice as many, and they filled the glow pool).
+    if (ek > 0.2 && camera.position.distanceToSquared(EJ_VENT) < 40000 * 40000) {
+      ejFount += realDt * 180 * fx.glow.density
+      for (; ejFount >= 1; ejFount--) {
+        const e = resetE(), a = Math.random() * 6.283, sp = 60 + Math.random() * 160
+        e.x = EJ_VENT.x + (Math.random() - 0.5) * 300; e.y = EJ_VENT.y; e.z = EJ_VENT.z + (Math.random() - 0.5) * 300
+        e.vx = Math.cos(a) * sp; e.vy = (300 + Math.random() * 500) * ek; e.vz = Math.sin(a) * sp
+        e.life = 2 + Math.random() * 1.5; e.size0 = 140 + Math.random() * 120; e.size1 = 50
+        e.r = 5; e.g = 1.7; e.b = 0.4; e.a = 1; e.drag = 0.2; e.grav = 240
+        fx.glow.emit(e)
+      }
     }
     for (let k = 0; k < race.bombs.length; k++) {
       const t0 = race.bombT[k]
       if (t0 < 0 || race.clock >= t0 + FLIGHT_S) continue
-      // (A head of fire ~100 m across, and the trail laid along the frame's whole stretch of arc — one puff a frame at
-      //  ~130 m a frame was a dotted line.)
-      const P0 = eruptView.ballAt(k, t0, Math.max(t0, race.clock - realDt), tmp2).clone(), P1 = eruptView.ballAt(k, t0, race.clock, tmp)
+      // The head: a fireball that stays a dozen pixels across however far (56 m is 3 px at 8 km).
+      const P1 = eruptView.ballAt(k, t0, race.clock, ejA)
+      const dist = P1.distanceTo(camera.position)
       const head = resetE()
-      head.x = P1.x; head.y = P1.y; head.z = P1.z; head.life = 0.08; head.size0 = 110; head.size1 = 90
-      head.r = 5; head.g = 2; head.b = 0.5; head.a = 1
+      head.x = P1.x; head.y = P1.y; head.z = P1.z; head.life = 0.08; head.size0 = Math.max(110, dist * 0.04); head.size1 = head.size0 * 0.8
+      head.r = 6; head.g = 3; head.b = 1.2; head.a = 1
       fx.glow.emit(head)
-      for (let q = 0; q < 6; q++) {
-        const f = q / 6, e = resetE()
+      // The trail: laid along the arc flown since it was last laid, by the race clock — so the same per metre at any frame
+      // rate, nothing in a hitstop (per frame, at 144 Hz it doubled and filled the pools; in slow motion it heaped up).
+      // (A later clock than now: a new race, a restore — laid again from the throw.)
+      const last = ejTrail[k] ?? -1, ts = Math.max(t0, last <= race.clock ? last : -1)
+      if (race.clock <= ts) continue
+      ejTrail[k] = race.clock
+      const P0 = eruptView.ballAt(k, t0, ts, ejB)
+      const L = P0.distanceTo(P1), wide = Math.max(1, dist * 0.0006)
+      const nG = Math.min(14, Math.ceil((L / 45) * fx.glow.density)), nS = Math.min(5, Math.ceil((L / 140) * fx.smoke.density))
+      for (let q = 0; q < nG; q++) {
+        const f = (q + Math.random()) / nG, e = resetE()
         e.x = P0.x + (P1.x - P0.x) * f; e.y = P0.y + (P1.y - P0.y) * f; e.z = P0.z + (P1.z - P0.z) * f
-        e.life = 0.45; e.size0 = 55; e.size1 = 15
-        e.r = 4; e.g = 1.3; e.b = 0.3; e.a = 1
+        e.life = 0.6; e.size0 = 70 * wide; e.size1 = 20 * wide
+        e.r = 4.5; e.g = 1.6; e.b = 0.4; e.a = 1
         fx.glow.emit(e)
-        if (q % 2 === 0) {
-          const s2 = resetE()
-          s2.x = e.x; s2.y = e.y; s2.z = e.z; s2.life = 2.5; s2.size0 = 35; s2.size1 = 110
-          s2.r = 0.16; s2.g = 0.13; s2.b = 0.12; s2.a = 0.55; s2.drag = 0.5
-          fx.smoke.emit(s2)
-        }
+      }
+      // A dark trail that lingers and spreads: the arcs stay painted on the sky for a few seconds.
+      for (let q = 0; q < nS; q++) {
+        const f = (q + Math.random()) / nS, e = resetE()
+        e.x = P0.x + (P1.x - P0.x) * f; e.y = P0.y + (P1.y - P0.y) * f; e.z = P0.z + (P1.z - P0.z) * f
+        e.life = 4 + Math.random(); e.size0 = 120; e.size1 = 340
+        e.r = 0.14; e.g = 0.12; e.b = 0.11; e.a = 0.5; e.drag = 0.5
+        fx.smoke.emit(e)
       }
     }
   }
@@ -6058,7 +6095,7 @@ function frame(now: number): void {
   // (And inside the comet's tails: down them at its pass round the star, the two together whited out the view.)
   if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
   // (FLASH FLOOD: the day darkens as the rains set in — the sky and fog never changed, only the banners said it.)
-  const floodDark = FLOOD && mode === 'race' ? 1 - 0.2 * THREE.MathUtils.smoothstep(race.clock, 6, 44) : EJECTA && mode === 'race' ? 1 - 0.18 * THREE.MathUtils.smoothstep(race.clock, 4, 30) : 1
+  const floodDark = FLOOD && mode === 'race' ? 1 - 0.2 * THREE.MathUtils.smoothstep(race.clock, 6, 44) : 1
   P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1) * floodDark
   P.uVac.value = space.vac
   // (In vacuum the sun is a disc, not a halo; looking at it, less again — the grey veil.)

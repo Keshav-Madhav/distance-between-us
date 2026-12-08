@@ -2923,7 +2923,6 @@ export class World {
   /** LOST CITY: its ruins' collisions (main.ts sets it). */
   ruinsNear: ((x: number, z: number, y: number, range: number, out: Obstacle[], n: number) => number) | null = null
   /** EJECTA's bombs' debris (src/eruption.ts — hooked by main.ts). */
-  bombsNear: ((x: number, z: number, y: number, range: number, out: Obstacle[], n: number) => number) | null = null
   /** YAKOU: how much of the rain quarter the camera is in (0…1, eased): its rain (main.ts). */
   cityRain = 0
   /** How far into a shrine hill the camera is (0…1, eased): its sound. */
@@ -3667,7 +3666,6 @@ export class World {
     if (this.stormNear) n = this.stormNear(x, z, y, range, out, n)
     // LOST CITY's ruins (src/lostcity.ts — hooked by main.ts).
     if (this.ruinsNear) n = this.ruinsNear(x, z, y, range, out, n)
-    if (this.bombsNear) n = this.bombsNear(x, z, y, range, out, n)
     // CANYON RUN's walls (src/canyon.ts): solid the whole way round.
     if (this.canyon && this.canyonOn) { const n0 = n; n = this.canyon.wallsNear(x, z, y, out, n); for (let k = n0; k < n; k++) out[k].fixedI = -1 }
     if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {

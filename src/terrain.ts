@@ -150,6 +150,8 @@ export const MOUND_U = {
   uCrat: { value: Array.from({ length: 32 }, () => new Vector4()) },
   uEjT: { value: 0 },
   uCratN: { value: 0 },
+  // EJECTA: how far the sky has gone to its ash dusk (0 … ~0.4, main.ts by the race clock).
+  uEjDark: { value: 0 },
   // CLOUD FOREST: how much of the sun's direct light gets through (1 over the cloud; under it, shut out — main.ts by the
   // camera's height against the slab).
   uSunK: { value: 1 },
@@ -394,13 +396,18 @@ export function floodDepth(x: number, z: number): number {
 export const EJECTA = COURSE_ID === 'ejecta'
 // (Past the loop's far end, not in its middle: circled, it stood at 90° to the view the whole lap — out of sight. Here
 //  you race straight at it for half of each lap and pass ~1.4 km from its foot.)
-export const EJ = { cx: 0, cz: -24000, R: 6500, H: 3200, craterR: 700, craterD: 340 }
+// (5 km high, its summit steeper: at 3.2 km, from 15–24 km off it was no bigger than CINDER's cinder cones round it —
+//  the art critic. The course is 8–14 km from its summit: its foot, R, unchanged.)
+export const EJ = { cx: 0, cz: -24000, R: 6500, H: 5000, craterR: 700, craterD: 340, k: 2.0 }
 function ejH(x: number, z: number, h: number): number {
-  const d = Math.hypot(x - EJ.cx, z - EJ.cz)
+  // (A box first, then sqrt: hypot in the hot groundH was the slow path.)
+  const ex = x - EJ.cx, ez = z - EJ.cz
+  if (ex > EJ.R || ex < -EJ.R || ez > EJ.R || ez < -EJ.R) return h
+  const d = Math.sqrt(ex * ex + ez * ez)
   if (d >= EJ.R) return h
   const t = 1 - d / EJ.R
   // (A stratovolcano's concave flanks — steep near the top, easing out to the plain — and the crater cut into its top.)
-  return h * smooth(0, 0.25, 1 - t) + EJ.H * Math.pow(t, 1.7) - EJ.craterD * (1 - smooth(EJ.craterR * 0.4, EJ.craterR, d))
+  return h * smooth(0, 0.25, 1 - t) + EJ.H * Math.pow(t, EJ.k) - EJ.craterD * (1 - smooth(EJ.craterR * 0.4, EJ.craterR, d))
 }
 
 /** CLOUD FOREST (docs/CLOUDFOREST.md): the line climbs a ridge out of the river floor, up through the cloud to a summit
@@ -943,7 +950,7 @@ ${EJECTA ? `{
     float d = length(p - vec2(${EJ.cx.toFixed(1)}, ${EJ.cz.toFixed(1)}));
     if (d < ${EJ.R.toFixed(1)}) {
       float t = 1.0 - d / ${EJ.R.toFixed(1)};
-      h = h * smoothstep(0.0, 0.25, 1.0 - t) + ${EJ.H.toFixed(1)} * pow(t, 1.7) - ${EJ.craterD.toFixed(1)} * (1.0 - smoothstep(${(EJ.craterR * 0.4).toFixed(1)}, ${EJ.craterR.toFixed(1)}, d));
+      h = h * smoothstep(0.0, 0.25, 1.0 - t) + ${EJ.H.toFixed(1)} * pow(t, ${EJ.k.toFixed(2)}) - ${EJ.craterD.toFixed(1)} * (1.0 - smoothstep(${(EJ.craterR * 0.4).toFixed(1)}, ${EJ.craterR.toFixed(1)}, d));
     }
   }` : ''}
 ${CFOREST ? `
@@ -984,10 +991,15 @@ vec2 ejCrater(vec2 p) {
     if (i >= uCratN) break;
     vec4 c = uCrat[i];
     float d = length(p - c.xy);
-    if (d > c.z * 2.6) continue;
-    sc = max(sc, (1.0 - smoothstep(c.z * 0.5, c.z * 2.4, d)) * (0.75 + 0.25 * fract(sin(dot(floor(p * 0.2), vec2(12.9, 78.2))) * 437.5)));
+    if (d > c.z * 3.1) continue;
+    // Scorched, and in rays thrown out to three times its radius (the scorch alone could not be seen at a grazing angle).
+    float ang = atan(p.y - c.y, p.x - c.x), seed = fract(c.x * 0.013 + c.y * 0.007) * 6.283;
+    float ray = pow(abs(sin(ang * 2.5 + seed) * sin(ang * 1.5 + seed * 2.0)), 6.0) * (1.0 - smoothstep(c.z, c.z * 3.0, d)) * step(c.z * 0.6, d);
+    sc = max(sc, max((1.0 - smoothstep(c.z * 0.5, c.z * 2.4, d)) * (0.78 + 0.22 * fract(sin(dot(floor(p * 0.2) - floor(c.xy * 0.2), vec2(12.9, 78.2))) * 437.5)), ray * 0.85));
     float age = max(0.0, uEjT - c.w);
-    gl += exp(-(d - c.z * 0.9) * (d - c.z * 0.9) / 140.0) * exp(-age / 25.0) + exp(-d * d / (c.z * c.z * 0.15)) * exp(-age / 9.0) * 1.5;
+    // Its rim glowing for a minute and more, its floor half a minute (a lap is ~20 s: at 25 s and 9 s lap 2 found
+    // them nearly cold).
+    gl += exp(-(d - c.z * 0.9) * (d - c.z * 0.9) / 140.0) * exp(-age / 90.0) + exp(-d * d / (c.z * c.z * 0.15)) * exp(-age / 35.0) * 1.5;
   }
   return vec2(sc, gl);
 }
@@ -1234,6 +1246,9 @@ vec3 aurora(vec3 d) {
 uniform vec3 uCityTint;
 uniform float uCityBay;
 #endif
+#ifdef EJECTA
+uniform float uEjDark;
+#endif
 vec3 skyColor(vec3 d) {
   float up = clamp(d.y, -0.2, 1.0);
   float sunAmt = max(dot(d, SUN_DIR), 0.0);
@@ -1249,6 +1264,11 @@ vec3 skyColor(vec3 d) {
   #ifdef STORM
   // (The flash fills the air — and through applyFog the mist and the rain haze with it.)
   c += flashLight(d) * 0.6;
+  #endif
+  #ifdef EJECTA
+  // EJECTA: the sky going to a red-brown ash dusk as the eruption builds — the light, so the lava and the fire, their own,
+  // stand out the more (the ambient, the haze and the sky all take it).
+  c = mix(c, vec3(0.15, 0.06, 0.035) * (0.75 + 0.5 * clamp(up, 0.0, 1.0)), uEjDark);
   #endif
   #ifdef CFOREST
   // CLOUD FOREST: under the cloud the whole sky is its grey underside — the haze, the valley mist and the ground's
