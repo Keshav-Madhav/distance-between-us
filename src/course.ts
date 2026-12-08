@@ -5,7 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, floodValleyX, groundH, setMounds, STORM } from './terrain'
+import { BIOME, cfLineX, floodValleyX, groundH, setMounds, STORM } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -817,6 +817,28 @@ export const LOST_CITY: CourseDef = {
   sections: [[3, 'THE OUTSKIRTS'], [14, 'THE CAUSEWAY'], [29, 'THE PLAZAS'], [45, 'THE GREAT PYRAMID'], [57, 'THE ROOT GATES'], [71, 'THE WAY OUT']],
 }
 
+/** CLOUD FOREST (docs/CLOUDFOREST.md): MONSOON at sunrise — from the river floor up a ridge into the cloud, out of its
+ *  top over the cloud sea to a summit (terrain.ts CF: the ridge, its peaks, the cloud's slab). */
+export const CLOUD_FOREST: CourseDef = {
+  id: 'cloudforest',
+  name: 'CLOUD FOREST',
+  blurb: 'SPRINT · UP THE RIDGE · INTO THE CLOUD · OUT OVER THE CLOUD SEA AT SUNRISE',
+  clearance: 520,
+  ribbons: true,
+  runoff: 20000,
+  km: 80,
+  xAt: cfLineX,
+  gateEvery: 5000,
+  // (Out of the cloud's top at the break, and once along the summit ridge: in the air over the cloud sea.)
+  jumps: [0.735, 0.86],
+  whoops: [],
+  padEvery: 8000,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 191,
+  sections: [[2, 'THE RIVER FLOOR'], [13, 'THE SPUR'], [35, 'INTO THE CLOUD'], [46, 'THE MOSS FOREST'], [58, 'THE BREAK'], [68, 'THE SUMMIT RIDGE']],
+}
+
 /** ORBIT: no course — the star system (src/system.ts). A short straight line exists only because a
  *  world is built from a course; it is never shown. */
 export const ORBIT: CourseDef = {
@@ -1083,7 +1105,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

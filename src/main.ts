@@ -39,7 +39,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
+import { CF, CFOREST, cfTop, FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
@@ -503,7 +503,8 @@ const offMassif = (x: number, z: number, r: number): boolean => {
 const ruins = LOSTC ? layoutRuins(course, courseDef.seed) : []
 // (And the swamp either side of the causeway open water: no landform, no tree in it.)
 const inRuin0 = LOSTC ? ruinOff(ruins) : null
-const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : null
+// (CLOUD FOREST: nothing tall on the ridge's open top either — terrain.ts cfTop.)
+const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : null
 const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
   if (!clearAt(x, z, r)) return false
   const B = course.box, m = 3000
@@ -4340,8 +4341,9 @@ function updateSpace(realDt = 1 / 60): void {
   const wf = WORLD_FADE.uWorldFade.value
   world.sky.visible = !on
   // The cloud layer: painted on the sky from below, a real deck from just under it upward.
-  const deckK = upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) : 0
-  sm.uCloudFade.value = 1 - deckK
+  // (CLOUD FOREST: the deck is its cloud sea's top, always there — world.ts puts it at the slab's top.)
+  const deckK = CFOREST && !spaceOff ? 1 : upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) : 0
+  sm.uCloudFade.value = CFOREST ? 1 : 1 - deckK
   world.deck.visible = deckK > 0
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
@@ -5700,6 +5702,14 @@ function frame(now: number): void {
   // droplets, streaked, laid along its path at a rate per metre — not per drawn frame (a chain of beads 34 m apart at
   // Mach 6, and at 120 Hz the field's spray filled the smoke pool: crash smoke vanished).
   floodProps?.update(time)
+  // CLOUD FOREST: under the cloud the sun's direct light is shut out (a fifth of it gets through), inside it diffuses,
+  // over it full — by the camera's height against the slab: what you see from under it is under it too.
+  if (CFOREST) {
+    const sk = 0.22 + 0.78 * THREE.MathUtils.smoothstep(camera.position.y, CF.base, CF.ceil + 30)
+    MOUND_U.uSunK.value = sk
+    if (sunBase < 0) sunBase = world.sunLight.intensity
+    world.sunLight.intensity = sunBase * sk
+  }
   if (wakes) {
     // (ROGUE and other replays: played back, not simulated — their water is never worked out; it is here, for the eye.)
     const crafts = race.racers.map((q, k) => {
@@ -6701,7 +6711,8 @@ function renderMapImage(): void {
     for (const o of world.group.children) {
       const m = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined
       // (Not the view's terrain rings: the map has its own ground — world.mapGround, on layer 1 alone.)
-      if (o === world.sky || o === world.hills || m?.uniforms?.uTile || world.isRing(o) || o === world.mapGround) continue
+      // (Nor the cloud deck: CLOUD FOREST's cloud sea covered its map white.)
+      if (o === world.sky || o === world.hills || o === world.deck || m?.uniforms?.uTile || world.isRing(o) || o === world.mapGround) continue
       o.layers.enable(1)
     }
     course.group.traverse((o) => {

@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CITY, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BIOME, CF, CFOREST, CITY, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -130,6 +130,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           #ifdef BIOME_JUNGLE
           cov = smoothstep(0.28, 0.66, base); // (the rains: a low, near-total overcast)
           #endif
+          #ifdef CFOREST
+          cov = smoothstep(0.6, 0.82, base) * 0.55; // (CLOUD FOREST: over the cloud, a clear dawn — a few high clouds)
+          #endif
           #ifdef BIOME_LAVA
           cov = min(1.0, cov * 1.4 + 0.1); // (an ash sky)
           #endif
@@ -157,6 +160,11 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           cc = mix(vec3(0.1, 0.12, 0.115), vec3(0.28, 0.32, 0.3), lit) * (0.85 + 0.3 * detail);
           cc = mix(cc, skyColor(vec3(d.x, 0.03, d.z)) * 0.95, (1.0 - smoothstep(0.02, 0.25, d.y)) * 0.75);
           #endif
+          #ifdef CFOREST
+          // Sunrise: undersides lilac-grey, the lit sides gold.
+          cc = mix(vec3(0.42, 0.38, 0.45), vec3(1.4, 1.05, 0.78), lit) * (0.85 + 0.3 * detail);
+          cc = mix(cc, skyColor(vec3(d.x, 0.03, d.z)) * 1.05, (1.0 - smoothstep(0.02, 0.25, d.y)) * 0.6);
+          #endif
           #ifdef BIOME_CITY
           // YAKOU's clouds: dark, lit from below by the city — magenta toward the horizon, where you see their undersides.
           cc = mix(vec3(0.012, 0.007, 0.02), vec3(0.4, 0.09, 0.3) * (0.6 + 0.6 * detail), (1.0 - smoothstep(0.02, 0.45, d.y)) * (0.45 + 0.55 * (1.0 - lit)));
@@ -178,7 +186,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           float cir = smoothstep(0.5, 0.78, ci) * smoothstep(0.03, 0.25, d.y) * (1.0 - cov);
           #if defined(BIOME_ICE)
           cir *= 0.15;
-          #elif defined(BIOME_JUNGLE) || defined(BIOME_CITY)
+          #elif (defined(BIOME_JUNGLE) && !defined(CFOREST)) || defined(BIOME_CITY)
           cir = 0.0;
           #endif
           #ifdef NIGHT_SKY
@@ -244,6 +252,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         // The sun: a hot disk (past bloom's threshold) and a wide glare.
         #if defined(BIOME_LAVA)
         c += vec3(1.0, 0.4, 0.2) * (smoothstep(0.99955, 0.9998, s) * 6.0 + pow(s, 900.0) * 1.5 + pow(s, 30.0) * 0.15 + pow(s, 4.0) * 0.06);
+        #elif defined(CFOREST)
+        // CLOUD FOREST: the sun just up — a hot gold disc and a wide glare (over the cloud; under it the slab below hides it).
+        c += vec3(1.0, 0.72, 0.45) * (smoothstep(0.99955, 0.9998, s) * 30.0 + pow(s, 900.0) * 3.0 + pow(s, 30.0) * 0.4 + pow(s, 4.0) * 0.14);
         #elif defined(BIOME_JUNGLE) && !defined(STORM)
         // Behind the overcast: no disc, a pale bright smear where the sun is.
         c += vec3(0.9, 0.95, 0.85) * (pow(s, 60.0) * 0.35 + pow(s, 6.0) * 0.1);
@@ -267,6 +278,17 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           float disc = (1.0 - smoothstep(R - 0.003, R, br)) * (1.0 - gap) * step(-0.01, d.y);
           c = mix(c, bc, disc * uCityBay);
           c += vec3(1.0, 0.2, 0.55) * 0.5 * exp(-max(br - R, 0.0) * 8.0) * uCityBay * step(-0.01, d.y);
+        }
+        #endif
+        #ifdef CFOREST
+        // CLOUD FOREST's cloud: the slab along this ray from the camera (to the sky: as far as it goes) — from under it a
+        // grey overcast, the sun gone; from above it, below the horizon, the cloud sea.
+        {
+          float y = cameraPosition.y, L = 0.0;
+          if (d.y > 0.002) L = max(0.0, ${CF.ceil.toFixed(1)} - max(y, ${CF.base.toFixed(1)})) / d.y * step(y, ${CF.ceil.toFixed(1)});
+          else if (d.y < -0.002) L = max(0.0, min(y, ${CF.ceil.toFixed(1)}) - ${CF.base.toFixed(1)}) / -d.y * step(${CF.base.toFixed(1)}, y);
+          else L = (y > ${CF.base.toFixed(1)} && y < ${CF.ceil.toFixed(1)}) || y > ${CF.ceil.toFixed(1)} ? 1e6 : 0.0;
+          c = mix(c, cfCloudCol(y, d), 1.0 - exp(-L * cfK()));
         }
         #endif
         // (In space mode only the sky above the horizon: below it the planet shows, not a painted ground.)
@@ -1470,6 +1492,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         float sun = max(dot(n, SUN_DIR), 0.0);
+        #ifdef CFOREST
+        sun *= uSunK;
+        #endif
         // Cloud shadows: the same coverage the sky draws, projected down along the sun, drifting.
         if (uCloudShadow > 0.5) {
           vec2 cp = p + SUN_DIR.xz / SUN_DIR.y * 2600.0 + uCloudOff;
@@ -1964,6 +1989,9 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         #ifdef LOSTC
         k *= lcClear(o.xz) * (lcSwampLevelG(o.xz) > -1e8 ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
         #endif
+        #ifdef CFOREST
+        k *= 1.0 - cfTopG(o.xz);
+        #endif
         k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o.xz));
         // (Nor in VERDANT's lakes, nor on their wet shore: the depth the height call leaves.)
         float g0 = groundH(o.xz);
@@ -1972,6 +2000,12 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         // Tall trees: an open forest — few trunks, each holding a huge crown 48-74 m above the floor (you see in under it).
         float lift = 48.0 + 26.0 * hash12(instanceMatrix[3].xz + 3.7);
         float g = g0 - (1.0 - k) * (lift + h * 1.5);
+        #endif
+        #ifdef CFOREST
+        // CLOUD FOREST: the forest dwarfs as the ridge climbs — an elfin forest up in the cloud (half the height by 1 km).
+        // (And none past the cloud's top — the treeline: over it the flanks are bare and the cloud sea shows below; the
+        //  crowns there hid everything under the horizon.)
+        { float el = (1.0 - 0.5 * smoothstep(250.0, ${CF.ceil.toFixed(1)}, g)) * (1.0 - smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 90).toFixed(1)}, g)); lift *= el; h *= el; m *= el; k *= step(0.02, el); }
         #endif
         o.y = g + lift + h * 0.55;
         vec3 lp = position;
@@ -2031,6 +2065,9 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
           alb = mix(vec3(0.03, 0.06, 0.025), vec3(0.075, 0.06, 0.045), smoothstep(0.0, 25.0, vW.y)) * (0.7 + 0.5 * hash12(floor(vW.xz) + floor(vW.y * 0.3)));
         }
         float sun = max(dot(n, SUN_DIR), 0.0) * (vTrunk > 0.5 ? 0.35 : 1.0);
+        #ifdef CFOREST
+        sun *= uSunK;
+        #endif
         vec3 col = alb * (SUN_COL * sun * 0.8 + skyColor(n) * 0.5 + vec3(0.04, 0.07, 0.03));
         col = applyFog(col, vW);
         // Under the canopy the mist is thicker: far trunks dissolve into it (only the near ones read).
@@ -2085,6 +2122,10 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         // (LOST CITY: none in the ruins' clearings, nor out in the swamp — open water to the forest's edge.)
         if (k > 0.0) k *= lcClear(o) * (lcSwampLevelG(o) > -1e8 ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o)));
         #endif
+        #ifdef CFOREST
+        // (CLOUD FOREST: none on the ridge's open top — you look out over the flanks' crowns, falling away.)
+        if (k > 0.0) k *= 1.0 - cfTopG(o);
+        #endif
         if (k > 0.0) k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o));
         float g0 = k > 0.0 ? groundH(o) : 0.0;
         k *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
@@ -2133,6 +2174,19 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
       ${cloudGlsl('uAlt')}
       void main() {
         if (worldCut(vW, gl_FragCoord.xy)) discard;
+        #ifdef CFOREST
+        // CLOUD FOREST's cloud sea: near-total cover, billowing; lit by the low sun — gold on its sun side, lilac in the
+        // hollows — its base the slab's grey.
+        float relief = fbmT((vW.xz + uCloudOff * 0.3) * 0.0009 + 7.0) * 0.65 + fbmT((vW.xz + uCloudOff * 0.3) * 0.0041 + 2.0) * 0.35;
+        float cov = 0.88 + 0.12 * smoothstep(0.3, 0.6, relief);
+        float r = length(vW.xz - cameraPosition.xz);
+        bool above = cameraPosition.y > vW.y;
+        vec3 vd = normalize(vW - cameraPosition);
+        vec3 top = cfCloudCol(${(CF.ceil + 100).toFixed(1)}, vd) * mix(0.72, 1.12, smoothstep(0.25, 0.75, relief));
+        top = mix(top, top * vec3(0.78, 0.74, 0.92), (1.0 - smoothstep(0.2, 0.5, relief)) * 0.6);
+        vec3 base = cfCloudCol(${(CF.base - 100).toFixed(1)}, vd);
+        vec3 col = applyFog(above ? top : base, vW);
+        #else
         float cov = cloudAt(vW.xz);
         if (cov < 0.01) discard;
         float r = length(vW.xz - cameraPosition.xz);
@@ -2142,6 +2196,7 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vec3 top = vec3(${LOOK.cloud.map((x) => x.toFixed(3)).join(', ')}) * (SUN_COL * (0.5 + 0.35 * relief) * 0.55 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.35);
         vec3 base = vec3(${LOOK.cloud.map((x) => x.toFixed(3)).join(', ')}) * (skyColor(vec3(0.0, -0.2, 0.0)) * 0.45 + SUN_COL * 0.12);
         vec3 col = applyFog(above ? top : base, vW);
+        #endif
         float a = smoothstep(0.0, 0.6, cov) * uDeck * (1.0 - smoothstep(30000.0, 40000.0, r));
         gl_FragColor = vec4(col, a);
       }`,
@@ -3182,7 +3237,8 @@ export class World {
         }
       }
     }
-    this.deck.position.set(cam.x, 2600, cam.z)
+    // (CLOUD FOREST: its cloud sea's top.)
+    this.deck.position.set(cam.x, CFOREST ? CF.ceil : 2600, cam.z)
     const sm = this.sky.material as THREE.ShaderMaterial
     sm.uniforms.uTime.value = time
     sm.uniforms.uCloudOff.value.set(time * 14, time * 5)
