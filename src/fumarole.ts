@@ -1,0 +1,158 @@
+// SULPHUR SPRINGS (docs/SULPHUR.md): the fumaroles — chimneys of sulphur crust on the basin's floor, steam pouring from
+// their throats. The ones near the line are the course's towers (course.rocks: solid, World.near; the rivals steer round
+// them); a field of smaller ones stands off it (decoration). Their steam: a column over each, billowing up and drifting
+// downwind — one instanced mesh, its look all in the shader (no particles: a pool full of steam starves the wrecks').
+import * as THREE from 'three'
+import { groundH, MOUND_U, SKY_GLSL, suT, WORLD_FADE } from './terrain'
+import { NOISE_GLSL } from './shaders'
+
+/** A chimney of unit foot radius and unit height (y 0…1; its foot sunk below 0 by the caller): an irregular cone of
+ *  crust, lumpy, its lip a ragged crater round a throat. Coloured by height in vertex colours — rust and iron orange at
+ *  its foot, sulphur yellow banded with white salt up its sides, a pale crust at the lip, the throat burnt orange. */
+export function chimneyGeometry(seed: number): THREE.BufferGeometry {
+  let s = seed * 7919 + 17
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
+  const SIDES = 11, ROWS = 9
+  const ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28], lean = [(rnd() - 0.5) * 0.25, (rnd() - 0.5) * 0.25]
+  const band = [0.2 + rnd() * 0.15, 0.48 + rnd() * 0.15, 0.7 + rnd() * 0.1]
+  const C = {
+    rust: [0.42, 0.17, 0.07], ochre: [0.74, 0.42, 0.12], sul: [0.9, 0.75, 0.15], salt: [0.93, 0.9, 0.8], lip: [0.96, 0.92, 0.66], throat: [0.42, 0.16, 0.05],
+  }
+  const mix = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+  const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+  const colAt = (t: number, k: number): number[] => {
+    let c = mix(C.rust, C.ochre, sm(0.0, 0.18, t))
+    c = mix(c, C.sul, sm(0.15, 0.32, t))
+    for (const b of band) c = mix(c, C.salt, Math.max(0, 1 - Math.abs(t - b) / 0.035) * 0.85)
+    c = mix(c, C.lip, sm(0.86, 0.98, t))
+    const g = 0.88 + 0.24 * Math.sin(k * 2.1 + t * 13 + ph[0]) * Math.sin(k * 0.7 + ph[1])
+    return [c[0] * g, c[1] * g, c[2] * g]
+  }
+  const ring: number[][][] = []
+  for (let j = 0; j <= ROWS; j++) {
+    const t = j / ROWS, r: number[][] = []
+    for (let k = 0; k < SIDES; k++) {
+      const a = (k / SIDES) * Math.PI * 2
+      // Lumps of crust (bigger low down), the cone narrowing to a third at its lip.
+      const lump = 1 + 0.16 * Math.sin(a * 3 + ph[0] + t * 4) * Math.sin(a * 2 + ph[1] + t * 7) * (1 - 0.5 * t) + (rnd() - 0.5) * 0.08
+      const rr = (1 - 0.64 * Math.pow(t, 0.85)) * lump
+      r.push([Math.cos(a) * rr + lean[0] * t, j === 0 ? 0 : t + (rnd() - 0.5) * 0.02, Math.sin(a) * rr + lean[1] * t])
+    }
+    ring.push(r)
+  }
+  const pos: number[] = [], col: number[] = []
+  const tri = (a: number[], b: number[], c: number[], ca: number[], cb: number[], cc: number[]) => { pos.push(...a, ...b, ...c); col.push(...ca, ...cb, ...cc) }
+  for (let j = 0; j < ROWS; j++)
+    for (let k = 0; k < SIDES; k++) {
+      const k2 = (k + 1) % SIDES, a = ring[j][k], b = ring[j][k2], c = ring[j + 1][k], d = ring[j + 1][k2]
+      const ca = colAt(j / ROWS, k), cb = colAt(j / ROWS, k2), cc = colAt((j + 1) / ROWS, k), cd = colAt((j + 1) / ROWS, k2)
+      tri(a, c, b, ca, cc, cb); tri(b, c, d, cb, cc, cd)
+    }
+  // The lip: a ragged rim folding in to a throat that drops into the dark.
+  const top = ring[ROWS], cx = lean[0], cz = lean[1]
+  const inner = top.map((v, k) => [cx + (v[0] - cx) * 0.55, 1 + 0.03 + (k % 2) * 0.03, cz + (v[2] - cz) * 0.55])
+  const throat = top.map((v) => [cx + (v[0] - cx) * 0.4, 0.86, cz + (v[2] - cz) * 0.4])
+  for (let k = 0; k < SIDES; k++) {
+    const k2 = (k + 1) % SIDES
+    tri(top[k], inner[k], top[k2], C.lip, C.lip, C.lip); tri(top[k2], inner[k], inner[k2], C.lip, C.lip, C.lip)
+    tri(inner[k], throat[k], inner[k2], C.ochre, C.throat, C.ochre); tri(inner[k2], throat[k], throat[k2], C.ochre, C.throat, C.throat)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  return g
+}
+
+/** A chimney's radius across it at height fraction `t`, in its own radii (collisions; the rivals keep 1.8 clear). */
+export const chimneyProf = (_th: number, t: number): number => 1.1 * (1 - 0.64 * Math.pow(Math.max(0, t), 0.85))
+
+/** The field of small chimneys off the line on the basin's floor (decoration): instance matrices and their
+ *  [x, z, reach, height] for culling. Deterministic from the seed; none within `clear` m of the line. */
+export function chimneyField(lineX: (z: number) => number, seed: number, clear: number): { mats: THREE.Matrix4[]; at: number[]; tops: [number, number, number, number][] } {
+  let s = seed * 48271 + 7
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
+  const mats: THREE.Matrix4[] = [], at: number[] = [], tops: [number, number, number, number][] = []
+  const q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+  // Clusters on the floor (the fumarole field 44–54 km most), a few on the terraces' treads.
+  for (let c = 0; c < 70; c++) {
+    const z = c < 44 ? 44000 + rnd() * 10000 : 26000 + rnd() * 18000
+    const lat = (rnd() < 0.5 ? -1 : 1) * (clear + rnd() * (c < 44 ? 3200 : 6500))
+    const n = 2 + Math.floor(rnd() * 5)
+    for (let k = 0; k < n; k++) {
+      const x = lineX(z) + lat + (rnd() - 0.5) * 260, zz = z + (rnd() - 0.5) * 260
+      if (Math.abs(x - lineX(zz)) < clear || suT(x, zz) > 0.6) continue
+      const r = 7 + rnd() * 16, h = r * (2.2 + rnd() * 2.2)
+      const gy = groundH(x, zz)
+      mats.push(new THREE.Matrix4().compose(v.set(x, gy - 0.1 * h, zz), q.setFromAxisAngle(up, rnd() * 6.28), sc.set(r, h, r)))
+      at.push(x, zz, r * 1.8 + h * 0.5, h)
+      tops.push([x, gy + 0.9 * h, zz, r * 0.4])
+    }
+  }
+  return { mats, at, tops }
+}
+
+/** Steam over the chimneys: a column from each throat (x, top y, z, throat radius), billowing up, widening and leaning
+ *  downwind, fading as it rises — one instanced open cylinder; its look in the shader. Drawn after the world, unlit. */
+export class SteamColumns {
+  readonly mesh: THREE.InstancedMesh
+  private readonly mat: THREE.ShaderMaterial
+  constructor(scene: THREE.Scene, tops: [number, number, number, number][]) {
+    const g = new THREE.CylinderGeometry(1, 1, 1, 14, 10, true)
+    g.translate(0, 0.5, 0)
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: { uTime: { value: 0 }, ...MOUND_U, ...WORLD_FADE },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec3 vW;
+        varying float vT;
+        varying vec3 vN;
+        varying float vSeed;
+        void main() {
+          vec3 o = instanceMatrix[3].xyz;
+          float r0 = length(instanceMatrix[0].xyz), H = length(instanceMatrix[1].xyz);
+          vSeed = fract(sin(dot(o.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          float t = position.y;
+          // Widening as it rises (×6 at the top), leaning downwind, its sides billowing — the billows rising with time.
+          float wob = 1.0 + 0.22 * sin(t * 9.0 - uTime * 1.6 + vSeed * 6.3 + atan(position.z, position.x) * 2.0) + 0.12 * sin(t * 23.0 - uTime * 3.1 + vSeed * 3.0);
+          float rr = r0 * (1.0 + 5.0 * pow(t, 0.8)) * wob;
+          vec3 w = o + vec3(position.x * rr, t * H, position.z * rr) + vec3(0.55, 0.0, 0.25) * H * t * t * 0.45;
+          vW = w; vT = t; vN = normalize(vec3(position.x, 0.0, position.z));
+          gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        ${SKY_GLSL}
+        ${NOISE_GLSL}
+        varying vec3 vW;
+        varying float vT;
+        varying vec3 vN;
+        varying float vSeed;
+        void main() {
+          vec3 V = normalize(cameraPosition - vW);
+          // Soft at its edges (seen side-on the column's rim thins out), denser low down, gone at the top.
+          float rim = abs(dot(V, vN));
+          float a = smoothstep(0.05, 0.55, rim) * (1.0 - smoothstep(0.35, 1.0, vT)) * smoothstep(0.0, 0.06, vT);
+          a *= 0.55 + 0.45 * sin(vT * 17.0 - uTime * 2.2 + vSeed * 9.0 + vW.x * 0.01);
+          // Lit by the low sun on its sun side, the sky's grey in its shade.
+          float lit = 0.5 + 0.5 * dot(normalize(vec3(vN.x, 0.25, vN.z)), SUN_DIR);
+          vec3 c = mix(vec3(0.46, 0.45, 0.47), vec3(1.0, 0.9, 0.74), lit) * (0.85 + 0.15 * vSeed);
+          c = applyFog(c, vW);
+          gl_FragColor = vec4(c, a * 0.62);
+        }`,
+    })
+    this.mesh = new THREE.InstancedMesh(g, this.mat, Math.max(1, tops.length))
+    const m = new THREE.Matrix4()
+    // (Tall: 160 m columns over a 50 km basin were wisps on the horizon.)
+    tops.forEach(([x, y, z, r], i) => { m.makeScale(Math.max(5, r * 1.3), 320 + r * 26, Math.max(5, r * 1.3)); m.setPosition(x, y, z); this.mesh.setMatrixAt(i, m) })
+    this.mesh.count = tops.length
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = 3
+    scene.add(this.mesh)
+  }
+  update(time: number): void { this.mat.uniforms.uTime.value = time }
+}

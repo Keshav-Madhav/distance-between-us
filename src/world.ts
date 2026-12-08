@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CF, CFOREST, CITY, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BIOME, CF, CFOREST, CITY, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -755,6 +755,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vH;
       varying float vRiver;
       varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
+      #ifdef SULPH
+      varying float vSuD; // (SULPHUR SPRINGS: how deep its acid lake is here, m; ≤ 0 dry)
+      #endif
       varying float vProv; // (the planet view's provinces, here on the ground)
       varying float vLand;
       #ifdef LAND2
@@ -772,6 +775,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       float gH(vec2 p) { return groundH(p); }
       #endif
       void main() {
+        #ifdef SULPH
+        vSuD = -1000.0;
+        #endif
         #if defined(LAND_MODE) && LAND_MODE >= 3
         {
           // A mesh of its own drawn as this ground (BLUE HOLLOW's glacier over its caves): its own heights
@@ -868,6 +874,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         float d = length(xz - cameraPosition.xz);
         float h = gH(xz);
+        #ifdef SULPH
+        vSuD = gSuDepth;
+        #endif
         float lakeD = gLakeDepth; // (VERDANT's lakes: how far under their water the land lies here, before the normals' samples)
         // (Normals per vertex, not per pixel: three height samples per pixel, each looping the
         // mounds, were most of the frame on a laptop GPU.)
@@ -945,6 +954,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vH;
       varying float vRiver;
       varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
+      #ifdef SULPH
+      varying float vSuD; // (SULPHUR SPRINGS: how deep its acid lake is here, m; ≤ 0 dry)
+      #endif
       varying float vProv; // (the planet view's provinces, here on the ground)
       varying float vLand;
       #ifdef LAND2
@@ -1224,6 +1236,88 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           lavaCrack = smoothstep(0.012, 0.0, abs(fbmT(p * 0.006 + 2.0) - 0.5)) * (0.6 + 0.4 * fbmT(p * 0.03));
         }
         #endif
+        #ifdef SULPH
+        // SULPHUR SPRINGS (docs/SULPHUR.md): the basin in colour — the one colourful place in a black world. On the rim, the
+        // ash streaked with yellow crust; down the near wall's stair, treads crusted sulphur yellow and salt white with
+        // shallow green pools, risers of rust and orange with white salt dripping down them; on the floor, salt and
+        // sulphur in patches, and round every lake rings by how far over its water the ground stands — a salt-white lip,
+        // sulphur yellow, iron orange, rust; the far wall ochre and orange crust under ash.
+        float suTp = suTG(p), suIn = 1.0 - smoothstep(1.0, 1.16, suTp);
+        float suPool = 0.0; // (the terraces' pools: water, lit as the lakes are below)
+        if (suIn > 0.0) {
+          lavaCrack *= 1.0 - suIn;
+          float dzb = p.y - ${SU.cz.toFixed(1)};
+          float steep = 1.0 - smoothstep(0.88, 0.975, n.y);
+          float nA = fbmT(p * 0.0035 + 3.0), nB = fbmT(p * 0.014 + 7.0), nC = fbmT(p * 0.05 + 1.0);
+          vec3 sul = vec3(0.86, 0.71, 0.14), salt = vec3(0.9, 0.87, 0.76), ochre = vec3(0.74, 0.43, 0.13), rust = vec3(0.4, 0.17, 0.08), algae = vec3(0.42, 0.6, 0.2);
+          // The floor's crust: salt and sulphur in patches, iron stains, grain.
+          vec3 flo = mix(salt, sul, smoothstep(0.42, 0.6, nA));
+          flo = mix(flo, ochre, smoothstep(0.58, 0.72, nB) * 0.75);
+          // (Kilometres of white salt flat between the yellow: one yellow wash from rim to rim read as a desert.)
+          // (Its own fetches on the floor only: each zone pays for its own detail — 2 ms on HIGH paying for all.)
+          if (suTp < 0.68) {
+            float saltF = smoothstep(0.5, 0.62, fbmT(p * 0.0009 + 11.0));
+            flo = mix(flo, salt * vec3(1.04, 1.03, 1.0), saltF * 0.85);
+            flo = mix(flo, rust * 1.2, smoothstep(0.64, 0.74, fbmT(p * 0.0011 + 23.0)) * 0.7);
+          }
+          flo *= 0.88 + 0.24 * nC;
+          // Hot springs on the dry floor: pools 30–90 m across in rings of colour — deep blue at the vent, turquoise,
+          // green, sulphur yellow, orange, rust (one in a few 700 m cells).
+          float spring = 0.0;
+          vec3 springC = vec3(0.0);
+          {
+            vec2 cell = floor(p / 700.0), fc = cell * 700.0;
+            float hs = hash12(cell + 31.7);
+            if (hs < 0.38 && suTp < 0.64) {
+              vec2 cpos = fc + 120.0 + vec2(hash12(cell + 5.1), hash12(cell + 9.3)) * 460.0;
+              float rad = 30.0 + 60.0 * hash12(cell + 2.9);
+              float u = length(p - cpos) / rad;
+              if (u < 1.25) {
+                vec3 c0 = vec3(0.06, 0.24, 0.5), c1 = vec3(0.16, 0.62, 0.72), c2 = vec3(0.42, 0.7, 0.3), c3 = sul, c4 = vec3(0.85, 0.42, 0.1), c5 = rust;
+                springC = mix(c0, c1, smoothstep(0.15, 0.4, u));
+                springC = mix(springC, c2, smoothstep(0.45, 0.6, u));
+                springC = mix(springC, c3, smoothstep(0.6, 0.75, u));
+                springC = mix(springC, c4, smoothstep(0.75, 0.92, u));
+                springC = mix(springC, c5, smoothstep(0.92, 1.1, u));
+                spring = 1.0 - smoothstep(1.05, 1.25, u);
+              }
+            }
+          }
+          flo = mix(flo, springC, spring * (1.0 - smoothstep(-2.0, -0.5, vSuD)));
+          // Round the lakes: rings by height over the water (vSuD < 0 dry).
+          float hw = -vSuD;
+          vec3 ring = mix(vec3(0.97, 0.95, 0.86), sul, smoothstep(0.4, 1.6, hw));
+          ring = mix(ring, ochre, smoothstep(1.8, 4.5, hw));
+          ring = mix(ring, rust, smoothstep(4.5, 7.0, hw) * 0.6);
+          vec3 floorC = mix(ring, flo, smoothstep(6.0, 12.0, hw + 3.0 * (nB - 0.5)));
+          // The stair, as rimstone: each tread holds a shallow pool behind a lip of white salt at its edge, spilling
+          // over the riser below — the risers cream and white, streaked rust and orange where it runs down them.
+          float sd = ${SU.stair[0].toFixed(1)} - suTp * ${SU.rz.toFixed(1)}, sp = ${((SU.stair[0] - SU.stair[1] - SU.riser) / (SU.steps - 1)).toFixed(1)};
+          float sk = sd / sp, sf = fract(sk), rf = ${(SU.riser / ((SU.stair[0] - SU.stair[1] - SU.riser) / (SU.steps - 1))).toFixed(3)};
+          float onStair = step(0.0, sd) * step(sk, ${(SU.steps - 0.0).toFixed(1)});
+          float tu = clamp((sf - rf) / (1.0 - rf), 0.0, 1.0);
+          float drip = suTp > 0.56 && suTp < 1.03 ? smoothstep(0.5, 0.78, fbmT(vec2(p.x * 0.03, p.y * 0.003) + 5.0)) : 0.0;
+          vec3 riser = mix(mix(salt, ochre * 1.1, drip * 0.7), rust, smoothstep(0.62, 0.8, nB) * 0.5);
+          vec3 pool = mix(vec3(0.36, 0.74, 0.5), vec3(0.2, 0.66, 0.66), smoothstep(0.55, 0.95, tu)) * (0.9 + 0.2 * nC);
+          vec3 crustT = mix(sul, salt, smoothstep(0.45, 0.6, nB));
+          float poolK = smoothstep(0.42, 0.5, tu) * (1.0 - smoothstep(0.955, 0.975, tu));
+          vec3 tread = mix(crustT, pool, poolK);
+          suPool = poolK * onStair * (1.0 - steep) * smoothstep(0.58, 0.66, suTp) * (1.0 - smoothstep(0.98, 1.02, suTp)) * (1.0 - smoothstep(-5000.0, 5000.0, dzb)) * suIn;
+          tread = mix(tread, vec3(0.97, 0.95, 0.88), smoothstep(0.955, 0.975, tu));
+          vec3 stair = mix(tread, riser, max(steep, 1.0 - smoothstep(rf * 0.8, rf, sf) * step(0.001, sf)) * onStair);
+          stair = mix(mix(crustT, riser, steep), stair, onStair);
+          // The far wall: ochre and orange crust, ash in patches.
+          vec3 farW = mix(mix(ochre, sul, smoothstep(0.45, 0.65, nA)), vec3(0.3, 0.27, 0.25), smoothstep(0.55, 0.7, nB) * 0.6);
+          // The rim: ash with yellow crust in streaks down its slopes.
+          float streak = suTp > 0.96 ? smoothstep(0.5, 0.72, fbmT(vec2(atan(p.y - ${SU.cz.toFixed(1)}, p.x - suLineXG(p.y)) * 40.0, suTp * 6.0) + 2.0)) : 0.0;
+          vec3 rimC = mix(alb, sul * 0.8, streak * 0.75);
+          float wall = smoothstep(0.58, 0.66, suTp) * (1.0 - smoothstep(0.98, 1.02, suTp));
+          float far = smoothstep(-5000.0, 5000.0, dzb);
+          vec3 basin = mix(floorC, mix(stair, farW, far), wall);
+          basin = mix(basin, rimC, smoothstep(0.98, 1.04, suTp));
+          alb = mix(alb, basin, suIn);
+        }
+        #endif
         #ifdef CFOREST
         // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
         // moor — tawny tussock, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
@@ -1256,7 +1350,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #elif defined(BIOME_LAVA)
           // (Dark crust: a grey "packed ash" road made CINDER's lower
           //  frame murky — the world critic.)
+          #ifdef SULPH
+          // (SULPHUR SPRINGS: in its basin the trodden crust is pale — the black road ran through all its colour.)
+          alb = mix(alb, mix(vec3(0.09, 0.075, 0.07), alb * vec3(0.86, 0.8, 0.72), 1.0 - smoothstep(1.0, 1.12, suTp)), pack * 0.75);
+          #else
           alb = mix(alb, vec3(0.09, 0.075, 0.07), pack * 0.75);
+          #endif
           #elif defined(BIOME_JUNGLE)
           #ifdef CFOREST
           // (CLOUD FOREST: over the treeline a trodden path through the tussock, pale — the mud track ran the moor black.)
@@ -1272,13 +1371,19 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float streak = wr.g * (0.75 + 0.25 * vnoise(p * 0.05)) * uTrackOn;
           #ifdef CFOREST
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * (1.0 - 0.55 * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y));
+          #elif defined(SULPH)
+          alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * mix(1.0, 0.3, 1.0 - smoothstep(1.0, 1.12, suTp));
           #else
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak);
           #endif
           #if defined(BIOME_ICE)
           alb = mix(alb, vec3(0.45, 0.55, 0.7), smoothstep(0.45, 0.9, streak) * 0.35);
           #elif defined(BIOME_LAVA)
+          #ifdef SULPH
+          alb = mix(alb, vec3(0.03, 0.02, 0.02), smoothstep(0.45, 0.9, streak) * 0.35 * smoothstep(1.0, 1.12, suTp));
+          #else
           alb = mix(alb, vec3(0.03, 0.02, 0.02), smoothstep(0.45, 0.9, streak) * 0.35);
+          #endif
           #elif defined(BIOME_FOREST)
           alb = mix(alb, vec3(0.2, 0.14, 0.08), smoothstep(0.45, 0.9, streak) * 0.35);
           #else
@@ -1684,7 +1789,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           col += vec3(3.0, 0.8, 0.12) * lavaCrack * (1.0 - road) * (1.0 - smoothstep(600.0, 3500.0, length(vW - cameraPosition))) * (1.0 - smoothstep(1.0, 10.0, vLand));
         }
         // The lava: flowing, glowing, crusting over in plates; and its glow on the sand beside it.
+        #ifdef SULPH
+        // (In the basin a little of it: the orange turned sulphur and acid green to rust.)
+        col += (alb * vec3(0.16, 0.12, 0.12) + alb * vec3(0.35, 0.12, 0.04) * 0.6) * (1.0 - 0.75 * (1.0 - smoothstep(1.0, 1.16, suTp)));
+        #else
         col += alb * vec3(0.16, 0.12, 0.12) + alb * vec3(0.35, 0.12, 0.04) * 0.6; // the orange sky's light on the ground
+        #endif
         // Basalt and cinder glass take the orange sky at a grazing angle: a dull sheen deepening toward the horizon,
         // broken by the grain — dark, the crust had no form at all (the lower frame a flat black).
         {
@@ -1717,6 +1827,24 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 hot = mix(vec3(3.4, 0.7, 0.09), vec3(4.6, 1.9, 0.35), fl) * (1.0 - mix(mix(0.93, 0.97, lakeK), 0.985, lane) * crust);
           col = mix(col, hot, smoothstep(0.3, 0.72, river));
           col += vec3(0.5, 0.13, 0.03) * 0.5 * smoothstep(0.12, 0.32, river) * (1.0 - smoothstep(0.32, 0.72, river)) * (1.0 - lane);
+        }
+        #endif
+        #ifdef SULPH
+        // The acid lakes: milky water, green in the shallows going turquoise deep, lit through; a skin of ripples, the
+        // sky in it at a grazing angle, the low sun glittering; steam-white along the shore.
+        if (vSuD > -0.5 || suPool > 0.01) {
+          // (The terraces' pools: a hand's depth of water — green, the light on it, the sky in it.)
+          float wd = max(smoothstep(-0.3, 0.6, vSuD), suPool * 0.9), deep = smoothstep(1.0, 14.0, vSuD) * (1.0 - suPool);
+          vec3 Vw = normalize(cameraPosition - vW);
+          float fr = pow(1.0 - max(Vw.y, 0.0), 4.0);
+          vec3 milk = mix(vec3(0.5, 0.86, 0.38), vec3(0.16, 0.7, 0.66), deep);
+          vec3 wc = milk * (SUN_COL * max(SUN_DIR.y, 0.0) * 0.8 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.5 + 0.26);
+          vec2 rp = vec2(fbmT(p * 0.03 + uTime * 0.02), fbmT(p * 0.03 + 5.0 - uTime * 0.02)) - 0.5;
+          vec3 Rw = reflect(-Vw, normalize(vec3(rp.x * 0.08, 1.0, rp.y * 0.08)));
+          wc = mix(wc, skyColor(vec3(Rw.x, abs(Rw.y), Rw.z)) * 0.8, fr * 0.55);
+          wc += SUN_COL * pow(max(dot(Rw, SUN_DIR), 0.0), 120.0) * 0.8;
+          wc = mix(wc, vec3(0.86, 0.88, 0.84), (1.0 - smoothstep(0.0, 2.5, vSuD)) * 0.3);
+          col = mix(col, wc, wd);
         }
         #endif
         // Sand glints: a few grains in each patch catch the sun toward you (near the camera, in sun,
@@ -2827,6 +2955,17 @@ export class World {
   }
   private seracM: THREE.MeshStandardMaterial | null = null
   /** A mountain's seracs' ice (src/icefall.ts): the glaciers' own, paler, snow-capped. */
+  /** SULPHUR SPRINGS' chimneys (src/fumarole.ts): their crust in their own vertex colours, the world's light and fog. */
+  chimneyMat(): THREE.MeshStandardMaterial {
+    if (!this.chimneyM) {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true })
+      patchStandard(m, { shadow: true, detail: true })
+      patchLodDither(m)
+      this.chimneyM = m
+    }
+    return this.chimneyM
+  }
+  private chimneyM: THREE.MeshStandardMaterial | null = null
   seracMat(): THREE.MeshStandardMaterial {
     if (!this.seracM) {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, flatShading: true })
@@ -3206,7 +3345,7 @@ export class World {
   get courseOn(): boolean { return this.courseRocks.visible }
   set courseOn(v: boolean) { this.courseRocks.visible = v }
   /** The course's own obstacles (its spires — `look` another shape: AVALANCHE's seracs, src/icefall.ts). */
-  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean }): void {
+  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean; mat?: THREE.Material }): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
     // (None on a course without spires — YAKOU's: its world has no rock shapes built at all.)
     if (!list.length) return
@@ -3220,7 +3359,7 @@ export class World {
       mats.push(new THREE.Matrix4().compose(v.set(o.x, by, o.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), sc.set(o.r, o.h, o.r)))
       at.push(o.x, o.z, o.r * 1.8 + o.h * 0.5, o.h)
     })
-    const set = new StaticSet(look?.geo ?? this.spireGeo!, look?.serac ? this.seracMat() : this.mesaMat!, mats, at)
+    const set = new StaticSet(look?.geo ?? this.spireGeo!, look?.mat ?? (look?.serac ? this.seracMat() : this.mesaMat!), mats, at)
     for (let k = 0; k < list.length; k++) { this.fixed[f0 + k].set = set; this.fixed[f0 + k].si = k }
     this.statics.push(set)
     this.courseRocks.add(set.node)
@@ -3228,9 +3367,9 @@ export class World {
 
   /** Shapes that stand with the course and are not solid (AVALANCHE's serac fields): the landforms' material, culled
    *  and faded with distance as the course's obstacles are. */
-  addDecor(geo: THREE.BufferGeometry, mats: THREE.Matrix4[], at: number[]): void {
+  addDecor(geo: THREE.BufferGeometry, mats: THREE.Matrix4[], at: number[], mat?: THREE.Material): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
-    const set = new StaticSet(geo, this.seracMat(), mats, at)
+    const set = new StaticSet(geo, mat ?? this.seracMat(), mats, at)
     this.statics.push(set)
     this.courseRocks.add(set.node)
   }

@@ -30,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', ejecta: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', lostcity: 'jungle', cloudforest: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', ejecta: 'lava', sulphur: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', lostcity: 'jungle', cloudforest: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -59,7 +59,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
-const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '')
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -106,7 +106,8 @@ export function riverAt(x: number, z: number): number {
   // (Wide, shallow banks: steep ones were ramps at Mach 6.)
   // (FROSTLINE: about four times as wide, and more of them — frozen lakes you are on for seconds.)
   // (CINDER: lava rivers, a little wider than the desert's dry beds.)
-  if (BIOME === 'lava') return (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m)
+  // (SULPHUR SPRINGS: no lava in the basin or on its rim.)
+  if (BIOME === 'lava') return (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m) * (SULPH ? smooth(1.05, 1.25, suT(x, z)) : 1)
   // (VERDANT: rivers, a bit wider than the desert's beds — and MONSOON's.)
   if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); return CFOREST && r > 0 ? r * cfRiverK(x, z) : r }
   return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
@@ -481,6 +482,59 @@ export function cfRiverK(x: number, z: number): number {
   return w <= 0 ? 1 : 1 - smooth(30, 150, cfAdd(x, z) * w)
 }
 
+/** SULPHUR SPRINGS (docs/SULPHUR.md): CINDER's hydrothermal basin. An ellipse round the line's middle (`cz`, half-length
+ *  `rz` along it, `rx` across): a rim `rimH` over the plain, the near wall a stair of terraces down to the floor (`floor`
+ *  under the plain), the far wall one long ramp back up; on the floor, lakes of acid water at `lake` — water you ride
+ *  on (the ground is its level where the floor dips under it). `t` = the ellipse's radius (1 the rim's crest). */
+export const SULPH = COURSE_ID === 'sulphur'
+export const SU = {
+  cz: 40000, rz: 24000, rx: 9000, rimH: 130, floor: -260, outer: 1.145,
+  // The near wall: risers [count, width (m)], spaced evenly from the rim's crest to the floor's edge (ρ in metres along z).
+  // (Steep going down — a sag never launches; the far wall climbs as one ramp, ≤ 5.6%: a riser climbed at Mach 10 is a
+  //  crest that throws the craft.)
+  steps: 8, riser: 450, stair: [24000, 13925], ramp: [13000, 23400],
+  lake: -271,
+  // Bowls in the floor (lateral off the line, z, depth, radius): flooded, they are the lakes — the widest on the line.
+  bowls: [[0, 38500, 26, 2600], [-2300, 31500, 22, 1500], [2600, 33500, 24, 1700], [-3400, 42500, 28, 2100], [3800, 44500, 20, 1400], [1900, 29800, 16, 1000], [-1700, 46600, 18, 1100], [5200, 39500, 30, 2400], [-5600, 36200, 30, 2600]] as [number, number, number, number][],
+}
+const SU_LINE: readonly [number, number, number][] = [[900, 36000, 0.9], [250, 11000, 2.4]]
+/** SULPHUR SPRINGS' line x(z) (zero at z 0). */
+export function suLineX(z: number): number { let x = 0; for (const [a, L, ph] of SU_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+/** The basin's radius at (x, z): 0 its middle, 1 the rim's crest (an ellipse round the line). */
+export function suT(x: number, z: number): number { const d = (x - suLineX(z)) / SU.rx, e = (z - SU.cz) / SU.rz; return Math.sqrt(d * d + e * e) }
+/** How far into the floor (0 on the rim and walls, 1 on the floor): the walls' drop done. */
+function suS(t: number, dz: number): number {
+  const r = t * SU.rz
+  let st = 0
+  for (let k = 0; k < SU.steps; k++) { const rk = SU.stair[0] - ((SU.stair[0] - SU.stair[1] - SU.riser) / (SU.steps - 1)) * k; st += 1 - smooth(rk - SU.riser, rk, r) }
+  st /= SU.steps
+  const wE = 1 - smooth(-6000, 6000, dz)
+  return wE * st + (1 - wE) * (1 - smooth(SU.ramp[0], SU.ramp[1], r))
+}
+/** Soft max (k: how wide the blend, m): the lakes' shore a smooth fold, never a crease. */
+const smax = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * 0.25 }
+/** The floor's own relief and its bowls (m, before the lakes), on the floor only. */
+function suFloor(x: number, z: number): number {
+  let f = 7 * Math.sin(x / 1300 + 0.7) * Math.sin(z / 1700 + 1.9) + 4 * Math.sin(x / 610 + z / 890 + 2.6)
+  const lx = suLineX(z)
+  for (const [lat, bz, dep, r] of SU.bowls) { const dx = x - (lx + lat), dzb = z - bz, q = (dx * dx + dzb * dzb) / (r * r); if (q < 4) f -= dep * Math.exp(-q) * (1 - smooth(2, 4, q)) }
+  return f
+}
+/** The basin over the plain: the ground's own relief damped on the floor, the rim, the walls, the floor (raw). */
+function suRaw(x: number, z: number, h: number): number {
+  const t = suT(x, z)
+  if (t >= SU.outer) return h
+  if (t >= 1) return h + SU.rimH * (1 - smooth(1, SU.outer, t))
+  const S = suS(t, z - SU.cz)
+  return h * (1 - 0.85 * S) + SU.rimH + (SU.floor - SU.rimH) * S + suFloor(x, z) * S
+}
+function suH(x: number, z: number, h: number): number {
+  const r = suRaw(x, z, h)
+  return suT(x, z) < 0.62 ? smax(r, SU.lake, 4) : r
+}
+/** SULPHUR SPRINGS: how deep the acid lake over the floor is here (m; ≤ 0 dry). */
+export function suLakeDepth(x: number, z: number): number { return SULPH && suT(x, z) < 0.62 ? SU.lake - suRaw(x, z, 0) : -1000 }
+
 /** LOST CITY (docs/LOSTCITY.md): its line runs straight at x = 0 from 10 to 58 km (course.ts LOST_CITY): the causeway
  *  (14–28 km), raised over a reed swamp; then terraced plazas, each a little higher, toward the great pyramid. */
 export const LOSTC = COURSE_ID === 'lostcity'
@@ -555,6 +609,7 @@ export function groundH(x: number, z: number): number {
   if (LOSTC) h = lcH(x, z, h)
   if (CFOREST) h = cfH(x, z, h)
   if (EJECTA) h = ejH(x, z, h)
+  if (SULPH) h = suH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
@@ -650,6 +705,31 @@ float cfAddG(vec2 p) {
   return add;
 }
 float cfSpanG(float z) { return smoothstep(-20000.0, -8000.0, z) * (1.0 - smoothstep(120000.0, 135000.0, z)); }` : ''}
+${SULPH ? `// SULPHUR SPRINGS: the basin (terrain.ts suLineX, suT, suS, suFloor, suRaw, the same, term for term). gSuDepth: how
+// deep the acid lake is where groundH last looked (m; ≤ 0 dry, −1000 off the floor) — as gLakeDepth.
+float gSuDepth = -1000.0;
+float suLineXG(float z) { return ${SU_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+float suTG(vec2 p) { float d = (p.x - suLineXG(p.y)) / ${SU.rx.toFixed(1)}, e = (p.y - ${SU.cz.toFixed(1)}) / ${SU.rz.toFixed(1)}; return sqrt(d * d + e * e); }
+float suSG(float t, float dz) {
+  float r = t * ${SU.rz.toFixed(1)}, st = 0.0;
+  ${Array.from({ length: SU.steps }, (_, k) => { const rk = SU.stair[0] - ((SU.stair[0] - SU.stair[1] - SU.riser) / (SU.steps - 1)) * k; return `st += 1.0 - smoothstep(${(rk - SU.riser).toFixed(1)}, ${rk.toFixed(1)}, r);` }).join(' ')}
+  st /= ${SU.steps.toFixed(1)};
+  float wE = 1.0 - smoothstep(-6000.0, 6000.0, dz);
+  return wE * st + (1.0 - wE) * (1.0 - smoothstep(${SU.ramp[0].toFixed(1)}, ${SU.ramp[1].toFixed(1)}, r));
+}
+float suFloorG(vec2 p) {
+  float f = 7.0 * sin(p.x / 1300.0 + 0.7) * sin(p.y / 1700.0 + 1.9) + 4.0 * sin(p.x / 610.0 + p.y / 890.0 + 2.6);
+  float lx = suLineXG(p.y);
+  ${SU.bowls.map(([lat, bz, dep, r]) => `{ vec2 q = p - vec2(lx + ${lat.toFixed(1)}, ${bz.toFixed(1)}); float qq = dot(q, q) / ${(r * r).toFixed(1)}; if (qq < 4.0) f -= ${dep.toFixed(1)} * exp(-qq) * (1.0 - smoothstep(2.0, 4.0, qq)); }`).join('\n  ')}
+  return f;
+}
+float suRawG(vec2 p, float h, float t) {
+  if (t >= ${SU.outer.toFixed(3)}) return h;
+  if (t >= 1.0) return h + ${SU.rimH.toFixed(1)} * (1.0 - smoothstep(1.0, ${SU.outer.toFixed(3)}, t));
+  float S = suSG(t, p.y - ${SU.cz.toFixed(1)});
+  return h * (1.0 - 0.85 * S) + ${SU.rimH.toFixed(1)} + ${(SU.floor - SU.rimH).toFixed(1)} * S + suFloorG(p) * S;
+}
+float suSmax(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return max(a, b) + h * h * k * 0.25; }` : ''}
 float riverAt(vec2 p) {
   #ifdef BIOME_CITY
   return 0.0;
@@ -659,7 +739,7 @@ float riverAt(vec2 p) {
   #if defined(BIOME_ICE)
   return (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m);
   #elif defined(BIOME_LAVA)
-  return (1.0 - smoothstep(0.04, 0.36, abs(c))) * smoothstep(0.25, 0.5, m);
+  return (1.0 - smoothstep(0.04, 0.36, abs(c))) * smoothstep(0.25, 0.5, m)${SULPH ? ' * smoothstep(1.05, 1.25, suTG(p))' : ''};
   #elif defined(BIOME_FOREST)
   float r = (1.0 - smoothstep(0.05, 0.4, abs(c))) * smoothstep(0.22, 0.48, m);
   ${CFOREST ? `if (r > 0.0) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(p) * cfSpanG(p.y));` : ''}
@@ -869,6 +949,13 @@ ${EJECTA ? `{
 ${CFOREST ? `
   // CLOUD FOREST's ridge and its island peaks (the JS cfH).
   h += cfAddG(p) * cfSpanG(p.y);` : ''}
+${SULPH ? `{
+    // SULPHUR SPRINGS' basin and its lakes (the JS suH).
+    float t = suTG(p);
+    float r = suRawG(p, h, t);
+    gSuDepth = t < 0.62 ? ${SU.lake.toFixed(1)} - r : -1000.0;
+    h = t < 0.62 ? suSmax(r, ${SU.lake.toFixed(1)}, 4.0) : r;
+  }` : ''}
 ${LOSTC ? `{
     // LOST CITY's causeway, swamp and plazas (the JS lcH, term for term).
     float ax = abs(p.x);
@@ -986,6 +1073,10 @@ const LIGHTS: Record<string, Light> = {
   meadow: { zenith: [0.09, 0.28, 0.72], horizon: [0.58, 0.72, 0.88], haze: [0.92, 0.86, 0.72], sunDir: [-0.62, 0.36, 0.68], fogK: 0.000048, sunCol: [2.45, 2.15, 1.75], tint: [1.02, 1.0, 0.94] },
   // CINDER: volcanic dusk — a smoky red sky, a low bloody sun, ash haze.
   ember: { zenith: [0.02, 0.018, 0.03], horizon: [0.3, 0.12, 0.07], haze: [0.85, 0.32, 0.12], sunDir: [-0.55, 0.05, 0.84], fogK: 0.000075, sunCol: [1.7, 0.75, 0.42], tint: [1.0, 0.62, 0.5] },
+  // SULPHUR SPRINGS: CINDER's late afternoon under its ash ceiling — the sun low, to the side and a little behind, warm,
+  // breaking under the ash; enough daylight that the basin's colours read (the ember dusk turned sulphur and acid green
+  // to rust; with the sun ahead every chimney and terrace faced you in its own shade).
+  sulphur: { zenith: [0.07, 0.07, 0.085], horizon: [0.52, 0.36, 0.24], haze: [0.86, 0.56, 0.3], sunDir: [0.9, 0.2, -0.3], fogK: 0.00006, sunCol: [2.0, 1.5, 0.95], tint: [1.0, 0.86, 0.72] },
   // MONSOON: under the rain clouds — a dark green-grey overcast, the sun a pale smear, mist in the valleys.
   monsoon: { zenith: [0.08, 0.1, 0.095], horizon: [0.25, 0.3, 0.27], haze: [0.31, 0.37, 0.32], sunDir: [0.3, 0.72, -0.45], fogK: 0.00012, sunCol: [1.3, 1.36, 1.2], tint: [0.86, 1.0, 0.88] },
   // THUNDERHEAD: MONSOON at night under the storm — no moon, no stars, a total overcast. Almost black between the
@@ -1017,7 +1108,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', ejecta: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -1186,6 +1277,8 @@ bool worldCut(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.3, 0.75); }
 /** The ground itself: it has already become the planet's colour by its rim; cut only there. */
 bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
 uniform float uMapView;
+${SULPH ? `// SULPHUR SPRINGS: the basin's radius (terrain.ts suT; its own copy here: this chunk is drawn without the terrain's).
+float suTS(vec2 p) { float lx = ${SU_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; float d = (p.x - lx) / ${SU.rx.toFixed(1)}, e = (p.y - ${SU.cz.toFixed(1)}) / ${SU.rz.toFixed(1)}; return sqrt(d * d + e * e); }` : ''}
 #ifdef CFOREST
 uniform float uSunK;
 // (The sun's share of the light: under the cloud a fifth — not on the map. Every sun term takes it, glints and bounce
@@ -1243,6 +1336,19 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   f = max(f, mist * 0.92);
   #endif
   vec3 res = mix(col, skyColor(d / max(dist, 1e-3)), clamp(f, 0.0, 1.0));
+  #ifdef SULPH
+  // SULPHUR SPRINGS: steam lying on the basin's floor — thick within a few tens of metres of the lakes' level, gone by
+  // ~150 m over it, in banks and gaps (never a wall: the line and the field read through it). Not on the map.
+  {
+    float inB = 1.0 - smoothstep(0.56, 0.7, suTS(wpos.xz));
+    if (inB > 0.0) {
+      float hg = 0.5 * (wpos.y + cameraPosition.y) - ${SU.lake.toFixed(1)};
+      float bank = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(wpos.x * 0.0019 + 1.3 * sin(wpos.z * 0.0011)) * sin(wpos.z * 0.0014 + 0.8 * sin(wpos.x * 0.0009) + 1.7));
+      float st = (1.0 - exp(-dist * 0.00045)) * (1.0 - smoothstep(15.0, 150.0, hg)) * inB * mix(0.25, 1.0, bank) * (1.0 - uMapView);
+      res = mix(res, vec3(0.86, 0.83, 0.77) * (0.55 + 0.25 * SUN_COL.g), st * 0.75);
+    }
+  }
+  #endif
   #ifdef CFOREST
   // (Not on the minimap: from 4 km up the whole course lies under the slab.)
   res = mix(res, cfCloudCol(cameraPosition.y, d / max(dist, 1e-3)), (1.0 - exp(-cfDepth(wpos) * cfK())) * (1.0 - uMapView));

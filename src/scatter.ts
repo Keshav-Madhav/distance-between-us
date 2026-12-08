@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import { refined, swapLater } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
-import { BIOME, CF, CFOREST, CRATER_U, DAYK, MOUND_U, MOUNTAIN_PAGE, TERRAIN_GLSL } from './terrain'
+import { BIOME, CF, CFOREST, CRATER_U, DAYK, MOUND_U, MOUNTAIN_PAGE, SULPH, TERRAIN_GLSL } from './terrain'
 
 /** A prop's shape; `low`, a lighter one for LOW (setLow). */
 type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry }
@@ -294,6 +294,8 @@ const BIGNEAR = (k: Kind): boolean => k.scale[1] >= 4 || k.name === 'flag'
 /** Solid props drawn refined close up (thin ones — blades, fronds, twigs — gain nothing from it). */
 /** CLOUD FOREST: the broadleaf kinds — none past the treeline (the cloud's top). */
 const CF_BROADLEAF = new Set(['fern', 'bigfern', 'hugefern', 'bush', 'reeds'])
+/** SULPHUR SPRINGS: the kinds that belong in its basin (the rest — embers, char, cinder heaps — only outside its rim). */
+const SU_BASIN = new Set(['sulphur', 'pumice', 'flag'])
 const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'heap', 'clod', 'pillar', 'ash', 'giantbush', 'snowman', 'chip'])
 const NEAR_MAX = 70
 
@@ -373,7 +375,7 @@ export class Scatter {
       uK3: { value: new THREE.Vector4(noEdge ? 1 : 0, wornClear ? 1 : 0, river ? 1 : BIOME === 'ice' ? 2 : 0, k.far ? 1 : 0) },
       // near part (0 none, 1 the refined near ring, 2 a solid kind's main field: skips that ring), bigger lens clearance at speed
       // …, CLOUD FOREST: a broadleaf kind (none past the treeline — jungle ferns on the moor over the cloud sea)
-      uK4: { value: new THREE.Vector4(near ? 1 : SOLID.has(k.name) && !k.glow ? 2 : 0, BIGNEAR(k) ? 1 : 0, CFOREST && CF_BROADLEAF.has(k.name) ? 1 : 0, 0) },
+      uK4: { value: new THREE.Vector4(near ? 1 : SOLID.has(k.name) && !k.glow ? 2 : 0, BIGNEAR(k) ? 1 : 0, CFOREST && CF_BROADLEAF.has(k.name) ? 1 : 0, SULPH && !SU_BASIN.has(k.name) ? 1 : 0) },
     }
     // (Its row in the placement texture: the kind's own; a near twin shares its kind's.)
     if (!near) {
@@ -458,6 +460,10 @@ vec3 scPos; float scS; float scA; float scT;`
         #endif
         #ifdef CFOREST
         if (uK4.z > 0.5) scS *= 1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, scPos.y);
+        #endif
+        #ifdef SULPH
+        // (SULPHUR SPRINGS: nothing on its lakes; in its basin only its own kinds.)
+        scS *= step(gSuDepth, -0.3) * (uK4.w > 0.5 ? step(1.05, suTG(xz)) : 1.0);
         #endif
         // (Not right at the lens; giants and flags further off at speed.)
         float nearD = uK2.w + uK4.y * uNearAdd;
@@ -582,6 +588,9 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             #endif
             #ifdef CFOREST
             if (K4.z > 0.5) keep *= 1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, gy); // (no ferns on the moor)
+            #endif
+            #ifdef SULPH
+            keep *= step(gSuDepth, -0.3) * (K4.w > 0.5 ? step(1.05, suTG(xz)) : 1.0); // (none on the lakes; the basin's own kinds)
             #endif
             float scS = mix(K2.x, K2.y, fract(h1 * 13.7)) * keep * (1.0 + 0.7 * edge * (1.0 - K3.w));
             gl_FragColor = vec4(xz.x, keep > 0.0 ? gy : -1e4, xz.y, scS);

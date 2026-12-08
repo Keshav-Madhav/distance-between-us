@@ -5,7 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, cfLineX, floodValleyX, groundH, setMounds, STORM } from './terrain'
+import { BIOME, cfLineX, floodValleyX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -852,6 +852,34 @@ export const EJECTA_DEF: CourseDef = {
   sections: [],
 }
 
+/** SULPHUR SPRINGS (docs/SULPHUR.md): CINDER's hydrothermal basin — over its rim, down a stair of sulphur terraces, across
+ *  the floor's acid lakes and through its fumaroles, up the far wall and off the far rim (terrain.ts SU). */
+export const SULPHUR_SPRINGS: CourseDef = {
+  id: 'sulphur',
+  name: 'SULPHUR SPRINGS',
+  blurb: 'SPRINT · OVER THE RIM · DOWN THE SULPHUR TERRACES · ACROSS THE ACID LAKES · OUT OVER THE FAR RIM',
+  clearance: 480,
+  ribbons: true,
+  runoff: 20000,
+  // (The finish on the far rim's crest, terrain.ts SU: t = 1 at z 64 km.)
+  km: 63.4,
+  xAt: suLineX,
+  gateEvery: 5000,
+  // No jumps. (Off the near rim into the basin's descent the field flew 6.5 s and 15 km, over the whole stair — the
+  // ground falls away faster than a craft does; off the far rim the finish came 0.8 s into a 5 s flight, and a lip on
+  // a falling slope launched one craft in six. Cresting the near rim the basin opens; you ride the steps down.)
+  jumps: [],
+  whoops: [],
+  padEvery: 8000,
+  // The fumaroles' chimneys (src/fumarole.ts): the course's towers, round the line through the field (46–53.6 km), one
+  // at a time to weave. (Every 260–600 m, a third of them paired, the field wrecked five of ten: under 0.2 s apart at
+  // Mach 9 the rivals could not swing back in time; squeezed into the slots they bumped each other into spins.)
+  spireGap: (zk) => (zk >= 46 && zk < 53.6 ? [700, 1300] : null),
+  rockGateP: 0,
+  seed: 241,
+  sections: [[1, 'THE ASH FLATS'], [13.5, 'THE RIM'], [16.2, 'THE TERRACES'], [27.5, 'THE ACID LAKES'], [45.5, 'THE FUMAROLES'], [53.5, 'THE CLIMB OUT']],
+}
+
 /** CLOUD FOREST (docs/CLOUDFOREST.md): MONSOON at sunrise — from the river floor up a ridge into the cloud, out of its
  *  top over the cloud sea to a summit (terrain.ts CF: the ridge, its peaks, the cloud's slab). */
 export const CLOUD_FOREST: CourseDef = {
@@ -1146,7 +1174,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

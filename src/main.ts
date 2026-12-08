@@ -39,7 +39,8 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
+import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SULPH, suLineX } from './terrain'
+import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
@@ -543,6 +544,7 @@ const wakes = FLOOD || LOSTC ? new WakePlumes(scene) : null
 const floodProps = FLOOD ? new FloodProps(scene, course, courseDef.seed) : null
 const dropAt: THREE.Vector3[] = []
 const wakeAdapt: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3; vel: THREE.Vector3; speed: number; water: number; airborne: boolean; dead: boolean }[] = []
+let sulphurSteam: SteamColumns | null = null
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
@@ -551,6 +553,15 @@ await breathe()
 if (course.def.mountain) {
   world.addFixed(course.rocks, { geo: seracGeometry(5), prof: seracProf, sink: 0.1, serac: true })
   seracField(course, false).forEach((c, k) => world.addDecor(seracGeometry(11 + k), c.mats, c.at))
+} else if (SULPH) {
+  // SULPHUR SPRINGS' fumaroles (src/fumarole.ts): the course's towers as chimneys of sulphur crust, a field of smaller
+  // ones off the line, and the steam pouring from them all.
+  const SINK = 0.08
+  world.addFixed(course.rocks, { geo: chimneyGeometry(3), prof: chimneyProf, sink: SINK, mat: world.chimneyMat() })
+  const field = chimneyField(suLineX, courseDef.seed, 700)
+  world.addDecor(chimneyGeometry(11), field.mats, field.at, world.chimneyMat())
+  const tops: [number, number, number, number][] = course.rocks.map((rk) => [rk.x, groundH(rk.x, rk.z) - SINK * rk.h - 3 + rk.h * 0.97, rk.z, rk.r * 0.38])
+  sulphurSteam = new SteamColumns(scene, tops.concat(field.tops))
 } else world.addFixed(course.rocks)
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
@@ -5808,6 +5819,7 @@ function frame(now: number): void {
   // droplets, streaked, laid along its path at a rate per metre — not per drawn frame (a chain of beads 34 m apart at
   // Mach 6, and at 120 Hz the field's spray filled the smoke pool: crash smoke vanished).
   floodProps?.update(time)
+  sulphurSteam?.update(time)
   // CLOUD FOREST: under the cloud the sun's direct light is shut out (a fifth of it gets through), inside it diffuses,
   // over it full — by the camera's height against the slab: what you see from under it is under it too.
   if (CFOREST) {
