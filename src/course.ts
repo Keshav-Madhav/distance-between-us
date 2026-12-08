@@ -5,7 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, cfLineX, floodValleyX, groundH, setMounds, STORM, suLineX } from './terrain'
+import { BIOME, cfLineX, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -852,6 +852,33 @@ export const EJECTA_DEF: CourseDef = {
   sections: [],
 }
 
+/** GIANTS (docs/GIANTS.md): VERDANT's grove of giant trees — out of the meadows into its nave, over fallen giants, through
+ *  a hollow one, among the oldest and biggest, out into a clearing to the finish (terrain.ts GI, src/giants.ts). */
+export const GIANTS_DEF: CourseDef = {
+  id: 'giants',
+  name: 'GIANTS',
+  blurb: 'SPRINT · INTO THE GROVE · OVER THE FALLEN · THROUGH THE HOLLOW GIANT · AMONG THE OLDEST TREES',
+  clearance: 430,
+  ribbons: true,
+  runoff: 20000,
+  km: 70,
+  xAt: giLineX,
+  gateEvery: 5000,
+  // (The fallen giants are its ramps — ridges in the ground, terrain.ts giLogs — not the course's mounds.)
+  jumps: [],
+  whoops: [],
+  padEvery: 8000,
+  // (No towers: the colonnade close either side is the threading — src/giants.ts.)
+  spireGap: () => null,
+  rockGateP: 0,
+  // (Nothing trackside nearer than 460 m the whole way — main.ts inRuin: the meadow's trees past the finish wrecked the
+  //  field. In the grove the rivals' lanes inside the nave — the colonnade is solid ~430 m out: at 300 the field, swinging to
+  //  ±300 off the fallen giants, hit it — and inside the hollow giant and its mouth, within its walls.)
+  lanes: [[GI.span[0] - 1500, GI.span[1], 110], [GI.hollow[0] - 9000, GI.hollow[1] + 100, 50]],
+  seed: 263,
+  sections: [[1, 'THE MEADOW'], [9, 'THE EDGE'], [12, 'THE NAVE'], [21, 'THE FALLEN'], [37, 'THE DEEP GROVE'], [41.2, 'THE HOLLOW'], [61, 'THE CLEARING']],
+}
+
 /** SULPHUR SPRINGS (docs/SULPHUR.md): CINDER's hydrothermal basin — over its rim, down a stair of sulphur terraces, across
  *  the floor's acid lakes and through its fumaroles, up the far wall and off the far rim (terrain.ts SU). */
 export const SULPHUR_SPRINGS: CourseDef = {
@@ -1174,7 +1201,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

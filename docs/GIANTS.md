@@ -1,0 +1,60 @@
+# GIANTS (design, 2026-12-08)
+
+VERDANT's new race, from the approved slate: "The redwood idea without the tether. A cathedral grove of trunks 10 m
+wide and 120 m tall, with shafts of light through the haze. Fallen giants become ramps, and one hollow log is a
+tunnel. You thread the trunks at Mach speed." Built like LOST CITY and CLOUD FOREST — a place, raced through.
+
+At Mach 8–11 a craft covers 3 km a second and the camera's field of view widens to ~110°: a 10 m trunk 120 m tall is a
+twig there. So the grove is built at the scale it has to have to read as giants at speed — trunks 22–45 m across and
+220–330 m tall, their crowns a roof 180–300 m up — and the line runs through its nave.
+
+## The run: a sprint, ~70 km, morning haze
+
+| km | Section | What |
+|---|---|---|
+| 0–9 | THE MEADOW | VERDANT's open meadows in morning light; ahead a wall of forest rising higher than anything in the world. |
+| 9–12 | THE EDGE | Into the grove: the light drops, the trunks rise out of the haze on both sides. |
+| 12–21 | THE NAVE | A long aisle between the giants: a colonnade either side, the crowns high, shafts of sun slanting down onto ferns. |
+| 21–37 | THE FALLEN | Fallen giants lying across the line at 22, 33 and 46 km: ramps — over each, ~3 s in the air down the nave. |
+| 37–41 | THE DEEP GROVE | The oldest and biggest trunks, the haze thicker, the light in shafts. |
+| 41–43 | THE HOLLOW | One giant lies along the line, hollow: through it, a tunnel of wood 240 m across with light at its far end. |
+| 43–61 | THE DEEP GROVE | On among the oldest, the third fallen giant, out toward the light. |
+| 61–70 | THE CLEARING | Out into a clearing full of light to the finish. |
+
+## How it's built
+
+- **The trunks** (src/giants.ts): a tapered column with a flared, buttressed foot and deep vertical bark furrows,
+  red-brown, mossy at the foot; a redwood's crown — foliage in clumps up the top half to a narrow spire (broad flat
+  masses read as umbrella acacias). A colonnade lines the nave both sides from ~430 m, a second rank behind, the grove
+  thinning out to 2.4 km; within 650 m solid (`World.near`). No giants in the aisle: dodging one, the rivals' lanes
+  widened to 280 m, into the colonnade — ten wrecks a race; with the colonnade at 300 m the field, swinging to ±300
+  off the fallen giants, hit it. The rivals' lanes kept within ±110 m in the grove (`lanes`); nothing trackside nearer
+  than 460 m the whole way (main.ts `inRuin`: the meadow's trees past the finish wrecked the field).
+- **The fallen giants: ramps in the ground.** A log across the line is a ridge in `groundH` (JS and GLSL from the same
+  list), the log mesh lying on it: its round top a crest that launches at Mach speed.
+- **The hollow giant: a tunnel.** A 3/4 shell of wood over the line for 1.1 km (41.5–42.6 km), 240 m across inside,
+  its shell a solid ring (`hollowNear`: its inner face from inside, its outer face from beside — one wall circle
+  covering everything past the inner face pulled in and wrecked whoever flew beside the log), the rivals' lanes
+  narrowed to ±50 m from 9 km before its mouth (the field's swing settles over kilometres at Mach 9); on the
+  straightest stretch of the line (at 36.5 km, in a 7.8 km bend, the field cut the corner and slid along its outside);
+  no river under it. Dark inside, light at its far end.
+- **Light:** its own morning (`grove`), low enough for shafts; under the roof a third of the sun (`uSunK`, as CLOUD
+  FOREST's cloud; the sun light too), the haze gold-green (fog by place); shafts of light as additive slanted beams
+  turned to you about their axis (a pow of a hair under 0 at their edges was NaN — black blocks spread by the bloom),
+  full sun on the floor where each lands (`uShaft`).
+- **The floor:** under the trees, needle litter and ferns, sunlit patches where the shafts land (the ground shader
+  under `#define GIANTS`).
+
+## Checks (as before)
+
+A full fixed-step race with every crash logged against its context; flights off every fallen giant; through the
+hollow; bughunt in every mode; frozen-frame cost on HIGH and LOW against GREENWAY; a shader check on every biome;
+frozen frames along the run; critics on art and on code and play; IDEAL, ROGUE and AI level from the solver.
+
+## Risks to watch
+
+- **Wrecks:** dense solid trunks at Mach 10 wreck the field (SULPHUR's chimneys: every 260–600 m, five of ten) — the
+  nave wide and the giants in it spaced like a course's spires.
+- **The tunnel:** a narrow solid tube at Mach 10 — its mouth must funnel, its walls glance (never stop) a craft.
+- **Readability:** dark under the roof; the line, the gates and the rivals must read in the gloom.
+- **Performance:** hundreds of giant trunks and crowns: instanced, culled, low-poly with the detail in the shader.

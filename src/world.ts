@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CF, CFOREST, CITY, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BIOME, CF, CFOREST, CITY, GI, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -1236,6 +1236,21 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           lavaCrack = smoothstep(0.012, 0.0, abs(fbmT(p * 0.006 + 2.0) - 0.5)) * (0.6 + 0.4 * fbmT(p * 0.03));
         }
         #endif
+        #ifdef GIANTS
+        // GIANTS (docs/GIANTS.md): under the grove, its floor — red-brown needle litter deep in drifts, ferns in sweeps,
+        // sorrel green in the light; the meadow's grass outside it.
+        {
+          float inG = smoothstep(${(GI.span[0] - 1200).toFixed(1)}, ${GI.span[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${GI.span[1].toFixed(1)}, ${(GI.span[1] + 1200).toFixed(1)}, p.y));
+          if (inG > 0.0) {
+            float fa = fbmT(p * 0.006 + 2.0), fb = fbmT(p * 0.03 + 7.0), fc = fbmT(p * 0.11 + 1.0);
+            vec3 needles = mix(vec3(0.32, 0.17, 0.09), vec3(0.22, 0.12, 0.07), fb) * (0.85 + 0.3 * fc);
+            vec3 fern = mix(vec3(0.12, 0.22, 0.07), vec3(0.2, 0.32, 0.1), fc);
+            vec3 floorC = mix(needles, fern, smoothstep(0.45, 0.62, fa) * 0.85);
+            floorC = mix(floorC, vec3(0.3, 0.42, 0.14), smoothstep(0.62, 0.72, fb) * 0.4);
+            alb = mix(alb, floorC, inG);
+          }
+        }
+        #endif
         #ifdef SULPH
         // SULPHUR SPRINGS (docs/SULPHUR.md): the basin in colour — the one colourful place in a black world. On the rim, the
         // ash streaked with yellow crust; down the near wall's stair, treads crusted sulphur yellow and salt white with
@@ -1646,8 +1661,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         float sun = max(dot(n, SUN_DIR), 0.0);
-        #ifdef CFOREST
+        #if defined(CFOREST) || defined(GIANTS)
         sun *= SUNK;
+        #ifdef GIANTS
+        // (GIANTS: under the roof a third of the sun — the full of it where a shaft lands.)
+        sun = max(sun, max(dot(n, SUN_DIR), 0.0) * giShaftG(p) * (1.0 - SUNK) * 1.1);
+        #endif
         #endif
         // Cloud shadows: the same coverage the sky draws, projected down along the sun, drifting.
         if (uCloudShadow > 0.5) {
@@ -2955,16 +2974,17 @@ export class World {
   private seracM: THREE.MeshStandardMaterial | null = null
   /** A mountain's seracs' ice (src/icefall.ts): the glaciers' own, paler, snow-capped. */
   /** SULPHUR SPRINGS' chimneys (src/fumarole.ts): their crust in their own vertex colours, the world's light and fog. */
-  chimneyMat(): THREE.MeshStandardMaterial {
-    if (!this.chimneyM) {
-      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true })
+  chimneyMat(both = false): THREE.MeshStandardMaterial {
+    const k = both ? 1 : 0
+    if (!this.chimneyM[k]) {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true, side: both ? THREE.DoubleSide : THREE.FrontSide })
       patchStandard(m, { shadow: true, detail: true })
       patchLodDither(m)
-      this.chimneyM = m
+      this.chimneyM[k] = m
     }
-    return this.chimneyM
+    return this.chimneyM[k]!
   }
-  private chimneyM: THREE.MeshStandardMaterial | null = null
+  private chimneyM: (THREE.MeshStandardMaterial | null)[] = [null, null]
   seracMat(): THREE.MeshStandardMaterial {
     if (!this.seracM) {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, flatShading: true })

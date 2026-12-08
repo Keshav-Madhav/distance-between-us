@@ -39,7 +39,8 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SULPH, suLineX } from './terrain'
+import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SULPH, suLineX } from './terrain'
+import { crownGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
 import { Rain } from './rain'
@@ -506,7 +507,7 @@ const ruins = LOSTC ? layoutRuins(course, courseDef.seed) : []
 // (And the swamp either side of the causeway open water: no landform, no tree in it.)
 const inRuin0 = LOSTC ? ruinOff(ruins) : null
 // (CLOUD FOREST: nothing tall on the ridge's open top either — terrain.ts cfTop.)
-const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : null
+const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
 const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
   if (!clearAt(x, z, r)) return false
   const B = course.box, m = 3000
@@ -549,6 +550,7 @@ const floodProps = FLOOD ? new FloodProps(scene, course, courseDef.seed) : null
 const dropAt: THREE.Vector3[] = []
 const wakeAdapt: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3; vel: THREE.Vector3; speed: number; water: number; airborne: boolean; dead: boolean }[] = []
 let sulphurSteam: SteamColumns | null = null
+let groveShafts: Shafts | null = null
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
@@ -566,6 +568,50 @@ if (course.def.mountain) {
   world.addDecor(chimneyGeometry(11), field.mats, field.at, world.chimneyMat())
   const tops: [number, number, number, number][] = course.rocks.map((rk) => [rk.x, groundH(rk.x, rk.z) - SINK * rk.h - 3 + rk.h * 0.97, rk.z, rk.r * 0.38])
   sulphurSteam = new SteamColumns(scene, tops.concat(field.tops))
+} else if (GIANTS) {
+  // GIANTS (src/giants.ts): the giants standing in the nave — the course's towers, 2.6× a spire's height, solid; the
+  // grove either side (decoration) and every crown, a roof high over the line; the fallen giants on their ridges; the
+  // hollow giant over the line; the shafts of sun.
+  const mat = world.chimneyMat(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), sc = new THREE.Vector3()
+  // The giants in the nave: the course's towers, in course.rocks (the AI's way round them, by course index).
+  // (No giants standing in the aisle: dodging one, the rivals' lanes widened to 280 m — into the colonnade; ten wrecks a
+  //  race. The colonnade close either side is the threading.)
+  const naveG = course.rocks
+  const grove = layoutGrove(courseDef.seed, 400)
+  // The colonnade and the grove near the line: solid (World.near); the rest, decoration.
+  world.addFixed(grove.filter((t) => t.solid), { geo: trunkGeometry(13), prof: trunkProf, sink: 0.02, mat })
+  const tm: THREE.Matrix4[] = [], ta: number[] = [], cm: THREE.Matrix4[] = [], ca: number[] = []
+  for (const t of grove.filter((g) => !g.solid)) {
+    const gy = groundH(t.x, t.z)
+    tm.push(new THREE.Matrix4().compose(v3.set(t.x, gy - 0.02 * t.h, t.z), q.setFromAxisAngle(up, (t.x * 0.013 + t.z * 0.007) % 6.283), sc.set(t.r, t.h, t.r)))
+    ta.push(t.x, t.z, t.r * 2 + t.h * 0.5, t.h)
+  }
+  // The crowns: a redwood's — foliage up the top 45% of each trunk to its tip, a narrow spire; the grove's roof is
+  // where they crowd.
+  for (const t of [...grove, ...naveG]) {
+    const gy = groundH(t.x, t.z), ch = t.h * 0.5, cy = gy + t.h * 0.55
+    cm.push(new THREE.Matrix4().compose(v3.set(t.x, cy, t.z), q.setFromAxisAngle(up, t.z * 0.011), sc.set(ch, ch, ch)))
+    ca.push(t.x, t.z, ch * 0.6, t.h)
+  }
+  world.addDecor(trunkGeometry(9), tm, ta, mat)
+  world.addDecor(crownGeometry(4), cm, ca, mat)
+  // The fallen giants: logs lying across the line on their ridges (terrain.ts giLogs: their tops the ground's).
+  const lm: THREE.Matrix4[] = [], la: number[] = []
+  for (const [lz, H, half, r] of GI.logs) {
+    const lx = giLineX(lz), base = groundH(lx, lz + r * 1.3), dx = giLineX(lz + 50) - giLineX(lz - 50)
+    q.setFromAxisAngle(up, Math.atan2(dx, 100))
+    lm.push(new THREE.Matrix4().compose(v3.set(lx, base, lz), q, sc.set(half * 1.15, H, r)))
+    la.push(lx, lz, half * 1.2, H)
+  }
+  world.addDecor(logGeometry(false), lm, la, mat)
+  // The hollow giant: along the line, its floor the ground, its walls solid (hollowNear).
+  {
+    const [z0, z1, R] = GI.hollow, zc = (z0 + z1) / 2, xc = giLineX(zc), dx = giLineX(z1) - giLineX(z0)
+    q.setFromAxisAngle(up, -Math.PI / 2 + Math.atan2(dx, z1 - z0))
+    world.addDecor(logGeometry(true), [new THREE.Matrix4().compose(v3.set(xc, groundH(xc, zc), zc), q, sc.set((z1 - z0) / 2, R / 0.88, R / 0.88))], [xc, zc, (z1 - z0) * 0.6, R], world.chimneyMat(true))
+    world.ruinsNear = hollowNear
+  }
+  groveShafts = new Shafts(scene, courseDef.seed)
 } else world.addFixed(course.rocks)
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
@@ -5857,6 +5903,19 @@ function frame(now: number): void {
   // Mach 6, and at 120 Hz the field's spray filled the smoke pool: crash smoke vanished).
   floodProps?.update(time)
   sulphurSteam?.update(time)
+  // GIANTS: the shafts, where they land near you (the ground's lit patches), and under the roof a third of the sun.
+  if (groveShafts) {
+    groveShafts.update(time)
+    const U = MOUND_U.uShaft.value, cx = camera.position.x, cz = camera.position.z, sp = groveShafts.spots
+    let n = 0
+    for (const [x, z, r] of sp) { if (n >= U.length) break; if (Math.abs(z - cz) < 6000 && Math.abs(x - cx) < 4000) U[n++].set(x, z, r, 1) }
+    for (; n < U.length; n++) U[n].set(0, 0, 0, 0)
+    const inG = THREE.MathUtils.smoothstep(cz, GI.span[0] - 800, GI.span[0] + 800) * (1 - THREE.MathUtils.smoothstep(cz, GI.span[1] - 800, GI.span[1] + 800)) * (1 - THREE.MathUtils.smoothstep(camera.position.y, 180, 320))
+    const sk = 1 - 0.66 * inG
+    MOUND_U.uSunK.value = sk
+    if (sunBase < 0) sunBase = world.sunLight.intensity
+    world.sunLight.intensity = sunBase * sk
+  }
   // CLOUD FOREST: under the cloud the sun's direct light is shut out (a fifth of it gets through), inside it diffuses,
   // over it full — by the camera's height against the slab: what you see from under it is under it too.
   if (CFOREST) {

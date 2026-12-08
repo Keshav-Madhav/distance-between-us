@@ -1,0 +1,237 @@
+// GIANTS (docs/GIANTS.md): VERDANT's grove of giant trees — the trunks (the course's towers in the nave, solid; the grove
+// either side of it, decoration), their crowns a roof high over the line, the fallen giants lying across it (ramps: the
+// ground under them is terrain.ts giLogs), the hollow giant lying along it (a tunnel: its walls solid through the
+// World.near hook here), and shafts of sun slanting down through gaps in the roof.
+import * as THREE from 'three'
+import { GI, giLineX, groundH, MOUND_U, SKY_GLSL, SUN_DIR, WORLD_FADE } from './terrain'
+import type { Obstacle } from './world'
+
+const rngOf = (seed: number) => { let s = seed * 48271 + 11; return () => ((s = (s * 16807) % 2147483647) / 2147483647) }
+const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+
+/** A giant's trunk of unit foot radius and unit height (y 0…1; its foot sunk by the caller): a column tapering to
+ *  0.45, its foot flared into buttresses, deep vertical furrows in its bark. Red-brown bark, the furrows dark, moss
+ *  green low on one side. Vertex colours, flat-shaded. */
+export function trunkGeometry(seed: number): THREE.BufferGeometry {
+  const r = rngOf(seed), SIDES = 14, ROWS = 10
+  const ph = r() * 6.28, buttress = 3 + Math.floor(r() * 3)
+  const ring: number[][][] = [], cols: number[][][] = []
+  for (let j = 0; j <= ROWS; j++) {
+    const t = Math.pow(j / ROWS, 1.6), row: number[][] = [], cr: number[][] = []
+    for (let k = 0; k < SIDES; k++) {
+      const a = (k / SIDES) * Math.PI * 2
+      const furrow = 0.08 * Math.abs(Math.sin(a * 7 + ph + t * 2.0))
+      const flare = 0.9 * Math.exp(-t * 14) * (0.6 + 0.4 * Math.abs(Math.cos(a * buttress * 0.5 + ph)))
+      const rr = (1 - 0.55 * t) * (1 - furrow) + flare
+      row.push([Math.cos(a) * rr, t, Math.sin(a) * rr])
+      const groove = furrow / 0.08
+      const moss = sm(0.16, 0.02, t) * sm(-0.2, 0.6, Math.sin(a + ph))
+      let c = [0.46 - 0.26 * groove, 0.22 - 0.12 * groove, 0.13 - 0.07 * groove]
+      c = [c[0] + (0.16 - c[0]) * moss, c[1] + (0.26 - c[1]) * moss, c[2] + (0.1 - c[2]) * moss]
+      const g = 0.9 + 0.2 * r()
+      cr.push([c[0] * g, c[1] * g, c[2] * g])
+    }
+    ring.push(row); cols.push(cr)
+  }
+  const pos: number[] = [], col: number[] = []
+  for (let j = 0; j < ROWS; j++)
+    for (let k = 0; k < SIDES; k++) {
+      const k2 = (k + 1) % SIDES
+      const q = [[j, k], [j + 1, k], [j, k2], [j, k2], [j + 1, k], [j + 1, k2]]
+      for (const [a, b] of q) { pos.push(...ring[a][b]); col.push(...cols[a][b]) }
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  return g
+}
+/** A trunk's radius across it at height fraction `t`, in its foot radii (collisions; the AI keeps 1.8 clear). */
+export const trunkProf = (_th: number, t: number): number => (1 - 0.55 * Math.pow(Math.max(0, t), 1.6)) * 0.95 + 0.75 * Math.exp(-Math.max(0, t) * 14)
+
+/** A crown, a redwood's: foliage in clumps up the top of the trunk, a narrow spire (unit height, the trunk's axis at
+ *  x = z = 0, y 0 the crown's foot, 1 its tip): wider below, a few masses off to each side on short limbs, dark
+ *  blue-green, lighter on their tops. (Broad flat masses read as umbrella acacias — savanna, not a redwood grove.) */
+export function crownGeometry(seed: number): THREE.BufferGeometry {
+  const r = rngOf(seed + 7), pos: number[] = [], col: number[] = []
+  const N = 9
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1), y = 0.05 + 0.85 * t
+    const w = 0.32 * (1 - 0.75 * t) + 0.05
+    const a = r() * 6.283, off = w * (0.35 + 0.5 * r())
+    const b = new THREE.IcosahedronGeometry(1, 1).toNonIndexed()
+    const P = b.attributes.position as THREE.BufferAttribute
+    for (let v = 0; v < P.count; v++) {
+      const k = 0.85 + 0.25 * Math.sin(P.getX(v) * 6 + P.getZ(v) * 5 + i * 1.3)
+      const lx = P.getX(v) * w * k, ly = P.getY(v) * w * 0.55 * k, lz = P.getZ(v) * w * k
+      pos.push(lx + Math.cos(a) * off, y + ly, lz + Math.sin(a) * off)
+      const top = sm(-0.3, 0.5, P.getY(v))
+      col.push(0.04 + 0.06 * top, 0.1 + 0.09 * top, 0.07 + 0.05 * top)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  return g
+}
+
+/** A fallen giant: a log of unit radius along x (−1…1), its bark furrowed, its cut ends pale wood with rings; `hollow`
+ *  — open along its length, its inside pale wood (the tunnel): a 3/4 shell over the floor. */
+export function logGeometry(hollow: boolean): THREE.BufferGeometry {
+  const SIDES = 28, LEN = 12
+  const pos: number[] = [], col: number[] = []
+  const a0 = hollow ? -0.25 * Math.PI : 0, a1 = hollow ? 1.25 * Math.PI : Math.PI * 2
+  const bark = (a: number, u: number) => { const g = Math.abs(Math.sin(a * 9 + u * 2)); return [0.42 - 0.2 * g, 0.2 - 0.1 * g, 0.12 - 0.06 * g] }
+  const pt = (a: number, u: number, rr: number) => [u, Math.sin(a) * rr, Math.cos(a) * rr]
+  for (let i = 0; i < LEN; i++)
+    for (let k = 0; k < SIDES; k++) {
+      const u0 = -1 + (2 * i) / LEN, u1 = -1 + (2 * (i + 1)) / LEN
+      const b0 = a0 + ((a1 - a0) * k) / SIDES, b1 = a0 + ((a1 - a0) * (k + 1)) / SIDES
+      const rr = (u: number, a: number) => 1 - 0.05 * Math.abs(Math.sin(a * 9 + u * 2))
+      const v = [pt(b0, u0, rr(u0, b0)), pt(b0, u1, rr(u1, b0)), pt(b1, u0, rr(u0, b1)), pt(b1, u1, rr(u1, b1))]
+      const c = [bark(b0, u0), bark(b0, u1), bark(b1, u0), bark(b1, u1)]
+      for (const q of [0, 2, 1, 1, 2, 3]) { pos.push(...v[q]); col.push(...c[q]) }
+      if (hollow) {
+        // Its inside: pale heartwood, a step in (0.88), facing in.
+        const w = [pt(b0, u0, 0.88), pt(b0, u1, 0.88), pt(b1, u0, 0.88), pt(b1, u1, 0.88)]
+        const g = 0.85 + 0.15 * Math.sin(b0 * 5 + u0 * 30)
+        const ci = [0.62 * g, 0.42 * g, 0.26 * g]
+        for (const q of [0, 1, 2, 1, 3, 2]) { pos.push(...w[q]); col.push(...ci) }
+      }
+    }
+  // The cut ends (a solid log's): pale wood in rings.
+  if (!hollow) for (const u of [-1, 1]) for (let k = 0; k < SIDES; k++) {
+    const b0 = (k / SIDES) * Math.PI * 2, b1 = ((k + 1) / SIDES) * Math.PI * 2
+    const c0 = [u, 0, 0], p0 = pt(b0, u, 1), p1 = pt(b1, u, 1)
+    const ringC = [0.66, 0.46, 0.28]
+    for (const v of u > 0 ? [c0, p0, p1] : [c0, p1, p0]) { pos.push(...v); col.push(...ringC) }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  return g
+}
+
+export interface Giant { x: number; z: number; r: number; h: number; crown: number; solid: boolean }
+/** The grove: a colonnade lining the nave both sides (its first rank from `nave` m, giants every 110–170 m; a second
+ *  rank behind), then the grove thinning out to 2.4 km; the oldest biggest in the deep grove. Within 650 m of the line
+ *  they are solid (the rivals' lanes are kept inside the nave: course.ts `lanes`). Deterministic from the seed. (Set
+ *  back 430 m, the nave was an open field with a far treeline at Mach 8 — no grove at all.) */
+export function layoutGrove(seed: number, nave: number): Giant[] {
+  const r = rngOf(seed), out: Giant[] = []
+  const add = (zz: number, ll: number, scale: number) => {
+    if (zz < GI.span[0] || zz > GI.span[1]) return
+    // (The hollow giant lies along the line there: none in its way.)
+    if (zz > GI.hollow[0] - 300 && zz < GI.hollow[1] + 300 && Math.abs(ll) < GI.hollow[2] * 3) return
+    // (Nor on a fallen giant.)
+    for (const [lz, , half, lr] of GI.logs) if (Math.abs(zz - lz) < lr * 2.2 && Math.abs(ll) < half * 1.1) return
+    const deep = sm(38000, 44000, zz) * (1 - sm(58000, 61000, zz))
+    const rad = (14 + r() * 12) * (1 + 0.45 * deep) * scale
+    out.push({ x: giLineX(zz) + ll, z: zz, r: rad, h: rad * (8.5 + r() * 3), crown: 0, solid: Math.abs(ll) < 650 })
+  }
+  for (const side of [-1, 1]) {
+    for (let z = GI.span[0]; z < GI.span[1]; z += 110 + r() * 60) add(z, side * (nave + 30 + r() * 70), 1)
+    for (let z = GI.span[0] + 60; z < GI.span[1]; z += 150 + r() * 90) add(z, side * (nave + 180 + r() * 120), 1.1)
+  }
+  const CELL = 230
+  for (let z = GI.span[0]; z < GI.span[1]; z += CELL)
+    for (const side of [-1, 1])
+      for (let lat = nave + 360; lat < 2400; lat += CELL) {
+        if (r() > 0.55 - 0.25 * sm(1200, 2400, lat)) continue
+        add(z + (r() - 0.5) * CELL * 0.8, side * (lat + r() * CELL * 0.8), 1)
+      }
+  return out
+}
+/** The hollow giant's shell as obstacles (World.near): a solid ring round the line from its inner radius to its outer
+ *  (1/0.88 of it). Inside it, its inner face each side; beside it, outside, its outer face — a circle just beyond the
+ *  face either way, so a craft glances along it. (One wall circle covering everything past the inner face pulled in
+ *  and wrecked whoever flew beside the log.) */
+export function hollowNear(x: number, z: number, _y: number, range: number, out: Obstacle[], n: number): number {
+  const [z0, z1, R] = GI.hollow, Ro = R / 0.88, big = 400
+  if (z < z0 - 2 || z > z1 + 2) return n
+  const lx = giLineX(z), d = x - lx, ad = Math.abs(d), side = d >= 0 ? 1 : -1
+  const put = (cx: number) => {
+    let o = out[n]
+    if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
+    o.x = cx; o.z = z; o.cr = big; o.big = false; o.wall = true; o.fixedI = -1
+    n++
+  }
+  // Inside: both inner faces within reach.
+  if (ad < (R + Ro) / 2) { for (const sd of [-1, 1]) if (Math.abs(sd * R - d) < range + 10) put(lx + sd * (R + big)) }
+  // Outside, beside it: the outer face on this side.
+  else if (ad - Ro < range + 10) put(lx + side * (Ro - big))
+  return n
+}
+
+/** Shafts of sun slanting down through gaps in the roof: soft beams from ~260 m up along the sun's direction to the
+ *  floor, each a quad turned to you about its own axis, additive, faint in the haze — and the patches where they land
+ *  (`spots`, for the ground's light: main.ts feeds the nearest to terrain uniforms). */
+export class Shafts {
+  readonly mesh: THREE.InstancedMesh
+  readonly spots: [number, number, number][] = []
+  private readonly mat: THREE.ShaderMaterial
+  constructor(scene: THREE.Scene, seed: number) {
+    const r = rngOf(seed + 101)
+    const g = new THREE.PlaneGeometry(1, 1, 1, 8)
+    g.translate(0, 0.5, 0)
+    const list: THREE.Matrix4[] = []
+    const sun = new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize()
+    for (let z = GI.span[0] + 1500; z < GI.span[1] - 1000; z += 380 + r() * 520) {
+      const lat = (r() - 0.5) * 900
+      const x = giLineX(z) + lat, gy = groundH(x, z)
+      const w = 25 + r() * 45, top = 230 + r() * 80
+      // The beam: from where it lands up along the sun to the roof.
+      const len = top / sun.y
+      const m = new THREE.Matrix4()
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sun)
+      m.compose(new THREE.Vector3(x, gy, z), q, new THREE.Vector3(w, len, 1))
+      list.push(m)
+      this.spots.push([x, z, w * 0.9])
+    }
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uTime: { value: 0 }, ...MOUND_U, ...WORLD_FADE },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec2 vUv; varying vec3 vW;
+        void main() {
+          vUv = uv;
+          // Turned about its own axis to face you.
+          vec3 o = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          vec3 ax = normalize(mat3(modelMatrix * instanceMatrix) * vec3(0.0, 1.0, 0.0));
+          float len = length(mat3(modelMatrix * instanceMatrix) * vec3(0.0, 1.0, 0.0));
+          float wid = length(mat3(modelMatrix * instanceMatrix) * vec3(1.0, 0.0, 0.0));
+          vec3 toCam = cameraPosition - o;
+          vec3 side = normalize(cross(ax, toCam));
+          vec3 w = o + ax * position.y * len + side * position.x * wid * (1.0 + 0.6 * position.y);
+          vW = w;
+          gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        ${SKY_GLSL}
+        uniform float uTime;
+        varying vec2 vUv; varying vec3 vW;
+        void main() {
+          // (Clamped: a hair under 0 at its edges, pow gave NaN — black blocks spread by the bloom.)
+          float across = max(0.0, 1.0 - abs(vUv.x - 0.5) * 2.0);
+          float a = pow(across, 1.6) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+          a *= 0.75 + 0.25 * sin(vUv.y * 9.0 + uTime * 0.6 + vW.x * 0.01);
+          float far = length(vW - cameraPosition);
+          a *= smoothstep(30.0, 160.0, far) * exp(-far * 0.00018);
+          gl_FragColor = vec4(SUN_COL * vec3(1.0, 0.92, 0.72) * a * 0.09, 1.0);
+        }`,
+    })
+    this.mesh = new THREE.InstancedMesh(g, this.mat, Math.max(1, list.length))
+    list.forEach((m, i) => this.mesh.setMatrixAt(i, m))
+    this.mesh.count = list.length
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = 4
+    scene.add(this.mesh)
+  }
+  update(time: number): void { this.mat.uniforms.uTime.value = time }
+}
