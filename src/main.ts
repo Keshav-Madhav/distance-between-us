@@ -46,7 +46,7 @@ import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from 
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
-import { EruptionView, FLIGHT_S, layoutBombs, ventAt } from './eruption'
+import { EruptionColumn, EruptionView, FLIGHT_S, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
@@ -537,6 +537,7 @@ if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, x, z, 
 // EJECTA: the eruption — its bombs, their rings and debris (src/eruption.ts); the race throws them (race.ts).
 const eruptView = EJECTA ? new EruptionView(scene, layoutBombs(course, courseDef.seed)) : null
 const EJ_VENT = ventAt()
+const eruptCol = EJECTA ? new EruptionColumn(scene) : null
 const wakes = FLOOD || LOSTC ? new WakePlumes(scene) : null
 // FLASH FLOOD: stumps, snags and drift logs along the banks — what the water rises against (src/floodprops.ts).
 const floodProps = FLOOD ? new FloodProps(scene, course, courseDef.seed) : null
@@ -5707,9 +5708,31 @@ function frame(now: number): void {
     storm.calm = settings.calm
     storm.update(stormSee)
   }
-  // EJECTA: the bombs in flight (a trail of fire and smoke behind each), the rings, the debris.
+  // EJECTA: the bombs in flight (a trail of fire and smoke behind each), the rings, the debris; the craters' scorch and
+  // glow (terrain.ts uCrat — the newest 32); the column over the summit.
   if (eruptView && race.bombT) {
     eruptView.update(race.bombT, race.clock, time)
+    MOUND_U.uEjT.value = race.clock
+    const U = MOUND_U.uCrat.value
+    let n = 0
+    for (let k = race.bombT.length - 1; k >= 0 && n < U.length; k--) {
+      const t0 = race.bombT[k]
+      if (t0 < 0 || race.clock < t0 + FLIGHT_S) continue
+      const B = race.bombs[k]
+      U[n++].set(B.x, B.z, 55, t0 + FLIGHT_S)
+    }
+    for (; n < U.length; n++) U[n].set(0, 0, 0, 0)
+    const ek = THREE.MathUtils.smoothstep(race.clock, 2, 9)
+    eruptCol?.update(time, ek)
+    // Lava fountains at the vent: molten rock thrown a kilometre up, glowing (only while you can see it: ~40 km).
+    if (ek > 0.2 && camera.position.distanceToSquared(EJ_VENT) < 40000 * 40000) for (let q = 0; q < 3; q++) {
+      const e = resetE(), a = Math.random() * 6.283, sp = 60 + Math.random() * 160
+      e.x = EJ_VENT.x + (Math.random() - 0.5) * 300; e.y = EJ_VENT.y; e.z = EJ_VENT.z + (Math.random() - 0.5) * 300
+      e.vx = Math.cos(a) * sp; e.vy = (300 + Math.random() * 500) * ek; e.vz = Math.sin(a) * sp
+      e.life = 2 + Math.random() * 1.5; e.size0 = 140 + Math.random() * 120; e.size1 = 50
+      e.r = 5; e.g = 1.7; e.b = 0.4; e.a = 1; e.drag = 0.2; e.grav = 240
+      fx.glow.emit(e)
+    }
     for (let k = 0; k < race.bombs.length; k++) {
       const t0 = race.bombT[k]
       if (t0 < 0 || race.clock >= t0 + FLIGHT_S) continue
@@ -6011,7 +6034,7 @@ function frame(now: number): void {
   // (And inside the comet's tails: down them at its pass round the star, the two together whited out the view.)
   if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
   // (FLASH FLOOD: the day darkens as the rains set in — the sky and fog never changed, only the banners said it.)
-  const floodDark = FLOOD && mode === 'race' ? 1 - 0.2 * THREE.MathUtils.smoothstep(race.clock, 6, 44) : 1
+  const floodDark = FLOOD && mode === 'race' ? 1 - 0.2 * THREE.MathUtils.smoothstep(race.clock, 6, 44) : EJECTA && mode === 'race' ? 1 - 0.18 * THREE.MathUtils.smoothstep(race.clock, 4, 30) : 1
   P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1) * floodDark
   P.uVac.value = space.vac
   // (In vacuum the sun is a disc, not a halo; looking at it, less again — the grey veil.)

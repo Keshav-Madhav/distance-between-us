@@ -1420,6 +1420,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
         }
         alb *= 0.72;
+        #ifdef EJECTA
+        // EJECTA: the craters scorched black.
+        vec2 ejC = ejCrater(p);
+        alb *= 1.0 - 0.8 * ejC.x;
+        #endif
         #ifdef CFOREST
         // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
         // moor — tussock gold-green, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
@@ -1697,6 +1702,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 dc = p - uCraft.xz;
         float near = exp(-uShadowK * 0.25);
         float hov = exp(-dot(dc, dc) / 22.0) * near;
+        #ifdef EJECTA
+        // ...and their rims glowing, the floor molten as it lands, cooling (light of their own: they light the dusk).
+        col += vec3(2.6, 0.75, 0.12) * ejC.y;
+        #endif
         #if defined(FLOOD) || defined(LOSTC)
         // FLASH FLOOD's water (terrain.ts floodLevel): brown, darker the deeper, the sky in it at a grazing angle, a sheet
         // drawn downstream and stirred by the rain; foam at its edge, the mud soaked dark just above it. (Drawn at the

@@ -598,8 +598,9 @@ export class Race {
     for (let k = 0; k < T.length; k++) if (T[k] >= 0 && this.clock >= T[k] + FLIGHT_S) n++
     if (n === this.craterN) return
     this.craterN = n
+    // (The newest first: the mounds hold 32 — past that the oldest craters go, not the new ones in front of you.)
     const list = this.course.mounds.slice()
-    for (let k = 0; k < T.length; k++) if (T[k] >= 0 && this.clock >= T[k] + FLIGHT_S) list.push(this.bombs[k].x, this.bombs[k].z, -CRATER_D, CRATER_R)
+    for (let k = T.length - 1; k >= 0; k--) if (T[k] >= 0 && this.clock >= T[k] + FLIGHT_S) list.push(this.bombs[k].x, this.bombs[k].z, -CRATER_D, CRATER_R)
     setMounds(list)
   }
   /** Each tree in the AI's rocks from its strike (where it will lie). */

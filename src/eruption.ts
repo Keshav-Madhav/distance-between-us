@@ -7,7 +7,8 @@ import * as THREE from 'three'
 import type { Course } from './course'
 import type { Obstacle } from './world'
 import { rng } from './forest'
-import { EJ, groundH, SKY_GLSL } from './terrain'
+import { EJ, groundH, MOUND_U, SKY_GLSL, WORLD_FADE } from './terrain'
+import { FBMT_GLSL, NOISE_TEX, WORLD_GLSL } from './shaders'
 
 export interface Bomb {
   /** Where it lands: the course index (its lap's), the layout's lateral, the world point. */
@@ -239,4 +240,56 @@ export class EruptionView {
     for (const im of [this.balls, this.rings, this.rocks, this.beams, this.shocks]) im.instanceMatrix.needsUpdate = true
     this.ringT.needsUpdate = true; this.beamT.needsUpdate = true; this.shockT.needsUpdate = true
   }
+}
+
+/** The eruption's column over the summit: billowing ash 9 km up, spreading as it rises, lit from below by the vent —
+ *  orange at its foot, its cauliflower edges catching the dusk — with lava fountains at the vent (main.ts's glow). Its
+ *  strength `k` 0 (smoking) → 1 (full eruption). */
+export class EruptionColumn {
+  private readonly mat: THREE.ShaderMaterial
+  constructor(scene: THREE.Scene) {
+    const g = new THREE.CylinderGeometry(1, 1, 1, 48, 24, true)
+    g.translate(0, 0.5, 0)
+    // (Widening with height: 450 m at the vent to ~4.5 km at the top, the top bulging.)
+    const P = g.attributes.position as THREE.BufferAttribute
+    for (let i = 0; i < P.count; i++) {
+      const y = P.getY(i), w = 450 + 4000 * Math.pow(y, 1.4) + 800 * Math.sin(y * Math.PI) * y
+      P.setXYZ(i, P.getX(i) * w, y * 9000, P.getZ(i) * w)
+    }
+    g.computeVertexNormals()
+    const vent = ventAt()
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { uTime: { value: 0 }, uK: { value: 0 }, tNoise: { value: NOISE_TEX }, ...WORLD_FADE, ...MOUND_U },
+      vertexShader: /* glsl */ `
+        varying vec3 vW; varying vec3 vN; varying float vY;
+        void main() { vY = position.y / 9000.0; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: /* glsl */ `
+        ${WORLD_GLSL}
+        ${FBMT_GLSL}
+        uniform float uTime, uK;
+        varying vec3 vW; varying vec3 vN; varying float vY;
+        void main() {
+          // Billows rising: noise scrolled up the column, its edge torn by it.
+          vec2 q = vec2(atan(vW.x - ${vent.x.toFixed(1)}, vW.z - ${vent.z.toFixed(1)}) * 3.0, vW.y * 0.0012 - uTime * 0.12);
+          float b = fbmT(q * vec2(1.0, 1.0) + 3.0) * 0.65 + fbmT(q * 3.1 + 7.0) * 0.35;
+          vec3 V = normalize(cameraPosition - vW);
+          float rim = abs(dot(V, normalize(vN)));
+          float a = smoothstep(0.32, 0.6, b) * smoothstep(0.05, 0.4, rim) * (1.0 - smoothstep(0.75, 1.0, vY)) * smoothstep(0.0, 0.02, vY);
+          a *= mix(0.35, 1.0, uK) * (vY < 0.2 + 0.8 * uK ? 1.0 : 0.0);
+          if (a < 0.01) discard;
+          // Ash: dark, browner low down; lit orange from the vent below, fading up; its tops the dusk's.
+          vec3 ash = mix(vec3(0.07, 0.055, 0.05), vec3(0.16, 0.13, 0.13), b);
+          ash += vec3(2.2, 0.6, 0.12) * exp(-vY * 7.0) * (0.5 + 0.5 * b) * uK;
+          ash += SUN_COL * 0.06 * smoothstep(0.4, 1.0, vY);
+          gl_FragColor = vec4(applyFog(ash, vW), a * 0.92);
+        }`,
+    })
+    const m = new THREE.Mesh(g, this.mat)
+    m.position.copy(vent)
+    m.frustumCulled = false
+    m.renderOrder = 1
+    scene.add(m)
+  }
+  update(time: number, k: number): void { this.mat.uniforms.uTime.value = time; this.mat.uniforms.uK.value = k }
 }

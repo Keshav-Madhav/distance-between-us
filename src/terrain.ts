@@ -145,6 +145,9 @@ export const MOUND_U = {
   uWake: { value: Array.from({ length: 10 }, () => new Vector4()) },
   // 1 while the minimap is drawn (main.ts renderMapImage): no valley mist on it, the water as a map draws it.
   uMapView: { value: 0 },
+  // EJECTA: the craters landed so far (x, z, radius, when — the race clock) and the race clock (main.ts).
+  uCrat: { value: Array.from({ length: 32 }, () => new Vector4()) },
+  uEjT: { value: 0 },
   // CLOUD FOREST: how much of the sun's direct light gets through (1 over the cloud; under it, shut out — main.ts by the
   // camera's height against the slab).
   uSunK: { value: 1 },
@@ -844,6 +847,24 @@ ${LOSTC ? `{
   h = lakeApply(p, h);
   return h + landH(p);
 }
+#ifdef EJECTA
+uniform vec4 uCrat[32];
+uniform float uEjT;
+// EJECTA's craters at p: (scorch 0–1, the rim's glow — hot as it lands, cooling over ~25 s).
+vec2 ejCrater(vec2 p) {
+  float sc = 0.0, gl = 0.0;
+  for (int i = 0; i < 32; i++) {
+    vec4 c = uCrat[i];
+    if (c.z <= 0.0) continue;
+    float d = length(p - c.xy);
+    if (d > c.z * 2.6) continue;
+    sc = max(sc, (1.0 - smoothstep(c.z * 0.5, c.z * 2.4, d)) * (0.75 + 0.25 * fract(sin(dot(floor(p * 0.2), vec2(12.9, 78.2))) * 437.5)));
+    float age = max(0.0, uEjT - c.w);
+    gl += exp(-(d - c.z * 0.9) * (d - c.z * 0.9) / 140.0) * exp(-age / 25.0) + exp(-d * d / (c.z * c.z * 0.15)) * exp(-age / 9.0) * 1.5;
+  }
+  return vec2(sc, gl);
+}
+#endif
 // (LOST CITY's, FLASH FLOOD's and CLOUD FOREST's helpers live in the terrain chunk: the scatter includes only this one,
 //  and it keeps its ferns and litter out of the water.)
 ${CFOREST ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top.
