@@ -284,10 +284,12 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         // CLOUD FOREST's cloud: the slab along this ray from the camera (to the sky: as far as it goes) — from under it a
         // grey overcast, the sun gone; from above it, below the horizon, the cloud sea.
         {
-          float y = cameraPosition.y, L = 0.0;
-          if (d.y > 0.002) L = max(0.0, ${CF.ceil.toFixed(1)} - max(y, ${CF.base.toFixed(1)})) / d.y * step(y, ${CF.ceil.toFixed(1)});
-          else if (d.y < -0.002) L = max(0.0, min(y, ${CF.ceil.toFixed(1)}) - ${CF.base.toFixed(1)}) / -d.y * step(${CF.base.toFixed(1)}, y);
-          else L = (y > ${CF.base.toFixed(1)} && y < ${CF.ceil.toFixed(1)}) || y > ${CF.ceil.toFixed(1)} ? 1e6 : 0.0;
+          float y = cameraPosition.y, L = 0.0, top = cfCeil();
+          if (d.y > 0.002) L = max(0.0, top - max(y, ${CF.base.toFixed(1)})) / d.y * step(y, top);
+          else if (d.y < -0.002) L = max(0.0, min(y, top) - ${CF.base.toFixed(1)}) / -d.y * step(${CF.base.toFixed(1)}, y);
+          // (Level: in the slab, all cloud; over it, cloud only on the rays dipping under the horizon — a 2 px band of it
+          //  on the sky's level rays before.)
+          else L = (y >= ${CF.base.toFixed(1)} && y <= top) || (y > top && d.y < 0.0) ? 1e6 : 0.0;
           c = mix(c, cfCloudCol(y, d), 1.0 - exp(-L * cfK()));
         }
         #endif
@@ -435,6 +437,14 @@ function mountains(): THREE.Mesh {
         haze = haze * 0.7 + 0.35 + (1.0 - smoothstep(0.0, 0.6, v)) * 0.3; // the range's foot lost in the mist
         #endif
         c = mix(c, sky, clamp(haze, 0.0, 0.96));
+        #ifdef CFOREST
+        // Through CLOUD FOREST's cloud too: from inside it the ranges showed round the horizon, gold-hazed, through the
+        // white; from over it their feet are in the cloud sea, their summits out of it.
+        {
+          vec3 wp = vec3(cameraPosition.x + vDir.x, vDir.y, cameraPosition.z + vDir.z);
+          c = mix(c, cfCloudCol(cameraPosition.y, normalize(wp - cameraPosition)), 1.0 - exp(-cfDepth(wp) * cfK()));
+        }
+        #endif
         gl_FragColor = vec4(c, 1.0);
       }`,
   })
@@ -1214,6 +1224,26 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           lavaCrack = smoothstep(0.012, 0.0, abs(fbmT(p * 0.006 + 2.0) - 0.5)) * (0.6 + 0.4 * fbmT(p * 0.03));
         }
         #endif
+        #ifdef CFOREST
+        // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
+        // moor — tawny tussock, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
+        // cloud sea read as a car park.) Before the racing line's wear, so the worn line runs over it (after it, the moss
+        // and moor wiped the line out from the cloud to the finish — the code critic).
+        {
+          float mk = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 250).toFixed(1)}, vW.y);
+          float hk = smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y);
+          if (mk > 0.0) {
+            float tu = fbmT(p * 0.045 + 3.0), cu = smoothstep(0.52, 0.68, fbmT(p * 0.011 + 9.0));
+            // (Lit cushions, brighter than round 1's: under the cloud's grey the moss read as asphalt — the art critic.)
+            vec3 moss = mix(vec3(0.1, 0.17, 0.06), vec3(0.17, 0.26, 0.08), tu);
+            vec3 turf = mix(vec3(0.44, 0.37, 0.17), vec3(0.3, 0.29, 0.13), tu);
+            turf = mix(turf, vec3(0.14, 0.22, 0.08), cu * 0.6);
+            turf = mix(turf, vec3(0.43, 0.42, 0.39) * (0.8 + 0.3 * tu), smoothstep(0.78, 0.6, n.y));
+            alb = mix(alb, moss, mk * (1.0 - hk) * 0.75);
+            alb = mix(alb, turf, hk);
+          }
+        }
+        #endif
         // The racing line, worn: packed and darker, the ripples gone, scorched lanes down it.
         vec2 tuv = (p - uTrackBox.xy) / uTrackBox.zw;
         if (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) {
@@ -1228,14 +1258,23 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           //  frame murky — the world critic.)
           alb = mix(alb, vec3(0.09, 0.075, 0.07), pack * 0.75);
           #elif defined(BIOME_JUNGLE)
+          #ifdef CFOREST
+          // (CLOUD FOREST: over the treeline a trodden path through the tussock, pale — the mud track ran the moor black.)
+          alb = mix(alb, mix(vec3(0.13, 0.1, 0.06), vec3(0.36, 0.31, 0.19), smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y)), pack * 0.4);
+          #else
           alb = mix(alb, vec3(0.13, 0.1, 0.06), pack * 0.4); // a mud track through the moss (thin: the green shows)
+          #endif
           #elif defined(BIOME_FOREST)
           alb = mix(alb, vec3(0.28, 0.24, 0.17), pack * 0.6); // a dirt road through the grass (thin: the meadow shows)
           #else
           alb = mix(alb, mix(s2, vec3(dot(s2, vec3(0.33))), 0.25) * vec3(0.86, 0.74, 0.68), pack * 0.7);
           #endif
           float streak = wr.g * (0.75 + 0.25 * vnoise(p * 0.05)) * uTrackOn;
+          #ifdef CFOREST
+          alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * (1.0 - 0.55 * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y));
+          #else
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak);
+          #endif
           #if defined(BIOME_ICE)
           alb = mix(alb, vec3(0.45, 0.55, 0.7), smoothstep(0.45, 0.9, streak) * 0.35);
           #elif defined(BIOME_LAVA)
@@ -1425,24 +1464,6 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 ejC = ejCrater(p);
         alb *= 1.0 - 0.8 * ejC.x;
         #endif
-        #ifdef CFOREST
-        // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
-        // moor — tussock gold-green, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
-        // cloud sea read as a car park.)
-        {
-          float mk = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 250).toFixed(1)}, vW.y);
-          float hk = smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y);
-          if (mk > 0.0) {
-            float tu = fbmT(p * 0.045 + 3.0), cu = smoothstep(0.52, 0.68, fbmT(p * 0.011 + 9.0));
-            vec3 moss = mix(vec3(0.07, 0.12, 0.045), vec3(0.11, 0.16, 0.06), tu) * 0.72;
-            vec3 turf = mix(vec3(0.27, 0.24, 0.11), vec3(0.17, 0.2, 0.08), tu);
-            turf = mix(turf, vec3(0.1, 0.16, 0.06), cu * 0.7);
-            turf = mix(turf, vec3(0.31, 0.3, 0.28) * (0.8 + 0.3 * tu), smoothstep(0.78, 0.6, n.y)) * 0.72;
-            alb = mix(alb, moss, mk * (1.0 - hk) * 0.75);
-            alb = mix(alb, turf, hk);
-          }
-        }
-        #endif
         #ifdef LOSTC
         // LOST CITY's paving (terrain.ts lcPaveG): limestone in long courses along the way, two to each 24 m band (8–16 m),
         // their joints jogging a few metres every 40–120 m so no line runs on for kilometres; the joints moss-green, not
@@ -1521,7 +1542,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         float sun = max(dot(n, SUN_DIR), 0.0);
         #ifdef CFOREST
-        sun *= uSunK;
+        sun *= SUNK;
         #endif
         // Cloud shadows: the same coverage the sky draws, projected down along the sun, drifting.
         if (uCloudShadow > 0.5) {
@@ -1555,7 +1576,18 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         // In a cast shadow the sunlit ground around it and the open sky still light it: ~35% of the sun as
         // bounce (a mesa's shadow fell to flat black: the track and craft read as a void — the art review).
-        col += alb * (SUN_COL * max(dot(n, SUN_DIR), 0.0) * 0.35 + skyColor(n) * 0.2) * (1.0 - shd);
+        // (× the sun's share: under CLOUD FOREST's cloud the bounce outshone the light — the shade 1.3–1.5× brighter than
+        //  the sunlit ground beside it.)
+        col += alb * (SUN_COL * max(dot(n, SUN_DIR), 0.0) * 0.35 * SUNK + skyColor(n) * 0.2) * (1.0 - shd);
+        #ifdef CFOREST
+        // Under the cloud the light is the overcast's, from the whole sky: what the sun loses, the sky gives back in part
+        // (with the sun cut to a fifth and nothing in its place the floor read as asphalt — the art critic).
+        // (In the cloud itself the light is the cloud's own, bright and from everywhere — under it, its grey base.)
+        col += alb * mix(skyColor(vec3(n.x, max(n.y, 0.1), n.z)), cfCloudCol(vW.y, vec3(0.0, 1.0, 0.0)), 0.6) * 0.8 * (1.0 - SUNK);
+        // Over the cloud, the sea's light thrown back up: the low sun on a white floor to every horizon (lit by the sun
+        // alone, 9° up, the moor read black).
+        col += alb * vec3(0.95, 0.86, 0.74) * 0.32 * smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 120).toFixed(1)}, vW.y) * (0.75 + 0.25 * (1.0 - n.y));
+        #endif
         #ifdef BIOME_ICE
         // Snow is lit by the whole sky more than by the low sun; the ice mirrors the sky and aurora.
         // (Snow: bright under an open twilight sky — the old sand bounce removed, a cool ambient added.)
@@ -1588,7 +1620,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           water = mix(vec3(0.12, 0.085, 0.045) * mix(0.15, 1.0, DAYK), skyColor(Rw) * 0.45, 0.05 + 0.3 * fr); // a brown, silted river
           #endif
           water *= 0.85 + 0.15 * fbmT(p * 0.01 + vec2(uTime * 0.03, 0.0));
-          water += vec3(0.9, 0.85, 0.7) * pow(max(dot(Rw, SUN_DIR), 0.0), 160.0) * 1.2;
+          water += vec3(0.9, 0.85, 0.7) * pow(max(dot(Rw, SUN_DIR), 0.0), 160.0) * 1.2 * SUNK;
           col = mix(col, water, w);
         }
         #ifdef BIOME_JUNGLE
@@ -1604,6 +1636,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (FLASH FLOOD: the puddles shrink as the river comes up — they had spread toward 1 in 3, and mirroring the dark
           //  walls as the flood did, the dry bank read as flooded; none where the flood already covers.)
           float pud = smoothstep(0.585 + 0.05 * smoothstep(10.0, 40.0, uFloodT), 0.62 + 0.05 * smoothstep(10.0, 40.0, uFloodT), pf) * dryK * step(floodLevelG(vW.z) - vH, 0.0);
+          #elif defined(CFOREST)
+          // (CLOUD FOREST: rare on the ridge, none over the cloud — 1 in 6 up there, the rain-stir sub-pixel past 60 m,
+          //  read as shimmering gravel and grey smears, and over the cloud as black lakes across the moor.)
+          float cfR = smoothstep(${(CF.base - 300).toFixed(1)}, ${CF.base.toFixed(1)}, vW.y), cfHi = smoothstep(${(CF.ceil - 40).toFixed(1)}, ${(CF.ceil + 120).toFixed(1)}, vW.y);
+          float pud = smoothstep(0.585 + 0.115 * cfR, 0.62 + 0.1 * cfR, pf) * dryK * (1.0 - cfHi);
           #else
           float pud = smoothstep(0.585, 0.62, pf) * dryK;
           #endif
@@ -1614,6 +1651,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // Still water: its own flat face (the ground's ripples made it read as wet sand), stirred by rain; at a
           // racer's grazing angle it mirrors the forest wall — near black — and the overcast only higher up.
           vec2 rr = vec2(vnoise(p * 1.7 + uTime * 1.3), vnoise(p * 1.7 - uTime * 1.1 + 9.0)) - 0.5;
+          #ifdef CFOREST
+          rr *= (1.0 - smoothstep(40.0, 220.0, length(vW - cameraPosition))) * (1.0 - cfHi);
+          #endif
           vec3 Rp = reflect(-Vw, normalize(vec3(rr.x * 0.06, 1.0, rr.y * 0.06)));
           float fp = pow(1.0 - max(Vw.y, 0.0), 5.0);
           #ifdef FLOOD
@@ -1621,6 +1661,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 mir = skyColor(vec3(Rp.x, abs(Rp.y), Rp.z)) * 0.55 * mix(0.3, 1.0, DAYK);
           #else
           vec3 mir = mix(vec3(0.02, 0.035, 0.022), skyColor(Rp) * 0.6, smoothstep(0.04, 0.3, Rp.y)) * mix(0.3, 1.0, DAYK);
+          #endif
+          #ifdef CFOREST
+          mir = mix(mir, skyColor(vec3(Rp.x, abs(Rp.y), Rp.z)) * 0.8, cfHi);
           #endif
           col = mix(col, mix(vec3(0.03, 0.028, 0.02) * mix(0.3, 1.0, DAYK), mir, 0.25 + 0.75 * fp), pud * 0.85);
         }
@@ -1898,8 +1941,8 @@ function pebbles(count: number, tile: number): THREE.InstancedMesh {
         #ifdef BIOME_LAVA
         alb = mix(vec3(0.05, 0.045, 0.045), vec3(0.2, 0.17, 0.16), vTint);
         #endif
-        float sun = max(dot(n, SUN_DIR), 0.0);
-        vec3 col = alb * (SUN_COL * sun + skyColor(n) * 0.35);
+        float sun = max(dot(n, SUN_DIR), 0.0) * SUNK;
+        vec3 col = alb * (SUN_COL * sun + skyColor(n) * (0.35 + 0.65 * (1.0 - SUNK)));
         gl_FragColor = vec4(applyFog(col, vW), 1.0);
       }`,
   })
@@ -2023,7 +2066,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         k *= lcClear(o.xz) * (lcSwampLevelG(o.xz) > -1e8 ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
         #endif
         #ifdef CFOREST
-        k *= 1.0 - cfTopG(o.xz);
+        k *= 1.0 - cfClearG(o.xz);
         #endif
         k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o.xz));
         // (Nor in VERDANT's lakes, nor on their wet shore: the depth the height call leaves.)
@@ -2038,7 +2081,20 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         // CLOUD FOREST: the forest dwarfs as the ridge climbs — an elfin forest up in the cloud (half the height by 1 km).
         // (And none past the cloud's top — the treeline: over it the flanks are bare and the cloud sea shows below; the
         //  crowns there hid everything under the horizon.)
-        { float el = (1.0 - 0.5 * smoothstep(250.0, ${CF.ceil.toFixed(1)}, g)) * (1.0 - smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 90).toFixed(1)}, g)); lift *= el; h *= el; m *= el; k *= step(0.02, el); }
+        // In the cloud the crowns come down to a few metres over the floor — squat, wide, the trunks leaning and forked
+        // — so they loom at you out of the white (at 24–52 m up they passed overhead unseen — the art critic). At the
+        // treeline thinned, each tree whole or gone (crowns shrinking on full trunks read as posts).
+        float cfEl = 1.0;
+        vec2 cfLean = vec2(0.0);
+        {
+          float el = (1.0 - 0.5 * smoothstep(250.0, ${CF.ceil.toFixed(1)}, g)) * (1.0 - smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 90).toFixed(1)}, g));
+          float inC = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 100).toFixed(1)}, g);
+          lift *= el * mix(1.0, 0.22, inC); h *= el; m *= el; m[0] *= mix(1.0, 1.35, inC); m[2] *= mix(1.0, 1.35, inC);
+          k *= step(0.3, el) * step(hash12(instanceMatrix[3].xz + 5.3), el * 1.6);
+          float la = hash12(instanceMatrix[3].xz + 2.2) * 6.2832;
+          cfLean = vec2(cos(la), sin(la)) * mix(0.18, 0.45, hash12(instanceMatrix[3].xz + 8.4)) * inC;
+          cfEl = el;
+        }
         #endif
         o.y = g + lift + h * 0.55;
         vec3 lp = position;
@@ -2047,12 +2103,18 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         if (aTrunk > 0.5) {
           // Stretched from the floor to inside the crown; a fixed girth (not the crown's scale).
           float tr = 2.4 + 1.8 * hash12(instanceMatrix[3].xz + 9.1);
+          #ifdef CFOREST
+          tr *= max(cfEl, 0.45);
+          #endif
           w = vec3(o.x + lp.x * tr * k, g + lp.y * (lift + h * 0.5), o.z + lp.z * tr * k);
         } else {
           // A slow sway in the tops.
           lp.xz += vec2(0.6, 0.3) * sin(uWind * 1.1 + o.x * 0.013 + o.z * 0.017) * 0.03 * max(lp.y + 0.6, 0.0);
           w = o + m * lp * max(k, 0.001);
         }
+        #ifdef CFOREST
+        w.xz += cfLean * (w.y - g);
+        #endif
         vW = w;
         vec3 sc = vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));
         vNw = aTrunk > 0.5 ? normalize(vec3(normal.x, 0.0, normal.z)) : normalize(m * (normal / sc));
@@ -2112,15 +2174,16 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         #endif
         float sun = max(dot(n, SUN_DIR), 0.0) * (vTrunk > 0.5 ? 0.35 : 1.0);
         #ifdef CFOREST
-        sun *= uSunK;
+        sun *= SUNK;
         #endif
-        vec3 col = alb * (SUN_COL * sun * 0.8 + skyColor(n) * 0.5 + vec3(0.04, 0.07, 0.03));
-        col = applyFog(col, vW);
-        // Under the canopy the mist is thicker: far trunks dissolve into it (only the near ones read).
+        vec3 col = alb * (SUN_COL * sun * 0.8 + skyColor(n) * (0.5 + 0.5 * (1.0 - SUNK)) + vec3(0.04, 0.07, 0.03));
+        // Under the canopy the mist is thicker: far trunks dissolve into it (only the near ones read). (Before the fog:
+        // after it, in CLOUD FOREST's cloud the far trunks were dark poles on the white — the code critic.)
         if (vTrunk > 0.5) {
           vec3 dv = vW - cameraPosition;
           col = mix(col, skyColor(normalize(vec3(dv.x, 0.02, dv.z))) * 0.3, smoothstep(200.0, 900.0, length(dv.xz)) * 0.92);
         }
+        col = applyFog(col, vW);
         gl_FragColor = vec4(col, 1.0);
       }`,
   })
@@ -2170,7 +2233,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         #endif
         #ifdef CFOREST
         // (CLOUD FOREST: none on the ridge's open top — you look out over the flanks' crowns, falling away.)
-        if (k > 0.0) k *= 1.0 - cfTopG(o);
+        if (k > 0.0) k *= 1.0 - cfClearG(o);
         #endif
         if (k > 0.0) k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o));
         float g0 = k > 0.0 ? groundH(o) : 0.0;
@@ -2183,6 +2246,97 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
     mat.uniforms.tCanP = { value: pass.texture }
     mesh.userData.place = pass
   }
+  return mesh
+}
+
+/**
+ * CLOUD FOREST's cloud sea (docs/CLOUDFOREST.md): the slab's top as seen from over it — billows round the camera,
+ * heaped here and there into cumulus away from the ridge, lit by the low sun: gold on their sun side, lilac in their
+ * shade; a soft shore where it laps the ridge's flanks and the peaks. Drawn only once the camera is out of the top.
+ * (A flat ring with a texture until round 1: from 10–100 m over it a lake, a salt flat, a hard waterline round every
+ * island — the art critic.)
+ */
+function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
+  // A polar grid round the camera, its rings closer in near the middle (r ∝ i²): ~110 m apart at 2 km, ~500 at 20 km.
+  const NR = 160, NA = 288, pos: number[] = [], idx: number[] = []
+  for (let i = 0; i <= NR; i++) {
+    const r = 40000 * (i / NR) * (i / NR)
+    for (let a = 0; a < NA; a++) { const t = (a / NA) * Math.PI * 2; pos.push(Math.cos(t) * r, 0, Math.sin(t) * r) }
+  }
+  for (let i = 0; i < NR; i++) for (let a = 0; a < NA; a++) {
+    const a1 = (a + 1) % NA, v00 = i * NA + a, v01 = i * NA + a1, v10 = (i + 1) * NA + a, v11 = (i + 1) * NA + a1
+    idx.push(v00, v10, v01, v01, v10, v11)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 41000)
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uCloudOff: cloudOff, tNoise: { value: NOISE_TEX }, uAlt: { value: 0 }, uDeck: { value: 0 }, ...WORLD_FADE, ...MOUND_U },
+    vertexShader: /* glsl */ `
+      ${WORLD_GLSL}
+      ${FBMT_GLSL}
+      uniform vec2 uCloudOff;
+      varying vec3 vW;
+      varying vec3 vN;
+      varying float vShore;
+      // The sea's height over the slab's top (m) at q: billows ~1 km across fading out past ~12 km (the grid there too
+      // coarse to hold them — they would swim), cumulus heaps ~4 km across; level within ~2 km of the line, where the
+      // ridge comes out of it (a heap there would bury the track).
+      float seaH(vec2 q, float r) {
+        vec2 m = q + uCloudOff * 0.3;
+        float b = fbmT(m * 0.00085 + 3.0) * 0.65 + fbmT(m * 0.0019 + 7.0) * 0.35;
+        float h = 110.0 * smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
+        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0));
+        return h * smoothstep(1300.0, 3200.0, abs(q.x - cfLineXG(q.y)));
+      }
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        float r = length(w.xz - cameraPosition.xz);
+        float h = seaH(w.xz, r);
+        float e = 60.0 + r * 0.01;
+        vN = normalize(vec3(h - seaH(w.xz + vec2(e, 0.0), r), e, h - seaH(w.xz + vec2(0.0, e), r)));
+        w.y += h;
+        // The shore: thin where the ground comes up to it (the sea laps the flanks, never a cut line).
+        vShore = smoothstep(0.0, 110.0, w.y - groundH(w.xz));
+        vW = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      ${WORLD_GLSL}
+      ${FBMT_GLSL}
+      uniform vec2 uCloudOff;
+      uniform float uDeck;
+      varying vec3 vW;
+      varying vec3 vN;
+      varying float vShore;
+      void main() {
+        if (worldCut(vW, gl_FragCoord.xy)) discard;
+        float r = length(vW.xz - cameraPosition.xz);
+        vec2 m = vW.xz + uCloudOff * 0.3;
+        // Small lumps in the light (too small for the grid): the noise's slope tips the normal.
+        float f0 = fbmT(m * 0.0052 + 2.0), fx = fbmT((m + vec2(25.0, 0.0)) * 0.0052 + 2.0), fz = fbmT((m + vec2(0.0, 25.0)) * 0.0052 + 2.0);
+        vec3 n = normalize(vN + vec3(f0 - fx, 0.0, f0 - fz) * 9.0 * (1.0 - smoothstep(3000.0, 9000.0, r)));
+        vec3 vd = normalize(vW - cameraPosition);
+        // Lit by the low sun: gold where a billow faces it, lilac in the shade behind (wrapped — the cloud is lit
+        // through, never black), the sky's blue-white on the tops.
+        float lit = smoothstep(-0.25, 0.55, dot(n, SUN_DIR));
+        vec3 base = cfCloudCol(${(CF.ceil + 100).toFixed(1)}, vd);
+        vec3 col = base * mix(vec3(0.6, 0.57, 0.74), vec3(1.1, 0.96, 0.8), lit);
+        col += vec3(0.5, 0.26, 0.08) * pow(max(dot(n, SUN_DIR), 0.0), 2.0) * 0.35;
+        col *= 0.92 + 0.12 * fbmT(m * 0.0009 + 7.0);
+        col = applyFog(col, vW);
+        // (Only once you are out of its top: from inside or under it the slab's own fog is the cloud.)
+        float a = 0.96 * uDeck * vShore * (1.0 - smoothstep(30000.0, 40000.0, r)) * smoothstep(${(CF.ceil - 40).toFixed(1)}, ${(CF.ceil + 5).toFixed(1)}, cameraPosition.y);
+        gl_FragColor = vec4(col, a);
+      }`,
+  })
+  const mesh = new THREE.Mesh(g, mat)
+  mesh.frustumCulled = false
+  mesh.renderOrder = 2
+  mesh.visible = false
   return mesh
 }
 
@@ -2220,19 +2374,6 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
       ${cloudGlsl('uAlt')}
       void main() {
         if (worldCut(vW, gl_FragCoord.xy)) discard;
-        #ifdef CFOREST
-        // CLOUD FOREST's cloud sea: near-total cover, billowing; lit by the low sun — gold on its sun side, lilac in the
-        // hollows — its base the slab's grey.
-        float relief = fbmT((vW.xz + uCloudOff * 0.3) * 0.0009 + 7.0) * 0.65 + fbmT((vW.xz + uCloudOff * 0.3) * 0.0041 + 2.0) * 0.35;
-        float cov = 0.88 + 0.12 * smoothstep(0.3, 0.6, relief);
-        float r = length(vW.xz - cameraPosition.xz);
-        bool above = cameraPosition.y > vW.y;
-        vec3 vd = normalize(vW - cameraPosition);
-        vec3 top = cfCloudCol(${(CF.ceil + 100).toFixed(1)}, vd) * mix(0.72, 1.12, smoothstep(0.25, 0.75, relief));
-        top = mix(top, top * vec3(0.78, 0.74, 0.92), (1.0 - smoothstep(0.2, 0.5, relief)) * 0.6);
-        vec3 base = cfCloudCol(${(CF.base - 100).toFixed(1)}, vd);
-        vec3 col = applyFog(above ? top : base, vW);
-        #else
         float cov = cloudAt(vW.xz);
         if (cov < 0.01) discard;
         float r = length(vW.xz - cameraPosition.xz);
@@ -2242,7 +2383,6 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vec3 top = vec3(${LOOK.cloud.map((x) => x.toFixed(3)).join(', ')}) * (SUN_COL * (0.5 + 0.35 * relief) * 0.55 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.35);
         vec3 base = vec3(${LOOK.cloud.map((x) => x.toFixed(3)).join(', ')}) * (skyColor(vec3(0.0, -0.2, 0.0)) * 0.45 + SUN_COL * 0.12);
         vec3 col = applyFog(above ? top : base, vW);
-        #endif
         float a = smoothstep(0.0, 0.6, cov) * uDeck * (1.0 - smoothstep(30000.0, 40000.0, r));
         gl_FragColor = vec4(col, a);
       }`,
@@ -2820,7 +2960,7 @@ export class World {
       this.mapGround = mesh
       this.group.add(mesh)
     }
-    this.deck = cloudDeck((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 })
+    this.deck = (CFOREST ? cfCloudSea : cloudDeck)((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 })
     this.group.add(this.deck)
     if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
     // YAKOU: the city stands instead of the painted ranges and the pebbles.
@@ -3238,13 +3378,17 @@ export class World {
     this.ground.tGravel.value = t.gravel
   }
 
-  makeEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
+  /** The sky as the craft's reflections, seen from height `y` (CLOUD FOREST: one from under the cloud, one from over
+   *  it — from the ground only, the craft mirrored a grey overcast over the sunlit sea, the code critic). */
+  makeEnv(renderer: THREE.WebGLRenderer, y = 0): THREE.Texture {
     const pm = new THREE.PMREMGenerator(renderer)
     const s = new THREE.Scene()
-    s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), skyMaterial(true)))
-    const rt = pm.fromScene(s, 0.02, 0.1, 1000)
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), skyMaterial(true))
+    sky.position.y = y
+    s.add(sky)
+    const rt = pm.fromScene(s, 0.02, 0.1, 1000, { position: new THREE.Vector3(0, y, 0) })
     pm.dispose()
-    this.envTexture = rt.texture
+    if (y === 0) this.envTexture = rt.texture
     return rt.texture
   }
 

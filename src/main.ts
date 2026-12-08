@@ -792,6 +792,9 @@ const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group].filter((o): o is
 scene.add(raceLine.mesh)
 if (turnArrows) scene.add(turnArrows.mesh)
 const env = world.makeEnv(renderer)
+// (CLOUD FOREST: the sky seen from over the cloud — the reflections swap as the camera crosses its top.)
+const envHigh = CFOREST ? world.makeEnv(renderer, CF.ceil + 600) : null
+let envNow = env
 bootMark('heroes+env')
 await breathe()
 loadBar.style.width = '30%'
@@ -4394,7 +4397,9 @@ function updateSpace(realDt = 1 / 60): void {
   // (CLOUD FOREST: the deck is its cloud sea's top, always there — world.ts puts it at the slab's top.)
   const deckK = CFOREST && !spaceOff ? 1 : upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) : 0
   sm.uCloudFade.value = CFOREST ? 1 : 1 - deckK
-  world.deck.visible = deckK > 0
+  // (CLOUD FOREST's sea only once the camera is out of the cloud's top: under it the slab is the cloud, and the sea's
+  //  vertex work — its billows and the ground under each — went for nothing most of the race.)
+  world.deck.visible = deckK > 0 && (!CFOREST || alt > CF.ceil - 40)
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
   if (!system) { updateMoonSky(alt); if (BIOME !== 'forest') setProvFit(camera.position.x, camera.position.z) }
@@ -5810,6 +5815,12 @@ function frame(now: number): void {
     MOUND_U.uSunK.value = sk
     if (sunBase < 0) sunBase = world.sunLight.intensity
     world.sunLight.intensity = sunBase * sk
+    const want = envHigh && camera.position.y > CF.ceil ? envHigh : env
+    if (want !== envNow) {
+      const was = envNow
+      scene.traverse((o) => { const ms = (o as THREE.Mesh).material; for (const m of Array.isArray(ms) ? ms : ms ? [ms] : []) if ((m as THREE.MeshStandardMaterial).envMap === was) (m as THREE.MeshStandardMaterial).envMap = want })
+      envNow = want
+    }
   }
   if (wakes) {
     // (ROGUE and other replays: played back, not simulated — their water is never worked out; it is here, for the eye.)

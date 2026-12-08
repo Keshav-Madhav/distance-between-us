@@ -49,3 +49,41 @@ happening in it, driven normally.
   ribbons have to cut through it (the fog on them is the same slab fog).
 - **Performance:** the slab fog is a few multiplies per fragment; the cloud-top sheet one more transparent layer.
 - **Shared GLSL:** every new term behind a define and shader-checked on every biome.
+
+## Round 1 (critics, 2026-12-08)
+
+Art critic: the pitch not delivered — the break came ~6 km early, mid-ramp, not off the jump; nothing loomed in the
+cloud; the sea a flat lake with low brown domes; puddles and rivers over the summit; the ground asphalt under the
+cloud. Code critic: the crown sank the whole plain and left cliffs round the peaks, shadows inverted under the cloud,
+the moss wiping the worn line, gold fog under an overcast, trunks dark on the white, the ranges through the cloud,
+reflections always overcast, the map fogged. What changed:
+
+- **THE BREAK, rebuilt.** Six ramps of 209 m to a bench ~35 m under the cloud's top, its lip the race's first jump;
+  past it a col 70 m deep, full of cloud; the summit ridge's foot rising out of it beyond — steep where you are in the
+  air, gentle where you come down (at Mach 10 a landing on rising ground costs speed by its grade: on a 5% face the
+  full 6%). Over the bench the cloud swells (terrain.ts `cfLipK`: its top ~70 m higher, three times as thick, by the
+  camera's place), so you are in solid white until the lip and out into the sun as you leave it. Measured (fixed-step):
+  1.4–1.6 s in the air, 105–125 m over the col, landing 20–50 m over the cloud's top, 0.5–5% speed. The second jump
+  the same way over a 40 m notch on the summit ridge: 1.6–1.9 s. Then the last steep pitch to a crest at the finish,
+  the ground falling away past it.
+- **Jumps that launch at Mach 10.** A launch whose step ended 0–30 m past a round crest was caught by the hover on the
+  next step (the craft is held to 1.2 m on a steep face, under its 3.1 m ride) — half the field rode over the second
+  jump. Sharper mounds (`rampH` 1.35, `rampR` 0.86) and a dip just past each crest (course.ts `jumpDrop`) make each
+  crest a lip: 5 of 6 launch. (Not in the player's physics: that would move every course's solved lines.)
+- **The ridge's terms** (`cfAdd`, JS and GLSL): the crown fades down the flanks with the ridge (it was taken off the
+  whole plain); the peaks steep and ridged — H·e^(−2ρ·f(θ)), spurs and gullies, faded out by 3 radii (no cliff there);
+  no rivers on the ridge or up the peaks (`cfRiverK`; MONSOON's took the forest branch of `riverAt`).
+- **Under the cloud the light is the overcast's:** the sky (haze, valley mist, skylight) its grey underside by the
+  camera's height; every sun term × the sun's share (`SUNK`: the bounce in shadow too, glints, pebbles), what the sun
+  loses partly given back by the cloud's own light at the ground's height. Over it, the sea's light thrown back up on
+  the moor. The sun 32° off the line (it sat on the last gates and the finish).
+- **The cloud:** density 1/340 (was 1/230); the far ranges fogged through it; trunk mist before the fog; the sky's
+  level-ray band and the slab's depth smooth at its edges; the deck replaced by **the cloud sea** (world.ts
+  `cfCloudSea`): a grid round the camera, billows and cumulus heaps away from the ridge, gold on their sun side and
+  lilac in their shade, a soft shore where it laps the ground, drawn once you are out of the top.
+- **The forest in the cloud:** the canopy's clearing ±330 m in the slab (it was ±550: nothing showed), the crowns
+  squat a few metres up, wide, the trunks leaning; at the treeline each tree whole or gone.
+- **The moor:** tawny tussock and lit moss (the worn line now over it, pale), no ferns or bushes past the treeline, no
+  puddles over the cloud (the shader's noise runs above the JS twin: "1 in 50" was a third of the moor).
+- **Reflections:** a second environment map from over the cloud, swapped as the camera crosses its top. **The map:**
+  every patched material takes `uMapView` (and the sun's share), so it is drawn clear.

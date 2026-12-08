@@ -560,6 +560,8 @@
   /* Readable over bright sky and sand: a soft dark backing on the secondary HUD text. */
   #gaps div, #pops div, #align, #warn .small, #score .sub { background: rgba(0,0,0,0.38); padding: 2px 8px; }
   #gaps div { display: inline-block; }
+  /* (Leading, the empty "ahead" chip drew its padding and backing: a stray dash beside the one behind — the art critic.) */
+  #gaps div:empty { display: none; }
   .etag { font-size: 12px; -webkit-text-stroke: 0.5px rgba(0,0,0,0.6); text-shadow: 0 1px 3px #000, 0 0 8px rgba(0,0,0,0.8); }
   #pipper { width: 30px; height: 30px; margin: -15px 0 0 -15px; border-width: 2.5px; }
   #pipper::after { left: 12px; top: 12px; }

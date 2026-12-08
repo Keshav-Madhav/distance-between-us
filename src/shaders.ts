@@ -124,6 +124,10 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
   // (three caches programs by onBeforeCompile's source text, the same for every patch: key it.)
   mat.customProgramCacheKey = () => `patched-${opts.shadow ? 'sh-' : ''}${opts.strata ? 'strata' : opts.lava ? 'lava' : opts.forest ? 'forest' : opts.ice ? (opts.spike ? 'spike' : opts.serac ? 'serac' : 'ice') : 'plain'}`
   mat.onBeforeCompile = (s) => {
+    // (The map's own view and CLOUD FOREST's sun share: without them the minimap drew every patched thing — landforms,
+    //  boulders, trees, towers — under the slab's fog and MONSOON's mist, the code critic.)
+    s.uniforms.uMapView = MOUND_U.uMapView
+    if ('uSunK' in MOUND_U) (s.uniforms as Record<string, unknown>).uSunK = (MOUND_U as Record<string, unknown>).uSunK
     if (opts.strata) { s.uniforms.tRock = TEX.tRock; s.uniforms.tSand = TEX.tSand }
     if (opts.aur) s.uniforms.uAurT = opts.aur
     if (opts.shadow) {

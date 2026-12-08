@@ -107,8 +107,8 @@ export function riverAt(x: number, z: number): number {
   // (FROSTLINE: about four times as wide, and more of them — frozen lakes you are on for seconds.)
   // (CINDER: lava rivers, a little wider than the desert's dry beds.)
   if (BIOME === 'lava') return (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m)
-  // (VERDANT: rivers, a bit wider than the desert's beds.)
-  if (GREEN) return (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m)
+  // (VERDANT: rivers, a bit wider than the desert's beds — and MONSOON's.)
+  if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); return CFOREST && r > 0 ? r * cfRiverK(x, z) : r }
   return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
 }
 
@@ -409,21 +409,31 @@ function ejH(x: number, z: number, h: number): number {
  *  the cloud as islands. The cloud a slab `base`–`ceil` m. All over the span z −20…135 km only (FLASH FLOOD's rule). */
 export const CFOREST = COURSE_ID === 'cloudforest'
 export const CF = {
-  // (Six of 230 m up to the cloud's top, then three of 320 m over 7 km (≤ 6.9%): out of it the ridge climbs fast, the
-  //  sea falling away — 260 m over it, from a camera 10 m up the sea was a thread on the horizon.)
-  ramps: [[13000, 6000, 230], [20300, 6000, 230], [27600, 6000, 230], [34900, 6000, 230], [42200, 6000, 230], [49500, 6000, 230], [56800, 7000, 320], [64800, 7000, 320], [72800, 7000, 320]] as [number, number, number][],
+  // Six of 209 m up to a bench ~35 m under the cloud's top (in a swell of it: terrain.ts cfLipK); THE BREAK's lip at its end (the race's first jump), a col
+  // 70 m deep past it, full of cloud, and the summit ridge's foot rising out of the cloud beyond — steep where you are
+  // in the air over it, gentle where you come down: you launch out of the white and land over it. Then the summit
+  // ridge: a ramp to a bench, the second jump over a notch the same way, and the last steep pitch to a crest at the
+  // finish, the ground falling away past it.
+  // (Six of 230 m until round 1: the line climbed out of the cloud's top 4 km before the jump, mid-ramp, and both jumps
+  //  sat on 6% faces — the rising ground caught the craft within half a second. At Mach 10 a landing on rising ground
+  //  costs speed by its grade — 6% of it on a 5% face — so the far sides ease off where the flights come down.)
+  ramps: [[13000, 6000, 209], [20300, 6000, 209], [27600, 6000, 209], [34900, 6000, 209], [42200, 6000, 209], [49500, 6000, 209],
+    [57400, 1200, -70], [58400, 1900, 120], [59800, 5000, 88], [64000, 4500, 300],
+    [68900, 1000, -40], [69700, 1400, 70], [70600, 4000, 50], [74800, 5500, 380], [81400, 5000, -260]] as [number, number, number][],
   // (The top 550 m each side of the line, its flanks steep, and no tall forest on it: a top ±900 m under the canopy
   //  showed nothing of the climb — you look out over the flanks' crowns, falling away, to the cloud.)
   // (The flanks concave — 60% right off the top's edge, easing to the plain: a smoothstep flank began gently, and from
   //  10 m over the top its convex shoulder hid everything under the horizon, the cloud sea included.)
   top: 550, wk: 3.3,
-  peaks: [[52000, -9000, 2200, 3500], [58000, 12000, 2600, 4500], [66000, -14000, 2000, 3000], [74000, 10500, 2800, 5000], [84000, -6500, 2400, 3800], [96000, 15000, 3200, 6000], [70000, 26000, 1900, 4000], [40000, 16000, 1800, 4500]] as [number, number, number, number][],
+  // Island peaks out of the cloud sea (z, off the line, height, radius): steep, ridged — spurs and gullies round them —
+  // H·e^(−2ρ·f(θ)), faded out by 3 radii. (Gaussians until round 1: low domes, turtle shells, and a cliff at 3r.)
+  peaks: [[52000, -9000, 2400, 4400], [58000, 12000, 2800, 5600], [66000, -14000, 2300, 3800], [74000, 10500, 3100, 6200], [84000, -6500, 2700, 4800], [96000, 15000, 3500, 7500], [70000, 26000, 2200, 5000], [40000, 16000, 2000, 5600]] as [number, number, number, number][],
   base: 700, ceil: 1300,
   // The top narrows to an arête over the cloud (550 → 400 m each side).
   narrow: [60000, 70000, 150] as [number, number, number],
   // Over the cloud the top is crowned — falling k·d² from the line (2.5e-4: 40 m at 400 m): from 10 m up a flat top's
   // edge hid everything more than 1.4° under the horizon; crowned, the ground curves away and the sea shows from ~6°.
-  crown: [54000, 60000, 2.5e-4] as [number, number, number],
+  crown: [55000, 60000, 2.5e-4] as [number, number, number],
 }
 const CF_LINE: readonly [number, number, number][] = [[1200, 40000, 0.6], [300, 14000, 2.0]]
 /** The ridge's top is open (no canopy, landform or track-lining tree on it) once it has risen this far (m, eased). */
@@ -443,18 +453,32 @@ export function cfLineX(z: number): number { let x = 0; for (const [a, L, ph] of
 /** The ridge's height along the line (m). */
 export function cfRise(z: number): number { let h = 0; for (const [z0, L, dh] of CF.ramps) h += dh * smooth(z0, z0 + L, z); return h }
 const cfSpan = (z: number) => smooth(-20000, -8000, z) * (1 - smooth(120000, 135000, z))
+/** The peaks' spurs and gullies: their radius scaled by direction (the GLSL cfAddG, the same). */
+const cfPeakF = (a: number, i: number) => 1 + 0.22 * Math.sin(3 * a + i * 1.7) + 0.12 * Math.sin(5 * a + i * 3.4)
+/** CLOUD FOREST's ridge and island peaks over the plain (m), before the span's fade. */
+function cfAdd(x: number, z: number): number {
+  const R = cfRise(z), tw = cfTopW(z), d = Math.abs(x - cfLineX(z))
+  const t = Math.min(1, Math.max(0, (d - tw) / (1 + R * CF.wk)))
+  const dc = Math.min(d, tw)
+  // (The crown fades down the flanks with the ridge: taken off everywhere past the top it sank the whole plain 40–75 m
+  //  and left cliffs round the peaks.)
+  let add = (R - CF.crown[2] * smooth(CF.crown[0], CF.crown[1], z) * dc * dc) * (1 - t) * (1 - t)
+  for (let i = 0; i < CF.peaks.length; i++) {
+    const [pz, lat, H, r] = CF.peaks[i]
+    const dx = x - (cfLineX(pz) + lat) + 0.01, dz = z - pz, q = (dx * dx + dz * dz) / (r * r)
+    if (q >= 9) continue
+    add = Math.max(add, H * Math.exp(-2 * Math.sqrt(q) * cfPeakF(Math.atan2(dz, dx), i)) * (1 - smooth(4, 9, q)))
+  }
+  return add
+}
 function cfH(x: number, z: number, h: number): number {
   const w = cfSpan(z)
-  if (w <= 0) return h
-  const R = cfRise(z), d = Math.abs(x - cfLineX(z))
-  const t = Math.min(1, Math.max(0, (d - cfTopW(z)) / (1 + R * CF.wk)))
-  const dc = Math.min(d, cfTopW(z))
-  let add = R * (1 - t) * (1 - t) - CF.crown[2] * smooth(CF.crown[0], CF.crown[1], z) * dc * dc
-  for (const [pz, lat, H, r] of CF.peaks) {
-    const dx = x - (cfLineX(pz) + lat), dz = z - pz, q = (dx * dx + dz * dz) / (r * r)
-    if (q < 9) add = Math.max(add, H * Math.exp(-q))
-  }
-  return h + add * w
+  return w <= 0 ? h : h + cfAdd(x, z) * w
+}
+/** CLOUD FOREST: no rivers on the ridge or up the peaks (0 where they stand ≳ 150 m over the plain). */
+export function cfRiverK(x: number, z: number): number {
+  const w = cfSpan(z)
+  return w <= 0 ? 1 : 1 - smooth(30, 150, cfAdd(x, z) * w)
 }
 
 /** LOST CITY (docs/LOSTCITY.md): its line runs straight at x = 0 from 10 to 58 km (course.ts LOST_CITY): the causeway
@@ -604,6 +628,28 @@ export const TERRAIN_GLSL = /* glsl */ `${BIOME_DEF}
 #endif
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
+${CFOREST ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
+// ridge and its island peaks over the plain (cfAdd, term for term).
+float cfLineXG(float z) { return ${CF_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+float cfRiseG(float z) { return ${CF.ramps.map(([z0, L, dh]) => `${dh.toFixed(1)} * smoothstep(${z0.toFixed(1)}, ${(z0 + L).toFixed(1)}, z)`).join(' + ')}; }
+float cfTopWG(float z) { return ${CF.top.toFixed(1)} - ${CF.narrow[2].toFixed(1)} * smoothstep(${CF.narrow[0].toFixed(1)}, ${CF.narrow[1].toFixed(1)}, z); }
+float cfTopG(vec2 p) { return smoothstep(${CF_OPEN[0].toFixed(1)}, ${CF_OPEN[1].toFixed(1)}, cfRiseG(p.y)) * (1.0 - smoothstep(-80.0, 30.0, abs(p.x - cfLineXG(p.y)) - cfTopWG(p.y))); }
+// The canopy's clearing on the ridge (1 inside it): its open top — but in the cloud only ±330 m each side, so the elfin
+// trees loom out of the white beside you (cleared ±550 m, the fog hid every one — the art critic). Each tree in or out
+// whole (a band of it shrank crowns on full-height trunks: posts).
+float cfClearG(vec2 p) {
+  float R = cfRiseG(p.y);
+  float inC = smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.base + 50).toFixed(1)}, R) * (1.0 - smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil - 20).toFixed(1)}, R));
+  return step(0.5, smoothstep(${CF_OPEN[0].toFixed(1)}, ${CF_OPEN[1].toFixed(1)}, R) * (1.0 - smoothstep(-80.0, 30.0, abs(p.x - cfLineXG(p.y)) - mix(cfTopWG(p.y), 330.0, inC))));
+}
+float cfAddG(vec2 p) {
+  float R = cfRiseG(p.y), tw = cfTopWG(p.y), d = abs(p.x - cfLineXG(p.y));
+  float t = clamp((d - tw) / (1.0 + R * ${CF.wk.toFixed(3)}), 0.0, 1.0), dc = min(d, tw);
+  float add = (R - ${CF.crown[2].toExponential(3)} * smoothstep(${CF.crown[0].toFixed(1)}, ${CF.crown[1].toFixed(1)}, p.y) * dc * dc) * (1.0 - t) * (1.0 - t);
+  ${CF.peaks.map(([pz, lat, H, r], i) => `{ vec2 q = p - vec2(${(cfLineX(pz) + lat - 0.01).toFixed(2)}, ${pz.toFixed(1)}); float qq = dot(q, q) / ${(r * r).toFixed(1)}; if (qq < 9.0) { float a = atan(q.y, q.x); add = max(add, ${H.toFixed(1)} * exp(-2.0 * sqrt(qq) * (1.0 + 0.22 * sin(3.0 * a + ${(i * 1.7).toFixed(2)}) + 0.12 * sin(5.0 * a + ${(i * 3.4).toFixed(2)}))) * (1.0 - smoothstep(4.0, 9.0, qq))); } }`).join('\n  ')}
+  return add;
+}
+float cfSpanG(float z) { return smoothstep(-20000.0, -8000.0, z) * (1.0 - smoothstep(120000.0, 135000.0, z)); }` : ''}
 float riverAt(vec2 p) {
   #ifdef BIOME_CITY
   return 0.0;
@@ -615,7 +661,9 @@ float riverAt(vec2 p) {
   #elif defined(BIOME_LAVA)
   return (1.0 - smoothstep(0.04, 0.36, abs(c))) * smoothstep(0.25, 0.5, m);
   #elif defined(BIOME_FOREST)
-  return (1.0 - smoothstep(0.05, 0.4, abs(c))) * smoothstep(0.22, 0.48, m);
+  float r = (1.0 - smoothstep(0.05, 0.4, abs(c))) * smoothstep(0.22, 0.48, m);
+  ${CFOREST ? `if (r > 0.0) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(p) * cfSpanG(p.y));` : ''}
+  return r;
   #else
   return (1.0 - smoothstep(0.03, 0.3, abs(c))) * smoothstep(0.3, 0.55, m);
   #endif
@@ -818,20 +866,9 @@ ${EJECTA ? `{
       h = h * smoothstep(0.0, 0.25, 1.0 - t) + ${EJ.H.toFixed(1)} * pow(t, 1.7) - ${EJ.craterD.toFixed(1)} * (1.0 - smoothstep(${(EJ.craterR * 0.4).toFixed(1)}, ${EJ.craterR.toFixed(1)}, d));
     }
   }` : ''}
-${CFOREST ? `{
-    // CLOUD FOREST's ridge and its island peaks (the JS cfH, term for term).
-    float w = smoothstep(-20000.0, -8000.0, p.y) * (1.0 - smoothstep(120000.0, 135000.0, p.y));
-    if (w > 0.0) {
-      float R = ${CF.ramps.map(([z0, L, dh]) => `${dh.toFixed(1)} * smoothstep(${z0.toFixed(1)}, ${(z0 + L).toFixed(1)}, p.y)`).join(' + ')};
-      float lx = ${CF_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(TAU * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')};
-      float tw = ${CF.top.toFixed(1)} - ${CF.narrow[2].toFixed(1)} * smoothstep(${CF.narrow[0].toFixed(1)}, ${CF.narrow[1].toFixed(1)}, p.y);
-      float tf = clamp((abs(p.x - lx) - tw) / (1.0 + R * ${CF.wk.toFixed(3)}), 0.0, 1.0);
-      float dcr = min(abs(p.x - lx), tw);
-      float add = R * (1.0 - tf) * (1.0 - tf) - ${CF.crown[2].toExponential(3)} * smoothstep(${CF.crown[0].toFixed(1)}, ${CF.crown[1].toFixed(1)}, p.y) * dcr * dcr;
-      ${CF.peaks.map(([pz, lat, H, r]) => `{ vec2 q = (p - vec2(${(cfLineX(pz) + lat).toFixed(1)}, ${pz.toFixed(1)})) / ${r.toFixed(1)}; float qq = dot(q, q); if (qq < 9.0) add = max(add, ${H.toFixed(1)} * exp(-qq)); }`).join('\n      ')}
-      h += add * w;
-    }
-  }` : ''}
+${CFOREST ? `
+  // CLOUD FOREST's ridge and its island peaks (the JS cfH).
+  h += cfAddG(p) * cfSpanG(p.y);` : ''}
 ${LOSTC ? `{
     // LOST CITY's causeway, swamp and plazas (the JS lcH, term for term).
     float ax = abs(p.x);
@@ -870,10 +907,6 @@ vec2 ejCrater(vec2 p) {
 #endif
 // (LOST CITY's, FLASH FLOOD's and CLOUD FOREST's helpers live in the terrain chunk: the scatter includes only this one,
 //  and it keeps its ferns and litter out of the water.)
-${CFOREST ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top.
-float cfLineXG(float z) { return ${CF_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
-float cfRiseG(float z) { return ${CF.ramps.map(([z0, L, dh]) => `${dh.toFixed(1)} * smoothstep(${z0.toFixed(1)}, ${(z0 + L).toFixed(1)}, z)`).join(' + ')}; }
-float cfTopG(vec2 p) { return smoothstep(${CF_OPEN[0].toFixed(1)}, ${CF_OPEN[1].toFixed(1)}, cfRiseG(p.y)) * (1.0 - smoothstep(-80.0, 30.0, abs(p.x - cfLineXG(p.y)) - (${CF.top.toFixed(1)} - ${CF.narrow[2].toFixed(1)} * smoothstep(${CF.narrow[0].toFixed(1)}, ${CF.narrow[1].toFixed(1)}, p.y)))); }` : ''}
 #ifdef LOSTC
 uniform vec4 uClr[24];
 // 0 in a ruin's clearing, 1 clear of them all (a 60 m fringe).
@@ -961,7 +994,9 @@ const LIGHTS: Record<string, Light> = {
   // FLASH FLOOD: MONSOON as the rains break — darker and lower than its own overcast, the air full of water.
   // CLOUD FOREST: MONSOON at sunrise over the cloud — the sun just up, low ahead of the line; a clear deep sky, the
   // horizon and the haze gold. (Under the cloud its direct light is shut out: uSunK.)
-  sunrise: { zenith: [0.045, 0.1, 0.27], horizon: [0.72, 0.56, 0.48], haze: [0.96, 0.74, 0.54], sunDir: [0.24, 0.15, 0.96], fogK: 0.000045, sunCol: [2.3, 1.65, 1.05], tint: [1.02, 0.94, 0.86] },
+  // (The sun ~32° off the line, not dead ahead: 14° off, with the line ±10°, the last gates and the finish sat in its
+  //  glare, and back-lit the sea and the peaks flat. A rose-lilac horizon away from it — the art critic.)
+  sunrise: { zenith: [0.045, 0.1, 0.27], horizon: [0.62, 0.5, 0.56], haze: [1.0, 0.7, 0.44], sunDir: [0.5, 0.13, 0.86], fogK: 0.000045, sunCol: [2.3, 1.65, 1.05], tint: [1.02, 0.94, 0.86] },
   rains: { zenith: [0.05, 0.065, 0.065], horizon: [0.19, 0.23, 0.215], haze: [0.24, 0.28, 0.255], sunDir: [0.25, 0.75, -0.5], fogK: 0.00015, sunCol: [0.95, 1.0, 0.92], tint: [0.82, 0.95, 0.88] },
   // AURORA (an ORBIT race over POLAR SHELF): the hour before dawn — the sun ~4° under the horizon, so the
   // aurora shows over the whole course (the space pass fades it where the ground is sunlit), the dawn
@@ -1124,6 +1159,11 @@ vec3 skyColor(vec3 d) {
   // (The flash fills the air — and through applyFog the mist and the rain haze with it.)
   c += flashLight(d) * 0.6;
   #endif
+  #ifdef CFOREST
+  // CLOUD FOREST: under the cloud the whole sky is its grey underside — the haze, the valley mist and the ground's
+  // skylight take it. (The clear dawn, gold toward the sun, was lighting the river floor's mist — the critics.)
+  c = mix(c, mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0)), 1.0 - smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.ceil - 40).toFixed(1)}, cameraPosition.y));
+  #endif
   return c * 1.3;
 }
 uniform vec4 uWorldFade;
@@ -1148,23 +1188,37 @@ bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
 uniform float uMapView;
 #ifdef CFOREST
 uniform float uSunK;
+// (The sun's share of the light: under the cloud a fifth — not on the map. Every sun term takes it, glints and bounce
+// too.)
+#define SUNK mix(uSunK, 1.0, uMapView)
 // CLOUD FOREST's cloud: a slab ${CF.base}–${CF.ceil} m. Its density (1/m) by where the camera is along the course: in the moss
 // forest (km 47–58) it thins and thickens in waves — sky, then white again.
-float cfK() { float z = cameraPosition.z; float wave = 0.5 + 0.5 * sin(z / 1700.0); return mix(1.0, 0.35 + 0.65 * wave, smoothstep(46000.0, 48000.0, z) * (1.0 - smoothstep(57000.0, 59000.0, z))) / 230.0; }
+// THE BREAK: over the bench before the lip the cloud swells — its top ~70 m higher, three times as thick — so you are in
+// solid white until the lip and out of it into the sun as you leave it. (By the camera's place along the course: the
+// swell goes with you, and behind you the top is level again. From 30 m under a level top the sky showed through.)
+float cfLipK() { float z = cameraPosition.z; return smoothstep(54000.0, 55600.0, z) * (1.0 - smoothstep(57050.0, 57650.0, z)); }
+float cfCeil() { return ${CF.ceil.toFixed(1)} + 70.0 * cfLipK(); }
+float cfK() { float z = cameraPosition.z; float wave = 0.5 + 0.5 * sin(z / 1700.0); return mix(1.0, 0.35 + 0.65 * wave, smoothstep(46000.0, 48000.0, z) * (1.0 - smoothstep(55000.0, 56500.0, z))) * (1.0 + 2.5 * cfLipK()) / 340.0; }
 // The cloud's colour as seen from a camera at height y looking along d: its grey base from under it, white inside, its
 // sunlit top from above (gold toward the low sun).
 vec3 cfCloudCol(float y, vec3 d) {
   vec3 baseC = vec3(0.42, 0.44, 0.45), inC = vec3(0.74, 0.75, 0.76);
-  vec3 topC = vec3(1.02, 0.93, 0.84) + vec3(0.55, 0.32, 0.12) * pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(SUN_DIR.x, 0.0, SUN_DIR.z))), 0.0), 3.0);
+  vec3 topC = vec3(1.02, 0.93, 0.84) + vec3(0.55, 0.32, 0.12) * pow(max(dot(normalize(vec3(d.x, 1e-4, d.z)), normalize(vec3(SUN_DIR.x, 0.0, SUN_DIR.z))), 0.0), 3.0);
   vec3 c = mix(baseC, inC, smoothstep(${(CF.base - 60).toFixed(1)}, ${(CF.base + 80).toFixed(1)}, y));
   return mix(c, topC, smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, y));
 }
 // How much of the slab a segment from the camera to w crosses (m).
 float cfDepth(vec3 w) {
   float y0 = cameraPosition.y, y1 = w.y, lo = min(y0, y1), hi = max(y0, y1), len = length(w - cameraPosition);
-  float inS = max(0.0, min(hi, ${CF.ceil.toFixed(1)}) - max(lo, ${CF.base.toFixed(1)}));
-  return hi - lo > 1.0 ? len * inS / (hi - lo) : len * step(${CF.base.toFixed(1)}, y0) * step(y0, ${CF.ceil.toFixed(1)});
+  // (The level ray's limit taken smoothly: a hard switch at 1 m drew contour bands and flickered the deck crossing
+  //  the top — the code critic.)
+  float top = cfCeil();
+  float inS = max(0.0, min(hi, top) - max(lo, ${CF.base.toFixed(1)}));
+  float span = max(hi - lo, 1.0);
+  return len * inS / span + len * (1.0 - smoothstep(0.0, 2.0, hi - lo)) * (step(${CF.base.toFixed(1)}, y0) * step(y0, top) - inS / span);
 }
+#else
+#define SUNK 1.0
 #endif
 vec3 applyFog(vec3 col, vec3 wpos) {
   vec3 d = wpos - cameraPosition;

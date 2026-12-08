@@ -95,6 +95,11 @@ export interface CourseDef {
   rampR?: number
   /** Each jump on one half of the track, alternating sides: take it or go round (the drag race). */
   rampHalf?: boolean
+  /** Each jump's offset across the line (m; + right), in place of the usual pattern (centre, right, left). */
+  jumpLat?: number[]
+  /** A dip just past each jump's crest (depth, radius, how far past; m): the crest a lip. At Mach 10 a launch whose
+   *  step ended 0–30 m past a round crest was caught by the hover on the next — half the field rode over it. */
+  jumpDrop?: [number, number, number]
   /** Laps of a loop (default 1). */
   laps?: number
   /** Extra AI top speed on this course (Mach). */
@@ -859,14 +864,20 @@ export const CLOUD_FOREST: CourseDef = {
   km: 80,
   xAt: cfLineX,
   gateEvery: 5000,
-  // (Out of the cloud's top at the break, and once along the summit ridge: in the air over the cloud sea.)
-  jumps: [0.735, 0.86],
+  // THE BREAK's lip (terrain.ts CF: the bench's end, the col past it) and the summit ridge's bench.
+  // (0.735 and 0.86 until round 1: both on 6% faces, hops of under half a second.)
+  jumps: [0.7081, 0.8471],
+  // (Both on the line: the notch past the second is a gap to clear, not a choice of line.)
+  jumpLat: [0, 0],
+  // (Sharper than the usual mound: at Mach 10–11 the craft is on a crest's launching face for under a step, and on
+  //  the second, on a level bench, most of the field rode over it.)
+  rampH: 1.35, rampR: 0.86, jumpDrop: [22, 70, 75],
   whoops: [],
   padEvery: 8000,
   spireGap: () => null,
   rockGateP: 0,
   seed: 191,
-  sections: [[2, 'THE RIVER FLOOR'], [13, 'THE SPUR'], [35, 'INTO THE CLOUD'], [46, 'THE MOSS FOREST'], [58, 'THE BREAK'], [68, 'THE SUMMIT RIDGE']],
+  sections: [[2, 'THE RIVER FLOOR'], [13, 'THE SPUR'], [37, 'INTO THE CLOUD'], [46, 'THE MOSS FOREST'], [58, 'THE BREAK'], [63.5, 'THE SUMMIT RIDGE']],
 }
 
 /** ORBIT: no course — the star system (src/system.ts). A short straight line exists only because a
@@ -1341,8 +1352,9 @@ export class Course {
       const [tx, tz] = this.tangent(i)
       const off = k % 3 === 1 ? 110 : k % 3 === 2 ? -110 : 0
       const h = (26 + (k % 4) * 4) * (def.rampH ?? 1), rr = (125 + (k % 3) * 20) * (def.rampR ?? 1)
-      const o = def.rampHalf ? (k % 2 ? 125 : -125) : off
+      const o = def.jumpLat ? def.jumpLat[k] ?? 0 : def.rampHalf ? (k % 2 ? 125 : -125) : off
       mounds.push(this.px[i] + tz * o, this.pz[i] - tx * o, h, rr)
+      if (def.jumpDrop) { const [dh, dr, da] = def.jumpDrop; mounds.push(this.px[i] + tz * o + tx * da, this.pz[i] - tx * o + tz * da, -dh, dr) }
     })
     for (const f of def.whoops) {
       for (let w = 0; w < 4; w++) {
