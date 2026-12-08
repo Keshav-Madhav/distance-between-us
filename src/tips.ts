@@ -31,6 +31,8 @@ export interface TipCtx {
   kills: number
   overheat: boolean
   agl: number
+  /** FLASH FLOOD, LOST CITY: the water under you (m). */
+  water: number
 }
 
 interface Tip { id: string; where: string; text: string; when: (c: TipCtx) => boolean }
@@ -74,6 +76,8 @@ const TIPS: Tip[] = [
   { id: 'caldera-hook', where: 'caldera', text: 'The hook: three gates mark it. Brake early and turn in at the first.', when: (c) => c.t > 18 },
   { id: 'fault-save', where: 'faultline', text: 'A long sprint: save the afterburner for the straights between the sweepers.', when: (c) => c.t > 4 },
   { id: 'fault-crossing', where: 'faultline', text: 'The crossing: long lava flats. Hold it straight and flat out.', when: (c) => c.km > 43 && c.km < 47 },
+  { id: 'flood-dry', where: 'flashflood', text: 'Water drags you. The high bank is dry — and it changes side every few km.', when: (c) => c.water > 0.1 && c.t > 3 },
+  { id: 'lc-swamp', where: 'lostcity', text: 'Off the causeway is swamp, and it drags. Stay on the stone.', when: (c) => c.water > 0.1 },
   { id: 'mist-in', where: 'mistriver', text: 'The mist hides the trees until they are close: the gate ribbons are the line, trust them.', when: (c) => c.t > 5 },
   { id: 'mist-towers', where: 'mistriver', text: 'Karst towers ahead: sheer rock walls on both sides of the linked bends.', when: (c) => c.km > 40 && c.km < 43 },
   { id: 'under-in', where: 'understory', text: 'Under the canopy the trunks are solid: hold the middle of the track.', when: (c) => c.t > 5 },

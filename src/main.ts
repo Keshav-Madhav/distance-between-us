@@ -45,6 +45,7 @@ import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
+import { WakePlumes } from './wake'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
@@ -510,7 +511,11 @@ const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
       if (inRuin(x + ix * TILE, z + iz * TILE, r)) return false
   return true
 }
-const world = new World(clearW, (x, z, r) => course.distance(x, z) < 460 + r || offMassif(x, z, r), (x, z, r) => course.distance(x, z) < (course.def.gorge ? course.def.clearance! : course.gateHalf + 30) + r * 1.3 || (!!canyon && canyon.covers(x, z, r)) || offMassif(x, z, r) || (!!inRuin && inRuin(x, z, r)), heightNearTrack)
+// (FLASH FLOOD: the valley floor open to its forest walls, ±560 — the field, swinging out as the dry side changed,
+//  met the near-track trees 450 m out.)
+// (Boulders likewise: on FLASH FLOOD's floor, swinging to ~460 m as the dry side changed, the field hit them — two
+//  wrecks a race; on LOST CITY none in a ruin, on its courts or in its swamp.)
+const world = new World(clearW, (x, z, r) => course.distance(x, z) < (course.def.flood ? course.def.clearance! : 460) + r || offMassif(x, z, r) || (!!inRuin && inRuin(x, z, r)), (x, z, r) => course.distance(x, z) < (course.def.gorge || course.def.flood ? course.def.clearance! : course.gateHalf + 30) + r * 1.3 || (!!canyon && canyon.covers(x, z, r)) || offMassif(x, z, r) || (!!inRuin && inRuin(x, z, r)), heightNearTrack)
 // No landform or boulder stands where the land is — the gorge's, the mountain's — while it is: per copy, as drawn.
 // (A tabular berg set on a mountain's flank stood on one point of a slope, afloat; in the gorge it blocked the canyon.)
 {
@@ -525,6 +530,9 @@ await world.populate(breathe)
 if (LOSTC && world.mesaMat) new RuinsView(scene, world.mesaMat, ruins, (x, z) => groundH(x, z))
 const ruinClr = LOSTC ? new RuinClearings(ruins, MOUND_U.uClr.value) : null
 if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, (a, b) => groundH(a, b), x, z, y, range, out, n)
+// FLASH FLOOD and LOST CITY's swamp: plumes and wakes (src/wake.ts); where each craft's droplets were last laid.
+const wakes = FLOOD || LOSTC ? new WakePlumes(scene) : null
+const dropAt: THREE.Vector3[] = []
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
@@ -737,7 +745,8 @@ if (BIOME !== 'desert' && BIOME !== 'city') {
   // (Nor a mountain's valley floor or steep slopes: off the serac steps the rivals fly kilometres hands-off, and the
   //  blocks along the line were most of the field's wrecks.)
   // (LOST CITY: none in a ruin's clearing, on its courts, or out in its swamp — inRuin.)
-  world.addHeroes(canyon ? heroes.filter((h) => !canyon.covers(h.x, h.z, h.r)) : MOUNTAIN ? heroes.filter((h) => !offMassif(h.x, h.z, h.r)) : inRuin ? heroes.filter((h) => !inRuin(h.x, h.z, h.r)) : heroes)
+  // (FLASH FLOOD: none on the valley floor, ±560 — the field swinging out as the dry side changed hit them 450 m out.)
+  world.addHeroes(canyon ? heroes.filter((h) => !canyon.covers(h.x, h.z, h.r)) : MOUNTAIN ? heroes.filter((h) => !offMassif(h.x, h.z, h.r)) : inRuin ? heroes.filter((h) => !inRuin(h.x, h.z, h.r)) : course.def.flood ? heroes.filter((h) => course.distance(h.x, h.z) > course.def.clearance! + h.r) : heroes)
 }
 scene.add(world.group)
 // Near-field scatter: harmless ground clutter round the camera (pebbles, grass, scrub, mounds, vents, flags).
@@ -2282,7 +2291,7 @@ const hud = $('#hud')
 // Tips (src/tips.ts): one quiet line at the moment it matters, once each.
 const tips = new Tips($('#tip'))
 let missedCount = 0, burnHeld = 0
-const tipCtx: import('./tips').TipCtx = { mode: 'title', course: '', t: 0, km: 0, mach: 0, burning: false, burnHeld: 0, wake: 0, drifting: false, slip: 0, spin: false, airborne: false, hull: 100, missed: 0, place: 1, lap: 1, dartNear: false, darts: 0, kills: 0, overheat: false, agl: 0 }
+const tipCtx: import('./tips').TipCtx = { mode: 'title', course: '', t: 0, km: 0, mach: 0, burning: false, burnHeld: 0, wake: 0, drifting: false, slip: 0, spin: false, airborne: false, hull: 100, missed: 0, place: 1, lap: 1, dartNear: false, darts: 0, kills: 0, overheat: false, agl: 0, water: 0 }
 function updateTips(dt: number): void {
   const c = tipCtx
   // (An ORBIT race: none of the ground's tips apply — the controls card says what it needs.)
@@ -2298,6 +2307,7 @@ function updateTips(dt: number): void {
   c.drifting = player.drifting; c.slip = player.slip; c.spin = player.spin > 0; c.airborne = player.airborne && player.airTime > 0.3
   c.hull = player.hull; c.missed = missedCount; c.place = me.place
   c.dartNear = mode === 'hunt' && !!noseTarget(); c.darts = darts.alive; c.kills = kills; c.overheat = cannon.lockout > 0; c.agl = flight.agl
+  c.water = player.water
   tips.update(dt, c)
 }
 const machNum = $('#mach .num')
@@ -5667,12 +5677,25 @@ function frame(now: number): void {
   if (FLOOD) {
     MOUND_U.uFloodT.value = mode === 'race' ? race.clock : 0
     if (mode !== 'race') FLOOD_T.t = 0
-    for (const q of race.racers) {
-      const P = q.p
-      if (P.water < 0.05 || P.airborne || P.dead || P.speed < 60) continue
-      if (q !== race.racers[0] && P.pos.distanceToSquared(camera.position) > 2500 * 2500) continue
-      const back = Math.min(40, P.speed * 0.012)
-      fx.spray(P.pos.x - P.fwd.x * back, P.pos.y - 1.5, P.pos.z - P.fwd.z * back, P.vel.x * 0.35, P.vel.z * 0.35, Math.min(6, 1 + P.water * 2.5) * Math.min(1, P.speed / 900), 6 + 4 * Math.min(2, P.water), 10 + 8 * Math.min(2, P.water))
+  }
+  // FLASH FLOOD, LOST CITY's swamp: every craft in water throws its plume and leaves its wake (src/wake.ts); and a few
+  // droplets, streaked, laid along its path at a rate per metre — not per drawn frame (a chain of beads 34 m apart at
+  // Mach 6, and at 120 Hz the field's spray filled the smoke pool: crash smoke vanished).
+  if (wakes) {
+    const crafts = race.racers.map((q) => q.p)
+    wakes.update(time, camera.position, crafts)
+    for (let k = 0; k < crafts.length; k++) {
+      const P = crafts[k]
+      const last = dropAt[k] ?? (dropAt[k] = new THREE.Vector3().copy(P.pos))
+      if (P.water < 0.05 || P.airborne || P.dead || P.speed < 60 || P.pos.distanceToSquared(camera.position) > 700 * 700) { last.copy(P.pos); continue }
+      const dx = P.pos.x - last.x, dz = P.pos.z - last.z, run = Math.hypot(dx, dz)
+      if (run > 400) { last.copy(P.pos); continue }
+      const n = Math.min(6, Math.floor(run / 9))
+      for (let i = 0; i < n; i++) {
+        const f = (i + 1) / Math.max(1, n)
+        fx.droplets(last.x + dx * f, P.pos.y - 1.2, last.z + dz * f, P.vel.x * 0.55, P.vel.z * 0.55, P.right.x, P.right.z, Math.min(1, P.water * 1.6))
+      }
+      if (n > 0) last.set(last.x + dx * (n * 9 / Math.max(run, 1e-3)), P.pos.y, last.z + dz * (n * 9 / Math.max(run, 1e-3)))
     }
   }
   if (avalCloud || course.def.chase) {
@@ -6070,11 +6093,18 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     al.style.display = 'block'
     al.textContent = deg < 6 ? 'ALIGNED' : `NOSE ${deg.toFixed(0)}° OFF · ${player.slip > 0 ? 'STEER RIGHT' : 'STEER LEFT'}`
     al.className = deg > 26 ? 'bad' : 'ok'
+  } else if ((FLOOD || LOSTC) && player.water > 0.05 && !player.airborne && !player.dead && mode === 'race') {
+    // FLASH FLOOD, LOST CITY's swamp: in the water, and what it costs a second (player.ts: min(40%, 12% a metre)).
+    // (Over the slipstream: the course's own rule, never shown before — the drag felt like lag.)
+    al.style.display = 'block'
+    al.textContent = `IN WATER · −${Math.round(Math.min(0.4, 0.12 * player.water) * 100)}% A SECOND`
+    al.className = 'wet'
   } else if (player.wake > 0.3 && !player.airborne && mode === 'race') {
     al.style.display = 'block'
     al.textContent = `SLIPSTREAM ${'▮'.repeat(Math.ceil(player.wake * 5))}`
     al.className = 'ok'
   } else al.style.display = 'none'
+  setCls($('#mach'), (FLOOD || LOSTC) && player.water > 0.05 && mode === 'race' ? 'wet' : '')
   // Grip gauge: how much of the grip you are using; past the line you are sliding, red is a spin.
   const gg = $('#grip')
   const load = player.gripLoad
@@ -6669,7 +6699,9 @@ function renderMapImage(): void {
   // (THUNDERHEAD: the map drawn unlit by the lightning — in a flash its ground went pale grey and the route vanished.)
   const fl = MOUND_U.uFlash.value, fli = storm ? storm.light.intensity : 0
   if (storm) { MOUND_U.uFlash.value = 0; storm.light.intensity = 0 }
+  MOUND_U.uMapView.value = 1
   renderer.render(scene, mapCam)
+  MOUND_U.uMapView.value = 0
   if (storm) { MOUND_U.uFlash.value = fl; storm.light.intensity = fli }
   renderer.setRenderTarget(null)
   blitMap()

@@ -286,24 +286,24 @@ export class Fx {
   }
 
   /** A burst of sand thrown up from the ground. */
-  /** FLASH FLOOD: a craft through floodwater — a rooster tail of spray, thrown up behind it and falling back. */
-  spray(x: number, y: number, z: number, vx: number, vz: number, n: number, size: number, up: number): void {
+  /** A craft through water: droplets flung out to either side and up, streaked along their flight (the plume itself is
+   *  a mesh, wake.ts). `k` how hard it runs (0–1). */
+  droplets(x: number, y: number, z: number, vx: number, vz: number, rx: number, rz: number, k: number): void {
     const R = Math.random
-    n = Math.round(n * this.smoke.density)
+    const n = Math.max(1, Math.round(3 * k * this.smoke.density))
     for (let i = 0; i < n; i++) {
       const e = resetE()
-      const a = R() * 6.283, sp = R() * up * 0.6
-      e.x = x + (R() - 0.5) * size; e.y = y + R() * 1.5; e.z = z + (R() - 0.5) * size
-      e.vx = vx + Math.cos(a) * sp; e.vy = up * (0.7 + R() * 0.9); e.vz = vz + Math.sin(a) * sp
-      e.life = 0.7 + R() * 0.9
-      e.size0 = size * 0.3; e.size1 = size * (1.4 + R() * 1.2)
-      e.r = 0.62; e.g = 0.66; e.b = 0.68; e.a = 0.42
-      e.r1 = 1.05; e.g1 = 1.05; e.b1 = 1.05
-      e.drag = 1.6; e.grav = 16
+      const sd = R() < 0.5 ? -1 : 1, out = (40 + R() * 90) * sd
+      e.x = x + rx * sd * (3 + R() * 2); e.y = y + R() * 1.5; e.z = z + rz * sd * (3 + R() * 2)
+      e.vx = vx + rx * out; e.vy = 20 + R() * 45; e.vz = vz + rz * out
+      e.life = 0.45 + R() * 0.4
+      e.size0 = 0.5 + R() * 0.4; e.size1 = 0.9 + R() * 0.8
+      e.r = 0.85; e.g = 0.86; e.b = 0.84; e.a = 0.5 * k
+      e.r1 = 1; e.g1 = 1; e.b1 = 1
+      e.drag = 1.2; e.grav = 30; e.streak = 1
       this.smoke.emit(e)
     }
   }
-
   dust(x: number, y: number, z: number, vx: number, vz: number, n: number, size: number, up: number): void {
     const R = Math.random
     n = Math.round(n * this.smoke.density)

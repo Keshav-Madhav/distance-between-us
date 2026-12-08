@@ -951,6 +951,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 n = normalize(vN);
         float h0 = vH;
         float river = vRiver;
+        #ifdef FLOOD
+        // (FLASH FLOOD: no MONSOON riverbed painted as water on the valley's floor — brown water that never dragged, read
+        //  as the flood and hid the dry line. Its dip stays: the ground there is lower.)
+        river *= 1.0 - (1.0 - smoothstep(600.0, 720.0, abs(p.x - floodValleyXG(p.y)))) * step(-1e8, floodLevelG(p.y));
+        #endif
         #if defined(LAND_MODE) && LAND_MODE == 2
         // The far land ring (24–60 km out, only with the gorge's land): only the land's tile — past the last
         // ring the world draws no ground (the full ground over that much of the screen from high up cost a
@@ -1543,8 +1548,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (Puddles: ~1 in 6 of the floor, crisp-edged pools some tens of metres long — at 1 in 3 it read as flooded.)
           float pf = fbmT(p * 0.018 + 5.0);
           #ifdef FLOOD
-          // (FLASH FLOOD: the puddles spread as the rain sets in, before the river comes up.)
-          float pud = smoothstep(0.585 - 0.09 * smoothstep(3.0, 30.0, uFloodT), 0.62 - 0.09 * smoothstep(3.0, 30.0, uFloodT), pf) * dryK;
+          // (FLASH FLOOD: the puddles shrink as the river comes up — they had spread toward 1 in 3, and mirroring the dark
+          //  walls as the flood did, the dry bank read as flooded; none where the flood already covers.)
+          float pud = smoothstep(0.585 + 0.05 * smoothstep(10.0, 40.0, uFloodT), 0.62 + 0.05 * smoothstep(10.0, 40.0, uFloodT), pf) * dryK * step(floodLevelG(vW.z) - vH, 0.0);
           #else
           float pud = smoothstep(0.585, 0.62, pf) * dryK;
           #endif
@@ -1557,7 +1563,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec2 rr = vec2(vnoise(p * 1.7 + uTime * 1.3), vnoise(p * 1.7 - uTime * 1.1 + 9.0)) - 0.5;
           vec3 Rp = reflect(-Vw, normalize(vec3(rr.x * 0.06, 1.0, rr.y * 0.06)));
           float fp = pow(1.0 - max(Vw.y, 0.0), 5.0);
+          #ifdef FLOOD
+          // (FLASH FLOOD: the puddles mirror the sky — dark, they read as oil slicks on the grid, and as more flood.)
+          vec3 mir = skyColor(vec3(Rp.x, abs(Rp.y), Rp.z)) * 0.55 * mix(0.3, 1.0, DAYK);
+          #else
           vec3 mir = mix(vec3(0.02, 0.035, 0.022), skyColor(Rp) * 0.6, smoothstep(0.04, 0.3, Rp.y)) * mix(0.3, 1.0, DAYK);
+          #endif
           col = mix(col, mix(vec3(0.03, 0.028, 0.02) * mix(0.3, 1.0, DAYK), mir, 0.25 + 0.75 * fp), pud * 0.85);
         }
         #endif
@@ -1652,19 +1663,78 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
           if (dep > -0.6) {
             vec3 Vf = normalize(cameraPosition - vW);
-            vec2 fq = p * vec2(0.9, 0.35) + vec2(0.0, -uTime * 7.0);
-            vec2 rr = vec2(vnoise(fq), vnoise(fq + vec2(4.1, 2.7))) - 0.5;
+            float dist = length(vW - cameraPosition);
+            // (The fine ripples and rain rings only within ~80 m: further out they read as asphalt grain.)
+            float nearK = 1.0 - smoothstep(40.0, 80.0, dist);
+            #ifdef FLOOD
+            vec2 fq = p * vec2(0.9, 0.15) + vec2(0.0, -uTime * 7.0);
+            #else
+            vec2 fq = p * 0.5;
+            #endif
+            vec2 rr = (vec2(vnoise(fq), vnoise(fq + vec2(4.1, 2.7))) - 0.5) * nearK;
             vec3 nf = normalize(vec3(rr.x * 0.1, 1.0, rr.y * 0.1));
             vec3 Rf = reflect(-Vf, nf);
             float frf = pow(1.0 - max(dot(Vf, nf), 0.0), 5.0);
-            vec3 mud = vec3(0.12, 0.095, 0.058) * mix(1.0, 0.5, smoothstep(0.0, 2.5, dep)) * (0.7 + 0.3 * mix(0.2, 1.0, DAYK));
-            // (The valley's forest walls in it at a racer's grazing angle — a dark band — the grey sky only higher up.)
-            vec3 refl = mix(vec3(0.03, 0.045, 0.03) * (0.6 + 0.4 * DAYK), skyColor(vec3(Rf.x, abs(Rf.y), Rf.z)) * 0.6, smoothstep(0.02, 0.16, Rf.y));
-            vec3 water = mix(mud, refl, 0.12 + 0.7 * frf);
-            col *= 1.0 - 0.4 * smoothstep(-0.6, 0.0, dep) * (1.0 - step(0.0, dep));
+            // Low reflections by direction: along the valley the haze (a pale sheen), only toward its sides the dark walls.
+            float sideR = abs(Rf.x) / (abs(Rf.x) + abs(Rf.z) + 1e-3);
+            vec3 skyR = skyColor(vec3(Rf.x, abs(Rf.y), Rf.z));
+            vec3 wallR = vec3(0.03, 0.045, 0.03) * (0.6 + 0.4 * DAYK);
+            vec3 refl = mix(mix(skyR * 0.85, wallR, smoothstep(0.45, 0.85, sideR)), skyR * 0.75, smoothstep(0.02, 0.16, Rf.y));
+            #ifdef FLOOD
+            // FLASH FLOOD: silt-laden water — ochre-brown and lighter than the soaked bank (it read as wet asphalt, the same
+            // value as the floor and green-grey far off), streaked along the flow, darker only where deep; the reflection
+            // tinted by the silt and capped (most of it had been the near-black wall).
+            float silt = 0.82 + 0.36 * fbmT(vec2(p.x * 0.02, p.y * 0.0035) + vec2(0.0, -uTime * 0.02));
+            vec3 mud = vec3(0.27, 0.17, 0.08) * silt * mix(1.0, 0.72, smoothstep(0.5, 3.0, dep)) * mix(0.25, 1.0, DAYK);
+            // (The reflection barely tinted: tinted by the silt, far water was the same tan as the mud — a dirt road; the
+            //  sky's grey sheen far off against the brown near is what says water.)
+            vec3 water = mix(mud, refl * vec3(1.0, 0.94, 0.86), 0.12 + 0.45 * frf);
+            // Sheen: long slicks of the sky along the flow (water, not a mud flat: flat ochre read as sand late on).
+            float sheen = smoothstep(0.55, 0.8, fbmT(vec2(p.x * 0.03, p.y * 0.0025) + vec2(0.0, -uTime * 0.04)));
+            water = mix(water, skyR * 0.8, sheen * 0.32 * (0.3 + 0.7 * frf));
+            // Scum streaks drawn out along the flow (1:10, tens of metres), drifting downstream.
+            float scum = smoothstep(0.62, 0.72, fbmT(vec2(p.x * 0.05, p.y * 0.005) + vec2(0.0, -uTime * 0.05)));
+            water = mix(water, vec3(0.62, 0.57, 0.46) * mix(0.3, 1.0, DAYK), scum * 0.3 * smoothstep(0.15, 0.4, dep));
+            #else
+            // LOST CITY's swamp: still, peaty and dark, the sky and the forest in it.
+            vec3 water = mix(vec3(0.06, 0.065, 0.045) * mix(0.3, 1.0, DAYK), refl, 0.15 + 0.7 * frf);
+            #endif
+            // The mud soaked dark just above the waterline (gentler: dark mud against dark water lost the edge).
+            col *= 1.0 - 0.2 * smoothstep(-0.6, 0.0, dep) * (1.0 - step(0.0, dep));
             // (Shallow, the ground shows through it.)
             col = mix(col, water, smoothstep(0.0, 0.06, dep) * (0.6 + 0.4 * smoothstep(0.05, 0.9, dep)));
-            col += vec3(0.42, 0.44, 0.42) * smoothstep(0.0, 0.04, dep) * (1.0 - smoothstep(0.04, 0.3, dep)) * (0.5 + 0.5 * vnoise(p * 0.35 + uTime * 1.5)) * 0.35;
+            // On the minimap: the water flat brown, its edge a line, the dry ground just above it green — the dry
+            // line's switch to the other bank seen seconds before you are on it.
+            if (uMapView > 0.5) {
+              float edgeW = max(0.08, fwidth(dep) * 1.5);
+              col = mix(col, vec3(0.42, 0.26, 0.11), smoothstep(0.0, 0.05, dep));
+              col = mix(col, vec3(0.16, 0.5, 0.2), (1.0 - smoothstep(0.0, edgeW * 4.0, -dep)) * step(dep, 0.0));
+              col = mix(col, vec3(0.85, 0.8, 0.65), (1.0 - smoothstep(0.0, edgeW, abs(dep))));
+            }
+            // The crafts' wakes: a V of foam behind each, a churned paler trail down its middle (the rivals' ribbons
+            // read as road paint over the water; these say who is in it, and where).
+            {
+              float trailK;
+              float wk = wakeFoam(p, trailK);
+              float wl = 0.55 + 0.45 * vnoise(p * vec2(0.25, 0.08) + uTime * 0.6);
+              float wet = smoothstep(0.0, 0.1, dep);
+              // (Soft: at 0.8 your own wake fanned out under the camera as bright white rays.)
+              col = mix(col, col * 1.25 + vec3(0.04, 0.036, 0.028) * mix(0.3, 1.0, DAYK), trailK * 0.35 * wet);
+              col = mix(col, vec3(0.7, 0.67, 0.58) * mix(0.3, 1.0, DAYK), wk * wl * 0.45 * wet);
+            }
+            #ifdef FLOOD
+            // Foam at the edge: a lacy band ~6–10 m wide on the floor's 1.5% (≥ 2 px out to ~1.5 km: widened by the
+            // pixel's own depth span), stretched along the flow; a fainter second line ~20 m out. Mixed in, not added
+            // (+0.15 grey vanished in every frame).
+            float fwD = fwidth(dep);
+            float lace = smoothstep(0.42, 0.62, fbmT(vec2(p.x * 0.12, p.y * 0.02) + vec2(0.0, -uTime * 0.25)));
+            float w1 = max(0.07, fwD * 1.6);
+            float foam = smoothstep(0.0, 0.02, dep) * (1.0 - smoothstep(w1 * 0.6, w1, dep)) * lace;
+            float foam2 = smoothstep(0.24, 0.27, dep) * (1.0 - smoothstep(0.31, 0.31 + max(0.04, fwD * 2.0), dep)) * smoothstep(0.5, 0.7, lace) * 0.45;
+            col = mix(col, vec3(0.6, 0.57, 0.48) * mix(0.3, 1.0, DAYK), clamp(max(foam * 0.75, foam2), 0.0, 1.0));
+            #else
+            col += vec3(0.42, 0.44, 0.42) * smoothstep(0.0, 0.04, dep) * (1.0 - smoothstep(0.04, 0.3, dep)) * (0.5 + 0.5 * vnoise(p * 0.35 + uTime * 1.5)) * 0.35 * nearK;
+            #endif
           }
         }
         #endif

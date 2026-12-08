@@ -57,7 +57,8 @@
   #grip.locked { opacity: 0.35 !important; }
   #grip.locked span::after { content: ' · LOCKED'; }
   #align { position: absolute; left: 50%; top: 15vh; transform: translateX(-50%); font-size: 13px; letter-spacing: 0.3em; font-weight: 700; display: none; text-shadow: 0 0 10px rgba(0,0,0,0.6); }
-  #align.bad { color: #ff4a3a; } #align.ok { color: #7dff9a; }
+  #align.bad { color: #ff4a3a; } #align.ok { color: #7dff9a; } #align.wet { color: #e8b064; }
+  #mach.wet .num { color: #e8b064; text-shadow: 0 0 18px rgba(200,140,60,0.55); }
   /* AVALANCHE: how far behind you the snow is — a bar that fills as it closes, red and pulsing when it's on you. */
   #aval { position: absolute; left: 50%; top: calc(15vh + 26px); transform: translateX(-50%); display: none; text-align: center; font-size: 12px; letter-spacing: 0.28em; font-weight: 700; color: #e8f2ff; text-shadow: 0 0 10px rgba(0,0,0,0.7); }
   #aval b { display: block; width: 220px; height: 5px; margin: 0 auto 5px; border-radius: 3px; background: linear-gradient(90deg, var(--c) var(--k, 0%), rgba(255,255,255,0.16) var(--k, 0%)); }

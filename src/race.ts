@@ -1424,9 +1424,6 @@ export class Race {
       }
       ctl.strafe = THREE.MathUtils.clamp(push, -1, 1)
     }
-    // Past the line: off the throttle and braking down to a cruise — flat out, a field at Mach 10 ran out its
-    // 20 km run-off in ~6 s and into the trees at its end, in view of the finish's camera.
-    if (r.finished) { ctl.boost = false; ctl.burner = false; ctl.brake = p.mach > 1.5 }
     // Stuck on something: back on the line. (Rivals only: flying you, the autopilot must not move your craft
     // by anything but its inputs — a replay could not reproduce the teleport.)
     if (r.ai && this.state === 'racing' && !r.finished) {

@@ -445,6 +445,14 @@ vec3 scPos; float scS; float scA; float scT;`
         scPos = vec3(xz.x, keep > 0.0 ? groundH(xz) - 0.04 : -1e4, xz.y);
         // (Nor in VERDANT's lakes, nor on their wet shore: the depth that same height call left.)
         scS *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth);
+        // (FLASH FLOOD, LOST CITY's swamp: nothing standing in the water — ferns and litter under the flood read as dry
+        //  ground; gone as it rises, the green strip of the dry bank narrows.)
+        #ifdef FLOOD
+        scS *= 1.0 - smoothstep(-0.05, 0.25, floodLevelG(xz.y) - scPos.y);
+        #endif
+        #ifdef LOSTC
+        scS *= 1.0 - smoothstep(-0.05, 0.25, lcSwampLevelG(xz) - scPos.y);
+        #endif
         // (Not right at the lens; giants and flags further off at speed.)
         float nearD = uK2.w + uK4.y * uNearAdd;
         scS *= smoothstep(nearD, nearD + 16.0, distance(scPos, cameraPosition));
@@ -560,6 +568,12 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             }
             float gy = keep > 0.0 ? groundH(xz) - 0.04 : -1e4;
             keep *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
+            #ifdef FLOOD
+            keep *= 1.0 - smoothstep(-0.05, 0.25, floodLevelG(xz.y) - gy); // (nor under the flood)
+            #endif
+            #ifdef LOSTC
+            keep *= 1.0 - smoothstep(-0.05, 0.25, lcSwampLevelG(xz) - gy); // (nor in the swamp)
+            #endif
             float scS = mix(K2.x, K2.y, fract(h1 * 13.7)) * keep * (1.0 + 0.7 * edge * (1.0 - K3.w));
             gl_FragColor = vec4(xz.x, keep > 0.0 ? gy : -1e4, xz.y, scS);
           }`,

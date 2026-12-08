@@ -44,8 +44,6 @@ THUNDERHEAD and FLASH FLOOD, it is built around a place, not a new control.
   outskirts' bend, ≤ 65 m on the causeway (its lane cap), ≤ 140 m through the plazas, the pyramids and the gates, ~390 m
   in the way out's bend at a hard level. The ruins stand clear of it: outskirts 400+ m, causeway stelae 200 m, temples
   hx + 70 m, pyramids' near faces 250/330 m, way out 480+ m.
-- **Past the line** (every course): rivals and your autopilot lift off and brake. Flat out, a field at Mach 10 ran out
-  its 20 km run-off in ~6 s and crashed at its end.
 
 ## What changed from the first design, and why
 

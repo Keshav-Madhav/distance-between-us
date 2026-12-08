@@ -141,6 +141,10 @@ export const MOUND_U = {
   // LOST CITY: the ruins' clearings nearest the camera (x, z, radius; radius 0 unused) — no canopy crown stands in one
   // (lostcity.ts RuinClearings, set each frame).
   uClr: { value: Array.from({ length: 24 }, () => new Vector4()) },
+  // FLASH FLOOD, LOST CITY: the crafts in water nearest the camera — where, and forward × how hard it runs (wake.ts).
+  uWake: { value: Array.from({ length: 10 }, () => new Vector4()) },
+  // 1 while the minimap is drawn (main.ts renderMapImage): no valley mist on it, the water as a map draws it.
+  uMapView: { value: 0 },
   // The gorge's land (src/land.ts): a height tile added to the ground, on while its gorge stands. (With the
   // mounds: every shader that asks groundH already takes these.)
   tLand: { value: null as DataTexture | null },
@@ -342,6 +346,9 @@ export const FLOOD = COURSE_ID === 'flashflood'
 const FV: readonly [number, number, number][] = [[900, 31000, 1.7], [380, 13000, 0.4], [80, 5200, 2.1]]
 // The river's channel winding across the valley floor, off its line.
 const FCH: readonly [number, number, number][] = [[170, 7000, 0.5], [60, 2600, 1.3]]
+/** How much of the valley there is at z: all of it over the course and its run-off, none from ~±135 km — where FREE
+ *  ROAM's world shift (288 km) moves you on, so the ground there never jumps; the course and its valley recur together. */
+export function floodSpan(z: number): number { return smooth(-30000, -15000, z) * (1 - smooth(118000, 133000, z)) }
 export function floodValleyX(z: number): number { let x = 0; for (const [a, L, ph] of FV) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
 function floodChannelX(z: number): number { let x = 0; for (const [a, L, ph] of FCH) x += a * Math.sin((TAU * z) / L + ph); return x }
 /** How much of the ground's own swell the valley floor keeps (its own shape rules there). */
@@ -360,13 +367,15 @@ function floodValleyH(d: number, z: number): number {
 /** FLASH FLOOD's water: where it stands (m) at z, at race time t (s) — the channel's bed under water at the start, the
  *  low side of the floor by half way, all but the high bank's top at the end; deeper downstream. */
 export const FLOOD_T = { t: 0 }
+// (To 1.2 m over the floor's middle at the end — at 3 m the whole field ran its last 30 s in 2–3 m of water at Mach 3–4,
+//  and the race dragged; now the high bank's top stays dry, ~250 m of it, the low side deep.) The JS and the GLSL
+//  (floodLevelG) are both made from these: typed twice, a retune of one would have split the drag from the picture.
+const FL = { base: -3.0, rise: 3.2, t0: 6, t1: 44, down: 1.0, zDown: 90000 }
 export function floodLevel(z: number, t: number): number {
-  // (To 1.2 m over the floor's middle at the end — at 3 m the whole field ran its last 30 s in 2–3 m of water at Mach 3–4,
-  //  and the race dragged; now the high bank's top stays dry, ~250 m of it, the low side deep.)
-  return -3.0 + 3.2 * smooth(6, 44, t) + 1.0 * Math.min(1, Math.max(0, z / 90000))
+  return FL.base + FL.rise * smooth(FL.t0, FL.t1, t) + FL.down * Math.min(1, Math.max(0, z / FL.zDown))
 }
 export function floodDepth(x: number, z: number): number {
-  if (FLOOD) return Math.max(0, floodLevel(z, FLOOD_T.t) - groundH(x, z))
+  if (FLOOD) return floodSpan(z) < 0.5 ? 0 : Math.max(0, floodLevel(z, FLOOD_T.t) - groundH(x, z))
   // (LOST CITY: the reed swamp round its causeway — drags as floodwater does, off the causeway's top.)
   if (LOSTC) { const l = lcSwampLevel(x, z); return l > -1e8 ? Math.max(0, l - groundH(x, z)) : 0 }
   return 0
@@ -435,7 +444,7 @@ export function groundH(x: number, z: number): number {
   const c = Math.cos(k(47, -19, x, z) + 1.1)
   h += 3 * c * c * c * c * (0.55 + 0.45 * Math.sin(k(5, 3, x, z) + 0.4))
   h -= 5 * riverAt(x, z)
-  if (FLOOD) { const d = x - floodValleyX(z); h = h * floodDamp(d) + floodValleyH(d, z) }
+  if (FLOOD) { const w = floodSpan(z); if (w > 0) { const d = x - floodValleyX(z); h += (h * floodDamp(d) + floodValleyH(d, z) - h) * w } }
   if (LOSTC) h = lcH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
@@ -706,12 +715,15 @@ float groundH(vec2 p) {
   h += 3.0 * c * c * c * c * (0.55 + 0.45 * sin(KW(5.0, 3.0) + 0.4));
   h -= 5.0 * riverAt(p);
   ${FLOOD ? `{
-    // FLASH FLOOD's valley (the JS groundH's floodValleyH, term for term).
-    float vx = ${FV.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(TAU * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')};
-    float d = p.x - vx;
-    float chx = ${FCH.map(([a, L, ph]) => `${a.toFixed(1)} * sin(TAU * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)})`).join(' + ')};
-    float s = sin(TAU * p.y / 16000.0 + 0.8), cd = d - chx, wall = max(0.0, abs(d) - 620.0);
-    h = h * (0.3 + 0.7 * smoothstep(300.0, 950.0, abs(d))) + 0.015 * s * d - 2.5 * exp(-(cd * cd) / 40000.0) + 26.0 * (1.0 - exp(-wall / 900.0));
+    // FLASH FLOOD's valley (the JS groundH's floodValleyH, term for term), over its span only (floodSpan: none where the
+    // world's shift moves you on — an endless valley jumped hundreds of metres there, the ground under you 26 m).
+    vec2 pu = p;
+    float vw = smoothstep(-30000.0, -15000.0, pu.y) * (1.0 - smoothstep(118000.0, 133000.0, pu.y));
+    float vx = ${FV.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(TAU * pu.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')};
+    float d = pu.x - vx;
+    float chx = ${FCH.map(([a, L, ph]) => `${a.toFixed(1)} * sin(TAU * pu.y / ${L.toFixed(1)} + ${ph.toFixed(3)})`).join(' + ')};
+    float s = sin(TAU * pu.y / 16000.0 + 0.8), cd = d - chx, wall = max(0.0, abs(d) - 620.0);
+    h += (h * (0.3 + 0.7 * smoothstep(300.0, 950.0, abs(d))) + 0.015 * s * d - 2.5 * exp(-(cd * cd) / 40000.0) + 26.0 * (1.0 - exp(-wall / 900.0)) - h) * vw;
   }` : ''}
 ${LOSTC ? `{
     // LOST CITY's causeway, swamp and plazas (the JS lcH, term for term).
@@ -728,6 +740,64 @@ ${LOSTC ? `{
   h = lakeApply(p, h);
   return h + landH(p);
 }
+// (LOST CITY's and FLASH FLOOD's helpers live in the terrain chunk: the scatter includes only this one, and it keeps
+//  its ferns and litter out of the water.)
+#ifdef LOSTC
+uniform vec4 uClr[24];
+// 0 in a ruin's clearing, 1 clear of them all (a 60 m fringe).
+float lcClear(vec2 p) {
+  float k = 1.0;
+  for (int i = 0; i < 24; i++) { vec4 c = uClr[i]; if (c.z > 0.0) k *= smoothstep(c.z, c.z + 60.0, distance(p, c.xy)); }
+  return k;
+}
+// LOST CITY's stone underfoot: 1 on the causeway's top, the plazas and the ceremonial way between them (to the pyramid's
+// foot); 0.6 on the causeway's revetted sides; 0 elsewhere.
+float lcPaveG(vec2 p) {
+  float ax = abs(p.x);
+  float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
+  float k = al * (1.0 - smoothstep(${(LC.cwW - 4).toFixed(1)}, ${(LC.cwW + 2).toFixed(1)}, ax));
+  k = max(k, 0.6 * al * smoothstep(${LC.cwW.toFixed(1)}, ${(LC.cwW + 6).toFixed(1)}, ax) * (1.0 - smoothstep(${(LC.cwW + LC.cwS - 14).toFixed(1)}, ${(LC.cwW + LC.cwS).toFixed(1)}, ax)));
+  ${LC.plazas.map(([z0, z1, hx]) => `k = max(k, smoothstep(${(z0 - 60).toFixed(1)}, ${z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${z1.toFixed(1)}, ${(z1 + 60).toFixed(1)}, p.y)) * (1.0 - smoothstep(${(hx - 12).toFixed(1)}, ${hx.toFixed(1)}, ax)));`).join('\n  ')}
+  k = max(k, smoothstep(${(LC.fore[0] - 30).toFixed(1)}, ${LC.fore[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.fore[1].toFixed(1)}, ${(LC.fore[1] + 30).toFixed(1)}, p.y)) * smoothstep(${(LC.fore[2] - 10).toFixed(1)}, ${LC.fore[2].toFixed(1)}, p.x) * (1.0 - smoothstep(${LC.fore[3].toFixed(1)}, ${(LC.fore[3] + 12).toFixed(1)}, p.x)));
+  k = max(k, smoothstep(${(LC.cw1 - 200).toFixed(1)}, ${LC.cw1.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.wayEnd.toFixed(1)}, ${(LC.wayEnd + 300).toFixed(1)}, p.y)) * (1.0 - smoothstep(${(LC.wayW - 8).toFixed(1)}, ${LC.wayW.toFixed(1)}, ax)));
+  return k;
+}
+// LOST CITY's swamp (terrain.ts lcSwampLevel, the same).
+float lcSwampLevelG(vec2 p) {
+  float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
+  return al > 0.02 && abs(p.x) < ${LC.swamp.toFixed(1)} ? ${LC.swampLevel.toFixed(2)} : -1e9;
+}
+#endif
+#if defined(FLOOD) || defined(LOSTC)
+uniform vec4 uWake[10];
+// The crafts' wakes on the water (wake.ts): behind each a V of foam (±15°, out to ~320 m by how hard it runs) and a
+// churned trail down its middle. Returns the arms; the trail in \`trail\`.
+float wakeFoam(vec2 p, out float trail) {
+  float f = 0.0; trail = 0.0;
+  for (int i = 0; i < 10; i++) {
+    vec4 w = uWake[i];
+    float s = length(w.zw);
+    if (s < 0.01) continue;
+    vec2 fd = w.zw / s, d = p - w.xy;
+    float along = -dot(d, fd);
+    if (along < -6.0 || along > 320.0 * s) continue;
+    float al = max(along, 0.0), across = abs(d.x * fd.y - d.y * fd.x);
+    float fade = (1.0 - al / (320.0 * s)) * s * smoothstep(-6.0, 2.0, along);
+    float arm = 4.0 + al * 0.27, wdt = 1.6 + al * 0.03;
+    f = max(f, (1.0 - smoothstep(wdt * 0.35, wdt, abs(across - arm))) * fade);
+    trail = max(trail, (1.0 - smoothstep(2.0 + al * 0.03, 4.0 + al * 0.07, across)) * fade);
+  }
+  return f;
+}
+#endif
+#ifdef FLOOD
+uniform float uFloodT;
+// FLASH FLOOD's water level at z (terrain.ts floodLevel, the same).
+// (None off the valley's span — floodSpan: low ground out there is not flooded.)
+float floodLevelG(float z) { if (smoothstep(-30000.0, -15000.0, z) * (1.0 - smoothstep(118000.0, 133000.0, z)) < 0.5) return -1e9; return ${FL.base.toFixed(2)} + ${FL.rise.toFixed(2)} * smoothstep(${FL.t0.toFixed(1)}, ${FL.t1.toFixed(1)}, uFloodT) + ${FL.down.toFixed(2)} * clamp(z / ${FL.zDown.toFixed(1)}, 0.0, 1.0); }
+// The valley's line at z, as floodValleyX.
+float floodValleyXG(float z) { return ${FV.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+#endif
 `
 
 /** The sky's colours, shared by the sky dome, the fog on everything, and the env map. */
@@ -853,37 +923,6 @@ uniform vec3 uFlashDir;
 vec3 flashLight(vec3 d) { return vec3(0.5, 0.58, 0.78) * uFlash * (0.3 + 0.7 * pow(max(dot(d, uFlashDir), 0.0), 2.0)); }
 uniform vec4 uFires[6];
 #endif
-#ifdef LOSTC
-uniform vec4 uClr[24];
-// 0 in a ruin's clearing, 1 clear of them all (a 60 m fringe).
-float lcClear(vec2 p) {
-  float k = 1.0;
-  for (int i = 0; i < 24; i++) { vec4 c = uClr[i]; if (c.z > 0.0) k *= smoothstep(c.z, c.z + 60.0, distance(p, c.xy)); }
-  return k;
-}
-// LOST CITY's stone underfoot: 1 on the causeway's top, the plazas and the ceremonial way between them (to the pyramid's
-// foot); 0.6 on the causeway's revetted sides; 0 elsewhere.
-float lcPaveG(vec2 p) {
-  float ax = abs(p.x);
-  float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
-  float k = al * (1.0 - smoothstep(${(LC.cwW - 4).toFixed(1)}, ${(LC.cwW + 2).toFixed(1)}, ax));
-  k = max(k, 0.6 * al * smoothstep(${LC.cwW.toFixed(1)}, ${(LC.cwW + 6).toFixed(1)}, ax) * (1.0 - smoothstep(${(LC.cwW + LC.cwS - 14).toFixed(1)}, ${(LC.cwW + LC.cwS).toFixed(1)}, ax)));
-  ${LC.plazas.map(([z0, z1, hx]) => `k = max(k, smoothstep(${(z0 - 60).toFixed(1)}, ${z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${z1.toFixed(1)}, ${(z1 + 60).toFixed(1)}, p.y)) * (1.0 - smoothstep(${(hx - 12).toFixed(1)}, ${hx.toFixed(1)}, ax)));`).join('\n  ')}
-  k = max(k, smoothstep(${(LC.fore[0] - 30).toFixed(1)}, ${LC.fore[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.fore[1].toFixed(1)}, ${(LC.fore[1] + 30).toFixed(1)}, p.y)) * smoothstep(${(LC.fore[2] - 10).toFixed(1)}, ${LC.fore[2].toFixed(1)}, p.x) * (1.0 - smoothstep(${LC.fore[3].toFixed(1)}, ${(LC.fore[3] + 12).toFixed(1)}, p.x)));
-  k = max(k, smoothstep(${(LC.cw1 - 200).toFixed(1)}, ${LC.cw1.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.wayEnd.toFixed(1)}, ${(LC.wayEnd + 300).toFixed(1)}, p.y)) * (1.0 - smoothstep(${(LC.wayW - 8).toFixed(1)}, ${LC.wayW.toFixed(1)}, ax)));
-  return k;
-}
-// LOST CITY's swamp (terrain.ts lcSwampLevel, the same).
-float lcSwampLevelG(vec2 p) {
-  float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
-  return al > 0.02 && abs(p.x) < ${LC.swamp.toFixed(1)} ? ${LC.swampLevel.toFixed(2)} : -1e9;
-}
-#endif
-#ifdef FLOOD
-uniform float uFloodT;
-// FLASH FLOOD's water level at z (terrain.ts floodLevel, the same).
-float floodLevelG(float z) { return -3.0 + 3.2 * smoothstep(6.0, 44.0, uFloodT) + clamp(z / 90000.0, 0.0, 1.0); }
-#endif
 #ifdef STORM
 // The burning trees' light on the ground round them: warm, falling off over its radius.
 vec3 fireLight(vec3 p) {
@@ -969,6 +1008,7 @@ bool worldCutBand(vec3 w, vec2 fc, float a, float b) {
 bool worldCut(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.3, 0.75); }
 /** The ground itself: it has already become the planet's colour by its rim; cut only there. */
 bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
+uniform float uMapView;
 vec3 applyFog(vec3 col, vec3 wpos) {
   vec3 d = wpos - cameraPosition;
   float dist = length(d);
@@ -987,7 +1027,8 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   #ifdef BIOME_JUNGLE
   // Valley mist: a layer lying on the forest — dense low down, gone by ~200 m, so the tall crowns
   // and the karst towers stand up out of it.
-  float mist = (1.0 - exp(-dist * 0.00042)) * (1.0 - smoothstep(10.0, 200.0, wpos.y));
+  // (Not on the minimap: seen from 4 km up it was three quarters mist — MONSOON's map a pale grey sheet.)
+  float mist = (1.0 - exp(-dist * 0.00042)) * (1.0 - smoothstep(10.0, 200.0, wpos.y)) * (1.0 - uMapView);
   f = max(f, mist * 0.92);
   #endif
   return mix(col, skyColor(d / max(dist, 1e-3)), clamp(f, 0.0, 1.0));
