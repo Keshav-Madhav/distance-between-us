@@ -39,13 +39,14 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { FLOOD, FLOOD_T, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
+import { FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
+import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
@@ -55,7 +56,7 @@ import { SpaceDust } from './spacedust'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
-import { centerline, Course, COURSES, LAPS, medals, mountainGateZ, type CourseDef } from './course'
+import { centerline, Course, COURSES, LAPS, lineKm, medals, mountainGateZ, type CourseDef } from './course'
 import { AVAL_GRID, AVAL_SETTLE, Race, type Racer } from './race'
 import { RaceLine } from './raceline'
 import { ChaseCam } from './camera'
@@ -532,7 +533,10 @@ const ruinClr = LOSTC ? new RuinClearings(ruins, MOUND_U.uClr.value) : null
 if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, (a, b) => groundH(a, b), x, z, y, range, out, n)
 // FLASH FLOOD and LOST CITY's swamp: plumes and wakes (src/wake.ts); where each craft's droplets were last laid.
 const wakes = FLOOD || LOSTC ? new WakePlumes(scene) : null
+// FLASH FLOOD: stumps, snags and drift logs along the banks — what the water rises against (src/floodprops.ts).
+const floodProps = FLOOD ? new FloodProps(scene, course, courseDef.seed) : null
 const dropAt: THREE.Vector3[] = []
+const wakeAdapt: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3; vel: THREE.Vector3; speed: number; water: number; airborne: boolean; dead: boolean }[] = []
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
@@ -1261,7 +1265,7 @@ const race = new Race(course, player, {
     if (missed) { /* the speed cut and its effects: missedGate() */ }
     sound.gate(lapDone || r.passed === race.K - 1)
     // (Not the finish: it read "GATE 22/21".)
-    if (r.passed > 1 && r.passed - 1 <= race.K - 2) pop(`GATE ${r.passed - 1}/${race.K - 2}  ·  ${fmtLap(race.clock + r.penalty)}`)
+    if (r.passed > 1 && r.passed - 1 <= race.K - 2) pop(`GATE ${r.passed - 1}/${race.K - 2}  ·  ${fmtLap(race.clock + r.penalty)}`, '', 'gate')
     if (r.passed === race.K - 1) flash('FINAL GATE')
   },
   avalanche() {
@@ -2457,7 +2461,7 @@ function showCourse(): void {
     const words = d.blurb.split(' · ').map((t) => t.toLowerCase())
     const line = words.join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach') + '.'
     const laps = d.laps && d.laps > 1 ? ` · ${d.laps} laps` : ''
-    el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}</b><span class="best">${b !== null ? 'best ' + fmtLap(b) : d.km + ' km' + laps}</span><small>${line}</small>`
+    el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}</b><span class="best">${b !== null ? 'best ' + fmtLap(b) : lineKm(d) + ' km' + laps}</span><small>${line}</small>`
   })
   // (The picked course scrolled into the list's view: YAKOU's list runs past its fold, and LAST TRAIN, picked, sat
   //  under it — the UI critic.)
@@ -2660,7 +2664,7 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
   // (Gates for the whole race, as the race screen counts them: the loaded course knows exactly.)
   // (Counted as the race counts them, start and finish lines aside: the menu said 35 where the HUD said 33.)
   const gates = d === course.def ? course.cps.length - 2 : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
-  $('#tp-stats').innerHTML = cell(`${d.km} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
+  $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((turning / L) * 100)}%`, 'Turning') + cell(rmin > 20000 ? 'Straight' : `${(rmin / 1000).toFixed(1)} km`, 'Tightest') +
     (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   const best = bestOf(d.id)
@@ -2853,7 +2857,7 @@ function drawMountainPreview(d: CourseDef, xs: number[], zs: number[], arc: numb
   const gates = gateZs.length
   // (Its towers counted only when the course is loaded here; otherwise left out, not guessed.)
   const towers = d === course.def ? cell(String(course.rocks.length), 'Ice towers') : ''
-  $('#tp-stats').innerHTML = cell(`${d.km} km`, 'Downhill') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
+  $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, 'Downhill') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((M.top(0) - M.top(L)) / 100) * 100} m`, 'Descent') + cell(String((M.lips ?? []).length), 'Serac jumps') + towers +
     cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
@@ -2981,18 +2985,24 @@ $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!pa
 $('#b-again').onclick = () => { if (mode === 'hunt') startHunt(); else startRace() }
 $('#b-next').onclick = () => { pickedCourse = (COURSES.indexOf(course.def) + 1) % COURSES.length; menuMode = 'race'; menuStart() }
 $('#b-menu').onclick = () => toTitle()
-function flash(text: string): void { flashEl.textContent = text; flashT = 1.1 }
+function flash(text: string, cls = ''): void { flashEl.textContent = text; flashEl.className = cls; flashT = 1.1 }
 function warn(big: string, small: string): void {
   ;(warnEl.querySelector('.big') as HTMLElement).textContent = big
   ;(warnEl.querySelector('.small') as HTMLElement).textContent = small
   warnT = 2
 }
 function showCount(t: string): void { countEl.textContent = t; countT = 1 }
-function pop(text: string, cls = ''): void {
+function pop(text: string, cls = '', key = ''): void {
+  const box = $('#pops')
+  // (A keyed line replaces its last one — at Mach 10 a gate every ~1.3 s, and GATE 6/17 stacked half over a fading
+  //  GATE 5/17 and the place line: garbled. And never more than three.)
+  if (key) box.querySelector(`[data-k="${key}"]`)?.remove()
   const d = document.createElement('div')
   d.textContent = text
   if (cls) d.className = cls
-  $('#pops').prepend(d)
+  if (key) d.dataset.k = key
+  box.prepend(d)
+  while (box.children.length > 3) box.lastElementChild!.remove()
   setTimeout(() => d.remove(), 1700)
 }
 const fmtTime = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
@@ -3041,9 +3051,9 @@ function showResults(): void {
   $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? caughtWord() : `${ord(race.racers[0].place)} PLACE`
   const md = me0.finished && !buriedMe && !runIsReplay ? medalOf(course.def, me0.finishTime) : 0, [mg, ms, mb] = medals(course.def)
   const next = md === 3 ? '' : ` · NEXT: ${['BRONZE', 'SILVER', 'GOLD'][md]} ${fmtLap([mb, ms, mg][md])}`
-  $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ''} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>${md ? `<span class="medalbig">${medalSvg(md, 44)}<b>${['', 'BRONZE', 'SILVER', 'GOLD'][md]} TIME</b><small style="opacity:.7;margin-left:10px;letter-spacing:.12em">UNDER ${fmtLap([0, mb, ms, mg][md])}</small></span>` : 'NO MEDAL TIME'}${next}`
+  $('#over-stats').innerHTML = `${course.def.name} · ${lineKm(course.def)} KM IN ${fmtLap(race.racers[0].finishTime)}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ''} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>${md ? `<span class="medalbig">${medalSvg(md, 44)}<b>${['', 'BRONZE', 'SILVER', 'GOLD'][md]} TIME</b><small style="opacity:.7;margin-left:10px;letter-spacing:.12em">UNDER ${fmtLap([0, mb, ms, mg][md])}</small></span>` : 'NO MEDAL TIME'}${next}`
   // A replay is watched, not raced: no medal line, just that it doesn't count.
-  if (runIsReplay) $('#over-stats').innerHTML = `${course.def.name} · ${course.def.km} KM IN ${fmtLap(race.racers[0].finishTime)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>REPLAY · NOT COUNTED`
+  if (runIsReplay) $('#over-stats').innerHTML = `${course.def.name} · ${lineKm(course.def)} KM IN ${fmtLap(race.racers[0].finishTime)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>REPLAY · NOT COUNTED`
   else if (buriedMe && course.def.chase) $('#over-stats').innerHTML = `${course.def.name} · CAUGHT AT ${fmtLap(me0.buried!)} · ${(race.toGo(me0) / 1000).toFixed(1)} KM TO GO · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>OUTRUN THE TRAIN TO THE TERMINUS`
   else if (buriedMe) $('#over-stats').innerHTML = `${course.def.name} · THE AVALANCHE TOOK YOU ${(race.arcOf(me0) / 1000).toFixed(1)} KM DOWN, AT ${fmtLap(me0.buried!)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>STAY AHEAD OF THE SNOW · ${course.def.km} KM TO THE SHELF`
   // (BULLET LINE, MIRROR BAY: who won, you or the train — and by how much.)
@@ -5101,7 +5111,10 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     // (An ORBIT race: a point every 220 m for a rival, 60 for you — and brighter: they streak across the dark.)
     const airR = mode === 'race' && race.isAir
     v.trail[i].push(nozzleW, dt, airR ? (isMe ? 60 : 220) : 0)
-    v.trail[i].strength = isMe ? 0.2 + p.boost * 0.8 : airR ? 0.6 + p.boost * 0.4 : 0.16 + p.boost * 0.18
+    // (FLASH FLOOD, LOST CITY's swamp: a rival's ribbon fades while it runs in water — over the flood the coloured
+    //  strips read as road paint; its wake on the water says where it is.)
+    const wetK = (FLOOD || LOSTC) && !isMe ? 1 - 0.85 * THREE.MathUtils.smoothstep(p.water, 0.05, 0.4) : 1
+    v.trail[i].strength = (isMe ? 0.2 + p.boost * 0.8 : airR ? 0.6 + p.boost * 0.4 : 0.16 + p.boost * 0.18) * wetK
   }
   if (isMe) {
     // (Flying: from the nose's swing — the Player's yaw rate is the ground model's, never set in the air,
@@ -5663,9 +5676,12 @@ function frame(now: number): void {
   }
   if (rain) {
     const all = tier === 'low' ? 500 : tier === 'medium' ? 900 : 1400
-    const prog = FLOOD ? THREE.MathUtils.smoothstep(mode === 'race' ? race.clock : 0, 1, 28) : 1
-    rain.setCount(Math.round(all * (FLOOD ? 0.3 + 0.7 * prog : 1)))
-    rain.setBase(FLOOD ? 0.025 + 0.035 * prog : 0.012)
+    // (FLASH FLOOD: the downpour builds with the river — at 0.025→0.06 it was 1–4% on a grey sky, and the speed streaks,
+    //  ten times brighter, buried it: they are cut on this course, below.)
+    const prog = FLOOD ? THREE.MathUtils.smoothstep(mode === 'race' ? race.clock : 0, 2, 40) : 1
+    rain.setCount(Math.round(all * (FLOOD ? 0.35 + 0.65 * prog : 1)))
+    rain.setBase(FLOOD ? 0.06 + 0.16 * prog : 0.012)
+    rain.setWide(FLOOD ? 1.6 : 1)
     rain.setBeam(STORM ? 1 : 0)
     // (The camera's own motion: off your craft's, the streaks pointed wrong whenever it followed someone else.)
     camVel.copy(camera.position).sub(camPrev).divideScalar(Math.max(1e-3, realDt))
@@ -5675,14 +5691,26 @@ function frame(now: number): void {
   }
   // FLASH FLOOD: the water's level as drawn on the race clock (the sim's own: race.ts); spray off every craft in it.
   if (FLOOD) {
-    MOUND_U.uFloodT.value = mode === 'race' ? race.clock : 0
+    // (The title flies over the flood at its height mid-race, as drawn: at t 0 the menu never showed one. Only drawn — the
+    //  physics' FLOOD_T stays at 0 off a race.)
+    MOUND_U.uFloodT.value = mode === 'race' ? race.clock : mode === 'title' ? 35 : 0
     if (mode !== 'race') FLOOD_T.t = 0
   }
   // FLASH FLOOD, LOST CITY's swamp: every craft in water throws its plume and leaves its wake (src/wake.ts); and a few
   // droplets, streaked, laid along its path at a rate per metre — not per drawn frame (a chain of beads 34 m apart at
   // Mach 6, and at 120 Hz the field's spray filled the smoke pool: crash smoke vanished).
+  floodProps?.update(time)
   if (wakes) {
-    const crafts = race.racers.map((q) => q.p)
+    // (ROGUE and other replays: played back, not simulated — their water is never worked out; it is here, for the eye.)
+    const crafts = race.racers.map((q, k) => {
+      const P = q.p
+      if (!q.replay) return P
+      const o = (wakeAdapt[k] ??= { pos: P.pos, fwd: new THREE.Vector3(), right: new THREE.Vector3(), vel: P.vel, speed: 0, water: 0, airborne: false, dead: false })
+      o.pos = P.pos; o.vel = P.vel; o.speed = P.speed; o.airborne = P.airborne; o.dead = P.dead
+      o.fwd.set(Math.sin(P.heading), 0, Math.cos(P.heading)); o.right.set(Math.cos(P.heading), 0, -Math.sin(P.heading))
+      o.water = floodDepth(P.pos.x, P.pos.z)
+      return o
+    })
     wakes.update(time, camera.position, crafts)
     for (let k = 0; k < crafts.length; k++) {
       const P = crafts[k]
@@ -5797,6 +5825,7 @@ function frame(now: number): void {
   trails.update()
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
   // (Not in an ORBIT race: the sand's scour has no place up there — the skim's roar is the wind's, sound.update.)
+  if (FLOOD || LOSTC) sound.wash(mode === 'race' && !player.airborne && !player.dead ? Math.min(1, player.water * 1.2) * Math.min(1, player.speed / 900) : 0)
   if (mode === 'race' && race.isAir) sound.slide(0, 0, 0)
   else sound.slide(mode === 'title' || player.airborne ? 0 : player.drifting ? 0.4 + Math.min(0.6, Math.abs(player.slip)) : 0, player.drift / 2.6, player.spin > 0 ? player.yawRate : 0)
 
@@ -5861,7 +5890,7 @@ function frame(now: number): void {
   // (Flying, the edge streaks come in sooner — near full by Mach 3, more on the burner: the ground's
   //  rush is far below, and at 1 km Mach 3 showed only a faint trace of them.)
   const streakK = flyingNow() ? THREE.MathUtils.clamp((player.mach - 0.7) / 2.6 + (flight.burning ? 0.2 : 0), 0, 1.1) : THREE.MathUtils.clamp((player.mach - 0.8) / 4, 0, 1)
-  P.uStreak.value = play ? (cine ? 0.25 : 1) * (BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : 1) * CFG.post.streaks * streakK * (1 - space.vac) : 0
+  P.uStreak.value = play ? (cine ? 0.25 : 1) * (BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : 1) * (FLOOD ? 0.4 : 1) * CFG.post.streaks * streakK * (1 - space.vac) : 0
   P.uStreakT.value += realDt * (0.4 + player.mach * 0.45)
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
   P.uWhite.value = white * (STORM ? 0.09 : 0.45)
@@ -5894,7 +5923,9 @@ function frame(now: number): void {
   if (glare !== glareOn) { glareOn = glare; document.body.classList.toggle('glare', glare) }
   // (And inside the comet's tails: down them at its pass round the star, the two together whited out the view.)
   if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
-  P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1)
+  // (FLASH FLOOD: the day darkens as the rains set in — the sky and fog never changed, only the banners said it.)
+  const floodDark = FLOOD && mode === 'race' ? 1 - 0.2 * THREE.MathUtils.smoothstep(race.clock, 6, 44) : 1
+  P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1) * floodDark
   P.uVac.value = space.vac
   // (In vacuum the sun is a disc, not a halo; looking at it, less again — the grey veil.)
   // (ORBIT: less as the star fills the view — its surface bloomed before the exposure could stop down for it, and up
@@ -6221,7 +6252,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     const kmIn = course.pz[me.idx] / 1000
     const secs = course.def.sections
     // (Not over a wreck: WRECKED, THE RUNOUT and R · REPAIR stacked on it.)
-    while (secK < secs.length && kmIn >= secs[secK][0]) { if (kmIn - secs[secK][0] < 2 && !player.dead && !player.crashing) flash(secs[secK][1]); secK++ }
+    while (secK < secs.length && kmIn >= secs[secK][0]) { if (kmIn - secs[secK][0] < 2 && !player.dead && !player.crashing) { flash(secs[secK][1], 'sect'); if (FLOOD) sound.thunder(4500 + Math.random() * 4000, Math.random() * 2 - 1, false, secK === secs.length - 1) } secK++ }
     // (The race's top speed: the player's own record only runs with its announcer, which a race turns off — the results
     //  read "TOP SPEED MACH 0.00".)
     if (race.state === 'racing' && !me.finished) runTop = Math.max(runTop, player.mach)

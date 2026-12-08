@@ -8,7 +8,7 @@ const BOX = new THREE.Vector3(90, 60, 90)
 
 export class Rain {
   readonly mesh: THREE.Mesh
-  private readonly u: { uCam: { value: THREE.Vector3 }; uVel: { value: THREE.Vector3 }; uTime: { value: number }; uBox: { value: THREE.Vector3 }; uFlash: { value: number }; uBase: { value: number }; uBeam: { value: number } }
+  private readonly u: { uCam: { value: THREE.Vector3 }; uVel: { value: THREE.Vector3 }; uTime: { value: number }; uBox: { value: THREE.Vector3 }; uFlash: { value: number }; uBase: { value: number }; uBeam: { value: number }; uWide: { value: number } }
 
   constructor(scene: THREE.Scene, count: number) {
     // Each streak a quad: (offset in the box, which end, which side) — the shader does the rest.
@@ -29,7 +29,7 @@ export class Rain {
     g.setAttribute('aEnd', new THREE.BufferAttribute(end, 2))
     g.setIndex(idx)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
-    this.u = { uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uBox: { value: BOX.clone() }, uFlash: MOUND_U.uFlash, uBase: { value: 0.012 }, uBeam: { value: 0 } }
+    this.u = { uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uBox: { value: BOX.clone() }, uFlash: MOUND_U.uFlash, uBase: { value: 0.012 }, uBeam: { value: 0 }, uWide: { value: 1 } }
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u,
       vertexShader: /* glsl */ `
@@ -37,6 +37,7 @@ export class Rain {
         uniform vec3 uCam, uVel, uBox;
         uniform float uTime;
         uniform float uBeam;
+        uniform float uWide;
         varying float vA;
         varying float vNear;
         varying float vBeam;
@@ -52,7 +53,7 @@ export class Rain {
           vec3 dir = normalize(rel);
           vec3 a = p + dir * len * aEnd.x;
           vec3 view = normalize(a - cameraPosition);
-          vec3 side = normalize(cross(dir, view)) * (0.014 + 0.0006 * length(a - cameraPosition));
+          vec3 side = normalize(cross(dir, view)) * (0.014 + 0.0006 * length(a - cameraPosition)) * uWide;
           a += side * aEnd.y;
           vNear = 1.0 - smoothstep(10.0, 45.0, length(p - uCam));
           // In your headlights: ahead of the camera, in a narrow cone, near (THUNDERHEAD — the drops glinting in the beam).
@@ -88,6 +89,8 @@ export class Rain {
   private readonly total: number = 0
   /** How bright a streak is with no flash and nothing near (THUNDERHEAD's night: barely; FLASH FLOOD's day: more). */
   setBase(k: number): void { this.u.uBase.value = k }
+  /** The streaks' width (×): FLASH FLOOD's downpour heavier than the storm's rain. */
+  setWide(k: number): void { this.u.uWide.value = k }
   /** How much the rain in your headlights' cone shows (THUNDERHEAD's night: 1). */
   setBeam(k: number): void { this.u.uBeam.value = k }
   /** How many streaks to draw (LOW draws fewer). */

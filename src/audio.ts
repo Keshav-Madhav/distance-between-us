@@ -135,6 +135,7 @@ export class Sound {
   /** The voices cut out while silent (Gate). */
   private readonly gates: Gate[] = []
   private gBurn!: Gate; private gSlide!: Gate; private gSizzle!: Gate; private gBreath!: Gate; private gBrake!: Gate
+  private washG!: GainNode; private washF!: BiquadFilterNode; private hullG!: GainNode; private gWash!: Gate; private gRumble!: Gate
   /** AVALANCHE: the snow's roar at your back — the deep rumble and the powder's hiss. */
   private gAval!: Gate; private gAvalH!: Gate; private avalG!: GainNode; private avalHG!: GainNode
   private gLock!: Gate; private gBass!: Gate; private gPad!: Gate; private gScrape: Gate | null = null; private gBurnS: Gate | null = null
@@ -346,6 +347,18 @@ export class Sound {
     const cr2 = ctx.createBufferSource(); cr2.buffer = this.crackle; cr2.loop = true; cr2.playbackRate.value = 1.7; cr2.start(0, Math.random() * 3)
     cr2.connect(this.sizzleF).connect(this.sizzleG).connect(this.sfx)
     this.gSizzle = this.gated(this.sizzleG, this.sizzleG, this.sfx)
+    // Water (FLASH FLOOD, LOST CITY's swamp): the hiss of the spray thrown off the hull, rising with how deep and how
+    // fast it runs, and the hull's low rumble. (Losing 12–40% of your speed a second in silence felt like lag.)
+    this.washF = ctx.createBiquadFilter(); this.washF.type = 'bandpass'; this.washF.frequency.value = 1600; this.washF.Q.value = 0.7
+    this.washG = ctx.createGain(); this.washG.gain.value = 0
+    const washAM = ctx.createGain(); washAM.gain.value = 1
+    wob(washAM.gain, 6.5, 0.25)
+    loop(this.noise).connect(this.washF).connect(washAM).connect(this.washG).connect(this.sfx)
+    this.gWash = this.gated(this.washG, this.washG, this.sfx)
+    const rumF = ctx.createBiquadFilter(); rumF.type = 'lowpass'; rumF.frequency.value = 140
+    this.hullG = ctx.createGain(); this.hullG.gain.value = 0
+    loop(this.brown).connect(rumF).connect(this.hullG).connect(this.sfx)
+    this.gRumble = this.gated(this.hullG, this.hullG, this.sfx)
     // World.
     this.windF = ctx.createBiquadFilter(); this.windF.type = 'lowpass'; this.windF.frequency.value = 600
     const windH = ctx.createBiquadFilter(); windH.type = 'highpass'; windH.frequency.value = 160
@@ -1393,6 +1406,15 @@ export class Sound {
     aim(this.sizzleF.frequency, 1400 + charge * 4200, t, 0.1)
     // Spinning: the engine note wows with the rotation (the exhaust swings toward and away from you).
     this.toneWob.gain.setTargetAtTime(spinYaw ? 9 + Math.min(220, Math.abs(spinYaw) * 40) : 9, t, 0.05)
+  }
+
+  /** Running in water: `level` 0–1 (its depth and speed). */
+  wash(level: number): void {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    this.gWash.level(level * 0.8); aim(this.washG.gain, level * 0.8, t, 0.08)
+    aim(this.washF.frequency, 1100 + level * 1500, t, 0.1)
+    this.gRumble.level(level * 1.1); aim(this.hullG.gain, level * 1.1, t, 0.12)
   }
 
   /** The drift charge reaching a level: a heavy thunk and a bright ring rising with the level. */
