@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { CFG } from './config'
 import { NOISE_TEX } from './shaders'
-import { BIOME, STORM } from './terrain'
+import { BIOME, BLACKI, STORM } from './terrain'
 
 /** A grade per world: shadow tint, highlight tint, saturation, black lift. */
 const GRADE = BIOME === 'ice'
@@ -189,7 +189,7 @@ const FINAL = {
         // (Mostly below the horizon, where the ground rushes: across the sky they were clutter.)
         edge *= mix(0.35, 1.0, smoothstep(-0.1, 0.15, -da.y));
         float sk = thin * dash * on * edge * uStreak;
-        ${STORM
+        ${STORM || BLACKI
           // (THUNDERHEAD's night: brightening what's there, nothing added — the fixed lift made the streaks the brightest
           //  thing in the frame, a grey haze over 40% of it, and the rain was lost among them.)
           ? 'c = mix(c, c * 1.5, clamp(sk * 0.6, 0.0, 0.3));'

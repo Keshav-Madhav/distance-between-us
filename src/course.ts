@@ -5,7 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, bvLineX, cfLineX, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
+import { BIOME, biLineX, bvLineX, cfLineX, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -1018,6 +1018,29 @@ export const AURORA: CourseDef = {
   sections: [],
 }
 
+/** BLACK ICE (docs/BLACKICE.md): POLAR SHELF at night under an aurora storm — down the shore onto a lake of clear black
+ *  ice, over its pressure ridges, under the storm's corona among the bergs frozen in it, through the narrows to the far
+ *  shore (terrain.ts BI, src/blackice.ts). */
+export const BLACK_ICE: CourseDef = {
+  id: 'blackice',
+  name: 'BLACK ICE',
+  blurb: 'SPRINT · OUT ONTO THE CLEAR ICE · UNDER AN AURORA STORM · OVER THE PRESSURE RIDGES · THROUGH THE NARROWS',
+  clearance: 500,
+  ribbons: true,
+  runoff: 20000,
+  km: 66,
+  xAt: biLineX,
+  gateEvery: 5000,
+  // (The pressure ridges are its ramps — ridges in the ground, terrain.ts biRidges — not the course's mounds.)
+  jumps: [],
+  whoops: [],
+  padEvery: 8000,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 293,
+  sections: [[1, 'THE SHORE'], [7, 'THE BLACK ICE'], [20.5, 'THE PRESSURE RIDGES'], [34, 'THE CORONA'], [50, 'THE NARROWS'], [61, 'THE FAR SHORE']],
+}
+
 /** AVALANCHE — POLAR SHELF's mountain (docs/AVALANCHE.md): a 150 km downhill sprint from just under the summit
  *  ridge to the shelf, with an avalanche loosed behind the grid at GO. The cornice, the couloir (a steep chute),
  *  the terraces (six serac steps you fly off), the icefall (ice towers to weave) and the runout onto the shelf.
@@ -1226,7 +1249,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, DAWN_BALLOONS, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, BLACK_ICE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, DAWN_BALLOONS, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

@@ -30,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', ejecta: 'lava', sulphur: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', giants: 'forest', balloons: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', lostcity: 'jungle', cloudforest: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', blackice: 'ice', caldera: 'lava', ejecta: 'lava', sulphur: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', giants: 'forest', balloons: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', lostcity: 'jungle', cloudforest: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -59,7 +59,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
-const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '')
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -110,7 +110,8 @@ export function riverAt(x: number, z: number): number {
   if (BIOME === 'lava') return (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m) * (SULPH ? smooth(1.05, 1.25, suT(x, z)) : 1)
   // (VERDANT: rivers, a bit wider than the desert's beds — and MONSOON's.)
   if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : r }
-  return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
+  // (BLACK ICE: none on its lake — its ice is its own.)
+  return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
 }
 
 /**
@@ -134,6 +135,12 @@ export const MOUND_U = {
   // THUNDERHEAD's lightning (src/storm.ts): how bright the flash is now (0 … ~1.5) and which way the strike is from the
   // camera — every material that takes these lights with it (the sky, the fog and mist, the ground, the clouds).
   uFlash: { value: 0 },
+  // BLACK ICE (src/blackice.ts): the storm (x how bright, y the corona overhead, z a surge, w the race clock); the aurora's
+  // light on the ground (rgb); the ringing cracks running through the ice now (x, z, angle, start; length, speed, seed, —).
+  uBiStorm: { value: new Vector4(1, 0, 0, 0) },
+  uBiAur: { value: new Vector3() },
+  uBiCrack: { value: Array.from({ length: 8 }, () => new Vector4()) },
+  uBiCrackB: { value: Array.from({ length: 8 }, () => new Vector4()) },
   uFlashDir: { value: new Vector3(0, 1, 0) },
   // …and its burning trees' light on the ground (src/stormtrees.ts): x, z, intensity, radius (m) — up to six.
   uFires: { value: Array.from({ length: 6 }, () => new Vector4()) },
@@ -588,6 +595,58 @@ export function giRiverK(x: number, z: number): number {
   const [z0, z1, R] = GI.hollow
   return 1 - (1 - smooth(z1, z1 + 300, z)) * smooth(z0 - 300, z0, z) * (1 - smooth(R + 60, R + 220, Math.abs(x - giLineX(z))))
 }
+
+/** BLACK ICE (docs/BLACKICE.md): a lake of clear ice along the line `biLineX` — flat at `level` over `span` (z: its near
+ *  shore's foot to its far shore's), `half` m either side, narrowing to `narrow` through THE NARROWS (z from, z to, half),
+ *  its shores `shoreZ` / `shoreW` m of slope (≤ 2%: a steeper shore is a ramp at Mach 10); the narrows' banks rising
+ *  `banks` m beyond. Pressure ridges across it (z, height, half-length across, radius along): ramps — a berm, and past
+ *  its crest an open lead (the course mounds' launching shape: GIANTS' fallen giants), the slabs heaped on it off the
+ *  line (src/blackice.ts). */
+export const BLACKI = COURSE_ID === 'blackice'
+export const BI = {
+  span: [7000, 61000] as [number, number],
+  shoreZ: 2500,
+  level: -26,
+  half: 4800,
+  narrow: [49000, 52500, 1350] as [number, number, number],
+  shoreW: 1500,
+  // (High: at 160 m over 2.7 km the narrows read as open lake.)
+  banks: 420,
+  // (11.5 km apart and ~30 m: off ridges 6.5 km apart at 34–36 m the field flew 2.2–3.6 s, up to 10.5 km — half of it
+  //  landing on the second ridge, the rest over it.)
+  ridges: [[21500, 30, 3200, 85], [33000, 31, 3200, 85]] as [number, number, number, number][],
+}
+const BI_LINE: readonly [number, number, number][] = [[900, 36000, 0.8], [200, 10000, 2.4]]
+/** BLACK ICE's line x(z) (zero at z 0). */
+export function biLineX(z: number): number { let x = 0; for (const [a, L, ph] of BI_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+/** The lake's half-width at z (m). */
+export function biHalf(z: number): number { const n = smooth(BI.narrow[0], BI.narrow[1], z); return (BI.half + 700 * Math.sin((TAU * z) / 13000 + 1.1)) * (1 - n) + BI.narrow[2] * n }
+/** How much of the lake a point is in (0 above its shore … 1 on the ice). */
+export function biLake(x: number, z: number): number {
+  const along = smooth(BI.span[0] - BI.shoreZ, BI.span[0], z) * (1 - smooth(BI.span[1], BI.span[1] + BI.shoreZ, z))
+  if (along <= 0) return 0
+  const hw = biHalf(z)
+  return along * (1 - smooth(hw, hw + BI.shoreW, Math.abs(x - biLineX(z))))
+}
+/** THE NARROWS' weight at z (its banks rise from it). */
+const biNarrowK = (z: number) => smooth(BI.narrow[0] - 2000, BI.narrow[1], z) * (1 - smooth(BI.span[1] + BI.shoreZ, BI.span[1] + BI.shoreZ + 4000, z))
+/** The pressure ridges over the ice (m): a berm across the line, an open lead past its crest, its ends tapering. */
+export function biRidges(x: number, z: number): number {
+  let add = 0
+  const d = Math.abs(x - biLineX(z))
+  for (const [rz, H, half, r] of BI.ridges) {
+    const dz = z - rz
+    if (dz > r * 3 || dz < -r * 3) continue
+    const u = dz / r, q = (dz - 60) / 55
+    add += (H * Math.exp(-u * u) - 26 * Math.exp(-q * q)) * (1 - smooth(half * 0.8, half, d))
+  }
+  return add
+}
+function biH(x: number, z: number, h: number): number {
+  const w = biLake(x, z), nk = biNarrowK(z)
+  if (nk > 0) { const hw = biHalf(z), d = Math.abs(x - biLineX(z)); h += BI.banks * nk * smooth(hw + BI.shoreW * 0.5, hw + BI.shoreW + 300, d) }
+  return h + (BI.level - h) * w + biRidges(x, z)
+}
 /** The fallen giants' ridges over the ground (m): a log's round top across the line, its ends tapering into the floor. */
 function giLogs(x: number, z: number): number {
   let add = 0
@@ -678,6 +737,7 @@ export function groundH(x: number, z: number): number {
   if (SULPH) h = suH(x, z, h)
   if (GIANTS) h += giLogs(x, z)
   if (BALLOONS) h = bvH(x, z, h)
+  if (BLACKI) h = biH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
@@ -776,6 +836,21 @@ float cfSpanG(float z) { return smoothstep(-20000.0, -8000.0, z) * (1.0 - smooth
 ${BALLOONS ? `// DAWN BALLOONS: the valley (terrain.ts bvLineX, bvRise, bvH, the same).
 float bvLineXG(float z) { return ${BV_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float bvRiseG(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z); }` : ''}
+${BLACKI ? `// BLACK ICE: the lake (terrain.ts biLineX, biHalf, biLake, biRidges, biH — the same).
+float biLineXG(float z) { return ${BI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+float biHalfG(float z) { float n = smoothstep(${BI.narrow[0].toFixed(1)}, ${BI.narrow[1].toFixed(1)}, z); return (${BI.half.toFixed(1)} + 700.0 * sin(6.2831853 * z / 13000.0 + 1.1)) * (1.0 - n) + ${BI.narrow[2].toFixed(1)} * n; }
+float biLakeG(vec2 p) {
+  float along = smoothstep(${(BI.span[0] - BI.shoreZ).toFixed(1)}, ${BI.span[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${BI.span[1].toFixed(1)}, ${(BI.span[1] + BI.shoreZ).toFixed(1)}, p.y));
+  if (along <= 0.0) return 0.0;
+  float hw = biHalfG(p.y);
+  return along * (1.0 - smoothstep(hw, hw + ${BI.shoreW.toFixed(1)}, abs(p.x - biLineXG(p.y))));
+}
+float biNarrowKG(float z) { return smoothstep(${(BI.narrow[0] - 2000).toFixed(1)}, ${BI.narrow[1].toFixed(1)}, z) * (1.0 - smoothstep(${(BI.span[1] + BI.shoreZ).toFixed(1)}, ${(BI.span[1] + BI.shoreZ + 4000).toFixed(1)}, z)); }
+float biRidgesG(vec2 p) {
+  float add = 0.0, d = abs(p.x - biLineXG(p.y));
+  ${BI.ridges.map(([rz, H, half, r]) => `{ float dz = p.y - ${rz.toFixed(1)}; if (abs(dz) < ${(r * 3).toFixed(1)}) { float u = dz / ${r.toFixed(1)}, q = (dz - 60.0) / 55.0; add += (${H.toFixed(1)} * exp(-u * u) - 26.0 * exp(-q * q)) * (1.0 - smoothstep(${(half * 0.8).toFixed(1)}, ${half.toFixed(1)}, d)); } }`).join('\n  ')}
+  return add;
+}` : ''}
 ${GIANTS ? `// GIANTS: the line and the fallen giants' ridges (terrain.ts giLineX, giLogs, the same); where the sun's shafts land.
 uniform vec4 uShaft[16];
 float giShaftG(vec2 p) { float l = 0.0; for (int i = 0; i < 16; i++) { vec4 s = uShaft[i]; if (s.w < 0.5) continue; vec2 d = (p - s.xy) / vec2(s.z, s.z * 1.8); l = max(l, 1.0 - smoothstep(0.55, 1.0, length(d))); } return l; }
@@ -817,6 +892,7 @@ float riverAt(vec2 p) {
   float c = sin(KW(7.0, 17.0) + 0.4 + 0.9 * sin(KW(23.0, -5.0) + 2.0) + 0.5 * sin(KW(-13.0, 29.0) + 1.0));
   float m = 0.5 + 0.5 * sin(KW(4.0, -3.0) + 0.7) * cos(KW(2.0, 5.0) + 0.2);
   #if defined(BIOME_ICE)
+  ${BLACKI ? `{ float r = (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m); if (r > 0.0) r *= 1.0 - biLakeG(p); return r; }` : ''}
   return (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m);
   #elif defined(BIOME_LAVA)
   return (1.0 - smoothstep(0.04, 0.36, abs(c))) * smoothstep(0.25, 0.5, m)${SULPH ? ' * smoothstep(1.05, 1.25, suTG(p))' : ''};
@@ -1039,6 +1115,12 @@ ${BALLOONS ? `{
     float wl = smoothstep(${BV.floor.toFixed(1)}, ${(BV.floor + BV.wallW).toFixed(1)}, d);
     h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * (bvRiseG(p.y) + ${BV.wall.toFixed(1)} * wl * wl * (3.0 - 2.0 * wl));
   }` : ''}
+${BLACKI ? `{
+    // BLACK ICE's lake, the narrows' banks, the pressure ridges (the JS biH).
+    float w = biLakeG(p), nk = biNarrowKG(p.y);
+    if (nk > 0.0) { float hw = biHalfG(p.y); h += ${BI.banks.toFixed(1)} * nk * smoothstep(hw + ${(BI.shoreW * 0.5).toFixed(1)}, hw + ${(BI.shoreW + 300).toFixed(1)}, abs(p.x - biLineXG(p.y))); }
+    h = h + (${BI.level.toFixed(1)} - h) * w + biRidgesG(p);
+  }` : ''}
 ${SULPH ? `{
     // SULPHUR SPRINGS' basin and its lakes (the JS suH).
     float t = suTG(p);
@@ -1202,6 +1284,9 @@ const LIGHTS: Record<string, Light> = {
   // YAKOU: night always — a dark violet sky, a horizon glowing magenta with the city's light. Its star is under the
   // horizon (the city is on the world's night side: ORBIT's view of it agrees — src/space.ts climbing out).
   yakou: { zenith: [0.006, 0.004, 0.02], horizon: [0.1, 0.035, 0.17], haze: [0.36, 0.08, 0.3], sunDir: [0.28, -0.42, 0.86], fogK: 0.00007, sunCol: [0.02, 0.018, 0.025], tint: [1.0, 0.9, 1.05] },
+  // BLACK ICE: POLAR SHELF at night under an aurora storm — the sun far under the horizon, a black sky, clear air; the
+  // aurora the light (MOUND_U.uBiAur: on the snow, the ice, the craft), the haze a faint green where it lights the air.
+  blackice: { zenith: [0.002, 0.004, 0.012], horizon: [0.022, 0.04, 0.06], haze: [0.03, 0.06, 0.058], sunDir: [0.4, -0.32, -0.85], fogK: 0.000034, sunCol: [0.02, 0.028, 0.032], tint: [0.86, 0.97, 1.0] },
   // (Fog a little thicker: the far glacier blocks sink into the lilac air, not painted boxes — the world critic.)
   polar: { zenith: [0.006, 0.014, 0.05], horizon: [0.17, 0.21, 0.38], haze: [0.78, 0.48, 0.52], sunDir: [0.6, 0.04, -0.8], fogK: 0.00008, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
   // ICEFALL: its own light — alpenglow, the sun just over the ridges from the other side, the snow rose and the sky
@@ -1211,7 +1296,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', blackice: 'blackice', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -1236,7 +1321,7 @@ const BASE_LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.no
 export const LIGHT: Light = SUN_EL === null || CITY ? BASE_LIGHT : lightAt(BASE_LIGHT, SUN_EL)
 /** 1 by day; arriving by night, the day left at this sun's height (0 at the blue hour, 1 from 10° up). */
 export const DAYK: number = (() => {
-  if (CITY || STORM) return 0
+  if (CITY || STORM || COURSE_ID === 'blackice') return 0
   if (SUN_EL === null) return 1
   const [x, y, z] = LIGHT.sunDir, e = (Math.asin(y / Math.hypot(x, y, z)) * 180) / Math.PI, t = Math.min(1, Math.max(0, (e + 6) / 16))
   return t * t * (3 - 2 * t)
@@ -1304,6 +1389,44 @@ vec3 fireLight(vec3 p) {
 #endif
 #ifdef BIOME_ICE
 uniform float uAurT;
+#ifdef BLACKI
+uniform vec4 uBiStorm;
+uniform vec3 uBiAur;
+/** BLACK ICE's storm: the polar curtains, more of them, lower, brighter and quicker, a magenta hem on the brightest folds
+ *  and red high up; at its peak (uBiStorm.y) the corona overhead — rays converging on the magnetic zenith. */
+vec3 aurora(vec3 d) {
+  if (d.y < 0.02) return vec3(0.0);
+  // (Whole-number azimuth frequencies only: atan wraps at ±π — see the polar aurora below.)
+  float az = atan(d.x, d.z), t = uAurT * 0.11;
+  vec3 acc = vec3(0.0);
+  for (int k = 0; k < 4; k++) {
+    float fk = float(k);
+    float base = 0.11 + fk * 0.085 + 0.07 * sin(az * (2.0 + fk) + t * (1.0 + fk * 0.6)) + 0.04 * sin(az * 5.0 - t * 1.7 + fk * 2.0) + 0.018 * sin(az * 13.0 + t * 2.6 + fk);
+    float above = d.y - base;
+    float curtain = smoothstep(-0.02, 0.03, above) * exp(-max(above, 0.0) * (3.0 + fk * 1.4));
+    float ph = az * 61.0 + 7.0 * sin(az * 4.0 + t + fk) + 3.0 * sin(az * 11.0 - t * 0.9);
+    float rays = 0.45 + 0.55 * smoothstep(0.0, 1.0, abs(sin(ph * 0.6) * sin(az * 17.0 - t * 1.4 + fk * 1.3 + 2.0 * sin(az * 6.0))));
+    float dens = smoothstep(0.25, 0.9, 0.5 + 0.5 * sin(az * 2.0 + t * 0.9 + fk * 1.7) * sin(az * 1.0 - t * 0.6 + fk));
+    vec3 col = mix(vec3(0.12, 1.0, 0.42), vec3(0.9, 0.1, 0.3), smoothstep(0.1, 0.42, above));
+    // (The hem: a storm's brightest folds go magenta along their lower edge.)
+    col += vec3(1.0, 0.25, 0.75) * smoothstep(0.015, -0.01, above) * smoothstep(0.6, 0.95, dens) * (0.4 + uBiStorm.z);
+    acc += col * curtain * rays * dens * (1.0 - fk * 0.16);
+  }
+  // The corona: rays from all round converging overhead, turning slowly, a dark eye at their centre.
+  if (uBiStorm.y > 0.001) {
+    vec3 mz = normalize(vec3(0.12, 1.0, 0.18));
+    float cz = dot(d, mz);
+    if (cz > 0.2) {
+      vec3 e1 = normalize(cross(mz, vec3(1.0, 0.0, 0.0))), e2 = cross(mz, e1);
+      float phi = atan(dot(d, e2), dot(d, e1)), r = acos(clamp(cz, -1.0, 1.0));
+      float rr = pow(0.5 + 0.5 * sin(phi * 23.0 + 3.0 * sin(phi * 5.0 + t) + t * 0.6), 3.0) * (0.45 + 0.55 * sin(phi * 9.0 - t * 1.3 + 1.0) * sin(phi * 4.0 + t * 0.4));
+      float band = smoothstep(0.04, 0.22, r) * (1.0 - smoothstep(0.55, 1.15, r));
+      acc += mix(vec3(0.2, 1.0, 0.5), vec3(0.85, 0.2, 0.65), smoothstep(0.08, 0.6, r)) * max(rr, 0.0) * band * uBiStorm.y * 1.1;
+    }
+  }
+  return acc * uBiStorm.x * (1.0 + uBiStorm.z) * smoothstep(0.02, 0.1, d.y);
+}
+#else
 /** Aurora curtains: a bright wavy lower edge fading upward, fine vertical rays, green into magenta. */
 vec3 aurora(vec3 d) {
   if (d.y < 0.05) return vec3(0.0);
@@ -1330,6 +1453,7 @@ vec3 aurora(vec3 d) {
   float swell = 0.55 + 0.45 * sin(cameraPosition.x * 0.00011 + 1.3) * sin(cameraPosition.z * 0.00009 + 0.4);
   return acc * 0.9 * swell * smoothstep(0.05, 0.16, d.y);
 }
+#endif
 #endif
 #ifdef BIOME_CITY
 // YAKOU: the haze takes the district's colour (src/world.ts sets it from where the camera is; 0 = downtown's own, and

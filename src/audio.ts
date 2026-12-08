@@ -44,7 +44,7 @@ export const TRACKS: Record<string, { name: string; file: string; climax?: strin
 /** Above the air (FREE ROAM) and in ORBIT the score becomes this. */
 const SPACE_TRACK = 'space-adventure'
 /** Each course's own track (AUTO). */
-export const COURSE_TRACK: Record<string, string> = { avalanche: 'hyperflight', sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', ejecta: 'fever-stadium', sulphur: 'cool-city', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', thunderhead: 'darkness-road', flashflood: 'hyperflight', lostcity: 'sky-trance', cloudforest: 'sky-blue-street', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', giants: 'sky-trance', balloons: 'sky-blue-street', orbit: 'space-adventure' }
+export const COURSE_TRACK: Record<string, string> = { avalanche: 'hyperflight', sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', ejecta: 'fever-stadium', sulphur: 'cool-city', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', thunderhead: 'darkness-road', flashflood: 'hyperflight', lostcity: 'sky-trance', cloudforest: 'sky-blue-street', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', giants: 'sky-trance', balloons: 'sky-blue-street', blackice: 'sky-trance', orbit: 'space-adventure' }
 /** Each world's menu music, rotating: a fresh one (not heard lately) each time you come to the menu or back to the world,
  *  and the next every ~2.5 min while you stay. (It was one of three tracks for every world, picked once a page load —
  *  the player, 2026-12-06: "it always played the same one… even in menu music should be map specific but also
@@ -835,6 +835,29 @@ export class Sound {
       this.thump(t + 0.03, 70, 28, 1.3, 1.0 * k, pn)
     }
     this.burst(t + (dist < 1800 || close ? 0.15 : 0.0), 3.6 + Math.min(2, dist / 4000), 'lowpass', dist < 1800 || close ? 420 : 260, 42, (dist < 1800 || close ? 1.2 : 0.75) * k, 1.2, pn, 0.08)
+  }
+
+  /** BLACK ICE (src/blackice.ts): the ice ringing as a crack runs through it dist m away — the sound of clear lake ice: a
+   *  falling "pew" (the high frequencies through the ice first, then the low: a dispersive chirp), a ping as it breaks, and
+   *  the lake's long ring after it. (Not late by the distance: through the ice it arrives almost at once.) */
+  iceSing(dist: number, pan = 0, big = false): void {
+    if (!this.ctx) return
+    const ctx = this.ctx, t = ctx.currentTime + 0.02, k = (1 / (1 + dist / 2600)) * (big ? 1.2 : 1)
+    const pn = ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); pn.connect(this.sfx)
+    // The ping: a sharp glassy tick.
+    this.burst(t, 0.05, 'highpass', 6500, 3000, 0.35 * k, 0.9, pn, 0.001)
+    // The chirp: two or three falls, each a little later and lower (the echoes off the lake's bed and shores).
+    const falls = big ? 3 : 2
+    for (let i = 0; i < falls; i++) {
+      const t0 = t + i * (0.09 + 0.05 * Math.random()), f0 = (4200 + Math.random() * 1800) / (1 + i * 0.5), dur = 0.35 + 0.25 * Math.random() + i * 0.15
+      const o = ctx.createOscillator(); o.type = 'sine'
+      o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f0 * 0.06, t0 + dur)
+      const g = ctx.createGain(); this.env(g, t0, (0.22 / (1 + i * 0.6)) * k, 0.004, dur)
+      o.connect(g); g.connect(pn); g.connect(this.verbIn)
+      o.start(t0); o.stop(t0 + dur + 0.05)
+    }
+    // A low thrum under it: the sheet itself.
+    this.thump(t + 0.01, 120, 55, 0.7, 0.25 * k, pn)
   }
 
   /** THUNDERHEAD: a storm tree hitting the ground dist m away — a deep boom and the crash of its crown. */

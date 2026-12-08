@@ -461,6 +461,9 @@ vec3 scPos; float scS; float scA; float scT;`
         #ifdef CFOREST
         if (uK4.z > 0.5) scS *= 1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, scPos.y);
         #endif
+        #ifdef BLACKI
+        scS *= 1.0 - step(0.02, biLakeG(xz)); // (BLACK ICE: nothing on the clear ice — it is the floor of a mirror)
+        #endif
         #ifdef SULPH
         // (SULPHUR SPRINGS: nothing on its lakes; in its basin only its own kinds.)
         { float t = suTG(xz); scS *= step(gSuDepth, -0.3) * (uK4.w > 0.5 ? step(1.05, t) : 1.0) * (1.0 - step(0.58, t) * step(t, 1.0) * step(xz.y, ${(SU.cz - 5000).toFixed(1)})); } // (none on the stair: rocks lay on its pools)
@@ -580,6 +583,9 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             }
             float gy = keep > 0.0 ? groundH(xz) - 0.04 : -1e4;
             keep *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
+            #ifdef BLACKI
+            keep *= 1.0 - step(0.02, biLakeG(xz)); // (nor on BLACK ICE's clear ice)
+            #endif
             #ifdef FLOOD
             keep *= 1.0 - smoothstep(-0.05, 0.25, floodLevelG(xz.y) - gy); // (nor under the flood)
             #endif

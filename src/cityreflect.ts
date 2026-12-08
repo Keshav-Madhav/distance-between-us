@@ -1,7 +1,8 @@
 // YAKOU's wet streets mirror the city: its towers and signs drawn a second time from a camera mirrored under the
 // street (y = 0), small, into a texture the street's shader reads where it is wet (src/world.ts cityGround) — the
 // Reflector's way (three/addons/objects/Reflector.js), for the city's own meshes only (layer CITY_LAYER). Off on LOW
-// and MEDIUM: there the street shows the sky's glow alone.
+// and MEDIUM: there the street shows the sky's glow alone. (BLACK ICE's lake mirrors the same way, about its level:
+// the craft, the rivals, the gates, the bergs — src/world.ts BI_GROUND.)
 import * as THREE from 'three'
 
 /** The layer the city's meshes are on (as well as the default): the mirror camera draws only it. */
@@ -23,7 +24,8 @@ export class CityMirror {
   private rt: THREE.WebGLRenderTarget | null = null
   on = false
 
-  constructor() { this.cam.layers.set(CITY_LAYER); this.cam.layers.enable(0) }
+  /** planeY: the mirror's height (the street's 0; BLACK ICE's lake level). */
+  constructor(readonly planeY = 0) { this.cam.layers.set(CITY_LAYER); this.cam.layers.enable(0) }
 
   setOn(on: boolean): void {
     this.on = on
@@ -33,11 +35,11 @@ export class CityMirror {
 
   /** world: its group's own things (the ground, the sky, the clouds) are hidden while the mirror draws — keep (the city, its trains)
    *  stays; everything else in the scene (your craft, the rivals, the gates, the trails) is mirrored too. */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, world?: THREE.Object3D, keep: THREE.Object3D[] = []): void {
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, world?: THREE.Object3D, keep: THREE.Object3D[] = [], active = true): void {
     if (!this.on) return
     camPos.setFromMatrixPosition(camera.matrixWorld)
-    // (Under the street — a crater's floor: nothing to mirror.)
-    if (camPos.y <= 0.5) { CITY_REFL_U.uCityReflOn.value = 0; return }
+    // (Under the street — a crater's floor: nothing to mirror. Away from it — BLACK ICE off its lake: none drawn.)
+    if (camPos.y <= this.planeY + 0.5 || !active) { CITY_REFL_U.uCityReflOn.value = 0; return }
     CITY_REFL_U.uCityReflOn.value = 1
     const buf = renderer.getDrawingBufferSize(new THREE.Vector2())
     // (Half the screen's pixels across, at most 1280: blurred by the street's roughness anyway.)
@@ -48,11 +50,12 @@ export class CityMirror {
       this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
       CITY_REFL_U.tCityRefl.value = this.rt.texture
     }
-    // The camera mirrored in the plane y = 0.
-    view.set(camPos.x, -camPos.y, camPos.z)
+    // The camera mirrored in the plane y = planeY.
+    const Y2 = 2 * this.planeY
+    view.set(camPos.x, Y2 - camPos.y, camPos.z)
     rot.extractRotation(camera.matrixWorld)
     look.set(0, 0, -1).applyMatrix4(rot).add(camPos)
-    target.set(look.x, -look.y, look.z)
+    target.set(look.x, Y2 - look.y, look.z)
     const c = this.cam
     c.position.copy(view)
     c.up.set(0, 1, 0).applyMatrix4(rot).reflect(N)

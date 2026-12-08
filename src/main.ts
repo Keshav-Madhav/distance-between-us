@@ -36,16 +36,17 @@ import { Sound } from './audio'
 import { Input } from './input'
 import { Post } from './post'
 import { Scatter, SCATTER_SLICES } from './scatter'
-import { LOD, drainSwaps, setLodMid } from './lod'
+import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, bvRise, CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, BLACKI, bvRise, CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
+import { isletGeometry, layoutBergs, layoutCracks, layoutIslets, onLake, ridgeSlabs, stormAt, syncCracks } from './blackice'
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
@@ -508,7 +509,7 @@ const ruins = LOSTC ? layoutRuins(course, courseDef.seed) : []
 // (And the swamp either side of the causeway open water: no landform, no tree in it.)
 const inRuin0 = LOSTC ? ruinOff(ruins) : null
 // (CLOUD FOREST: nothing tall on the ridge's open top either — terrain.ts cfTop.)
-const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : SULPH ? (x: number, z: number, _r: number) => suT(x, z) < 1.15 : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
+const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : SULPH ? (x: number, z: number, _r: number) => suT(x, z) < 1.15 : BLACKI ? onLake : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
 const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
   if (!clearAt(x, z, r)) return false
   const B = course.box, m = 3000
@@ -554,6 +555,12 @@ let sulphurSteam: SteamColumns | null = null
 let groveShafts: Shafts | null = null
 const shaftPick: [number, number][] = []
 let balloonsView: BalloonsView | null = null
+// BLACK ICE: the cracks that ring through the ice (by the race clock), the clock last frame (to ring each as it starts), the
+// hemisphere's own sky colour (the aurora's light is added to it).
+const iceCracks = BLACKI ? layoutCracks(courseDef.seed) : []
+let iceClock = -1e9
+let hemiBase: THREE.Color | null = null
+const iceC = new THREE.Color()
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
@@ -659,6 +666,37 @@ if (course.def.mountain) {
   patchStandard(baskMat, { shadow: true })
   balloonsView = new BalloonsView(scene, list, envMat, baskMat)
   world.ruinsNear = (x, z, y, range, out, n) => balloonsNear(list, () => race.clock, x, z, y, range, out, n)
+} else if (BLACKI) {
+  // BLACK ICE (src/blackice.ts): the bergs frozen into the lake (solid near the line), the slabs heaped on the pressure
+  // ridges off it, THE NARROWS' islets of black rock and snow.
+  world.addFixed(course.rocks)
+  // (Their ice lit from within a little and edged by the aurora: in the serac's own material at night they were flat
+  //  navy cut-outs.)
+  const bergMat = new THREE.MeshStandardMaterial({ color: 0xe4f2ff, roughness: 0.3, metalness: 0, flatShading: true })
+  patchStandard(bergMat, { ice: true, serac: true, shadow: true, detail: true })
+  patchLodDither(bergMat)
+  {
+    const prev = bergMat.onBeforeCompile
+    bergMat.onBeforeCompile = (sh, r) => {
+      prev.call(bergMat, sh, r)
+      sh.uniforms.uBiAurB = MOUND_U.uBiAur
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uBiAurB;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0); totalEmissiveRadiance += vec3(0.012, 0.045, 0.07) + uBiAurB * (0.35 + 1.6 * rim); }')
+    }
+    bergMat.customProgramCacheKey = () => 'blackice-berg'
+  }
+  const bergs = layoutBergs(courseDef.seed)
+  world.addFixed(bergs.filter((b) => b.solid), { geo: seracGeometry(17), prof: seracProf, sink: 0.12, mat: bergMat, unbreakable: true })
+  {
+    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), sc = new THREE.Vector3(), bm: THREE.Matrix4[] = [], ba: number[] = []
+    for (const b of bergs.filter((g) => !g.solid)) {
+      bm.push(new THREE.Matrix4().compose(v3.set(b.x, groundH(b.x, b.z) - 0.12 * b.h, b.z), q.setFromAxisAngle(up, (b.x * 0.013 + b.z * 0.007) % 6.283), sc.set(b.r, b.h, b.r)))
+      ba.push(b.x, b.z, b.r * 1.8 + b.h * 0.5, b.h)
+    }
+    world.addDecor(seracGeometry(23), bm, ba, bergMat)
+  }
+  const slabs = ridgeSlabs(courseDef.seed)
+  world.addDecor(seracGeometry(29), slabs.mats, slabs.at, bergMat)
+  world.addFixed(layoutIslets(courseDef.seed), { geo: isletGeometry(37), prof: seracProf, sink: 0.15, mat: world.chimneyMat(), unbreakable: true })
 } else world.addFixed(course.rocks)
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
@@ -890,13 +928,13 @@ scene.add(course.group)
 /** RACING LINE (settings): the fastest line found for this course, on the ground ahead. */
 const raceLine = new RaceLine()
 /** YAKOU's street mirror (null on every other world). */
-const cityMirror = world.city ? new CityMirror() : null
+const cityMirror = world.city ? new CityMirror() : BLACKI ? new CityMirror(BI.level) : null
 /** YAKOU (a proof of concept, 2026-12-06 — the player: "try blurring so that racing maybe a little easier"): the speed
  *  blur stronger and nearer the middle, the busy neon either side smeared, the road ahead sharp. ?cityblur=0: off. */
 const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
 /** What the wet streets mirror of the world's own things: the city and its trains. */
 /** BULLET LINE's start in street coordinates (scratch). */
-const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group].filter((o): o is THREE.Group => !!o)
+const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group, BLACKI ? world.courseRocks : null].filter((o): o is THREE.Group => !!o)
 scene.add(raceLine.mesh)
 if (turnArrows) scene.add(turnArrows.mesh)
 const env = world.makeEnv(renderer)
@@ -5956,6 +5994,28 @@ function frame(now: number): void {
   sulphurSteam?.update(time)
   // DAWN BALLOONS: the balloons where the clock puts them; the valley in the ridge's shadow, the sun reaching you as you
   // climb its head (a third of it on the floor, all of it on the ridge).
+  // BLACK ICE: the storm (where you are; surging on the race clock), its light on everything, the cracks running through
+  // the ice now and their ringing.
+  if (BLACKI) {
+    const clk = mode === 'race' ? race.clock : time, cx = camera.position.x, cz = camera.position.z
+    const [k, corona, surge] = stormAt(cx, cz, clk)
+    MOUND_U.uBiStorm.value.set(k, world.courseOn ? corona : 0, surge, clk)
+    const L = k * (1 + surge)
+    MOUND_U.uBiAur.value.set(0.035 * L, 0.16 * L, 0.085 * L)
+    if (!hemiBase) hemiBase = world.hemi.color.clone()
+    world.hemi.color.copy(hemiBase).add(iceC.setRGB(0.05 * L, 0.3 * L, 0.15 * L))
+    const racing = mode === 'race' && world.courseOn
+    syncCracks(iceCracks, racing ? race.clock : null, cx, cz)
+    // (Only moving forward a frame's worth: a restore or a seek rings nothing.)
+    if (racing && race.clock > iceClock && race.clock - iceClock < 0.5) {
+      for (const c of iceCracks) {
+        if (c.t0 <= iceClock || c.t0 > race.clock) continue
+        const dx = c.x - cx, dz = c.z - cz, d = Math.hypot(dx, dz)
+        if (d < 9000) sound.iceSing(d, THREE.MathUtils.clamp((dx * camRight.x + dz * camRight.z) / Math.max(1, d), -1, 1), c.along)
+      }
+    }
+    iceClock = racing ? race.clock : -1e9
+  }
   if (balloonsView) {
     balloonsView.update(mode === 'race' ? race.clock : time * 0.3, time)
     const cz = camera.position.z, up = camera.position.y - bvRise(cz)
@@ -6339,7 +6399,8 @@ function frame(now: number): void {
   sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)
   pm('shadow')
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
-  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP)
+  // (BLACK ICE: only over its lake, and racing or roaming low over it.)
+  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500))
   post.render(realDt)
   pm('render')
   if (freezeWanted) {
