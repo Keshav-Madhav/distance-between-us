@@ -1596,6 +1596,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // was a tenth of a second of warning).
         // (The dark mud and litter need it strong: a flash shows the whole floor, blue-white, for a breath.)
         col += alb * flashLight(n) * 3.2 + flashLight(n) * 0.02;
+        // (The burning trees light the forest floor round them — seen from kilometres off in the dark.)
+        col += (alb + 0.03) * fireLight(vW) * 1.6;
         {
           // (A beam, not a floodlight: twice as wide as this, the lower frame read as lit sand.)
           float fwdD = dot(dc, uFwd), latD = dot(dc, vec2(uFwd.y, -uFwd.x)), sw = 6.0 + 0.11 * max(fwdD, 0.0);
@@ -2388,6 +2390,8 @@ export class World {
   readonly city: CityView | null = CITY ? new CityView() : null
   /** YAKOU's trains (src/citytrain.ts). */
   readonly cityTrain: CityTrains | null = CITY ? new CityTrains() : null
+  /** THUNDERHEAD: its fallen trees' collisions (main.ts sets it). */
+  stormNear: ((x: number, z: number, y: number, range: number, out: Obstacle[], n: number) => number) | null = null
   /** YAKOU: how much of the rain quarter the camera is in (0…1, eased): its rain (main.ts). */
   cityRain = 0
   /** How far into a shrine hill the camera is (0…1, eased): its sound. */
@@ -3111,6 +3115,8 @@ export class World {
     if (this.city) n = cityNear(x, z, y, range, out, n)
     // Its trains: their cars walls too, moving at Mach 2.5.
     if (this.cityTrain) n = this.cityTrain.near(x, z, y, range, out, n)
+    // THUNDERHEAD's fallen trees (src/stormtrees.ts — hooked by main.ts).
+    if (this.stormNear) n = this.stormNear(x, z, y, range, out, n)
     // CANYON RUN's walls (src/canyon.ts): solid the whole way round.
     if (this.canyon && this.canyonOn) { const n0 = n; n = this.canyon.wallsNear(x, z, y, out, n); for (let k = n0; k < n; k++) out[k].fixedI = -1 }
     if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {

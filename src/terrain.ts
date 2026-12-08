@@ -134,6 +134,8 @@ export const MOUND_U = {
   // camera — every material that takes these lights with it (the sky, the fog and mist, the ground, the clouds).
   uFlash: { value: 0 },
   uFlashDir: { value: new Vector3(0, 1, 0) },
+  // …and its burning trees' light on the ground (src/stormtrees.ts): x, z, intensity, radius (m) — up to six.
+  uFires: { value: Array.from({ length: 6 }, () => new Vector4()) },
   // The gorge's land (src/land.ts): a height tile added to the ground, on while its gorge stands. (With the
   // mounds: every shader that asks groundH already takes these.)
   tLand: { value: null as DataTexture | null },
@@ -740,6 +742,18 @@ uniform float uFlash;
 uniform vec3 uFlashDir;
 // The lightning's light: blue-white, the whole sky at once, strongest toward the strike.
 vec3 flashLight(vec3 d) { return vec3(0.5, 0.58, 0.78) * uFlash * (0.3 + 0.7 * pow(max(dot(d, uFlashDir), 0.0), 2.0)); }
+uniform vec4 uFires[6];
+// The burning trees' light on the ground round them: warm, falling off over its radius.
+vec3 fireLight(vec3 p) {
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 6; i++) {
+    vec4 f = uFires[i];
+    if (f.z <= 0.0) continue;
+    vec2 d = p.xz - f.xy;
+    c += vec3(1.0, 0.42, 0.12) * f.z * exp(-dot(d, d) / (f.w * f.w));
+  }
+  return c;
+}
 #endif
 #ifdef BIOME_ICE
 uniform float uAurT;

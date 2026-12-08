@@ -9,7 +9,7 @@ import { MOUND_U } from './terrain'
 const hash = (n: number): number => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
 
 /** One strike: when (race clock, s), where, how close it is meant to be, its pulses. */
-interface Strike { t: number; ahead: number; side: number; x: number; z: number; close: boolean; pulses: [number, number][]; seed: number }
+interface Strike { t: number; ahead: number; side: number; x: number; z: number; close: boolean; pulses: [number, number][]; seed: number; bottom: number; fixed?: boolean }
 
 // (Low, as storm bases are: a 1.5 km bolt 2–5 km ahead stood out of the chase camera's frame.)
 const CLOUD_BASE = 1000
@@ -78,7 +78,15 @@ export class Storm {
     const n = 2 + Math.floor(h(6) * 3), pulses: [number, number][] = []
     let dt = 0
     for (let i = 0; i < n; i++) { pulses.push([dt, (i === 0 ? 1 : 0.55 + 0.4 * h(10 + i)) * (close ? 1.35 : 0.5 + 0.35 * h(7))]); dt += 0.05 + 0.09 * h(20 + i) }
-    return { t, ahead, side, x: 0, z: 0, close, pulses, seed: k }
+    return { t, ahead, side, x: 0, z: 0, close, pulses, seed: k, bottom: 0 }
+  }
+
+  /** A strike at a place, now (THUNDERHEAD's trees, race.ts stepStorm): close, its channel ending at height y — the
+   *  schedule carries on after it. */
+  strikeAt(x: number, y: number, z: number, clock: number, k: number): void {
+    const h = (i: number) => hash(this.seed * 5.9 + k * 13.1 + i * 2.7)
+    this.cur = { t: clock, ahead: 0, side: 0, x, z, close: true, pulses: [[0, 1.5], [0.07, 0.95], [0.17, 0.6 + 0.3 * h(1)], [0.31, 0.45]], seed: 500 + k, bottom: y, fixed: true }
+    this.next = 0
   }
 
   update(v: StormView): void {
@@ -92,7 +100,7 @@ export class Storm {
     if (this.next === 0) {
       this.next = 1
       // (Placed as it falls, from where you are then: at Mach 6 you cover 12+ km between strikes.)
-      s.x = v.px + v.tx * s.ahead - v.tz * s.side; s.z = v.pz + v.tz * s.ahead + v.tx * s.side
+      if (!s.fixed) { s.x = v.px + v.tx * s.ahead - v.tz * s.side; s.z = v.pz + v.tz * s.ahead + v.tx * s.side }
       this.build(s, v.cam)
       const dx = s.x - v.cam.x, dz = s.z - v.cam.z, dist = Math.hypot(dx, dz)
       // (Pan: which side of your heading it struck.)
@@ -136,16 +144,16 @@ export class Storm {
     }
     // The main channel.
     const pts: [number, number, number][] = []
-    let x = s.x + (h(1) - 0.5) * 900, y = CLOUD_BASE, z = s.z + (h(2) - 0.5) * 900
+    let x = s.x + (h(1) - 0.5) * 900, y = CLOUD_BASE + s.bottom * 0.5, z = s.z + (h(2) - 0.5) * 900
     for (let i = 0; i <= BOLT_SEGS; i++) {
       const u = i / BOLT_SEGS
       pts.push([x, y, z])
       const wob = 260 * (1 - u * 0.8)
       x += (s.x - x) / (BOLT_SEGS - i + 1) + (h(10 + i) - 0.5) * wob
       z += (s.z - z) / (BOLT_SEGS - i + 1) + (h(40 + i) - 0.5) * wob
-      y = CLOUD_BASE * (1 - (i + 1) / BOLT_SEGS)
+      y = s.bottom + (CLOUD_BASE + s.bottom * 0.5 - s.bottom) * (1 - (i + 1) / BOLT_SEGS)
     }
-    pts[BOLT_SEGS] = [s.x, 0, s.z]
+    pts[BOLT_SEGS] = [s.x, s.bottom, s.z]
     for (let i = 0; i < BOLT_SEGS; i++) quad(...pts[i], ...pts[i + 1], 7, 1)
     // Forks off the upper two thirds, fading as they go.
     for (let b = 0; b < BRANCHES; b++) {

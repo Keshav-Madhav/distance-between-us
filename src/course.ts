@@ -44,6 +44,9 @@ export interface CourseDef {
    *  it runs alongside YOU, its nose about `lead` ahead, between those speeds once it's up to them (race.ts pacer). With
    *  `mach` it is the race's own at that speed, its nose past the start line on the count's 3 (BULLET LINE). */
   train?: { line: number; lead: number; pace?: [number, number]; mach?: number }
+  /** THUNDERHEAD (docs/THUNDERHEAD.md): the storm — night, lightning, and giant trees struck down across the line
+   *  (src/stormtrees.ts, race.ts stepStorm). */
+  storm?: boolean
   /** YAKOU's LAST TRAIN: a train comes up the line behind the field and runs down whoever it reaches — AVALANCHE's
    *  chase (race.ts aval) on rails. */
   chase?: boolean
@@ -735,6 +738,7 @@ export const THUNDERHEAD: CourseDef = {
   gateHalf: 340,
   ribbons: true,
   name: 'THUNDERHEAD',
+  storm: true,
   blurb: 'NIGHT · THE STORM · LIGHTNING SHOWS THE WAY · TWO LAPS',
   km: Math.round(loopLength(thunderPath) / 100) / 10,
   loop: thunderPath,

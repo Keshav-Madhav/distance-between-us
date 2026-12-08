@@ -42,6 +42,8 @@ import { idbGet, idbSet } from './store'
 import { MOUND_U, STORM } from './terrain'
 import { Storm } from './storm'
 import { Rain } from './rain'
+import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
+import { jungleGeometry } from './jungle'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
@@ -821,7 +823,8 @@ const blasts: { t: number; p: Player; k: number }[] = []
 const brokenRocks: [{ i: number }, number][] = []
 /** A fire on the ground at (x, y, z): low flames and a dark column of smoke, for `life` s, dying down. */
 function addFire(x: number, y: number, z: number, life: number, k: number): void {
-  if (fires.length >= 10) fires.shift()
+  // (THUNDERHEAD: its fallen trees burn the whole race, two fires each.)
+  if (fires.length >= (STORM ? 18 : 10)) fires.shift()
   fires.push({ x, y, z, t: 0, life, k, fa: 0, sa: 0 })
 }
 function updateFires(dt: number): void {
@@ -1123,6 +1126,10 @@ const sound = new Sound()
 const storm = STORM ? new Storm(scene, courseDef.seed) : null
 if (storm) storm.onStrike = (d, pan) => sound.thunder(d, pan)
 const rain = STORM ? new Rain(scene, 1400) : null
+// THUNDERHEAD's storm trees (src/stormtrees.ts): drawn once the world's landform material exists (the jungle's own
+// emergent, in its colours); their collisions hooked into World.near from the start (fixed-step sims draw no frames).
+let stormView: StormTreesView | null = null
+const STORM_NONE = new Float64Array(6).fill(-1), stormLanded: boolean[] = []
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
 const input = new Input()
 const player = new Player()
@@ -1230,6 +1237,11 @@ const race = new Race(course, player, {
     sound.boostKick()
   },
   lunge() { if (course.def.chase) sound.horn(1) },
+  // THUNDERHEAD: lightning takes a storm tree — the bolt to its crown, the flash and the crack (it falls: race.ts).
+  stormStrike(k) {
+    const T = race.stormTrees[k]
+    storm?.strikeAt(T.x, groundH(T.x, T.z) + T.h * 0.97, T.z, race.clock, k)
+  },
   buried(r) {
     if (r.p === player) {
       flash(caughtWord())
@@ -1309,6 +1321,8 @@ const race = new Race(course, player, {
     shake(perfect ? 0.6 : 0.35)
   },
 })
+// THUNDERHEAD's fallen trees: solid once down (src/stormtrees.ts), for every racer, in every sim.
+if (STORM) world.stormNear = (x, z, y, range, out, n) => (race.stormT ? stormNear(race.stormTrees, race.stormT, race.clock, (a, b) => groundH(a, b), x, z, y, range, out, n) : n)
 
 let shipPick = (() => { try { return Math.min(MODELS.length - 1, Math.max(0, +(localStorage.getItem('dbu-ship') ?? 0) || 0)) } catch { return 0 } })()
 // Your paint: a body colour and a team colour (trim, lights, number), picked on the menu, saved.
@@ -5580,6 +5594,23 @@ function frame(now: number): void {
     const i = Math.max(0, Math.min(course.n - 1, me.idx)), [tx, tz] = course.tangent(i)
     storm.update({ clock: mode === 'race' ? race.clock - Math.max(0, race.countdown) : time, cam: camera.position, px: player.pos.x, pz: player.pos.z, tx, tz })
   }
+  if (STORM) {
+    if (!stormView && world.mesaMat) stormView = new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z))
+    const st = race.stormT
+    stormView?.update(st ?? STORM_NONE, mode === 'race' ? race.clock : 0, camera, time)
+    // Down: it burns where it lies — its crown and its trunk — and you feel it land if you're near.
+    if (st) for (let k = 0; k < st.length; k++) {
+      const down = st[k] >= 0 && race.clock - st[k] >= STORM_FALL
+      if (down && !stormLanded[k]) {
+        const T = race.stormTrees[k], cx = T.x + T.dx * (T.h * 0.8 + T.r * 0.3), cz = T.z + T.dz * (T.h * 0.8 + T.r * 0.3)
+        addFire(cx, groundH(cx, cz) + 14, cz, 600, 1.6)
+        addFire(T.x + T.dx * T.h * 0.42, groundH(T.x + T.dx * T.h * 0.42, T.z + T.dz * T.h * 0.42) + 7, T.z + T.dz * T.h * 0.42, 600, 1.1)
+        const d = Math.hypot(cx - camera.position.x, cz - camera.position.z)
+        if (d < 3000) shake(0.5 * (1 - d / 3000))
+      }
+      stormLanded[k] = down
+    }
+  }
   if (rain) { rain.setCount(tier === 'low' ? 500 : tier === 'medium' ? 900 : 1400); rain.update(camera.position, player.vel, time) }
   if (avalCloud || course.def.chase) {
     // (On the grid too: it breaks away above it as the grid forms — race.ts avalOnGrid.)
@@ -6923,7 +6954,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U,
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, stormView: () => stormView,
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),

@@ -12,6 +12,7 @@ import { bump, Player, type Controls } from './player'
 import type { World } from './world'
 import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
 import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
+import { FALL, layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 const _aim = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _eul = new THREE.Euler()
@@ -125,6 +126,8 @@ export interface RaceEvents {
   missedGate?(r: Racer, wide: boolean): void
   /** Crossed the finish line beside the finish gate: it does not count — back through it. */
   missedFinish?(r: Racer): void
+  /** THUNDERHEAD: lightning took storm tree k (it burns and falls — src/stormtrees.ts). */
+  stormStrike?(k: number): void
   /** An ORBIT race: a racer burnt up in the air, or met the debris. */
   wrecked?(r: Racer, kind: 'heat' | 'debris' | 'ground' | 'rock'): void
   /** An ORBIT race: a racer took a curtain's fold (its boost). */
@@ -226,6 +229,27 @@ export class Race {
     const tm = c.def.train?.mach
     this.pacer = c.def.train?.pace ? { s: c.def.train.lead, v: 0, cruise: false } : tm ? { s: -tm * MACH * 1.4, v: tm * MACH, cruise: true } : null
     for (const r of this.all) r.buried = undefined
+    // THUNDERHEAD: the storm trees all standing; their place in course.rocks laid once (the AI's way round them, by
+    // course index — the AI scans rocks in that order).
+    if (c.def.storm) {
+      if (!this.stormTrees.length) {
+        this.stormTrees = layoutStormTrees(c, c.def.seed)
+        const add: typeof this.stormRocks = []
+        this.stormTrees.forEach((T, k) => {
+          // (Course lateral: right +, the AI's; the layout's is the heroes' — the other way.)
+          const mid = -(T.lat0 + T.lat1) / 2, half = (T.lat1 - T.lat0) / 2
+          for (const i of T.is) {
+            const [tx, tz] = c.tangent(i)
+            // (r: the AI reads a spire's footprint as r·1.8 — the fallen length's half-width, exactly.)
+            add.push({ rk: { x: c.px[i] - tz * mid, z: c.pz[i] + tx * mid, r: half / 1.8, h: 12, i: -1e9, lat: mid }, i, k })
+          }
+        })
+        add.sort((a, b) => a.i - b.i)
+        for (const s of add) { c.rocks.push(s.rk); this.stormRocks.push(s) }
+      }
+      this.stormT = new Float64Array(this.stormTrees.length).fill(-1)
+      for (const s of this.stormRocks) s.rk.i = -1e9
+    }
     this.racers.forEach((r, i) => { r.p.windPh = (i * 37.1) % 100; r.p.windT = 0 })
     const start = c.cps[0]
     const heading = Math.atan2(start.tx, start.tz)
@@ -310,6 +334,12 @@ export class Race {
   /** MIRROR BAY's train (CourseDef.train.pace): its nose's metres down the course from the start line, its speed, and
    *  whether it has come up to its cruising band yet. */
   pacer: { s: number; v: number; cruise: boolean } | null = null
+  /** THUNDERHEAD's storm trees (src/stormtrees.ts) and the race clock when lightning took each (−1: standing). A typed
+   *  array, so it rides in the savestate: a replay, a ghost or a restart sees the same falls. */
+  stormTrees: StormTree[] = []
+  stormT: Float64Array | null = null
+  /** Each fallen tree's entry in course.rocks on each lap: the AI's way round it once it's down (i −1e9 till then). */
+  private stormRocks: { rk: { x: number; z: number; r: number; h: number; i: number; lat: number }; i: number; k: number }[] = []
   /** When the race's train crossed the finish line (race seconds), or null. */
   pacerDone: number | null = null
   /** Launched slow for holding the throttle from well before GO (main.ts says so). */
@@ -447,6 +477,16 @@ export class Race {
    *  beside you") — at your speed, held between the course's Mach band once it's up to it (pulling away if you crash,
    *  left behind if you burn past its top). Its own momentum: ~2.6 Mach a second, twice that off the line (slower,
    *  your launch left it a kilometre and more behind). */
+  /** THUNDERHEAD's storm trees: each struck as the leader comes within STRIKE_AHEAD of it (~9 km — they see it fall);
+   *  down FALL s later, and from then on solid (World.near's hook, main.ts) and in the AI's rocks. */
+  private stepStorm(): void {
+    let lead = -1e9
+    for (const r of this.racers) if (!r.p.dead && r.buried === undefined) lead = Math.max(lead, r.idx)
+    const T = this.stormT!
+    for (let k = 0; k < this.stormTrees.length; k++) if (T[k] < 0 && lead >= this.stormTrees[k].i - STRIKE_AHEAD) { T[k] = this.clock; this.ev.stormStrike?.(k) }
+    for (const s of this.stormRocks) s.rk.i = T[s.k] >= 0 && this.clock - T[s.k] >= FALL ? s.i : -1e9
+  }
+
   private stepPacer(dt: number): void {
     const P = this.pacer!, tr = this.course.def.train!
     const fin = (this.course.finishI - this.course.startI) * 40
@@ -557,6 +597,7 @@ export class Race {
         if (!this.racers[i].replay && !this.racers[j].replay && this.racers[i].buried === undefined && this.racers[j].buried === undefined) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
     if (this.aval) this.stepAval(dt)
     if (this.pacer) this.stepPacer(dt)
+    if (this.stormT) this.stepStorm()
     // Places (a reused array: no garbage at 60 Hz).
     this.order.length = 0
     for (const r of this.racers) { r.prog = this.progress(r); this.order.push(r) }
