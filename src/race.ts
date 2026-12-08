@@ -14,6 +14,8 @@ import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
 import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
 import { GATE_WALL, layoutRuins, PILLAR_C } from './lostcity'
+import { type Bomb, CRATER_D, CRATER_R, FLIGHT_S, HIT_R, layoutBombs, LEAD_S } from './eruption'
+import { setMounds } from './terrain'
 import { FLOOD_T, floodLevel, groundH } from './terrain'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -133,6 +135,10 @@ export interface RaceEvents {
   missedFinish?(r: Racer): void
   /** THUNDERHEAD: lightning took storm tree k (it burns and falls — src/stormtrees.ts). */
   stormStrike?(k: number): void
+  /** EJECTA: bomb k thrown from the summit (its ring shows where it will land), and landed — `hit` the racers it wrecked
+   *  (src/eruption.ts). */
+  bombThrown?(k: number): void
+  bombLand?(k: number, hit: Racer[]): void
   /** An ORBIT race: a racer burnt up in the air, or met the debris. */
   wrecked?(r: Racer, kind: 'heat' | 'debris' | 'ground' | 'rock'): void
   /** An ORBIT race: a racer took a curtain's fold (its boost). */
@@ -255,6 +261,27 @@ export class Race {
       }
       c.rocks.sort((a, b) => a.i - b.i)
     }
+    // EJECTA: the eruption's bombs, none thrown; each landing zone's place in course.rocks laid once, live from its throw
+    // till just after it lands (then its crater is a dip you can drive: with every zone kept, lap 2 was a slalom of
+    // dozens and the field bumped itself into wrecks dodging them).
+    if (c.def.id === 'ejecta') {
+      if (!this.bombs.length) {
+        this.bombs = layoutBombs(c, c.def.seed)
+        this.bombs.forEach((B, k) => {
+          for (const i of [B.i]) {
+            const [tx, tz] = c.tangent(i), lat = -B.lat
+            // (r: the AI's footprint r·1.8 — the hit's 60 m and 35 more for the craft and its drift.)
+            const rk = { x: c.px[i] - tz * lat, z: c.pz[i] + tx * lat, r: 95 / 1.8, h: 10, i: -1e9, lat, storm: true as const, x0: B.x, z0: B.z, x1: B.x, z1: B.z }
+            c.rocks.push(rk)
+            this.bombRocks.push({ rk, i, k })
+          }
+        })
+        c.rocks.sort((a, b) => a.i - b.i)
+      }
+      this.bombT = new Float64Array(this.bombs.length).fill(-1)
+      this.craterN = -1
+      this.syncBombs()
+    }
     // THUNDERHEAD: the storm trees all standing; their place in course.rocks laid once (the AI's way round them, by
     // course index — the AI scans rocks in that order).
     if (c.def.storm) {
@@ -370,6 +397,12 @@ export class Race {
    *  array, so it rides in the savestate: a replay, a ghost or a restart sees the same falls. */
   stormTrees: StormTree[] = []
   stormT: Float64Array | null = null
+  /** EJECTA's bombs (src/eruption.ts) and the race clock each was thrown at (−1 not yet, −2 never: passed unthrown). A
+   *  typed array — the savestate carries it. */
+  bombs: Bomb[] = []
+  bombT: Float64Array | null = null
+  private bombRocks: { rk: { i: number }; i: number; k: number }[] = []
+  private craterN = -1
   /** LOST CITY's gate pillars laid in course.rocks. */
   private lcRocks = false
   /** Each fallen tree's entry in course.rocks on each lap: the AI's way round it once it's down (i −1e9 till then). */
@@ -525,6 +558,50 @@ export class Race {
     for (let k = 0; k < this.stormTrees.length; k++) if (T[k] < 0 && ref >= this.stormTrees[k].strikeI - STRIKE_AHEAD) { T[k] = this.clock; this.ev.stormStrike?.(k) }
     this.syncStormRocks()
   }
+  /** EJECTA: each bomb thrown as the field's reference (you, racing; the leader otherwise) would reach its landing LEAD_S
+   *  after it lands — at its own speed now; landed FLIGHT_S after the throw: whoever is within HIT_R is wrecked. */
+  private stepBombs(dt: number): void {
+    const me = this.racers[0], T = this.bombT!
+    let ref: Racer | null = null
+    if (!me.ai && !me.replay && !me.p.dead && !me.finished && me.buried === undefined) ref = me
+    else for (const r of this.racers) if (!r.p.dead && r.buried === undefined && (!ref || r.idx > ref.idx)) ref = r
+    if (ref && this.clock > 4) {
+      const v = Math.max(400, ref.p.speed)
+      for (let k = 0; k < this.bombs.length; k++) {
+        if (T[k] !== -1) continue
+        const d = (this.bombs[k].i - ref.idx) * 40
+        if (d < -100) T[k] = -2
+        else if (d <= v * (FLIGHT_S + LEAD_S)) { T[k] = this.clock; this.ev.bombThrown?.(k) }
+      }
+    }
+    for (let k = 0; k < this.bombs.length; k++) {
+      const tl = T[k] + FLIGHT_S
+      if (T[k] < 0 || !(this.clock - dt < tl && tl <= this.clock)) continue
+      const B = this.bombs[k], hit: Racer[] = []
+      for (const r of this.racers) {
+        const p = r.p
+        if (r.replay || p.dead || p.crashing || r.finished || r.buried !== undefined) continue
+        const dx = p.pos.x - B.x, dz = p.pos.z - B.z, d = Math.hypot(dx, dz)
+        if (d > HIT_R || p.pos.y - p.agl > 1e9) continue
+        if (p.raceRules && !p.unwreckable) { p.startCrash(3.2, dx / (d || 1), dz / (d || 1)); hit.push(r) }
+      }
+      this.ev.bombLand?.(k, hit)
+    }
+    this.syncBombs()
+  }
+  /** EJECTA: each thrown bomb's zone in the AI's rocks; the craters of the landed ones in the ground (terrain.ts MOUNDS —
+   *  the course's own mounds and theirs: the physics and the drawn ground the same). */
+  private syncBombs(): void {
+    const T = this.bombT!
+    for (const s of this.bombRocks) s.rk.i = T[s.k] >= 0 && this.clock < T[s.k] + FLIGHT_S + 0.5 ? s.i : -1e9
+    let n = 0
+    for (let k = 0; k < T.length; k++) if (T[k] >= 0 && this.clock >= T[k] + FLIGHT_S) n++
+    if (n === this.craterN) return
+    this.craterN = n
+    const list = this.course.mounds.slice()
+    for (let k = 0; k < T.length; k++) if (T[k] >= 0 && this.clock >= T[k] + FLIGHT_S) list.push(this.bombs[k].x, this.bombs[k].z, -CRATER_D, CRATER_R)
+    setMounds(list)
+  }
   /** Each tree in the AI's rocks from its strike (where it will lie). */
   private syncStormRocks(): void {
     const T = this.stormT!
@@ -584,6 +661,7 @@ export class Race {
     // THUNDERHEAD: the fallen trees in the AI's rocks as the savestate has them, before anyone drives (synced only at the
     // end of a step, the first step after a restore steered round trees from the abandoned future).
     if (this.stormT) this.syncStormRocks()
+    if (this.bombT) this.syncBombs()
     if (this.state === 'grid') {
       this.countdown -= dt
       const n = Math.ceil(this.countdown)
@@ -662,6 +740,7 @@ export class Race {
     if (this.aval) this.stepAval(dt)
     if (this.pacer) this.stepPacer(dt)
     if (this.stormT) this.stepStorm()
+    if (this.bombT) this.stepBombs(dt)
     // Places (a reused array: no garbage at 60 Hz).
     this.order.length = 0
     for (const r of this.racers) { r.prog = this.progress(r); this.order.push(r) }
@@ -1253,7 +1332,7 @@ export class Race {
     // (LAST TRAIN: the near look and the firm pull of the finish all the way — at Mach 11 the 0.45 s look is 1.7 km down
     //  the city's 15 km S-bends: the field weaved parapet to parapet across its 360 m deck and struck them.)
     // (THUNDERHEAD: the same while going round a fallen tree — on the 0.45 s look the field cut 100 m inside its lane.)
-    const tight = autoFin || !!c.def.chase || (!!c.def.storm && aimI >= 0)
+    const tight = autoFin || !!c.def.chase || ((!!c.def.storm || !!this.bombT) && aimI >= 0)
     const look = Math.min(n - 1, r.idx + Math.round((p.speed * (tight ? 0.1 : c.def.brakeAhead ? 0.2 : 0.45) + 60) / 40))
     const _tx = c.tangent(look), tx = _tx[0], tz = _tx[1]
     const lineH = Math.atan2(tx, tz)

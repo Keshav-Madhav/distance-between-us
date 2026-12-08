@@ -818,6 +818,35 @@ export const LOST_CITY: CourseDef = {
   sections: [[3, 'THE OUTSKIRTS'], [14, 'THE CAUSEWAY'], [29, 'THE PLAZAS'], [45, 'THE GREAT PYRAMID'], [57, 'THE ROOT GATES'], [71, 'THE WAY OUT']],
 }
 
+/** EJECTA (docs/EJECTA.md): CINDER's eruption — two laps round a cone that erupts during the race; bombs thrown ahead of
+ *  the field land where glowing rings mark, leaving craters, fire and debris that stay. (terrain.ts EJ: the cone.) */
+const ejectaPath = (u: number): [number, number] => {
+  const a = 2 * Math.PI * u
+  // (An oval ~12 × 16 km, its long axis at the cone past its far end: half of each lap heads at it. Its ends ≥ ~4.4 km
+  //  round.)
+  const r = 7000 + 700 * Math.sin(2 * a + 0.7) + 400 * Math.sin(3 * a + 2.0) + 120 * Math.sin(5 * a + 1.1)
+  return [r * Math.sin(a) * 0.85, r * Math.cos(a) * 1.15 - 8050]
+}
+export const EJECTA_DEF: CourseDef = {
+  id: 'ejecta',
+  gateHalf: 340,
+  ribbons: true,
+  name: 'EJECTA',
+  blurb: 'TWO LAPS · THE VOLCANO ERUPTS · BOMBS RAIN AHEAD OF YOU · THE CRATERS STAY',
+  km: Math.round(loopLength(ejectaPath) / 100) / 10,
+  loop: ejectaPath,
+  gateEvery: 5500,
+  laps: 2,
+  jumps: [],
+  whoops: [],
+  padEvery: 8500,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 233,
+  runoff: 20000,
+  sections: [],
+}
+
 /** CLOUD FOREST (docs/CLOUDFOREST.md): MONSOON at sunrise — from the river floor up a ridge into the cloud, out of its
  *  top over the cloud sea to a summit (terrain.ts CF: the ridge, its peaks, the cloud's slab). */
 export const CLOUD_FOREST: CourseDef = {
@@ -1106,7 +1135,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

@@ -39,13 +39,14 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { CF, CFOREST, cfTop, FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
+import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
+import { EruptionView, FLIGHT_S, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
@@ -533,6 +534,9 @@ if (LOSTC && world.mesaMat) new RuinsView(scene, world.mesaMat, ruins, (x, z) =>
 const ruinClr = LOSTC ? new RuinClearings(ruins, MOUND_U.uClr.value) : null
 if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, x, z, y, range, out, n)
 // FLASH FLOOD and LOST CITY's swamp: plumes and wakes (src/wake.ts); where each craft's droplets were last laid.
+// EJECTA: the eruption — its bombs, their rings and debris (src/eruption.ts); the race throws them (race.ts).
+const eruptView = EJECTA ? new EruptionView(scene, layoutBombs(course, courseDef.seed)) : null
+const EJ_VENT = ventAt()
 const wakes = FLOOD || LOSTC ? new WakePlumes(scene) : null
 // FLASH FLOOD: stumps, snags and drift logs along the banks — what the water rises against (src/floodprops.ts).
 const floodProps = FLOOD ? new FloodProps(scene, course, courseDef.seed) : null
@@ -1276,6 +1280,44 @@ const race = new Race(course, player, {
     sound.boostKick()
   },
   lunge() { if (course.def.chase) sound.horn(1) },
+  // EJECTA: a bomb thrown — a dull boom from the summit; and one landing — the blast, the shake by how near, a fire
+  // that burns on where it struck (the wreck of whoever it hit is the race's: race.ts).
+  bombThrown() {
+    const v = camera.position, dx = EJ_VENT.x - v.x, dz = EJ_VENT.z - v.z
+    sound.thunder(Math.hypot(dx, dz), THREE.MathUtils.clamp((dx * camRight.x + dz * camRight.z) / Math.max(1, Math.hypot(dx, dz)), -1, 1), false, false)
+  },
+  bombLand(k) {
+    const B = race.bombs[k], gy = groundH(B.x, B.z), d = Math.hypot(B.x - camera.position.x, B.z - camera.position.z)
+    sound.explosion(d, 1.6, THREE.MathUtils.clamp(((B.x - camera.position.x) * camRight.x + (B.z - camera.position.z) * camRight.z) / Math.max(1, d), -1, 1))
+    if (d < 6000) shake(0.6 * (1 - d / 6000))
+    addFire(B.x, gy, B.z, 90, 1.3, true)
+    // (Sized to read from 1.5–3 km — where you are when it lands: sparks a few metres across and a little smoke were
+    //  nothing there.) The fireball's flash, the spray of molten rock, the column of smoke and ash.
+    for (let q = 0; q < 7; q++) {
+      const e = resetE()
+      e.x = B.x + (Math.random() - 0.5) * 80; e.y = gy + 40 + Math.random() * 80; e.z = B.z + (Math.random() - 0.5) * 80
+      e.vy = 40 + Math.random() * 60
+      e.life = 0.45 + Math.random() * 0.45; e.size0 = 220 + Math.random() * 180; e.size1 = 120
+      e.r = 6; e.g = 2.4; e.b = 0.6; e.a = 1
+      fx.glow.emit(e)
+    }
+    for (let q = 0; q < 70; q++) {
+      const e = resetE(), a = Math.random() * 6.283, sp = 80 + Math.random() * 260
+      e.x = B.x; e.y = gy + 6; e.z = B.z
+      e.vx = Math.cos(a) * sp; e.vy = 90 + Math.random() * 260; e.vz = Math.sin(a) * sp
+      e.life = 1 + Math.random() * 1.4; e.size0 = 12 + Math.random() * 12; e.size1 = 4
+      e.r = 5; e.g = 1.6; e.b = 0.35; e.a = 1; e.drag = 0.4; e.grav = 140; e.streak = 1
+      fx.glow.emit(e)
+    }
+    for (let q = 0; q < 22; q++) {
+      const e = resetE()
+      e.x = B.x + (Math.random() - 0.5) * 120; e.y = gy + 20 + Math.random() * 120; e.z = B.z + (Math.random() - 0.5) * 120
+      e.vx = (Math.random() - 0.5) * 50; e.vy = 50 + Math.random() * 90; e.vz = (Math.random() - 0.5) * 50
+      e.life = 4 + Math.random() * 3; e.size0 = 90; e.size1 = 260 + Math.random() * 160
+      e.r = 0.16; e.g = 0.12; e.b = 0.1; e.a = 0.75; e.drag = 0.9; e.grav = -6
+      fx.smoke.emit(e)
+    }
+  },
   // THUNDERHEAD: lightning takes a storm tree — the bolt to its crown, the flash and the crack (it falls: race.ts).
   stormStrike(k) {
     const T = race.stormTrees[k]
@@ -2376,6 +2418,8 @@ function updateHints(dt: number): void {
   if (hintsT > 0 && !hintsPinned) { hintsT -= dt; if (hintsT <= 0) hintsEl.style.opacity = '0' }
 }
 const debugEl = $('#debug')
+// (EJECTA's debris is not solid: blocks strewn round every crater, the field wrecked itself on them all race — the
+//  danger is the impact, and its zone the AI steers round from the throw.)
 const raceEl = $('#race')
 const standEl = $('#stand')
 const standRows: Racer[] = []
@@ -5662,6 +5706,34 @@ function frame(now: number): void {
     stormSee.px = player.pos.x; stormSee.pz = player.pos.z; stormSee.tx = tx; stormSee.tz = tz
     storm.calm = settings.calm
     storm.update(stormSee)
+  }
+  // EJECTA: the bombs in flight (a trail of fire and smoke behind each), the rings, the debris.
+  if (eruptView && race.bombT) {
+    eruptView.update(race.bombT, race.clock, time)
+    for (let k = 0; k < race.bombs.length; k++) {
+      const t0 = race.bombT[k]
+      if (t0 < 0 || race.clock >= t0 + FLIGHT_S) continue
+      // (A head of fire ~100 m across, and the trail laid along the frame's whole stretch of arc — one puff a frame at
+      //  ~130 m a frame was a dotted line.)
+      const P0 = eruptView.ballAt(k, t0, Math.max(t0, race.clock - realDt), tmp2).clone(), P1 = eruptView.ballAt(k, t0, race.clock, tmp)
+      const head = resetE()
+      head.x = P1.x; head.y = P1.y; head.z = P1.z; head.life = 0.08; head.size0 = 110; head.size1 = 90
+      head.r = 5; head.g = 2; head.b = 0.5; head.a = 1
+      fx.glow.emit(head)
+      for (let q = 0; q < 6; q++) {
+        const f = q / 6, e = resetE()
+        e.x = P0.x + (P1.x - P0.x) * f; e.y = P0.y + (P1.y - P0.y) * f; e.z = P0.z + (P1.z - P0.z) * f
+        e.life = 0.45; e.size0 = 55; e.size1 = 15
+        e.r = 4; e.g = 1.3; e.b = 0.3; e.a = 1
+        fx.glow.emit(e)
+        if (q % 2 === 0) {
+          const s2 = resetE()
+          s2.x = e.x; s2.y = e.y; s2.z = e.z; s2.life = 2.5; s2.size0 = 35; s2.size1 = 110
+          s2.r = 0.16; s2.g = 0.13; s2.b = 0.12; s2.a = 0.55; s2.drag = 0.5
+          fx.smoke.emit(s2)
+        }
+      }
+    }
   }
   if (STORM) {
     const st = race.stormT
