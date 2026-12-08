@@ -13,6 +13,7 @@ import type { World } from './world'
 import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
 import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
+import { FLOOD_T, floodLevel, groundH } from './terrain'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 const _aim = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _eul = new THREE.Euler()
@@ -42,6 +43,9 @@ export interface Racer {
   skill: number
   lane: number
   laneT: number
+  /** FLASH FLOOD: the dry lane it's heading for, and when it last looked (race clock). */
+  dryLane?: number
+  dryT?: number
   stuck: number
   controls: Controls
   padCool: number
@@ -252,6 +256,9 @@ export class Race {
       for (const s of this.stormRocks) s.rk.i = -1e9
     }
     this.racers.forEach((r, i) => { r.p.windPh = (i * 37.1) % 100; r.p.windT = 0 })
+    // FLASH FLOOD: each racer's dry lane defined from the start (numbers ride in the savestate: a restored state never
+    // carries one from its future).
+    if (c.def.flood) for (const r of this.racers) { r.dryLane = 0; r.dryT = -1 }
     const start = c.cps[0]
     const heading = Math.atan2(start.tx, start.tz)
     // The player starts mid-pack (6th of 10); the rivals fill the other slots. Twenty: four abreast.
@@ -489,6 +496,21 @@ export class Race {
     for (const s of this.stormRocks) s.rk.i = T[s.k] >= 0 ? s.i : -1e9
   }
 
+  /** FLASH FLOOD: the lane (course lateral, right +) with the least floodwater 1.2 s ahead — depth costs 100 per metre,
+   *  moving across 0.08 per metre (a metre of water is worth a kilometre's move; dry everywhere, it stays put). */
+  private dryLaneAt(r: Racer, speed: number, cur: number): number {
+    const c = this.course, L = Math.min(c.n - 1, r.idx + Math.round((speed * 1.2 + 200) / 40)), [tx, tz] = c.tangent(L)
+    const lvl = floodLevel(c.pz[L], this.clock + 1.2)
+    let best = cur, bestS = Infinity
+    // (±250: the high bank's dry top is 150–340 m out at the end; further out and a bend's drift took them off the floor.)
+    for (let lat = -250; lat <= 250; lat += 50) {
+      const dep = Math.max(0, lvl - groundH(c.px[L] - tz * lat, c.pz[L] + tx * lat))
+      const sc = dep * 100 + Math.abs(lat - cur) * 0.08
+      if (sc < bestS) { bestS = sc; best = lat }
+    }
+    return best
+  }
+
   private stepPacer(dt: number): void {
     const P = this.pacer!, tr = this.course.def.train!
     const fin = (this.course.finishI - this.course.startI) * 40
@@ -522,6 +544,8 @@ export class Race {
 
   step(dt: number, playerControls: Controls, world: World): void {
     if (this.isAir) { this.stepAir(dt, world); return }
+    // FLASH FLOOD: the water rises on the race clock (terrain.ts floodLevel) — the same in a replay and a ghost.
+    if (this.course.def.flood) FLOOD_T.t = this.clock
     if (this.state === 'grid') {
       this.countdown -= dt
       const n = Math.ceil(this.countdown)
@@ -1068,6 +1092,13 @@ export class Race {
     r.laneT += dt
     // (Drag: the first 10 s each holds its grid lane — no wander through a four-wide pack.)
     let lane = r.lane + Math.sin(r.laneT * 0.21 + r.skill * 9) * 70 * (c.def.drag ? THREE.MathUtils.clamp((this.clock - 10) / 8, 0, 1) : 1)
+    // FLASH FLOOD: the dry line — across the track 1.2 s ahead, the lane with the least water (and the least move from
+    // where it's going), looked at ten times a second.
+    if (c.def.flood) {
+      if (r.dryLane === undefined || r.dryT === undefined || this.clock - r.dryT > 0.1 || this.clock < r.dryT) { r.dryLane = this.dryLaneAt(r, p.speed, r.dryLane ?? lane); r.dryT = this.clock }
+      // (Each its own weave about it: on the one dry lane the field rode nose to tail and piled up.)
+      lane = r.dryLane + (lane - r.lane) * 0.6
+    }
     // (Drag: no swerving off the grid — every racer has one 60 m ahead in its lane, and all swung at once.)
     // (Drag: no lane swings at all — the side thrusters below do the dodging, only when closing.)
     const settled = !c.def.drag
@@ -1097,7 +1128,9 @@ export class Race {
     const finNear = fin && toGate > 0 && toGate < p.speed * 2.0 + 300
     // (Never past most of the course's own width: YAKOU's halved avenues and SKYWAY's deck are narrower than 220 m a side.)
     const gw = this.course.gateHalf
-    const laneLim = toGate > 0 && toGate < p.speed * (fin ? 2.0 : 1.0) + 300 ? Math.min(fin ? 110 : 175, gw * (fin ? 0.5 : 0.7)) : Math.min(220, gw * 0.85)
+    // (FLASH FLOOD: the whole gate's width — its dry line is the high bank's edge, 150–340 m out.)
+    const fl = !!c.def.flood
+    const laneLim = toGate > 0 && toGate < p.speed * (fin ? 2.0 : 1.0) + 300 ? Math.min(fin ? 110 : fl ? 280 : 175, gw * (fin ? 0.5 : fl ? 0.85 : 0.7)) : Math.min(fl ? 300 : 220, gw * (fl ? 0.9 : 0.85))
     // (tools/optline.mjs: a searched racing line for your autopilot — the lane at points along the course.)
     const pol = !r.ai ? this.playerPolicy : null
     if (pol) { const f = THREE.MathUtils.clamp(r.idx / pol.step, 0, pol.lane.length - 1.001), k = Math.floor(f), u = f - k; lane = pol.lane[k] + (pol.lane[k + 1] - pol.lane[k]) * u }

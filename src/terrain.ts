@@ -30,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -59,7 +59,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
-const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '')
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -136,6 +136,8 @@ export const MOUND_U = {
   uFlashDir: { value: new Vector3(0, 1, 0) },
   // …and its burning trees' light on the ground (src/stormtrees.ts): x, z, intensity, radius (m) — up to six.
   uFires: { value: Array.from({ length: 6 }, () => new Vector4()) },
+  // FLASH FLOOD: the race clock, for the water's level (floodLevel) as drawn.
+  uFloodT: { value: 0 },
   // The gorge's land (src/land.ts): a height tile added to the ground, on while its gorge stands. (With the
   // mounds: every shader that asks groundH already takes these.)
   tLand: { value: null as DataTexture | null },
@@ -330,6 +332,38 @@ export function setMounds(list: number[]): void {
   MOUND_U.uMoundCount.value = n
 }
 
+/** FLASH FLOOD (docs/FLASHFLOOD.md): its valley, on its own page only — the course follows its line. */
+export const FLOOD = COURSE_ID === 'flashflood'
+// The valley's line x(z): long gentle meanders (amplitude m, wavelength m, phase), zero at z 0. (The shortest at 80 m, its
+// bends ~8 km round: at 150 m — 4.5 km — the field drifted 200 m wide of its dry lane at Mach 6, off the floor.)
+const FV: readonly [number, number, number][] = [[900, 31000, 1.7], [380, 13000, 0.4], [80, 5200, 2.1]]
+// The river's channel winding across the valley floor, off its line.
+const FCH: readonly [number, number, number][] = [[170, 7000, 0.5], [60, 2600, 1.3]]
+export function floodValleyX(z: number): number { let x = 0; for (const [a, L, ph] of FV) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+function floodChannelX(z: number): number { let x = 0; for (const [a, L, ph] of FCH) x += a * Math.sin((TAU * z) / L + ph); return x }
+/** How much of the ground's own swell the valley floor keeps (its own shape rules there). */
+function floodDamp(d: number): number { return 0.3 + 0.7 * smooth(300, 950, Math.abs(d)) }
+/** The valley's shape across: its floor tilted toward one bank (which, changing every ~8 km: the dry side), the river's
+ *  channel winding across it, and walls rising past ±620 m, gently. (From ±430 the field, drifting out of its dry lane
+ *  in the bends, met them at Mach 6 — ramps: launched and wrecked, six a race.) */
+function floodValleyH(d: number, z: number): number {
+  const s = Math.sin((TAU * z) / 16000 + 0.8)
+  const cd = d - floodChannelX(z)
+  const wall = Math.max(0, Math.abs(d) - 620)
+  // (The channel a broad swale, banks ~1.5%: 75 m wide and 4.5 m deep, its banks were 5% ramps — at Mach 6 a 100 m/s
+  //  launch on every crossing, and a crooked landing.)
+  return 0.015 * s * d - 2.5 * Math.exp(-(cd * cd) / (200 * 200)) + 26 * (1 - Math.exp(-wall / 900))
+}
+/** FLASH FLOOD's water: where it stands (m) at z, at race time t (s) — the channel's bed under water at the start, the
+ *  low side of the floor by half way, all but the high bank's top at the end; deeper downstream. */
+export const FLOOD_T = { t: 0 }
+export function floodLevel(z: number, t: number): number {
+  // (To 1.2 m over the floor's middle at the end — at 3 m the whole field ran its last 30 s in 2–3 m of water at Mach 3–4,
+  //  and the race dragged; now the high bank's top stays dry, ~250 m of it, the low side deep.)
+  return -3.0 + 3.2 * smooth(6, 44, t) + 1.0 * Math.min(1, Math.max(0, z / 90000))
+}
+export function floodDepth(x: number, z: number): number { return FLOOD ? Math.max(0, floodLevel(z, FLOOD_T.t) - groundH(x, z)) : 0 }
+
 export function groundH(x: number, z: number): number {
   let h = 0
   for (let i = 0; i < MOUNDS.length; i += 4) {
@@ -349,6 +383,7 @@ export function groundH(x: number, z: number): number {
   const c = Math.cos(k(47, -19, x, z) + 1.1)
   h += 3 * c * c * c * c * (0.55 + 0.45 * Math.sin(k(5, 3, x, z) + 0.4))
   h -= 5 * riverAt(x, z)
+  if (FLOOD) { const d = x - floodValleyX(z); h = h * floodDamp(d) + floodValleyH(d, z) }
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
@@ -617,6 +652,14 @@ float groundH(vec2 p) {
   float c = cos(KW(47.0, -19.0) + 1.1);
   h += 3.0 * c * c * c * c * (0.55 + 0.45 * sin(KW(5.0, 3.0) + 0.4));
   h -= 5.0 * riverAt(p);
+  ${FLOOD ? `{
+    // FLASH FLOOD's valley (the JS groundH's floodValleyH, term for term).
+    float vx = ${FV.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(TAU * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')};
+    float d = p.x - vx;
+    float chx = ${FCH.map(([a, L, ph]) => `${a.toFixed(1)} * sin(TAU * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)})`).join(' + ')};
+    float s = sin(TAU * p.y / 16000.0 + 0.8), cd = d - chx, wall = max(0.0, abs(d) - 620.0);
+    h = h * (0.3 + 0.7 * smoothstep(300.0, 950.0, abs(d))) + 0.015 * s * d - 2.5 * exp(-(cd * cd) / 40000.0) + 26.0 * (1.0 - exp(-wall / 900.0));
+  }` : ''}
   // (The lakes before the gorge's land, as in the JS: the land stands on whatever the ground is.)
   h = lakeApply(p, h);
   return h + landH(p);
@@ -647,6 +690,8 @@ const LIGHTS: Record<string, Light> = {
   // THUNDERHEAD: MONSOON at night under the storm — no moon, no stars, a total overcast. Almost black between the
   // flashes: the haze a deep green-grey, the sun's light gone (well under the horizon), rain thickening the air.
   storm: { zenith: [0.004, 0.006, 0.006], horizon: [0.022, 0.03, 0.028], haze: [0.03, 0.04, 0.037], sunDir: [0.3, -0.3, -0.45], fogK: 0.00016, sunCol: [0.02, 0.024, 0.024], tint: [0.7, 0.82, 0.8] },
+  // FLASH FLOOD: MONSOON as the rains break — darker and lower than its own overcast, the air full of water.
+  rains: { zenith: [0.05, 0.065, 0.065], horizon: [0.19, 0.23, 0.215], haze: [0.24, 0.28, 0.255], sunDir: [0.25, 0.75, -0.5], fogK: 0.00015, sunCol: [0.95, 1.0, 0.92], tint: [0.82, 0.95, 0.88] },
   // AURORA (an ORBIT race over POLAR SHELF): the hour before dawn — the sun ~4° under the horizon, so the
   // aurora shows over the whole course (the space pass fades it where the ground is sunlit), the dawn
   // glow and the star itself over the limb from orbit, the craft lit low from ahead.
@@ -666,7 +711,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -743,6 +788,13 @@ uniform vec3 uFlashDir;
 // The lightning's light: blue-white, the whole sky at once, strongest toward the strike.
 vec3 flashLight(vec3 d) { return vec3(0.5, 0.58, 0.78) * uFlash * (0.3 + 0.7 * pow(max(dot(d, uFlashDir), 0.0), 2.0)); }
 uniform vec4 uFires[6];
+#endif
+#ifdef FLOOD
+uniform float uFloodT;
+// FLASH FLOOD's water level at z (terrain.ts floodLevel, the same).
+float floodLevelG(float z) { return -3.0 + 3.2 * smoothstep(6.0, 44.0, uFloodT) + clamp(z / 90000.0, 0.0, 1.0); }
+#endif
+#ifdef STORM
 // The burning trees' light on the ground round them: warm, falling off over its radius.
 vec3 fireLight(vec3 p) {
   vec3 c = vec3(0.0);

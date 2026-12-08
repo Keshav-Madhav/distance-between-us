@@ -39,7 +39,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { MOUND_U, STORM } from './terrain'
+import { FLOOD, FLOOD_T, MOUND_U, STORM } from './terrain'
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
@@ -1125,7 +1125,8 @@ const sound = new Sound()
 // THUNDERHEAD's lightning (src/storm.ts): its thunder from the strike, late by the distance.
 const storm = STORM ? new Storm(scene, courseDef.seed) : null
 if (storm) storm.onStrike = (d, pan) => sound.thunder(d, pan)
-const rain = STORM ? new Rain(scene, 1400) : null
+// (FLASH FLOOD's too: the rains breaking — thin at first, a downpour by the end.)
+const rain = STORM || FLOOD ? new Rain(scene, 1400) : null
 // THUNDERHEAD's storm trees (src/stormtrees.ts): drawn once the world's landform material exists (the jungle's own
 // emergent, in its colours); their collisions hooked into World.near from the start (fixed-step sims draw no frames).
 let stormView: StormTreesView | null = null
@@ -5611,7 +5612,25 @@ function frame(now: number): void {
       stormLanded[k] = down
     }
   }
-  if (rain) { rain.setCount(tier === 'low' ? 500 : tier === 'medium' ? 900 : 1400); rain.update(camera.position, player.vel, time) }
+  if (rain) {
+    const all = tier === 'low' ? 500 : tier === 'medium' ? 900 : 1400
+    const prog = FLOOD ? THREE.MathUtils.smoothstep(mode === 'race' ? race.clock : 0, 1, 28) : 1
+    rain.setCount(Math.round(all * (FLOOD ? 0.3 + 0.7 * prog : 1)))
+    rain.setBase(FLOOD ? 0.025 + 0.035 * prog : 0.012)
+    rain.update(camera.position, player.vel, time)
+  }
+  // FLASH FLOOD: the water's level as drawn on the race clock (the sim's own: race.ts); spray off every craft in it.
+  if (FLOOD) {
+    MOUND_U.uFloodT.value = mode === 'race' ? race.clock : 0
+    if (mode !== 'race') FLOOD_T.t = 0
+    for (const q of race.racers) {
+      const P = q.p
+      if (P.water < 0.05 || P.airborne || P.dead || P.speed < 60) continue
+      if (q !== race.racers[0] && P.pos.distanceToSquared(camera.position) > 2500 * 2500) continue
+      const back = Math.min(40, P.speed * 0.012)
+      fx.spray(P.pos.x - P.fwd.x * back, P.pos.y - 1.5, P.pos.z - P.fwd.z * back, P.vel.x * 0.35, P.vel.z * 0.35, Math.min(6, 1 + P.water * 2.5) * Math.min(1, P.speed / 900), 6 + 4 * Math.min(2, P.water), 10 + 8 * Math.min(2, P.water))
+    }
+  }
   if (avalCloud || course.def.chase) {
     // (On the grid too: it breaks away above it as the grid forms — race.ts avalOnGrid.)
     const on = mode === 'race' && !!race.aval

@@ -8,7 +8,7 @@ const BOX = new THREE.Vector3(90, 60, 90)
 
 export class Rain {
   readonly mesh: THREE.Mesh
-  private readonly u: { uCam: { value: THREE.Vector3 }; uVel: { value: THREE.Vector3 }; uTime: { value: number }; uBox: { value: THREE.Vector3 }; uFlash: { value: number } }
+  private readonly u: { uCam: { value: THREE.Vector3 }; uVel: { value: THREE.Vector3 }; uTime: { value: number }; uBox: { value: THREE.Vector3 }; uFlash: { value: number }; uBase: { value: number } }
 
   constructor(scene: THREE.Scene, count: number) {
     // Each streak a quad: (offset in the box, which end, which side) — the shader does the rest.
@@ -29,7 +29,7 @@ export class Rain {
     g.setAttribute('aEnd', new THREE.BufferAttribute(end, 2))
     g.setIndex(idx)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
-    this.u = { uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uBox: { value: BOX.clone() }, uFlash: MOUND_U.uFlash }
+    this.u = { uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uBox: { value: BOX.clone() }, uFlash: MOUND_U.uFlash, uBase: { value: 0.012 } }
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u,
       vertexShader: /* glsl */ `
@@ -60,12 +60,13 @@ export class Rain {
         }`,
       fragmentShader: /* glsl */ `
         uniform float uFlash;
+        uniform float uBase;
         varying float vA;
         varying float vNear;
         void main() {
           // Barely there in the dark (the nearest catch your own lights), the downpour shown in a flash — a texture over the
           // scene, never a curtain (at 0.9 a flash at Mach 7 drew warp-speed lines over the whole frame).
-          float k = 0.012 + 0.03 * vNear + 0.2 * min(uFlash, 1.2);
+          float k = uBase + 0.03 * vNear + 0.2 * min(uFlash, 1.2);
           gl_FragColor = vec4(vec3(0.55, 0.62, 0.72) * k * vA, 1.0);
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -78,6 +79,8 @@ export class Rain {
   }
 
   private readonly total: number = 0
+  /** How bright a streak is with no flash and nothing near (THUNDERHEAD's night: barely; FLASH FLOOD's day: more). */
+  setBase(k: number): void { this.u.uBase.value = k }
   /** How many streaks to draw (LOW draws fewer). */
   setCount(n: number): void { this.mesh.geometry.setDrawRange(0, Math.min(n, this.total) * 6) }
 

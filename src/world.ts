@@ -1499,7 +1499,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float dryK = 1.0 - smoothstep(0.05, 0.3, river);
           // (Puddles: ~1 in 6 of the floor, crisp-edged pools some tens of metres long — at 1 in 3 it read as flooded.)
           float pf = fbmT(p * 0.018 + 5.0);
+          #ifdef FLOOD
+          // (FLASH FLOOD: the puddles spread as the rain sets in, before the river comes up.)
+          float pud = smoothstep(0.585 - 0.09 * smoothstep(3.0, 30.0, uFloodT), 0.62 - 0.09 * smoothstep(3.0, 30.0, uFloodT), pf) * dryK;
+          #else
           float pud = smoothstep(0.585, 0.62, pf) * dryK;
+          #endif
           vec3 sk = skyColor(vec3(Rw.x, abs(Rw.y), Rw.z)) * mix(0.3, 1.0, DAYK);
           col += sk * fr * 0.07 * dryK;
           // The mud darkens in a rim round each pool (soaked).
@@ -1590,6 +1595,27 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 dc = p - uCraft.xz;
         float near = exp(-uShadowK * 0.25);
         float hov = exp(-dot(dc, dc) / 22.0) * near;
+        #ifdef FLOOD
+        // FLASH FLOOD's water (terrain.ts floodLevel): brown, darker the deeper, the sky in it at a grazing angle, a sheet
+        // drawn downstream and stirred by the rain; foam at its edge, the mud soaked dark just above it. (Drawn at the
+        // ground's own height: a few metres of flood at a racer's distance show no parallax.)
+        {
+          float dep = floodLevelG(vW.z) - vW.y;
+          if (dep > -0.6) {
+            vec3 Vf = normalize(cameraPosition - vW);
+            vec2 fq = p * vec2(0.9, 0.35) + vec2(0.0, -uTime * 7.0);
+            vec2 rr = vec2(vnoise(fq), vnoise(fq + vec2(4.1, 2.7))) - 0.5;
+            vec3 nf = normalize(vec3(rr.x * 0.1, 1.0, rr.y * 0.1));
+            vec3 Rf = reflect(-Vf, nf);
+            float frf = pow(1.0 - max(dot(Vf, nf), 0.0), 5.0);
+            vec3 mud = vec3(0.12, 0.095, 0.058) * mix(1.0, 0.5, smoothstep(0.0, 2.5, dep)) * (0.7 + 0.3 * mix(0.2, 1.0, DAYK));
+            vec3 water = mix(mud, skyColor(vec3(Rf.x, abs(Rf.y), Rf.z)) * 0.6, 0.12 + 0.7 * frf);
+            col *= 1.0 - 0.4 * smoothstep(-0.6, 0.0, dep) * (1.0 - step(0.0, dep));
+            col = mix(col, water, smoothstep(0.0, 0.06, dep));
+            col += vec3(0.42, 0.44, 0.42) * smoothstep(0.0, 0.04, dep) * (1.0 - smoothstep(0.04, 0.3, dep)) * (0.5 + 0.5 * vnoise(p * 0.35 + uTime * 1.5)) * 0.35;
+          }
+        }
+        #endif
         #ifdef STORM
         // THUNDERHEAD: the lightning lights the forest floor with the sky; between the flashes only the headlights do —
         // a long beam ahead of the craft widening with distance (YAKOU's pool, reaching further: at Mach 6 a 250 m pool
