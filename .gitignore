@@ -7,3 +7,4 @@ shots
 assets/raw/*.jpg
 assets/check
 dist-playtest
+dist-opt
