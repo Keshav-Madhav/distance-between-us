@@ -1118,7 +1118,8 @@ export const CROSSING_DEF: CourseDef = {
   blurb: 'SPRINT · ACROSS THE MESAS · THREE WAYS AT EVERY SPLIT · THE CANYON · THE MESA TOP · THE SALT PAN',
   clearance: 520,
   ribbons: true,
-  runoff: 20000,
+  // (Long: past the line's end the field, still flying, met the desert's landforms — every one wrecked at 97.6 km.)
+  runoff: 40000,
   km: 76,
   xAt: crLineX,
   gateEvery: 8000,
@@ -1126,20 +1127,24 @@ export const CROSSING_DEF: CourseDef = {
   jumps: [],
   whoops: [],
   padEvery: 8000,
-  // (One on each side route where it runs straight — the straight-on route is ~0.36 km shorter; none on it.)
-  padsAt: [[2500, 0], ...CR.sectors.flatMap(([s0]): [number, number][] => [[s0 + CR.len / 2, -CR.lat], [s0 + CR.len / 2, CR.lat]]), [71000, 70]],
+  // (Two on each side route where it runs straight — the straight-on route is 250–700 m shorter, and with one a side route
+  //  never paid: the code critic. None on the straight-on.)
+  padsAt: [[2500, 0], ...CR.sectors.flatMap(([s0]): [number, number][] => [[s0 + CR.len / 2 - 2500, -CR.lat], [s0 + CR.len / 2 - 2500, CR.lat], [s0 + CR.len / 2 + 2500, -CR.lat], [s0 + CR.len / 2 + 2500, CR.lat]]), [71000, 70]],
   spireGap: () => null,
   rockGateP: 0,
   seed: 307,
-  sections: [[1, 'THE APPROACH'], [8, 'FIRST SPLIT'], [28, 'SECOND SPLIT'], [48, 'THIRD SPLIT'], [68, 'THE RUN HOME']],
+  // (Each split named ~2 s before it, its three ways in their order — at the junction itself it was too late to choose.)
+  sections: [[1, 'THE APPROACH'], [3, 'SPLIT · CANYON LEFT · PAN · MESA RIGHT'], [23, 'SPLIT · MESA LEFT · CANYON · PAN RIGHT'], [43, 'SPLIT · PAN LEFT · MESA · CANYON RIGHT'], [68, 'THE RUN HOME']],
   // (Each rival its own way each split: ~40% straight on, ~30% each side; in the canyon kept to ±90 m of its middle and on
   //  the mesa to ±110 — the walls and the cliffs are the ground.)
   routeLane: (who, z) => {
     const s0 = crSectorAt(z)
     if (s0 < 0) return null
-    const kinds = CR.sectors.find(([a]) => a === s0)![1], h = crHash(who * 7.31 + s0 * 0.00137)
-    const k = h < 0.3 ? 0 : h < 0.7 ? 1 : 2
-    return [crRouteLat(k, s0, z), kinds[k] === 'C' ? 90 : kinds[k] === 'P' ? 110 : 260]
+    // (Three to each way every split, each rival on a different way each time: by hash, the first canyon took six of nine
+    //  and every rival's routes were its grid slot's, the same every race — the code critic.)
+    const si = CR.sectors.findIndex(([a]) => a === s0), kinds = CR.sectors[si][1]
+    const k = (who + si + (crHash(si * 3.7) < 0.5 ? 0 : 1)) % 3
+    return [crRouteLat(k, s0, z), kinds[k] === 'C' ? 90 : kinds[k] === 'P' ? 70 : 260]
   },
 }
 

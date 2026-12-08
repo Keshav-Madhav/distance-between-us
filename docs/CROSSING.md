@@ -71,3 +71,31 @@ IDEAL takes the straight-on route each sector).
 - **Choosing at Mach 10:** the split must be readable ~2 s out (6 km): the fins' prows are the signal.
 - **Readability:** three corridors and the line through only one of them — the gates at the junctions carry it; the
   minimap shows the line.
+
+## Round 1 (critics, 2026-12-08)
+
+Art critic (4/10): the layout works — the field on all three ways every split, the junction gates read — but it was the
+plan, not the place: the three routes alike (a flat floor between two ruled ramps), the split unseen till 1 km out (the
+prows sand dunes), the mesa boxed in by taller fins with no view, the canyon a broad V below CANYON RUN, the pan with no
+polygons or mirage (salt painted on the fins' tops), racing into a high sun, LOW aliasing. Code critic: places and gaps
+wrong at every junction (progress by passed × mean gate spacing — the gates are 4–20 km apart), rivals lagging their route
+350–550 m through every parting (~11 junction gates missed a race, up the canyon's walls), everything cutting the line's
+bends ~150 m (the autopilot down the mesa's cliff), side routes never faster, every rival's routes its grid slot's,
+tall pillars on the side routes' floors, the bughunt's TRIAL and DUEL never run. What changed:
+
+- **The land:** prows — cliff-nosed wedges 2.6 km into each split, their tips ~45% taller and ~190 m across (narrower
+  than the far ground's cells, drawn as nothing); walls that wander (alcoves, buttresses); the canyon −150 m in three
+  benches ~60°, the mesa's top ±150 with a caprock lip, the fins beside a mesa a third as tall (its own cliffs are the
+  wall); the floors sink and rise only once the routes have finished parting (3.8–7.8 km in: led by the rivals'
+  anticipation, the mesa's lip came in under them as it rose).
+- **The look:** RED MESA's own sandstone (CANYON RUN's and the mesas') on every wall and fin; the canyon's floor a dry wash
+  in the shade of its sun-side wall; the mesa buff slickrock, thin staggered joints, a pale lip; the pan the dry beds'
+  cracked clay whitened, a mirage far off at a grazing angle; each route's look from the junction, the nearest route's
+  only, never on a fin; the sun behind and to the right.
+- **The race:** progress by each gate's real distance; the rivals' route looked up a third of a second ahead, no burner
+  while it swings or far off it; the short look-ahead (LAST TRAIN's) and your autopilot inside the straight-on route;
+  three rivals to each way every split, each on a different way each time; two pads on each side route; each split named
+  ~2 s before it, its three ways in order; nothing tall on the routes' floors; a longer runoff (past the line's end the
+  field met the desert's landforms).
+- **Measured:** no flights; no wrecks in the race; 3/3/3 on every split; bughunt with TRIAL (1 racer) and DUEL (2) really
+  run; frame cost HIGH 3.06 vs SPRINT 3.34 ms, LOW 0.45 vs 0.53.

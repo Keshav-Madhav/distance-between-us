@@ -697,17 +697,18 @@ export const CROSSING = COURSE_ID === 'crossing'
 export const CR = {
   sectors: [[8000, 'CSP'], [28000, 'PCS'], [48000, 'SPC']] as [number, string][],
   // A sector's length; the routes part sideways over its first `split` m (and meet over its last); their floors sink or
-  // rise only once they are apart, over `rise` (m into the sector: from, to — and the same from its end); the fins
-  // between them over `fins`. (Sinking and rising while they parted, each route's flank passed under the next one's
-  // racers: a bump every split, flights of 3–5 s.)
-  len: 20000, split: 4000, lat: 1300, rise: [2100, 6100] as [number, number], fins: [3000, 4500] as [number, number],
+  // rise only once they are apart, over `rise` (m into the sector: from, to — and the same from its end). (Sinking and
+  // rising while they parted, each route's flank passed under the next one's racers: a bump every split, flights of 3–5 s.)
+  // (Only once they have finished parting, 3.8 km in: the rivals lead their route as it swings, and rising while it swung
+  //  the mesa's lip came in under them — hops.)
+  len: 20000, split: 4000, lat: 1300, rise: [3800, 7800] as [number, number],
   // Each kind: its floor's depth (−) or height (+) against the desert, its floor's half-width, its walls' width.
-  // (Steep: the canyon's walls ~40°, the mesa's cliffs ~55° — at 30° they read as sand slopes.)
-  // (The mesa's top ±230: at ±320 its edges were out of sight — a pale plain, nothing of being up on it.)
-  kinds: { C: [-110, 210, 130], P: [140, 230, 100], S: [-6, 520, 300] } as Record<string, [number, number, number]>,
-  // The fins: their height, flat top's half-width, cliffs' width. (Rock, not dunes: Gaussians 190 m high read as sand
-  // dunes. Their crests ragged along their length.)
-  fin: [240, 120, 90] as [number, number, number],
+  // (The canyon deeper and ~60° in three benches, the mesa's top ±150 with a caprock lip — a ±210 trench at 40° read as a
+  //  ruled V, a ±230 top walled in by taller fins had no view: the art critic.)
+  kinds: { C: [-150, 180, 80], P: [140, 150, 60], S: [-6, 520, 300] } as Record<string, [number, number, number]>,
+  // The fins: their height, flat top's half-width, cliffs' width; their prow 2.6 km into the sector — a cliff-nosed wedge,
+  // its tip ~45% taller (they rose over 1.5 km as sand-coloured dunes, seen 1 km out: the split couldn't be read).
+  fin: [240, 120, 90] as [number, number, number], nose: 2600,
 }
 const CR_LINE: readonly [number, number, number][] = [[500, 30000, 0.3], [120, 8000, 1.7]]
 /** THE CROSSING's line x(z) (zero at z 0). */
@@ -716,10 +717,26 @@ export function crLineX(z: number): number { let x = 0; for (const [a, L, ph] of
 export function crSpread(s0: number, z: number): number { return smooth(s0, s0 + CR.split, z) * (1 - smooth(s0 + CR.len - CR.split, s0 + CR.len, z)) }
 /** How far down or up its routes' floors are at z (0 the desert's level … 1 their own). */
 function crDepthK(s0: number, z: number): number { return smooth(s0 + CR.rise[0], s0 + CR.rise[1], z) * (1 - smooth(s0 + CR.len - CR.rise[1], s0 + CR.len - CR.rise[0], z)) }
-/** The fins between the routes: in only once the routes are apart (their prows split the way). */
-function crFinK(s0: number, z: number): number { return smooth(s0 + CR.fins[0], s0 + CR.fins[1], z) * (1 - smooth(s0 + CR.len - CR.fins[1], s0 + CR.len - CR.fins[0], z)) }
 /** A fin's crest height at z (its side ±0.5): ragged along its length. */
 function crFinH(z: number, sd: number): number { return CR.fin[0] * (0.78 + 0.14 * Math.sin(z / 900 + sd * 4.2) + 0.08 * Math.sin(z / 317 + sd * 9.1)) }
+/** The walls wander: alcoves and buttresses (k the route, sd the side) — a constant slope read as extruded. */
+function crWob(z: number, k: number, sd: number): number { return 30 * Math.sin(z / 610 + k * 1.7 + sd) + 14 * Math.sin(z / 233 + k * 2.9 + 2 * sd) + 6 * Math.sin(z / 89 + k * 4.3) }
+/** A route's floor-ness at u m from its centre (1 on its floor … 0 past its walls): the canyon in three benches, the mesa a
+ *  caprock lip then its slope, the pan a long shore. */
+function crFloor(kind: string, u: number): number {
+  const [, w, e] = CR.kinds[kind]
+  if (kind === 'C') { let t = Math.min(1, Math.max(0, (u - w) / e)); const f = t * 3 - Math.floor(t * 3); t = (Math.floor(t * 3) + smooth(0.3, 0.7, f)) / 3; return 1 - t * t * (3 - 2 * t) }
+  if (kind === 'P') return 1 - (0.35 * smooth(w, w + 12, u) + 0.65 * smooth(w + 8, w + e, u))
+  return 1 - smooth(w, w + e, u)
+}
+/** The fins' envelope at z in the sector from s0: [height (the prow's tip taller), plan width (a wedge from the nose)]. */
+function crFinEnv(s0: number, z: number): [number, number] {
+  const nose = s0 + CR.nose, end = s0 + CR.len - CR.nose
+  const hk = smooth(nose, nose + 300, z) * (1 - smooth(end - 300, end, z))
+  // (Its tip ~190 m across: 50 m was finer than the far ground's 60 m cells — drawn as nothing from the approach.)
+  const tw = Math.max(0.45, smooth(nose, nose + 1600, z) * (1 - smooth(end - 1600, end, z)))
+  return [hk * (1 + 0.45 * (1 - smooth(nose + 300, nose + 1400, z))), tw]
+}
 /** Route k's (0 left, 1 straight on, 2 right) centre across the line at z in the sector starting at s0 (the AI's lane:
  *  right +; the world's x the other way — right is −x, going +z). */
 export function crRouteLat(k: number, s0: number, z: number): number { return (k - 1) * CR.lat * crSpread(s0, z) }
@@ -738,12 +755,18 @@ function crH(x: number, z: number, h: number): number {
     const d = x - crLineX(z)
     let add = 0, damp = 0
     for (let k = 0; k < 3; k++) {
-      const [dh, w, e] = CR.kinds[kinds[k]], u = Math.abs(d + (k - 1) * CR.lat * A), on = 1 - smooth(w, w + e, u)
-      add += B * dh * on
+      // (The mesa's rim wanders less: wandering 50 m its lip came in under the riders — hops off it.)
+      const dc = d + (k - 1) * CR.lat * A, u = Math.abs(dc) - crWob(z, k, Math.sign(dc)) * (kinds[k] === 'P' ? 0.35 : 1), on = crFloor(kinds[k], u)
+      add += B * CR.kinds[kinds[k]][0] * on
       damp = Math.max(damp, B * on)
     }
-    const fk = crFinK(s0, z)
-    if (fk > 0) for (const sd of [-0.5, 0.5]) { const q = Math.abs(d - sd * CR.lat * A); add += crFinH(z, sd) * fk * (1 - smooth(CR.fin[1], CR.fin[1] + CR.fin[2], q)) }
+    const [fh, tw] = crFinEnv(s0, z)
+    if (fh > 0) for (const sd of [-0.5, 0.5]) {
+      // (Low beside a mesa — its own cliffs are the wall; at full height they walled its view in.)
+      const low = kinds[sd < 0 ? 2 : 0] === 'P' || kinds[1] === 'P' ? 0.3 : 1
+      const dq = d - sd * CR.lat * A, q = Math.abs(dq) - 0.6 * crWob(z, sd < 0 ? 3 : 4, Math.sign(dq))
+      add += crFinH(z, sd) * low * fh * (1 - smooth(CR.fin[1] * tw, (CR.fin[1] + CR.fin[2]) * tw, q))
+    }
     return h * (1 - 0.75 * damp) + add
   }
   return h
@@ -956,24 +979,39 @@ ${BALLOONS ? `// DAWN BALLOONS: the valley (terrain.ts bvLineX, bvRise, bvH, the
 float bvLineXG(float z) { return ${BV_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float bvRiseG(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z) - ${BV.crest[2].toFixed(1)} * smoothstep(${BV.crest[0].toFixed(1)}, ${(BV.crest[0] + BV.crest[1]).toFixed(1)}, z); }
 float bvFloorWG(float z) { return ${BV.floor.toFixed(1)} - ${(BV.floor - BV.floorHead).toFixed(1)} * smoothstep(46000.0, 56000.0, z); }` : ''}
-${CROSSING ? `// THE CROSSING: the routes (terrain.ts crLineX, crSpread, crFinK, crH — the same). crLook: how much of a point is on a
-// route's floor (x canyon, y mesa top, z salt pan).
+${CROSSING ? `// THE CROSSING: the routes (terrain.ts crLineX, crSpread, crDepthK, crWob, crFloor, crFinEnv, crFinH, crH — the same).
+// look: how much of a point is on a route's floor (x canyon, y mesa top, z salt pan — each pixel only its nearest route's,
+// from the junction on) and w a fin; wall: on a wall or a fin.
 float crLineXG(float z) { return ${CR_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
-float crAddG(vec2 p, out float damp, out vec3 look, out float wall) {
-  float add = 0.0; damp = 0.0; look = vec3(0.0); wall = 0.0;
+float crWobG(float z, float k, float sd) { return 30.0 * sin(z / 610.0 + k * 1.7 + sd) + 14.0 * sin(z / 233.0 + k * 2.9 + 2.0 * sd) + 6.0 * sin(z / 89.0 + k * 4.3); }
+float crFloorC(float u) { float t = clamp((u - ${CR.kinds.C[1].toFixed(1)}) / ${CR.kinds.C[2].toFixed(1)}, 0.0, 1.0); float f = t * 3.0 - floor(t * 3.0); t = (floor(t * 3.0) + smoothstep(0.3, 0.7, f)) / 3.0; return 1.0 - t * t * (3.0 - 2.0 * t); }
+float crFloorP(float u) { return 1.0 - (0.35 * smoothstep(${CR.kinds.P[1].toFixed(1)}, ${(CR.kinds.P[1] + 12).toFixed(1)}, u) + 0.65 * smoothstep(${(CR.kinds.P[1] + 8).toFixed(1)}, ${(CR.kinds.P[1] + CR.kinds.P[2]).toFixed(1)}, u)); }
+float crFloorS(float u) { return 1.0 - smoothstep(${CR.kinds.S[1].toFixed(1)}, ${(CR.kinds.S[1] + CR.kinds.S[2]).toFixed(1)}, u); }
+float crAddG(vec2 p, out float damp, out vec4 look, out float wall) {
+  float add = 0.0; damp = 0.0; look = vec4(0.0); wall = 0.0;
   float d = p.x - crLineXG(p.y);
   ${CR.sectors.map(([s0, kinds]) => `if (p.y > ${s0.toFixed(1)} && p.y < ${(s0 + CR.len).toFixed(1)}) {
     float A = smoothstep(${s0.toFixed(1)}, ${(s0 + CR.split).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - CR.split).toFixed(1)}, ${(s0 + CR.len).toFixed(1)}, p.y));
     float B = smoothstep(${(s0 + CR.rise[0]).toFixed(1)}, ${(s0 + CR.rise[1]).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - CR.rise[1]).toFixed(1)}, ${(s0 + CR.len - CR.rise[0]).toFixed(1)}, p.y));
-    ${[0, 1, 2].map((k) => { const [dh, w, e] = CR.kinds[kinds[k]]; const li = kinds[k] === 'C' ? 'x' : kinds[k] === 'P' ? 'y' : 'z'; return `{ float on = 1.0 - smoothstep(${w.toFixed(1)}, ${(w + e).toFixed(1)}, abs(d + ${((k - 1) * CR.lat).toFixed(1)} * A)); add += B * ${dh.toFixed(1)} * on; damp = max(damp, B * on); look.${li} = max(look.${li}, B * on); wall = max(wall, B * 4.0 * on * (1.0 - on)); }` }).join('\n    ')}
-    float fk = smoothstep(${(s0 + CR.fins[0]).toFixed(1)}, ${(s0 + CR.fins[1]).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - CR.fins[1]).toFixed(1)}, ${(s0 + CR.len - CR.fins[0]).toFixed(1)}, p.y));
-    if (fk > 0.0) {
-      float q0 = abs(d + ${(0.5 * CR.lat).toFixed(1)} * A), q1 = abs(d - ${(0.5 * CR.lat).toFixed(1)} * A);
-      float h0 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 - 2.1) + 0.08 * sin(p.y / 317.0 - 4.55));
-      float h1 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 + 2.1) + 0.08 * sin(p.y / 317.0 + 4.55));
-      float f0 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)}, ${(CR.fin[1] + CR.fin[2]).toFixed(1)}, q0), f1 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)}, ${(CR.fin[1] + CR.fin[2]).toFixed(1)}, q1);
-      add += fk * (h0 * f0 + h1 * f1);
-      wall = max(wall, fk * max(f0, f1));
+    float L = smoothstep(${(s0 + 1200).toFixed(1)}, ${(s0 + 2400).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - 2400).toFixed(1)}, ${(s0 + CR.len - 1200).toFixed(1)}, p.y));
+    float best = 1e9;
+    ${[0, 1, 2].map((k) => { const kind = kinds[k], [dh, w, e] = CR.kinds[kind], li = kind === 'C' ? 'x' : kind === 'P' ? 'y' : 'z'; return `{ float dc = d + ${((k - 1) * CR.lat).toFixed(1)} * A, u = abs(dc) - crWobG(p.y, ${k.toFixed(1)}, sign(dc)) * ${kind === 'P' ? '0.35' : '1.0'}, on = crFloor${kind}(u);
+      add += B * ${dh.toFixed(1)} * on; damp = max(damp, B * on); wall = max(wall, B * 4.0 * on * (1.0 - on));
+      if (abs(dc) < best) { best = abs(dc); look.xyz = vec3(0.0); look.${li} = L * (1.0 - smoothstep(${w.toFixed(1)}, ${(w + Math.min(e, 80)).toFixed(1)}, u)); } }` }).join('\n    ')}
+    float nose = ${(s0 + CR.nose).toFixed(1)}, fend = ${(s0 + CR.len - CR.nose).toFixed(1)};
+    float hk = smoothstep(nose, nose + 300.0, p.y) * (1.0 - smoothstep(fend - 300.0, fend, p.y));
+    float tw = max(0.45, smoothstep(nose, nose + 1600.0, p.y) * (1.0 - smoothstep(fend - 1600.0, fend, p.y)));
+    float fh = hk * (1.0 + 0.45 * (1.0 - smoothstep(nose + 300.0, nose + 1400.0, p.y)));
+    if (fh > 0.0) {
+      float dq0 = d + ${(0.5 * CR.lat).toFixed(1)} * A, dq1 = d - ${(0.5 * CR.lat).toFixed(1)} * A;
+      float q0 = abs(dq0) - 0.6 * crWobG(p.y, 3.0, sign(dq0)), q1 = abs(dq1) - 0.6 * crWobG(p.y, 4.0, sign(dq1));
+      float h0 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 - 2.1) + 0.08 * sin(p.y / 317.0 - 4.55)) * ${(kinds[2] === 'P' || kinds[1] === 'P' ? 0.3 : 1).toFixed(2)};
+      float h1 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 + 2.1) + 0.08 * sin(p.y / 317.0 + 4.55)) * ${(kinds[0] === 'P' || kinds[1] === 'P' ? 0.3 : 1).toFixed(2)};
+      float f0 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)} * tw, ${(CR.fin[1] + CR.fin[2]).toFixed(1)} * tw, q0), f1 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)} * tw, ${(CR.fin[1] + CR.fin[2]).toFixed(1)} * tw, q1);
+      add += fh * (h0 * f0 + h1 * f1);
+      look.w = hk * max(f0, f1);
+      wall = max(wall, look.w);
+      look.xyz *= 1.0 - look.w;
     }
   }`).join(' else ')}
   return add;
@@ -1269,7 +1307,7 @@ ${REENTRY ? `{
   }` : ''}
 ${CROSSING ? `{
     // THE CROSSING's routes and fins (the JS crH).
-    float damp, wall; vec3 look;
+    float damp, wall; vec4 look;
     float add = crAddG(p, damp, look, wall);
     h = h * (1.0 - 0.75 * damp) + add;
   }` : ''}
@@ -1448,7 +1486,9 @@ const LIGHTS: Record<string, Light> = {
   blackice: { zenith: [0.002, 0.004, 0.012], horizon: [0.022, 0.04, 0.06], haze: [0.03, 0.06, 0.058], sunDir: [0.4, -0.32, -0.85], fogK: 0.000034, sunCol: [0.02, 0.028, 0.032], tint: [0.86, 0.97, 1.0] },
   // THE CROSSING: a hot clear late morning over the mesas — the sun high and ahead to one side, so a canyon's one wall is
   // lit and the other in shade and the fins model; a deep sky, a pale hot horizon.
-  crossing: { zenith: [0.04, 0.18, 0.62], horizon: [0.66, 0.7, 0.8], haze: [1.0, 0.8, 0.6], sunDir: [-0.45, 0.68, 0.58], fogK: 0.00006, sunCol: [2.5, 2.2, 1.85], tint: [1.03, 0.98, 0.92] },
+  // (The sun behind and to the right: racing into it, a white glare at the centre bleached the walls and the prows — the
+  //  art critic; SPRINT, DRY RIVER and CIRCUIT all have it behind.)
+  crossing: { zenith: [0.04, 0.18, 0.62], horizon: [0.5, 0.64, 0.9], haze: [1.0, 0.8, 0.6], sunDir: [-0.62, 0.62, -0.48], fogK: 0.00006, sunCol: [2.5, 2.2, 1.85], tint: [1.03, 0.98, 0.92] },
   // (Fog a little thicker: the far glacier blocks sink into the lilac air, not painted boxes — the world critic.)
   polar: { zenith: [0.006, 0.014, 0.05], horizon: [0.17, 0.21, 0.38], haze: [0.78, 0.48, 0.52], sunDir: [0.6, 0.04, -0.8], fogK: 0.00008, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
   // ICEFALL: its own light — alpenglow, the sun just over the ridges from the other side, the snow rose and the sky

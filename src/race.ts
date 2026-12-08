@@ -201,6 +201,10 @@ export class Race {
   constructor(readonly course: Course, readonly player: Player, private readonly ev: RaceEvents) {
     this.K = course.cps.length
     this.isAir = !!course.def.air
+    if (course.def.gatesAt && !course.def.air) {
+      let acc = 0, i0 = course.cps[0].i
+      this.gateDist = course.cps.map((cp) => { for (let i = i0; i < cp.i; i++) acc += hyp(course.px[i + 1] - course.px[i], course.pz[i + 1] - course.pz[i]); i0 = Math.max(i0, cp.i); return acc })
+    }
     this.racers.push(this.make('YOU', 0xffffff, player, false, 0))
     const n = (course.def.racers ?? 10) - 1
     ROSTER.slice(0, n).forEach(([name, color], i) => {
@@ -702,8 +706,14 @@ export class Race {
     if (r.finished) return 1e12 - r.finishTime * 1000
     const c = this.course.cps[Math.min(r.next, this.K - 1)]
     const d = hyp(r.p.pos.x - c.x, r.p.pos.z - c.z)
+    // (Gates where the course puts them — THE CROSSING's 4–20 km apart: by passed × the mean spacing the places inverted
+    //  at every junction, racers 7.7 km apart swapped: the code critic. Their real distance along the course.)
+    if (this.gateDist) return this.gateDist[Math.min(r.next, this.K - 1)] - d
     return r.passed * (this.course.length / this.K) - d
   }
+
+  /** Each gate's distance along the course from the start (only a course that places its own gates: gatesAt). */
+  private gateDist: number[] | null = null
 
   step(dt: number, playerControls: Controls, world: World): void {
     if (this.isAir) { this.stepAir(dt, world); return }
@@ -1320,10 +1330,19 @@ export class Race {
     if (c.def.lanes) { const z = c.pz[r.idx]; for (const [z0, z1, hw] of c.def.lanes) if (z > z0 && z < z1) laneCap = Math.min(laneCap, hw) }
     const fl = !!c.def.flood
     const laneLim = toGate > 0 && toGate < p.speed * (fin ? 2.0 : 1.0) + 300 ? Math.min(fin ? 110 : fl ? 280 : 175, gw * (fin ? 0.5 : fl ? 0.85 : 0.7)) : Math.min(fl ? 300 : 220, gw * (fl ? 0.9 : 0.85))
+    // (Your autopilot inside the straight-on route: it ran 64 m down the mesa's cliff.)
+    if (!r.ai && c.def.routeLane && c.def.routeLane(0, c.pz[r.idx])) laneCap = Math.min(laneCap, 80)
     const laneLimC = Math.min(laneLim, laneCap)
     // THE CROSSING: a rival's route this split — its lane centred on it, its wander kept inside it (course.ts routeLane).
-    const rl = r.ai && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[r.idx]) : null
+    // (Looked up a third of a second ahead: the route swings 1.3 km sideways as it parts and meets, and steering after the
+    //  line's heading the rivals lagged it 350–550 m — ~11 junction gates missed a race, up the canyon's walls as they
+    //  formed: the code critic.)
+    const rlI = Math.min(n - 1, r.idx + Math.round((p.speed * 0.33) / 40))
+    const rl = r.ai && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[rlI]) : null
+    const rlNow = rl && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[r.idx]) : null
+    const rlMoving = !!rl && !!rlNow && Math.abs(rl[0] - rlNow[0]) > 25
     const rlC = rl ? rl[0] : 0, rlW = rl ? Math.min(laneLimC, rl[1]) : laneLimC
+
     // (tools/optline.mjs: a searched racing line for your autopilot — the lane at points along the course.)
     const pol = !r.ai ? this.playerPolicy : null
     if (pol) { const f = THREE.MathUtils.clamp(r.idx / pol.step, 0, pol.lane.length - 1.001), k = Math.floor(f), u = f - k; lane = pol.lane[k] + (pol.lane[k + 1] - pol.lane[k]) * u }
@@ -1399,7 +1418,8 @@ export class Race {
     // (LAST TRAIN: the near look and the firm pull of the finish all the way — at Mach 11 the 0.45 s look is 1.7 km down
     //  the city's 15 km S-bends: the field weaved parapet to parapet across its 360 m deck and struck them.)
     // (THUNDERHEAD: the same while going round a fallen tree — on the 0.45 s look the field cut 100 m inside its lane.)
-    const tight = autoFin || !!c.def.chase || ((!!c.def.storm || !!this.bombT) && aimI >= 0)
+    // (THE CROSSING too: on the 0.45 s look everything cut the line's bends ~150 m — down the mesa's cliff.)
+    const tight = autoFin || !!c.def.chase || !!c.def.routeLane || ((!!c.def.storm || !!this.bombT) && aimI >= 0)
     const look = Math.min(n - 1, r.idx + Math.round((p.speed * (tight ? 0.1 : c.def.brakeAhead ? 0.2 : 0.45) + 60) / 40))
     const _tx = c.tangent(look), tx = _tx[0], tz = _tx[1]
     const lineH = Math.atan2(tx, tz)
@@ -1544,6 +1564,9 @@ export class Race {
     if (aimI >= 0 && Math.abs(lane - myLat) > 15) ctl.strafe = THREE.MathUtils.clamp((lane - myLat) / 40, -1, 1)
     // A long way to go across for the gap: lift, as you would (no burner past 40 m off it, no throttle past 80).
     if (aimI >= 0 && Math.abs(lane - myLat) > 40 && !c.def.drag && !p.unwreckable) { ctl.burner = false; if (Math.abs(lane - myLat) > 80) ctl.boost = false }
+    // (THE CROSSING: no burner while the route swings across, or far off it — on the burner at IMPOSSIBLE a rival 500 m off
+    //  its lane couldn't turn, and flew the rising fins.)
+    if (rlMoving || (rl && Math.abs(lane - myLat) > 120)) ctl.burner = false
     // Flying YOU into the finish: it must be flown through (a wide one doesn't count for you), and the lane
     // squeeze alone was not enough — CIRCUIT's line bends to a ~1.7 km radius right at the finish, and at
     // Mach 6 the craft slides through it on steering alone: 50 m off its lane 1 km out, 560 m wide at the

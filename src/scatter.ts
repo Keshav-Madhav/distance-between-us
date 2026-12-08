@@ -465,7 +465,7 @@ vec3 scPos; float scS; float scA; float scT;`
         scS *= 1.0 - step(0.02, biLakeG(xz)); // (BLACK ICE: nothing on the clear ice — it is the floor of a mirror)
         #endif
         #ifdef CROSS
-        { float d0, w0; vec3 l0; crAddG(xz, d0, l0, w0); scS *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)); } // (THE CROSSING: nothing on the walls, the fins or the salt)
+        { float d0, w0; vec4 l0; crAddG(xz, d0, l0, w0); scS *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)) * (uK3.w > 0.5 ? 1.0 - step(0.2, l0.x + l0.y) : 1.0); } // (THE CROSSING: nothing on the walls, the fins or the salt; nothing tall on the routes' floors — racers flew through pillars)
         #endif
         #ifdef REENTRY
         scS *= 1.0 - step(0.05, reRunwayW(xz)); // (RE-ENTRY: nothing on the runway)
@@ -593,7 +593,7 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             keep *= 1.0 - step(0.02, biLakeG(xz)); // (nor on BLACK ICE's clear ice)
             #endif
             #ifdef CROSS
-            { float d0, w0; vec3 l0; crAddG(xz, d0, l0, w0); keep *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)); } // (nor on THE CROSSING's walls, fins or salt)
+            { float d0, w0; vec4 l0; crAddG(xz, d0, l0, w0); keep *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)) * (K3.w > 0.5 ? 1.0 - step(0.2, l0.x + l0.y) : 1.0); } // (nor on THE CROSSING's walls, fins or salt; nothing tall on its routes' floors)
             #endif
             #ifdef REENTRY
             keep *= 1.0 - step(0.05, reRunwayW(xz)); // (nor on RE-ENTRY's runway)

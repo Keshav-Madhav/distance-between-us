@@ -1510,37 +1510,58 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         #ifdef CROSS
-        // THE CROSSING (docs/CROSSING.md): the routes' own ground — banded red sandstone wherever it's steep (the canyon's
-        // walls, the mesa's cliffs, the fins), pale caprock on the mesa tops, white salt crusted in polygons on the pan, dark
-        // red sand on the canyon's floor.
+        float crPan = 0.0;
+        // THE CROSSING (docs/CROSSING.md): the routes' own ground — RED MESA's sandstone on every wall and fin (CANYON RUN's
+        // and the mesas' own: banded flat colour read as ruled lines and aliased on LOW), the canyon's floor a dry wash in the
+        // shade of its sun-side wall, buff slickrock on the mesa's top jointed and pale at its lip, the pan white salt in
+        // polygons with a mirage over its far end.
         {
-          float crD, crW; vec3 crL;
+          float crD, crW; vec4 crL;
           crAddG(p, crD, crL, crW);
           vec3 gn = normalize(vN);
           float zone = smoothstep(${(CR.sectors[0][0] - 600).toFixed(1)}, ${CR.sectors[0][0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(CR.sectors[CR.sectors.length - 1][0] + CR.len).toFixed(1)}, ${(CR.sectors[CR.sectors.length - 1][0] + CR.len + 600).toFixed(1)}, p.y));
-          float steep = max(smoothstep(0.9, 0.7, gn.y), smoothstep(0.2, 0.6, crW) * smoothstep(0.97, 0.85, gn.y)) * zone;
-          // Strata: broad bands by height (a few metres to ~20), warped, each its own red; pale ledges between; streaks of
-          // desert varnish down them. (Thin bands every 11 m read as ruled lines.)
-          float wy = vH + 9.0 * fbmT(p * 0.0025) - 4.0 * fbmT(p * 0.013);
-          float bandI = floor(wy / 17.0), bandF = fract(wy / 17.0);
-          float bh = hash12(vec2(bandI, 7.0));
-          vec3 rock = mix(vec3(0.46, 0.15, 0.07), vec3(0.78, 0.42, 0.2), bh);
-          rock = mix(rock, vec3(0.9, 0.72, 0.52), smoothstep(0.86, 0.94, bandF) * 0.7 * step(0.45, hash12(vec2(bandI, 3.0))));
-          rock *= 0.85 + 0.3 * fbmT(vec2(p.x + p.y, wy * 2.0) * 0.03);
-          rock *= 1.0 - 0.4 * smoothstep(0.5, 0.8, fbmT(vec2((p.x - p.y) * 0.04, wy * 0.008) + 4.0));
+          float steep = max(max(smoothstep(0.9, 0.7, gn.y), smoothstep(0.2, 0.6, crW) * smoothstep(0.97, 0.85, gn.y)), smoothstep(0.3, 0.6, crL.w)) * zone;
+          if (steep > 0.01) {
+            float fa = alongFace(p, gn);
+            float wyb = vH + 9.0 * fbmT(p * 0.0025) + 30.0 * fbmT(vec2(fa * 0.0008, 1.0));
+            vec3 rk = texture2D(tRock, vec2(fa / 140.0, wyb / 220.0)).rgb;
+            float band = fract(wyb / (70.0 + 40.0 * fbmT(p * 0.0004)));
+            rk *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
+            rk = mix(vec3(dot(rk, vec3(0.333))), rk, 0.6) * vec3(1.05, 0.86, 0.72) * mix(vec3(1.0), vec3(1.05, 0.92, 0.85), smoothstep(0.3, 0.7, fbmT(p * 0.0006 + 4.0))) * 0.9;
+            alb = mix(alb, rk, steep);
+          }
           float flatK = 1.0 - steep;
-          // The mesa's caprock: pale, cracked into slabs, dark lichen.
-          vec3 cap = vec3(0.8, 0.64, 0.46) * (0.85 + 0.25 * fbmT(p * 0.011)) * (1.0 - 0.3 * smoothstep(0.62, 0.7, fbmT(p * 0.06 + 2.0)));
-          // The pan: white salt crusted in polygons — raised ridges where the plates meet — fading to an even white far off.
-          float far = smoothstep(200.0, 1200.0, length(vW - cameraPosition));
-          vec2 sq = p * 0.06;
-          float ridge = max(1.0 - smoothstep(0.0, 0.05, abs(fbmT(sq + 3.0) - 0.5)), 1.0 - smoothstep(0.0, 0.04, abs(fbmT(sq * 1.9 + 8.0) - 0.5)));
-          vec3 salt = mix(vec3(0.93, 0.91, 0.87), vec3(0.66, 0.6, 0.54), ridge * (1.0 - far) * 0.75) * (0.94 + 0.08 * fbmT(p * 0.004));
-          vec3 floorC = vec3(0.4, 0.16, 0.08) * (0.8 + 0.4 * fbmT(p * 0.02));
-          alb = mix(alb, cap, smoothstep(0.3, 0.8, crL.y) * flatK);
-          alb = mix(alb, salt, smoothstep(0.3, 0.8, crL.z) * flatK);
-          alb = mix(alb, floorC, smoothstep(0.3, 0.8, crL.x) * flatK);
-          alb = mix(alb, rock, steep);
+          float lineD = p.x - crLineXG(p.y);
+          if (crL.x > 0.01) {
+            // The canyon's floor: darker red sand toward the walls, a pale dry wash meandering down its middle, and the
+            // shade of its sun-side wall (the profile is known: a floor point is shaded where the wall's top hides the sun).
+            float wash = 1.0 - smoothstep(22.0, 34.0, abs(lineD - 25.0 * sin(p.y / 400.0)));
+            vec3 fl = mix(vec3(0.36, 0.14, 0.07), vec3(0.86, 0.62, 0.42), wash * 0.85) * (0.85 + 0.3 * fbmT(p * 0.02));
+            alb = mix(alb, fl, smoothstep(0.3, 0.8, crL.x) * flatK);
+          }
+          if (crL.y > 0.01) {
+            // The mesa's top: buff slickrock jointed in ~30 m blocks (in the line's frame), red sand in the joints, desert
+            // varnish darker toward the rim, a pale band at the lip.
+            // (Thin and staggered, as the rock splits — a heavy even grid read as a tiled floor.)
+            vec2 jq = vec2(lineD, p.y) / vec2(28.0, 33.0);
+            jq.x += 0.5 * step(0.5, fract(floor(jq.y) * 0.5)) + 0.25 * (hash12(vec2(floor(jq.y), 3.0)) - 0.5);
+            vec2 jf = abs(fract(jq) - 0.5);
+            float joint = 1.0 - smoothstep(0.465, 0.49, max(jf.x, jf.y)) * (1.0 - smoothstep(0.0, 0.08, fwidth(jq.x)));
+            vec3 slick = mix(vec3(0.64, 0.55, 0.45) * (0.85 + 0.25 * fbmT(p * 0.012)), vec3(0.5, 0.28, 0.16), (1.0 - joint) * 0.7);
+            float rim = smoothstep(0.5, 0.95, 1.0 - crL.y);
+            slick = mix(slick, slick * 0.7, rim) + vec3(0.12, 0.1, 0.08) * smoothstep(0.85, 0.95, 1.0 - crL.y);
+            alb = mix(alb, slick, smoothstep(0.3, 0.8, crL.y) * flatK);
+          }
+          if (crL.z > 0.02) {
+            // The pan: white salt crusted in polygons (the dry beds' cracked clay, whitened), a mirage far off at a grazing
+            // angle — the sky in it, the fins' feet floating.
+            float far = smoothstep(200.0, 1200.0, length(vW - cameraPosition));
+            float c1 = dot(texture2D(tClay, p / 9.0).rgb, vec3(0.333)), c2 = dot(texture2D(tClay, p / 47.0).rgb, vec3(0.333));
+            float ridge = smoothstep(0.42, 0.22, mix(c1, c2, far));
+            vec3 salt = mix(vec3(0.95, 0.94, 0.91), vec3(0.72, 0.68, 0.64), ridge * 0.8);
+            alb = mix(alb, salt, smoothstep(0.3, 0.8, crL.z) * flatK);
+            crPan = smoothstep(0.3, 0.8, crL.z) * flatK;
+          }
         }
         #endif
         // Fine grain right under you: a fifth-scale octave of the ground texture, close in only — the
@@ -1882,6 +1903,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float fr = pow(1.0 - max(dot(Vw, n), 0.0), 4.0);
           vec3 refl = skyColor(Rw) * 0.9 + aurora(Rw) * 0.9;
           col = mix(col, refl, river * (0.35 + 0.6 * fr));
+        }
+        #endif
+        #ifdef CROSS
+        // The pan's mirage: far off at a grazing angle the salt takes the sky — water that isn't there, the fins' feet afloat.
+        if (crPan > 0.0) {
+          vec3 Vm = normalize(vW - cameraPosition);
+          float graz = smoothstep(0.045, 0.012, (cameraPosition.y - vW.y) / max(length(vW.xz - cameraPosition.xz), 1.0));
+          col = mix(col, skyColor(vec3(Vm.x, abs(Vm.y) + 0.02, Vm.z)), graz * crPan * 0.85);
         }
         #endif
         #ifdef REENTRY
