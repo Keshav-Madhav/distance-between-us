@@ -886,6 +886,9 @@ export const SULPHUR_SPRINGS: CourseDef = {
   name: 'SULPHUR SPRINGS',
   blurb: 'SPRINT · OVER THE RIM · DOWN THE SULPHUR TERRACES · ACROSS THE ACID LAKES · OUT OVER THE FAR RIM',
   clearance: 480,
+  // (Gates ±400: coming off the lake at Mach 10 across the open floor the field ran 300–360 m wide of the line — gates at
+  //  ±260 there were missed by half of it and decided the race — the code critic.)
+  gateHalf: 400,
   ribbons: true,
   runoff: 20000,
   // (The finish on the far rim's crest, terrain.ts SU: t = 1 at z 64 km.)

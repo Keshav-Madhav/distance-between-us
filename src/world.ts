@@ -1257,7 +1257,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // shallow green pools, risers of rust and orange with white salt dripping down them; on the floor, salt and
         // sulphur in patches, and round every lake rings by how far over its water the ground stands — a salt-white lip,
         // sulphur yellow, iron orange, rust; the far wall ochre and orange crust under ash.
-        float suTp = suTG(p), suIn = 1.0 - smoothstep(1.0, 1.16, suTp);
+        // (Its colour from the crest itself: from the flats over the rim the basin began where it could not be seen.)
+        float suTp = suTG(p), suIn = 1.0 - smoothstep(0.995, 1.012, suTp);
         float suPool = 0.0; // (the terraces' pools: water, lit as the lakes are below)
         if (suIn > 0.0) {
           lavaCrack *= 1.0 - suIn;
@@ -1299,26 +1300,33 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             }
           }
           flo = mix(flo, springC, spring * (1.0 - smoothstep(-2.0, -0.5, vSuD)));
+          // The big springs by the line (terrain.ts SU.springs): the same rings, 120–350 m across.
+          if (suTp < 0.66) {
+            float lxs = suLineXG(p.y);
+            ${SU.springs.map(([lat, z, r]) => `{ float u = length(p - vec2(lxs + ${lat.toFixed(1)}, ${z.toFixed(1)})) / ${r.toFixed(1)}; if (u < 1.3) { vec3 sc = mix(vec3(0.05, 0.22, 0.5), vec3(0.16, 0.62, 0.74), smoothstep(0.12, 0.38, u)); sc = mix(sc, vec3(0.42, 0.72, 0.3), smoothstep(0.42, 0.58, u)); sc = mix(sc, sul, smoothstep(0.58, 0.72, u)); sc = mix(sc, vec3(0.88, 0.44, 0.1), smoothstep(0.72, 0.9, u)); sc = mix(sc, rust, smoothstep(0.9, 1.08, u)); flo = mix(flo, sc, 1.0 - smoothstep(1.05, 1.3, u)); } }`).join('\n            ')}
+          }
           // Round the lakes: rings by height over the water (vSuD < 0 dry).
           float hw = -vSuD;
-          vec3 ring = mix(vec3(0.97, 0.95, 0.86), sul, smoothstep(0.4, 1.6, hw));
-          ring = mix(ring, ochre, smoothstep(1.8, 4.5, hw));
-          ring = mix(ring, rust, smoothstep(4.5, 7.0, hw) * 0.6);
-          vec3 floorC = mix(ring, flo, smoothstep(6.0, 12.0, hw + 3.0 * (nB - 0.5)));
+          // (Wider bands, out to 12 m over the water: the lakes' rings must reach the line.)
+          vec3 ring = mix(vec3(0.97, 0.95, 0.86), sul, smoothstep(0.4, 2.4, hw));
+          ring = mix(ring, ochre, smoothstep(3.0, 7.0, hw));
+          ring = mix(ring, rust, smoothstep(7.0, 10.5, hw) * 0.6);
+          vec3 floorC = mix(ring, flo, smoothstep(10.0, 14.0, hw + 3.0 * (nB - 0.5)));
           // The stair, as rimstone: each tread holds a shallow pool behind a lip of white salt at its edge, spilling
           // over the riser below — the risers cream and white, streaked rust and orange where it runs down them.
           float sd = ${SU.stair[0].toFixed(1)} - suTp * ${SU.rz.toFixed(1)}, sp = ${((SU.stair[0] - SU.stair[1] - SU.riser) / (SU.steps - 1)).toFixed(1)};
           float sk = sd / sp, sf = fract(sk), rf = ${(SU.riser / ((SU.stair[0] - SU.stair[1] - SU.riser) / (SU.steps - 1))).toFixed(3)};
           float onStair = step(0.0, sd) * step(sk, ${(SU.steps - 0.0).toFixed(1)});
-          float tu = clamp((sf - rf) / (1.0 - rf), 0.0, 1.0);
+          // (The lips scalloped, 70–90 m wide: thin and straight, from above they read as a running track.)
+          float tu = clamp((sf - rf) / (1.0 - rf) + 0.05 * sin(p.x * 0.011 + 3.0 * fbmT(p * 0.002)), 0.0, 1.0);
           float drip = suTp > 0.56 && suTp < 1.03 ? smoothstep(0.5, 0.78, fbmT(vec2(p.x * 0.03, p.y * 0.003) + 5.0)) : 0.0;
           vec3 riser = mix(mix(salt, ochre * 1.1, drip * 0.7), rust, smoothstep(0.62, 0.8, nB) * 0.5);
           vec3 pool = mix(vec3(0.36, 0.74, 0.5), vec3(0.2, 0.66, 0.66), smoothstep(0.55, 0.95, tu)) * (0.9 + 0.2 * nC);
           vec3 crustT = mix(sul, salt, smoothstep(0.45, 0.6, nB));
-          float poolK = smoothstep(0.42, 0.5, tu) * (1.0 - smoothstep(0.955, 0.975, tu));
+          float poolK = smoothstep(0.42, 0.5, tu) * (1.0 - smoothstep(0.885, 0.905, tu));
           vec3 tread = mix(crustT, pool, poolK);
           suPool = poolK * onStair * (1.0 - steep) * smoothstep(0.58, 0.66, suTp) * (1.0 - smoothstep(0.98, 1.02, suTp)) * (1.0 - smoothstep(-5000.0, 5000.0, dzb)) * suIn;
-          tread = mix(tread, vec3(0.97, 0.95, 0.88), smoothstep(0.955, 0.975, tu));
+          tread = mix(tread, vec3(0.99, 0.97, 0.9), smoothstep(0.885, 0.905, tu));
           vec3 stair = mix(tread, riser, max(steep, 1.0 - smoothstep(rf * 0.8, rf, sf) * step(0.001, sf)) * onStair);
           stair = mix(mix(crustT, riser, steep), stair, onStair);
           // The far wall: ochre and orange crust, ash in patches.
@@ -1330,6 +1338,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float far = smoothstep(-5000.0, 5000.0, dzb);
           vec3 basin = mix(floorC, mix(stair, farW, far), wall);
           basin = mix(basin, rimC, smoothstep(0.98, 1.04, suTp));
+          // The crest: a band of white sinter ~150 m wide — a door into the colour as you top the rim.
+          basin = mix(basin, vec3(0.95, 0.94, 0.88) * (0.9 + 0.1 * nC), (1.0 - smoothstep(0.0035, 0.0065, abs(suTp - 0.998))) * (0.8 + 0.2 * nB));
           alb = mix(alb, basin, suIn);
         }
         #endif
@@ -1367,7 +1377,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           //  frame murky — the world critic.)
           #ifdef SULPH
           // (SULPHUR SPRINGS: in its basin the trodden crust is pale — the black road ran through all its colour.)
-          alb = mix(alb, mix(vec3(0.09, 0.075, 0.07), alb * vec3(0.86, 0.8, 0.72), 1.0 - smoothstep(1.0, 1.12, suTp)), pack * 0.75);
+          // (A pale packed crust, and lighter: the trodden crust at 75% was a brown road 200 m wide down the basin — the art critic.)
+          float suB = 1.0 - smoothstep(1.0, 1.12, suTp);
+          alb = mix(alb, mix(vec3(0.09, 0.075, 0.07), vec3(0.86, 0.82, 0.7) * (0.9 + 0.2 * hash12(floor(p * 0.1))), suB), pack * mix(0.75, 0.35, suB));
           #else
           alb = mix(alb, vec3(0.09, 0.075, 0.07), pack * 0.75);
           #endif
@@ -1387,7 +1399,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #ifdef CFOREST
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * (1.0 - 0.55 * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y));
           #elif defined(SULPH)
-          alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * mix(1.0, 0.3, 1.0 - smoothstep(1.0, 1.12, suTp));
+          alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * mix(1.0, 0.1, 1.0 - smoothstep(1.0, 1.12, suTp));
           #else
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak);
           #endif
@@ -1856,11 +1868,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float wd = max(smoothstep(-0.3, 0.6, vSuD), suPool * 0.9), deep = smoothstep(1.0, 14.0, vSuD) * (1.0 - suPool);
           vec3 Vw = normalize(cameraPosition - vW);
           float fr = pow(1.0 - max(Vw.y, 0.0), 4.0);
-          vec3 milk = mix(vec3(0.5, 0.86, 0.38), vec3(0.16, 0.7, 0.66), deep);
+          vec3 milk = mix(mix(vec3(0.5, 0.86, 0.38), vec3(0.16, 0.7, 0.66), deep), vec3(0.22, 0.68, 0.8), suPool);
           vec3 wc = milk * (SUN_COL * max(SUN_DIR.y, 0.0) * 0.8 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.5 + 0.26);
           vec2 rp = vec2(fbmT(p * 0.03 + uTime * 0.02), fbmT(p * 0.03 + 5.0 - uTime * 0.02)) - 0.5;
           vec3 Rw = reflect(-Vw, normalize(vec3(rp.x * 0.08, 1.0, rp.y * 0.08)));
-          wc = mix(wc, skyColor(vec3(Rw.x, abs(Rw.y), Rw.z)) * 0.8, fr * 0.55);
+          // (The terraces' pools mirror less: at 0.55 they took the beige sky and read as khaki — the art critic.)
+          wc = mix(wc, skyColor(vec3(Rw.x, abs(Rw.y), Rw.z)) * 0.8, fr * mix(0.55, 0.2, suPool));
           wc += SUN_COL * pow(max(dot(Rw, SUN_DIR), 0.0), 120.0) * 0.8;
           wc = mix(wc, vec3(0.86, 0.88, 0.84), (1.0 - smoothstep(0.0, 2.5, vSuD)) * 0.3);
           col = mix(col, wc, wd);
@@ -2061,6 +2074,10 @@ function pebbles(count: number, tile: number): THREE.InstancedMesh {
         //  GPU the pebbles were an eighth of the frame.)
         if (k <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vTint = 0.0; return; }
         o.y = groundH(o.xz) - 0.2 * s - (1.0 - k) * s;
+        #ifdef SULPH
+        // (Not on SULPHUR SPRINGS' acid lakes: they floated on the water.)
+        if (gSuDepth > -0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vTint = 0.0; return; }
+        #endif
         vec3 w = o + m * position * max(k, 0.001);
         vW = w;
         vTint = hash12(instanceMatrix[3].xz);
@@ -2985,6 +3002,21 @@ export class World {
     return this.chimneyM[k]!
   }
   private chimneyM: (THREE.MeshStandardMaterial | null)[] = [null, null]
+  /** SULPHUR SPRINGS' chimneys: smooth crust (faceted, they read as obelisks), a fill of the bright floor's light in their
+   *  shade (passed at 36 m, their shade side was near black — the art critic). */
+  crustMat(): THREE.MeshStandardMaterial {
+    if (!this.crustM) {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, flatShading: false })
+      patchStandard(m, { shadow: true, detail: true })
+      patchLodDither(m)
+      const prev = m.onBeforeCompile
+      m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.15;') }
+      m.customProgramCacheKey = () => 'sulphur-crust'
+      this.crustM = m
+    }
+    return this.crustM
+  }
+  private crustM: THREE.MeshStandardMaterial | null = null
   seracMat(): THREE.MeshStandardMaterial {
     if (!this.seracM) {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, flatShading: true })

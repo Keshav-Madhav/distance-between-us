@@ -39,7 +39,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SULPH, suLineX } from './terrain'
+import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { crownGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
@@ -507,7 +507,7 @@ const ruins = LOSTC ? layoutRuins(course, courseDef.seed) : []
 // (And the swamp either side of the causeway open water: no landform, no tree in it.)
 const inRuin0 = LOSTC ? ruinOff(ruins) : null
 // (CLOUD FOREST: nothing tall on the ridge's open top either — terrain.ts cfTop.)
-const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
+const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : SULPH ? (x: number, z: number, _r: number) => suT(x, z) < 1.15 : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
 const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
   if (!clearAt(x, z, r)) return false
   const B = course.box, m = 3000
@@ -563,10 +563,13 @@ if (course.def.mountain) {
   // SULPHUR SPRINGS' fumaroles (src/fumarole.ts): the course's towers as chimneys of sulphur crust, a field of smaller
   // ones off the line, and the steam pouring from them all.
   const SINK = 0.08
-  world.addFixed(course.rocks, { geo: chimneyGeometry(3), prof: chimneyProf, sink: SINK, mat: world.chimneyMat() })
+  world.addFixed(course.rocks, { geo: chimneyGeometry(3), prof: chimneyProf, sink: SINK, mat: world.crustMat() })
   const field = chimneyField(suLineX, courseDef.seed, 700)
-  world.addDecor(chimneyGeometry(11), field.mats, field.at, world.chimneyMat())
+  world.addDecor(chimneyGeometry(11), field.mats, field.at, world.crustMat())
   const tops: [number, number, number, number][] = course.rocks.map((rk) => [rk.x, groundH(rk.x, rk.z) - SINK * rk.h - 3 + rk.h * 0.97, rk.z, rk.r * 0.38])
+  // Over the big springs by the line, and the great vents seen from the flats over the rim (terrain.ts SU).
+  for (const [lat, z, r] of SU.springs) { const x = suLineX(z) + lat; tops.push([x, groundH(x, z), z, r * 0.18]) }
+  for (const [lat, z, r] of SU.vents) { const x = suLineX(z) + lat; tops.push([x, groundH(x, z), z, r]) }
   sulphurSteam = new SteamColumns(scene, tops.concat(field.tops))
 } else if (GIANTS) {
   // GIANTS (src/giants.ts): the giants standing in the nave — the course's towers, 2.6× a spire's height, solid; the
@@ -1093,6 +1096,7 @@ function clearCrashMarks(): void {
   world.restoreFixed()
   for (const [rk, i] of brokenRocks) rk.i = i
   brokenRocks.length = 0
+  sulphurSteam?.restore()
 }
 const ROCK_COL: Record<string, [number, number]> = { desert: [0xa25a36, 0x6e3a22], ice: [0xd2e4f2, 0x8fa9c0], lava: [0x3b302c, 0x1e1816], forest: [0x8a877f, 0x5d5a53], jungle: [0x8f8a7c, 0x5a5648] }
 /** A course spire that a crash broke (World.breakFixed already took it out): off the course's own list too
@@ -1100,12 +1104,13 @@ const ROCK_COL: Record<string, [number, number]> = { desert: [0xa25a36, 0x6e3a22
 function spireBroken(fi: number, p: Player): void {
   const it = world.fixedAt(fi)
   if (!it) return
-  for (const rk of course.rocks) if (rk.i > -1e8 && Math.abs(rk.x - it.x) < 2 && Math.abs(rk.z - it.z) < 2) { brokenRocks.push([rk, rk.i]); rk.i = -1e9 }
+  for (const rk of course.rocks) if (rk.i > -1e8 && Math.abs(rk.x - it.x) < 2 && Math.abs(rk.z - it.z) < 2) { brokenRocks.push([rk, rk.i]); rk.i = -1e9; sulphurSteam?.hide(course.rocks.indexOf(rk)) }
   const g = groundH(it.x, it.z)
   if (p === player) addCrater(it.x, it.z, THREE.MathUtils.clamp(it.r * 1.4 + p.crashSev * 2.5, 16, 34))
   addFire(it.x, g, it.z, 9, 1.2)
   if (camera.position.distanceTo(tmp.set(it.x, g, it.z)) > 4000) return
-  const cv = p.crashVel, [c1, c2] = ROCK_COL[BIOME] ?? ROCK_COL.desert
+  // (SULPHUR SPRINGS' chimneys shatter as sulphur crust, GIANTS' trunks as bark — both had broken as black basalt or grey.)
+  const cv = p.crashVel, [c1, c2] = SULPH ? [0xd8b22a, 0x8a5a1c] : GIANTS ? [0x6b3a22, 0x3a2014] : ROCK_COL[BIOME] ?? ROCK_COL.desert
   // The rock goes the way it was hit: shards flung along the wreck's line, the top coming down after them.
   wreckage.burst(it.x, g + it.h * 0.25, it.z, cv.x * 0.45, 25, cv.z * 0.45, 26, 110, c1, c2)
   wreckage.burst(it.x, g + it.h * 0.7, it.z, cv.x * 0.2, 12, cv.z * 0.2, 16, 60, c2, c1)
@@ -5902,6 +5907,8 @@ function frame(now: number): void {
   // droplets, streaked, laid along its path at a rate per metre — not per drawn frame (a chain of beads 34 m apart at
   // Mach 6, and at 120 Hz the field's spray filled the smoke pool: crash smoke vanished).
   floodProps?.update(time)
+  // (Not in FREE ROAM or HUNT, where the course's chimneys are gone: 258 columns poured from bare ground.)
+  if (sulphurSteam) sulphurSteam.mesh.visible = world.courseOn
   sulphurSteam?.update(time)
   // GIANTS: the shafts, where they land near you (the ground's lit patches), and under the roof a third of the sun.
   if (groveShafts) {

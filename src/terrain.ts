@@ -503,10 +503,17 @@ export const SU = {
   //  crest that throws the craft.)
   steps: 8, riser: 450, stair: [24000, 13925], ramp: [13000, 23400],
   lake: -271,
+  // Hot springs on the line (lateral, z, radius): pools 120–350 m across in rings of colour, steam over each — where the
+  // racer sees them (30–90 m ones were 2 px from 4 m up, the lakes 1 km off invisible — the art critic).
+  springs: [[-140, 29400, 180], [190, 31600, 240], [-60, 34300, 300], [220, 36400, 150], [-210, 41300, 260], [80, 43300, 200], [-150, 45200, 140], [170, 52300, 170]] as [number, number, number][],
+  // The great vents: columns of steam 1.7–2.3 km tall over the near half of the basin, seen from the flats over the rim.
+  vents: [[-2600, 19000, 62], [3400, 21500, 70], [-1500, 24500, 58], [4800, 26800, 66], [-4200, 28500, 74], [1800, 30500, 60], [-3300, 33800, 68], [5200, 35500, 55]] as [number, number, number][],
   // Bowls in the floor (lateral off the line, z, depth, radius): flooded, they are the lakes — the widest on the line.
   bowls: [[0, 38500, 26, 2600], [-2300, 31500, 22, 1500], [2600, 33500, 24, 1700], [-3400, 42500, 28, 2100], [3800, 44500, 20, 1400], [1900, 29800, 16, 1000], [-1700, 46600, 18, 1100], [5200, 39500, 30, 2400], [-5600, 36200, 30, 2600]] as [number, number, number, number][],
 }
-const SU_LINE: readonly [number, number, number][] = [[900, 36000, 0.9], [250, 11000, 2.4]]
+// (Its 11 km wiggle 100 m, not 250: on top of the long swing it made a 9.7 km bend at 42–43 km coming off the lake at
+//  Mach 10.5, and six of ten went wide of gate 9 — the code critic.)
+const SU_LINE: readonly [number, number, number][] = [[900, 36000, 0.9], [100, 11000, 2.4]]
 /** SULPHUR SPRINGS' line x(z) (zero at z 0). */
 export function suLineX(z: number): number { let x = 0; for (const [a, L, ph] of SU_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
 /** The basin's radius at (x, z): 0 its middle, 1 the rim's crest (an ellipse round the line). */
@@ -541,8 +548,6 @@ function suH(x: number, z: number, h: number): number {
   const r = suRaw(x, z, h)
   return suT(x, z) < 0.62 ? smax(r, SU.lake, 4) : r
 }
-/** SULPHUR SPRINGS: how deep the acid lake over the floor is here (m; ≤ 0 dry). */
-export function suLakeDepth(x: number, z: number): number { return SULPH && suT(x, z) < 0.62 ? SU.lake - suRaw(x, z, 0) : -1000 }
 
 /** GIANTS (docs/GIANTS.md): VERDANT's grove of giant trees. The line `giLineX`; the grove over `span` (z, m); fallen giants
  *  across the line as ridges in the ground (z, height, half-length across, radius along) — ramps, the logs drawn on them
@@ -1139,7 +1144,9 @@ const LIGHTS: Record<string, Light> = {
   // SULPHUR SPRINGS: CINDER's late afternoon under its ash ceiling — the sun low, to the side and a little behind, warm,
   // breaking under the ash; enough daylight that the basin's colours read (the ember dusk turned sulphur and acid green
   // to rust; with the sun ahead every chimney and terrace faced you in its own shade).
-  sulphur: { zenith: [0.07, 0.07, 0.085], horizon: [0.52, 0.36, 0.24], haze: [0.86, 0.56, 0.3], sunDir: [0.9, 0.2, -0.3], fogK: 0.00006, sunCol: [2.0, 1.5, 0.95], tint: [1.0, 0.86, 0.72] },
+  // (Near-white, not orange: the orange sun turned salt to (186,141,92) — its own ratio — and the whole basin to one
+  //  sepia wash; the sky the ground's hue — the art critic.)
+  sulphur: { zenith: [0.08, 0.085, 0.11], horizon: [0.44, 0.41, 0.42], haze: [0.74, 0.66, 0.58], sunDir: [0.9, 0.3, -0.3], fogK: 0.00006, sunCol: [2.1, 1.85, 1.5], tint: [1.0, 0.96, 0.9] },
   // MONSOON: under the rain clouds — a dark green-grey overcast, the sun a pale smear, mist in the valleys.
   monsoon: { zenith: [0.08, 0.1, 0.095], horizon: [0.25, 0.3, 0.27], haze: [0.31, 0.37, 0.32], sunDir: [0.3, 0.72, -0.45], fogK: 0.00012, sunCol: [1.3, 1.36, 1.2], tint: [0.86, 1.0, 0.88] },
   // THUNDERHEAD: MONSOON at night under the storm — no moon, no stars, a total overcast. Almost black between the
@@ -1426,8 +1433,10 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   {
     float inB = 1.0 - smoothstep(0.56, 0.7, suTS(wpos.xz));
     if (inB > 0.0) {
-      float hg = 0.5 * (wpos.y + cameraPosition.y) - ${SU.lake.toFixed(1)};
-      float bank = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(wpos.x * 0.0019 + 1.3 * sin(wpos.z * 0.0011)) * sin(wpos.z * 0.0014 + 0.8 * sin(wpos.x * 0.0009) + 1.7));
+      // (By the point's own height over the lakes: by the camera's too, from the rim the floor was clear of it.)
+      float hg = wpos.y - ${SU.lake.toFixed(1)};
+      // (Banks ~1 km across, not 3–5: at that size the steam was never near you — the art critic.)
+      float bank = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(wpos.x * 0.006 + 1.3 * sin(wpos.z * 0.0035)) * sin(wpos.z * 0.0045 + 0.8 * sin(wpos.x * 0.0028) + 1.7));
       float st = (1.0 - exp(-dist * 0.00045)) * (1.0 - smoothstep(15.0, 150.0, hg)) * inB * mix(0.25, 1.0, bank) * (1.0 - uMapView);
       res = mix(res, vec3(0.86, 0.83, 0.77) * (0.55 + 0.25 * SUN_COL.g), st * 0.75);
     }

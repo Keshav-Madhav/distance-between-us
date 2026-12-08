@@ -56,3 +56,29 @@ critics on art and on code and play; IDEAL, ROGUE and AI level from the solver.
   blend (`max` softened) or it is a ramp.
 - **Readability in steam:** the line and the rivals must read through it — the steam is low and patchy, never a wall.
 - **Shared GLSL:** every new term behind `SULPH`, shader-checked on every biome.
+
+## Round 1 (critics, 2026-12-08)
+
+Art critic: the colour existed — on the map, from 300 m up — but from the race camera the basin was one orange-tan
+sepia wash: the orange light, a worn line that was a brown road, the colour off the line; no reveal over the rim; the
+terraces khaki fields with rocks on the pools; the chimneys obelisks dark on the side you pass; the steam tubes. Code
+critic: six of ten missed gate 9 coming off the lake; the steam poured in FREE ROAM and over broken chimneys; CINDER's
+landforms floated off the basin's walls; pebbles on the lakes. What changed:
+
+- **Gates ±400** (the field ran 300–360 m wide across the open floor; the line's 11 km wiggle 250 → 100 m too): no
+  misses; the field finishes within ~0.8 s. One chimney wreck a race.
+- **The light near-white** (`sulphur`: the sun 2.1/1.85/1.5, the sky grey-violet) and the worn line a pale packed crust
+  at a third the weight.
+- **The reveal:** a band of white sinter at the crest, the basin's colour from the crest itself; eight great vents'
+  columns 1.7–2.3 km tall over its near half, seen from the flats.
+- **The stair:** pools azure, mirroring less, behind wide scalloped white lips; no scatter on it.
+- **On the line:** eight big hot springs 120–350 m across in rings, steam over each; the lakes' rings out to 12 m over
+  the water.
+- **The chimneys** smooth crust (`World.crustMat`), sulphur yellow but for their foot, bulges stacked up them, a flared
+  lemon lip, a fill of the floor's light in their shade; broken, they shatter as sulphur.
+- **The steam:** columns eroded by noise rising up them, leaning downwind, sizes varied, glowing toward the sun, gone
+  near the lens; hidden with the course (FREE ROAM, HUNT) and over a broken chimney; under the particles' draw order.
+  The floor's banks ~1 km across, by the point's own height.
+- **The basin clear:** no landform, boulder or clutter in it or on its rim (main.ts `inRuin`); no pebbles on the lakes.
+- **Still open:** wakes on the lakes, the near ground's sand ripples (a cracked salt crust), the minimap line's casing,
+  blue flame, the plumes still a little brushy.

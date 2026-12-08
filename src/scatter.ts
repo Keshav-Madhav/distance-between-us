@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import { refined, swapLater } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
-import { BIOME, CF, CFOREST, CRATER_U, DAYK, MOUND_U, MOUNTAIN_PAGE, SULPH, TERRAIN_GLSL } from './terrain'
+import { BIOME, CF, CFOREST, CRATER_U, DAYK, MOUND_U, MOUNTAIN_PAGE, SU, SULPH, TERRAIN_GLSL } from './terrain'
 
 /** A prop's shape; `low`, a lighter one for LOW (setLow). */
 type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry }
@@ -463,7 +463,7 @@ vec3 scPos; float scS; float scA; float scT;`
         #endif
         #ifdef SULPH
         // (SULPHUR SPRINGS: nothing on its lakes; in its basin only its own kinds.)
-        scS *= step(gSuDepth, -0.3) * (uK4.w > 0.5 ? step(1.05, suTG(xz)) : 1.0);
+        { float t = suTG(xz); scS *= step(gSuDepth, -0.3) * (uK4.w > 0.5 ? step(1.05, t) : 1.0) * (1.0 - step(0.58, t) * step(t, 1.0) * step(xz.y, ${(SU.cz - 5000).toFixed(1)})); } // (none on the stair: rocks lay on its pools)
         #endif
         // (Not right at the lens; giants and flags further off at speed.)
         float nearD = uK2.w + uK4.y * uNearAdd;
@@ -590,7 +590,7 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             if (K4.z > 0.5) keep *= 1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, gy); // (no ferns on the moor)
             #endif
             #ifdef SULPH
-            keep *= step(gSuDepth, -0.3) * (K4.w > 0.5 ? step(1.05, suTG(xz)) : 1.0); // (none on the lakes; the basin's own kinds)
+            { float t = suTG(xz); keep *= step(gSuDepth, -0.3) * (K4.w > 0.5 ? step(1.05, t) : 1.0) * (1.0 - step(0.58, t) * step(t, 1.0) * step(xz.y, ${(SU.cz - 5000).toFixed(1)})); } // (none on the lakes or the stair; the basin's own kinds)
             #endif
             float scS = mix(K2.x, K2.y, fract(h1 * 13.7)) * keep * (1.0 + 0.7 * edge * (1.0 - K3.w));
             gl_FragColor = vec4(xz.x, keep > 0.0 ? gy : -1e4, xz.y, scS);
