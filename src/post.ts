@@ -189,7 +189,10 @@ const FINAL = {
         // (Mostly below the horizon, where the ground rushes: across the sky they were clutter.)
         edge *= mix(0.35, 1.0, smoothstep(-0.1, 0.15, -da.y));
         float sk = thin * dash * on * edge * uStreak;
-        ${STORM || BLACKI
+        ${BLACKI
+          // (BLACK ICE: gentler still — brightening the green ice's reflection they laid wide teal bars over the lower half.)
+          ? 'c = mix(c, c * 1.3, clamp(sk * 0.5, 0.0, 0.18));'
+          : STORM
           // (THUNDERHEAD's night: brightening what's there, nothing added — the fixed lift made the streaks the brightest
           //  thing in the frame, a grey haze over 40% of it, and the rain was lost among them.)
           ? 'c = mix(c, c * 1.5, clamp(sk * 0.6, 0.0, 0.3));'

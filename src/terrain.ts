@@ -638,43 +638,54 @@ export const BI = {
   shoreZ: 2500,
   level: -26,
   half: 4800,
-  narrow: [49000, 52500, 1350] as [number, number, number],
-  shoreW: 1500,
-  // (High: at 160 m over 2.7 km the narrows read as open lake.)
+  // (±900 through the narrows, its banks rising 200–800 m past its shore: at ±1350 with a 1.5 km shore they were low hills
+  //  4–7° tall — only the minimap showed a channel. The field swings to ±370 there.)
+  narrow: [49000, 52500, 900] as [number, number, number],
+  shoreW: 1500, shoreNarrow: 400,
   banks: 420,
-  // (11.5 km apart and ~30 m: off ridges 6.5 km apart at 34–36 m the field flew 2.2–3.6 s, up to 10.5 km — half of it
-  //  landing on the second ridge, the rest over it.)
-  ridges: [[21500, 30, 3200, 85], [33000, 31, 3200, 85]] as [number, number, number, number][],
+  // (15.5 km apart: a Mach 10 flight off the first lands 11.4 km on — at 11.5 km apart it came down on the second's face,
+  //  and faster it flew over it — the code critic. A broad berm, r 200, the lead 250 m past its crest: with r 85 and the
+  //  lead at 60 m the crest was gone in one step, the craft landed on it and was thrown by the lead's lip — whether it
+  //  flew depended on where the 60 Hz steps fell.)
+  ridges: [[21500, 30, 3200, 200], [37000, 31, 3200, 200]] as [number, number, number, number][],
+  lead: 250,
 }
 const BI_LINE: readonly [number, number, number][] = [[900, 36000, 0.8], [200, 10000, 2.4]]
 /** BLACK ICE's line x(z) (zero at z 0). */
 export function biLineX(z: number): number { let x = 0; for (const [a, L, ph] of BI_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
 /** The lake's half-width at z (m). */
 export function biHalf(z: number): number { const n = smooth(BI.narrow[0], BI.narrow[1], z); return (BI.half + 700 * Math.sin((TAU * z) / 13000 + 1.1)) * (1 - n) + BI.narrow[2] * n }
+/** Its shore's width at z (narrow through THE NARROWS: the banks rise straight from the ice). */
+export function biShoreW(z: number): number { return BI.shoreW - (BI.shoreW - BI.shoreNarrow) * smooth(BI.narrow[0], BI.narrow[1], z) }
 /** How much of the lake a point is in (0 above its shore … 1 on the ice). */
 export function biLake(x: number, z: number): number {
   const along = smooth(BI.span[0] - BI.shoreZ, BI.span[0], z) * (1 - smooth(BI.span[1], BI.span[1] + BI.shoreZ, z))
   if (along <= 0) return 0
   const hw = biHalf(z)
-  return along * (1 - smooth(hw, hw + BI.shoreW, Math.abs(x - biLineX(z))))
+  return along * (1 - smooth(hw, hw + biShoreW(z), Math.abs(x - biLineX(z))))
 }
 /** THE NARROWS' weight at z (its banks rise from it). */
 const biNarrowK = (z: number) => smooth(BI.narrow[0] - 2000, BI.narrow[1], z) * (1 - smooth(BI.span[1] + BI.shoreZ, BI.span[1] + BI.shoreZ + 4000, z))
+/** A ridge's z where it crosses d m off the line: straight within ±500 m, zig-zagging beyond. (The phase rz mod 2π: the
+ *  GLSL's float32 can't hold 21500 + a small angle.) */
+export function biRidgeZ(rz: number, d: number): number { return rz + 140 * Math.sin(d * 0.0011 + (rz % TAU)) * smooth(500, 1500, d) }
 /** The pressure ridges over the ice (m): a berm across the line, an open lead past its crest, its ends tapering. */
 export function biRidges(x: number, z: number): number {
   let add = 0
   const d = Math.abs(x - biLineX(z))
   for (const [rz, H, half, r] of BI.ridges) {
-    const dz = z - rz
-    if (dz > r * 3 || dz < -r * 3) continue
-    const u = dz / r, q = (dz - 60) / 55
+    // (Straight where the field flies, ±500 m; beyond it zig-zagging across the lake — a ruler line shore to shore read as
+    //  a causeway: the art critic.)
+    const dz = z - biRidgeZ(rz, d)
+    if (dz > r * 3 + BI.lead || dz < -r * 3) continue
+    const u = dz / r, q = (dz - BI.lead) / 55
     add += (H * Math.exp(-u * u) - 26 * Math.exp(-q * q)) * (1 - smooth(half * 0.8, half, d))
   }
   return add
 }
 function biH(x: number, z: number, h: number): number {
   const w = biLake(x, z), nk = biNarrowK(z)
-  if (nk > 0) { const hw = biHalf(z), d = Math.abs(x - biLineX(z)); h += BI.banks * nk * smooth(hw + BI.shoreW * 0.5, hw + BI.shoreW + 300, d) }
+  if (nk > 0) { const hw = biHalf(z), d = Math.abs(x - biLineX(z)); h += BI.banks * nk * smooth(hw + 200, hw + 800, d) }
   return h + (BI.level - h) * w + biRidges(x, z)
 }
 
@@ -956,13 +967,13 @@ float biHalfG(float z) { float n = smoothstep(${BI.narrow[0].toFixed(1)}, ${BI.n
 float biLakeG(vec2 p) {
   float along = smoothstep(${(BI.span[0] - BI.shoreZ).toFixed(1)}, ${BI.span[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${BI.span[1].toFixed(1)}, ${(BI.span[1] + BI.shoreZ).toFixed(1)}, p.y));
   if (along <= 0.0) return 0.0;
-  float hw = biHalfG(p.y);
-  return along * (1.0 - smoothstep(hw, hw + ${BI.shoreW.toFixed(1)}, abs(p.x - biLineXG(p.y))));
+  float hw = biHalfG(p.y), sw = ${BI.shoreW.toFixed(1)} - ${(BI.shoreW - BI.shoreNarrow).toFixed(1)} * smoothstep(${BI.narrow[0].toFixed(1)}, ${BI.narrow[1].toFixed(1)}, p.y);
+  return along * (1.0 - smoothstep(hw, hw + sw, abs(p.x - biLineXG(p.y))));
 }
 float biNarrowKG(float z) { return smoothstep(${(BI.narrow[0] - 2000).toFixed(1)}, ${BI.narrow[1].toFixed(1)}, z) * (1.0 - smoothstep(${(BI.span[1] + BI.shoreZ).toFixed(1)}, ${(BI.span[1] + BI.shoreZ + 4000).toFixed(1)}, z)); }
 float biRidgesG(vec2 p) {
   float add = 0.0, d = abs(p.x - biLineXG(p.y));
-  ${BI.ridges.map(([rz, H, half, r]) => `{ float dz = p.y - ${rz.toFixed(1)}; if (abs(dz) < ${(r * 3).toFixed(1)}) { float u = dz / ${r.toFixed(1)}, q = (dz - 60.0) / 55.0; add += (${H.toFixed(1)} * exp(-u * u) - 26.0 * exp(-q * q)) * (1.0 - smoothstep(${(half * 0.8).toFixed(1)}, ${half.toFixed(1)}, d)); } }`).join('\n  ')}
+  ${BI.ridges.map(([rz, H, half, r]) => `{ float dz = p.y - ${rz.toFixed(1)} - 140.0 * sin(d * 0.0011 + ${(rz % (2 * Math.PI)).toFixed(6)}) * smoothstep(500.0, 1500.0, d); if (dz > ${(-r * 3).toFixed(1)} && dz < ${(r * 3 + BI.lead).toFixed(1)}) { float u = dz / ${r.toFixed(1)}, q = (dz - ${BI.lead.toFixed(1)}) / 55.0; add += (${H.toFixed(1)} * exp(-u * u) - 26.0 * exp(-q * q)) * (1.0 - smoothstep(${(half * 0.8).toFixed(1)}, ${half.toFixed(1)}, d)); } }`).join('\n  ')}
   return add;
 }` : ''}
 ${GIANTS ? `// GIANTS: the line and the fallen giants' ridges (terrain.ts giLineX, giLogs, the same); where the sun's shafts land.
@@ -1241,7 +1252,7 @@ ${CROSSING ? `{
 ${BLACKI ? `{
     // BLACK ICE's lake, the narrows' banks, the pressure ridges (the JS biH).
     float w = biLakeG(p), nk = biNarrowKG(p.y);
-    if (nk > 0.0) { float hw = biHalfG(p.y); h += ${BI.banks.toFixed(1)} * nk * smoothstep(hw + ${(BI.shoreW * 0.5).toFixed(1)}, hw + ${(BI.shoreW + 300).toFixed(1)}, abs(p.x - biLineXG(p.y))); }
+    if (nk > 0.0) { float hw = biHalfG(p.y); h += ${BI.banks.toFixed(1)} * nk * smoothstep(hw + 200.0, hw + 800.0, abs(p.x - biLineXG(p.y))); }
     h = h + (${BI.level.toFixed(1)} - h) * w + biRidgesG(p);
   }` : ''}
 ${SULPH ? `{
@@ -1534,21 +1545,27 @@ vec3 aurora(vec3 d) {
     float ph = az * 61.0 + 7.0 * sin(az * 4.0 + t + fk) + 3.0 * sin(az * 11.0 - t * 0.9);
     float rays = 0.45 + 0.55 * smoothstep(0.0, 1.0, abs(sin(ph * 0.6) * sin(az * 17.0 - t * 1.4 + fk * 1.3 + 2.0 * sin(az * 6.0))));
     float dens = smoothstep(0.25, 0.9, 0.5 + 0.5 * sin(az * 2.0 + t * 0.9 + fk * 1.7) * sin(az * 1.0 - t * 0.6 + fk));
-    vec3 col = mix(vec3(0.12, 1.0, 0.42), vec3(0.9, 0.1, 0.3), smoothstep(0.1, 0.42, above));
-    // (The hem: a storm's brightest folds go magenta along their lower edge.)
-    col += vec3(1.0, 0.25, 0.75) * smoothstep(0.015, -0.01, above) * smoothstep(0.6, 0.95, dens) * (0.4 + uBiStorm.z);
-    acc += col * curtain * rays * dens * (1.0 - fk * 0.16);
+    // (Crimson high up, dimmer — the red tops, the hem and the corona all landing on hot pink read as a hyperspace tunnel:
+    //  the art critic.)
+    vec3 col = mix(vec3(0.12, 1.0, 0.42), vec3(0.55, 0.05, 0.14), smoothstep(0.16, 0.5, above));
+    // (The hem: in a surge a storm's brightest folds go magenta along their lower edge.)
+    col += vec3(1.0, 0.25, 0.75) * smoothstep(0.015, -0.01, above) * smoothstep(0.6, 0.95, dens) * (0.15 + uBiStorm.z);
+    // (The storm builds: one or two thin arcs at the grid, the sky filling as it goes — a full wall from the start built
+    //  nothing.)
+    acc += col * curtain * rays * dens * (1.0 - fk * 0.16) * smoothstep(0.3 + fk * 0.25, 0.5 + fk * 0.25, uBiStorm.x);
   }
-  // The corona: rays from all round converging overhead, turning slowly, a dark eye at their centre.
+  // The corona: rays from all round converging, turning slowly, a dark eye at their centre — ahead along the course, ~32°
+  // up, where the race camera sees it (overhead, at ~78°, it was never in frame: the art critic).
   if (uBiStorm.y > 0.001) {
-    vec3 mz = normalize(vec3(0.12, 1.0, 0.18));
+    vec3 mz = normalize(vec3(0.0, 0.62, 1.0));
     float cz = dot(d, mz);
     if (cz > 0.2) {
       vec3 e1 = normalize(cross(mz, vec3(1.0, 0.0, 0.0))), e2 = cross(mz, e1);
       float phi = atan(dot(d, e2), dot(d, e1)), r = acos(clamp(cz, -1.0, 1.0));
-      float rr = pow(0.5 + 0.5 * sin(phi * 23.0 + 3.0 * sin(phi * 5.0 + t) + t * 0.6), 3.0) * (0.45 + 0.55 * sin(phi * 9.0 - t * 1.3 + 1.0) * sin(phi * 4.0 + t * 0.4));
+      // (Fine rays: in frame, broad ones filled it with green bars.)
+      float rr = pow(0.5 + 0.5 * sin(phi * 31.0 + 3.0 * sin(phi * 5.0 + t) + t * 0.6), 6.0) * (0.45 + 0.55 * sin(phi * 9.0 - t * 1.3 + 1.0) * sin(phi * 4.0 + t * 0.4));
       float band = smoothstep(0.04, 0.22, r) * (1.0 - smoothstep(0.55, 1.15, r));
-      acc += mix(vec3(0.2, 1.0, 0.5), vec3(0.85, 0.2, 0.65), smoothstep(0.08, 0.6, r)) * max(rr, 0.0) * band * uBiStorm.y * 1.1;
+      acc += mix(vec3(0.2, 1.0, 0.5), vec3(0.55, 0.06, 0.2), smoothstep(0.3, 1.0, r)) * max(rr, 0.0) * band * uBiStorm.y * 0.8;
     }
   }
   return acc * uBiStorm.x * (1.0 + uBiStorm.z) * smoothstep(0.02, 0.1, d.y);

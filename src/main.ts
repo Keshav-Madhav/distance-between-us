@@ -512,7 +512,8 @@ const inRuin0 = LOSTC ? ruinOff(ruins) : null
 const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : SULPH ? (x: number, z: number, _r: number) => suT(x, z) < 1.15 : BLACKI ? onLake : CROSSING ? crOn : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
 const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
   if (!clearAt(x, z, r)) return false
-  const B = course.box, m = 3000
+  // (BLACK ICE: the whole lake, ~7 km out — 3 km left 48 glaciers on the ice.)
+  const B = course.box, m = BLACKI ? BI.half + 700 + BI.shoreW + 500 : 3000
   for (let ix = Math.ceil((B.x0 - m - x) / TILE); ix <= Math.floor((B.x1 + m - x) / TILE); ix++)
     for (let iz = Math.ceil((B.z0 - m - z) / TILE); iz <= Math.floor((B.z1 + m - z) / TILE); iz++)
       if (inRuin(x + ix * TILE, z + iz * TILE, r)) return false
@@ -677,7 +678,7 @@ if (course.def.mountain) {
     bergMat.onBeforeCompile = (sh, r) => {
       prev.call(bergMat, sh, r)
       sh.uniforms.uBiAurB = MOUND_U.uBiAur
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uBiAurB;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0); totalEmissiveRadiance += vec3(0.012, 0.045, 0.07) + uBiAurB * (0.35 + 1.6 * rim); }')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uBiAurB;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0); totalEmissiveRadiance += vec3(0.012, 0.045, 0.07) + diffuseColor.rgb * vec3(0.03, 0.09, 0.13) + uBiAurB * (0.35 + 1.6 * rim); }')
     }
     bergMat.customProgramCacheKey = () => 'blackice-berg'
   }
@@ -693,7 +694,20 @@ if (course.def.mountain) {
   }
   const slabs = ridgeSlabs(courseDef.seed)
   world.addDecor(seracGeometry(29), slabs.mats, slabs.at, bergMat)
-  world.addFixed(layoutIslets(courseDef.seed), { geo: isletGeometry(37), prof: seracProf, sink: 0.15, mat: world.chimneyMat(), unbreakable: true })
+  // (Their snow lit by the aurora as the shore's is: in the plain rock material they were black cut-outs.)
+  const isletMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true })
+  patchStandard(isletMat, { shadow: true, detail: true })
+  patchLodDither(isletMat)
+  {
+    const prev = isletMat.onBeforeCompile
+    isletMat.onBeforeCompile = (sh, r) => {
+      prev.call(isletMat, sh, r)
+      sh.uniforms.uBiAurB = MOUND_U.uBiAur
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uBiAurB;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (uBiAurB * 2.2 + vec3(0.03, 0.04, 0.06));')
+    }
+    isletMat.customProgramCacheKey = () => 'blackice-islet'
+  }
+  world.addFixed(layoutIslets(courseDef.seed), { geo: isletGeometry(37), prof: seracProf, sink: 0.15, mat: isletMat, unbreakable: true })
 } else world.addFixed(course.rocks)
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
@@ -899,7 +913,10 @@ if (BIOME !== 'desert' && BIOME !== 'city') {
   //  blocks along the line were most of the field's wrecks.)
   // (LOST CITY: none in a ruin's clearing, on its courts, or out in its swamp — inRuin.)
   // (FLASH FLOOD: none on the valley floor, ±560 — the field swinging out as the dry side changed hit them 450 m out.)
-  world.addHeroes(canyon ? heroes.filter((h) => !canyon.covers(h.x, h.z, h.r)) : MOUNTAIN ? heroes.filter((h) => !offMassif(h.x, h.z, h.r)) : inRuin ? heroes.filter((h) => !inRuin(h.x, h.z, h.r)) : course.def.flood ? heroes.filter((h) => course.distance(h.x, h.z) > course.def.clearance! + h.r) : heroes)
+  // (Every veto that applies, not the first that exists: a world with a gorge — POLAR's BLUE HOLLOW, VERDANT's, CINDER's —
+  //  took the gorge's alone, and BLACK ICE's lake filter never ran: 338 shards and glaciers stood on the ice, 320 m off the
+  //  line — the code critic.)
+  world.addHeroes(heroes.filter((h) => !(canyon && canyon.covers(h.x, h.z, h.r)) && !(MOUNTAIN && offMassif(h.x, h.z, h.r)) && !(inRuin && inRuin(h.x, h.z, h.r)) && !(course.def.flood && course.distance(h.x, h.z) <= course.def.clearance! + h.r)))
 }
 scene.add(world.group)
 // Near-field scatter: harmless ground clutter round the camera (pebbles, grass, scrub, mounds, vents, flags).
@@ -931,7 +948,10 @@ const cityMirror = world.city ? new CityMirror() : BLACKI ? new CityMirror(BI.le
 const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
 /** What the wet streets mirror of the world's own things: the city and its trains. */
 /** BULLET LINE's start in street coordinates (scratch). */
-const MIRROR_KEEP = [world.city?.group, world.cityTrain?.group, BLACKI ? world.courseRocks : null].filter((o): o is THREE.Group => !!o)
+// (BLACK ICE: and the world's lights — hidden, every lit material drawn in the ice needed a second program: 5 compiled as the
+//  mirror came on 1.5 km in, a 67–183 ms hitch every HIGH race, and the reflections lit by nothing but their glow — the code
+//  critic.)
+const MIRROR_KEEP: THREE.Object3D[] = [world.city?.group, world.cityTrain?.group, ...(BLACKI ? [world.courseRocks, world.hemi, world.sunLight, world.sunLight.target] : [])].filter((o): o is THREE.Object3D => !!o)
 scene.add(raceLine.mesh)
 if (turnArrows) scene.add(turnArrows.mesh)
 const env = world.makeEnv(renderer)
@@ -6003,6 +6023,19 @@ function frame(now: number): void {
     world.hemi.color.copy(hemiBase).add(iceC.setRGB(0.05 * L, 0.3 * L, 0.15 * L))
     const racing = mode === 'race' && world.courseOn
     syncCracks(iceCracks, racing ? race.clock : null, cx, cz)
+    // A crack's running tip: a white-blue flare racing across the ice ahead (seen at a grazing angle from 7 m up, a tip in
+    // the ice alone was 1–3 px on the horizon — the art critic).
+    if (racing && !settings.calm) for (const c of iceCracks) {
+      const age = race.clock - c.t0, run = age * c.speed
+      if (age < 0 || run > c.len) continue
+      const tx = c.x + Math.sin(c.ang) * run, tz = c.z + Math.cos(c.ang) * run
+      if (Math.hypot(tx - cx, tz - cz) > 4000) continue
+      const e = resetE(), sz = 15 + Math.random() * 15
+      e.x = tx + (Math.random() - 0.5) * 20; e.y = BI.level + sz * 0.5; e.z = tz + (Math.random() - 0.5) * 20
+      e.vy = 40 + Math.random() * 40; e.life = 0.35 + Math.random() * 0.25; e.size0 = sz; e.size1 = sz * 0.4
+      e.r = 1.6; e.g = 3.2; e.b = 4.2; e.a = 1
+      fx.glow.emit(e)
+    }
     // (Only moving forward a frame's worth: a restore or a seek rings nothing.)
     if (racing && race.clock > iceClock && race.clock - iceClock < 0.5) {
       for (const c of iceCracks) {
@@ -7472,7 +7505,8 @@ const g = {
   draw: () => { scene.updateMatrixWorld(); post.render(0) },
   /** Tests: a whole frame's drawing as the loop does it — the sun's shadow maps, then the scene and passes. */
   // (The minimap too, as a real frame draws it: without it a re-drawn frame showed the map's panel see-through.)
-  drawFrame: () => { scene.updateMatrixWorld(); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); post.render(0); renderMap() },
+  // (The mirror too — YAKOU's streets, BLACK ICE's lake: a bench without it understated their cost by 0.7–1.9 ms — the code critic.)
+  drawFrame: () => { scene.updateMatrixWorld(); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500)); post.render(0); renderMap() },
   sunShadow, LOD,
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */

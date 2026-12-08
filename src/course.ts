@@ -1043,10 +1043,13 @@ export const BLACK_ICE: CourseDef = {
   jumps: [],
   whoops: [],
   padEvery: 8000,
+  // (None under the ridges' flights — two of seven there could only be taken by a craft that failed to launch: the code
+  //  critic. One before each ridge, into it.)
+  padsAt: [[4000, 0], [12600, 70], [18500, -70], [36100, 0], [53000, 70], [58500, -70]],
   spireGap: () => null,
   rockGateP: 0,
   seed: 293,
-  sections: [[1, 'THE SHORE'], [7, 'THE BLACK ICE'], [20.5, 'THE PRESSURE RIDGES'], [34, 'THE CORONA'], [50, 'THE NARROWS'], [61, 'THE FAR SHORE']],
+  sections: [[1, 'THE SHORE'], [7, 'THE BLACK ICE'], [20.5, 'THE PRESSURE RIDGES'], [36.5, 'THE CORONA'], [50, 'THE NARROWS'], [61, 'THE FAR SHORE']],
 }
 
 /** THE CROSSING (docs/CROSSING.md): RED MESA crossed — three ways at every split (a canyon, a mesa top, a salt pan), walled

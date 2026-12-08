@@ -18,8 +18,8 @@ across (they stream under you), the cracks kilometres long, the bergs locked in 
 |---|---|---|
 | 0–7 | THE SHORE | Down a long snowfield to the shore. Ahead the lake is a black floor with the aurora in it. |
 | 7–22 | THE BLACK ICE | Out onto the clear ice: the sky above and below, bubbles frozen at every depth under you; the ice rings, and cracks shoot out from the field. |
-| 20.5–34 | THE PRESSURE RIDGES | Ridges of shoved ice across the lake (21.5 and 33 km), blue slabs heaped either side: over both, your reflection coming up to meet you as you land — off the second, into THE CORONA. |
-| 34–50 | THE CORONA | The storm at its peak: the aurora's corona overhead, curtains all round the sky and in the ice; bergs frozen in, standing in their reflections. |
+| 20.5–36.5 | THE PRESSURE RIDGES | Ridges of shoved ice across the lake (21.5 and 37 km), blue slabs heaped either side: over both, your reflection coming up to meet you as you land — off the second, into THE CORONA. |
+| 36.5–50 | THE CORONA | The storm at its peak: the aurora's corona overhead, curtains all round the sky and in the ice; bergs frozen in, standing in their reflections. |
 | 50–61 | THE NARROWS | Between islands of black rock and snow; cracks racing alongside the field. |
 | 61–66 | THE FAR SHORE | Up off the ice onto the snow to the finish. |
 
@@ -82,3 +82,34 @@ ROAM or HUNT; every effect bounded in x as well as z.
 - **Performance:** the aurora per pixel in the sky and again in the ice (FROSTLINE's reflection cost 5 ms when it ran
   on every snow pixel: here only on the ice); the mirror pass on HIGH (YAKOU's costs).
 - **Wrecks:** the bergs and islands far enough off the line that the field's swing (±300–400 m) never reaches them.
+
+## Round 1 (critics, 2026-12-08)
+
+Art critic (6/10): on HIGH the place works — it looks like no other race — but the spectacle didn't land: the ringing cracks
+read as rivers, roads and lane lines, and broke 4–6 km ahead (1–3 px: heard, never seen); snow blobs flashed the whole
+lower screen teal; the ridges were pale causeways; the corona was overhead, never in frame; the islets black cut-outs;
+LOW green glass; the bubbles road studs; the old cracks too faint; magenta overload; the storm didn't build. Code critic:
+the mirror hid the world's lights (5 programs compiled 1.5 km in — a 67–183 ms hitch every HIGH race — and the reflections
+unlit); POLAR's set pieces stood on the lake (the hero filter took BLUE HOLLOW's veto alone) and its glaciers too (the
+clear margin 3 km, the lake 7 km); ridge-1 flights at Mach 10 landed on ridge 2; the ridges' crest gone in one step —
+whether you flew depended on the 60 Hz phase (the player didn't fly ridge 1); two pads under the flights; the bench
+left out the mirror. What changed:
+
+- **The mirror keeps the world's lights** (no hitch, the reflections lit as the things are); `drawFrame` draws it (benches).
+- **Every hero veto applies**, not the first that exists (BLACK ICE; also GIANTS' and SULPHUR SPRINGS', which never ran);
+  the clear margin the whole lake.
+- **The ridges:** at 21.5 and 37 km; a broad berm (r 200) with its lead 250 m past the crest — 420 of 420 approaches fly
+  (M7–M11, ±300 m, six step phases; 14 failed before), every racer flies both, every speed lands before ridge 2; straight
+  ±500 m where the field flies, zig-zagging beyond; ice, not snow — upended plates with bright seams; slabs denser and
+  bigger near the line, tilted on edge. The pads off the flights, one before each ridge.
+- **The cracks:** straight runs that kink, hairlines, a tight glow, 12 s after they stop; breaking 0.9–2 km ahead of the
+  pack (its own time, not the leader's), across the line in front of you, a white-blue flare running with each tip.
+- **The ice:** snow in thin streaks off the line, lit as snow; bubbles in fields, compact strings, milky, the near ones
+  faded at speed; the old cracks white sheets slanting into the ice (where the view ray crosses the plane); LOW's
+  reflection with the curtains' rays. The ridge's profile only near a ridge (on every lake pixel it cost LOW ~0.1 ms).
+- **The storm builds** (one or two thin arcs at the grid, the full sky by 20 km); crimson tops, the magenta hem only in
+  surges; **the corona ahead along the course ~32° up** — in frame through the flight off ridge 2 — its rays fine.
+- **THE NARROWS:** ±900 m, its shore 400 m, rock banks rising 200–800 m past it; islets 650–950 m off, lit by the aurora.
+- **The bergs' shade** glows blue; the speed streaks gentler on the ice.
+- **Measured:** 0 wrecks; bughunt 14/14; shader checks clean (BLACK ICE, FROSTLINE, GIANTS, SULPHUR, THUNDERHEAD); frame
+  cost with the mirror on HIGH +0.9 ms (open ice) to +2.5 ms (the ridge) over FROSTLINE; LOW +0.07 ms.
