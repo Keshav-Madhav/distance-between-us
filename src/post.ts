@@ -37,6 +37,8 @@ const FINAL = {
     uStreak: { value: 0 },
     uStreakT: { value: 0 },
     uWhite: { value: 0 },
+    // RE-ENTRY: your sheath's heat (0 … 1) — the frame's edges glowing with the plasma round you.
+    uPlasma: { value: 0 },
     uDamage: { value: 0 },
     uTime: { value: 0 },
     uAspect: { value: 1 },
@@ -58,7 +60,7 @@ const FINAL = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac, uFxaa;
+    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac, uFxaa, uPlasma;
     uniform vec2 uTexel;
     uniform vec2 uCenter;
     uniform vec3 uJet[3];
@@ -203,6 +205,7 @@ const FINAL = {
       // White-hot: the barrier. Floods from the centre outward.
       // (Edges only, the middle kept: a full-screen white-out was a flash-bang.)
       c = mix(c, c * 1.6 + vec3(1.2, 1.1, 1.0), uWhite * smoothstep(0.12, 0.85, r));
+      c = mix(c, c * 1.3 + vec3(1.0, 0.38, 0.15), uPlasma * smoothstep(0.35, 1.0, r) * (0.5 + 0.1 * sin(uTime * 23.0 + r * 30.0)));
       c = aces(c);
       // Grade: punchy, saturated, warm highlights, a cool lift in the shadows.
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));

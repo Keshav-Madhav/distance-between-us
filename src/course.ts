@@ -130,7 +130,7 @@ export interface CourseDef {
   air?: {
     alt: (u: number, x?: number, z?: number) => number; ringR?: number; curtainU?: [number, number][]; iceU?: [number, number]
     /** Each ring's own radius by u (RE-ENTRY: 2.5 km in orbit … ~150 m over the runway); else `ringR` for all. */
-    ringAt?: (u: number) => number
+    ringAt?: (u: number, x?: number, z?: number) => number
     /** The race's own air (flight.ts AirModel: RE-ENTRY, down to the ground); else orbitAir. */
     model?: AirModel
   }
@@ -996,7 +996,8 @@ export const ORBIT: CourseDef = {
 /** RE-ENTRY (docs/REENTRY.md): ORBIT's second race, over RED MESA — from 160 km up through a derelict station's wreckage,
  *  down through the burn and the air in one long dive, out low over the mesas onto the runway. High, the line's height
  *  is absolute; low, it is over the ground. */
-const RE_KM = 285
+// (278: the finish — 2% past it, along the line — at the runway's threshold, ~282.8 km.)
+const RE_KM = 278
 /** A ramp with parabolic ends (C1): linear in the middle, its slope there 1/(1−a) of the mean. */
 const trap = (t: number, a: number) => { t = Math.min(1, Math.max(0, t)); const v = 1 / (1 - a); return t < a ? (v * t * t) / (2 * a) : t > 1 - a ? 1 - (v * (1 - t) * (1 - t)) / (2 * a) : v * (t - a / 2) }
 export const RE_ALT = (u: number, x?: number, z?: number): number => {
@@ -1007,8 +1008,9 @@ export const RE_ALT = (u: number, x?: number, z?: number): number => {
   // by 250 km. (Overlapping ramps: no level stretch between them.)
   const hi = 160000 - 5000 * Math.min(1, zz / 70000) - 55000 * trap((zz - 70000) / 45000, 0.3) - 40000 * trap((zz - 105000) / 90000, 0.25) - 59000 * trap((zz - 185000) / 65000, 0.25)
   // Low: over the ground — out of the dive at 1 km, down to ~120 m over the mesas by 262 km, to ~45 m over the runway.
-  // (Past the runway, up and away over the mesas — at 45 m the field flew into them in the runoff.)
-  const agl = 1000 - 880 * trap((zz - 250000) / 12000, 0.3) - 75 * trap((zz - 281000) / 4000, 0.3) + 800 * trap((zz - 290000) / 8000, 0.3)
+  // (Down to ~25 m onto the runway — at 70–80 m the field crossed it and flew on: no landing; the finishers roll out on it,
+  //  race.ts rollOut. Past its end up and away over the mesas, for anyone still flying.)
+  const agl = 1000 - 880 * trap((zz - 250000) / 12000, 0.3) - 95 * trap((zz - 279000) / 4000, 0.3) + 600 * trap((zz - 293000) / 6000, 0.3)
   const k = smooth01(244000, 252000, zz)
   if (k <= 0) return hi
   const g = x !== undefined && z !== undefined ? groundH(x, z) : 0
@@ -1016,10 +1018,11 @@ export const RE_ALT = (u: number, x?: number, z?: number): number => {
 }
 /** Each ring's radius by u: 2.5 km in orbit, closing through the burn and the dive, ~320 m over the mesas (arches on the
  *  ground), the finish ~200 m over the runway. */
-const RE_RING = (u: number): number => {
-  const z = u * RE_KM * 1000
+const RE_RING = (u: number, _x?: number, zIn?: number): number => {
+  const z = zIn !== undefined ? zIn : u * RE_KM * 1000
   // (Low, 420 m: at 320 the field, flying at Mach 9 round the S-bends, missed one or two each.)
-  return z < 90000 ? 2500 : z < 170000 ? 2500 - 1000 * smooth01(90000, 170000, z) : z < 245000 ? 1500 - 800 * smooth01(170000, 245000, z) : z < 262000 ? 700 - 280 * smooth01(245000, 262000, z) : 420 - 180 * smooth01(279000, 286000, z)
+  // (The finish an arch ~170 m half across the runway — at 130 the fastest pilots came in wide of it.)
+  return z < 90000 ? 2500 : z < 170000 ? 2500 - 1000 * smooth01(90000, 170000, z) : z < 245000 ? 1500 - 800 * smooth01(170000, 245000, z) : z < 262000 ? 700 - 280 * smooth01(245000, 262000, z) : 420 - 250 * smooth01(279000, 282500, z)
 }
 export const REENTRY_DEF: CourseDef = {
   id: 'reentry',
@@ -1031,7 +1034,7 @@ export const REENTRY_DEF: CourseDef = {
   air: { alt: RE_ALT, ringR: 2500, ringAt: RE_RING, iceU: [0.04, 0.24], model: REENTRY_AIR },
   gateHalf: 2500,
   gateEvery: 64000,
-  gatesAt: [25000, 50000, 75000, 95000, 115000, 135000, 155000, 175000, 195000, 212000, 228000, 242000, 252000, 258000, 264000, 270000, 276000, 281000],
+  gatesAt: [25000, 50000, 75000, 95000, 115000, 135000, 155000, 175000, 195000, 212000, 228000, 242000, 252000, 258000, 264000, 270000, 276000],
   // (Mesas and buttes beside the line low down: none within 400 m of it.)
   clearance: 400,
   jumps: [],
@@ -1040,7 +1043,7 @@ export const REENTRY_DEF: CourseDef = {
   spireGap: () => null,
   rockGateP: 0,
   seed: 331,
-  sections: [[1, 'THE ORBIT'], [70, 'DEORBIT'], [95, 'THE BURN'], [190, 'THE DIVE'], [250, 'THE MESAS'], [281, 'THE RUNWAY']],
+  sections: [[1, 'THE ORBIT'], [70, 'DEORBIT'], [95, 'THE BURN'], [190, 'THE DIVE'], [250, 'THE MESAS'], [278, 'THE RUNWAY']],
 }
 
 /** AURORA — the first ORBIT race (docs/ORBIT-RACE.md): one lap of POLAR SHELF's auroral oval, 250 km up at
@@ -1213,8 +1216,8 @@ MEDAL_H.avalanche = 57
 // AURORA (the first ORBIT race): gold about the field's winner on NORMAL (~135 s), the ROGUE run (tools/airrogue.mjs)
 // ~13% under it — to re-tune from human runs. (The smoothed course, 2026-11-29; it was 150 on the old slalom.)
 MEDAL_H.aurora = 140
-// RE-ENTRY: NORMAL's field ~70–75 s (docs/REENTRY.md).
-MEDAL_H.reentry = 72
+// RE-ENTRY: NORMAL's field ~66–69 s since the finish moved to the runway's threshold (docs/REENTRY.md).
+MEDAL_H.reentry = 69
 /**
  * Each course's IDEAL time: the fastest run a human could input (WASD + Shift, every key held >= 0.1 s, every
  * gate, on the track) — found by tools/optruns/solver, bench-verified, the RACING LINE in public/lines/.
@@ -1554,7 +1557,7 @@ export class Course {
     for (const i of gi) {
       const [tx, tz] = this.tangent(i)
       const ringAt = def.air?.ringAt
-      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE))) : this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1) })
+      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE)), this.px[i], this.pz[i]) : this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1) })
     }
 
     // Jumps: big mounds on the line, a few beside it (a choice of line); a few runs of whoops.

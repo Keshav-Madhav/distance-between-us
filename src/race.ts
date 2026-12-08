@@ -17,7 +17,7 @@ import { GATE_WALL, layoutRuins, PILLAR_C } from './lostcity'
 import { type Bomb, CRATER_D, CRATER_R, FLIGHT_S, HIT_R, layoutBombs, LEAD_S } from './eruption'
 import { clearAt, layoutBalloons } from './balloons'
 import { MAX_MOUNDS, setMounds } from './terrain'
-import { FLOOD_T, floodLevel, groundH } from './terrain'
+import { FLOOD_T, floodLevel, groundH, RE, reRunwayX } from './terrain'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 const _aim = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _eul = new THREE.Euler()
@@ -1022,6 +1022,9 @@ export class Race {
         r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
         continue
       }
+      // RE-ENTRY: a finisher lands — down onto the runway and braked to a stop along it (at Mach 8 the field crossed it at
+      // 75 m and flew on: no landing — the art critic).
+      if (r.finished && f.airModel) { this.rollOut(r, dt); continue }
       // Yours, rebuilt and held while it reassembles (main.ts).
       if (!r.ai && this.holdMe) { f.prev.copy(f.pos); f.syncTo(r.p); continue }
       const c = r.ai ? this.pilot(r) : mc!
@@ -1072,6 +1075,26 @@ export class Race {
     f.vel.subVectors(f.pos, f.prev).divideScalar(dt); f.speed = f.vel.length(); p.speed = f.speed
     f.rho = orbitAir(f.pos.y); f.heat = 0; f.burning = false
     p.dead = false
+  }
+
+  /** RE-ENTRY's roll-out after the finish: the nose level along the runway, down to it over ~1 s, braked at ~450 m/s² to a
+   *  stop (from Mach 8 in ~6 s, ~8 km — the runway's length); each keeps its own lane, so the field parks side by side. */
+  private rollOut(r: Racer, dt: number): void {
+    const f = r.fl!, t = this.course.tangent(r.idx), hx = t[0], hz = t[1]
+    f.prev.copy(f.pos); f.prevQuat.copy(f.quat)
+    // (Braked to stop ~300 m short of the runway's end, at least 450 m/s²; drawn in to a parking lane on it, each its own
+    //  — rolled out straight from where they crossed, they ran off its end and stood 200–600 m beside it.)
+    const left = Math.max(50, RE.z1 - 300 - f.pos.z)
+    f.speed = Math.max(0, f.speed - Math.max(450, (f.speed * f.speed) / (2 * left)) * dt)
+    f.levelAlong(hx, hz, 3 * dt)
+    const lane = reRunwayX(f.pos.z) + ((this.racers.indexOf(r) % 5) - 2) * 32
+    f.vel.set(hx * f.speed, 0, hz * f.speed)
+    f.pos.x += f.vel.x * dt + (lane - f.pos.x) * Math.min(1, 1.2 * dt); f.pos.z += f.vel.z * dt
+    const g = groundH(f.pos.x, f.pos.z) + 3
+    f.pos.y += (g - f.pos.y) * Math.min(1, 1.8 * dt)
+    f.heat = Math.max(0, f.heat - dt)
+    f.syncTo(r.p)
+    r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
   }
 
   /** The rings: crossing a gate's plane through its ring (within ringR of its centre — across and up). A miss
@@ -1143,8 +1166,9 @@ export class Race {
     const py = c.py!, n = c.n, i = r.idx
     // (RE-ENTRY low down: nearer — 6 km ahead the chord across its curves strayed ~480 m off the line, wider than the arches.)
     const lowK = c.def.air?.ringAt ? 1 - THREE.MathUtils.smoothstep(py[i] - groundH(c.px[i], c.pz[i]), 15000, 40000) : 0
-    // (~1 s: at 0.5 s the craft, slower to pitch than to aim, overshot the dive's pull-out into the ground.)
-    const ahead = Math.min(18000, Math.max(6000, f.speed * 1.15)) * (1 - lowK) + Math.min(6000, Math.max(3000, f.speed)) * lowK
+    // (~1.4 s: at 0.5 s the craft, slower to pitch than to aim, overshot the dive's pull-out into the ground; at 1 s it swung
+    //  ±300 m round the low line at Mach 10 and came in wide of the finish arch.)
+    const ahead = Math.min(18000, Math.max(6000, f.speed * 1.15)) * (1 - lowK) + Math.min(7000, Math.max(3000, f.speed * 1.4)) * lowK
     const j = Math.min(n - 1, i + Math.round(ahead / 40))
     const t = c.tangent(j), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
@@ -1188,7 +1212,8 @@ export class Race {
     const lr = Math.sqrt(lx * lx + ly * ly), lim = perRing ? R - Math.min(650, 0.55 * R) : c.ringR - 650
     if (lr > lim) { lx *= lim / lr; ly *= lim / lr }
     let ty = py[j] + ly
-    if (perRing) { const g = groundH(c.px[j] - tz * lx, c.pz[j] + tx * lx), agl = py[j] - g; ty = Math.max(g + 40, py[j] + THREE.MathUtils.clamp(ly, -0.4 * agl, 0.6 * agl)) }
+    // (Down to 20 m over the ground for the small rings — the runway's arch — else 40.)
+    if (perRing) { const g = groundH(c.px[j] - tz * lx, c.pz[j] + tx * lx), agl = py[j] - g; ty = Math.max(g + (R < 250 ? 20 : 40), py[j] + THREE.MathUtils.clamp(ly, -0.4 * agl, 0.6 * agl)) }
     _aim.set(c.px[j] - tz * lx, ty, c.pz[j] + tx * lx)
     // The ice ahead (the next ~4 s): the first chunk the path toward the aim would meet — that path carried on
     // past the aim — and the pilot aims beside it instead, on the side the path already passes it, until it is

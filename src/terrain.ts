@@ -775,13 +775,17 @@ function crH(x: number, z: number, h: number): number {
 /** RE-ENTRY (docs/REENTRY.md): its line x(z) (course.ts REENTRY_DEF), and the runway at its end — a straight strip
  *  (`z0`…`z1`, ±`half`) at `level`, the ground blended to it over ~250 m either side. */
 export const REENTRY = COURSE_ID === 'reentry'
-const reBaseX = (z: number) => 900 * Math.sin((TAU * z) / 36000) + 500 * Math.sin((TAU * (z - 248000)) / 16000) * smooth(246000, 252000, z) * (1 - smooth(278000, 282000, z))
-export const RE = { z0: 283000, z1: 292000, half: 90, level: 0 }
+// (The low S-bends ±300: at ±500 a pilot looking far enough ahead to fly them steadily cut them.)
+const reBaseX = (z: number) => 900 * Math.sin((TAU * z) / 36000) + 300 * Math.sin((TAU * (z - 248000)) / 16000) * smooth(246000, 252000, z) * (1 - smooth(278000, 282000, z))
+// (10 km: the roll-out after the finish at its threshold, ~282.8 km.)
+export const RE = { z0: 282000, z1: 292000, half: 90, level: 0 }
 const RE_X0 = reBaseX(RE.z0), RE_DX = (reBaseX(RE.z1) - RE_X0) / (RE.z1 - RE.z0)
 /** The runway's centreline x at z. */
 export const reRunwayX = (z: number) => RE_X0 + (z - RE.z0) * RE_DX
 /** The line: its sweeping curves, then onto the runway's centreline (straight) from 2.5 km before it. */
-export function reLineX(z: number): number { const k = smooth(RE.z0 - 3000, RE.z0 - 500, z); return k <= 0 ? reBaseX(z) : reBaseX(z) * (1 - k) + reRunwayX(z) * k }
+// (Eased onto it over ~8.5 km: blended in 3.5 km the line swung ~300 m sideways, and at Mach 10 a pilot slid 280 m wide of
+//  the finish arch.)
+export function reLineX(z: number): number { const k = smooth(RE.z0 - 10000, RE.z0 - 1500, z); return k <= 0 ? reBaseX(z) : reBaseX(z) * (1 - k) + reRunwayX(z) * k }
 function reH(x: number, z: number, h: number): number {
   if (z < RE.z0 - 600 || z > RE.z1 + 600) return h
   const w = smooth(RE.z0 - 600, RE.z0, z) * (1 - smooth(RE.z1, RE.z1 + 600, z)) * (1 - smooth(RE.half, RE.half + 250, Math.abs(x - reRunwayX(z))))

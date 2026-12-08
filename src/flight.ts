@@ -342,6 +342,11 @@ export class FlightCraft {
     if (a > maxA) _q.slerpQuaternions(_qI, _qN.copy(_q), maxA / a)
     this.quat.premultiply(_q).normalize(); this.axes()
   }
+  /** RE-ENTRY's roll-out (Race.rollOut): level, the nose along (hx, hz) — eased, a little each step. */
+  levelAlong(hx: number, hz: number, k: number): void {
+    _q.setFromAxisAngle(UP, Math.atan2(hx, hz))
+    this.quat.slerp(_q, Math.min(1, k)); this.quat.normalize(); this.axes()
+  }
   private axes(): void {
     this.fwd.copy(AZ).applyQuaternion(this.quat)
     this.right.copy(AX).applyQuaternion(this.quat).negate() // three's +x is the craft's left

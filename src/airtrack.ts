@@ -353,25 +353,28 @@ export class AirTrack {
 
 /** The plasma sheath: a bow shock round a craft's nose, flaring back past its wings, as the air heats it (0 … 1):
  *  a thin rim of light (the shock seen edge-on), orange to white with the heat, streaming and flickering. */
-export function makePlasma(): { mesh: THREE.Mesh; set: (heat: number, time: number) => void } {
+/** strong (RE-ENTRY: the burn is the race's signature) — a long fiery tail, the body glowing, orange → rose → white-violet
+ *  (as AURORA's, its full heat went to white: a pale soap-bubble rim, nothing seen from behind — the art critic). */
+export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: number, time: number) => void } {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uHeat: { value: 0 }, uT: { value: 0 } },
+    uniforms: { uHeat: { value: 0 }, uT: { value: 0 }, uStrong: { value: strong ? 1 : 0 } },
     vertexShader: /* glsl */ `
+      uniform float uStrong;
       varying vec3 vN; varying vec3 vV; varying float vZ;
       void main() {
         // A sphere flared into a shock: narrow at the nose (+z), widening and stretched behind.
         vec3 p = position;
         float back = clamp(0.5 - 0.5 * p.z, 0.0, 1.0);
         p.xy *= mix(0.35, 1.1, sqrt(back));
-        p.z = p.z > 0.0 ? p.z * 0.45 : p.z * 1.05;
+        p.z = p.z > 0.0 ? p.z * 0.45 : p.z * mix(1.05, 1.8, uStrong);
         vZ = position.z;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uHeat, uT; varying vec3 vN; varying vec3 vV; varying float vZ;
+      uniform float uHeat, uT, uStrong; varying vec3 vN; varying vec3 vV; varying float vZ;
       void main() {
         float rim = pow(clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 3.5);
         // Brightest at the nose, fading down the trailing shock; flickering, streaming.
@@ -379,11 +382,18 @@ export function makePlasma(): { mesh: THREE.Mesh; set: (heat: number, time: numb
         float fl = 0.75 + 0.25 * sin(uT * 41.0 + vZ * 11.0) * sin(uT * 27.0 - vZ * 5.0);
         float h = uHeat;
         vec3 c = mix(vec3(1.4, 0.42, 0.12), vec3(2.0, 1.6, 1.3), smoothstep(0.6, 1.0, h));
-        gl_FragColor = vec4(c * rim * nose * fl * smoothstep(0.15, 0.85, h) * 0.55, 1.0);
+        float a = rim * nose * fl * smoothstep(0.15, 0.85, h) * 0.55;
+        if (uStrong > 0.5) {
+          c = mix(mix(vec3(1.6, 0.55, 0.15), vec3(1.9, 0.55, 0.75), smoothstep(0.35, 0.7, h)), vec3(1.9, 1.1, 1.4), smoothstep(0.8, 1.0, h));
+          a = (rim + 0.25 * (1.0 - rim) * nose) * nose * fl * smoothstep(0.1, 0.7, h) * 1.0;
+        }
+        gl_FragColor = vec4(c * a, 1.0);
       }`,
   })
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), mat)
-  mesh.scale.set(4.2, 2.4, 9)
+  // (Strong: streaming past the wings, where the chase camera sees it.)
+  if (strong) mesh.scale.set(5, 3, 16)
+  else mesh.scale.set(4.2, 2.4, 9)
   mesh.position.set(0, 0.3, 2.2)
   mesh.frustumCulled = false
   mesh.visible = false
@@ -400,22 +410,23 @@ export function makePlasma(): { mesh: THREE.Mesh; set: (heat: number, time: numb
 /** An ORBIT race's rivals seen from afar: a glowing head on each, a few pixels across at any range — at 10 km/s
  *  half a second's gap is 5 km, where a ship is less than a pixel ("no rival ever appears on screen"). Faded
  *  out within a kilometre or so, where the ship itself shows. */
-export function makeHeads(n: number): { points: THREE.Points; set(i: number, p: THREE.Vector3, col: THREE.Color, a: number): void; done(): void } {
+export function makeHeads(n: number, big = false): { points: THREE.Points; set(i: number, p: THREE.Vector3, col: THREE.Color, a: number): void; done(): void } {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 4)
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('aCol', new THREE.BufferAttribute(col, 4))
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
+    uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) }, uBig: { value: big ? 1 : 0 } },
     vertexShader: /* glsl */ `
-      attribute vec4 aCol; uniform float uPx; varying vec4 vCol;
+      attribute vec4 aCol; uniform float uPx, uBig; varying vec4 vCol;
       void main() {
         vCol = aCol;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         // (Larger close by, never under 7 px.)
-        gl_PointSize = uPx * clamp(9000.0 / max(1.0, -mv.z), 7.0, 16.0);
+        // (RE-ENTRY: bigger — a meteor shower ahead through the burn, not specks.)
+        gl_PointSize = uPx * (uBig > 0.5 ? clamp(12000.0 / max(1.0, -mv.z), 9.0, 22.0) : clamp(9000.0 / max(1.0, -mv.z), 7.0, 16.0));
       }`,
     fragmentShader: /* glsl */ `
       varying vec4 vCol;

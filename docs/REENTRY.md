@@ -71,3 +71,30 @@ DUEL); frame cost through the phases (the space pass → the ground); critics on
 - **The physics change** must leave AURORA, HUNT and FREE ROAM exactly as they are: everything behind `airModel`.
 - **Turning low:** the flight model's turn is ~4 km round at Mach 8 — the low line sweeps; the mesas stand beside it.
 - **The minimap and the HUD** were built for 95–250 km.
+
+## Round 1 (critics, 2026-12-08)
+
+Art critic (5/10): the orbit opening and the reveal under the cloud good — but the burn showed no heat (a pale soap-bubble
+rim), 10–52 s was one view (the drag the user named in AURORA), the handover from space to the world popped (the cloud
+deck a white island with stepped edges on the planet's beige clouds), there was no landing (the field crossed the runway
+at 75 m and flew on), and the screen's text was AURORA's (the controls card's curtains, "Orbit, 1 lap", a straight-line
+map). What changed:
+
+- **The burn:** the sheath orange → rose → white-violet with a body glow and a long tail streaming past the wings; every
+  trail fire-coloured in it, the rivals' heads orange and bigger — a meteor shower ahead; the frame's edges glowing.
+- **What falls with you** (src/reentry.ts): 56 of the station's pieces burning down beside the field through the burn,
+  slower than you (you overtake them), glowing, trailing fire — by the race clock, not solid, 150 m and more off the line.
+- **The handover:** the low cloud deck only as you come down near it (below ~9 km): one cloud look at a time.
+- **The landing:** the finish at the runway's threshold (an arch ~170 m half across it, ~25 m up); every finisher rolls
+  out on it — the nose level, down to it, braked to a stop short of its end, in a parking lane: the field parked side by
+  side behind you. The runway 10 km. The line eased onto it over ~8.5 km and the low S-bends ±300 (blended in 3.5 km, and
+  with ±500 bends, the fastest pilot swung ±300 m round the line and came in wide of the arch); the pilots' aim ~1.4 s
+  ahead low down, down to 20 m over the ground for the small rings.
+- **The text:** the controls card its own (the burn's band, the ground and the mesas solid below 30 km, no curtains); the
+  menu card ("Sprint, orbit to ground", "160 km → 0", "The burn ~100–35 km"); the map the descent in profile (a square-root
+  height scale, the burn shaded, the cloud deck, the sections named).
+- **Measured:** 0 wrecks, no overheats, 1 ring missed in the field; NORMAL's field 66–69 s, every finisher parked on the
+  runway; bughunt (race, TRIAL, DUEL, levels −0.7 and 4.5, ghost) all pass; AURORA unchanged (all its modes pass).
+- **Still open:** the station's hulk over the deorbit, the chase camera's bias above the velocity in the dive, the planet's
+  detail from 40–150 km, the ground's dithered arrival under the planet's clouds, the runway's markings and lights, its own
+  low dawn light, the corridor beacons over the desert.

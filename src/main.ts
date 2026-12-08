@@ -26,6 +26,7 @@ import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeHeads, makePlasma } from './airtrack'
+import { Burners } from './reentry'
 import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
 import { seracField, seracGeometry, seracProf } from './icefall'
@@ -1618,7 +1619,7 @@ interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Q
 // (One each for the rivals; yours three and two vapour; the ghost one.)
 const trails = new Trails(race.racers.length + 5)
 scene.add(trails.group)
-interface Visual { plasma?: ReturnType<typeof makePlasma>; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
+interface Visual { plasma?: ReturnType<typeof makePlasma>; trailBase?: THREE.Color[]; heat?: number; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
@@ -1654,9 +1655,9 @@ for (const [i, r] of race.racers.entries()) {
     vapour.push(t)
   }
   // An ORBIT race: the plasma sheath each craft wears when the air heats it.
-  const plasma = course.def.air ? makePlasma() : undefined
+  const plasma = course.def.air ? makePlasma(!!course.def.air.model) : undefined
   if (plasma) craft.body.add(plasma.mesh)
-  visuals.set(r.p, { craft, trail, vapour, plasma, lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
+  visuals.set(r.p, { craft, trail, vapour, plasma, lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false, trailBase: trail.map((t) => t.color.clone()), heat: 0 })
   if (r.ai) {
     r.p.onCrash = (sev, big, x, y, z) => { if (camera.position.distanceTo(r.p.pos) < 800) sparks(x, y, z, r.p.vel, big ? 30 : 10, 0.7 + sev) }
     r.p.onLand = (impact) => { if (camera.position.distanceTo(r.p.pos) < 700) landDust(r.p, impact) }
@@ -2168,6 +2169,9 @@ const fc: FlightControls = { pitch: 0, turn: 0, roll: 0, throttle: false, brake:
 /** An ORBIT race (docs/ORBIT-RACE.md): its rings, curtains and debris (src/airtrack.ts); your craft flies it. The
  *  view reaches far: rings 36 km apart, curtains 160 km tall. */
 const airTrack = course.def.air ? new AirTrack(course) : null
+// RE-ENTRY: the station's pieces burning down beside the field through the burn (src/reentry.ts).
+const burners = course.def.air?.model ? new Burners(course) : null
+if (burners) scene.add(burners.group)
 if (airTrack) {
   scene.add(airTrack.group)
   race.air = airTrack
@@ -2178,7 +2182,8 @@ if (airTrack) {
 const airFl = new Map<Player, FlightCraft>()
 if (airTrack) for (const r of race.racers) if (r.fl) airFl.set(r.p, r.fl)
 /** An ORBIT race: a glowing head on each rival, seen from kilometres off. */
-const heads = airTrack ? makeHeads(race.racers.length) : null
+const heads = airTrack ? makeHeads(race.racers.length, !!course.def.air?.model) : null
+const HOT_TRAIL = new THREE.Color(2.4, 1.2, 0.5), HOT_HEAD = new THREE.Color(1.0, 0.6, 0.3), headC = new THREE.Color()
 /** What the chase does to whoever it reaches: the snow buries, LAST TRAIN's train runs you down. */
 const caughtWord = () => (course.def.chase ? 'RUN DOWN' : 'BURIED')
 /** A course's arc (m from the start line) as a street v (citylayout) — where a race's own train runs, its head level with
@@ -2562,8 +2567,10 @@ const HINTS = {
   huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   free: '', system: '',
   // An ORBIT race (docs/ORBIT-RACE.md): flown — and height, heat and the aurora are the race.
-  orbit: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>BURNER (SPENDS ENERGY)', '<b>A D</b>TURN', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>S</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>R</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
-  orbitPad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>BURNER (SPENDS ENERGY)', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN', '<b>RIGHT STICK</b>ROLL', '<b>LT</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', '<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4', '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>Y</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
+  // (RE-ENTRY its own rows: its heat is a band, its ground is real, and it has no curtains — it showed AURORA's: the art
+  //  critic.)
+  orbit: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>BURNER (SPENDS ENERGY)', '<b>A D</b>TURN', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>S</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', ...(course.def.air?.model ? ['<b>HEAT</b>THE BURN, ~100–35 KM: BRAKE BEFORE THE HOT RINGS · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>GROUND</b>BELOW 30 KM THE GROUND AND THE MESAS ARE SOLID · MEET THEM HARD, YOU WRECK'] : ['<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4']), '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>R</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
+  orbitPad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>BURNER (SPENDS ENERGY)', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN', '<b>RIGHT STICK</b>ROLL', '<b>LT</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', ...(course.def.air?.model ? ['<b>HEAT</b>THE BURN, ~100–35 KM: BRAKE BEFORE THE HOT RINGS · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>GROUND</b>BELOW 30 KM THE GROUND AND THE MESAS ARE SOLID · MEET THEM HARD, YOU WRECK'] : ['<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4']), '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>Y</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
 }
 let hintsKey: 'race' | 'hunt' | 'free' | 'system' | 'orbit' = 'race'
 let hintsT = 0, hintsPinned = false, hintsPad = false
@@ -2973,7 +2980,7 @@ function drawAirPreview(d: CourseDef, xs: number[], zs: number[], arc: number[],
   }
   let hMin = Infinity, hMax = -Infinity
   for (let i = 0; i < N; i++) { hMin = Math.min(hMin, alt(i)); hMax = Math.max(hMax, alt(i)) }
-  if (!compact) {
+  if (!compact && !air.model) {
     // Section names beside the line.
     g.font = `600 ${Math.round(10 * dpr)}px "Chakra Petch", system-ui, sans-serif`; g.textBaseline = 'middle'
     const label = (f: number, name: string, col: string) => {
@@ -3003,15 +3010,58 @@ function drawAirPreview(d: CourseDef, xs: number[], zs: number[], arc: number[],
   }
   g.setTransform(1, 0, 0, 1, 0, 0)
   trackPath = { x: xs.map(PX), y: zs.map(PY), arc, L, u, loop: true }
+  // RE-ENTRY: the descent in profile instead — its top view is a straight line (the art critic).
+  if (air.model) drawDescentPreview(d, arc, alt, N, hMax, g, W, H, dpr, compact)
   $('#tp-name').textContent = d.name
   $('#tp-blurb').textContent = d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase())
   const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
   const rings = d === course.def ? course.cps.length - 2 : Math.round((d.km * 1000) / d.gateEvery) - 1
-  $('#tp-stats').innerHTML = cell(`${d.km} km`, 'Orbit, 1 lap') + cell(String(rings), 'Rings') + cell(String(d.racers ?? 10), 'Racers') +
-    cell(`${Math.round(hMin / 1000)}–${Math.round(hMax / 1000)} km`, 'Height') + cell(String((air.curtainU ?? []).reduce((n, [a, b]) => n + Math.round(((b - a) * L) / d.gateEvery), 0)), 'Curtains') +
+  // (RE-ENTRY: a sprint from orbit to the ground — "Orbit, 1 lap" and "0 Curtains" were AURORA's.)
+  const toGround = !!air.model
+  $('#tp-stats').innerHTML = cell(`${d.km} km`, toGround ? 'Sprint, orbit to ground' : 'Orbit, 1 lap') + cell(String(rings), 'Rings') + cell(String(d.racers ?? 10), 'Racers') +
+    cell(toGround ? `${Math.round(hMax / 1000)} km → 0` : `${Math.round(hMin / 1000)}–${Math.round(hMax / 1000)} km`, 'Height') + (toGround ? cell('~100–35 km', 'The burn') : cell(String((air.curtainU ?? []).reduce((n, [a, b]) => n + Math.round(((b - a) * L) / d.gateEvery), 0)), 'Curtains')) +
     cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
   animTrackPreview(performance.now())
+}
+/** RE-ENTRY's map: the descent in profile — distance across, height up on a square-root scale (so 160 km and 100 m both
+ *  read), the burn shaded, the cloud deck, the sections named, the rings, the runway; the dot rides down it. */
+function drawDescentPreview(d: CourseDef, arc: number[], alt: (i: number) => number, N: number, hMax: number, g: CanvasRenderingContext2D, W: number, H: number, dpr: number, compact: boolean): void {
+  const L = arc[N - 1], M = (compact ? 7 : 26) * dpr, u = dpr * (compact ? 0.85 : 1)
+  const xL = M, xR = W - M, yT = M + (compact ? 0 : 6 * u), yB = H - M - (compact ? 0 : 10 * u)
+  const PXd = (i: number) => xL + (arc[i] / L) * (xR - xL)
+  const HYd = (h: number) => yB - Math.sqrt(Math.max(0, h) / hMax) * (yB - yT)
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  const bg = g.createLinearGradient(0, 0, 0, H)
+  bg.addColorStop(0, '#03060c'); bg.addColorStop(0.55, '#0c1630'); bg.addColorStop(0.86, '#3a2a3c'); bg.addColorStop(1, '#6a3c22')
+  g.fillStyle = bg; g.fillRect(0, 0, W, H)
+  if (!compact) { let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); for (let j = 0; j < 70; j++) { g.fillStyle = `rgba(220,230,255,${0.12 + rnd() * 0.35})`; g.fillRect(rnd() * W, rnd() * H * 0.45, u, u) } }
+  // The burn (~100–35 km) and the cloud deck (2.6 km).
+  g.fillStyle = 'rgba(255,110,50,0.14)'; g.fillRect(xL, HYd(100000), xR - xL, HYd(35000) - HYd(100000))
+  g.strokeStyle = 'rgba(235,240,255,0.35)'; g.lineWidth = u; g.setLineDash([4 * u, 4 * u]); g.beginPath(); g.moveTo(xL, HYd(2600)); g.lineTo(xR, HYd(2600)); g.stroke(); g.setLineDash([])
+  // The ground: a band at the foot.
+  g.fillStyle = 'rgba(170,80,40,0.55)'; g.fillRect(xL, yB, xR - xL, 3 * u)
+  // The line, coloured by height: violet in the vacuum, orange-red through the burn, sand low down.
+  const col = (h: number) => (h > 100000 ? 'rgb(190,160,255)' : h > 35000 ? `rgb(255,${Math.round(90 + 90 * ((h - 35000) / 65000))},60)` : h > 2600 ? 'rgb(140,220,255)' : 'rgb(255,200,120)')
+  g.lineWidth = (compact ? 2.2 : 3) * u; g.lineCap = 'round'
+  for (let i = 1; i < N; i++) { g.strokeStyle = col(alt(i)); g.beginPath(); g.moveTo(PXd(i - 1), HYd(alt(i - 1))); g.lineTo(PXd(i), HYd(alt(i))); g.stroke() }
+  // The rings: cyan dots along it.
+  const at = (s: number) => { let i = 1; while (i < N - 1 && arc[i] < s) i++; return i }
+  for (const m of d.gatesAt ?? []) { const i = at(m); g.fillStyle = '#5fe6ff'; g.beginPath(); g.arc(PXd(i), HYd(alt(i)), (compact ? 1.8 : 2.6) * u, 0, Math.PI * 2); g.fill() }
+  // The start (orange) and the runway (a pale bar on the ground at the end).
+  g.fillStyle = '#ffb02e'; g.fillRect(PXd(0) - 1.5 * u, HYd(alt(0)) - 7 * u, 3 * u, 14 * u)
+  g.fillStyle = 'rgba(235,235,235,0.85)'; g.fillRect(xR - 14 * u, yB - 2 * u, 14 * u, 3 * u)
+  if (!compact) {
+    g.font = `600 ${Math.round(10 * dpr)}px "Chakra Petch", system-ui, sans-serif`; g.textBaseline = 'bottom'; g.textAlign = 'left'
+    for (const [km, name] of d.sections) {
+      const i = at(km * 1000), px = PXd(i), py = HYd(alt(i))
+      g.fillStyle = 'rgba(230,236,255,0.85)'; g.fillText(name, Math.min(px + 4 * u, xR - 60 * u), Math.max(yT + 10 * u, py - 6 * u))
+    }
+    g.font = `600 ${Math.round(9 * dpr)}px "Chakra Petch", system-ui, sans-serif`; g.fillStyle = 'rgba(255,150,90,0.85)'
+    g.fillText('THE BURN · ~100–35 KM', xL + 3 * u, HYd(35000) - 3 * u)
+    g.fillStyle = 'rgba(230,236,255,0.6)'; g.fillText(`${Math.round(hMax / 1000)} KM`, xL + 3 * u, HYd(hMax) + 12 * u)
+  }
+  trackPath = { x: Array.from({ length: N }, (_, i) => PXd(i)), y: Array.from({ length: N }, (_, i) => HYd(alt(i))), arc, L, u, loop: false }
 }
 /** A mountain course's map (AVALANCHE): the descent in profile — distance across, height up (exaggerated ~20× so a
  *  100 m step shows) — the ridges either side as a faint silhouette, the snow-filled floor, the sections, the serac
@@ -4569,7 +4619,9 @@ function updateSpace(realDt = 1 / 60): void {
   world.sky.visible = !on
   // The cloud layer: painted on the sky from below, a real deck from just under it upward.
   // (CLOUD FOREST: the deck is its cloud sea's top, always there — world.ts puts it at the slab's top.)
-  const deckK = CFOREST && !spaceOff ? 1 : upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) : 0
+  // (RE-ENTRY: the deck only as you come down near it — from 10–25 km it lay on the planet's own clouds as a white island
+  //  with dithered steps: two cloud looks at once, the art critic.)
+  const deckK = CFOREST && !spaceOff ? 1 : upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) * (course.def.air?.model ? 1 - THREE.MathUtils.smoothstep(alt, 5000, 9000) : 1) : 0
   sm.uCloudFade.value = CFOREST ? 1 : 1 - deckK
   // (CLOUD FOREST's sea only once the camera is out of the cloud's top: under it the slab is the cloud, and the sea's
   //  vertex work — its billows and the ground under each — went for nothing most of the race.)
@@ -5259,7 +5311,14 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // racer's, from its own flight craft; its plasma sheath as hot as it is.)
   const afl = mode === 'race' && race.isAir ? airFl.get(p) : undefined
   // (RE-ENTRY: the sheath from less flux — the field brakes for the heat, and through the burn it never glowed.)
-  if (afl) { craft.root.quaternion.slerpQuaternions(afl.prevQuat, afl.quat, alpha); v.plasma?.set(p.dead ? 0 : Math.max(afl.heat, afl.airModel ? THREE.MathUtils.smoothstep(afl.flux, 0.12, 0.9) : THREE.MathUtils.smoothstep(afl.flux, 0.3, 1.8)), time) }
+  if (afl) {
+    craft.root.quaternion.slerpQuaternions(afl.prevQuat, afl.quat, alpha)
+    const ht = p.dead ? 0 : Math.max(afl.heat, afl.airModel ? THREE.MathUtils.smoothstep(afl.flux, 0.12, 0.9) : THREE.MathUtils.smoothstep(afl.flux, 0.3, 1.8))
+    v.plasma?.set(ht, time)
+    v.heat = ht
+    // (RE-ENTRY: in the burn every trail runs fire-coloured — the field ahead a meteor shower.)
+    if (afl.airModel && v.trailBase) { const k = THREE.MathUtils.smoothstep(ht, 0.3, 0.8); v.trail.forEach((t, j) => t.color.copy(v.trailBase![j]).lerp(HOT_TRAIL, k)) }
+  }
   else if ((mode === 'hunt' || (mode === 'free' && freeAir)) && isMe) craft.root.quaternion.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
   // (THE SYSTEM: the star's heat on your hull.)
   if (!afl) v.plasma?.set(IN_SYSTEM && p === player ? sunHeat : 0, time)
@@ -5756,7 +5815,8 @@ function frame(now: number): void {
     heads.points.visible = mode === 'race'
     race.racers.forEach((r, i) => {
       const at = visuals.get(r.p)!.craft.root.position
-      heads.set(i, at, rivalCols.get(r.p) ?? HEAD_WHITE, r.ai && !r.p.dead ? THREE.MathUtils.smoothstep(camera.position.distanceTo(at), 250, 900) : 0)
+      const hv = visuals.get(r.p)!.heat ?? 0
+      heads.set(i, at, headC.copy(rivalCols.get(r.p) ?? HEAD_WHITE).lerp(HOT_HEAD, THREE.MathUtils.smoothstep(hv, 0.3, 0.8)), r.ai && !r.p.dead ? THREE.MathUtils.smoothstep(camera.position.distanceTo(at), 250, 900) : 0)
     })
     heads.done()
   }
@@ -5875,6 +5935,7 @@ function frame(now: number): void {
   course.update(mode === 'race' ? me.next : -1, time, false)
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
+  burners?.update(mode === 'race' ? race.clock : null)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
   // closes, and the whiteout when it takes you.
   // (LAST TRAIN: the same bar, veil and shaking for its train — no cloud, no mirror.)
@@ -6284,6 +6345,8 @@ function frame(now: number): void {
   P.uStreakT.value += realDt * (0.4 + player.mach * 0.45)
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
   P.uWhite.value = white * (STORM ? 0.09 : 0.45)
+  // (RE-ENTRY: your sheath's heat at the frame's edges.)
+  if (P.uPlasma) P.uPlasma.value = course.def.air?.model && mode === 'race' ? (visuals.get(player)?.heat ?? 0) : 0
   P.uDamage.value = damageFlash
   P.uTime.value = time
   P.uGrain.value = settings.grain ? CFG.post.grain * (1 - 0.75 * space.vac) : 0
