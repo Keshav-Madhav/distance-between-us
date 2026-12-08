@@ -1673,7 +1673,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         float sun = max(dot(n, SUN_DIR), 0.0);
-        #if defined(CFOREST) || defined(GIANTS)
+        #if defined(CFOREST) || defined(GIANTS) || defined(BALLOONS)
         sun *= SUNK;
         #ifdef GIANTS
         // (GIANTS: under the roof a third of the sun — the full of it where a shaft lands.)
@@ -1715,6 +1715,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (× the sun's share: under CLOUD FOREST's cloud the bounce outshone the light — the shade 1.3–1.5× brighter than
         //  the sunlit ground beside it.)
         col += alb * (SUN_COL * max(dot(n, SUN_DIR), 0.0) * 0.35 * SUNK + skyColor(n) * 0.2) * (1.0 - shd);
+        #ifdef BALLOONS
+        // (DAWN BALLOONS: in the ridge's shadow the floor takes the bright dawn sky's light — with a third of the sun and
+        //  nothing for the rest, the meadows read as asphalt.)
+        col += alb * skyColor(vec3(n.x, max(n.y, 0.2), n.z)) * 0.55 * (1.0 - SUNK);
+        #endif
         #ifdef CFOREST
         // Under the cloud the light is the overcast's, from the whole sky: what the sun loses, the sky gives back in part
         // (with the sun cut to a fifth and nothing in its place the floor read as asphalt — the art critic).

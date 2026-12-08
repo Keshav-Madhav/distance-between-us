@@ -39,8 +39,9 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, bvRise, CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { crownGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
+import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
 import { Rain } from './rain'
@@ -551,6 +552,7 @@ const dropAt: THREE.Vector3[] = []
 const wakeAdapt: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3; vel: THREE.Vector3; speed: number; water: number; airborne: boolean; dead: boolean }[] = []
 let sulphurSteam: SteamColumns | null = null
 let groveShafts: Shafts | null = null
+let balloonsView: BalloonsView | null = null
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
@@ -615,6 +617,19 @@ if (course.def.mountain) {
     world.ruinsNear = hollowNear
   }
   groveShafts = new Shafts(scene, courseDef.seed)
+} else if (BALLOONS) {
+  // DAWN BALLOONS (src/balloons.ts): the balloons by the race clock; the ones standing near the line solid till they lift.
+  world.addFixed(course.rocks)
+  const list = layoutBalloons(courseDef.seed)
+  const envMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, side: THREE.DoubleSide })
+  patchStandard(envMat, { shadow: true })
+  // (The dawn through the fabric and the burners in them: each glows its own dye — against the low sun, unlit, they were
+  //  dark shapes.)
+  { const prev = envMat.onBeforeCompile; envMat.onBeforeCompile = (sh, r) => { prev.call(envMat, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.5;') }; envMat.customProgramCacheKey = () => 'balloon-envelope' }
+  const baskMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.9 })
+  patchStandard(baskMat, { shadow: true })
+  balloonsView = new BalloonsView(scene, list, envMat, baskMat)
+  world.ruinsNear = (x, z, y, range, out, n) => balloonsNear(list, () => race.clock, x, z, y, range, out, n)
 } else world.addFixed(course.rocks)
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
@@ -5910,6 +5925,16 @@ function frame(now: number): void {
   // (Not in FREE ROAM or HUNT, where the course's chimneys are gone: 258 columns poured from bare ground.)
   if (sulphurSteam) sulphurSteam.mesh.visible = world.courseOn
   sulphurSteam?.update(time)
+  // DAWN BALLOONS: the balloons where the clock puts them; the valley in the ridge's shadow, the sun reaching you as you
+  // climb its head (a third of it on the floor, all of it on the ridge).
+  if (balloonsView) {
+    balloonsView.update(mode === 'race' ? race.clock : time * 0.3, time)
+    const cz = camera.position.z, up = camera.position.y - bvRise(cz)
+    const sk = 0.34 + 0.66 * Math.max(THREE.MathUtils.smoothstep(cz, 44000, 60000), THREE.MathUtils.smoothstep(up, 250, 700))
+    MOUND_U.uSunK.value = sk
+    if (sunBase < 0) sunBase = world.sunLight.intensity
+    world.sunLight.intensity = sunBase * sk
+  }
   // GIANTS: the shafts, where they land near you (the ground's lit patches), and under the roof a third of the sun.
   if (groveShafts) {
     groveShafts.update(time)

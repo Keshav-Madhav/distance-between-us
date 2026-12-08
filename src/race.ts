@@ -15,6 +15,7 @@ import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
 import { GATE_WALL, layoutRuins, PILLAR_C } from './lostcity'
 import { type Bomb, CRATER_D, CRATER_R, FLIGHT_S, HIT_R, layoutBombs, LEAD_S } from './eruption'
+import { clearAt, layoutBalloons } from './balloons'
 import { MAX_MOUNDS, setMounds } from './terrain'
 import { FLOOD_T, floodLevel, groundH } from './terrain'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
@@ -261,6 +262,20 @@ export class Race {
       }
       c.rocks.sort((a, b) => a.i - b.i)
     }
+    // DAWN BALLOONS: the balloons standing near the line in the AI's rocks while they are still low (src/balloons.ts — by
+    // the race clock: race.ts syncBalloons), laid once; none, past each one's lift.
+    if (c.def.id === 'balloons' && !this.balloonRocks.length) {
+      for (const b of layoutBalloons(c.def.seed)) {
+        if (!b.near) continue
+        let i = c.startI
+        while (i < c.n - 1 && c.pz[i] < b.z) i++
+        const [tx, tz] = c.tangent(i), lat = (b.x - c.px[i]) * -tz + (b.z - c.pz[i]) * tx
+        const rk = { x: b.x, z: b.z, r: b.r * 0.55, h: 60, i: -1e9, lat }
+        c.rocks.push(rk)
+        this.balloonRocks.push({ rk, i, until: clearAt(b) })
+      }
+      c.rocks.sort((a, b) => a.i - b.i)
+    }
     // EJECTA: the eruption's bombs, none thrown; each landing zone's place in course.rocks laid once, live from its throw
     // till just after it lands (then its crater is a dip you can drive: with every zone kept, lap 2 was a slalom of
     // dozens and the field bumped itself into wrecks dodging them).
@@ -402,6 +417,8 @@ export class Race {
    *  typed array — the savestate carries it. */
   bombs: Bomb[] = []
   bombT: Float64Array | null = null
+  /** DAWN BALLOONS: the standing balloons' entries in the AI's rocks, each live till its lift clears it (race clock). */
+  private balloonRocks: { rk: { i: number }; i: number; until: number }[] = []
   /** Each bomb landed (1) — its impact handled once (a window on the clock missed or doubled one at a binade's edge). */
   bombL: Float64Array | null = null
   private bombRocks: { rk: { i: number }; i: number; k: number }[] = []
@@ -773,6 +790,7 @@ export class Race {
     if (this.pacer) this.stepPacer(dt)
     if (this.stormT) this.stepStorm()
     if (this.bombT) this.stepBombs(dt)
+    for (const s of this.balloonRocks) s.rk.i = this.clock < s.until ? s.i : -1e9
     // Places (a reused array: no garbage at 60 Hz).
     this.order.length = 0
     for (const r of this.racers) { r.prog = this.progress(r); this.order.push(r) }

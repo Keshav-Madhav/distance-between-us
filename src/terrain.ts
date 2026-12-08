@@ -30,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', ejecta: 'lava', sulphur: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', giants: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', lostcity: 'jungle', cloudforest: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', ejecta: 'lava', sulphur: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', giants: 'forest', balloons: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', lostcity: 'jungle', cloudforest: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -59,7 +59,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
-const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '')
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -549,6 +549,23 @@ function suH(x: number, z: number, h: number): number {
   return suT(x, z) < 0.62 ? smax(r, SU.lake, 4) : r
 }
 
+/** DAWN BALLOONS (docs/BALLOONS.md): a long valley — its floor ±`floor` m round the line, walls rising `wall` m beyond
+ *  it over `wallW` m — and at its head a climb (`climb`: start z, length, rise) to a ridge crest by the finish. */
+export const BALLOONS = COURSE_ID === 'balloons'
+export const BV = { floor: 1700, wall: 650, wallW: 3500, climb: [46000, 14000, 430] as [number, number, number] }
+const BV_LINE: readonly [number, number, number][] = [[600, 32000, 0.6], [140, 9000, 2.2]]
+/** DAWN BALLOONS' line x(z) (zero at z 0). */
+export function bvLineX(z: number): number { let x = 0; for (const [a, L, ph] of BV_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+/** The valley floor's height over the plain at z (the climb to the ridge). */
+export function bvRise(z: number): number { return BV.climb[2] * smooth(BV.climb[0], BV.climb[0] + BV.climb[1], z) }
+function bvH(x: number, z: number, h: number): number {
+  const d = Math.abs(x - bvLineX(z)), w = smooth(-12000, -4000, z) * (1 - smooth(80000, 90000, z))
+  if (w <= 0) return h
+  const wall = smooth(BV.floor, BV.floor + BV.wallW, d)
+  // (The floor's own relief damped to a meadow's: the meadows read flat, the walls steep.)
+  return h * (1 - 0.6 * w * (1 - wall)) + w * (bvRise(z) + BV.wall * wall * wall * (3 - 2 * wall))
+}
+
 /** GIANTS (docs/GIANTS.md): VERDANT's grove of giant trees. The line `giLineX`; the grove over `span` (z, m); fallen giants
  *  across the line as ridges in the ground (z, height, half-length across, radius along) — ramps, the logs drawn on them
  *  (src/giants.ts); the hollow giant lying along the line over `hollow` [z0, z1, inner radius]. */
@@ -657,6 +674,7 @@ export function groundH(x: number, z: number): number {
   if (EJECTA) h = ejH(x, z, h)
   if (SULPH) h = suH(x, z, h)
   if (GIANTS) h += giLogs(x, z)
+  if (BALLOONS) h = bvH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
@@ -752,6 +770,9 @@ float cfAddG(vec2 p) {
   return add;
 }
 float cfSpanG(float z) { return smoothstep(-20000.0, -8000.0, z) * (1.0 - smoothstep(120000.0, 135000.0, z)); }` : ''}
+${BALLOONS ? `// DAWN BALLOONS: the valley (terrain.ts bvLineX, bvRise, bvH, the same).
+float bvLineXG(float z) { return ${BV_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+float bvRiseG(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z); }` : ''}
 ${GIANTS ? `// GIANTS: the line and the fallen giants' ridges (terrain.ts giLineX, giLogs, the same); where the sun's shafts land.
 uniform vec4 uShaft[16];
 float giShaftG(vec2 p) { float l = 0.0; for (int i = 0; i < 16; i++) { vec4 s = uShaft[i]; if (s.w < 0.5) continue; vec2 d = (p - s.xy) / vec2(s.z, s.z * 1.8); l = max(l, 1.0 - smoothstep(0.55, 1.0, length(d))); } return l; }
@@ -1009,6 +1030,12 @@ ${CFOREST ? `
 ${GIANTS ? `
   // GIANTS' fallen giants (the JS giLogs).
   h += giLogsG(p);` : ''}
+${BALLOONS ? `{
+    // DAWN BALLOONS' valley (the JS bvH).
+    float d = abs(p.x - bvLineXG(p.y)), w = smoothstep(-12000.0, -4000.0, p.y) * (1.0 - smoothstep(80000.0, 90000.0, p.y));
+    float wl = smoothstep(${BV.floor.toFixed(1)}, ${(BV.floor + BV.wallW).toFixed(1)}, d);
+    h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * (bvRiseG(p.y) + ${BV.wall.toFixed(1)} * wl * wl * (3.0 - 2.0 * wl));
+  }` : ''}
 ${SULPH ? `{
     // SULPHUR SPRINGS' basin and its lakes (the JS suH).
     float t = suTG(p);
@@ -1139,6 +1166,9 @@ const LIGHTS: Record<string, Light> = {
   // GIANTS: VERDANT's morning in the grove — the sun ~24° up and to the side, warm, low enough to slant its shafts down
   // through the roof; a hazy blue-gold sky.
   grove: { zenith: [0.1, 0.25, 0.6], horizon: [0.62, 0.7, 0.78], haze: [0.95, 0.84, 0.62], sunDir: [-0.7, 0.45, 0.55], fogK: 0.00005, sunCol: [2.5, 2.1, 1.6], tint: [1.03, 1.0, 0.93] },
+  // DAWN BALLOONS: sunrise up the valley — the sun just over the ridge ahead and a little to the side, gold and low; a
+  // clear pale sky, rose and gold at the horizon (the valley floor in the ridge's shadow: uSunK).
+  balloondawn: { zenith: [0.12, 0.24, 0.52], horizon: [0.86, 0.66, 0.6], haze: [1.0, 0.76, 0.5], sunDir: [0.36, 0.13, 0.92], fogK: 0.00005, sunCol: [2.4, 1.75, 1.15], tint: [1.04, 0.97, 0.9] },
   // CINDER: volcanic dusk — a smoky red sky, a low bloody sun, ash haze.
   ember: { zenith: [0.02, 0.018, 0.03], horizon: [0.3, 0.12, 0.07], haze: [0.85, 0.32, 0.12], sunDir: [-0.55, 0.05, 0.84], fogK: 0.000075, sunCol: [1.7, 0.75, 0.42], tint: [1.0, 0.62, 0.5] },
   // SULPHUR SPRINGS: CINDER's late afternoon under its ash ceiling — the sun low, to the side and a little behind, warm,
@@ -1178,7 +1208,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -1357,7 +1387,7 @@ bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
 uniform float uMapView;
 ${SULPH ? `// SULPHUR SPRINGS: the basin's radius (terrain.ts suT; its own copy here: this chunk is drawn without the terrain's).
 float suTS(vec2 p) { float lx = ${SU_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; float d = (p.x - lx) / ${SU.rx.toFixed(1)}, e = (p.y - ${SU.cz.toFixed(1)}) / ${SU.rz.toFixed(1)}; return sqrt(d * d + e * e); }` : ''}
-#if defined(CFOREST) || defined(GIANTS)
+#if defined(CFOREST) || defined(GIANTS) || defined(BALLOONS)
 uniform float uSunK;
 // (The sun's share of the light: under the cloud a fifth, under the grove's roof a third — not on the map. Every sun
 // term takes it, glints and bounce too.)
@@ -1391,7 +1421,7 @@ float cfDepth(vec3 w) {
   return len * inS / span + len * (1.0 - smoothstep(0.0, 2.0, hi - lo)) * (step(${CF.base.toFixed(1)}, y0) * step(y0, top) - inS / span);
 }
 #endif
-#if !defined(CFOREST) && !defined(GIANTS)
+#if !defined(CFOREST) && !defined(GIANTS) && !defined(BALLOONS)
 #define SUNK 1.0
 #endif
 vec3 applyFog(vec3 col, vec3 wpos) {
@@ -1417,6 +1447,15 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   f = max(f, mist * 0.92);
   #endif
   vec3 res = mix(col, skyColor(d / max(dist, 1e-3)), clamp(f, 0.0, 1.0));
+  #ifdef BALLOONS
+  // DAWN BALLOONS: mist lying on the valley floor — dense on the meadows, gone ~150 m up, thinning as the morning goes
+  // (by place along the valley); cool in the ridge's shadow, gold where the sun reaches it.
+  {
+    float fl = ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, wpos.z);
+    float mist = (1.0 - exp(-dist * 0.0005)) * (1.0 - smoothstep(20.0, 170.0, wpos.y - fl)) * (1.0 - 0.7 * smoothstep(26000.0, 52000.0, wpos.z)) * (1.0 - uMapView);
+    res = mix(res, mix(vec3(0.62, 0.66, 0.74), vec3(1.15, 0.92, 0.7), uSunK * smoothstep(40.0, 150.0, wpos.y - fl + 60.0)), mist * 0.8);
+  }
+  #endif
   #ifdef GIANTS
   // GIANTS: under the roof the air is hazed gold-green — the far trunks stand back in it rank on rank (by where the
   // point is: in the grove, under its roof).

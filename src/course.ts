@@ -5,7 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, cfLineX, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
+import { BIOME, bvLineX, cfLineX, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -852,6 +852,28 @@ export const EJECTA_DEF: CourseDef = {
   sections: [],
 }
 
+/** DAWN BALLOONS (docs/BALLOONS.md): VERDANT's valley at sunrise, full of hot-air balloons lifting out of the mist — low
+ *  across the meadows through the launch field, up the valley's head to the ridge as the sun clears it (terrain.ts BV,
+ *  src/balloons.ts). */
+export const DAWN_BALLOONS: CourseDef = {
+  id: 'balloons',
+  name: 'DAWN BALLOONS',
+  blurb: 'SPRINT · THROUGH THE LAUNCH FIELD · UNDER THE RISING BALLOONS · UP TO THE RIDGE AT SUNRISE',
+  clearance: 520,
+  ribbons: true,
+  runoff: 20000,
+  km: 63,
+  xAt: bvLineX,
+  gateEvery: 5000,
+  jumps: [],
+  whoops: [],
+  padEvery: 8000,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 277,
+  sections: [[1, 'THE VALLEY FLOOR'], [12, 'THE LAUNCH FIELD'], [30, 'THE DRIFT'], [45, 'THE CLIMB'], [59, 'THE RIDGE']],
+}
+
 /** GIANTS (docs/GIANTS.md): VERDANT's grove of giant trees — out of the meadows into its nave, over fallen giants, through
  *  a hollow one, among the oldest and biggest, out into a clearing to the finish (terrain.ts GI, src/giants.ts). */
 export const GIANTS_DEF: CourseDef = {
@@ -1204,7 +1226,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, DAWN_BALLOONS, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 
