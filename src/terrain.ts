@@ -30,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', flashflood: 'jungle', lostcity: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -59,7 +59,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
-const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '')
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -362,7 +362,42 @@ export function floodLevel(z: number, t: number): number {
   //  and the race dragged; now the high bank's top stays dry, ~250 m of it, the low side deep.)
   return -3.0 + 3.2 * smooth(6, 44, t) + 1.0 * Math.min(1, Math.max(0, z / 90000))
 }
-export function floodDepth(x: number, z: number): number { return FLOOD ? Math.max(0, floodLevel(z, FLOOD_T.t) - groundH(x, z)) : 0 }
+export function floodDepth(x: number, z: number): number {
+  if (FLOOD) return Math.max(0, floodLevel(z, FLOOD_T.t) - groundH(x, z))
+  // (LOST CITY: the reed swamp round its causeway — drags as floodwater does, off the causeway's top.)
+  if (LOSTC) { const l = lcSwampLevel(x, z); return l > -1e8 ? Math.max(0, l - groundH(x, z)) : 0 }
+  return 0
+}
+
+/** LOST CITY (docs/LOSTCITY.md): its line runs straight at x = 0 from 10 to 58 km (course.ts LOST_CITY): the causeway
+ *  (14–28 km), raised over a reed swamp; then terraced plazas, each a little higher, toward the great pyramid. */
+export const LOSTC = COURSE_ID === 'lostcity'
+export const LC = {
+  cw0: 14000, cw1: 28000, cwH: 9, cwW: 60, cwS: 110, swamp: 1300, swampSink: 2.5, swampLevel: -1.0,
+  // Plazas: z from, z to, half-width, level (m) — the last, before the pyramid, the highest.
+  plazas: [[30000, 31600, 380, 1.5], [33400, 35000, 420, 3.0], [36800, 38600, 460, 4.5], [41000, 44500, 520, 6.0]] as [number, number, number, number][],
+}
+const lcAlong = (z: number) => smooth(LC.cw0 - 900, LC.cw0, z) * (1 - smooth(LC.cw1, LC.cw1 + 900, z))
+/** The swamp's water level where there is swamp (else −1e9). */
+export function lcSwampLevel(x: number, z: number): number {
+  const al = lcAlong(z)
+  return al > 0.02 && Math.abs(x) < LC.swamp ? LC.swampLevel : -1e9
+}
+/** LOST CITY's own shape on top of the ground's: the causeway over its sunk swamp, the plazas flattened at their levels
+ *  (all edges ramp-gentle: ≤ 9 m over 110 m across the causeway's sides, 300 m into a plaza — the FLASH FLOOD lesson). */
+function lcH(x: number, z: number, h: number): number {
+  const ax = Math.abs(x), al = lcAlong(z)
+  if (al > 0) {
+    const sw = (1 - smooth(LC.swamp - 400, LC.swamp, ax)) * al
+    const top = (1 - smooth(LC.cwW, LC.cwW + LC.cwS, ax)) * al
+    h = h * (1 - 0.75 * sw) - LC.swampSink * sw + (LC.cwH + LC.swampSink) * top
+  }
+  for (const [z0, z1, hx, lv] of LC.plazas) {
+    const m = smooth(z0 - 300, z0, z) * (1 - smooth(z1, z1 + 300, z)) * (1 - smooth(hx, hx + 160, ax))
+    if (m > 0) h += (lv - h) * m
+  }
+  return h
+}
 
 export function groundH(x: number, z: number): number {
   let h = 0
@@ -384,6 +419,7 @@ export function groundH(x: number, z: number): number {
   h += 3 * c * c * c * c * (0.55 + 0.45 * Math.sin(k(5, 3, x, z) + 0.4))
   h -= 5 * riverAt(x, z)
   if (FLOOD) { const d = x - floodValleyX(z); h = h * floodDamp(d) + floodValleyH(d, z) }
+  if (LOSTC) h = lcH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
@@ -660,7 +696,18 @@ float groundH(vec2 p) {
     float s = sin(TAU * p.y / 16000.0 + 0.8), cd = d - chx, wall = max(0.0, abs(d) - 620.0);
     h = h * (0.3 + 0.7 * smoothstep(300.0, 950.0, abs(d))) + 0.015 * s * d - 2.5 * exp(-(cd * cd) / 40000.0) + 26.0 * (1.0 - exp(-wall / 900.0));
   }` : ''}
-  // (The lakes before the gorge's land, as in the JS: the land stands on whatever the ground is.)
+${LOSTC ? `{
+    // LOST CITY's causeway, swamp and plazas (the JS lcH, term for term).
+    float ax = abs(p.x);
+    float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
+    if (al > 0.0) {
+      float sw = (1.0 - smoothstep(${(LC.swamp - 400).toFixed(1)}, ${LC.swamp.toFixed(1)}, ax)) * al;
+      float tp = (1.0 - smoothstep(${LC.cwW.toFixed(1)}, ${(LC.cwW + LC.cwS).toFixed(1)}, ax)) * al;
+      h = h * (1.0 - 0.75 * sw) - ${LC.swampSink.toFixed(2)} * sw + ${(LC.cwH + LC.swampSink).toFixed(2)} * tp;
+    }
+    ${LC.plazas.map(([z0, z1, hx, lv]) => `{ float m = smoothstep(${(z0 - 300).toFixed(1)}, ${z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${z1.toFixed(1)}, ${(z1 + 300).toFixed(1)}, p.y)) * (1.0 - smoothstep(${hx.toFixed(1)}, ${(hx + 160).toFixed(1)}, ax)); h += (${lv.toFixed(2)} - h) * m; }`).join('\n    ')}
+  }` : ''}
+    // (The lakes before the gorge's land, as in the JS: the land stands on whatever the ground is.)
   h = lakeApply(p, h);
   return h + landH(p);
 }
@@ -711,7 +758,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -788,6 +835,13 @@ uniform vec3 uFlashDir;
 // The lightning's light: blue-white, the whole sky at once, strongest toward the strike.
 vec3 flashLight(vec3 d) { return vec3(0.5, 0.58, 0.78) * uFlash * (0.3 + 0.7 * pow(max(dot(d, uFlashDir), 0.0), 2.0)); }
 uniform vec4 uFires[6];
+#endif
+#ifdef LOSTC
+// LOST CITY's swamp (terrain.ts lcSwampLevel, the same).
+float lcSwampLevelG(vec2 p) {
+  float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
+  return al > 0.02 && abs(p.x) < ${LC.swamp.toFixed(1)} ? ${LC.swampLevel.toFixed(2)} : -1e9;
+}
 #endif
 #ifdef FLOOD
 uniform float uFloodT;

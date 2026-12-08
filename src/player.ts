@@ -13,7 +13,7 @@
 import * as THREE from 'three'
 import { rand } from './rng'
 import { CFG, MACH, burnShape, creep } from './config'
-import { BIOME, FLOOD, floodDepth, groundH } from './terrain'
+import { BIOME, FLOOD, floodDepth, groundH, LOSTC } from './terrain'
 
 /** POLAR SHELF and CINDER: a touch more grip (their long fast sweepers read as icy) — slight, on purpose. */
 const WORLD_GRIP = BIOME === 'desert' ? 1 : 1.1
@@ -304,7 +304,7 @@ export class Player {
     const before = this.speed
     // FLASH FLOOD: floodwater under you drags (it sprays — main.ts): ~12% of your speed a second per metre of it, up to
     // 40% — the engine's pull settles you ~15% slower in a metre of it. The dry line is the fast one.
-    this.water = FLOOD ? floodDepth(this.pos.x, this.pos.z) : 0
+    this.water = FLOOD || LOSTC ? floodDepth(this.pos.x, this.pos.z) : 0
     if (this.water > 0.02 && !this.airborne) this.speed -= this.speed * Math.min(0.4, 0.12 * this.water) * dt
     // Slipstream: in a rival's wake the air is thinner — a pull forward (and the buffeting above).
     if (this.wake > 0) this.speed += 110 * this.draftMul * this.wake * dt

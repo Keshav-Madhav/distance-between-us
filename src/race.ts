@@ -1148,12 +1148,16 @@ export class Race {
     // (Never past most of the course's own width: YAKOU's halved avenues and SKYWAY's deck are narrower than 220 m a side.)
     const gw = this.course.gateHalf
     // (FLASH FLOOD: the whole gate's width — its dry line is the high bank's edge, 150–340 m out.)
+    // (A narrower lane where the course says — LOST CITY's causeway.)
+    let laneCap = Infinity
+    if (c.def.lanes) { const z = c.pz[r.idx]; for (const [z0, z1, hw] of c.def.lanes) if (z > z0 && z < z1) laneCap = Math.min(laneCap, hw) }
     const fl = !!c.def.flood
     const laneLim = toGate > 0 && toGate < p.speed * (fin ? 2.0 : 1.0) + 300 ? Math.min(fin ? 110 : fl ? 280 : 175, gw * (fin ? 0.5 : fl ? 0.85 : 0.7)) : Math.min(fl ? 300 : 220, gw * (fl ? 0.9 : 0.85))
+    const laneLimC = Math.min(laneLim, laneCap)
     // (tools/optline.mjs: a searched racing line for your autopilot — the lane at points along the course.)
     const pol = !r.ai ? this.playerPolicy : null
     if (pol) { const f = THREE.MathUtils.clamp(r.idx / pol.step, 0, pol.lane.length - 1.001), k = Math.floor(f), u = f - k; lane = pol.lane[k] + (pol.lane[k + 1] - pol.lane[k]) * u }
-    lane = THREE.MathUtils.clamp(lane, -laneLim, laneLim)
+    lane = THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
     const horizon = r.idx + Math.round((p.speed * 3.5 + 400) / 40)
     // Where it actually is across the line (right = +).
     const _t0x = c.tangent(r.idx), t0x = _t0x[0], t0z = _t0x[1]
@@ -1181,7 +1185,7 @@ export class Race {
       }
       // A spire coming up soon may be passed on the side the craft is already on even outside the
       // squeeze (crossing through it is never the way round): search a wider band then.
-      const lim = soon ? Math.max(laneLim, 280) : laneLim
+      const lim = soon ? Math.max(laneLimC, 280) : laneLimC
       BLK0[nb] = lim; BLK1[nb] = lim; nb++
       let best = NaN, bestD = Infinity, lo = -lim
       for (let q = 0; q < nb; q++) {
@@ -1199,7 +1203,7 @@ export class Race {
       break
     }
     // (Not after a spire's gap was chosen: clamping that pushed racers back into the spire.)
-    if (aimI < 0) lane = THREE.MathUtils.clamp(lane, -laneLim, laneLim)
+    if (aimI < 0) lane = THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
     // Flying you into the finish (see below): the lane through the finish gate is its middle, moved toward
     // the inside of the bend there — a craft at speed slides to the outside, and the drifting lane (−110 m
     // on CIRCUIT, on the outside) left nothing for the slide. Blended in over the approach: a step in the
@@ -1272,7 +1276,9 @@ export class Race {
     // The course's AI level (1 = par; see CourseDef.aiLevel): how hard they corner, how readily they
     // light the burner, how strong their engines are. Never a speed cap — they race your physics.
     // (DUEL: the one rival a clear step up — formidable, still fair: it can wreck.)
-    const L = pol ? pol.L : (c.def.aiLevel ?? 1) + this.aiBoost + (this.sub === 'duel' ? 1.2 : 0)
+    // (Never under −1.2: below it the grip factor went negative and every racer's speed NaN within a second — found by
+    //  tools/aitune.mjs searching down to −2.)
+    const L = pol ? pol.L : Math.max(-1.2, (c.def.aiLevel ?? 1) + this.aiBoost + (this.sub === 'duel' ? 1.2 : 0))
     // IMPOSSIBLE: never wreck (hits glance off), and racer-to-racer knocks never wreck them either.
     p.unwreckable = this.aiBoost >= 4
     const gripSafe = kap > H.gripQ ? (H.gripK / (kap - H.gripQ)) * (0.84 + r.skill * 0.08 + (L - 1) * 0.3) / MACH : 99

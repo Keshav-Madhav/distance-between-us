@@ -47,6 +47,9 @@ export interface CourseDef {
   /** The run-off past the finish (m, default 6 km). (THUNDERHEAD's field finishes at Mach 6: 6 km was 2.5 s, and they
    *  flew off the end of the line behind the results — your craft too.) */
   runoff?: number
+  /** Stretches where the AI keeps within a narrower lane: [z from, z to, half-width m] (LOST CITY's causeway: its top
+   *  is 120 m wide, the swamp either side drags). */
+  lanes?: [number, number, number][]
   /** FLASH FLOOD (docs/FLASHFLOOD.md): the water rising through the race over its valley (terrain.ts floodLevel). */
   flood?: boolean
   /** THUNDERHEAD (docs/THUNDERHEAD.md): the storm — night, lightning, and giant trees struck down across the line
@@ -785,6 +788,33 @@ export const FLASH_FLOOD: CourseDef = {
   sections: [[3, 'THE RAINS BREAK'], [30, 'THE RIVER RISES'], [62, 'THE FLOOD']],
 }
 
+/** MONSOON's fifth: LOST CITY (docs/LOSTCITY.md) — 84 km into a city the forest swallowed: its outskirts, its causeway
+ *  over the swamp, its terraced plazas, past its great pyramid, out through its root-strangled gates. The line runs
+ *  straight from 10 to 58 km (terrain.ts LC lays the city on it). */
+const lcBump = (z: number, z0: number, L: number, h: number) => (z > z0 && z < z0 + L ? h * (1 - Math.cos((2 * Math.PI * (z - z0)) / L)) : 0)
+export const LOST_CITY: CourseDef = {
+  id: 'lostcity',
+  name: 'LOST CITY',
+  blurb: 'SPRINT · INTO THE RUINS · THE CAUSEWAY · THE GREAT PYRAMID · THE ROOT GATES',
+  clearance: 520,
+  gateHalf: 340,
+  ribbons: true,
+  runoff: 20000,
+  km: 84,
+  xAt: (z) => lcBump(z, 1500, 8000, 420) + lcBump(z, 58500, 8000, -520) + lcBump(z, 66500, 8000, 560) + lcBump(z, 74500, 8000, -380),
+  gateEvery: 4800,
+  // (Stone stairs between the plazas — the game's own jumps, painted as steps.)
+  jumps: [0.385, 0.43],
+  rampH: 0.7,
+  whoops: [],
+  padEvery: 7500,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 173,
+  lanes: [[13600, 28400, 55]],
+  sections: [[3, 'THE OUTSKIRTS'], [14, 'THE CAUSEWAY'], [29, 'THE PLAZAS'], [45, 'THE GREAT PYRAMID'], [57, 'THE ROOT GATES'], [71, 'THE WAY OUT']],
+}
+
 /** ORBIT: no course — the star system (src/system.ts). A short straight line exists only because a
  *  world is built from a course; it is never shown. */
 export const ORBIT: CourseDef = {
@@ -938,7 +968,9 @@ export function medals(d: CourseDef): [number, number, number] {
  * DRAG so HARD is ~48 s (a practised straight-line run beats it); SPRINT to 0 — its field crashes in the spire
  * weave more the faster it goes, so at 2.02 HARD came out slower than NORMAL.
  */
-export const AI_LEVEL: Record<string, number> = {'sprint': 0, 'dry-river': 1.25, 'drag': 0, 'circuit': 0.72, 'oval': -0.09, 'canyon': 2.2, 'frostline': 0.43, 'icefall': -0.06, 'whiteout': -0.13, 'caldera': 0.27, 'faultline': -0.34, 'obsidian': 0.76, 'greenway': -0.18, 'riverrun': 0.23, 'timberline': 0.23, 'mistriver': 0.31, 'understory': 0.76, 'icecave': 0.72, 'magma': 0.6, 'whitewater': 0.76}
+// (YAKOU, 2026-12-08: NORMAL's winner at ~1.4 × IDEAL — the user's pick, halfway to the 1.64 elsewhere; it was 1.16–1.25.
+//  MIRROR BAY's field runs paced by its train: the level barely moves its winner, so it keeps its own.)
+export const AI_LEVEL: Record<string, number> = {'sprint': 0, 'dry-river': 1.25, 'drag': 0, 'circuit': 0.72, 'oval': -0.09, 'canyon': 2.2, 'frostline': 0.43, 'icefall': -0.06, 'whiteout': -0.13, 'caldera': 0.27, 'faultline': -0.34, 'obsidian': 0.76, 'greenway': -0.18, 'riverrun': 0.23, 'timberline': 0.23, 'mistriver': 0.31, 'understory': 0.76, 'icecave': 0.72, 'magma': 0.6, 'whitewater': 0.76, 'neon': 0.25, 'scramble': 0.44, 'lantern': -0.03, 'rainline': 0.37, 'bullet': 0.25}
 /** YAKOU's first course: NEON CANYON — 92 km down avenue 0 (src/citylayout.ts) through downtown, the towers a canyon
  *  either side; the line is the avenue's own bend (warpX), its junctions every 3.6 km. No spires, no jumps: the
  *  buildings are the walls. */
@@ -1036,7 +1068,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

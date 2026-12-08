@@ -1595,12 +1595,18 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 dc = p - uCraft.xz;
         float near = exp(-uShadowK * 0.25);
         float hov = exp(-dot(dc, dc) / 22.0) * near;
-        #ifdef FLOOD
+        #if defined(FLOOD) || defined(LOSTC)
         // FLASH FLOOD's water (terrain.ts floodLevel): brown, darker the deeper, the sky in it at a grazing angle, a sheet
         // drawn downstream and stirred by the rain; foam at its edge, the mud soaked dark just above it. (Drawn at the
         // ground's own height: a few metres of flood at a racer's distance show no parallax.)
         {
-          float dep = floodLevelG(vW.z) - vW.y;
+          // (vH: the ground's own height — vW.y carries each far ring's built-in drop, metres of false water past 1.5 km:
+          //  the far valley looked drowned and the shoreline jumped at the ring's edge — the FLASH FLOOD critic.)
+          #ifdef FLOOD
+          float dep = floodLevelG(vW.z) - vH;
+          #else
+          float dep = lcSwampLevelG(vW.xz) - vH;
+          #endif
           if (dep > -0.6) {
             vec3 Vf = normalize(cameraPosition - vW);
             vec2 fq = p * vec2(0.9, 0.35) + vec2(0.0, -uTime * 7.0);
