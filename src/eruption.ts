@@ -270,13 +270,16 @@ export class EruptionColumn {
         uniform float uTime, uK;
         varying vec3 vW; varying vec3 vN; varying float vY;
         void main() {
-          // Billows rising: noise scrolled up the column, its edge torn by it.
-          vec2 q = vec2(atan(vW.x - ${vent.x.toFixed(1)}, vW.z - ${vent.z.toFixed(1)}) * 3.0, vW.y * 0.0012 - uTime * 0.12);
-          float b = fbmT(q * vec2(1.0, 1.0) + 3.0) * 0.65 + fbmT(q * 3.1 + 7.0) * 0.35;
+          // (What can't show is dropped before the noise: the column fills much of the screen looking at the cone, and
+          //  two noise reads on all of it cost ~1 ms at Retina.)
           vec3 V = normalize(cameraPosition - vW);
           float rim = abs(dot(V, normalize(vN)));
-          float a = smoothstep(0.32, 0.6, b) * smoothstep(0.05, 0.4, rim) * (1.0 - smoothstep(0.75, 1.0, vY)) * smoothstep(0.0, 0.02, vY);
-          a *= mix(0.35, 1.0, uK) * (vY < 0.2 + 0.8 * uK ? 1.0 : 0.0);
+          float a0 = smoothstep(0.05, 0.4, rim) * (1.0 - smoothstep(0.75, 1.0, vY)) * smoothstep(0.0, 0.02, vY) * mix(0.35, 1.0, uK) * (vY < 0.2 + 0.8 * uK ? 1.0 : 0.0);
+          if (a0 < 0.01) discard;
+          // Billows rising: noise scrolled up the column, its edge torn by it.
+          vec2 q = vec2(atan(vW.x - ${vent.x.toFixed(1)}, vW.z - ${vent.z.toFixed(1)}) * 3.0, vW.y * 0.0012 - uTime * 0.12);
+          float b = fbmT(q * 1.6 + 3.0);
+          float a = smoothstep(0.32, 0.6, b) * a0;
           if (a < 0.01) discard;
           // Ash: dark, browner low down; lit orange from the vent below, fading up; its tops the dusk's.
           vec3 ash = mix(vec3(0.07, 0.055, 0.05), vec3(0.16, 0.13, 0.13), b);

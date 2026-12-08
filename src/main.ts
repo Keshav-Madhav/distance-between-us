@@ -5721,6 +5721,7 @@ function frame(now: number): void {
       const B = race.bombs[k]
       U[n++].set(B.x, B.z, 55, t0 + FLIGHT_S)
     }
+    MOUND_U.uCratN.value = n
     for (; n < U.length; n++) U[n].set(0, 0, 0, 0)
     const ek = THREE.MathUtils.smoothstep(race.clock, 2, 9)
     eruptCol?.update(time, ek)

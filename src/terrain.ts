@@ -148,6 +148,7 @@ export const MOUND_U = {
   // EJECTA: the craters landed so far (x, z, radius, when — the race clock) and the race clock (main.ts).
   uCrat: { value: Array.from({ length: 32 }, () => new Vector4()) },
   uEjT: { value: 0 },
+  uCratN: { value: 0 },
   // CLOUD FOREST: how much of the sun's direct light gets through (1 over the cloud; under it, shut out — main.ts by the
   // camera's height against the slab).
   uSunK: { value: 1 },
@@ -850,12 +851,14 @@ ${LOSTC ? `{
 #ifdef EJECTA
 uniform vec4 uCrat[32];
 uniform float uEjT;
+uniform int uCratN;
 // EJECTA's craters at p: (scorch 0–1, the rim's glow — hot as it lands, cooling over ~25 s).
 vec2 ejCrater(vec2 p) {
   float sc = 0.0, gl = 0.0;
+  // (Only as many as there are: all 32 on every ground pixel cost a millisecond at the start, with three.)
   for (int i = 0; i < 32; i++) {
+    if (i >= uCratN) break;
     vec4 c = uCrat[i];
-    if (c.z <= 0.0) continue;
     float d = length(p - c.xy);
     if (d > c.z * 2.6) continue;
     sc = max(sc, (1.0 - smoothstep(c.z * 0.5, c.z * 2.4, d)) * (0.75 + 0.25 * fract(sin(dot(floor(p * 0.2), vec2(12.9, 78.2))) * 437.5)));
