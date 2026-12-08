@@ -138,6 +138,9 @@ export const MOUND_U = {
   uFires: { value: Array.from({ length: 6 }, () => new Vector4()) },
   // FLASH FLOOD: the race clock, for the water's level (floodLevel) as drawn.
   uFloodT: { value: 0 },
+  // LOST CITY: the ruins' clearings nearest the camera (x, z, radius; radius 0 unused) — no canopy crown stands in one
+  // (lostcity.ts RuinClearings, set each frame).
+  uClr: { value: Array.from({ length: 24 }, () => new Vector4()) },
   // The gorge's land (src/land.ts): a height tile added to the ground, on while its gorge stands. (With the
   // mounds: every shader that asks groundH already takes these.)
   tLand: { value: null as DataTexture | null },
@@ -374,10 +377,24 @@ export function floodDepth(x: number, z: number): number {
 export const LOSTC = COURSE_ID === 'lostcity'
 export const LC = {
   cw0: 14000, cw1: 28000, cwH: 9, cwW: 60, cwS: 110, swamp: 1300, swampSink: 2.5, swampLevel: -1.0,
+  // The ceremonial way: paved, its half-width, from the causeway's end to the pyramid's foot (only painted — lcPaveG).
+  wayW: 150, wayEnd: 47000,
+  // The great pyramid's forecourt: z from, z to, x from, x to — paved from the line to its foot and open from the last
+  // plaza on, so it stands in view the whole run-up, not behind the trees till you pass it (lostcity.ts puts
+  // the great pyramid at lat 900, its base 1.3 km, its twin at −760: the court runs past their far sides — trees
+  // beside them in front hid them).
+  fore: [44500, 51300, -1450, 1600] as [number, number, number, number],
   // Plazas: z from, z to, half-width, level (m) — the last, before the pyramid, the highest.
   plazas: [[30000, 31600, 380, 1.5], [33400, 35000, 420, 3.0], [36800, 38600, 460, 4.5], [41000, 44500, 520, 6.0]] as [number, number, number, number][],
 }
 const lcAlong = (z: number) => smooth(LC.cw0 - 900, LC.cw0, z) * (1 - smooth(LC.cw1, LC.cw1 + 900, z))
+/** LOST CITY: true on its open paved courts — the plazas and the pyramid's forecourt — where no tree stands. */
+export function lcCourt(x: number, z: number, r: number): boolean {
+  const ax = Math.abs(x)
+  for (const [z0, z1, hx] of LC.plazas) if (z > z0 - r && z < z1 + r && ax < hx + r) return true
+  const [f0, f1, x0, x1] = LC.fore
+  return z > f0 - r && z < f1 + r && x > x0 - r && x < x1 + r
+}
 /** The swamp's water level where there is swamp (else −1e9). */
 export function lcSwampLevel(x: number, z: number): number {
   const al = lcAlong(z)
@@ -837,6 +854,25 @@ vec3 flashLight(vec3 d) { return vec3(0.5, 0.58, 0.78) * uFlash * (0.3 + 0.7 * p
 uniform vec4 uFires[6];
 #endif
 #ifdef LOSTC
+uniform vec4 uClr[24];
+// 0 in a ruin's clearing, 1 clear of them all (a 60 m fringe).
+float lcClear(vec2 p) {
+  float k = 1.0;
+  for (int i = 0; i < 24; i++) { vec4 c = uClr[i]; if (c.z > 0.0) k *= smoothstep(c.z, c.z + 60.0, distance(p, c.xy)); }
+  return k;
+}
+// LOST CITY's stone underfoot: 1 on the causeway's top, the plazas and the ceremonial way between them (to the pyramid's
+// foot); 0.6 on the causeway's revetted sides; 0 elsewhere.
+float lcPaveG(vec2 p) {
+  float ax = abs(p.x);
+  float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
+  float k = al * (1.0 - smoothstep(${(LC.cwW - 4).toFixed(1)}, ${(LC.cwW + 2).toFixed(1)}, ax));
+  k = max(k, 0.6 * al * smoothstep(${LC.cwW.toFixed(1)}, ${(LC.cwW + 6).toFixed(1)}, ax) * (1.0 - smoothstep(${(LC.cwW + LC.cwS - 14).toFixed(1)}, ${(LC.cwW + LC.cwS).toFixed(1)}, ax)));
+  ${LC.plazas.map(([z0, z1, hx]) => `k = max(k, smoothstep(${(z0 - 60).toFixed(1)}, ${z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${z1.toFixed(1)}, ${(z1 + 60).toFixed(1)}, p.y)) * (1.0 - smoothstep(${(hx - 12).toFixed(1)}, ${hx.toFixed(1)}, ax)));`).join('\n  ')}
+  k = max(k, smoothstep(${(LC.fore[0] - 30).toFixed(1)}, ${LC.fore[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.fore[1].toFixed(1)}, ${(LC.fore[1] + 30).toFixed(1)}, p.y)) * smoothstep(${(LC.fore[2] - 10).toFixed(1)}, ${LC.fore[2].toFixed(1)}, p.x) * (1.0 - smoothstep(${LC.fore[3].toFixed(1)}, ${(LC.fore[3] + 12).toFixed(1)}, p.x)));
+  k = max(k, smoothstep(${(LC.cw1 - 200).toFixed(1)}, ${LC.cw1.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.wayEnd.toFixed(1)}, ${(LC.wayEnd + 300).toFixed(1)}, p.y)) * (1.0 - smoothstep(${(LC.wayW - 8).toFixed(1)}, ${LC.wayW.toFixed(1)}, ax)));
+  return k;
+}
 // LOST CITY's swamp (terrain.ts lcSwampLevel, the same).
 float lcSwampLevelG(vec2 p) {
   float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));

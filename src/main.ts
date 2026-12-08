@@ -39,11 +39,12 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { FLOOD, FLOOD_T, MOUND_U, STORM } from './terrain'
+import { FLOOD, FLOOD_T, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM } from './terrain'
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
 import { jungleGeometry } from './jungle'
+import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
@@ -495,7 +496,21 @@ const offMassif = (x: number, z: number, r: number): boolean => {
   const e = Math.max(30, r)
   return Math.max(Math.abs(landH(x + e, z) - landH(x - e, z)), Math.abs(landH(x, z + e) - landH(x, z - e))) / (2 * e) > 0.12
 }
-const world = new World(clearAt, (x, z, r) => course.distance(x, z) < 460 + r || offMassif(x, z, r), (x, z, r) => course.distance(x, z) < (course.def.gorge ? course.def.clearance! : course.gateHalf + 30) + r * 1.3 || (!!canyon && canyon.covers(x, z, r)) || offMassif(x, z, r), heightNearTrack)
+// LOST CITY's ruins (src/lostcity.ts): the city laid out from the course; each fells the forest round it — the landforms
+// per copy of their place (as clearAt), the near-track clutter where it is drawn.
+const ruins = LOSTC ? layoutRuins(course, courseDef.seed) : []
+// (And the swamp either side of the causeway open water: no landform, no tree in it.)
+const inRuin0 = LOSTC ? ruinOff(ruins) : null
+const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : null
+const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
+  if (!clearAt(x, z, r)) return false
+  const B = course.box, m = 3000
+  for (let ix = Math.ceil((B.x0 - m - x) / TILE); ix <= Math.floor((B.x1 + m - x) / TILE); ix++)
+    for (let iz = Math.ceil((B.z0 - m - z) / TILE); iz <= Math.floor((B.z1 + m - z) / TILE); iz++)
+      if (inRuin(x + ix * TILE, z + iz * TILE, r)) return false
+  return true
+}
+const world = new World(clearW, (x, z, r) => course.distance(x, z) < 460 + r || offMassif(x, z, r), (x, z, r) => course.distance(x, z) < (course.def.gorge ? course.def.clearance! : course.gateHalf + 30) + r * 1.3 || (!!canyon && canyon.covers(x, z, r)) || offMassif(x, z, r) || (!!inRuin && inRuin(x, z, r)), heightNearTrack)
 // No landform or boulder stands where the land is — the gorge's, the mountain's — while it is: per copy, as drawn.
 // (A tabular berg set on a mountain's flank stood on one point of a slope, afloat; in the gorge it blocked the canyon.)
 {
@@ -506,6 +521,10 @@ await world.populate(breathe)
 // THUNDERHEAD's storm trees (src/stormtrees.ts), drawn from here — before the shaders are compiled: their fire's point
 // light, the only one, added on the first frame made every lit program compiled at boot stale (a 100 ms hitch mid-race
 // as the hidden ones met it).
+// LOST CITY's ruins (src/lostcity.ts): the city laid out from the course, drawn and solid from boot (before the compile).
+if (LOSTC && world.mesaMat) new RuinsView(scene, world.mesaMat, ruins, (x, z) => groundH(x, z))
+const ruinClr = LOSTC ? new RuinClearings(ruins, MOUND_U.uClr.value) : null
+if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, (a, b) => groundH(a, b), x, z, y, range, out, n)
 const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
@@ -717,7 +736,8 @@ if (BIOME !== 'desert' && BIOME !== 'city') {
   //  poked through its slopes as boxes and pyramids — out of reach of the race, behind its walls.)
   // (Nor a mountain's valley floor or steep slopes: off the serac steps the rivals fly kilometres hands-off, and the
   //  blocks along the line were most of the field's wrecks.)
-  world.addHeroes(canyon ? heroes.filter((h) => !canyon.covers(h.x, h.z, h.r)) : MOUNTAIN ? heroes.filter((h) => !offMassif(h.x, h.z, h.r)) : heroes)
+  // (LOST CITY: none in a ruin's clearing, on its courts, or out in its swamp — inRuin.)
+  world.addHeroes(canyon ? heroes.filter((h) => !canyon.covers(h.x, h.z, h.r)) : MOUNTAIN ? heroes.filter((h) => !offMassif(h.x, h.z, h.r)) : inRuin ? heroes.filter((h) => !inRuin(h.x, h.z, h.r)) : heroes)
 }
 scene.add(world.group)
 // Near-field scatter: harmless ground clutter round the camera (pebbles, grass, scrub, mounds, vents, flags).
@@ -5761,6 +5781,7 @@ function frame(now: number): void {
   world.update(camera.position, time, camera, mode === 'title' ? undefined : player.vel)
   scatter.update(camera.position, !scatterForceOff && BIOME !== 'space' && WORLD_FADE.uWorldFade.value.y < 0.5 && camera.position.y - groundH(camera.position.x, camera.position.z) < 2500, mode === 'title' ? 0 : player.mach, ...viewCone())
   scatter.place(renderer)
+  if (ruinClr) ruinClr.update(camera.position.x, camera.position.z)
   world.placeCanopy(renderer, camera.position)
   pm('world+scatter')
   updateTips(realDt)
@@ -5882,7 +5903,7 @@ function frame(now: number): void {
     const me = race.racers[0]
     for (const rk of course.rocks) {
       // (Not THUNDERHEAD's trees: measured from a span's middle with the AI's padded radius it was wrong both ways.)
-      if ((rk as { storm?: boolean }).storm) continue
+      if ((rk as { storm?: boolean; lcWall?: boolean }).storm || (rk as { lcWall?: boolean }).lcWall) continue
       if (Math.abs(rk.i - me.idx) > 6) continue
       const ahead = (rk.x - player.pos.x) * player.fwd.x + (rk.z - player.pos.z) * player.fwd.z
       const was = passSide.get(rk) ?? ahead
@@ -6720,8 +6741,10 @@ function drawMini(): void {
   for (const rk of course.rocks) {
     if (rk.i < i0 || rk.i > i1) continue
     // (THUNDERHEAD's fallen trees: a burning bar from foot to crown — as a spire's ring, 45 m too big and no direction.)
-    const st = rk as typeof rk & { storm?: boolean; x0?: number; z0?: number; x1?: number; z1?: number }
+    const st = rk as typeof rk & { storm?: boolean; lcWall?: boolean; x0?: number; z0?: number; x1?: number; z1?: number }
     if (st.storm) { m.capsule(st.x0!, st.z0!, st.x1!, st.z1!, 3, MC.tree, true, 0, NONE_RGBA, 8, MC.tree); continue }
+    // (LOST CITY's root gates: the wall each side of the gate, a bar.)
+    if (st.lcWall) { m.capsule(st.x0!, st.z0!, st.x1!, st.z1!, 3, MC.rock, true, 0, NONE_RGBA, 8, MC.rock); continue }
     m.capsule(rk.x, rk.z, rk.x, rk.z, Math.max(6, rk.r * 1.8 * kk) + 2, NONE_RGBA, true, 2, MC.rock)
   }
   const gh = course.gateHalf

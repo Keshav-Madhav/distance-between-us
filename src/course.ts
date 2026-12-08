@@ -801,7 +801,9 @@ export const LOST_CITY: CourseDef = {
   ribbons: true,
   runoff: 20000,
   km: 84,
-  xAt: (z) => lcBump(z, 1500, 8000, 420) + lcBump(z, 58500, 8000, -520) + lcBump(z, 66500, 8000, 560) + lcBump(z, 74500, 8000, -380),
+  // (The root gates on a straight, each set off to one side: lostcity.ts LC_GATES. Bends there failed at the field's
+  //  pace — Mach 11 by then, off the causeway and plazas: at R 8 km it swung 400 m, into the trees and the pillars.)
+  xAt: (z) => lcBump(z, 1500, 8000, 420) + lcBump(z, 73000, 11000, -260),
   gateEvery: 4800,
   // (Stone stairs between the plazas — the game's own jumps, painted as steps.)
   jumps: [0.385, 0.43],
@@ -970,7 +972,7 @@ export function medals(d: CourseDef): [number, number, number] {
  */
 // (YAKOU, 2026-12-08: NORMAL's winner at ~1.4 × IDEAL — the user's pick, halfway to the 1.64 elsewhere; it was 1.16–1.25.
 //  MIRROR BAY's field runs paced by its train: the level barely moves its winner, so it keeps its own.)
-export const AI_LEVEL: Record<string, number> = {'sprint': 0, 'dry-river': 1.25, 'drag': 0, 'circuit': 0.72, 'oval': -0.09, 'canyon': 2.2, 'frostline': 0.43, 'icefall': -0.06, 'whiteout': -0.13, 'caldera': 0.27, 'faultline': -0.34, 'obsidian': 0.76, 'greenway': -0.18, 'riverrun': 0.23, 'timberline': 0.23, 'mistriver': 0.31, 'understory': 0.76, 'icecave': 0.72, 'magma': 0.6, 'whitewater': 0.76, 'neon': 0.25, 'scramble': 0.44, 'lantern': -0.03, 'rainline': 0.37, 'bullet': 0.25}
+export const AI_LEVEL: Record<string, number> = {'sprint': 0, 'dry-river': 1.25, 'drag': 0, 'circuit': 0.72, 'oval': -0.09, 'canyon': 2.2, 'frostline': 0.43, 'icefall': -0.06, 'whiteout': -0.13, 'caldera': 0.27, 'faultline': -0.34, 'obsidian': 0.76, 'greenway': -0.18, 'riverrun': 0.23, 'timberline': 0.23, 'mistriver': 0.31, 'understory': 0.76, 'icecave': 0.72, 'magma': 0.6, 'whitewater': 0.76, 'neon': 0.25, 'scramble': 0.44, 'lantern': -0.03, 'rainline': 0.37, 'bullet': 0.25, 'thunderhead': 0.32}
 /** YAKOU's first course: NEON CANYON — 92 km down avenue 0 (src/citylayout.ts) through downtown, the towers a canyon
  *  either side; the line is the avenue's own bend (warpX), its junctions every 3.6 km. No spires, no jumps: the
  *  buildings are the walls. */

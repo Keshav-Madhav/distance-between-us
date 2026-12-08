@@ -1393,6 +1393,49 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
         }
         alb *= 0.72;
+        #ifdef LOSTC
+        // LOST CITY's paving (terrain.ts lcPaveG): limestone laid in long courses along the way — the courses' joints run
+        // with you (they read as paving at any speed, converging ahead), the joints across them staggered course by
+        // course; each course its own tone, wet-dark in streaks, moss in the joints and creeping out in patches, a dark
+        // kerb every 48 m (the plazas' courts), and the forest's mud taking it back in places. The joints across (and
+        // nothing else at that scale) fade near the camera at speed: at Mach 8 the ground moves ~45 m a frame, and a
+        // fine pattern across the way strobed.
+        {
+          float pv = lcPaveG(p);
+          if (pv > 0.0) {
+            float dist = length(vW - cameraPosition);
+            float fx = fwidth(p.x), fz = fwidth(p.y);
+            // Courses of unequal width (ashlar, not planks): each 24 m band split in three, 4-11 m each.
+            float bnd = floor(p.x / 24.0), bx = p.x - bnd * 24.0;
+            float sa = 5.0 + 4.0 * hash12(vec2(bnd, 5.7)), sb = sa + 5.0 + 6.0 * hash12(vec2(bnd, 8.3));
+            float u = min(min(bx, 24.0 - bx), min(abs(bx - sa), abs(bx - sb)));
+            float col6 = bnd * 3.0 + step(sa, bx) + step(sb, bx);
+            // Along: the courses' joints (0.3 m), anti-aliased across; gone only where a pixel spans a course.
+            float jA = (1.0 - smoothstep(0.15, 0.15 + fx * 1.5, u)) * (1.0 - smoothstep(1.2, 3.0, fx));
+            // Across: each course's slabs 4-9 m long, offset course by course.
+            float L = 4.0 + 5.0 * hash12(vec2(col6, 7.3)), v = fract((p.y + hash12(vec2(col6, 1.9)) * L) / L) * L;
+            float far = mix(1.0, smoothstep(150.0, 600.0, dist), uSpeed) * (1.0 - smoothstep(0.3, 0.8, fz));
+            float jX = (1.0 - smoothstep(0.15, 0.15 + fz * 1.5, min(v, L - v))) * far;
+            float joint = max(jA, jX);
+            // The courts' kerbs: a darker band 1.2 m wide every 48 m across the plazas and the way.
+            float uk = abs(fract(p.x / 48.0 + 0.5) - 0.5) * 48.0;
+            float kerb = (1.0 - smoothstep(0.6, 0.6 + fx * 1.5, uk)) * (1.0 - smoothstep(4.0, 10.0, fx)) * step(0.9, pv);
+            vec3 stone = vec3(0.19, 0.185, 0.16) * (0.82 + 0.32 * hash12(vec2(col6, 3.1)));
+            stone *= 0.92 + 0.16 * hash12(vec2(col6, floor((p.y + hash12(vec2(col6, 1.9)) * L) / L))) * far;
+            stone *= 0.8 + 0.3 * fbmT(p * 0.012 + 4.0);
+            float edge = smoothstep(150.0, 450.0, abs(p.x));
+            float moss = smoothstep(0.6, 0.72, fbmT(p * 0.009 + 11.0) + 0.1 * edge);
+            vec3 mossC = vec3(0.055, 0.08, 0.032);
+            stone = mix(stone, stone * 0.45, max(joint, kerb * 0.8));
+            stone = mix(stone, mossC, max(moss * 0.75, joint * 0.35));
+            // The causeway's revetted sides: stepped courses, darker, more overgrown.
+            stone = mix(stone * 0.68, stone, step(0.9, pv));
+            // Mud and litter over it in patches: the forest taking the city back.
+            float mud = smoothstep(0.66, 0.76, fbmT(p * 0.0045 + 21.0));
+            alb = mix(alb, stone, pv * (1.0 - mud * 0.85));
+          }
+        }
+        #endif
         #ifdef MOUNTAIN
         // The map (the only orthographic view of the ground: the shadow pass draws with its own material): the
         // mountain as relief — hill-shaded by the sun, its slopes greyed, its steps dark, faint 100 m contours. Lit
@@ -1848,6 +1891,9 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         vec2 tuv = (o.xz - uTrackBox.xy) / uTrackBox.zw;
         float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
         k *= 1.0 - smoothstep(0.16, 0.3, road);
+        #ifdef LOSTC
+        k *= lcClear(o.xz) * (lcSwampLevelG(o.xz) > -1e8 ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
+        #endif
         k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o.xz));
         // (Nor in VERDANT's lakes, nor on their wet shore: the depth the height call leaves.)
         float g0 = groundH(o.xz);
@@ -1965,6 +2011,10 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         vec2 tuv = (o - uTrackBox.xy) / uTrackBox.zw;
         float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
         k *= 1.0 - smoothstep(0.16, 0.3, road);
+        #ifdef LOSTC
+        // (LOST CITY: none in the ruins' clearings, nor out in the swamp — open water to the forest's edge.)
+        if (k > 0.0) k *= lcClear(o) * (lcSwampLevelG(o) > -1e8 ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o)));
+        #endif
         if (k > 0.0) k *= 1.0 - smoothstep(0.08, 0.3, riverAt(o));
         float g0 = k > 0.0 ? groundH(o) : 0.0;
         k *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
@@ -2431,6 +2481,8 @@ export class World {
   readonly cityTrain: CityTrains | null = CITY ? new CityTrains() : null
   /** THUNDERHEAD: its fallen trees' collisions (main.ts sets it). */
   stormNear: ((x: number, z: number, y: number, range: number, out: Obstacle[], n: number) => number) | null = null
+  /** LOST CITY: its ruins' collisions (main.ts sets it). */
+  ruinsNear: ((x: number, z: number, y: number, range: number, out: Obstacle[], n: number) => number) | null = null
   /** YAKOU: how much of the rain quarter the camera is in (0…1, eased): its rain (main.ts). */
   cityRain = 0
   /** How far into a shrine hill the camera is (0…1, eased): its sound. */
@@ -3156,6 +3208,8 @@ export class World {
     if (this.cityTrain) n = this.cityTrain.near(x, z, y, range, out, n)
     // THUNDERHEAD's fallen trees (src/stormtrees.ts — hooked by main.ts).
     if (this.stormNear) n = this.stormNear(x, z, y, range, out, n)
+    // LOST CITY's ruins (src/lostcity.ts — hooked by main.ts).
+    if (this.ruinsNear) n = this.ruinsNear(x, z, y, range, out, n)
     // CANYON RUN's walls (src/canyon.ts): solid the whole way round.
     if (this.canyon && this.canyonOn) { const n0 = n; n = this.canyon.wallsNear(x, z, y, out, n); for (let k = n0; k < n; k++) out[k].fixedI = -1 }
     if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {

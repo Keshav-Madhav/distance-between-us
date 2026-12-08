@@ -13,6 +13,7 @@ import type { World } from './world'
 import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
 import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
+import { GATE_PILLAR, GATE_WALL, layoutRuins } from './lostcity'
 import { FLOOD_T, floodLevel, groundH } from './terrain'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -233,6 +234,26 @@ export class Race {
     const tm = c.def.train?.mach
     this.pacer = c.def.train?.pace ? { s: c.def.train.lead, v: 0, cruise: false } : tm ? { s: -tm * MACH * 1.4, v: tm * MACH, cruise: true } : null
     for (const r of this.all) r.buried = undefined
+    // LOST CITY: its root gates' pillars in the AI's rocks (once; the layout is the course's own — lostcity.ts).
+    if (c.def.id === 'lostcity' && !this.lcRocks) {
+      this.lcRocks = true
+      for (const R of layoutRuins(c, c.def.seed)) if (R.kind === 'gate') {
+        // (The AI's lateral is the layout's turned over: right +.)
+        const i = R.i, [tx, tz] = c.tangent(i), o = -R.lat
+        const P = (l: number): [number, number] => [c.px[i] - tz * l, c.pz[i] + tx * l]
+        // (r: the AI's footprint r·1.8 — the pillar's 25 m and 25 more; and past each pillar its wall, as one rock out to
+        //  ~480 m — past the widest lane the AI ever searches — so the only gap it finds is the gate's.)
+        for (const sd of [-1, 1]) {
+          const [x, z] = P(o + sd * GATE_PILLAR)
+          c.rocks.push({ x, z, r: 50 / 1.8, h: 250, i, lat: o + sd * GATE_PILLAR })
+          // (lcWall, x0…z1: the wall as the map draws it — a ring 280 m across said "a spire" there.)
+          const [wx, wz] = P(o + sd * (GATE_PILLAR + 165)), [x0, z0] = P(o + sd * (GATE_PILLAR + 25)), [x1, z1] = P(o + sd * GATE_WALL)
+          const w = { x: wx, z: wz, r: 140 / 1.8, h: 40, i, lat: o + sd * (GATE_PILLAR + 165), lcWall: true, x0, z0, x1, z1 }
+          c.rocks.push(w)
+        }
+      }
+      c.rocks.sort((a, b) => a.i - b.i)
+    }
     // THUNDERHEAD: the storm trees all standing; their place in course.rocks laid once (the AI's way round them, by
     // course index — the AI scans rocks in that order).
     if (c.def.storm) {
@@ -348,6 +369,8 @@ export class Race {
    *  array, so it rides in the savestate: a replay, a ghost or a restart sees the same falls. */
   stormTrees: StormTree[] = []
   stormT: Float64Array | null = null
+  /** LOST CITY's gate pillars laid in course.rocks. */
+  private lcRocks = false
   /** Each fallen tree's entry in course.rocks on each lap: the AI's way round it once it's down (i −1e9 till then). */
   private stormRocks: { rk: { x: number; z: number; r: number; h: number; i: number; lat: number; storm: true; x0: number; z0: number; x1: number; z1: number }; i: number; k: number }[] = []
   /** When the race's train crossed the finish line (race seconds), or null. */
@@ -1401,6 +1424,9 @@ export class Race {
       }
       ctl.strafe = THREE.MathUtils.clamp(push, -1, 1)
     }
+    // Past the line: off the throttle and braking down to a cruise — flat out, a field at Mach 10 ran out its
+    // 20 km run-off in ~6 s and into the trees at its end, in view of the finish's camera.
+    if (r.finished) { ctl.boost = false; ctl.burner = false; ctl.brake = p.mach > 1.5 }
     // Stuck on something: back on the line. (Rivals only: flying you, the autopilot must not move your craft
     // by anything but its inputs — a replay could not reproduce the teleport.)
     if (r.ai && this.state === 'racing' && !r.finished) {
