@@ -1,11 +1,13 @@
 // Bug hunt: every course and mode driven end to end; fails on any page error, console error, unhandled
 // rejection, NaN/non-finite state or a stuck flow — in the top page and every world frame.
-//   node tools/bughunt.mjs 4495            (ONLY=boot,race,modes,ghost,hunt,free,orbit,switch,settings)
+//   node tools/bughunt.mjs 4495            (ONLY=boot,race,modes,ghost,hunt,free,orbit,switch,settings; C=course,…)
 import { chromium } from 'playwright-core'
 import { calm } from './loadguard.mjs'
 const port = process.argv[2] ?? '4495', BASE = `http://localhost:${port}/`
 const ONLY = process.env.ONLY?.split(',')
-const COURSES = ['sprint', 'dry-river', 'drag', 'circuit', 'oval', 'canyon', 'frostline', 'icefall', 'whiteout', 'icecave', 'avalanche', 'caldera', 'faultline', 'obsidian', 'magma', 'greenway', 'riverrun', 'timberline', 'whitewater', 'mistriver', 'understory', 'thunderhead', 'neon', 'scramble', 'lantern', 'mirror', 'rainline', 'skyway', 'bullet', 'senbon', 'lasttrain', 'aurora']
+const COURSES0 = ['sprint', 'dry-river', 'drag', 'circuit', 'oval', 'canyon', 'frostline', 'icefall', 'whiteout', 'icecave', 'avalanche', 'caldera', 'faultline', 'obsidian', 'magma', 'greenway', 'riverrun', 'timberline', 'whitewater', 'mistriver', 'understory', 'thunderhead', 'neon', 'scramble', 'lantern', 'mirror', 'rainline', 'skyway', 'bullet', 'senbon', 'lasttrain', 'aurora']
+// (C=a,b: only those courses.)
+const COURSES = process.env.C ? process.env.C.split(',') : COURSES0
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] })
 const fails = [], passes = []
 const IGNORE = [/GPU stall due to ReadPixels/, /Autoplay/, /AudioContext was not allowed/, /favicon/]
@@ -87,14 +89,18 @@ for (const c of COURSES) await scenario(`race:${c}`, async () => {
   return pg
 })
 // 3. Sub-modes and rival levels.
-for (const [c, o] of [['oval', { sub: 'trial' }], ['canyon', { sub: 'duel' }], ['sprint', { level: -0.7 }], ['caldera', { level: 4.5 }], ['greenway', { level: 4.5, sub: 'duel' }], ['aurora', { sub: 'duel' }], ['avalanche', { sub: 'trial' }]]) await scenario(`modes:${c}:${JSON.stringify(o)}`, async () => {
+// (C=…: every mode on those courses instead — a new course's own check.)
+const MODES = process.env.C ? COURSES.flatMap((c) => [[c, { sub: 'trial' }], [c, { sub: 'duel' }], [c, { level: -0.7 }], [c, { level: 4.5 }], [c, { level: 4.5, sub: 'duel' }]])
+  : [['oval', { sub: 'trial' }], ['canyon', { sub: 'duel' }], ['sprint', { level: -0.7 }], ['caldera', { level: 4.5 }], ['greenway', { level: 4.5, sub: 'duel' }], ['aurora', { sub: 'duel' }], ['avalanche', { sub: 'trial' }]]
+for (const [c, o] of MODES) await scenario(`modes:${c}:${JSON.stringify(o)}`, async () => {
   const pg = await page(`?course=${c}&fixed=1`)
   const r = await raceToEnd(pg.p, o); check(r, c); pg.note = `P${r.place} ${r.time.toFixed(2)} s`
   return pg
 })
 // 4. Ghost: race, reload, race again with it (real time, then sim) — finite, drawn, no errors; replay too.
-await scenario('ghost:whitewater', async () => {
-  const pg = await page(`?course=whitewater&fixed=1`)
+const GHOST_C = process.env.C ? COURSES[0] : 'whitewater'
+await scenario(`ghost:${GHOST_C}`, async () => {
+  const pg = await page(`?course=${GHOST_C}&fixed=1`)
   check(await raceToEnd(pg.p), 'ghost run 1')
   await pg.p.reload(); await pg.p.waitForFunction('window.__g && window.__g.ready'); await pg.p.waitForTimeout(800)
   const n = await pg.p.evaluate(async () => {

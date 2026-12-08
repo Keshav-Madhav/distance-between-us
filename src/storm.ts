@@ -53,7 +53,9 @@ export class Storm {
     })
     this.bolt = new THREE.Mesh(this.geo, mat)
     this.bolt.frustumCulled = false
-    this.bolt.visible = false
+    // (Always drawn — dark between strikes, one zero-size quad: hidden till the first strike, its program compiled then,
+    //  a hitch on the first flash.)
+    this.geo.setDrawRange(0, 6)
     this.bolt.renderOrder = 5
     scene.add(this.bolt)
     // The flash on everything lit by three's lights: a cold sky light from above, nothing from below.
@@ -96,7 +98,7 @@ export class Storm {
     // The next strike once this one is over.
     while (v.clock > this.cur.t + 1.2) { this.k++; this.cur = this.make(this.k, this.cur.t); this.next = 0 }
     const s = this.cur, age = v.clock - s.t
-    if (age < 0) { this.set(0); this.bolt.visible = false; return }
+    if (age < 0) { this.set(0); (this.bolt.material as THREE.ShaderMaterial).uniforms.uI.value = 0; return }
     if (this.next === 0) {
       this.next = 1
       // (Placed as it falls, from where you are then: at Mach 6 you cover 12+ km between strikes.)
@@ -114,8 +116,7 @@ export class Storm {
     this.set(f)
     // The bolt only in the pulses (a close strike's channel stays faintly lit between them).
     const m = this.bolt.material as THREE.ShaderMaterial
-    m.uniforms.uI.value = s.close ? Math.min(1.6, f * 1.3 + (age < 0.45 ? 0.08 : 0)) : 0
-    this.bolt.visible = s.close && age < 0.6
+    m.uniforms.uI.value = s.close && age < 0.6 ? Math.min(1.6, f * 1.3 + (age < 0.45 ? 0.08 : 0)) : 0
   }
 
   private set(f: number): void {
