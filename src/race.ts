@@ -246,7 +246,9 @@ export class Race {
             const [tx, tz] = c.tangent(i)
             // (r: the AI reads a spire's footprint as r·1.8 — the fallen length's half-width and 45 m more: the craft's own
             //  width, and at Mach 7 its lane drifts tens of metres off its aim — with 30 the field still clipped the crown.)
-            add.push({ rk: { x: c.px[i] - tz * mid, z: c.pz[i] + tx * mid, r: (half + 45) / 1.8, h: 12, i: -1e9, lat: mid }, i, k })
+            // (x0…z1: its fallen length, foot to crown's tip — the map draws it; storm: CLOSE CALL leaves it be.)
+            const reach = T.h * 0.8 + T.r * 0.92
+            add.push({ rk: { x: c.px[i] - tz * mid, z: c.pz[i] + tx * mid, r: (half + 45) / 1.8, h: 12, i: -1e9, lat: mid, storm: true, x0: T.x, z0: T.z, x1: T.x + T.dx * reach, z1: T.z + T.dz * reach }, i, k })
           }
         })
         add.sort((a, b) => a.i - b.i)
@@ -347,7 +349,7 @@ export class Race {
   stormTrees: StormTree[] = []
   stormT: Float64Array | null = null
   /** Each fallen tree's entry in course.rocks on each lap: the AI's way round it once it's down (i −1e9 till then). */
-  private stormRocks: { rk: { x: number; z: number; r: number; h: number; i: number; lat: number }; i: number; k: number }[] = []
+  private stormRocks: { rk: { x: number; z: number; r: number; h: number; i: number; lat: number; storm: true; x0: number; z0: number; x1: number; z1: number }; i: number; k: number }[] = []
   /** When the race's train crossed the finish line (race seconds), or null. */
   pacerDone: number | null = null
   /** Launched slow for holding the throttle from well before GO (main.ts says so). */
@@ -489,10 +491,19 @@ export class Race {
    *  in the AI's rocks from the strike (where it will lie: a human sees it go — told only once it was down, ~1.3 s out
    *  at Mach 7, the field couldn't get across), solid once down FALL s later (World.near's hook, main.ts). */
   private stepStorm(): void {
-    let lead = -1e9
-    for (const r of this.racers) if (!r.p.dead && r.buried === undefined) lead = Math.max(lead, r.idx)
+    // Keyed to YOU while you're racing (the leader otherwise: finished, wrecked, watching): keyed to the leader, a
+    // player a second or three back saw most of them fall 11–17 km off through the rain, if at all.
+    const me = this.racers[0]
+    let ref = -1e9
+    if (!me.ai && !me.replay && !me.p.dead && !me.finished && me.buried === undefined) ref = me.idx
+    else for (const r of this.racers) if (!r.p.dead && r.buried === undefined) ref = Math.max(ref, r.idx)
     const T = this.stormT!
-    for (let k = 0; k < this.stormTrees.length; k++) if (T[k] < 0 && lead >= this.stormTrees[k].i - STRIKE_AHEAD) { T[k] = this.clock; this.ev.stormStrike?.(k) }
+    for (let k = 0; k < this.stormTrees.length; k++) if (T[k] < 0 && ref >= this.stormTrees[k].strikeI - STRIKE_AHEAD) { T[k] = this.clock; this.ev.stormStrike?.(k) }
+    this.syncStormRocks()
+  }
+  /** Each tree in the AI's rocks from its strike (where it will lie). */
+  private syncStormRocks(): void {
+    const T = this.stormT!
     for (const s of this.stormRocks) s.rk.i = T[s.k] >= 0 ? s.i : -1e9
   }
 
@@ -546,6 +557,9 @@ export class Race {
     if (this.isAir) { this.stepAir(dt, world); return }
     // FLASH FLOOD: the water rises on the race clock (terrain.ts floodLevel) — the same in a replay and a ghost.
     if (this.course.def.flood) FLOOD_T.t = this.clock
+    // THUNDERHEAD: the fallen trees in the AI's rocks as the savestate has them, before anyone drives (synced only at the
+    // end of a step, the first step after a restore steered round trees from the abandoned future).
+    if (this.stormT) this.syncStormRocks()
     if (this.state === 'grid') {
       this.countdown -= dt
       const n = Math.ceil(this.countdown)

@@ -9,7 +9,7 @@ import { MOUND_U } from './terrain'
 const hash = (n: number): number => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
 
 /** One strike: when (race clock, s), where, how close it is meant to be, its pulses. */
-interface Strike { t: number; ahead: number; side: number; x: number; z: number; close: boolean; pulses: [number, number][]; seed: number; bottom: number; fixed?: boolean }
+interface Strike { t: number; ahead: number; side: number; x: number; z: number; close: boolean; pulses: [number, number][]; seed: number; bottom: number; fixed?: boolean; big?: boolean }
 
 // (Low, as storm bases are: a 1.5 km bolt 2–5 km ahead stood out of the chase camera's frame.)
 const CLOUD_BASE = 1000
@@ -34,7 +34,10 @@ export class Storm {
   private cur: Strike | null = null
   private k = 0
   /** Called once per strike as it starts: distance (m) and a pan (−1 … 1) for the thunder. */
-  onStrike: ((dist: number, pan: number, close: boolean) => void) | null = null
+  onStrike: ((dist: number, pan: number, close: boolean, big: boolean) => void) | null = null
+  /** REDUCE FLASHING (settings, from prefers-reduced-motion): one soft capped swell per strike, not 2–5 hard pulses
+   *  50–140 ms apart (a 7–20 Hz flicker — past the 3-a-second guideline for photosensitive players). */
+  calm = false
 
   constructor(scene: THREE.Scene, private readonly seed: number) {
     this.pos = new Float32Array(MAX_QUADS * 6 * 3)
@@ -87,7 +90,7 @@ export class Storm {
    *  schedule carries on after it. */
   strikeAt(x: number, y: number, z: number, clock: number, k: number): void {
     const h = (i: number) => hash(this.seed * 5.9 + k * 13.1 + i * 2.7)
-    this.cur = { t: clock, ahead: 0, side: 0, x, z, close: true, pulses: [[0, 1.5], [0.07, 0.95], [0.17, 0.6 + 0.3 * h(1)], [0.31, 0.45]], seed: 500 + k, bottom: y, fixed: true }
+    this.cur = { t: clock, ahead: 0, side: 0, x, z, close: true, pulses: [[0, 1.5], [0.07, 0.95], [0.17, 0.6 + 0.3 * h(1)], [0.31, 0.45]], seed: 500 + k, bottom: y, fixed: true, big: true }
     this.next = 0
   }
 
@@ -107,12 +110,13 @@ export class Storm {
       const dx = s.x - v.cam.x, dz = s.z - v.cam.z, dist = Math.hypot(dx, dz)
       // (Pan: which side of your heading it struck.)
       const pan = (dx * v.tz - dz * v.tx) / Math.max(1, dist)
-      this.onStrike?.(dist, -pan, s.close)
+      this.onStrike?.(dist, -pan, s.close, !!s.big)
       MOUND_U.uFlashDir.value.set(dx, CLOUD_BASE * 0.6 - v.cam.y, dz).normalize()
     }
     // The flash: each pulse a sharp rise and a ~45 ms fall.
     let f = 0
-    for (const [t0, a] of s.pulses) { const u = age - t0; if (u >= 0) f += a * Math.exp(-u / 0.045) * Math.min(1, u / 0.006) }
+    if (this.calm) f = 0.55 * (s.close ? 1 : 0.6) * THREE.MathUtils.smoothstep(age, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(age, 0.12, 0.7))
+    else for (const [t0, a] of s.pulses) { const u = age - t0; if (u >= 0) f += a * Math.exp(-u / 0.045) * Math.min(1, u / 0.006) }
     this.set(f)
     // The bolt only in the pulses (a close strike's channel stays faintly lit between them).
     const m = this.bolt.material as THREE.ShaderMaterial

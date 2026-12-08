@@ -503,6 +503,10 @@ const world = new World(clearAt, (x, z, r) => course.distance(x, z) < 460 + r ||
   LAND_VETO.f = (x, z, r) => (!!canyon && world.canyonOn && canyon.covers(x, z, r)) || (LAND.on && onLand(landH, x, z, r)) || (LAND2.on && onLand(land2H, x, z, r))
 }
 await world.populate(breathe)
+// THUNDERHEAD's storm trees (src/stormtrees.ts), drawn from here — before the shaders are compiled: their fire's point
+// light, the only one, added on the first frame made every lit program compiled at boot stale (a 100 ms hitch mid-race
+// as the hidden ones met it).
+const stormView = STORM && world.mesaMat ? new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z)) : null
 bootMark('world')
 await breathe()
 // AVALANCHE's icefall (src/icefall.ts): its towers are seracs — broad blocks of glacier ice, 230–370 m — and serac
@@ -818,14 +822,14 @@ function tearMore(p: Player): void {
 // ── what a crash leaves: fires that burn on, the blasts after the first, broken spires and their craters ──
 // (Cheap by design: a fire is a few particles a frame from the pools already there; a crater is one decal of
 //  20×20 cells laid on the ground — no new geometry in the terrain, nothing to compile mid-race.)
-const fires: { x: number; y: number; z: number; t: number; life: number; k: number; fa: number; sa: number }[] = []
+const fires: { x: number; y: number; z: number; t: number; life: number; k: number; fa: number; sa: number; pin?: boolean }[] = []
 const blasts: { t: number; p: Player; k: number }[] = []
 const brokenRocks: [{ i: number }, number][] = []
 /** A fire on the ground at (x, y, z): low flames and a dark column of smoke, for `life` s, dying down. */
-function addFire(x: number, y: number, z: number, life: number, k: number): void {
-  // (THUNDERHEAD: its fallen trees burn the whole race, two fires each.)
-  if (fires.length >= (STORM ? 18 : 10)) fires.shift()
-  fires.push({ x, y, z, t: 0, life, k, fa: 0, sa: 0 })
+function addFire(x: number, y: number, z: number, life: number, k: number, pin = false): void {
+  // (THUNDERHEAD: its fallen trees burn the whole race, two fires each — pinned: crash fires pushed them out.)
+  if (fires.length >= (STORM ? 18 : 10)) { const j = fires.findIndex((f) => !f.pin); fires.splice(j < 0 ? 0 : j, 1) }
+  fires.push({ x, y, z, t: 0, life, k, fa: 0, sa: 0, pin })
 }
 function updateFires(dt: number): void {
   for (let i = fires.length - 1; i >= 0; i--) {
@@ -1124,13 +1128,13 @@ function updateRepair(dt: number, alpha: number): void {
 const sound = new Sound()
 // THUNDERHEAD's lightning (src/storm.ts): its thunder from the strike, late by the distance.
 const storm = STORM ? new Storm(scene, courseDef.seed) : null
-if (storm) storm.onStrike = (d, pan) => sound.thunder(d, pan)
+if (storm) storm.onStrike = (d, pan, close, big) => sound.thunder(d, pan, close, big)
 // (FLASH FLOOD's too: the rains breaking — thin at first, a downpour by the end.)
 const rain = STORM || FLOOD ? new Rain(scene, 1400) : null
-// THUNDERHEAD's storm trees (src/stormtrees.ts): drawn once the world's landform material exists (the jungle's own
-// emergent, in its colours); their collisions hooked into World.near from the start (fixed-step sims draw no frames).
-let stormView: StormTreesView | null = null
+// THUNDERHEAD: (the trees' view is built at boot, above); per frame, what the storm and the trees are told — reused.
 const STORM_NONE = new Float64Array(6).fill(-1), stormLanded: boolean[] = []
+const stormSee = { clock: 0, cam: camera.position, px: 0, pz: 0, tx: 0, tz: 1 }
+const camPrev = new THREE.Vector3(), camVel = new THREE.Vector3()
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
 const input = new Input()
 const player = new Player()
@@ -1164,7 +1168,7 @@ let spectate = false
 /** Graphics settings (the Esc panel). */
 // (Declared up here: restoring saved settings at boot runs their handlers before the HUNT code below.)
 let invertPitch = false
-const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cloud: true }
+const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cloud: true, calm: false }
 let crashBreak = 0
 const rivalVoices: import('./audio').RivalVoice[] = []
 const camRight = new THREE.Vector3()
@@ -1242,6 +1246,8 @@ const race = new Race(course, player, {
   stormStrike(k) {
     const T = race.stormTrees[k]
     storm?.strikeAt(T.x, groundH(T.x, T.z) + T.h * 0.97, T.z, race.clock, k)
+    // Told which side it's coming down (course right: its foot at −side·lat).
+    if (!race.racers[0].finished) pop(`TREE DOWN · ${T.side < 0 ? 'RIGHT' : 'LEFT'}`, 'bad')
   },
   buried(r) {
     if (r.p === player) {
@@ -1323,7 +1329,8 @@ const race = new Race(course, player, {
   },
 })
 // THUNDERHEAD's fallen trees: solid once down (src/stormtrees.ts), for every racer, in every sim.
-if (STORM) world.stormNear = (x, z, y, range, out, n) => (race.stormT ? stormNear(race.stormTrees, race.stormT, race.clock, (a, b) => groundH(a, b), x, z, y, range, out, n) : n)
+const gH = (a: number, b: number) => groundH(a, b)
+if (STORM) world.stormNear = (x, z, y, range, out, n) => (race.stormT ? stormNear(race.stormTrees, race.stormT, race.clock, gH, x, z, y, range, out, n) : n)
 
 let shipPick = (() => { try { return Math.min(MODELS.length - 1, Math.max(0, +(localStorage.getItem('dbu-ship') ?? 0) || 0)) } catch { return 0 } })()
 // Your paint: a body colour and a team colour (trim, lights, number), picked on the menu, saved.
@@ -4459,6 +4466,7 @@ const applyGraphics = () => {
   settings.blur = +$<HTMLInputElement>('#g-blur').value / 100
   settings.sharp = +$<HTMLInputElement>('#g-sharp').value / 100
   settings.grain = $<HTMLInputElement>('#g-grain').checked
+  settings.calm = $<HTMLInputElement>('#g-calm').checked
   settings.cloud = $<HTMLInputElement>('#g-cloud').checked
   settings.map = $<HTMLInputElement>('#g-map').checked
   settings.fps = $<HTMLSelectElement>('#g-fps').value as typeof settings.fps
@@ -4471,6 +4479,8 @@ const applyGraphics = () => {
   try { localStorage.setItem('dbu-gfx', JSON.stringify(settings)) } catch { /* storage blocked */ }
 }
 try {
+  // (REDUCE FLASHING on by default for a player whose system asks for reduced motion.)
+  $<HTMLInputElement>('#g-calm').checked = matchMedia('(prefers-reduced-motion: reduce)').matches
   const saved = JSON.parse(localStorage.getItem('dbu-gfx') || 'null')
   if (saved) {
     $<HTMLInputElement>('#g-scale').value = String(Math.round(saved.scale * 100))
@@ -4480,12 +4490,13 @@ try {
     $<HTMLInputElement>('#g-blur').value = String(Math.round(saved.blur * 100))
     $<HTMLInputElement>('#g-sharp').value = String(Math.round(saved.sharp * 100))
     $<HTMLInputElement>('#g-grain').checked = saved.grain
+    if (typeof saved.calm === 'boolean') $<HTMLInputElement>('#g-calm').checked = saved.calm
     $<HTMLInputElement>('#g-cloud').checked = saved.cloud
     $<HTMLInputElement>('#g-map').checked = saved.map
     if (saved.fps) $<HTMLSelectElement>('#g-fps').value = saved.fps
   }
 } catch { /* fresh */ }
-for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-cloud', '#g-map']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
+for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-calm', '#g-cloud', '#g-map']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
 applyGraphics()
 // STEERING ASSIST changes the physics (grip, self-align, countersteer): saved, applied at boot, and the menu
 // shows the value in use (Firefox restored the menu's last pick on reload while the craft kept MEDIUM).
@@ -5593,10 +5604,12 @@ function frame(now: number): void {
   // screen and in the menus, on the page's own time.
   if (storm) {
     const i = Math.max(0, Math.min(course.n - 1, me.idx)), [tx, tz] = course.tangent(i)
-    storm.update({ clock: mode === 'race' ? race.clock - Math.max(0, race.countdown) : time, cam: camera.position, px: player.pos.x, pz: player.pos.z, tx, tz })
+    stormSee.clock = mode === 'race' ? race.clock - Math.max(0, race.countdown) : time
+    stormSee.px = player.pos.x; stormSee.pz = player.pos.z; stormSee.tx = tx; stormSee.tz = tz
+    storm.calm = settings.calm
+    storm.update(stormSee)
   }
   if (STORM) {
-    if (!stormView && world.mesaMat) stormView = new StormTreesView(scene, jungleGeometry('spire', 4242, 0).geo, world.mesaMat, layoutStormTrees(course, courseDef.seed), (x, z) => groundH(x, z))
     const st = race.stormT
     stormView?.update(st ?? STORM_NONE, mode === 'race' ? race.clock : 0, camera, time)
     // Down: it burns where it lies — its crown and its trunk — and you feel it land if you're near.
@@ -5604,10 +5617,12 @@ function frame(now: number): void {
       const down = st[k] >= 0 && race.clock - st[k] >= STORM_FALL
       if (down && !stormLanded[k]) {
         const T = race.stormTrees[k], cx = T.x + T.dx * (T.h * 0.8 + T.r * 0.3), cz = T.z + T.dz * (T.h * 0.8 + T.r * 0.3)
-        addFire(cx, groundH(cx, cz) + 14, cz, 600, 1.6)
-        addFire(T.x + T.dx * T.h * 0.42, groundH(T.x + T.dx * T.h * 0.42, T.z + T.dz * T.h * 0.42) + 7, T.z + T.dz * T.h * 0.42, 600, 1.1)
+        addFire(cx, groundH(cx, cz) + 14, cz, 600, 1.6, true)
+        addFire(T.x + T.dx * T.h * 0.42, groundH(T.x + T.dx * T.h * 0.42, T.z + T.dz * T.h * 0.42) + 7, T.z + T.dz * T.h * 0.42, 600, 1.1, true)
+        // (Felt out to 8 km — they land with the leader 3–4 km off — and heard: a deep boom, late by the distance.)
         const d = Math.hypot(cx - camera.position.x, cz - camera.position.z)
-        if (d < 3000) shake(0.5 * (1 - d / 3000))
+        if (d < 8000) shake(0.55 * (1 - d / 8000))
+        sound.treeFall(d, 0)
       }
       stormLanded[k] = down
     }
@@ -5617,7 +5632,11 @@ function frame(now: number): void {
     const prog = FLOOD ? THREE.MathUtils.smoothstep(mode === 'race' ? race.clock : 0, 1, 28) : 1
     rain.setCount(Math.round(all * (FLOOD ? 0.3 + 0.7 * prog : 1)))
     rain.setBase(FLOOD ? 0.025 + 0.035 * prog : 0.012)
-    rain.update(camera.position, player.vel, time)
+    // (The camera's own motion: off your craft's, the streaks pointed wrong whenever it followed someone else.)
+    camVel.copy(camera.position).sub(camPrev).divideScalar(Math.max(1e-3, realDt))
+    if (camVel.lengthSq() > 5000 * 5000) camVel.set(0, 0, 0)
+    camPrev.copy(camera.position)
+    rain.update(camera.position, camVel, time)
   }
   // FLASH FLOOD: the water's level as drawn on the race clock (the sim's own: race.ts); spray off every craft in it.
   if (FLOOD) {
@@ -5856,6 +5875,8 @@ function frame(now: number): void {
     // Passing things: a whoosh as a spire or a rival goes by.
     const me = race.racers[0]
     for (const rk of course.rocks) {
+      // (Not THUNDERHEAD's trees: measured from a span's middle with the AI's padded radius it was wrong both ways.)
+      if ((rk as { storm?: boolean }).storm) continue
       if (Math.abs(rk.i - me.idx) > 6) continue
       const ahead = (rk.x - player.pos.x) * player.fwd.x + (rk.z - player.pos.z) * player.fwd.z
       const was = passSide.get(rk) ?? ahead
@@ -6640,7 +6661,7 @@ function blitMap(): void {
 
 // The map's colours, as the canvas drew them.
 const MC = {
-  panel: rgba(12, 7, 5, 0.55), frame: rgba(255, 255, 255, 0.22), rock: rgba(255, 110, 60, 0.9), ring: rgba(0, 0, 0, 0.75),
+  panel: rgba(12, 7, 5, 0.55), frame: rgba(255, 255, 255, 0.22), rock: rgba(255, 110, 60, 0.9), ring: rgba(0, 0, 0, 0.75), tree: rgba(255, 140, 40, 0.95),
   gateNext: rgbHex(0x5fe6ff), gateAfter: rgba(95, 230, 255, 0.45), gateFin: rgbHex(0xff7a1a), gate: rgba(255, 255, 255, 0.35),
   me: rgbHex(0xff6a1a), white: rgbHex(0xffffff), strip: rgba(255, 255, 255, 0.25), stripOn: rgbHex(0xff7a1a), tick: rgba(255, 255, 255, 0.45),
 }
@@ -6687,6 +6708,9 @@ function drawMini(): void {
   m.box(MW / 2, 6 + (MAP_H + 4) / 2, (MW - 12) / 2, (MAP_H + 4) / 2, 14, NONE_RGBA, 3, MC.frame)
   for (const rk of course.rocks) {
     if (rk.i < i0 || rk.i > i1) continue
+    // (THUNDERHEAD's fallen trees: a burning bar from foot to crown — as a spire's ring, 45 m too big and no direction.)
+    const st = rk as typeof rk & { storm?: boolean; x0?: number; z0?: number; x1?: number; z1?: number }
+    if (st.storm) { m.capsule(st.x0!, st.z0!, st.x1!, st.z1!, 3, MC.tree, true, 0, NONE_RGBA, 8, MC.tree); continue }
     m.capsule(rk.x, rk.z, rk.x, rk.z, Math.max(6, rk.r * 1.8 * kk) + 2, NONE_RGBA, true, 2, MC.rock)
   }
   const gh = course.gateHalf

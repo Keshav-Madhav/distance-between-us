@@ -745,7 +745,7 @@ export const THUNDERHEAD: CourseDef = {
   name: 'THUNDERHEAD',
   storm: true,
   runoff: 20000,
-  blurb: 'NIGHT · THE STORM · LIGHTNING SHOWS THE WAY · TWO LAPS',
+  blurb: 'NIGHT · TWO LAPS · LIGHTNING FELLS THE GIANTS · THEY BURN WHERE THEY FALL',
   km: Math.round(loopLength(thunderPath) / 100) / 10,
   loop: thunderPath,
   gateEvery: 4500,

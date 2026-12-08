@@ -811,16 +811,27 @@ export class Sound {
   /** LAST TRAIN's horn: a three-note chord held a second and more — as it comes for you. `v` its loudness (0…1). */
   /** THUNDERHEAD's thunder (src/storm.ts) for a strike dist m away: close, a splitting crack then the sky falling in;
    *  far, a long low roll. Late by the distance (capped, as every sound here). */
-  thunder(dist: number, pan = 0): void {
+  thunder(dist: number, pan = 0, close = false, big = false): void {
     if (!this.ctx) return
-    const t = this.late(dist), k = this.fall(dist * 0.35)
+    // (close: the crack whatever the distance — a strike in view; big: a storm tree, the loudest of all.)
+    const t = this.late(dist), k = this.fall(dist * (big ? 0.1 : 0.35)) * (big ? 1.25 : 1)
     const pn = this.ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); pn.connect(this.sfx)
-    if (dist < 1800) {
+    if (dist < 1800 || close) {
       this.burst(t, 0.3, 'highpass', 5200, 1400, 1.1 * k, 0.7, pn, 0.002)
       this.burst(t + 0.02, 0.9, 'bandpass', 900, 160, 1.0 * k, 0.6, pn, 0.004)
       this.thump(t + 0.03, 70, 28, 1.3, 1.0 * k, pn)
     }
-    this.burst(t + (dist < 1800 ? 0.15 : 0.0), 3.6 + Math.min(2, dist / 4000), 'lowpass', dist < 1800 ? 420 : 260, 42, (dist < 1800 ? 1.2 : 0.75) * k, 1.2, pn, 0.08)
+    this.burst(t + (dist < 1800 || close ? 0.15 : 0.0), 3.6 + Math.min(2, dist / 4000), 'lowpass', dist < 1800 || close ? 420 : 260, 42, (dist < 1800 || close ? 1.2 : 0.75) * k, 1.2, pn, 0.08)
+  }
+
+  /** THUNDERHEAD: a storm tree hitting the ground dist m away — a deep boom and the crash of its crown. */
+  treeFall(dist: number, pan = 0): void {
+    if (!this.ctx) return
+    const t = this.late(dist), k = this.fall(dist * 0.15) * 1.2
+    const pn = this.ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); pn.connect(this.sfx)
+    this.thump(t, 48, 22, 1.6, 1.1 * k, pn)
+    this.burst(t + 0.02, 1.4, 'lowpass', 900, 70, 0.9 * k, 0.9, pn, 0.01)
+    this.burst(t + 0.05, 0.6, 'bandpass', 2400, 500, 0.45 * k, 0.6, pn, 0.005)
   }
 
   horn(v: number): void {

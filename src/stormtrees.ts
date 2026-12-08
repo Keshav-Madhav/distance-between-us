@@ -11,6 +11,9 @@ export interface StormTree {
   /** Course index (lap one) of its foot, and of the same place on each later lap. */
   i: number
   is: number[]
+  /** The pass on which lightning takes it (its foot's index on that lap): the first three on lap one, the last three
+   *  on lap two — each down before anyone reaches it, lap two had nothing new (the critic: its last ~23 s dragged). */
+  strikeI: number
   /** Its foot (world), the side of the line it stands (±1), how far off the line (m). */
   x: number; z: number; side: number; lat: number
   /** Height and crown radius (m). */
@@ -46,6 +49,10 @@ export function layoutStormTrees(c: Course, seed: number): StormTree[] {
       if (i < c.startI + 40 || i > c.startI + lapN - 40) return false
       if (c.cps.some((cp) => Math.abs(((cp.i - i) % lapN + lapN + lapN / 2) % lapN - lapN / 2) < 15)) return false
       if (Math.abs(bendAt(i)) > bendMax) return false
+      // (Clear of the jumps — a ramp, its flight and landing — and of the pads: two things to read at once.)
+      const x = c.px[i], z = c.pz[i]
+      for (let m = 0; m < c.mounds.length; m += 4) if (Math.hypot(c.mounds[m] - x, c.mounds[m + 1] - z) < c.mounds[m + 3] * 3 + 1500) return false
+      if (c.pads.some((pd) => Math.hypot(pd.x - x, pd.z - z) < 700)) return false
       return out.every((o) => Math.abs(o.i - i) > 75)
     }
     const t0 = c.startI + Math.round(F[k] * lapN)
@@ -73,7 +80,7 @@ export function layoutStormTrees(c: Course, seed: number): StormTree[] {
     // (Every pass of it on the line, the run-off's too: the field ran on into the first lap's fallen trees after the finish.)
     const is: number[] = []
     for (let L = 0; i + L * lapN < c.n; L++) is.push(i + L * lapN)
-    out.push({ i, is, x, z, side, lat, h: H, r: R, dx, dz, lat0: Math.min(side * lat, tip), lat1: Math.max(side * lat, tip) })
+    out.push({ i, is, strikeI: is[k >= 3 && is.length > 1 ? 1 : 0], x, z, side, lat, h: H, r: R, dx, dz, lat0: Math.min(side * lat, tip), lat1: Math.max(side * lat, tip) })
   }
   return out
 }
@@ -88,24 +95,30 @@ export function fallK(age: number): number {
 /** The fallen trees' collisions (World.near's hook): the trunk as a row of circles, the crown one wide one. */
 export function stormNear(trees: StormTree[], struck: Float64Array, clock: number, groundY: (x: number, z: number) => number,
   x: number, z: number, y: number, range: number, out: Obstacle[], n: number): number {
+  const put = (ox: number, oz: number, cr: number) => {
+    let o = out[n]
+    if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
+    o.x = ox; o.z = oz; o.cr = cr; o.big = false; o.wall = false; o.fixedI = -1
+    n++
+  }
   for (let k = 0; k < trees.length; k++) {
     const T = trees[k]
-    if (struck[k] < 0 || clock - struck[k] < FALL) continue
     // (Cheap reject: the whole tree's reach.)
     const cx = T.x + T.dx * T.h * 0.5, cz = T.z + T.dz * T.h * 0.5
     if ((x - cx) ** 2 + (z - cz) ** 2 > (T.h * 0.6 + T.r + range) ** 2) continue
-    const gy = groundY(x, z)
-    const push = (ox: number, oz: number, cr: number, top: number) => {
-      if (y - gy > top) return
-      if ((x - ox) ** 2 + (z - oz) ** 2 > (range + cr) ** 2) return
-      let o = out[n]
-      if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-      o.x = ox; o.z = oz; o.cr = cr; o.big = false; o.wall = false; o.fixedI = -1
-      n++
+    const gy = groundY(x, z), above = y - gy
+    // Standing (or going over): its trunk at the foot, solid to ~half its height — you could fly through one.
+    if (struck[k] < 0 || clock - struck[k] < FALL) {
+      if (above < T.h * 0.55 && (x - T.x) ** 2 + (z - T.z) ** 2 < (range + 7) ** 2) put(T.x, T.z, 7)
+      continue
     }
     const len = T.h * CROWN_AT
-    for (let s = 6; s < len; s += 8) push(T.x + T.dx * s, T.z + T.dz * s, TRUNK_R, TRUNK_H)
-    push(T.x + T.dx * (len + T.r * 0.3), T.z + T.dz * (len + T.r * 0.3), T.r * 0.62, 28)
+    if (above < TRUNK_H) for (let s = 6; s < len; s += 8) {
+      const ox = T.x + T.dx * s, oz = T.z + T.dz * s
+      if ((x - ox) ** 2 + (z - oz) ** 2 < (range + TRUNK_R) ** 2) put(ox, oz, TRUNK_R)
+    }
+    const kx = T.x + T.dx * (len + T.r * 0.3), kz = T.z + T.dz * (len + T.r * 0.3), kr = T.r * 0.62
+    if (above < 28 && (x - kx) ** 2 + (z - kz) ** 2 < (range + kr) ** 2) put(kx, kz, kr)
   }
   return n
 }
@@ -186,6 +199,7 @@ export class StormTreesView {
       for (let gI = 0; gI < GLOWS.length; gI++) {
         const [lx, ly, lz] = GLOWS[gI]
         this.v.set(lx, ly, lz).applyMatrix4(this.m)
+        const ux = this.v.x, uy = this.v.y, uz = this.v.z
         // (On its near side: centred in the crown, the crown's own lumps hid it — a black mass with a rim of glow.)
         const cdx = cam.position.x - this.v.x, cdy = cam.position.y - this.v.y, cdz = cam.position.z - this.v.z, cl = Math.hypot(cdx, cdy, cdz) || 1
         const push = Math.min(cl * 0.5, gI === 0 ? T.r * 0.85 : TRUNK_R * 2.5)
@@ -202,8 +216,9 @@ export class StormTreesView {
           this.gA[(k * GLOWS.length + gI) * 4 + c] = a
         }
         // Its light on the ground: from the crown (where most of it burns), wider once it's down.
-        if (gI === 0 && k < fires.length) fires[k].set(this.v.x, this.v.z, a * (down ? 1.3 : 0.9), down ? 190 : 130)
-        if (gI === 0 && a > 0.05) { const d = cl * cl; if (d < best) { best = d; bx = this.v.x; by = this.v.y; bz = this.v.z; ba = a } }
+        // (Its light from the crown itself: from the glow, pulled ~45 m toward you, it slid as you passed.)
+        if (gI === 0 && k < fires.length) fires[k].set(ux, uz, a * (down ? 1.3 : 0.9), down ? 190 : 130)
+        if (gI === 0 && a > 0.05) { const d = cl * cl; if (d < best) { best = d; bx = ux; by = uy; bz = uz; ba = a } }
       }
     }
     // (One light, at the nearest fire: six point lights in every lit material would cost a weak GPU dearly.)
