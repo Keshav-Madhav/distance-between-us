@@ -464,6 +464,9 @@ vec3 scPos; float scS; float scA; float scT;`
         #ifdef BLACKI
         scS *= 1.0 - step(0.02, biLakeG(xz)); // (BLACK ICE: nothing on the clear ice — it is the floor of a mirror)
         #endif
+        #ifdef CROSS
+        { float d0, w0; vec3 l0; crAddG(xz, d0, l0, w0); scS *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)); } // (THE CROSSING: nothing on the walls, the fins or the salt)
+        #endif
         #ifdef SULPH
         // (SULPHUR SPRINGS: nothing on its lakes; in its basin only its own kinds.)
         { float t = suTG(xz); scS *= step(gSuDepth, -0.3) * (uK4.w > 0.5 ? step(1.05, t) : 1.0) * (1.0 - step(0.58, t) * step(t, 1.0) * step(xz.y, ${(SU.cz - 5000).toFixed(1)})); } // (none on the stair: rocks lay on its pools)
@@ -585,6 +588,9 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             keep *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
             #ifdef BLACKI
             keep *= 1.0 - step(0.02, biLakeG(xz)); // (nor on BLACK ICE's clear ice)
+            #endif
+            #ifdef CROSS
+            { float d0, w0; vec3 l0; crAddG(xz, d0, l0, w0); keep *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)); } // (nor on THE CROSSING's walls, fins or salt)
             #endif
             #ifdef FLOOD
             keep *= 1.0 - smoothstep(-0.05, 0.25, floodLevelG(xz.y) - gy); // (nor under the flood)

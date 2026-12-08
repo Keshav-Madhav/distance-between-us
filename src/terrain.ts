@@ -59,7 +59,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
-const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '')
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -677,6 +677,66 @@ function biH(x: number, z: number, h: number): number {
   if (nk > 0) { const hw = biHalf(z), d = Math.abs(x - biLineX(z)); h += BI.banks * nk * smooth(hw + BI.shoreW * 0.5, hw + BI.shoreW + 300, d) }
   return h + (BI.level - h) * w + biRidges(x, z)
 }
+
+/** THE CROSSING (docs/CROSSING.md): RED MESA crossed — per sector (start z, then its routes left, straight on, right: C the
+ *  canyon, P the mesa top, S the salt pan) the land splits three ways about the line `crLineX`, each route's own profile
+ *  about its own centre (swinging `lat` m out over the sector's first `split` m and back over its last), fins of rock
+ *  between them once they're apart. Grades in and out ≤ ~4%. */
+export const CROSSING = COURSE_ID === 'crossing'
+export const CR = {
+  sectors: [[8000, 'CSP'], [28000, 'PCS'], [48000, 'SPC']] as [number, string][],
+  // A sector's length; the routes part sideways over its first `split` m (and meet over its last); their floors sink or
+  // rise only once they are apart, over `rise` (m into the sector: from, to — and the same from its end); the fins
+  // between them over `fins`. (Sinking and rising while they parted, each route's flank passed under the next one's
+  // racers: a bump every split, flights of 3–5 s.)
+  len: 20000, split: 4000, lat: 1300, rise: [2100, 6100] as [number, number], fins: [3000, 4500] as [number, number],
+  // Each kind: its floor's depth (−) or height (+) against the desert, its floor's half-width, its walls' width.
+  // (Steep: the canyon's walls ~40°, the mesa's cliffs ~55° — at 30° they read as sand slopes.)
+  // (The mesa's top ±230: at ±320 its edges were out of sight — a pale plain, nothing of being up on it.)
+  kinds: { C: [-110, 210, 130], P: [140, 230, 100], S: [-6, 520, 300] } as Record<string, [number, number, number]>,
+  // The fins: their height, flat top's half-width, cliffs' width. (Rock, not dunes: Gaussians 190 m high read as sand
+  // dunes. Their crests ragged along their length.)
+  fin: [240, 120, 90] as [number, number, number],
+}
+const CR_LINE: readonly [number, number, number][] = [[500, 30000, 0.3], [120, 8000, 1.7]]
+/** THE CROSSING's line x(z) (zero at z 0). */
+export function crLineX(z: number): number { let x = 0; for (const [a, L, ph] of CR_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+/** How far apart a sector's routes are at z (0 joined … 1 apart). */
+export function crSpread(s0: number, z: number): number { return smooth(s0, s0 + CR.split, z) * (1 - smooth(s0 + CR.len - CR.split, s0 + CR.len, z)) }
+/** How far down or up its routes' floors are at z (0 the desert's level … 1 their own). */
+function crDepthK(s0: number, z: number): number { return smooth(s0 + CR.rise[0], s0 + CR.rise[1], z) * (1 - smooth(s0 + CR.len - CR.rise[1], s0 + CR.len - CR.rise[0], z)) }
+/** The fins between the routes: in only once the routes are apart (their prows split the way). */
+function crFinK(s0: number, z: number): number { return smooth(s0 + CR.fins[0], s0 + CR.fins[1], z) * (1 - smooth(s0 + CR.len - CR.fins[1], s0 + CR.len - CR.fins[0], z)) }
+/** A fin's crest height at z (its side ±0.5): ragged along its length. */
+function crFinH(z: number, sd: number): number { return CR.fin[0] * (0.78 + 0.14 * Math.sin(z / 900 + sd * 4.2) + 0.08 * Math.sin(z / 317 + sd * 9.1)) }
+/** Route k's (0 left, 1 straight on, 2 right) centre across the line at z in the sector starting at s0 (the AI's lane:
+ *  right +; the world's x the other way — right is −x, going +z). */
+export function crRouteLat(k: number, s0: number, z: number): number { return (k - 1) * CR.lat * crSpread(s0, z) }
+/** The sector a z is in (its start), or −1. */
+/** On THE CROSSING's routes or fins (main.ts inRuin: none of the world's landforms there). */
+export function crOn(x: number, z: number, r: number): boolean {
+  const [a] = CR.sectors[0], b = CR.sectors[CR.sectors.length - 1][0] + CR.len
+  return z > a - 500 - r && z < b + 500 + r && Math.abs(x - crLineX(z)) < CR.lat + 900 + r
+}
+export function crSectorAt(z: number): number { for (const [s0] of CR.sectors) if (z > s0 && z < s0 + CR.len) return s0; return -1 }
+function crH(x: number, z: number, h: number): number {
+  for (const [s0, kinds] of CR.sectors) {
+    if (z <= s0 || z >= s0 + CR.len) continue
+    const A = crSpread(s0, z), B = crDepthK(s0, z)
+    if (A <= 0) continue
+    const d = x - crLineX(z)
+    let add = 0, damp = 0
+    for (let k = 0; k < 3; k++) {
+      const [dh, w, e] = CR.kinds[kinds[k]], u = Math.abs(d + (k - 1) * CR.lat * A), on = 1 - smooth(w, w + e, u)
+      add += B * dh * on
+      damp = Math.max(damp, B * on)
+    }
+    const fk = crFinK(s0, z)
+    if (fk > 0) for (const sd of [-0.5, 0.5]) { const q = Math.abs(d - sd * CR.lat * A); add += crFinH(z, sd) * fk * (1 - smooth(CR.fin[1], CR.fin[1] + CR.fin[2], q)) }
+    return h * (1 - 0.75 * damp) + add
+  }
+  return h
+}
 /** The fallen giants' ridges over the ground (m): a log's round top across the line, its ends tapering into the floor. */
 function giLogs(x: number, z: number): number {
   let add = 0
@@ -768,6 +828,7 @@ export function groundH(x: number, z: number): number {
   if (GIANTS) h += giLogs(x, z)
   if (BALLOONS) h = bvH(x, z, h)
   if (BLACKI) h = biH(x, z, h)
+  if (CROSSING) h = crH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
   if (LAND.on) { const l = landH(x, z); if (l !== 0) h += l }
@@ -867,6 +928,28 @@ ${BALLOONS ? `// DAWN BALLOONS: the valley (terrain.ts bvLineX, bvRise, bvH, the
 float bvLineXG(float z) { return ${BV_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float bvRiseG(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z) - ${BV.crest[2].toFixed(1)} * smoothstep(${BV.crest[0].toFixed(1)}, ${(BV.crest[0] + BV.crest[1]).toFixed(1)}, z); }
 float bvFloorWG(float z) { return ${BV.floor.toFixed(1)} - ${(BV.floor - BV.floorHead).toFixed(1)} * smoothstep(46000.0, 56000.0, z); }` : ''}
+${CROSSING ? `// THE CROSSING: the routes (terrain.ts crLineX, crSpread, crFinK, crH — the same). crLook: how much of a point is on a
+// route's floor (x canyon, y mesa top, z salt pan).
+float crLineXG(float z) { return ${CR_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+float crAddG(vec2 p, out float damp, out vec3 look, out float wall) {
+  float add = 0.0; damp = 0.0; look = vec3(0.0); wall = 0.0;
+  float d = p.x - crLineXG(p.y);
+  ${CR.sectors.map(([s0, kinds]) => `if (p.y > ${s0.toFixed(1)} && p.y < ${(s0 + CR.len).toFixed(1)}) {
+    float A = smoothstep(${s0.toFixed(1)}, ${(s0 + CR.split).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - CR.split).toFixed(1)}, ${(s0 + CR.len).toFixed(1)}, p.y));
+    float B = smoothstep(${(s0 + CR.rise[0]).toFixed(1)}, ${(s0 + CR.rise[1]).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - CR.rise[1]).toFixed(1)}, ${(s0 + CR.len - CR.rise[0]).toFixed(1)}, p.y));
+    ${[0, 1, 2].map((k) => { const [dh, w, e] = CR.kinds[kinds[k]]; const li = kinds[k] === 'C' ? 'x' : kinds[k] === 'P' ? 'y' : 'z'; return `{ float on = 1.0 - smoothstep(${w.toFixed(1)}, ${(w + e).toFixed(1)}, abs(d + ${((k - 1) * CR.lat).toFixed(1)} * A)); add += B * ${dh.toFixed(1)} * on; damp = max(damp, B * on); look.${li} = max(look.${li}, B * on); wall = max(wall, B * 4.0 * on * (1.0 - on)); }` }).join('\n    ')}
+    float fk = smoothstep(${(s0 + CR.fins[0]).toFixed(1)}, ${(s0 + CR.fins[1]).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - CR.fins[1]).toFixed(1)}, ${(s0 + CR.len - CR.fins[0]).toFixed(1)}, p.y));
+    if (fk > 0.0) {
+      float q0 = abs(d + ${(0.5 * CR.lat).toFixed(1)} * A), q1 = abs(d - ${(0.5 * CR.lat).toFixed(1)} * A);
+      float h0 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 - 2.1) + 0.08 * sin(p.y / 317.0 - 4.55));
+      float h1 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 + 2.1) + 0.08 * sin(p.y / 317.0 + 4.55));
+      float f0 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)}, ${(CR.fin[1] + CR.fin[2]).toFixed(1)}, q0), f1 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)}, ${(CR.fin[1] + CR.fin[2]).toFixed(1)}, q1);
+      add += fk * (h0 * f0 + h1 * f1);
+      wall = max(wall, fk * max(f0, f1));
+    }
+  }`).join(' else ')}
+  return add;
+}` : ''}
 ${BLACKI ? `// BLACK ICE: the lake (terrain.ts biLineX, biHalf, biLake, biRidges, biH — the same).
 float biLineXG(float z) { return ${BI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float biHalfG(float z) { float n = smoothstep(${BI.narrow[0].toFixed(1)}, ${BI.narrow[1].toFixed(1)}, z); return (${BI.half.toFixed(1)} + 700.0 * sin(6.2831853 * z / 13000.0 + 1.1)) * (1.0 - n) + ${BI.narrow[2].toFixed(1)} * n; }
@@ -1149,6 +1232,12 @@ ${BALLOONS ? `{
     float wh = ${BV.wall.toFixed(1)} * (1.0 - smoothstep(${BV.open[0].toFixed(1)}, ${BV.open[1].toFixed(1)}, p.y));
     h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * xk * (bvRiseG(p.y) + wh * wl * wl * (3.0 - 2.0 * wl));
   }` : ''}
+${CROSSING ? `{
+    // THE CROSSING's routes and fins (the JS crH).
+    float damp, wall; vec3 look;
+    float add = crAddG(p, damp, look, wall);
+    h = h * (1.0 - 0.75 * damp) + add;
+  }` : ''}
 ${BLACKI ? `{
     // BLACK ICE's lake, the narrows' banks, the pressure ridges (the JS biH).
     float w = biLakeG(p), nk = biNarrowKG(p.y);
@@ -1322,6 +1411,9 @@ const LIGHTS: Record<string, Light> = {
   // BLACK ICE: POLAR SHELF at night under an aurora storm — the sun far under the horizon, a black sky, clear air; the
   // aurora the light (MOUND_U.uBiAur: on the snow, the ice, the craft), the haze a faint green where it lights the air.
   blackice: { zenith: [0.002, 0.004, 0.012], horizon: [0.022, 0.04, 0.06], haze: [0.03, 0.06, 0.058], sunDir: [0.4, -0.32, -0.85], fogK: 0.000034, sunCol: [0.02, 0.028, 0.032], tint: [0.86, 0.97, 1.0] },
+  // THE CROSSING: a hot clear late morning over the mesas — the sun high and ahead to one side, so a canyon's one wall is
+  // lit and the other in shade and the fins model; a deep sky, a pale hot horizon.
+  crossing: { zenith: [0.04, 0.18, 0.62], horizon: [0.66, 0.7, 0.8], haze: [1.0, 0.8, 0.6], sunDir: [-0.45, 0.68, 0.58], fogK: 0.00006, sunCol: [2.5, 2.2, 1.85], tint: [1.03, 0.98, 0.92] },
   // (Fog a little thicker: the far glacier blocks sink into the lilac air, not painted boxes — the world critic.)
   polar: { zenith: [0.006, 0.014, 0.05], horizon: [0.17, 0.21, 0.38], haze: [0.78, 0.48, 0.52], sunDir: [0.6, 0.04, -0.8], fogK: 0.00008, sunCol: [1.5, 0.95, 0.8], tint: [0.85, 0.8, 1.0] },
   // ICEFALL: its own light — alpenglow, the sun just over the ridges from the other side, the snow rose and the sky
@@ -1331,7 +1423,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', blackice: 'blackice', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', crossing: 'crossing', frostline: 'polar', icefall: 'alpenglow', blackice: 'blackice', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {

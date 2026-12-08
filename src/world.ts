@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BI, BLACKI, BIOME, CF, CFOREST, CITY, GI, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BI, BLACKI, BIOME, CF, CFOREST, CITY, CR, GI, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -1486,6 +1486,40 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           alb = mix(alb, vec3(0.16, 0.08, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
           #endif
         }
+        #ifdef CROSS
+        // THE CROSSING (docs/CROSSING.md): the routes' own ground — banded red sandstone wherever it's steep (the canyon's
+        // walls, the mesa's cliffs, the fins), pale caprock on the mesa tops, white salt crusted in polygons on the pan, dark
+        // red sand on the canyon's floor.
+        {
+          float crD, crW; vec3 crL;
+          crAddG(p, crD, crL, crW);
+          vec3 gn = normalize(vN);
+          float zone = smoothstep(${(CR.sectors[0][0] - 600).toFixed(1)}, ${CR.sectors[0][0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(CR.sectors[CR.sectors.length - 1][0] + CR.len).toFixed(1)}, ${(CR.sectors[CR.sectors.length - 1][0] + CR.len + 600).toFixed(1)}, p.y));
+          float steep = max(smoothstep(0.9, 0.7, gn.y), smoothstep(0.2, 0.6, crW) * smoothstep(0.97, 0.85, gn.y)) * zone;
+          // Strata: broad bands by height (a few metres to ~20), warped, each its own red; pale ledges between; streaks of
+          // desert varnish down them. (Thin bands every 11 m read as ruled lines.)
+          float wy = vH + 9.0 * fbmT(p * 0.0025) - 4.0 * fbmT(p * 0.013);
+          float bandI = floor(wy / 17.0), bandF = fract(wy / 17.0);
+          float bh = hash12(vec2(bandI, 7.0));
+          vec3 rock = mix(vec3(0.46, 0.15, 0.07), vec3(0.78, 0.42, 0.2), bh);
+          rock = mix(rock, vec3(0.9, 0.72, 0.52), smoothstep(0.86, 0.94, bandF) * 0.7 * step(0.45, hash12(vec2(bandI, 3.0))));
+          rock *= 0.85 + 0.3 * fbmT(vec2(p.x + p.y, wy * 2.0) * 0.03);
+          rock *= 1.0 - 0.4 * smoothstep(0.5, 0.8, fbmT(vec2((p.x - p.y) * 0.04, wy * 0.008) + 4.0));
+          float flatK = 1.0 - steep;
+          // The mesa's caprock: pale, cracked into slabs, dark lichen.
+          vec3 cap = vec3(0.8, 0.64, 0.46) * (0.85 + 0.25 * fbmT(p * 0.011)) * (1.0 - 0.3 * smoothstep(0.62, 0.7, fbmT(p * 0.06 + 2.0)));
+          // The pan: white salt crusted in polygons — raised ridges where the plates meet — fading to an even white far off.
+          float far = smoothstep(200.0, 1200.0, length(vW - cameraPosition));
+          vec2 sq = p * 0.06;
+          float ridge = max(1.0 - smoothstep(0.0, 0.05, abs(fbmT(sq + 3.0) - 0.5)), 1.0 - smoothstep(0.0, 0.04, abs(fbmT(sq * 1.9 + 8.0) - 0.5)));
+          vec3 salt = mix(vec3(0.93, 0.91, 0.87), vec3(0.66, 0.6, 0.54), ridge * (1.0 - far) * 0.75) * (0.94 + 0.08 * fbmT(p * 0.004));
+          vec3 floorC = vec3(0.4, 0.16, 0.08) * (0.8 + 0.4 * fbmT(p * 0.02));
+          alb = mix(alb, cap, smoothstep(0.3, 0.8, crL.y) * flatK);
+          alb = mix(alb, salt, smoothstep(0.3, 0.8, crL.z) * flatK);
+          alb = mix(alb, floorC, smoothstep(0.3, 0.8, crL.x) * flatK);
+          alb = mix(alb, rock, steep);
+        }
+        #endif
         // Fine grain right under you: a fifth-scale octave of the ground texture, close in only — the
         // speed blur has something to smear, and the ground reads as rushing past.
         float nearG = 1.0 - smoothstep(25.0, 150.0, length(vW - cameraPosition));

@@ -1308,10 +1308,13 @@ export class Race {
     const fl = !!c.def.flood
     const laneLim = toGate > 0 && toGate < p.speed * (fin ? 2.0 : 1.0) + 300 ? Math.min(fin ? 110 : fl ? 280 : 175, gw * (fin ? 0.5 : fl ? 0.85 : 0.7)) : Math.min(fl ? 300 : 220, gw * (fl ? 0.9 : 0.85))
     const laneLimC = Math.min(laneLim, laneCap)
+    // THE CROSSING: a rival's route this split — its lane centred on it, its wander kept inside it (course.ts routeLane).
+    const rl = r.ai && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[r.idx]) : null
+    const rlC = rl ? rl[0] : 0, rlW = rl ? Math.min(laneLimC, rl[1]) : laneLimC
     // (tools/optline.mjs: a searched racing line for your autopilot — the lane at points along the course.)
     const pol = !r.ai ? this.playerPolicy : null
     if (pol) { const f = THREE.MathUtils.clamp(r.idx / pol.step, 0, pol.lane.length - 1.001), k = Math.floor(f), u = f - k; lane = pol.lane[k] + (pol.lane[k + 1] - pol.lane[k]) * u }
-    lane = THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
+    lane = rl ? rlC + THREE.MathUtils.clamp(lane, -rlW, rlW) : THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
     const horizon = r.idx + Math.round((p.speed * 3.5 + 400) / 40)
     // Where it actually is across the line (right = +).
     const _t0x = c.tangent(r.idx), t0x = _t0x[0], t0z = _t0x[1]
@@ -1357,7 +1360,7 @@ export class Race {
       break
     }
     // (Not after a spire's gap was chosen: clamping that pushed racers back into the spire.)
-    if (aimI < 0) lane = THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
+    if (aimI < 0) lane = rl ? rlC + THREE.MathUtils.clamp(lane - rlC, -rlW, rlW) : THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
     // Flying you into the finish (see below): the lane through the finish gate is its middle, moved toward
     // the inside of the bend there — a craft at speed slides to the outside, and the drifting lane (−110 m
     // on CIRCUIT, on the outside) left nothing for the slide. Blended in over the approach: a step in the

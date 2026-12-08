@@ -5,7 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, biLineX, bvLineX, cfLineX, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
+import { BIOME, biLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -71,6 +71,14 @@ export interface CourseDef {
   loop?: (u: number) => [number, number]
   /** Gate spacing (m). */
   gateEvery: number
+  /** Gates at these distances along the race (m) — besides the start and the finish — instead of one every gateEvery
+   *  (THE CROSSING: only where its routes meet; a gate mid-sector would choose the route for you). */
+  gatesAt?: number[]
+  /** Boost pads at these (m along the race, lat m: right +) instead of every padEvery (THE CROSSING: on its side routes). */
+  padsAt?: [number, number][]
+  /** A rival's route here (THE CROSSING): from its number in the field and z, its route's centre (lat m, right +) and how
+   *  far it may wander about it — or null off the routes. */
+  routeLane?: (who: number, z: number) => [number, number] | null
   /** Jumps, as fractions of the race (on the line every third; the test hooks use these). */
   jumps: number[]
   /** Runs of whoops (four small mounds), as fractions. */
@@ -1041,6 +1049,40 @@ export const BLACK_ICE: CourseDef = {
   sections: [[1, 'THE SHORE'], [7, 'THE BLACK ICE'], [20.5, 'THE PRESSURE RIDGES'], [34, 'THE CORONA'], [50, 'THE NARROWS'], [61, 'THE FAR SHORE']],
 }
 
+/** THE CROSSING (docs/CROSSING.md): RED MESA crossed — three ways at every split (a canyon, a mesa top, a salt pan), walled
+ *  apart by fins of rock, the gates only where they meet (terrain.ts CR). */
+const crHash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
+export const CROSSING_DEF: CourseDef = {
+  id: 'crossing',
+  name: 'THE CROSSING',
+  blurb: 'SPRINT · ACROSS THE MESAS · THREE WAYS AT EVERY SPLIT · THE CANYON · THE MESA TOP · THE SALT PAN',
+  clearance: 520,
+  ribbons: true,
+  runoff: 20000,
+  km: 76,
+  xAt: crLineX,
+  gateEvery: 8000,
+  gatesAt: [4000, ...CR.sectors.map(([s0]) => s0), CR.sectors[CR.sectors.length - 1][0] + CR.len, 72000],
+  jumps: [],
+  whoops: [],
+  padEvery: 8000,
+  // (One on each side route where it runs straight — the straight-on route is ~0.36 km shorter; none on it.)
+  padsAt: [[2500, 0], ...CR.sectors.flatMap(([s0]): [number, number][] => [[s0 + CR.len / 2, -CR.lat], [s0 + CR.len / 2, CR.lat]]), [71000, 70]],
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 307,
+  sections: [[1, 'THE APPROACH'], [8, 'FIRST SPLIT'], [28, 'SECOND SPLIT'], [48, 'THIRD SPLIT'], [68, 'THE RUN HOME']],
+  // (Each rival its own way each split: ~40% straight on, ~30% each side; in the canyon kept to ±90 m of its middle and on
+  //  the mesa to ±110 — the walls and the cliffs are the ground.)
+  routeLane: (who, z) => {
+    const s0 = crSectorAt(z)
+    if (s0 < 0) return null
+    const kinds = CR.sectors.find(([a]) => a === s0)![1], h = crHash(who * 7.31 + s0 * 0.00137)
+    const k = h < 0.3 ? 0 : h < 0.7 ? 1 : 2
+    return [crRouteLat(k, s0, z), kinds[k] === 'C' ? 90 : kinds[k] === 'P' ? 110 : 260]
+  },
+}
+
 /** AVALANCHE — POLAR SHELF's mountain (docs/AVALANCHE.md): a 150 km downhill sprint from just under the summit
  *  ridge to the shelf, with an avalanche loosed behind the grid at GO. The cornice, the couloir (a steep chute),
  *  the terraces (six serac steps you fly off), the icefall (ice towers to weave) and the runout onto the shelf.
@@ -1249,7 +1291,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, BLACK_ICE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, DAWN_BALLOONS, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, CROSSING_DEF, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, BLACK_ICE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, EJECTA_DEF, SULPHUR_SPRINGS, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, GIANTS_DEF, DAWN_BALLOONS, MISTRIVER, UNDERSTORY, THUNDERHEAD, FLASH_FLOOD, LOST_CITY, CLOUD_FOREST, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 
@@ -1400,6 +1442,7 @@ export class Course {
     const bendGates = new Set<number>()
     let gi: number[] = []
     for (let k = 0; k < K0; k++) gi.push(k === K0 - 1 ? finishI : startI + Math.round((k * raceLen) / (K0 - 1) / STEP))
+    if (def.gatesAt) gi = [startI, ...def.gatesAt.map((m) => at(m)).filter((i) => i > startI && i < finishI), finishI]
     // The tight turns of a loop each get three gates through them — entry, apex, exit — so the
     // bend is laid out in front of you; the regular gates near them stand aside.
     if (def.loop) {
@@ -1468,8 +1511,13 @@ export class Course {
     setMounds(mounds)
     this.mounds = mounds
 
+    // (THE CROSSING: where the course puts them — on its side routes.)
+    for (const [m, lat] of def.padsAt ?? []) {
+      const i = at(m), [tx, tz] = this.tangent(i)
+      this.pads.push({ x: this.px[i] - tz * lat, z: this.pz[i] + tx * lat, tx, tz })
+    }
     // Boost pads, every ~9 km, alternating sides.
-    for (let k = 0, m = 4000; !def.air && m < raceLen - 3000; k++, m += def.padEvery + ((k * 2711) % 2000)) {
+    for (let k = 0, m = 4000; !def.air && !def.padsAt && m < raceLen - 3000; k++, m += def.padEvery + ((k * 2711) % 2000)) {
       const i = at(m)
       const off = k % 3 === 0 ? 0 : k % 3 === 1 ? 70 : -70
       const [tx, tz] = this.tangent(i)
