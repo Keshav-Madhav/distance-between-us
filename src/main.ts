@@ -39,7 +39,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, BLACKI, bvRise, CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, BLACKI, bvLitK, CF, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -654,18 +654,15 @@ if (course.def.mountain) {
   }
   groveShafts = new Shafts(scene, courseDef.seed)
 } else if (BALLOONS) {
-  // DAWN BALLOONS (src/balloons.ts): the balloons by the race clock; the ones standing near the line solid till they lift.
+  // DAWN BALLOONS (src/balloons.ts): the balloons by the race clock; the ones standing near the line solid till they lift
+  // (racing only).
   world.addFixed(course.rocks)
   const list = layoutBalloons(courseDef.seed)
-  const envMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, side: THREE.DoubleSide })
-  patchStandard(envMat, { shadow: true })
-  // (The dawn through the fabric and the burners in them: each glows its own dye — against the low sun, unlit, they were
-  //  dark shapes.)
-  { const prev = envMat.onBeforeCompile; envMat.onBeforeCompile = (sh, r) => { prev.call(envMat, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.5;') }; envMat.customProgramCacheKey = () => 'balloon-envelope' }
-  const baskMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.9 })
+  // (Wicker: 0x6b4a2a in the shade read as a black dot.)
+  const baskMat = new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.9, side: THREE.DoubleSide })
   patchStandard(baskMat, { shadow: true })
-  balloonsView = new BalloonsView(scene, list, envMat, baskMat)
-  world.ruinsNear = (x, z, y, range, out, n) => balloonsNear(list, () => race.clock, x, z, y, range, out, n)
+  balloonsView = new BalloonsView(scene, list, baskMat)
+  world.ruinsNear = (x, z, y, range, out, n) => balloonsNear(list, () => race.clock, () => world.courseOn && mode === 'race', x, z, y, range, out, n)
 } else if (BLACKI) {
   // BLACK ICE (src/blackice.ts): the bergs frozen into the lake (solid near the line), the slabs heaped on the pressure
   // ridges off it, THE NARROWS' islets of black rock and snow.
@@ -6017,9 +6014,12 @@ function frame(now: number): void {
     iceClock = racing ? race.clock : -1e9
   }
   if (balloonsView) {
-    balloonsView.update(mode === 'race' ? race.clock : time * 0.3, time)
-    const cz = camera.position.z, up = camera.position.y - bvRise(cz)
-    const sk = 0.34 + 0.66 * Math.max(THREE.MathUtils.smoothstep(cz, 44000, 60000), THREE.MathUtils.smoothstep(up, 250, 700))
+    // (The sun's share where the camera is — the ridge's shadow over the valley, by place (terrain.ts bvLitK): the craft and
+    //  the rivals take it through the directional light; the ground, the mist and each balloon their own.)
+    const sk = 0.34 + 0.66 * bvLitK(camera.position.x, camera.position.y, camera.position.z)
+    // (Off a race the view's own slow clock, the balloons rising and settling over ~26 minutes: at time × 0.3 the valley
+    //  emptied to the 1.2 km cap in four — the code critic.)
+    balloonsView.update(mode === 'race' ? race.clock : 12 + 8 * (1 - Math.cos(time * 0.004)), time, sk, camera.position, -camera.matrixWorld.elements[8], -camera.matrixWorld.elements[10])
     MOUND_U.uSunK.value = sk
     if (sunBase < 0) sunBase = world.sunLight.intensity
     world.sunLight.intensity = sunBase * sk

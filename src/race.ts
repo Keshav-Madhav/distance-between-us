@@ -263,7 +263,7 @@ export class Race {
       c.rocks.sort((a, b) => a.i - b.i)
     }
     // DAWN BALLOONS: the balloons standing near the line in the AI's rocks while they are still low (src/balloons.ts — by
-    // the race clock: race.ts syncBalloons), laid once; none, past each one's lift.
+    // the race clock: synced at the top of each step), laid once; none, past each one's lift.
     if (c.def.id === 'balloons' && !this.balloonRocks.length) {
       for (const b of layoutBalloons(c.def.seed)) {
         if (!b.near) continue
@@ -711,6 +711,8 @@ export class Race {
     // end of a step, the first step after a restore steered round trees from the abandoned future).
     if (this.stormT) this.syncStormRocks()
     if (this.bombT) this.syncBombs()
+    // (DAWN BALLOONS: likewise the standing balloons — the first step after a restore steered by the abandoned future's.)
+    for (const s of this.balloonRocks) s.rk.i = this.clock < s.until ? s.i : -1e9
     if (this.state === 'grid') {
       this.countdown -= dt
       const n = Math.ceil(this.countdown)
@@ -790,7 +792,6 @@ export class Race {
     if (this.pacer) this.stepPacer(dt)
     if (this.stormT) this.stepStorm()
     if (this.bombT) this.stepBombs(dt)
-    for (const s of this.balloonRocks) s.rk.i = this.clock < s.until ? s.i : -1e9
     // Places (a reused array: no garbage at 60 Hz).
     this.order.length = 0
     for (const r of this.racers) { r.prog = this.progress(r); this.order.push(r) }

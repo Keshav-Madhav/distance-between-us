@@ -51,3 +51,32 @@ AI level from the solver.
 - **Wrecks:** solid balloons at Mach 10 wreck like spires — keep them sparse, never near gates or pads.
 - **Performance:** hundreds of envelopes: instanced, low-poly, culled by distance; the burner flames a few sprites.
 - **Readability:** many bright colours — the gates, the line and the rivals must still read through them.
+
+## Round 1 (critics, 2026-12-08)
+
+Art critic (4/10): no sunrise arc — the sun in view from the grid, its glare over the balloons and gates, the valley one
+camera-wide dimming; the lower half of every frame asphalt; the balloons flat pastel stickers (faceted, no glow, a black
+basket jammed on the mouth, no burner); the mist a ruler-straight stripe; on the climb every balloon far overhead, no
+crest, the finish walled in. Code critic: standing balloons solid in FREE ROAM and HUNT at any height (invisible
+pillars), burners strobing every frame, the valley a plateau round the planet (no x limit), its shade and mist by z
+alone, nothing to weave, the AI's balloon rocks a step stale after a restore. What changed:
+
+- **The valley a valley:** past its walls' crest the land falls back to the plain; the floor narrows up the head
+  (1.7 → 1 km); the climb steeper (48–58 km, 430 m); the walls fall away over 54–60.5 km so the crest is open; past it the
+  ground falls 150 m. No rivers up the walls or on the line up the climb.
+- **The ridge's shadow by place** (`bvShadeH`, `bvLitK`, JS and GLSL): the walls' tops lit from the grid, the light coming
+  down them as the race goes, the floor in the sun from ~54 km — the ground, the mist and every balloon by where it is,
+  the craft by where the camera is. The sun behind the ridge till you top its shadow (a gold crown where it will rise).
+- **The meadow:** the worn line flattened pale grass, a dew sheen in the shade, the low sun on the blades in the light; the
+  shade's fill green-cool (the lilac sky alone turned it grey). A deeper blue overhead, fewer clouds.
+- **The balloons:** smooth envelopes (normals of the surface of revolution, 18 rows), two dyes and a pattern each (gores,
+  crown and band, stripes, zigzag — the gores' contrast fading far off), the low sun through the fabric from behind,
+  the burner's glow in the throat; a gap with cables, the basket in wicker, the flame in the gap (each its own blasts,
+  seeded by its instance, fogged, dim far off). Saturated dyes (crimson and gold; white rare).
+- **Where they are:** eight on the meadows at the grid, some lifting in the count; pairs either side of the line through
+  the launch field (the line threads between two envelopes); flights of 6–14 on a rising diagonal; up the climb by
+  height over the plain; past the crest a flight of 40 in the light.
+- **Solid only racing** (`balloonsNear`: the course on and a race run, and only below the envelope's top); the AI's
+  balloon rocks synced at the top of each step; off a race the balloons on a slow clock of their own (they rise and
+  settle over ~26 minutes; at time × 0.3 the valley emptied in four).
+- **The mist** in banks, its top rising and falling 60–170 m, only in the valley, never thick on the line close by.

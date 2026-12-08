@@ -109,7 +109,7 @@ export function riverAt(x: number, z: number): number {
   // (SULPHUR SPRINGS: no lava in the basin or on its rim.)
   if (BIOME === 'lava') return (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m) * (SULPH ? smooth(1.05, 1.25, suT(x, z)) : 1)
   // (VERDANT: rivers, a bit wider than the desert's beds — and MONSOON's.)
-  if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : r }
+  if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : r }
   // (BLACK ICE: none on its lake — its ice is its own.)
   return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
 }
@@ -556,21 +556,51 @@ function suH(x: number, z: number, h: number): number {
   return suT(x, z) < 0.62 ? smax(r, SU.lake, 4) : r
 }
 
-/** DAWN BALLOONS (docs/BALLOONS.md): a long valley — its floor ±`floor` m round the line, walls rising `wall` m beyond
- *  it over `wallW` m — and at its head a climb (`climb`: start z, length, rise) to a ridge crest by the finish. */
+/** DAWN BALLOONS (docs/BALLOONS.md): a long valley — its floor ±`floor` m round the line (narrowing to `floorHead` up the
+ *  head), walls rising `wall` m beyond it over `wallW` m, and past their crest the land falling back to the plain over
+ *  `out` (so the valley is a valley, not a plateau round the planet — the code critic); at its head a climb (`climb`:
+ *  start z, length, rise) to a ridge crest, the walls falling away over `open` so the crest is open to the sky, and past
+ *  it the ground falling away (`crest`: start z, length, fall) toward the valley beyond. */
 export const BALLOONS = COURSE_ID === 'balloons'
-export const BV = { floor: 1700, wall: 650, wallW: 3500, climb: [46000, 14000, 430] as [number, number, number] }
+export const BV = {
+  floor: 1700, floorHead: 1000, wall: 650, wallW: 3500, out: [2600, 9000] as [number, number],
+  climb: [48000, 10000, 430] as [number, number, number],
+  crest: [59500, 5000, 150] as [number, number, number],
+  open: [54000, 60500] as [number, number],
+}
 const BV_LINE: readonly [number, number, number][] = [[600, 32000, 0.6], [140, 9000, 2.2]]
 /** DAWN BALLOONS' line x(z) (zero at z 0). */
 export function bvLineX(z: number): number { let x = 0; for (const [a, L, ph] of BV_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
-/** The valley floor's height over the plain at z (the climb to the ridge). */
-export function bvRise(z: number): number { return BV.climb[2] * smooth(BV.climb[0], BV.climb[0] + BV.climb[1], z) }
+/** The floor's height over the plain at z: the climb to the ridge, and past the crest the fall. */
+export function bvRise(z: number): number { return BV.climb[2] * smooth(BV.climb[0], BV.climb[0] + BV.climb[1], z) - BV.crest[2] * smooth(BV.crest[0], BV.crest[0] + BV.crest[1], z) }
+/** The floor's half-width at z. */
+export function bvFloorW(z: number): number { return BV.floor - (BV.floor - BV.floorHead) * smooth(46000, 56000, z) }
+/** The walls' height at z (falling away over the head). */
+const bvWallH = (z: number) => BV.wall * (1 - smooth(BV.open[0], BV.open[1], z))
+/** The valley's span along z. */
+const bvSpan = (z: number) => smooth(-12000, -4000, z) * (1 - smooth(80000, 90000, z))
+/** How much of the valley's land a point is in, d off the line (1 floor and walls … 0 the plain beyond). */
+const bvInD = (d: number, fw: number) => 1 - smooth(fw + BV.wallW + BV.out[0], fw + BV.wallW + BV.out[1], d)
+/** How much a point is in the valley (its shade, its mist): 0 out on the plain or past either end. */
+export function bvInV(x: number, z: number): number { return bvSpan(z) * bvInD(Math.abs(x - bvLineX(z)), bvFloorW(z)) }
+/** DAWN BALLOONS: no rivers up the walls (pale roads curving up the hillsides) nor on the line up the climb (it ran on a
+ *  lake) — the art critic. 0 there, 1 elsewhere. */
+export function bvRiverK(x: number, z: number): number {
+  const d = Math.abs(x - bvLineX(z)), fw = bvFloorW(z)
+  return (1 - smooth(fw * 0.8, fw + 300, d) * bvInD(d, fw)) * (1 - smooth(43000, 44000, z) * (1 - smooth(60000, 61000, z)) * (1 - smooth(400, 600, d)))
+}
+/** How high the ridge's shadow reaches at z (m): the sun clearing the ridge ahead as the race goes — the walls' tops lit
+ *  from the start, the light coming down them, the floor in the sun from ~54 km (the art critic: one camera-wide dimming
+ *  read as an exposure change, not light arriving). */
+export function bvShadeH(z: number): number { return bvRise(z) + 560 - 600 * smooth(4000, 54000, z) }
+/** The sun's share at a point (1 lit … 0 in the ridge's shadow; 1 off the valley). */
+export function bvLitK(x: number, y: number, z: number): number { const sh = bvShadeH(z), k = bvInV(x, z); return 1 - k * (1 - smooth(sh - 40, sh + 40, y)) }
 function bvH(x: number, z: number, h: number): number {
-  const d = Math.abs(x - bvLineX(z)), w = smooth(-12000, -4000, z) * (1 - smooth(80000, 90000, z))
+  const w = bvSpan(z)
   if (w <= 0) return h
-  const wall = smooth(BV.floor, BV.floor + BV.wallW, d)
+  const d = Math.abs(x - bvLineX(z)), fw = bvFloorW(z), wall = smooth(fw, fw + BV.wallW, d), xk = bvInD(d, fw)
   // (The floor's own relief damped to a meadow's: the meadows read flat, the walls steep.)
-  return h * (1 - 0.6 * w * (1 - wall)) + w * (bvRise(z) + BV.wall * wall * wall * (3 - 2 * wall))
+  return h * (1 - 0.6 * w * (1 - wall)) + w * xk * (bvRise(z) + bvWallH(z) * wall * wall * (3 - 2 * wall))
 }
 
 /** GIANTS (docs/GIANTS.md): VERDANT's grove of giant trees. The line `giLineX`; the grove over `span` (z, m); fallen giants
@@ -835,7 +865,8 @@ float cfAddG(vec2 p) {
 float cfSpanG(float z) { return smoothstep(-20000.0, -8000.0, z) * (1.0 - smoothstep(120000.0, 135000.0, z)); }` : ''}
 ${BALLOONS ? `// DAWN BALLOONS: the valley (terrain.ts bvLineX, bvRise, bvH, the same).
 float bvLineXG(float z) { return ${BV_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
-float bvRiseG(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z); }` : ''}
+float bvRiseG(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z) - ${BV.crest[2].toFixed(1)} * smoothstep(${BV.crest[0].toFixed(1)}, ${(BV.crest[0] + BV.crest[1]).toFixed(1)}, z); }
+float bvFloorWG(float z) { return ${BV.floor.toFixed(1)} - ${(BV.floor - BV.floorHead).toFixed(1)} * smoothstep(46000.0, 56000.0, z); }` : ''}
 ${BLACKI ? `// BLACK ICE: the lake (terrain.ts biLineX, biHalf, biLake, biRidges, biH — the same).
 float biLineXG(float z) { return ${BI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float biHalfG(float z) { float n = smoothstep(${BI.narrow[0].toFixed(1)}, ${BI.narrow[1].toFixed(1)}, z); return (${BI.half.toFixed(1)} + 700.0 * sin(6.2831853 * z / 13000.0 + 1.1)) * (1.0 - n) + ${BI.narrow[2].toFixed(1)} * n; }
@@ -899,6 +930,7 @@ float riverAt(vec2 p) {
   #elif defined(BIOME_FOREST)
   float r = (1.0 - smoothstep(0.05, 0.4, abs(c))) * smoothstep(0.22, 0.48, m);
   ${CFOREST ? `if (r > 0.0) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(p) * cfSpanG(p.y));` : ''}
+  ${BALLOONS ? `if (r > 0.0) { float d = abs(p.x - bvLineXG(p.y)), fw = bvFloorWG(p.y); r *= (1.0 - smoothstep(fw * 0.8, fw + 300.0, d) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d))) * (1.0 - smoothstep(43000.0, 44000.0, p.y) * (1.0 - smoothstep(60000.0, 61000.0, p.y)) * (1.0 - smoothstep(400.0, 600.0, d))); }` : ''}
   ${GIANTS ? `if (r > 0.0) r *= 1.0 - (1.0 - smoothstep(${GI.hollow[1].toFixed(1)}, ${(GI.hollow[1] + 300).toFixed(1)}, p.y)) * smoothstep(${(GI.hollow[0] - 300).toFixed(1)}, ${GI.hollow[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(GI.hollow[2] + 60).toFixed(1)}, ${(GI.hollow[2] + 220).toFixed(1)}, abs(p.x - giLineXG(p.y))));` : ''}
   return r;
   #else
@@ -1112,8 +1144,10 @@ ${GIANTS ? `
 ${BALLOONS ? `{
     // DAWN BALLOONS' valley (the JS bvH).
     float d = abs(p.x - bvLineXG(p.y)), w = smoothstep(-12000.0, -4000.0, p.y) * (1.0 - smoothstep(80000.0, 90000.0, p.y));
-    float wl = smoothstep(${BV.floor.toFixed(1)}, ${(BV.floor + BV.wallW).toFixed(1)}, d);
-    h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * (bvRiseG(p.y) + ${BV.wall.toFixed(1)} * wl * wl * (3.0 - 2.0 * wl));
+    float fw = bvFloorWG(p.y), wl = smoothstep(fw, fw + ${BV.wallW.toFixed(1)}, d);
+    float xk = 1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d);
+    float wh = ${BV.wall.toFixed(1)} * (1.0 - smoothstep(${BV.open[0].toFixed(1)}, ${BV.open[1].toFixed(1)}, p.y));
+    h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * xk * (bvRiseG(p.y) + wh * wl * wl * (3.0 - 2.0 * wl));
   }` : ''}
 ${BLACKI ? `{
     // BLACK ICE's lake, the narrows' banks, the pressure ridges (the JS biH).
@@ -1253,7 +1287,8 @@ const LIGHTS: Record<string, Light> = {
   grove: { zenith: [0.1, 0.25, 0.6], horizon: [0.62, 0.7, 0.78], haze: [0.95, 0.84, 0.62], sunDir: [-0.7, 0.45, 0.55], fogK: 0.00005, sunCol: [2.5, 2.1, 1.6], tint: [1.03, 1.0, 0.93] },
   // DAWN BALLOONS: sunrise up the valley — the sun just over the ridge ahead and a little to the side, gold and low; a
   // clear pale sky, rose and gold at the horizon (the valley floor in the ridge's shadow: uSunK).
-  balloondawn: { zenith: [0.12, 0.24, 0.52], horizon: [0.86, 0.66, 0.6], haze: [1.0, 0.76, 0.5], sunDir: [0.36, 0.13, 0.92], fogK: 0.00005, sunCol: [2.4, 1.75, 1.15], tint: [1.04, 0.97, 0.9] },
+  // (A deeper blue overhead and a warmer haze: a lilac midday sky gave the balloons nothing to stand out against.)
+  balloondawn: { zenith: [0.09, 0.19, 0.46], horizon: [0.86, 0.66, 0.6], haze: [1.0, 0.62, 0.32], sunDir: [0.36, 0.13, 0.92], fogK: 0.00005, sunCol: [2.4, 1.75, 1.15], tint: [1.04, 0.97, 0.9] },
   // CINDER: volcanic dusk — a smoky red sky, a low bloody sun, ash haze.
   ember: { zenith: [0.02, 0.018, 0.03], horizon: [0.3, 0.12, 0.07], haze: [0.85, 0.32, 0.12], sunDir: [-0.55, 0.05, 0.84], fogK: 0.000075, sunCol: [1.7, 0.75, 0.42], tint: [1.0, 0.62, 0.5] },
   // SULPHUR SPRINGS: CINDER's late afternoon under its ash ceiling — the sun low, to the side and a little behind, warm,
@@ -1516,11 +1551,27 @@ ${GIANTS ? `// GIANTS: its line (terrain.ts giLineX; its own copy here, as suTS)
 float giLineXS(float z) { return ${GI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }` : ''}
 ${SULPH ? `// SULPHUR SPRINGS: the basin's radius (terrain.ts suT; its own copy here: this chunk is drawn without the terrain's).
 float suTS(vec2 p) { float lx = ${SU_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; float d = (p.x - lx) / ${SU.rx.toFixed(1)}, e = (p.y - ${SU.cz.toFixed(1)}) / ${SU.rz.toFixed(1)}; return sqrt(d * d + e * e); }` : ''}
+${BALLOONS ? `// DAWN BALLOONS: the valley and the ridge's shadow (terrain.ts bvLineX, bvRise, bvFloorW, bvInV, bvShadeH, bvLitK; its own
+// copy here: this chunk is drawn without the terrain's).
+float bvLineXS(float z) { return ${BV_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+float bvRiseS(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z) - ${BV.crest[2].toFixed(1)} * smoothstep(${BV.crest[0].toFixed(1)}, ${(BV.crest[0] + BV.crest[1]).toFixed(1)}, z); }
+float bvInVS(vec2 p) {
+  float fw = ${BV.floor.toFixed(1)} - ${(BV.floor - BV.floorHead).toFixed(1)} * smoothstep(46000.0, 56000.0, p.y);
+  return smoothstep(-12000.0, -4000.0, p.y) * (1.0 - smoothstep(80000.0, 90000.0, p.y)) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, abs(p.x - bvLineXS(p.y))));
+}
+float bvShadeS(float z) { return bvRiseS(z) + 560.0 - 600.0 * smoothstep(4000.0, 54000.0, z); }
+float bvLitK(vec3 w) { float sh = bvShadeS(w.z); return 1.0 - bvInVS(w.xz) * (1.0 - smoothstep(sh - 40.0, sh + 40.0, w.y)); }` : ''}
 #if defined(CFOREST) || defined(GIANTS) || defined(BALLOONS)
 uniform float uSunK;
 // (The sun's share of the light: under the cloud a fifth, under the grove's roof a third — not on the map. Every sun
 // term takes it, glints and bounce too.)
+#ifdef BALLOONS
+// (DAWN BALLOONS: by where the point is — the ridge's shadow over the valley, the wall tops lit from the start and the
+//  light coming down them: one camera-wide share read as an exposure change — the art critic. Its users have vW.)
+#define SUNK mix(bvLitK(vW), 1.0, uMapView)
+#else
 #define SUNK mix(uSunK, 1.0, uMapView)
+#endif
 #endif
 #ifdef CFOREST
 // CLOUD FOREST's cloud: a slab ${CF.base}–${CF.ceil} m. Its density (1/m) by where the camera is along the course: in the moss
@@ -1579,10 +1630,15 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   #ifdef BALLOONS
   // DAWN BALLOONS: mist lying on the valley floor — dense on the meadows, gone ~150 m up, thinning as the morning goes
   // (by place along the valley); cool in the ridge's shadow, gold where the sun reaches it.
+  // (In banks, its top rising and falling 60–170 m — a ruler-straight stripe at the horizon, the art critic; in the valley
+  //  only — by z alone it misted every low place round the planet, the code critic; never thick on the line close by.)
   {
-    float fl = ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, wpos.z);
-    float mist = (1.0 - exp(-dist * 0.0005)) * (1.0 - smoothstep(20.0, 170.0, wpos.y - fl)) * (1.0 - 0.7 * smoothstep(26000.0, 52000.0, wpos.z)) * (1.0 - uMapView);
-    res = mix(res, mix(vec3(0.62, 0.66, 0.74), vec3(1.15, 0.92, 0.7), uSunK * smoothstep(40.0, 150.0, wpos.y - fl + 60.0)), mist * 0.8);
+    float fl = bvRiseS(wpos.z);
+    float bank = 0.5 + 0.5 * sin(wpos.x * 0.0011 + 1.3 + 0.8 * sin(wpos.z * 0.0007)) * sin(wpos.z * 0.0009 + 0.4 + 0.6 * sin(wpos.x * 0.0005));
+    float top = 60.0 + 110.0 * (0.5 + 0.5 * sin(wpos.x * 0.0004 - wpos.z * 0.0006 + 2.0));
+    float mist = (1.0 - exp(-dist * 0.0009)) * (1.0 - smoothstep(top * 0.15, top, wpos.y - fl)) * mix(0.3, 1.0, smoothstep(0.15, 0.85, bank)) * (1.0 - 0.7 * smoothstep(26000.0, 52000.0, wpos.z)) * bvInVS(wpos.xz) * (1.0 - uMapView);
+    mist = min(mist, mix(0.6, 1.0, smoothstep(300.0, 700.0, dist)));
+    res = mix(res, mix(vec3(0.62, 0.66, 0.74), vec3(1.15, 0.92, 0.7), bvLitK(wpos + vec3(0.0, 60.0, 0.0))), mist * 0.8);
   }
   #endif
   #ifdef GIANTS

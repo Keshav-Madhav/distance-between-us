@@ -133,6 +133,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           #ifdef CFOREST
           cov = smoothstep(0.6, 0.82, base) * 0.55; // (CLOUD FOREST: over the cloud, a clear dawn — a few high clouds)
           #endif
+          #ifdef BALLOONS
+          cov *= 0.45; // (DAWN BALLOONS: a clear dawn — white cumulus swallowed the pale balloons, the art critic)
+          #endif
           #ifdef BIOME_LAVA
           cov = min(1.0, cov * 1.4 + 0.1); // (an ash sky)
           #endif
@@ -252,6 +255,18 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         // The sun: a hot disk (past bloom's threshold) and a wide glare.
         #if defined(BIOME_LAVA)
         c += vec3(1.0, 0.4, 0.2) * (smoothstep(0.99955, 0.9998, s) * 6.0 + pow(s, 900.0) * 1.5 + pow(s, 30.0) * 0.15 + pow(s, 4.0) * 0.06);
+        #elif defined(BALLOONS)
+        // DAWN BALLOONS: the sun behind the ridge till you top its shadow — then up out of the horizon as you cross into the
+        // light; before it, a gold crown over the ridge where it will rise. (In view from the grid, its glare washed out the
+        // balloons and the gates in the middle of the frame, and the shaded valley read as a bug — the art critic.)
+        {
+          float rise = bvLitK(cameraPosition);
+          vec3 sd = normalize(vec3(SUN_DIR.x, mix(-0.03, SUN_DIR.y, rise), SUN_DIR.z));
+          float s2 = max(dot(d, sd), 0.0);
+          c += vec3(1.0, 0.82, 0.6) * (smoothstep(0.99955, 0.9998, s2) * 30.0 + pow(s2, 900.0) * 3.0 + pow(s2, 30.0) * 0.25 + pow(s2, 4.0) * 0.06) * smoothstep(-0.005, 0.01, d.y);
+          float az = max(dot(normalize(d.xz + vec2(1e-5, 0.0)), normalize(SUN_DIR.xz)), 0.0);
+          c += vec3(1.0, 0.62, 0.3) * pow(az, 16.0) * exp(-max(d.y, 0.0) * 25.0) * 0.8 * (1.0 - rise);
+        }
         #elif defined(CFOREST)
         // CLOUD FOREST: the sun just up — a hot gold disc and a wide glare (over the cloud; under it the slab below hides it).
         c += vec3(1.0, 0.72, 0.45) * (smoothstep(0.99955, 0.9998, s) * 30.0 + pow(s, 900.0) * 3.0 + pow(s, 30.0) * 0.4 + pow(s, 4.0) * 0.14);
@@ -1438,6 +1453,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #else
           alb = mix(alb, vec3(0.13, 0.1, 0.06), pack * 0.4); // a mud track through the moss (thin: the green shows)
           #endif
+          #elif defined(BALLOONS)
+          // (DAWN BALLOONS: the meadow flattened pale by the field, not a dirt road — the lower half of every frame was
+          //  asphalt, the art critic.)
+          alb = mix(alb, vec3(0.3, 0.4, 0.16), pack * 0.35);
           #elif defined(BIOME_FOREST)
           alb = mix(alb, vec3(0.28, 0.24, 0.17), pack * 0.6); // a dirt road through the grass (thin: the meadow shows)
           #else
@@ -1448,6 +1467,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * (1.0 - 0.55 * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y));
           #elif defined(SULPH)
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak) * mix(1.0, 0.1, 1.0 - smoothstep(1.0, 1.12, suTp));
+          #elif defined(BALLOONS)
+          alb *= 1.0 - 0.3 * smoothstep(0.05, 0.6, streak);
           #else
           alb *= 1.0 - 0.55 * smoothstep(0.05, 0.6, streak);
           #endif
@@ -1766,7 +1787,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #ifdef BALLOONS
         // (DAWN BALLOONS: in the ridge's shadow the floor takes the bright dawn sky's light — with a third of the sun and
         //  nothing for the rest, the meadows read as asphalt.)
-        col += alb * skyColor(vec3(n.x, max(n.y, 0.2), n.z)) * 0.55 * (1.0 - SUNK);
+        // (The sky's light on grass, green-cool: the lilac dawn sky alone turned the shaded meadow grey.)
+        col += alb * mix(skyColor(vec3(n.x, max(n.y, 0.2), n.z)), vec3(0.62, 0.78, 0.6), 0.45) * 0.8 * (1.0 - SUNK);
+        {
+          // Dew: in the shade the wet meadow takes the bright sky at a glancing angle (silvery, not dark).
+          vec3 Vd = normalize(cameraPosition - vW);
+          col += skyColor(reflect(-Vd, n)) * 0.08 * pow(1.0 - max(dot(Vd, n), 0.0), 4.0) * (1.0 - SUNK);
+          // In the sun: the low light on the grass blades (they stand up toward it — flat ground took the 7° sun at
+          // n·l ≈ 0.13 and the lit meadow read as mud).
+          vec3 ng = normalize(n + 0.8 * vec3(SUN_DIR.x, 0.0, SUN_DIR.z));
+          col += alb * SUN_COL * max(dot(ng, SUN_DIR) - max(dot(n, SUN_DIR), 0.0), 0.0) * 0.6 * SUNK;
+        }
         #endif
         #ifdef CFOREST
         // Under the cloud the light is the overcast's, from the whole sky: what the sun loses, the sky gives back in part
