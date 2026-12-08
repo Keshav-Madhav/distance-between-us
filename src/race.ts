@@ -1095,7 +1095,12 @@ export class Race {
     // FLASH FLOOD: the dry line — across the track 1.2 s ahead, the lane with the least water (and the least move from
     // where it's going), looked at ten times a second.
     if (c.def.flood) {
-      if (r.dryLane === undefined || r.dryT === undefined || this.clock - r.dryT > 0.1 || this.clock < r.dryT) { r.dryLane = this.dryLaneAt(r, p.speed, r.dryLane ?? lane); r.dryT = this.clock }
+      // (It moves toward the dry lane at most 250 m a second: where the dry side changes banks it jumped 500 m at once,
+      //  the craft swung across, overshot 400 m out and met the forest.)
+      if (r.dryLane === undefined || r.dryT === undefined || this.clock - r.dryT > 0.1 || this.clock < r.dryT) {
+        const cur = r.dryLane ?? lane, want = this.dryLaneAt(r, p.speed, cur)
+        r.dryLane = cur + THREE.MathUtils.clamp(want - cur, -25, 25); r.dryT = this.clock
+      }
       // (Each its own weave about it: on the one dry lane the field rode nose to tail and piled up.)
       lane = r.dryLane + (lane - r.lane) * 0.6
     }

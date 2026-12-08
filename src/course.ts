@@ -768,7 +768,8 @@ export const FLASH_FLOOD: CourseDef = {
   name: 'FLASH FLOOD',
   flood: true,
   runoff: 20000,
-  clearance: 420,
+  // (The forest back to 560 m: a craft crossing from one bank's dry line to the other's swings wide.)
+  clearance: 560,
   gateHalf: 340,
   ribbons: true,
   blurb: 'SPRINT · THE RAINS BREAK · THE RIVER RISES · FIND THE DRY LINE',
