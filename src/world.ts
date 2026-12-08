@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CITY, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, SUN_EL, WORLD_FADE } from './terrain'
+import { BIOME, CITY, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -113,6 +113,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         float s = max(dot(d, SUN_DIR), 0.0);
         // This world's moons: behind the clouds, the air's light in front of them (a pale disc by day).
         vec4 moon = moonSky(d, uSkyM, length(fwidth(d)));
+        #ifdef STORM
+        moon = vec4(0.0); // (THUNDERHEAD: a total overcast — no moon, no stars)
+        #endif
         c += moon.rgb * smoothstep(-0.01, 0.02, d.y);
         ${ground ? `c = mix(c, ${BIOME === 'lava' ? 'vec3(0.06, 0.04, 0.035)' : BIOME === 'ice' ? 'vec3(0.6, 0.66, 0.8)' : BIOME === 'forest' ? 'vec3(0.2, 0.3, 0.12)' : BIOME === 'jungle' ? 'vec3(0.05, 0.08, 0.05)' : BIOME === 'city' ? 'vec3(0.035, 0.014, 0.05)' : 'vec3(0.62, 0.3, 0.13)'}, 1.0 - smoothstep(-0.08, 0.0, d.y));` : ''}
         // Fair-weather cumulus on a plane 2.6 km up: fbm coverage, lit tops, grey-blue bases,
@@ -161,6 +164,12 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           #ifdef NIGHT_SKY
           // (By night the clouds are dim shapes against the stars, not lit white.)
           cc *= mix(0.1, 1.0, smoothstep(-0.12, 0.25, SUN_DIR.y));
+          #endif
+          #ifdef STORM
+          // The storm's deck: black-green bellies, and in a flash lit from within — the strike's side brightest, thick
+          // cores glowing through, the thin places darker.
+          cc = vec3(0.014, 0.018, 0.018) * (0.7 + 0.6 * detail);
+          cc += vec3(0.62, 0.68, 0.9) * uFlash * (0.25 + 1.1 * smoothstep(0.35, 0.9, detail) * cov) * (0.35 + 0.65 * pow(max(dot(d, uFlashDir), 0.0), 3.0));
           #endif
           float fade = smoothstep(0.015, 0.16, d.y);
           // High cirrus, 9 km up: thin streaks drawn out along the wind, behind the cumulus.
@@ -213,7 +222,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           c = mix(c, bank, inBank * smoothstep(0.004, 0.02, d.y) * 0.45);
         }
         #endif
-        #if defined(BIOME_ICE) || defined(NIGHT_SKY)
+        #if (defined(BIOME_ICE) || defined(NIGHT_SKY)) && !defined(STORM)
         // Polar twilight (and any world arrived at by night): stars overhead (twinkling a little), and the aurora.
         {
           vec2 sg = vec2(atan(d.x, d.z) * 240.0, asin(clamp(d.y, -1.0, 1.0)) * 240.0);
@@ -235,9 +244,11 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         // The sun: a hot disk (past bloom's threshold) and a wide glare.
         #if defined(BIOME_LAVA)
         c += vec3(1.0, 0.4, 0.2) * (smoothstep(0.99955, 0.9998, s) * 6.0 + pow(s, 900.0) * 1.5 + pow(s, 30.0) * 0.15 + pow(s, 4.0) * 0.06);
-        #elif defined(BIOME_JUNGLE)
+        #elif defined(BIOME_JUNGLE) && !defined(STORM)
         // Behind the overcast: no disc, a pale bright smear where the sun is.
         c += vec3(0.9, 0.95, 0.85) * (pow(s, 60.0) * 0.35 + pow(s, 6.0) * 0.1);
+        #elif defined(STORM)
+        // (Night: no sun.)
         #elif defined(BIOME_CITY)
         // (YAKOU's star is under the horizon, always: nothing.)
         #elif defined(BIOME_ICE)
@@ -1579,6 +1590,19 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 dc = p - uCraft.xz;
         float near = exp(-uShadowK * 0.25);
         float hov = exp(-dot(dc, dc) / 22.0) * near;
+        #ifdef STORM
+        // THUNDERHEAD: the lightning lights the forest floor with the sky; between the flashes only the headlights do —
+        // a long beam ahead of the craft widening with distance (YAKOU's pool, reaching further: at Mach 6 a 250 m pool
+        // was a tenth of a second of warning).
+        // (The dark mud and litter need it strong: a flash shows the whole floor, blue-white, for a breath.)
+        col += alb * flashLight(n) * 3.2 + flashLight(n) * 0.02;
+        {
+          // (A beam, not a floodlight: twice as wide as this, the lower frame read as lit sand.)
+          float fwdD = dot(dc, uFwd), latD = dot(dc, vec2(uFwd.y, -uFwd.x)), sw = 6.0 + 0.11 * max(fwdD, 0.0);
+          float head = smoothstep(-6.0, 14.0, fwdD) * exp(-max(fwdD, 0.0) / 420.0) * exp(-latD * latD / (2.0 * sw * sw)) * smoothstep(80.0, 10.0, uCraft.y - vW.y);
+          col += alb * vec3(0.95, 0.97, 1.0) * head * 1.5;
+        }
+        #endif
         // The hover's glow on the ground: the thrusters' own warm light, on every world. (A cold blue on the ice and
         // a teal on VERDANT and MONSOON read as a stain on the mud and the snow — the art critic, the user's pick.)
         #if defined(BIOME_ICE)
@@ -2733,7 +2757,7 @@ export class World {
     this.sunLight.position.set(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2])
     // Arrived by night (src/terrain.ts SUN_EL): the sun under the horizon lights nothing, and the ground's bounce is
     // a glimmer — the craft shone as if by day. (Only arrivals: AURORA's pre-dawn sun lights the craft on purpose.)
-    const nightK = SUN_EL === null ? 1 : THREE.MathUtils.smoothstep(SUN_DIR[1], -0.1, 0.2)
+    const nightK = SUN_EL === null && !STORM ? 1 : THREE.MathUtils.smoothstep(SUN_DIR[1], -0.1, 0.2)
     this.sunLight.intensity *= nightK
     this.group.add(this.sunLight)
     this.group.add(this.sunLight.target)
@@ -2746,7 +2770,7 @@ export class World {
     {
       const sky = new THREE.Color(LIGHT.zenith[0], LIGHT.zenith[1], LIGHT.zenith[2]).lerp(new THREE.Color(LIGHT.horizon[0], LIGHT.horizon[1], LIGHT.horizon[2]), 0.55)
       // (By night the moon's cold light too, as the ground has it: src/terrain.ts MOONFILL.)
-      if (SUN_EL !== null) sky.add(new THREE.Color(0.06, 0.075, 0.12).multiplyScalar(1 - nightK))
+      if (SUN_EL !== null || STORM) sky.add(new THREE.Color(0.06, 0.075, 0.12).multiplyScalar(1 - nightK))
       const ground = BIOME === 'ice' ? new THREE.Color(0.55, 0.6, 0.72) : BIOME === 'lava' ? new THREE.Color(0.3, 0.09, 0.03) : BIOME === 'forest' ? new THREE.Color(0.2, 0.28, 0.1) : BIOME === 'jungle' ? new THREE.Color(0.06, 0.1, 0.04) : BIOME === 'city' ? new THREE.Color(0.3, 0.12, 0.35) : new THREE.Color(0.6, 0.32, 0.16)
       const k = BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : BIOME === 'forest' ? 0.75 : BIOME === 'jungle' ? 0.8 : 0.9
       this.hemi = new THREE.HemisphereLight(sky, ground.multiplyScalar(THREE.MathUtils.lerp(0.3, 1, nightK)), k)

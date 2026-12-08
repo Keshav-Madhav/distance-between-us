@@ -720,6 +720,36 @@ export const UNDERSTORY: CourseDef = {
   sections: [],
 }
 
+/** MONSOON by night: THUNDERHEAD (docs/THUNDERHEAD.md) — two laps of a storm-lashed loop. Near-dark between the
+ *  lightning: headlights, the glowing ribbons and gates, the rivals' engines. Each flash lights the whole forest for a
+ *  breath; strikes fell burning giants across the line, and they're still down, still burning, on lap two. */
+const thunderPath = (u: number): [number, number] => {
+  const a = 2 * Math.PI * u
+  // A long open sweep across the marsh, then a knotted run through the towers on the far side.
+  const r = 6400 + 1300 * Math.sin(2 * a + 0.4) + 900 * Math.sin(3 * a + 1.9) + 380 * Math.sin(5 * a + 2.2)
+  return [r * Math.sin(a) * 1.18, r * Math.cos(a) - 6400]
+}
+export const THUNDERHEAD: CourseDef = {
+  id: 'thunderhead',
+  clearance: 360,
+  gateHalf: 340,
+  ribbons: true,
+  name: 'THUNDERHEAD',
+  blurb: 'NIGHT · THE STORM · LIGHTNING SHOWS THE WAY · TWO LAPS',
+  km: Math.round(loopLength(thunderPath) / 100) / 10,
+  loop: thunderPath,
+  gateEvery: 4500,
+  laps: 2,
+  jumps: [0.3, 0.31],
+  rampH: 0.75,
+  whoops: [],
+  padEvery: 8000,
+  spireGap: () => null,
+  rockGateP: 0,
+  seed: 131,
+  sections: [],
+}
+
 /** ORBIT: no course — the star system (src/system.ts). A short straight line exists only because a
  *  world is built from a course; it is never shown. */
 export const ORBIT: CourseDef = {
@@ -970,7 +1000,7 @@ export const LAST_TRAIN: CourseDef = {
   jumps: [], whoops: [], padEvery: 6000, spireGap: () => null, rockGateP: 0, seed: 233,
   sections: [[4, 'THE TRUNK LINE'], [55, 'HALFWAY'], [96, 'OVER THE BAY']],
 }
-export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
+export const COURSES: CourseDef[] = [SPRINT, DRY_RIVER, DRAG, CIRCUIT, OVAL, CANYON, FROSTLINE, ICEFALL, WHITEOUT, ICECAVE, AVALANCHE, CALDERA, FAULTLINE, OBSIDIAN, MAGMA, GREENWAY, RIVERRUN, TIMBERLINE, WHITEWATER, MISTRIVER, UNDERSTORY, THUNDERHEAD, NEON, SCRAMBLE, LANTERN_ROW, MIRROR_BAY, RAINLINE, SKYWAY, BULLET, SENBON, LAST_TRAIN, ORBIT, AURORA]
 for (const d of COURSES) d.aiLevel ??= AI_LEVEL[d.id]
 
 

@@ -30,7 +30,7 @@ export const SUN_EL: number | null = (() => {
 /** 'city' is YAKOU (docs/YAKOU.md): one city over the whole planet, always night — flat streets, its buildings
  *  src/citylayout.ts's. */
 export type Biome = 'desert' | 'ice' | 'lava' | 'forest' | 'jungle' | 'space' | 'city'
-const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
+const COURSE_BIOME: Record<string, Biome> = { aurora: 'ice', avalanche: 'ice', frostline: 'ice', icefall: 'ice', caldera: 'lava', faultline: 'lava', obsidian: 'lava', whiteout: 'ice', icecave: 'ice', magma: 'lava', whitewater: 'forest', greenway: 'forest', riverrun: 'forest', timberline: 'forest', mistriver: 'jungle', understory: 'jungle', thunderhead: 'jungle', orbit: 'space', neon: 'city', scramble: 'city', lantern: 'city', mirror: 'city', rainline: 'city', skyway: 'city', bullet: 'city', senbon: 'city', lasttrain: 'city' }
 /** Which world a course is in. */
 export const biomeOf = (id: string): Biome => COURSE_BIOME[id] ?? 'desert'
 export const BIOME: Biome = COURSE_BIOME[COURSE_ID] ?? 'desert'
@@ -57,7 +57,9 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 // (AVALANCHE's page has LAND2 too: the region round its massif, past the race's own tile — main.ts.)
 /** A night arrival: the sky's stars come out on every world (POLAR SHELF's twilight had them on its own). */
 // (YAKOU is night always: its star is too far to light it — the city is its own daylight.)
-const NIGHT_DEF = (SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : ''
+/** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
+export const STORM = COURSE_ID === 'thunderhead'
+const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '')
 const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -128,6 +130,10 @@ export const MOUND_U = {
   uProvA: { value: new Vector4() },
   uProvB: { value: new Vector2() },
   uMoundCount: { value: 0 },
+  // THUNDERHEAD's lightning (src/storm.ts): how bright the flash is now (0 … ~1.5) and which way the strike is from the
+  // camera — every material that takes these lights with it (the sky, the fog and mist, the ground, the clouds).
+  uFlash: { value: 0 },
+  uFlashDir: { value: new Vector3(0, 1, 0) },
   // The gorge's land (src/land.ts): a height tile added to the ground, on while its gorge stands. (With the
   // mounds: every shader that asks groundH already takes these.)
   tLand: { value: null as DataTexture | null },
@@ -636,6 +642,9 @@ const LIGHTS: Record<string, Light> = {
   ember: { zenith: [0.02, 0.018, 0.03], horizon: [0.3, 0.12, 0.07], haze: [0.85, 0.32, 0.12], sunDir: [-0.55, 0.05, 0.84], fogK: 0.000075, sunCol: [1.7, 0.75, 0.42], tint: [1.0, 0.62, 0.5] },
   // MONSOON: under the rain clouds — a dark green-grey overcast, the sun a pale smear, mist in the valleys.
   monsoon: { zenith: [0.08, 0.1, 0.095], horizon: [0.25, 0.3, 0.27], haze: [0.31, 0.37, 0.32], sunDir: [0.3, 0.72, -0.45], fogK: 0.00012, sunCol: [1.3, 1.36, 1.2], tint: [0.86, 1.0, 0.88] },
+  // THUNDERHEAD: MONSOON at night under the storm — no moon, no stars, a total overcast. Almost black between the
+  // flashes: the haze a deep green-grey, the sun's light gone (well under the horizon), rain thickening the air.
+  storm: { zenith: [0.004, 0.006, 0.006], horizon: [0.022, 0.03, 0.028], haze: [0.03, 0.04, 0.037], sunDir: [0.3, -0.3, -0.45], fogK: 0.00016, sunCol: [0.02, 0.024, 0.024], tint: [0.7, 0.82, 0.8] },
   // AURORA (an ORBIT race over POLAR SHELF): the hour before dawn — the sun ~4° under the horizon, so the
   // aurora shows over the whole course (the space pass fades it where the ground is sunlit), the dawn
   // glow and the star itself over the limb from orbit, the craft lit low from ahead.
@@ -655,7 +664,7 @@ const LIGHTS: Record<string, Light> = {
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', frostline: 'polar', icefall: 'alpenglow', caldera: 'ember', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {
@@ -680,7 +689,7 @@ const BASE_LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.no
 export const LIGHT: Light = SUN_EL === null || CITY ? BASE_LIGHT : lightAt(BASE_LIGHT, SUN_EL)
 /** 1 by day; arriving by night, the day left at this sun's height (0 at the blue hour, 1 from 10° up). */
 export const DAYK: number = (() => {
-  if (CITY) return 0
+  if (CITY || STORM) return 0
   if (SUN_EL === null) return 1
   const [x, y, z] = LIGHT.sunDir, e = (Math.asin(y / Math.hypot(x, y, z)) * 180) / Math.PI, t = Math.min(1, Math.max(0, (e + 6) / 16))
   return t * t * (3 - 2 * t)
@@ -726,6 +735,12 @@ const float DAYK = ${DAYK.toFixed(3)};
 // By night, the moon's light on the ground — faint, cold: without it the land went pitch black (3/255) and only water,
 // mirroring the sky's glow, showed.
 const vec3 MOONFILL = vec3(0.06, 0.075, 0.12) * (1.0 - DAYK);
+#ifdef STORM
+uniform float uFlash;
+uniform vec3 uFlashDir;
+// The lightning's light: blue-white, the whole sky at once, strongest toward the strike.
+vec3 flashLight(vec3 d) { return vec3(0.5, 0.58, 0.78) * uFlash * (0.3 + 0.7 * pow(max(dot(d, uFlashDir), 0.0), 2.0)); }
+#endif
 #ifdef BIOME_ICE
 uniform float uAurT;
 /** Aurora curtains: a bright wavy lower edge fading upward, fine vertical rays, green into magenta. */
@@ -772,6 +787,10 @@ vec3 skyColor(vec3 d) {
   c = mix(c, SKY_HAZE * 0.92, 1.0 - smoothstep(-0.12, 0.0, up));
   #ifdef BIOME_CITY
   c *= max(vec3(0.05), 1.0 + uCityTint);
+  #endif
+  #ifdef STORM
+  // (The flash fills the air — and through applyFog the mist and the rain haze with it.)
+  c += flashLight(d) * 0.6;
   #endif
   return c * 1.3;
 }

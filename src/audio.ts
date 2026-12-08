@@ -44,7 +44,7 @@ export const TRACKS: Record<string, { name: string; file: string; climax?: strin
 /** Above the air (FREE ROAM) and in ORBIT the score becomes this. */
 const SPACE_TRACK = 'space-adventure'
 /** Each course's own track (AUTO). */
-export const COURSE_TRACK: Record<string, string> = { avalanche: 'hyperflight', sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', orbit: 'space-adventure' }
+export const COURSE_TRACK: Record<string, string> = { avalanche: 'hyperflight', sprint: 'neon-circuit', 'dry-river': 'hot-roadway', drag: 'cool-highway', circuit: 'drive', oval: 'fever-stadium', canyon: 'hyperflight', frostline: 'drive', icefall: 'sky-blue-street', caldera: 'hot-roadway', faultline: 'darkness-road', greenway: 'cool-city', riverrun: 'sky-blue-street', timberline: 'hyperflight', obsidian: 'fever-stadium', whiteout: 'cool-highway', mistriver: 'darkness-road', understory: 'sky-trance', thunderhead: 'darkness-road', icecave: 'sky-trance', magma: 'darkness-road', whitewater: 'sky-blue-street', orbit: 'space-adventure' }
 /** Each world's menu music, rotating: a fresh one (not heard lately) each time you come to the menu or back to the world,
  *  and the next every ~2.5 min while you stay. (It was one of three tracks for every world, picked once a page load —
  *  the player, 2026-12-06: "it always played the same one… even in menu music should be map specific but also
@@ -809,6 +809,20 @@ export class Sound {
   }
 
   /** LAST TRAIN's horn: a three-note chord held a second and more — as it comes for you. `v` its loudness (0…1). */
+  /** THUNDERHEAD's thunder (src/storm.ts) for a strike dist m away: close, a splitting crack then the sky falling in;
+   *  far, a long low roll. Late by the distance (capped, as every sound here). */
+  thunder(dist: number, pan = 0): void {
+    if (!this.ctx) return
+    const t = this.late(dist), k = this.fall(dist * 0.35)
+    const pn = this.ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); pn.connect(this.sfx)
+    if (dist < 1800) {
+      this.burst(t, 0.3, 'highpass', 5200, 1400, 1.1 * k, 0.7, pn, 0.002)
+      this.burst(t + 0.02, 0.9, 'bandpass', 900, 160, 1.0 * k, 0.6, pn, 0.004)
+      this.thump(t + 0.03, 70, 28, 1.3, 1.0 * k, pn)
+    }
+    this.burst(t + (dist < 1800 ? 0.15 : 0.0), 3.6 + Math.min(2, dist / 4000), 'lowpass', dist < 1800 ? 420 : 260, 42, (dist < 1800 ? 1.2 : 0.75) * k, 1.2, pn, 0.08)
+  }
+
   horn(v: number): void {
     const ctx = this.ctx
     if (!ctx) return
