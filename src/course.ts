@@ -5,7 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
-import { BIOME, floodValleyX, groundH, setMounds } from './terrain'
+import { BIOME, floodValleyX, groundH, setMounds, STORM } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -1442,7 +1442,7 @@ export class Course {
         pylons.setMatrixAt(pi, m)
         tips.setMatrixAt(pi, m)
         // Orange on the outside of each turn's left, white on the right: you read the edges.
-        tips.setColorAt(pi, this.col.setRGB(side < 0 ? 5 : 4, side < 0 ? 1.4 : 4, side < 0 ? 0.3 : 4.5))
+        tips.setColorAt(pi, this.col.setRGB(side < 0 ? 5 : 4, side < 0 ? 1.4 : 4, side < 0 ? 0.3 : 4.5).multiplyScalar(STORM ? 0.4 : 1))
         pi++
       }
     }
@@ -1855,6 +1855,8 @@ export class Course {
       if (k === 0 || k === K - 1) this.col.setRGB(5, 1.6, 0.3).multiplyScalar(isNext ? pulse * 1.4 : isAfter ? 1 : 0.7)
       else if (isNext) this.col.setRGB(NEXT[0], NEXT[1], NEXT[2]).multiplyScalar(pulse)
       else if (isAfter) this.col.setRGB(AFTER[0], AFTER[1], AFTER[2]).multiplyScalar(0.6)
+      // (THUNDERHEAD: the far gates a dim teal — cream planks floating in the black, louder than the route.)
+      else if (STORM) this.col.setRGB(0.1, 0.35, 0.5).multiplyScalar(0.35)
       else this.col.setRGB(1.6, 1.2, 0.9).multiplyScalar(0.55)
       this.beamMesh.setColorAt(k, this.col)
       for (let j = 0; j < 4; j++) this.towerLights.setColorAt(k * 4 + j, this.col)

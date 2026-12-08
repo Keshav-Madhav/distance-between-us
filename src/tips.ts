@@ -151,7 +151,8 @@ export class Tips {
     try { localStorage.setItem(KEY, JSON.stringify([...this.seen])) } catch { /* blocked */ }
     this.el.innerHTML = k(tip.text)
     this.el.classList.add('on')
-    this.showT = 5 + tip.text.length * 0.03
+    // (3–4.5 s: at 5–8 s they stayed long after the moment, over whatever came next.)
+    this.showT = Math.min(4.5, 3 + tip.text.length * 0.02)
     this.showingCourse = course
     this.checkT = 1.5
   }

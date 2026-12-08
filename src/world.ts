@@ -1631,13 +1631,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (A beam, not a floodlight: twice as wide as this, the lower frame read as lit sand.)
           float fwdD = dot(dc, uFwd), latD = dot(dc, vec2(uFwd.y, -uFwd.x)), sw = 6.0 + 0.11 * max(fwdD, 0.0);
           float head = smoothstep(-6.0, 14.0, fwdD) * exp(-max(fwdD, 0.0) / 420.0) * exp(-latD * latD / (2.0 * sw * sw)) * smoothstep(80.0, 10.0, uCraft.y - vW.y);
-          col += alb * vec3(0.95, 0.97, 1.0) * head * 1.5;
+          // (Cool and strong — at 1.5× on the black mud the beam didn't show at all, only the warm glow behind you.)
+          col += (alb * 4.5 + 0.01) * vec3(0.82, 0.9, 1.0) * head;
         }
         #endif
         // The hover's glow on the ground: the thrusters' own warm light, on every world. (A cold blue on the ice and
         // a teal on VERDANT and MONSOON read as a stain on the mud and the snow — the art critic, the user's pick.)
         #if defined(BIOME_ICE)
         col += vec3(1.0, 0.5, 0.2) * hov * 0.26;
+        #elif defined(STORM)
+        // (A third at night: full, it was an orange campfire under and behind you that read as sand.)
+        col += vec3(1.0, 0.5, 0.2) * hov * 0.11;
         #else
         col += vec3(1.0, 0.5, 0.2) * hov * 0.32;
         #endif

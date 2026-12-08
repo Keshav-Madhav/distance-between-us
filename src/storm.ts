@@ -11,10 +11,13 @@ const hash = (n: number): number => { const x = Math.sin(n * 127.1 + 311.7) * 43
 /** One strike: when (race clock, s), where, how close it is meant to be, its pulses. */
 interface Strike { t: number; ahead: number; side: number; x: number; z: number; close: boolean; pulses: [number, number][]; seed: number; bottom: number; fixed?: boolean; big?: boolean }
 
-// (Low, as storm bases are: a 1.5 km bolt 2–5 km ahead stood out of the chase camera's frame.)
-const CLOUD_BASE = 1000
-const BOLT_SEGS = 26, BRANCHES = 3, BRANCH_SEGS = 9
-const MAX_QUADS = BOLT_SEGS + BRANCHES * BRANCH_SEGS
+// (Low, as storm bases are — a 1.5 km bolt 2–5 km ahead stood out of the chase camera's frame; at 1 km it stopped short
+//  of the cloud deck, a white wire in clear air: 1.4 km, and it ends in a glow inside the cloud.)
+const CLOUD_BASE = 1400
+const BOLT_SEGS = 26, BRANCHES = 3, BRANCH_SEGS = 9, FAN = 16
+// The channel, its halo (the same ribbons six times as wide, faint), and two fans: the flare where it strikes, the glow in
+// the cloud it comes out of.
+const MAX_QUADS = (BOLT_SEGS + BRANCHES * BRANCH_SEGS) * 2 + FAN
 
 export interface StormView {
   /** The race clock (s; negative in the count). */
@@ -40,8 +43,8 @@ export class Storm {
   calm = false
 
   constructor(scene: THREE.Scene, private readonly seed: number) {
-    this.pos = new Float32Array(MAX_QUADS * 6 * 3)
-    this.alpha = new Float32Array(MAX_QUADS * 6)
+    this.pos = new Float32Array(MAX_QUADS * 6 * 3 + FAN * 6 * 3)
+    this.alpha = new Float32Array(MAX_QUADS * 6 + FAN * 6)
     this.geo = new THREE.BufferGeometry()
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
     this.geo.setAttribute('aA', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage))
@@ -62,7 +65,8 @@ export class Storm {
     this.bolt.renderOrder = 5
     scene.add(this.bolt)
     // The flash on everything lit by three's lights: a cold sky light from above, nothing from below.
-    this.light = new THREE.HemisphereLight(new THREE.Color(0.62, 0.7, 0.95), new THREE.Color(0.03, 0.035, 0.04), 0)
+    // (Some bounce from below: with none the canopies' undersides were pure black cardboard in a flash.)
+    this.light = new THREE.HemisphereLight(new THREE.Color(0.62, 0.7, 0.95), new THREE.Color(0.12, 0.14, 0.19), 0)
     this.light.layers.enableAll()
     scene.add(this.light)
   }
@@ -77,7 +81,8 @@ export class Storm {
     const close = h(2) < 0.32
     // Ahead of you along the course: close ones 2.5–5 km on, inside the view (off the line by up to a quarter of the
     // way — you see the whole bolt fall); far ones 3–9 km away anywhere ahead, sheet lightning in the cloud.
-    const ahead = close ? 2500 + 2500 * h(3) : 3000 + 6000 * h(3)
+    // (1.6–3.2 km: at 2.5–5 km a bolt was 40–90 px tall, a thread.)
+    const ahead = close ? 1600 + 1600 * h(3) : 3000 + 6000 * h(3)
     const side = (h(4) < 0.5 ? -1 : 1) * (close ? 150 + ahead * 0.25 * h(5) : 3000 + 6000 * h(5))
     // Pulses: the leader, then 1–3 return strokes, each weaker (a bolt flickers).
     const n = 2 + Math.floor(h(6) * 3), pulses: [number, number][] = []
@@ -116,11 +121,13 @@ export class Storm {
     // The flash: each pulse a sharp rise and a ~45 ms fall.
     let f = 0
     if (this.calm) f = 0.55 * (s.close ? 1 : 0.6) * THREE.MathUtils.smoothstep(age, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(age, 0.12, 0.7))
-    else for (const [t0, a] of s.pulses) { const u = age - t0; if (u >= 0) f += a * Math.exp(-u / 0.045) * Math.min(1, u / 0.006) }
+    // (A strobe, not an overcast afternoon: each pulse falls in ~30 ms, the first overexposed for its first frame.)
+    else for (let i = 0; i < s.pulses.length; i++) { const [t0, a] = s.pulses[i], u = age - t0; if (u >= 0) f += a * Math.exp(-u / 0.03) * Math.min(1, u / 0.006) * (i === 0 && u < 0.02 ? 1.6 : 1) }
     this.set(f)
     // The bolt only in the pulses (a close strike's channel stays faintly lit between them).
     const m = this.bolt.material as THREE.ShaderMaterial
-    m.uniforms.uI.value = s.close && age < 0.6 ? Math.min(1.6, f * 1.3 + (age < 0.45 ? 0.08 : 0)) : 0
+    // (The channel stays faintly lit between its pulses, as a real one does.)
+    m.uniforms.uI.value = s.close && age < 0.6 ? Math.min(1.6, f * 1.3 + (age < 0.45 ? 0.25 : 0)) : 0
   }
 
   private set(f: number): void {
@@ -133,6 +140,8 @@ export class Storm {
   private build(s: Strike, cam: THREE.Vector3): void {
     const h = (i: number) => hash(this.seed * 3.3 + s.seed * 17.9 + i * 1.618)
     let q = 0
+    const P = this.pos, A = this.alpha
+    const vtx = (x: number, y: number, z: number, a: number) => { P[q * 3] = x; P[q * 3 + 1] = y; P[q * 3 + 2] = z; A[q] = a; q++ }
     const quad = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, a: number) => {
       // Sideways: across the segment and the view.
       const sx = bx - ax, sy = by - ay, sz = bz - az, vx = (ax + bx) / 2 - cam.x, vy = (ay + by) / 2 - cam.y, vz = (az + bz) / 2 - cam.z
@@ -141,37 +150,55 @@ export class Storm {
       // (At least ~1.5 px wide however far: a far bolt is thin, but never a broken thread.)
       const ww = Math.max(w, Math.hypot(vx, vy, vz) * 0.0016)
       cx = (cx / cl) * ww; cy = (cy / cl) * ww; cz = (cz / cl) * ww
-      const P = this.pos, o = q * 18
-      const v = [ax - cx, ay - cy, az - cz, ax + cx, ay + cy, az + cz, bx + cx, by + cy, bz + cz, ax - cx, ay - cy, az - cz, bx + cx, by + cy, bz + cz, bx - cx, by - cy, bz - cz]
-      for (let i = 0; i < 18; i++) P[o + i] = v[i]
-      for (let i = 0; i < 6; i++) this.alpha[q * 6 + i] = a
-      q++
+      vtx(ax - cx, ay - cy, az - cz, a); vtx(ax + cx, ay + cy, az + cz, a); vtx(bx + cx, by + cy, bz + cz, a)
+      vtx(ax - cx, ay - cy, az - cz, a); vtx(bx + cx, by + cy, bz + cz, a); vtx(bx - cx, by - cy, bz - cz, a)
     }
-    // The main channel.
+    // A disc facing the camera: bright at its heart, nothing at its rim (the alpha interpolates the falloff).
+    const fan = (x: number, y: number, z: number, r: number, a: number) => {
+      const dx = cam.x - x, dy = cam.y - y, dz = cam.z - z, dl = Math.hypot(dx, dy, dz) || 1
+      let ux = -dz, uz = dx; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul
+      const vx = (dy * uz) / dl, vy = (dz * ux - dx * uz) / dl, vz = (-dy * ux) / dl
+      for (let i = 0; i < FAN; i++) {
+        const a0 = (i / FAN) * 6.2832, a1 = ((i + 1) / FAN) * 6.2832
+        vtx(x, y, z, a)
+        vtx(x + (ux * Math.cos(a0) + vx * Math.sin(a0)) * r, y + vy * Math.sin(a0) * r, z + (uz * Math.cos(a0) + vz * Math.sin(a0)) * r, 0)
+        vtx(x + (ux * Math.cos(a1) + vx * Math.sin(a1)) * r, y + vy * Math.sin(a1) * r, z + (uz * Math.cos(a1) + vz * Math.sin(a1)) * r, 0)
+      }
+    }
+    // The main channel: a jagged walk from inside the cloud down to the strike, wandering less as it nears it.
     const pts: [number, number, number][] = []
-    let x = s.x + (h(1) - 0.5) * 900, y = CLOUD_BASE + s.bottom * 0.5, z = s.z + (h(2) - 0.5) * 900
+    const top = CLOUD_BASE + s.bottom * 0.5
+    let x = s.x + (h(1) - 0.5) * 900, y = top, z = s.z + (h(2) - 0.5) * 900
     for (let i = 0; i <= BOLT_SEGS; i++) {
       const u = i / BOLT_SEGS
       pts.push([x, y, z])
       const wob = 260 * (1 - u * 0.8)
       x += (s.x - x) / (BOLT_SEGS - i + 1) + (h(10 + i) - 0.5) * wob
       z += (s.z - z) / (BOLT_SEGS - i + 1) + (h(40 + i) - 0.5) * wob
-      y = s.bottom + (CLOUD_BASE + s.bottom * 0.5 - s.bottom) * (1 - (i + 1) / BOLT_SEGS)
+      y = s.bottom + (top - s.bottom) * (1 - (i + 1) / BOLT_SEGS)
     }
     pts[BOLT_SEGS] = [s.x, s.bottom, s.z]
-    for (let i = 0; i < BOLT_SEGS; i++) quad(...pts[i], ...pts[i + 1], 7, 1)
-    // Forks off the upper two thirds, fading as they go.
+    // Tapering 14 m → 4 m down its length; then its halo, six times as wide and faint.
+    for (let i = 0; i < BOLT_SEGS; i++) quad(...pts[i], ...pts[i + 1], 14 - 10 * (i / BOLT_SEGS), 1)
+    const forks: [number, number, number][][] = []
     for (let b = 0; b < BRANCHES; b++) {
       const i0 = 2 + Math.floor(h(80 + b) * BOLT_SEGS * 0.6)
       let [bx, by, bz] = pts[i0]
-      const dx = (h(90 + b) - 0.5) * 2, dz = (h(95 + b) - 0.5) * 2
+      const dx = (h(90 + b) - 0.5) * 2, dz = (h(95 + b) - 0.5) * 2, f: [number, number, number][] = [[bx, by, bz]]
       for (let j = 0; j < BRANCH_SEGS; j++) {
-        const nx = bx + dx * 160 + (h(100 + b * 20 + j) - 0.5) * 220, ny = by - 70 - 60 * h(130 + b * 20 + j), nz = bz + dz * 160 + (h(160 + b * 20 + j) - 0.5) * 220
-        quad(bx, by, bz, nx, ny, nz, 3.5, 0.6 * (1 - j / BRANCH_SEGS))
-        bx = nx; by = ny; bz = nz
+        bx += dx * 160 + (h(100 + b * 20 + j) - 0.5) * 220; by -= 70 + 60 * h(130 + b * 20 + j); bz += dz * 160 + (h(160 + b * 20 + j) - 0.5) * 220
+        f.push([bx, by, bz])
       }
+      forks.push(f)
+      for (let j = 0; j < BRANCH_SEGS; j++) quad(...f[j], ...f[j + 1], 5 - 3 * (j / BRANCH_SEGS), 0.6 * (1 - j / BRANCH_SEGS))
     }
-    this.geo.setDrawRange(0, q * 6)
+    for (let i = 0; i < BOLT_SEGS; i++) quad(...pts[i], ...pts[i + 1], (14 - 10 * (i / BOLT_SEGS)) * 6, 0.13)
+    for (const f of forks) for (let j = 0; j < BRANCH_SEGS; j++) quad(...f[j], ...f[j + 1], (5 - 3 * (j / BRANCH_SEGS)) * 5, 0.07 * (1 - j / BRANCH_SEGS))
+    // The flare where it strikes; the glow in the cloud it leaves.
+    fan(s.x, s.bottom + 25, s.z, 150, 0.55)
+    // (Faint and wide: at 0.3 over 700 m it was a white sun disc in the sky.)
+    fan(pts[0][0], top, pts[0][2], 1100, 0.1)
+    this.geo.setDrawRange(0, q)
     ;(this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true
     ;(this.geo.attributes.aA as THREE.BufferAttribute).needsUpdate = true
   }

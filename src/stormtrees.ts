@@ -123,12 +123,15 @@ export function stormNear(trees: StormTree[], struck: Float64Array, clock: numbe
   return n
 }
 
-/** Where each tree burns, in its own unit frame (the jungle emergent: foot 0, top 1): the crown, then down the trunk. */
-const GLOWS: [number, number, number][] = [[0, 0.8, 0], [0, 0.62, 0], [0, 0.42, 0], [0, 0.22, 0]]
+/** Where each tree burns, in its own unit frame (the jungle emergent: foot 0, top 1): its crown, then flames down its trunk
+ *  (ten, ~18 m apart once it's down: four round glows read as a boulder and the trunk you hit didn't show), and a smoke
+ *  column over the crown, lit from below — what marks the place from kilometres off, and on lap two. */
+const EMBERS = 10
+const PER = 1 + EMBERS + 1
 
 /** The trees as drawn: one instanced mesh of the jungle's own emergent (its geometry and the world's landform material),
- *  each standing, falling or down; and their fire — glows riding the crown from the strike (it falls as a burning arc)
- *  and along the trunk once it's down, and its light on the ground (MOUND_U.uFires: the terrain's fireLight). */
+ *  each standing, falling or down; and their fire (above), and its light on the ground (MOUND_U.uFires: the terrain's
+ *  fireLight) and on everything lit near the nearest one (a point light). */
 export class StormTreesView {
   readonly mesh: THREE.InstancedMesh
   readonly glow: THREE.Mesh
@@ -151,23 +154,50 @@ export class StormTreesView {
     this.mesh.castShadow = true
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     scene.add(this.mesh)
-    const n = trees.length * GLOWS.length
+    const n = trees.length * PER
     this.gPos = new Float32Array(n * 4 * 3)
     this.gA = new Float32Array(n * 4)
-    const uv = new Float32Array(n * 4 * 2), idx: number[] = []
-    for (let i = 0; i < n; i++) { uv.set([-1, -1, 1, -1, -1, 1, 1, 1], i * 8); const b = i * 4; idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3) }
+    const uv = new Float32Array(n * 4 * 2), kind = new Float32Array(n * 4), idx: number[] = []
+    for (let i = 0; i < n; i++) {
+      uv.set([-1, -1, 1, -1, -1, 1, 1, 1], i * 8)
+      const g = i % PER, kd = g === 0 ? 0 : g <= EMBERS ? 1 : 2
+      kind.fill(kd, i * 4, i * 4 + 4)
+      const b = i * 4; idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3)
+    }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(this.gPos, 3).setUsage(THREE.DynamicDrawUsage))
     g.setAttribute('aUv', new THREE.BufferAttribute(uv, 2))
     g.setAttribute('aA', new THREE.BufferAttribute(this.gA, 1).setUsage(THREE.DynamicDrawUsage))
+    g.setAttribute('aK', new THREE.BufferAttribute(kind, 1))
     g.setIndex(idx)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
-    // Fire light: soft, hot at the heart, past bloom's threshold — the forest occludes it (depth test), it adds.
+    // Fire: a soft hot glow at the crown, tongues of flame down the trunk, smoke lit from below. Past bloom's threshold
+    // where it burns hottest; the forest occludes it (depth test); it adds.
     this.glow = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      vertexShader: /* glsl */ `attribute vec2 aUv; attribute float aA; varying vec2 vUv; varying float vA;
-        void main() { vUv = aUv; vA = aA; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `varying vec2 vUv; varying float vA;
-        void main() { float r = length(vUv); float a = pow(max(0.0, 1.0 - r), 2.2); gl_FragColor = vec4(mix(vec3(2.6, 0.7, 0.16), vec3(4.0, 2.2, 0.8), a * a) * a * vA, 1.0); }`,
+      uniforms: { uT: { value: 0 } },
+      vertexShader: /* glsl */ `attribute vec2 aUv; attribute float aA; attribute float aK; varying vec2 vUv; varying float vA; varying float vK;
+        void main() { vUv = aUv; vA = aA; vK = aK; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `uniform float uT; varying vec2 vUv; varying float vA; varying float vK;
+        void main() {
+          vec3 c;
+          if (vK < 0.5) {
+            float a = pow(max(0.0, 1.0 - length(vUv)), 2.2);
+            c = mix(vec3(2.6, 0.7, 0.16), vec3(4.0, 2.2, 0.8), a * a) * a;
+          } else if (vK < 1.5) {
+            // A tongue of flame: wide and white-hot at its root, narrowing and reddening up to a flickering tip.
+            float y = vUv.y * 0.5 + 0.5;
+            float sway = sin(uT * 9.0 + vUv.y * 3.0 + vA * 40.0) * 0.12 * y;
+            float x = abs(vUv.x + sway) / max(mix(0.95, 0.08, y), 0.05);
+            float a = (1.0 - smoothstep(0.55, 1.0, x)) * (1.0 - smoothstep(0.45, 1.0, y)) * smoothstep(0.0, 0.12, y);
+            c = mix(vec3(2.4, 0.5, 0.08), vec3(4.6, 2.8, 1.0), (1.0 - y) * (1.0 - x)) * a;
+          } else {
+            // Smoke lit from below: a soft column, orange at its foot, fading up into the dark.
+            float y = vUv.y * 0.5 + 0.5, x = abs(vUv.x + 0.15 * sin(y * 4.0 + uT * 0.6) * y);
+            float a = (1.0 - smoothstep(0.25, 1.0, x)) * (1.0 - smoothstep(0.05, 1.0, y)) * smoothstep(0.0, 0.06, y);
+            c = vec3(0.85, 0.32, 0.09) * a * 0.6;
+          }
+          gl_FragColor = vec4(c * vA, 1.0);
+        }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     }))
     this.glow.frustumCulled = false
@@ -179,10 +209,22 @@ export class StormTreesView {
     this.update(new Float64Array(trees.length).fill(-1), 0, new THREE.Camera(), 0)
   }
 
+  private put(slot: number, cx: number, cy: number, cz: number, rw: number, rh: number, upX: number, upY: number, upZ: number, a: number): void {
+    const P = this.gPos, o = slot * 12
+    for (let c = 0; c < 4; c++) {
+      const ux = c % 2 === 0 ? -1 : 1, uy = c < 2 ? -1 : 1
+      P[o + c * 3] = cx + this.right.x * ux * rw + upX * uy * rh
+      P[o + c * 3 + 1] = cy + this.right.y * ux * rw + upY * uy * rh
+      P[o + c * 3 + 2] = cz + this.right.z * ux * rw + upZ * uy * rh
+      this.gA[slot * 4 + c] = a
+    }
+  }
+
   update(struck: Float64Array, clock: number, cam: THREE.Camera, time: number): void {
     cam.updateMatrixWorld()
     this.right.setFromMatrixColumn(cam.matrixWorld, 0)
     this.up.setFromMatrixColumn(cam.matrixWorld, 1)
+    ;(this.glow.material as THREE.ShaderMaterial).uniforms.uT.value = time
     const fires = MOUND_U.uFires.value
     let best = 1e18, bx = 0, by = 0, bz = 0, ba = 0
     for (let k = 0; k < this.trees.length; k++) {
@@ -194,32 +236,29 @@ export class StormTreesView {
       this.s.set(T.r, T.h, T.r)
       this.m.compose(this.p, this.q, this.s)
       this.mesh.setMatrixAt(k, this.m)
-      // The fire: the crown from the strike (taking hold over half a second), the trunk once it's down; flickering.
-      const down = age >= FALL
-      for (let gI = 0; gI < GLOWS.length; gI++) {
-        const [lx, ly, lz] = GLOWS[gI]
-        this.v.set(lx, ly, lz).applyMatrix4(this.m)
-        const ux = this.v.x, uy = this.v.y, uz = this.v.z
-        // (On its near side: centred in the crown, the crown's own lumps hid it — a black mass with a rim of glow.)
-        const cdx = cam.position.x - this.v.x, cdy = cam.position.y - this.v.y, cdz = cam.position.z - this.v.z, cl = Math.hypot(cdx, cdy, cdz) || 1
-        const push = Math.min(cl * 0.5, gI === 0 ? T.r * 0.85 : TRUNK_R * 2.5)
-        this.v.x += (cdx / cl) * push; this.v.y += (cdy / cl) * push; this.v.z += (cdz / cl) * push
-        const on = age < 0 ? 0 : gI === 0 ? Math.min(1, age / 0.5) : down ? Math.min(1, (age - FALL) / (0.6 + gI * 0.4)) : 0
-        const fl = 0.75 + 0.25 * Math.sin(time * (9 + gI * 3.1) + k * 2.3) * Math.sin(time * (5.3 + gI) + k)
-        const a = on * fl * (gI === 0 ? 1 : 0.7), rad = gI === 0 ? T.r * 1.5 : T.r * 0.8
-        const o = (k * GLOWS.length + gI) * 12, P = this.gPos
-        for (let c = 0; c < 4; c++) {
-          const ux = c % 2 === 0 ? -1 : 1, uy = c < 2 ? -1 : 1
-          P[o + c * 3] = this.v.x + (this.right.x * ux + this.up.x * uy) * rad
-          P[o + c * 3 + 1] = this.v.y + (this.right.y * ux + this.up.y * uy) * rad
-          P[o + c * 3 + 2] = this.v.z + (this.right.z * ux + this.up.z * uy) * rad
-          this.gA[(k * GLOWS.length + gI) * 4 + c] = a
-        }
-        // Its light on the ground: from the crown (where most of it burns), wider once it's down.
-        // (Its light from the crown itself: from the glow, pulled ~45 m toward you, it slid as you passed.)
-        if (gI === 0 && k < fires.length) fires[k].set(ux, uz, a * (down ? 1.3 : 0.9), down ? 190 : 130)
-        if (gI === 0 && a > 0.05) { const d = cl * cl; if (d < best) { best = d; bx = ux; by = uy; bz = uz; ba = a } }
+      const down = age >= FALL, base = k * PER
+      const fl = (j: number) => 0.75 + 0.25 * Math.sin(time * (9 + j * 1.7) + k * 2.3) * Math.sin(time * (5.3 + j * 0.6) + k)
+      // The crown: from the strike (taking hold over half a second), on the side facing you (centred, its own lumps hid it).
+      this.v.set(0, 0.8, 0).applyMatrix4(this.m)
+      const ux = this.v.x, uy = this.v.y, uz = this.v.z
+      const cdx = cam.position.x - ux, cdy = cam.position.y - uy, cdz = cam.position.z - uz, cl = Math.hypot(cdx, cdy, cdz) || 1
+      const push = Math.min(cl * 0.5, T.r * 0.85)
+      const crownA = age < 0 ? 0 : Math.min(1, age / 0.5) * fl(0)
+      this.put(base, ux + (cdx / cl) * push, uy + (cdy / cl) * push, uz + (cdz / cl) * push, T.r * 1.5, T.r * 1.5, this.up.x, this.up.y, this.up.z, crownA)
+      // Flames down the trunk once it's down, rising (world up) from it: its outline across the lane.
+      for (let j = 0; j < EMBERS; j++) {
+        this.v.set(0, 0.06 + (0.6 * j) / (EMBERS - 1), 0).applyMatrix4(this.m)
+        const a = down ? Math.min(1, (age - FALL) / (0.4 + j * 0.12)) * fl(j + 1) * 0.85 : 0
+        // (10–14 m wide, 2.5× as tall: at 7 they were specks a few hundred metres off.)
+        const rw = 12 + 2.5 * Math.sin(k * 3.1 + j * 1.9), rh = rw * 2.5
+        this.put(base + 1 + j, this.v.x, this.v.y + rh * 0.8, this.v.z, rw, rh, 0, 1, 0, a)
       }
+      // Smoke over the crown, lit from below — 380 m of it, from the strike on.
+      const smokeA = age < 0 ? 0 : Math.min(1, age / 2.5)
+      this.put(base + 1 + EMBERS, ux, uy + 190, uz, 70, 190, 0, 1, 0, smokeA)
+      // Its light from the crown itself (from the glow pulled toward you, it slid as you passed).
+      if (k < fires.length) fires[k].set(ux, uz, crownA * (down ? 1.3 : 0.9), down ? 190 : 130)
+      if (crownA > 0.05) { const d = cl * cl; if (d < best) { best = d; bx = ux; by = uy; bz = uz; ba = crownA } }
     }
     // (One light, at the nearest fire: six point lights in every lit material would cost a weak GPU dearly.)
     this.light.position.set(bx, by + 25, bz)

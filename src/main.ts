@@ -1385,7 +1385,8 @@ for (const [i, r] of race.racers.entries()) {
     //  seen kilometres off, a half-metre ribbon was less than a pixel; at 16 m a rival's ribbon a kilometre off
     //  was a broad wedge across the view.)
     const air = !!course.def.air
-    const t = trails.add(r.ai && !air ? 34 : 64, r.ai ? new THREE.Color(r.color).multiplyScalar(2.2) : new THREE.Color(1.85, 0.58, 0.14), true, air ? 3 : r.ai ? 0.85 : 1.0)
+    // (THUNDERHEAD: shorter, softer — at night saturated kilometre-long trails read as laser rods and track edges.)
+    const t = trails.add(r.ai && !air ? 34 : 64, r.ai ? (STORM ? new THREE.Color(r.color).lerp(new THREE.Color(0.6, 0.6, 0.6), 0.3).multiplyScalar(1.3) : new THREE.Color(r.color).multiplyScalar(2.2)) : new THREE.Color(1.85, 0.58, 0.14), true, air ? 3 : r.ai ? (STORM ? 0.4 : 0.85) : (STORM ? 0.6 : 1.0))
     // (Rivals' thinner: on the dark worlds their wide ribbons lay on the ground like painted lanes.)
     t.width = r.ai ? (air ? 3 : 0.53) : air ? 1.2 : 0.48
     // (At least ~1.5 px wide at any range on a 720-line screen, faded out near the eye: seen across the sky.)
@@ -1437,6 +1438,8 @@ race.racers.forEach((r, i) => {
   const paint = PAINTS[i]
   const mine = r.p === player
   r.p.onCrashStart = (sev, destroyed, x, y, z, nx, nz) => {
+    // (A tip about sliding or slipstreams over a wreck: gone.)
+    if (!r.ai) tips.hide()
     // A spire it broke goes for everyone, seen or not (the race goes on without it).
     if (r.p.hitFixed >= 0) spireBroken(r.p.hitFixed, r.p)
     const dist = camera.position.distanceTo(r.p.pos)
@@ -2065,7 +2068,8 @@ function frostFrame(play: boolean): void {
 
 // ───────────────────────── player feedback ─────────────────────────
 player.onMach = (m) => {
-  flash(`MACH ${m}`)
+  // (Not in THUNDERHEAD's dark: the callouts printed into the gate's curtain, over the storm.)
+  if (!STORM) flash(`MACH ${m}`)
   coneA = m === 1 ? 1.2 : 0.7
   shock.air(player.pos, player.fwd, player.vel, m === 1 ? 1.3 : 0.8 + m * 0.1, m === 1 ? 1.4 : 0.9)
   if (m === 1) {
@@ -5632,6 +5636,7 @@ function frame(now: number): void {
     const prog = FLOOD ? THREE.MathUtils.smoothstep(mode === 'race' ? race.clock : 0, 1, 28) : 1
     rain.setCount(Math.round(all * (FLOOD ? 0.3 + 0.7 * prog : 1)))
     rain.setBase(FLOOD ? 0.025 + 0.035 * prog : 0.012)
+    rain.setBeam(STORM ? 1 : 0)
     // (The camera's own motion: off your craft's, the streaks pointed wrong whenever it followed someone else.)
     camVel.copy(camera.position).sub(camPrev).divideScalar(Math.max(1e-3, realDt))
     if (camVel.lengthSq() > 5000 * 5000) camVel.set(0, 0, 0)
@@ -5814,7 +5819,8 @@ function frame(now: number): void {
   const streakK = flyingNow() ? THREE.MathUtils.clamp((player.mach - 0.7) / 2.6 + (flight.burning ? 0.2 : 0), 0, 1.1) : THREE.MathUtils.clamp((player.mach - 0.8) / 4, 0, 1)
   P.uStreak.value = play ? (cine ? 0.25 : 1) * (BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : 1) * CFG.post.streaks * streakK * (1 - space.vac) : 0
   P.uStreakT.value += realDt * (0.4 + player.mach * 0.45)
-  P.uWhite.value = white * 0.45
+  // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
+  P.uWhite.value = white * (STORM ? 0.09 : 0.45)
   P.uDamage.value = damageFlash
   P.uTime.value = time
   P.uGrain.value = settings.grain ? CFG.post.grain * (1 - 0.75 * space.vac) : 0
@@ -6639,7 +6645,11 @@ function renderMapImage(): void {
   mapCam.updateProjectionMatrix()
   renderer.setRenderTarget(mapRT)
   renderer.clear()
+  // (THUNDERHEAD: the map drawn unlit by the lightning — in a flash its ground went pale grey and the route vanished.)
+  const fl = MOUND_U.uFlash.value, fli = storm ? storm.light.intensity : 0
+  if (storm) { MOUND_U.uFlash.value = 0; storm.light.intensity = 0 }
   renderer.render(scene, mapCam)
+  if (storm) { MOUND_U.uFlash.value = fl; storm.light.intensity = fli }
   renderer.setRenderTarget(null)
   blitMap()
 }
@@ -6661,7 +6671,8 @@ function blitMap(): void {
 
 // The map's colours, as the canvas drew them.
 const MC = {
-  panel: rgba(12, 7, 5, 0.55), frame: rgba(255, 255, 255, 0.22), rock: rgba(255, 110, 60, 0.9), ring: rgba(0, 0, 0, 0.75), tree: rgba(255, 140, 40, 0.95),
+  // (THUNDERHEAD: near opaque — in a flash the glass went pale grey and the route's lines vanished in it.)
+  panel: STORM ? rgba(12, 16, 15, 0.88) : rgba(12, 7, 5, 0.55), frame: rgba(255, 255, 255, 0.22), rock: rgba(255, 110, 60, 0.9), ring: rgba(0, 0, 0, 0.75), tree: rgba(255, 140, 40, 0.95),
   gateNext: rgbHex(0x5fe6ff), gateAfter: rgba(95, 230, 255, 0.45), gateFin: rgbHex(0xff7a1a), gate: rgba(255, 255, 255, 0.35),
   me: rgbHex(0xff6a1a), white: rgbHex(0xffffff), strip: rgba(255, 255, 255, 0.25), stripOn: rgbHex(0xff7a1a), tick: rgba(255, 255, 255, 0.45),
 }
