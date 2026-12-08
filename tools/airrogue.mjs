@@ -20,19 +20,30 @@ await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 12000
 await p.evaluate(() => { localStorage.setItem('dbu-sub', 'trial'); document.querySelector('#submodes button[data-sub=trial]').click() })
 const res = await p.evaluate(async ([ROUNDS, seed]) => {
   const g = window.__g, c = g.course, A = g.airTrack, me = g.race.racers[0], f = g.flight, fc = g.fc
-  const py = c.py, n = c.n, R = c.ringR, STEP = 1 / 60
+  const py = c.py, n = c.n, STEP = 1 / 60
   const K = 343, O = { heatK: 2.0e-12, cool: 0.16 }
-  const rho = (h) => (h > 140000 ? 0 : Math.exp(-(h - 80000) / 7000))
+  // (The race's own air where it has one — RE-ENTRY's heat band — else the orbit's.)
+  const rho = (h) => (f.airModel ? f.airModel.heat(h) : h > 140000 ? 0 : Math.exp(-(h - 80000) / 7000))
   const U = (i) => (i - c.startI) / (c.finishI - c.startI)
-  const secOf = (u) => (u < 0.25 ? 0 : u < 0.38 ? 1 : u < 0.52 ? 2 : u < 0.66 ? 3 : u < 0.87 ? 4 : 5)
+  // Sections: AURORA's by lap fraction; another course's by its own (CourseDef.sections, km), six at most.
+  const secKm = c.def.sections.map(([km]) => km * 1000), Lc = c.def.km * 1000
+  const secOf = c.def.id === 'aurora' ? (u) => (u < 0.25 ? 0 : u < 0.38 ? 1 : u < 0.52 ? 2 : u < 0.66 ? 3 : u < 0.87 ? 4 : 5) : (u) => { let s = 0; for (let k = 1; k < Math.min(6, secKm.length); k++) if (u * Lc >= secKm[k]) s = k; return s }
+  // Each point's ring (its next one): its radius — one for all on AURORA, each its own on RE-ENTRY — and the height over the
+  // ground there (low down the ride is kept over it).
+  const perRing = !!c.def.air.ringAt
+  const ringAt = (i) => { if (!perRing) return c.ringR; for (const cp of c.cps) if (cp.i >= i) return cp.half; return c.cps[c.cps.length - 1].half }
+  const aglAt = (i) => py[i] - g.groundH(c.px[i], c.pz[i])
+  const rideClamp = (i, v) => { const R = ringAt(i), m = perRing ? Math.min(R - 300, 0.45 * R) : R - 300; return Math.max(Math.max(-m, -(aglAt(i) - 40)), Math.min(m, v)) }
   // The pilot. P: look (s), ride[6] (m above the line at the rings, per section), heatMax, horizon (s), burnHz (s),
   // fold (1: chase), eMin (energy to light the burner).
   const v3 = (x, y, z) => ({ x, y, z })
   function control(P) {
     const i = me.idx, sp = f.speed
-    const j = Math.min(n - 1, i + Math.round(Math.min(22000, Math.max(4000, sp * P.look)) / 40))
+    // (Low down — RE-ENTRY over the mesas — nearer: ~1 s, as the race's pilot; 4 km+ ahead cut the S-bends past the arches.)
+    const low = perRing && aglAt(i) < 20000
+    const j = Math.min(n - 1, i + Math.round((low ? Math.min(8000, Math.max(1500, sp * P.lookLow)) : Math.min(22000, Math.max(4000, sp * P.look))) / 40))
     const sec = secOf(U(j))
-    let ty = py[j] + Math.max(-R + 300, Math.min(R - 300, P.ride[sec]))
+    let ty = py[j] + rideClamp(j, P.ride[sec])
     if (P.fold > 0.5) for (const cu of A.curtains) if (cu.i > i && cu.i - i < P.foldReach / 40) { ty = cu.hf; break }
     let ax = c.px[j], ay = ty, az = c.pz[j]
     // The ice: round the first chunk the path would meet.
@@ -70,7 +81,7 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
       let h = f.heat, pk = h
       const dI = Math.max(1, Math.round((v * 0.25) / 40))
       for (let k = i, t = 0; k < n && t < hz; k += dI, t += 0.25) {
-        const hh = py[k] + Math.max(-R + 300, Math.min(R - 300, P.ride[secOf(U(k))]))
+        const hh = py[k] + rideClamp(k, P.ride[secOf(U(k))])
         h = Math.max(0, h + (O.heatK * rho(hh) * v * v * v - O.cool) * 0.25)
         pk = Math.max(pk, h)
       }
@@ -105,12 +116,12 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
     }
     return { time: me.finished ? me.finishTime : Infinity, pose, inputs }
   }
-  const P0 = seed ?? { look: 1.2, ride: [0, 0, 1800, 0, 0, 0], heatMax: 0.92, horizon: 10, burnHz: 6, fold: 1, foldReach: 24000, eMin: 5, chunkClear: 300 }
-  const steps = { look: 0.3, ride: 800, heatMax: 0.04, horizon: 3, burnHz: 3, foldReach: 6000, eMin: 15, chunkClear: 100 }
-  const keys = ['look', 'ride0', 'ride1', 'ride2', 'ride3', 'ride4', 'ride5', 'heatMax', 'horizon', 'burnHz', 'foldReach', 'eMin', 'chunkClear', 'fold']
+  const P0 = { lookLow: 1.0, ...(seed ?? { look: 1.2, ride: [0, 0, 1800, 0, 0, 0], heatMax: 0.92, horizon: 10, burnHz: 6, fold: 1, foldReach: 24000, eMin: 5, chunkClear: 300 }) }
+  const steps = { look: 0.3, lookLow: 0.2, ride: perRing ? 300 : 800, heatMax: 0.04, horizon: 3, burnHz: 3, foldReach: 6000, eMin: 15, chunkClear: 100 }
+  const keys = ['look', ...(perRing ? ['lookLow'] : []), 'ride0', 'ride1', 'ride2', 'ride3', 'ride4', 'ride5', 'heatMax', 'horizon', 'burnHz', ...(A.curtains.length ? ['foldReach'] : []), 'eMin', 'chunkClear', ...(A.curtains.length ? ['fold'] : [])]
   const get = (P, k) => (k.startsWith('ride') ? P.ride[+k[4]] : P[k])
   const set = (P, k, v) => { const Q = { ...P, ride: P.ride.slice() }; if (k.startsWith('ride')) Q.ride[+k[4]] = v; else Q[k] = v; return Q }
-  const lim = { heatMax: [0.5, 0.995], look: [0.4, 3], horizon: [2, 30], burnHz: [0, 30], eMin: [0, 90], chunkClear: [150, 900], foldReach: [8000, 40000] }
+  const lim = { heatMax: [0.5, 0.995], look: [0.4, 3], lookLow: [0.5, 2.5], horizon: [2, 30], burnHz: [0, 30], eMin: [0, 90], chunkClear: [150, 900], foldReach: [8000, 40000] }
   let best = P0, bestT = run(P0, false).time
   const log = [`start ${bestT.toFixed(3)}`]
   const scale = Object.fromEntries(keys.map((k) => [k, 1]))
@@ -121,7 +132,7 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
       let hit = false
       for (let v of cands) {
         const l = lim[k]; if (l) v = Math.max(l[0], Math.min(l[1], v))
-        if (k.startsWith('ride')) v = Math.max(-R + 300, Math.min(R - 300, v))
+        if (k.startsWith('ride') && !perRing) v = Math.max(-c.ringR + 300, Math.min(c.ringR - 300, v))
         if (v === get(best, k)) continue
         const Q = set(best, k, v), t = run(Q, false).time
         if (t < bestT - 1e-6) { best = Q; bestT = t; hit = improved = true; log.push(`r${rd} ${k}=${typeof v === 'number' ? +v.toFixed(3) : v} → ${t.toFixed(3)}`); break }
