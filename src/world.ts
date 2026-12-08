@@ -1609,9 +1609,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             vec3 Rf = reflect(-Vf, nf);
             float frf = pow(1.0 - max(dot(Vf, nf), 0.0), 5.0);
             vec3 mud = vec3(0.12, 0.095, 0.058) * mix(1.0, 0.5, smoothstep(0.0, 2.5, dep)) * (0.7 + 0.3 * mix(0.2, 1.0, DAYK));
-            vec3 water = mix(mud, skyColor(vec3(Rf.x, abs(Rf.y), Rf.z)) * 0.6, 0.12 + 0.7 * frf);
+            // (The valley's forest walls in it at a racer's grazing angle — a dark band — the grey sky only higher up.)
+            vec3 refl = mix(vec3(0.03, 0.045, 0.03) * (0.6 + 0.4 * DAYK), skyColor(vec3(Rf.x, abs(Rf.y), Rf.z)) * 0.6, smoothstep(0.02, 0.16, Rf.y));
+            vec3 water = mix(mud, refl, 0.12 + 0.7 * frf);
             col *= 1.0 - 0.4 * smoothstep(-0.6, 0.0, dep) * (1.0 - step(0.0, dep));
-            col = mix(col, water, smoothstep(0.0, 0.06, dep));
+            // (Shallow, the ground shows through it.)
+            col = mix(col, water, smoothstep(0.0, 0.06, dep) * (0.6 + 0.4 * smoothstep(0.05, 0.9, dep)));
             col += vec3(0.42, 0.44, 0.42) * smoothstep(0.0, 0.04, dep) * (1.0 - smoothstep(0.04, 0.3, dep)) * (0.5 + 0.5 * vnoise(p * 0.35 + uTime * 1.5)) * 0.35;
           }
         }
