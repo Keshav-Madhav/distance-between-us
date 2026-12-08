@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BIOME, CF, CFOREST, CITY, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BIOME, CF, CFOREST, CITY, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -1439,45 +1439,50 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         #endif
         #ifdef LOSTC
-        // LOST CITY's paving (terrain.ts lcPaveG): limestone laid in long courses along the way — the courses' joints run
-        // with you (they read as paving at any speed, converging ahead), the joints across them staggered course by
-        // course; each course its own tone, wet-dark in streaks, moss in the joints and creeping out in patches, a dark
-        // kerb every 48 m (the plazas' courts), and the forest's mud taking it back in places. The joints across (and
-        // nothing else at that scale) fade near the camera at speed: at Mach 8 the ground moves ~45 m a frame, and a
-        // fine pattern across the way strobed.
+        // LOST CITY's paving (terrain.ts lcPaveG): limestone in long courses along the way, two to each 24 m band (8–16 m),
+        // their joints jogging a few metres every 40–120 m so no line runs on for kilometres; the joints moss-green, not
+        // dark (thin dark lines a few metres apart, running with you, read as a wooden deck — the art critic). Along each
+        // course its slabs 30–60 m long, told by tone (a tone step survives the ground's 45 m a frame; a thin line across
+        // strobes) — their joints across drawn only far off; the dark from irregular wet and lichen blotches; now and
+        // then a slab gone to moss. In the outskirts' verges, broken fragments of it, thickening toward the causeway.
         {
           float pv = lcPaveG(p);
+          // (The outskirts: patches 20–80 m off the line's edge, from ~6 km, more toward the causeway.)
+          if (p.y > 5500.0 && p.y < ${LC.cw0.toFixed(1)} && abs(p.x) > 70.0 && abs(p.x) < 460.0) {
+            float pr = smoothstep(5500.0, ${LC.cw0.toFixed(1)}, p.y);
+            pv = max(pv, 0.95 * smoothstep(0.7 - 0.14 * pr, 0.74 - 0.14 * pr, fbmT(p * 0.012 + 41.0)));
+          }
           if (pv > 0.0) {
             float dist = length(vW - cameraPosition);
             float fx = fwidth(p.x), fz = fwidth(p.y);
-            // Courses of unequal width (ashlar, not planks): each 24 m band split in three, 4-11 m each.
-            float bnd = floor(p.x / 24.0), bx = p.x - bnd * 24.0;
-            float sa = 5.0 + 4.0 * hash12(vec2(bnd, 5.7)), sb = sa + 5.0 + 6.0 * hash12(vec2(bnd, 8.3));
-            float u = min(min(bx, 24.0 - bx), min(abs(bx - sa), abs(bx - sb)));
-            float col6 = bnd * 3.0 + step(sa, bx) + step(sb, bx);
-            // Along: the courses' joints (0.3 m), anti-aliased across; gone only where a pixel spans a course.
-            float jA = (1.0 - smoothstep(0.15, 0.15 + fx * 1.5, u)) * (1.0 - smoothstep(1.2, 3.0, fx));
-            // Across: each course's slabs 4-9 m long, offset course by course.
-            float L = 4.0 + 5.0 * hash12(vec2(col6, 7.3)), v = fract((p.y + hash12(vec2(col6, 1.9)) * L) / L) * L;
+            float bnd = floor(p.x / 24.0);
+            // (Each course boundary jogs ±1.5 m per stretch of 40–120 m.)
+            float sL = 40.0 + 80.0 * hash12(vec2(bnd, 2.2)), sI = floor(p.y / sL);
+            float bx = p.x - bnd * 24.0 + (hash12(vec2(bnd, sI)) - 0.5) * 3.0;
+            float sa = 8.0 + 8.0 * hash12(vec2(bnd, 5.7));
+            float u = min(min(abs(bx), abs(24.0 - bx)), abs(bx - sa));
+            float crs = bnd * 2.0 + step(sa, bx);
+            float jA = (1.0 - smoothstep(0.2, 0.2 + fx * 1.5, u)) * (1.0 - smoothstep(1.2, 3.0, fx));
+            float L = 30.0 + 30.0 * hash12(vec2(crs, 7.3)), off = hash12(vec2(crs, 1.9)) * L;
+            float sl = floor((p.y + off) / L), v = fract((p.y + off) / L) * L;
             float far = mix(1.0, smoothstep(150.0, 600.0, dist), uSpeed) * (1.0 - smoothstep(0.3, 0.8, fz));
-            float jX = (1.0 - smoothstep(0.15, 0.15 + fz * 1.5, min(v, L - v))) * far;
+            float jX = (1.0 - smoothstep(0.2, 0.2 + fz * 1.5, min(v, L - v))) * far;
             float joint = max(jA, jX);
-            // The courts' kerbs: a darker band 1.2 m wide every 48 m across the plazas and the way.
-            float uk = abs(fract(p.x / 48.0 + 0.5) - 0.5) * 48.0;
-            float kerb = (1.0 - smoothstep(0.6, 0.6 + fx * 1.5, uk)) * (1.0 - smoothstep(4.0, 10.0, fx)) * step(0.9, pv);
-            vec3 stone = vec3(0.19, 0.185, 0.16) * (0.82 + 0.32 * hash12(vec2(col6, 3.1)));
-            stone *= 0.92 + 0.16 * hash12(vec2(col6, floor((p.y + hash12(vec2(col6, 1.9)) * L) / L))) * far;
-            stone *= 0.8 + 0.3 * fbmT(p * 0.012 + 4.0);
+            vec3 stone = vec3(0.28, 0.27, 0.23) * (0.86 + 0.24 * hash12(vec2(crs, sl)));
+            // Wet and lichen: irregular blotches 5–30 m, non-periodic (no strobe).
+            stone *= 1.0 - 0.32 * smoothstep(0.52, 0.74, fbmT(p * 0.05 + 4.0)) - 0.12 * smoothstep(0.5, 0.8, fbmT(p * 0.15 + 9.0));
             float edge = smoothstep(150.0, 450.0, abs(p.x));
             float moss = smoothstep(0.6, 0.72, fbmT(p * 0.009 + 11.0) + 0.1 * edge);
-            vec3 mossC = vec3(0.055, 0.08, 0.032);
-            stone = mix(stone, stone * 0.45, max(joint, kerb * 0.8));
-            stone = mix(stone, mossC, max(moss * 0.75, joint * 0.35));
-            // The causeway's revetted sides: stepped courses, darker, more overgrown.
-            stone = mix(stone * 0.68, stone, step(0.9, pv));
-            // Mud and litter over it in patches: the forest taking the city back.
-            float mud = smoothstep(0.66, 0.76, fbmT(p * 0.0045 + 21.0));
-            alb = mix(alb, stone, pv * (1.0 - mud * 0.85));
+            vec3 mossC = vec3(0.09, 0.13, 0.05);
+            // (A slab in twenty gone to moss.)
+            moss = max(moss, step(0.95, hash12(vec2(crs, sl) + 3.3)) * 0.85);
+            stone = mix(stone, vec3(0.13, 0.17, 0.08), joint * 0.7);
+            stone = mix(stone, mossC, moss * 0.8);
+            // The causeway's revetted sides: rougher, darker, more overgrown.
+            stone = mix(stone * 0.7, stone, step(0.9, pv));
+            // Mud and litter over it in patches — smaller, ragged, kept off the line itself (it swallowed whole courts).
+            float mud = smoothstep(0.62, 0.72, fbmT(p * 0.0135 + 21.0) + 0.1 * fbmT(p * 0.06 + 2.0)) * smoothstep(120.0, 220.0, abs(p.x)) * 0.6;
+            alb = mix(alb, stone, pv * (1.0 - mud));
           }
         }
         #endif
@@ -1739,8 +1744,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float scum = smoothstep(0.62, 0.72, fbmT(vec2(p.x * 0.05, p.y * 0.005) + vec2(0.0, -uTime * 0.05)));
             water = mix(water, vec3(0.62, 0.57, 0.46) * mix(0.3, 1.0, DAYK), scum * 0.3 * smoothstep(0.15, 0.4, dep));
             #else
-            // LOST CITY's swamp: still, peaty and dark, the sky and the forest in it.
-            vec3 water = mix(vec3(0.06, 0.065, 0.045) * mix(0.3, 1.0, DAYK), refl, 0.15 + 0.7 * frf);
+            // LOST CITY's swamp: still, peaty and dark, the sky and the forest in it — the reflection capped and dimmed (at
+            // 85% of the sky it was the fog's own grey: a flat plain, not water).
+            vec3 water = mix(vec3(0.03, 0.035, 0.025) * mix(0.3, 1.0, DAYK), refl * 0.7, 0.15 + 0.4 * frf);
             #endif
             // The mud soaked dark just above the waterline (gentler: dark mud against dark water lost the edge).
             col *= 1.0 - 0.2 * smoothstep(-0.6, 0.0, dep) * (1.0 - step(0.0, dep));

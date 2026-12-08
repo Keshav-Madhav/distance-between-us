@@ -531,7 +531,7 @@ await world.populate(breathe)
 // LOST CITY's ruins (src/lostcity.ts): the city laid out from the course, drawn and solid from boot (before the compile).
 if (LOSTC && world.mesaMat) new RuinsView(scene, world.mesaMat, ruins, (x, z) => groundH(x, z))
 const ruinClr = LOSTC ? new RuinClearings(ruins, MOUND_U.uClr.value) : null
-if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, (a, b) => groundH(a, b), x, z, y, range, out, n)
+if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, x, z, y, range, out, n)
 // FLASH FLOOD and LOST CITY's swamp: plumes and wakes (src/wake.ts); where each craft's droplets were last laid.
 const wakes = FLOOD || LOSTC ? new WakePlumes(scene) : null
 // FLASH FLOOD: stumps, snags and drift logs along the banks — what the water rises against (src/floodprops.ts).
@@ -2302,6 +2302,8 @@ function updateTips(dt: number): void {
   // (An ORBIT race: none of the ground's tips apply — the controls card says what it needs.)
   if (mode === 'title' || mode === 'free' || (mode === 'race' && race.isAir)) { tips.hide(); return }
   if (paused || overlay || player.dead || (mode === 'race' && race.state === 'grid')) return
+  sectHold = Math.max(0, sectHold - dt)
+  if (sectHold > 0) return
   burnHeld = player.burning ? burnHeld + dt : 0
   const me = race.racers[0]
   const lapI = (course.finishI - course.startI) / (course.def.laps ?? 1)
@@ -2986,7 +2988,10 @@ $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!pa
 $('#b-again').onclick = () => { if (mode === 'hunt') startHunt(); else startRace() }
 $('#b-next').onclick = () => { pickedCourse = (COURSES.indexOf(course.def) + 1) % COURSES.length; menuMode = 'race'; menuStart() }
 $('#b-menu').onclick = () => toTitle()
-function flash(text: string, cls = ''): void { flashEl.textContent = text; flashEl.className = cls; flashT = 1.1 }
+function flash(text: string, cls = ''): void { flashEl.textContent = text; flashEl.className = cls; flashT = 1.1; if (cls === 'sect') sectHold = 2.5 }
+/** Seconds a section's title holds the screen: no new tip, no slipstream callout over it (the critics: the afterburner
+ *  tip sat over the pyramids' reveal, the slipstream line on THE SPUR). */
+let sectHold = 0
 function warn(big: string, small: string): void {
   ;(warnEl.querySelector('.big') as HTMLElement).textContent = big
   ;(warnEl.querySelector('.small') as HTMLElement).textContent = small
@@ -6140,7 +6145,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     al.style.display = 'block'
     al.textContent = `IN WATER · −${Math.round(Math.min(0.4, 0.12 * player.water) * 100)}% A SECOND`
     al.className = 'wet'
-  } else if (player.wake > 0.3 && !player.airborne && mode === 'race') {
+  } else if (player.wake > 0.3 && !player.airborne && mode === 'race' && sectHold <= 0) {
     al.style.display = 'block'
     al.textContent = `SLIPSTREAM ${'▮'.repeat(Math.ceil(player.wake * 5))}`
     al.className = 'ok'

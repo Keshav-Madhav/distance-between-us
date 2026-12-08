@@ -13,7 +13,7 @@ import type { World } from './world'
 import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
 import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
-import { GATE_PILLAR, GATE_WALL, layoutRuins } from './lostcity'
+import { GATE_WALL, layoutRuins, PILLAR_C } from './lostcity'
 import { FLOOD_T, floodLevel, groundH } from './terrain'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -244,11 +244,12 @@ export class Race {
         // (r: the AI's footprint r·1.8 — the pillar's 25 m and 25 more; and past each pillar its wall, as one rock out to
         //  ~480 m — past the widest lane the AI ever searches — so the only gap it finds is the gate's.)
         for (const sd of [-1, 1]) {
-          const [x, z] = P(o + sd * GATE_PILLAR)
-          c.rocks.push({ x, z, r: 50 / 1.8, h: 250, i, lat: o + sd * GATE_PILLAR })
+          // (The pillars battered: 90 m at the foot, centred PILLAR_C out, their inner faces 45 m in from it.)
+          const [x, z] = P(o + sd * PILLAR_C)
+          c.rocks.push({ x, z, r: 70 / 1.8, h: 250, i, lat: o + sd * PILLAR_C })
           // (lcWall, x0…z1: the wall as the map draws it — a ring 280 m across said "a spire" there.)
-          const [wx, wz] = P(o + sd * (GATE_PILLAR + 165)), [x0, z0] = P(o + sd * (GATE_PILLAR + 25)), [x1, z1] = P(o + sd * GATE_WALL)
-          const w = { x: wx, z: wz, r: 140 / 1.8, h: 40, i, lat: o + sd * (GATE_PILLAR + 165), lcWall: true, x0, z0, x1, z1 }
+          const [wx, wz] = P(o + sd * (PILLAR_C + 140)), [x0, z0] = P(o + sd * (PILLAR_C + 45)), [x1, z1] = P(o + sd * GATE_WALL)
+          const w = { x: wx, z: wz, r: 140 / 1.8, h: 40, i, lat: o + sd * (PILLAR_C + 140), lcWall: true, x0, z0, x1, z1 }
           c.rocks.push(w)
         }
       }

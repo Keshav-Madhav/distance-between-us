@@ -806,7 +806,8 @@ export const LOST_CITY: CourseDef = {
   xAt: (z) => lcBump(z, 1500, 8000, 420) + lcBump(z, 73000, 11000, -260),
   gateEvery: 4800,
   // (Stone stairs between the plazas — the game's own jumps, painted as steps.)
-  jumps: [0.385, 0.43],
+  // (The second at 35.7 km: at 36.1 it stood in plaza 3's ramp, its kick cut from 21 m to ~15 — the code critic.)
+  jumps: [0.385, 0.425],
   rampH: 0.7,
   whoops: [],
   padEvery: 7500,

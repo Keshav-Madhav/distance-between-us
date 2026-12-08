@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import type { Course } from './course'
 import type { Obstacle } from './world'
 import { BARK, Mesh, ROCK, rng } from './forest'
-import { LC } from './terrain'
+import { groundH, LC } from './terrain'
 
 export type RuinKind = 'stela' | 'wall' | 'temple' | 'head' | 'pyramid' | 'gate'
 export interface Ruin {
@@ -14,8 +14,13 @@ export interface Ruin {
   /** Where on the course it stands (index), and how far across (the layout's lateral: x = px + tz·lat). */
   i: number; lat: number
   x: number; z: number; yaw: number; s: number
-  /** Its collisions: circles (x, z, radius, top above its foot). */
-  cols: [number, number, number, number][]
+  /** Its collisions: circles (x, z, radius, top and bottom over the ground there, that ground's height). */
+  cols: [number, number, number, number, number, number][]
+  /** And stepped boxes (pyramids, temples): its tiers (half x, half z, bottom, top — scale 1, local), its foot's ground. */
+  tiers?: [number, number, number, number][]
+  gy: number
+  /** How far from its middle anything of it reaches (m) — the collision's cull. */
+  rad: number
 }
 
 /** The ruins' creepers and moss crowns: coloured as the jungle's foliage (forest mask ≥ 0.75) but out of its sway — the
@@ -24,14 +29,30 @@ const VINE = 0.76
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
 const cyl = (r0: number, r1: number, h: number, n = 7) => new THREE.CylinderGeometry(r0, r1, h, n)
 
+/** A tapered segment from A to B (radius r0 at A, r1 at B): roots that bend, drape and wind. */
+function seg(M: Mesh, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, mask: number): void {
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length()
+  if (len < 0.01) return
+  const g = new THREE.CylinderGeometry(r1, r0, len, 5)
+  g.translate(0, len / 2, 0)
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()))
+  g.translate(a.x, a.y, a.z)
+  M.add(g, mask, 0, 0, 0)
+}
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+
 /** The kinds' shapes, in metres (foot at y 0, facing +z). */
 function stela(): THREE.BufferGeometry {
   const M = new Mesh()
-  M.add(box(7, 24, 2.4), ROCK, 0, 12, 0)
-  M.add(box(8.5, 3, 3.2), ROCK, 0, 25, 0)
+  // A monolith, its broad carved face to +z: a stepped crown, the carving a dark recessed panel, a round altar before it.
+  // (Edge-on to the approach and topped with a vine blob it read as a dead stump — the critic.)
+  M.add(box(7, 24, 2.6), ROCK, 0, 12, 0)
+  M.add(box(8.2, 2.4, 3.4), ROCK, 0, 25.2, 0)
+  M.add(box(6, 2.2, 3), ROCK, 0, 27.5, 0)
   M.add(box(9, 2, 4), ROCK, 0, 1, 0)
-  M.add(cyl(0.6, 0.9, 18, 5), BARK, 3.6, 9, 1.4, 1, 1, 1, 0.3)
-  M.add(new THREE.IcosahedronGeometry(3.2, 0), VINE, -2, 26.5, 0, 1.2, 0.5, 1)
+  M.add(box(4.6, 13, 0.5), BARK, 0, 13, 1.25)
+  M.add(cyl(3.6, 4, 2, 10), ROCK, 0, 1, 8)
+  M.add(new THREE.IcosahedronGeometry(1.8, 0), VINE, 2.6, 24.8, -0.6, 1.3, 0.6, 1)
   return M.geometry()
 }
 function wall(): THREE.BufferGeometry {
@@ -46,14 +67,19 @@ function wall(): THREE.BufferGeometry {
   M.add(box(10, 4, 9), ROCK, 22, 2, 8, 1, 1, 1, 0.5)
   return M.geometry()
 }
+/** The temple's tiers (half x, half z, bottom, top) at scale 1 — drawn and collided alike. */
+const TEMPLE_TIERS: [number, number, number, number][] = [0, 1, 2, 3].map((t) => [35 - t * 7, 30 - t * 6, t * 8, t * 8 + 8])
 function temple(): THREE.BufferGeometry {
   const M = new Mesh()
-  // Stepped tiers, a stair up the front, a shrine on top with its doorway; roots spilling over.
-  for (let t = 0; t < 4; t++) M.add(box(70 - t * 14, 8, 60 - t * 12), ROCK, 0, 4 + t * 8, 0)
+  // Stepped tiers, a stair up the front, a shrine on top with its doorway and a roof comb; roots spilling over.
+  for (const [hx, hz, y0, y1] of TEMPLE_TIERS) M.add(box(hx * 2, y1 - y0, hz * 2), ROCK, 0, (y0 + y1) / 2, 0)
   for (let k = 0; k < 8; k++) M.add(box(14, 4, 4), ROCK, 0, 2 + k * 4, 30 - k * 3.6)
   M.add(box(20, 14, 16), ROCK, 0, 39, -2)
-  M.add(box(7, 9, 1), ROCK, 0, 36.5, 6.2, 0.9, 1, 1)
+  M.add(box(7, 9, 1), BARK, 0, 36.5, 6.2, 0.9, 1, 1)
   M.add(box(24, 2.5, 19), ROCK, 0, 47, -2)
+  // The roof comb: a pierced crest standing over the shrine, what reads first from the line.
+  M.add(box(18, 14, 2.4), ROCK, 0, 55.5, -6)
+  M.add(box(4, 5, 2.6), BARK, -4.5, 56, -6); M.add(box(4, 5, 2.6), BARK, 4.5, 56, -6)
   for (let k = 0; k < 5; k++) M.add(cyl(0.9, 1.6, 26, 5), BARK, -26 + k * 12, 13, 22 - (k % 2) * 6, 1, 1, 1, 0.4 + k)
   for (let k = 0; k < 7; k++) M.add(new THREE.IcosahedronGeometry(6, 0), VINE, -24 + k * 8, 33 - (k % 3) * 8, -8 + (k % 2) * 14, 1.3, 0.7, 1.2)
   return M.geometry()
@@ -68,43 +94,96 @@ function head(): THREE.BufferGeometry {
   M.add(new THREE.IcosahedronGeometry(9, 0), VINE, 0, 28, -2, 1.6, 0.5, 1.4)
   return M.geometry()
 }
+/** The pyramid's tiers at scale 1: twelve of 13 m stepping in 11 m a side — ~50°, a pyramid, not the squat ziggurat a
+ *  27° stack of nine read as (a long wall beside you, a hump from afar). */
+const PYR_TIERS: [number, number, number, number][] = Array.from({ length: 12 }, (_, t) => [150 - t * 11, 140 - t * 10, t * 13, t * 13 + 13])
 function pyramid(): THREE.BufferGeometry {
-  const M = new Mesh()
-  // Nine tiers, 130 m: a stair up the face toward the line, the summit temple; creepers in the tiers' corners.
-  for (let t = 0; t < 9; t++) M.add(box(520 - t * 52, 13, 480 - t * 48), ROCK, 0, 6.5 + t * 13, 0)
-  for (let k = 0; k < 30; k++) M.add(box(58, 4.5, 7), ROCK, 0, 2 + k * 3.9, 236 - k * 7.4)
-  M.add(box(70, 34, 58), ROCK, 0, 134, -6)
-  M.add(box(22, 20, 2), ROCK, 0, 128, 23)
-  M.add(box(84, 6, 70), ROCK, 0, 154, -6)
-  for (let k = 0; k < 16; k++) M.add(new THREE.IcosahedronGeometry(14, 0), VINE, (k % 2 ? 1 : -1) * (230 - (k >> 1) * 24), 16 + (k >> 1) * 13, ((k * 37) % 5 - 2) * 40, 1.4, 0.6, 1.3)
-  for (let k = 0; k < 10; k++) M.add(cyl(2, 3.5, 60, 5), BARK, -200 + k * 44, 30, 220 - (k % 3) * 30, 1, 1, 1, 0.5 + k)
+  const M = new Mesh(), r = rng(71)
+  for (const [hx, hz, y0, y1] of PYR_TIERS) M.add(box(hx * 2, y1 - y0, hz * 2), ROCK, 0, (y0 + y1) / 2, 0)
+  // The stair, the hero: proud of the face by ~10 m, up its whole height to the temple, balustrades either side.
+  const steps = 40, top = 156
+  for (let k = 0; k < steps; k++) {
+    const y = (k + 0.5) * (top / steps), z = 150 - (k / steps) * 118
+    M.add(box(36, top / steps + 0.2, 8), ROCK, 0, y, z)
+    for (const sx of [-1, 1]) M.add(box(5, top / steps + 3, 8.4), ROCK, sx * 20.5, y + 1.5, z)
+  }
+  // The summit temple, its doorway to the stair, and a roof comb against the sky.
+  M.add(box(46, 30, 40), ROCK, 0, 171, -2)
+  M.add(box(12, 16, 1), BARK, 0, 164, 18.2)
+  M.add(box(52, 4, 46), ROCK, 0, 188, -2)
+  M.add(box(40, 34, 5), ROCK, 0, 207, -10)
+  for (let k = -1; k <= 1; k++) M.add(box(7, 9, 5.4), BARK, k * 12, 207, -10)
+  // Moss mats hanging over the tiers' lips (ragged, more toward the back and the corners), crowns on the high tiers.
+  for (let k = 0; k < 60; k++) {
+    const t = Math.floor(r() * 11), [hx, hz, , y1] = PYR_TIERS[t], side = Math.floor(r() * 4)
+    const along = (r() * 2 - 1) * (side < 2 ? hx : hz) * 0.85, w = 10 + r() * 22, h = 5 + r() * 9
+    const [x, z, ry] = side === 0 ? [along, -hz, 0] : side === 1 ? [along, hz, 0] : side === 2 ? [-hx, along, Math.PI / 2] : [hx, along, Math.PI / 2]
+    if (side === 1 && Math.abs(along) < 30) continue // (not over the stair)
+    M.add(box(w, h, 1.6), VINE, x, y1 - h / 2 + 0.8, z, 1, 1, 1, ry)
+  }
+  for (let k = 0; k < 14; k++) {
+    const t = 7 + Math.floor(r() * 4), [hx, hz, , y1] = PYR_TIERS[t]
+    M.add(new THREE.IcosahedronGeometry(7 + r() * 5, 0), VINE, (r() * 2 - 1) * hx * 0.8, y1 + 4, -hz * (0.3 + r() * 0.6), 1.3, 0.75, 1.2)
+  }
+  // Roots: bending chains down over the tiers' edges, diagonal, from the crowns.
+  for (let k = 0; k < 8; k++) {
+    const sx = k % 2 ? 1 : -1, x0 = sx * (20 + r() * 60)
+    let pnt = V(x0, 150 - r() * 20, -20 - r() * 40)
+    for (let j = 0; j < 9; j++) {
+      const t = Math.max(0, Math.min(11, Math.floor(pnt.y / 13))), [hx] = PYR_TIERS[t]
+      const nx = Math.max(-hx - 2, Math.min(hx + 2, pnt.x + sx * (8 + r() * 10)))
+      const nxt = V(nx, pnt.y - 14 - r() * 4, pnt.z - 6 - r() * 6)
+      seg(M, pnt, nxt, 2.6 - j * 0.15, 2.4 - j * 0.15, BARK)
+      pnt = nxt
+      if (pnt.y < 4) break
+    }
+  }
   return M.geometry()
 }
+/** The gate's pillars at scale 1: battered and stepped (half widths, bottom, top), centred PILLAR_C out — their inner
+ *  faces where the slim ones' were (the clear span kept). (40 m square and 225 m tall, 5.6 : 1, they read as posts.) */
+const PILLAR_TIERS: [number, number, number][] = [[45, 0, 60], [40, 60, 130], [35, 130, 190], [31, 190, 226]]
 function gate(): THREE.BufferGeometry {
-  const M = new Mesh()
-  // Two pillars 400 m apart (GATE_PILLAR), 225 m tall, a lintel; fig roots split and bind them, creepers hang from the lintel. (At
-  // 115 m, under the field of view Mach 8 opens, a gate a kilometre off was a low table.)
+  const M = new Mesh(), r = rng(57)
   for (const sx of [-1, 1]) {
-    const P = sx * GATE_PILLAR
-    M.add(box(40, 225, 40), ROCK, P, 112.5, 0)
-    M.add(box(50, 14, 50), ROCK, P, 7, 0)
-    M.add(box(48, 10, 48), ROCK, P, 150, 0)
-    for (let k = 0; k < 8; k++) M.add(cyl(2.6, 5.5, 215, 6), BARK, P + Math.cos(k * 0.8) * 23, 107, Math.sin(k * 0.8) * 23, 1, 1, 1, k * 0.7)
+    const P = sx * PILLAR_C
+    // (The left one split: its upper part shifted, a root in the crack.)
+    PILLAR_TIERS.forEach(([hw, y0, y1], t) => M.add(box(hw * 2, y1 - y0, hw * 2), ROCK, P + (sx < 0 && t >= 2 ? 4 : 0), (y0 + y1) / 2, sx < 0 && t >= 2 ? -3 : 0))
+    M.add(box(96, 8, 96), ROCK, P, 4, 0)
+    // A strangler fig: roots from the crowns on the lintel draping over it and winding down the pillar, splitting near the
+    // foot and flaring into buttresses. (Eight straight cylinders read as fluting.)
+    for (let k = 0; k < 6; k++) {
+      let a = (k / 6) * Math.PI * 2 + r()
+      let pnt = V(P + Math.cos(a) * 40, 250, Math.sin(a) * 40 * 0.6)
+      for (let j = 0; j < 10; j++) {
+        const y = 250 - (j + 1) * 25, hw = (PILLAR_TIERS.find(([, y0, y1]) => y >= y0 && y < y1) ?? PILLAR_TIERS[0])[0] + 3
+        a += 0.45 + r() * 0.25
+        const flare = j >= 8 ? 1 + (j - 7) * 0.45 : 1
+        const nxt = V(P + Math.cos(a) * hw * 1.05 * flare, Math.max(0, y), Math.sin(a) * hw * 1.05 * flare)
+        seg(M, pnt, nxt, 3.6 - j * 0.12, 3.4 - j * 0.12 + (j >= 8 ? 1 : 0), BARK)
+        pnt = nxt
+      }
+    }
+    for (let k = 0; k < 3; k++) M.add(new THREE.IcosahedronGeometry(18 + r() * 8, 1), VINE, P + (r() - 0.5) * 50, 278 + r() * 12, (r() - 0.5) * 30, 1.4, 0.7, 1.2)
   }
-  // The city wall it stands in, out into the trees each side: ragged, root-split, broken low here and there (but solid —
-  // GATE_WALL: the only way on is through the gate).
-  const r = rng(57)
-  for (const sx of [-1, 1]) for (let k = 0; k < 58; k++) {
-    const x = sx * (GATE_PILLAR + 25 + k * 9.2), h = (k % 9 === 4 ? 9 : 22) + r() * 16 // (k < 58: out to GATE_WALL)
-    M.add(box(9.4, h, 14), ROCK, x, h / 2, (r() - 0.5) * 2)
-    if (r() < 0.3) M.add(cyl(1.4, 2.6, h + 10, 5), BARK, x + (r() - 0.5) * 6, (h + 10) / 2, 7.5, 1, 1, 1, r() * 3)
-    if (r() < 0.35) M.add(new THREE.IcosahedronGeometry(5.5, 0), VINE, x, h + 1, 0, 1.4, 0.55, 1.2)
+  // The city wall it stands in, out into the trees each side: tall by the gate (45–60 m), stepping down outward, ragged,
+  // root-split, broken low here and there (but solid — GATE_WALL: the only way on is through the gate).
+  for (const sx of [-1, 1]) for (let k = 0; k < 53; k++) {
+    const d = PILLAR_C + 50 + k * 9.2, base = Math.max(22, 58 - (d - PILLAR_C - 50) * 0.09)
+    const x = sx * d, h = (k % 9 === 4 ? base * 0.35 : base) + r() * 12
+    M.add(box(9.4, h, 16), ROCK, x, h / 2, (r() - 0.5) * 2)
+    if (r() < 0.25) M.add(cyl(1.6, 3, h + 10, 5), BARK, x + (r() - 0.5) * 6, (h + 10) / 2, 8.5, 1, 1, 1, r() * 3)
+    if (r() < 0.3) M.add(new THREE.IcosahedronGeometry(6, 0), VINE, x, h + 1, 0, 1.4, 0.55, 1.2)
   }
-  M.add(box(2 * GATE_PILLAR + 80, 32, 44), ROCK, 0, 240, 0)
-  M.add(box(2 * GATE_PILLAR + 50, 12, 38), ROCK, 0, 262, 0)
-  // (Creepers as hanging clumps of leaves, not stems: thin ones read as cables strung under the lintel.)
-  for (let k = 0; k < 25; k++) for (let j = 0, n = 2 + (k % 4); j < n; j++) M.add(new THREE.IcosahedronGeometry(4.5 - j * 0.6, 0), VINE, -180 + k * 15, 218 - j * 13, 9 * ((k % 3) - 1), 1, 1.6, 1)
-  for (let k = 0; k < 11; k++) M.add(new THREE.IcosahedronGeometry(13, 0), VINE, -200 + k * 40, 272, 0, 1.4, 0.6, 1.2)
+  // The lintel, its far corner broken away.
+  M.add(box(2 * PILLAR_C + 40, 32, 46), ROCK, -8, 242, 0)
+  M.add(box(2 * PILLAR_C, 12, 40), ROCK, -14, 264, 0)
+  M.add(box(40, 18, 40), ROCK, PILLAR_C + 18, 236, 4, 1, 1, 1, 0.4)
+  // Creepers: few, big, uneven, clumped by the pillars.
+  for (let k = 0; k < 14; k++) {
+    const sx = k % 2 ? 1 : -1, x = sx * (PILLAR_C - 40 - r() * 70), len = 10 + r() * 70
+    for (let j = 0; j * 9 < len; j++) M.add(new THREE.IcosahedronGeometry(6.5 - j * 0.35, 0), VINE, x + (r() - 0.5) * 4, 224 - j * 9, (r() - 0.5) * 12, 1.1, 1.5, 1.1)
+  }
   return M.geometry()
 }
 export const RUIN_GEO: Record<RuinKind, () => THREE.BufferGeometry> = { stela, wall, temple, head, pyramid, gate }
@@ -114,7 +193,10 @@ export const RUIN_GEO: Record<RuinKind, () => THREE.BufferGeometry> = { stela, w
  *  wide). Each stands in its wall, GATE_WALL out from its middle either side: past the forest's edge on both sides. */
 export const LC_GATES: [number, number][] = [[60000, 0], [64500, 140], [69000, -140]]
 // (400 m between the pillars: at 350 the field at a hard level, Mach 12 by then, bumped wheel to wheel through it.)
-export const GATE_PILLAR = 200, GATE_WALL = 760
+export const GATE_WALL = 760
+/** The pillars' centres (m from the gate's middle): battered, 90 m at the foot, their inner faces at 210 — a 420 m
+ *  opening. (At 360 the pack at Mach 11 still bumped wheel to wheel through it, and a rival spun into the next gate.) */
+export const PILLAR_C = 255
 
 /** The city on the course: deterministic (the course's seed), every piece clear of the racing corridor but the gates. */
 export function layoutRuins(c: Course, seed: number): Ruin[] {
@@ -122,17 +204,25 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
   // (Every piece in the forest's clearing or its own — ruinOff below fells the trees round it — and clear of the field's
   //  corridor as the AI flies it: ±300 m outside the causeway, the drift in a bend included.)
   const at = (zW: number): number => { let i = c.startI; while (i < c.n - 1 && c.pz[i] < zW) i++; return i }
-  const put = (kind: RuinKind, i: number, lat: number, s: number, yawOff = 0) => {
+  const finish = (R: Omit<Ruin, 'rad' | 'gy'>): Ruin => {
+    let rad = 0
+    for (const [cx, cz, cr] of R.cols) rad = Math.max(rad, Math.hypot(cx - R.x, cz - R.z) + cr)
+    if (R.tiers) for (const [hx, hz] of R.tiers) rad = Math.max(rad, Math.hypot(hx, hz) * R.s)
+    return { ...R, gy: groundH(R.x, R.z), rad }
+  }
+  const circ = (x: number, z: number, cr: number, top: number, bot = -1e9): [number, number, number, number, number, number] => [x, z, cr, top, bot, groundH(x, z)]
+  /** `face`: 'line' — its front to the course; 'back' — to the field coming up the course (the causeway's stelae). */
+  const put = (kind: RuinKind, i: number, lat: number, s: number, yawOff = 0, face: 'line' | 'back' = 'line') => {
     const [tx, tz] = c.tangent(i), x = c.px[i] + tz * lat, z = c.pz[i] - tx * lat
-    // (Facing the line: its +z toward the course.)
-    const yaw = Math.atan2(-tz * Math.sign(lat), tx * Math.sign(lat)) + yawOff
-    const cols: [number, number, number, number][] = []
-    if (kind === 'stela') cols.push([x, z, 5 * s, 28 * s])
-    else if (kind === 'head') cols.push([x, z, 17 * s, 30 * s])
-    else if (kind === 'temple') cols.push([x, z, 36 * s, 50 * s])
-    else if (kind === 'pyramid') cols.push([x, z, 250 * s, 160 * s])
-    else if (kind === 'wall') { const ca = Math.cos(yaw), sa = Math.sin(yaw); for (let k = -3; k <= 3; k++) cols.push([x + ca * k * 9 * s, z - sa * k * 9 * s, 6 * s, 18 * s]) }
-    out.push({ kind, i, lat, x, z, yaw, s, cols })
+    const yaw = (face === 'back' ? Math.atan2(-tx, -tz) : Math.atan2(-tz * Math.sign(lat), tx * Math.sign(lat))) + yawOff
+    const cols: Ruin['cols'] = []
+    let tiers: Ruin['tiers']
+    if (kind === 'stela') cols.push(circ(x, z, 5 * s, 28 * s))
+    else if (kind === 'head') cols.push(circ(x, z, 17 * s, 30 * s))
+    else if (kind === 'temple') tiers = TEMPLE_TIERS
+    else if (kind === 'pyramid') tiers = PYR_TIERS
+    else if (kind === 'wall') { const ca = Math.cos(yaw), sa = Math.sin(yaw); for (let k = -3; k <= 3; k++) cols.push(circ(x + ca * k * 9 * s, z - sa * k * 9 * s, 6 * s, 18 * s)) }
+    out.push(finish({ kind, i, lat, x, z, yaw, s, cols, tiers }))
   }
   // The outskirts (2–14 km): fallen walls, lone stelae, a head — rarer, then commoner.
   // (Every 500-1000 m from 2.5 km, a side or both — the first ones lone, by 10 km a street's worth.)
@@ -141,32 +231,42 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
     const kind: RuinKind = roll < 0.45 ? 'wall' : roll < 0.85 ? 'stela' : 'head'
     if (r() < 0.25 + 0.55 * (zW / 13600)) put(kind, at(zW + r() * 200), side * (400 + r() * 110), 1.3 + r() * 0.8, (r() - 0.5) * 0.8)
   }
-  // The causeway: stelae either side every ~600 m, standing in the swamp — 50 m monoliths (at Mach 8 a 24 m one was a
-  // speck you never saw).
-  for (let zW = LC.cw0 + 200; zW < LC.cw1; zW += 600) for (const side of [-1, 1]) put('stela', at(zW), side * 200, 2.1)
-  // The plazas: temples round their edges, walls between.
+  // Its skyline: temple tops, 130–150 m, 0.7–1.2 km out, breaking the canopy ahead of you from kilometres off — the city
+  // before you reach it. (Ruins 400–510 m out behind four rows of trunks never showed: the outskirts read as forest.)
+  for (const [zW, lat, s] of [[4200, -820, 2.7], [6900, 1050, 3.0], [8800, -700, 2.6], [10600, 900, 2.9], [12700, -1100, 3.0]]) put('temple', at(zW), lat, s)
+  // And on the straight into the causeway (10–14 km) the colossal head and a run of wall close by, ~260 m out.
+  put('head', at(11300), 265, 2.0)
+  for (const zW of [12300, 12900, 13500]) put('wall', at(zW), -262, 1.5, Math.PI / 2)
+  // The causeway: stelae either side every ~600 m, standing in the swamp — 50 m monoliths, their carved faces to the
+  // field coming up it. (Edge-on, they read as stumps.)
+  for (let zW = LC.cw0 + 200; zW < LC.cw1; zW += 600) for (const side of [-1, 1]) put('stela', at(zW), side * 200, 2.1, (r() - 0.5) * 0.3, 'back')
+  // The plazas: temples round their edges — big, 105–135 m to their combs — walls between.
   for (const [z0, z1, hx] of LC.plazas) {
-    for (let zW = z0 + 200; zW < z1; zW += 560) for (const side of [-1, 1]) if (r() < 0.8) put('temple', at(zW), side * (hx + 70 + r() * 40), 1.2 + r() * 0.5)
+    for (let zW = z0 + 200; zW < z1; zW += 560) for (const side of [-1, 1]) if (r() < 0.8) put('temple', at(zW), side * (hx + 110 + r() * 50), 2.2 + r() * 0.6)
     for (const side of [-1, 1]) put('wall', at(z1 + 600), side * (hx + 40), 1.2, Math.PI / 2)
   }
-  // The great pyramid: beside the line, its stair toward it.
-  // (×2.5 — 390 m, its base 1.3 km: Mach 8's field of view made a 150 m one a hump on the horizon till you were on it.)
-  // Its lesser twin across the line, further on: the two frame the way like a gate from kilometres off, their near
-  // faces ~250 and ~330 m out (the field: ≤ 120 m there).
-  put('pyramid', at(49000), 900, 2.5)
-  put('pyramid', at(50600), -760, 1.7)
+  // The court before the pyramids: an avenue of paired stelae, a beat every 400 m.
+  for (let zW = 44700; zW < 48000; zW += 400) for (const side of [-1, 1]) put('stela', at(zW), side * 200, 2.1, 0, 'back')
+  // The great pyramid and its lesser twin, either side of the way within a few hundred metres of each other — two peaks
+  // and the line between (the twin 1.6 km on never framed it); their near faces ~250 and ~330 m out (the field: ≤ 120).
+  put('pyramid', at(49000), 625, 2.5)
+  put('pyramid', at(49400), -645, 2.1)
   put('temple', at(46800), -470, 1.3)
-  put('head', at(50200), -400, 1.4)
+  // (The head stood inside the twin's first tiers.)
+  put('head', at(46200), -430, 1.4)
   // The root gates: across the line (its middle on the line, square to it).
   for (const [zW, off] of LC_GATES) {
     const i = at(zW), [tx, tz] = c.tangent(i)
-    const cols: [number, number, number, number][] = []
+    const cols: Ruin['cols'] = []
+    const P = (l: number): [number, number] => [c.px[i] + tz * l, c.pz[i] - tx * l]
     for (const sd of [-1, 1]) {
-      const pl = off + sd * GATE_PILLAR
-      cols.push([c.px[i] + tz * pl, c.pz[i] - tx * pl, 25, 250])
-      for (let d = GATE_PILLAR + 37; d <= GATE_WALL; d += 16) { const l = off + sd * d; cols.push([c.px[i] + tz * l, c.pz[i] - tx * l, 10, 40]) }
+      cols.push(circ(...P(off + sd * PILLAR_C), 45, 226))
+      for (let d = PILLAR_C + 50; d <= GATE_WALL; d += 16) cols.push(circ(...P(off + sd * d), 10, 70))
     }
-    out.push({ kind: 'gate', i, lat: off, x: c.px[i] + tz * off, z: c.pz[i] - tx * off, yaw: Math.atan2(tx, tz), s: 1, cols })
+    // (The lintel: solid in the air too — FREE ROAM flew through it.)
+    for (let l = -PILLAR_C; l <= PILLAR_C; l += 25) cols.push(circ(...P(off + l), 23, 268, 226))
+    const [gx, gz] = P(off)
+    out.push(finish({ kind: 'gate', i, lat: off, x: gx, z: gz, yaw: Math.atan2(tx, tz), s: 1, cols }))
   }
   // The way out (70–84 km): a few walls and stelae, thinning. (480 m out: the field swings ~390 m wide in its bend at
   // a hard level.)
@@ -175,7 +275,8 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
 }
 
 /** The ground each ruin clears (centre, radius): no tree of the forest's stands in it. */
-const FOOT_R: Record<RuinKind, number> = { stela: 30, wall: 60, temple: 75, head: 45, pyramid: 330, gate: 0 }
+// (Pyramids: their new base, ~300 × 280 at scale 1. A gate: its opening and pillars — crowns stood in gates 2 and 3.)
+const FOOT_R: Record<RuinKind, number> = { stela: 30, wall: 60, temple: 75, head: 45, pyramid: 220, gate: 300 }
 /** true where a tree of radius r would stand in a ruin's clearing (a grid of 1 km cells — called per tree placed). */
 export function ruinOff(ruins: Ruin[]): (x: number, z: number, r: number) => boolean {
   const cell = new Map<string, Ruin[]>(), key = (a: number, b: number) => a + ',' + b
@@ -209,58 +310,88 @@ export class RuinClearings {
     if ((x - this.lx) ** 2 + (z - this.lz) ** 2 < 150 * 150) return
     this.lx = x; this.lz = z
     for (const c of this.list) c.d = (c.x - x) ** 2 + (c.z - z) ** 2
-    const near = this.list.slice().sort((a, b) => a.d - b.d)
-    this.out.forEach((v, k) => { const c = near[k]; if (c) v.set(c.x, c.z, c.r, 0); else v.set(0, 0, 0, 0) })
+    // (Sorted in place, no copy: this runs every few frames at Mach 10.)
+    this.list.sort((a, b) => a.d - b.d)
+    this.out.forEach((v, k) => { const c = this.list[k]; if (c) v.set(c.x, c.z, c.r, 0); else v.set(0, 0, 0, 0) })
   }
 }
 
-/** The ruins' collisions (World.near's hook). */
-export function ruinsNear(ruins: Ruin[], groundY: (x: number, z: number) => number, x: number, z: number, y: number, range: number, out: Obstacle[], n: number): number {
+/** The ruins' collisions (World.near's hook): circles where they stand (each tested at its own ground, between its
+ *  bottom and top), and the stepped boxes of pyramids and temples — the tier at the craft's height, its nearest face.
+ *  (One cylinder each, a pyramid let you through its first tier's ends and stopped you in the air ~365 m off its top.) */
+export function ruinsNear(ruins: Ruin[], x: number, z: number, y: number, range: number, out: Obstacle[], n: number): number {
+  const push = (ox: number, oz: number, cr: number) => {
+    let o = out[n]
+    if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
+    o.x = ox; o.z = oz; o.cr = cr; o.big = cr > 30; o.wall = false; o.fixedI = -1
+    n++
+  }
   for (const R of ruins) {
-    if (Math.abs(x - R.x) > 700 || Math.abs(z - R.z) > 700) continue
-    for (const [cx, cz, cr, top] of R.cols) {
+    const rr = R.rad + range
+    if ((x - R.x) ** 2 + (z - R.z) ** 2 > rr * rr) continue
+    for (const [cx, cz, cr, top, bot, gy] of R.cols) {
       if ((x - cx) ** 2 + (z - cz) ** 2 > (range + cr) ** 2) continue
-      if (y - groundY(cx, cz) > top) continue
-      let o = out[n]
-      if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-      o.x = cx; o.z = cz; o.cr = cr; o.big = cr > 30; o.wall = false; o.fixedI = -1
-      n++
+      const h = y - gy
+      if (h > top || h < bot) continue
+      push(cx, cz, cr)
+    }
+    if (R.tiers) {
+      const h = (y - R.gy) / R.s, T = R.tiers.find(([, , y0, y1]) => h >= y0 && h < y1)
+      if (!T) continue
+      const ca = Math.cos(R.yaw), sa = Math.sin(R.yaw), dx = x - R.x, dz = z - R.z
+      const lx = (dx * ca - dz * sa) / R.s, lz = (dx * sa + dz * ca) / R.s, hx = T[0], hz = T[1]
+      let qx = Math.max(-hx, Math.min(hx, lx)), qz = Math.max(-hz, Math.min(hz, lz))
+      if (qx === lx && qz === lz) {
+        // (Inside: a point just behind you from the nearest face, so the push is out through it.)
+        if (hx - Math.abs(lx) < hz - Math.abs(lz)) { qx = lx - Math.sign(lx) * 4 / R.s; qz = lz } else { qz = lz - Math.sign(lz) * 4 / R.s; qx = lx }
+      }
+      const wx = R.x + (qx * ca + qz * sa) * R.s, wz = R.z + (-qx * sa + qz * ca) * R.s
+      if ((x - wx) ** 2 + (z - wz) ** 2 < (range + 8) ** 2) push(wx, wz, 8)
     }
   }
   return n
 }
 
-/** The city as drawn: one static mesh per kind, every piece baked in where it stands. (Not instanced: the landform
- *  material sinks an instance into the ground 1.5-3.6 km out — the tiled clutter's fade — and the pyramid, the gates
- *  and the temples are meant to be seen from kilometres off.) */
+/** The city as drawn: static meshes, every piece baked in where it stands — one per kind per ~6 km of course, so each
+ *  is culled (and kept out of the shadow's passes) when out of view. (Not instanced: the landform material sinks an
+ *  instance 1.5–3.6 km out — the tiled clutter's fade — and the pyramids, gates and temples are meant to be seen from
+ *  kilometres off.) Each vertex of a wall, gate, stela or head stands on the ground under it — on a slope a whole piece
+ *  set at its middle's height floated metres clear; the pyramids stand on their own level courts (terrain.ts LC.pads). */
 export class RuinsView {
   readonly meshes: THREE.Mesh[] = []
   constructor(scene: THREE.Scene, mat: THREE.Material, ruins: Ruin[], groundY: (x: number, z: number) => number) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
-    const nm = new THREE.Matrix3()
-    for (const kind of Object.keys(RUIN_GEO) as RuinKind[]) {
-      const list = ruins.filter((R) => R.kind === kind)
-      if (!list.length) continue
-      const g0 = RUIN_GEO[kind](), P0 = g0.attributes.position.array as Float32Array, N0 = g0.attributes.normal.array as Float32Array
+    const nm = new THREE.Matrix3(), v = new THREE.Vector3()
+    const gCache = new Map<number, number>()
+    const gAt = (x: number, z: number) => { const k = Math.round(x / 4) * 100003 + Math.round(z / 4); let g = gCache.get(k); if (g === undefined) gCache.set(k, (g = groundY(x, z))); return g }
+    const groups = new Map<string, Ruin[]>()
+    for (const R of ruins) { const k = R.kind + ':' + Math.floor(R.z / 6000); const l = groups.get(k); if (l) l.push(R); else groups.set(k, [R]) }
+    const geos = new Map<RuinKind, THREE.BufferGeometry>()
+    for (const [key, list] of groups) {
+      const kind = key.split(':')[0] as RuinKind
+      let g0 = geos.get(kind)
+      if (!g0) geos.set(kind, (g0 = RUIN_GEO[kind]()))
+      const P0 = g0.attributes.position.array as Float32Array, N0 = g0.attributes.normal.array as Float32Array
       const C0 = g0.attributes.aCrev.array as Float32Array, nv = P0.length / 3
       const P = new Float32Array(P0.length * list.length), N = new Float32Array(P.length), C = new Float32Array(nv * list.length)
-      const v = new THREE.Vector3()
+      const follow = kind !== 'pyramid'
       list.forEach((R, k) => {
         // (Sunk a little: ruins settle, and on a slope no corner floats.)
-        p.set(R.x, groundY(R.x, R.z) - 1.5 * R.s, R.z)
+        const g = R.gy
+        p.set(R.x, g - 1.5 * R.s, R.z)
         q.setFromAxisAngle(up, R.yaw)
         s.setScalar(R.s)
         m.compose(p, q, s)
         nm.getNormalMatrix(m)
         for (let i = 0; i < nv; i++) {
           v.set(P0[i * 3], P0[i * 3 + 1], P0[i * 3 + 2]).applyMatrix4(m)
+          if (follow) v.y += gAt(v.x, v.z) - g
           P[(k * nv + i) * 3] = v.x; P[(k * nv + i) * 3 + 1] = v.y; P[(k * nv + i) * 3 + 2] = v.z
           v.set(N0[i * 3], N0[i * 3 + 1], N0[i * 3 + 2]).applyMatrix3(nm).normalize()
           N[(k * nv + i) * 3] = v.x; N[(k * nv + i) * 3 + 1] = v.y; N[(k * nv + i) * 3 + 2] = v.z
         }
         C.set(C0, k * nv)
       })
-      g0.dispose()
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.BufferAttribute(P, 3))
       g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
@@ -271,5 +402,6 @@ export class RuinsView {
       scene.add(mesh)
       this.meshes.push(mesh)
     }
+    for (const g0 of geos.values()) g0.dispose()
   }
 }

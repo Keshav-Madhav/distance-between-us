@@ -451,6 +451,9 @@ export const LC = {
   // the great pyramid at lat 900, its base 1.3 km, its twin at −760: the court runs past their far sides — trees
   // beside them in front hid them).
   fore: [44500, 51300, -1450, 1600] as [number, number, number, number],
+  // The pyramids' level courts (x, z, radius flat, radius to the natural ground, level): a stepped pyramid on a slope
+  // floated ~9 m at its corners (the code critic). (lostcity.ts: the great at lat 625 by 49 km, the twin −645 by 49.4.)
+  pads: [[625, 49000, 560, 780, 2.0], [-645, 49400, 470, 680, 2.0]] as [number, number, number, number, number][],
   // Plazas: z from, z to, half-width, level (m) — the last, before the pyramid, the highest.
   plazas: [[30000, 31600, 380, 1.5], [33400, 35000, 420, 3.0], [36800, 38600, 460, 4.5], [41000, 44500, 520, 6.0]] as [number, number, number, number][],
 }
@@ -478,6 +481,10 @@ function lcH(x: number, z: number, h: number): number {
   }
   for (const [z0, z1, hx, lv] of LC.plazas) {
     const m = smooth(z0 - 300, z0, z) * (1 - smooth(z1, z1 + 300, z)) * (1 - smooth(hx, hx + 160, ax))
+    if (m > 0) h += (lv - h) * m
+  }
+  for (const [px, pz, r0, r1, lv] of LC.pads) {
+    const m = 1 - smooth(r0, r1, Math.hypot(x - px, z - pz))
     if (m > 0) h += (lv - h) * m
   }
   return h
@@ -808,6 +815,7 @@ ${LOSTC ? `{
       h = h * (1.0 - 0.75 * sw) - ${LC.swampSink.toFixed(2)} * sw + ${(LC.cwH + LC.swampSink).toFixed(2)} * tp;
     }
     ${LC.plazas.map(([z0, z1, hx, lv]) => `{ float m = smoothstep(${(z0 - 300).toFixed(1)}, ${z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${z1.toFixed(1)}, ${(z1 + 300).toFixed(1)}, p.y)) * (1.0 - smoothstep(${hx.toFixed(1)}, ${(hx + 160).toFixed(1)}, ax)); h += (${lv.toFixed(2)} - h) * m; }`).join('\n    ')}
+    ${LC.pads.map(([px, pz, r0, r1, lv]) => `{ float m = 1.0 - smoothstep(${r0.toFixed(1)}, ${r1.toFixed(1)}, length(p - vec2(${px.toFixed(1)}, ${pz.toFixed(1)}))); h += (${lv.toFixed(2)} - h) * m; }`).join('\n    ')}
   }` : ''}
     // (The lakes before the gorge's land, as in the JS: the land stands on whatever the ground is.)
   h = lakeApply(p, h);
@@ -830,6 +838,8 @@ float lcClear(vec2 p) {
 // LOST CITY's stone underfoot: 1 on the causeway's top, the plazas and the ceremonial way between them (to the pyramid's
 // foot); 0.6 on the causeway's revetted sides; 0 elsewhere.
 float lcPaveG(vec2 p) {
+  // (Nothing of the city's stone out here: ~24 smoothsteps on every ground pixel 50 km from it — the code critic.)
+  if (abs(p.x) > 1900.0 || p.y < ${(LC.cw0 - 1000).toFixed(1)} || p.y > ${(LC.fore[1] + 300).toFixed(1)}) return 0.0;
   float ax = abs(p.x);
   float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
   float k = al * (1.0 - smoothstep(${(LC.cwW - 4).toFixed(1)}, ${(LC.cwW + 2).toFixed(1)}, ax));
