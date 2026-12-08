@@ -1420,6 +1420,24 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
         }
         alb *= 0.72;
+        #ifdef CFOREST
+        // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
+        // moor — tussock gold-green, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
+        // cloud sea read as a car park.)
+        {
+          float mk = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 250).toFixed(1)}, vW.y);
+          float hk = smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y);
+          if (mk > 0.0) {
+            float tu = fbmT(p * 0.045 + 3.0), cu = smoothstep(0.52, 0.68, fbmT(p * 0.011 + 9.0));
+            vec3 moss = mix(vec3(0.07, 0.12, 0.045), vec3(0.11, 0.16, 0.06), tu) * 0.72;
+            vec3 turf = mix(vec3(0.27, 0.24, 0.11), vec3(0.17, 0.2, 0.08), tu);
+            turf = mix(turf, vec3(0.1, 0.16, 0.06), cu * 0.7);
+            turf = mix(turf, vec3(0.31, 0.3, 0.28) * (0.8 + 0.3 * tu), smoothstep(0.78, 0.6, n.y)) * 0.72;
+            alb = mix(alb, moss, mk * (1.0 - hk) * 0.75);
+            alb = mix(alb, turf, hk);
+          }
+        }
+        #endif
         #ifdef LOSTC
         // LOST CITY's paving (terrain.ts lcPaveG): limestone laid in long courses along the way — the courses' joints run
         // with you (they read as paving at any speed, converging ahead), the joints across them staggered course by
@@ -2064,6 +2082,19 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
           n = vNw;
           alb = mix(vec3(0.03, 0.06, 0.025), vec3(0.075, 0.06, 0.045), smoothstep(0.0, 25.0, vW.y)) * (0.7 + 0.5 * hash12(floor(vW.xz) + floor(vW.y * 0.3)));
         }
+        #ifdef CFOREST
+        // CLOUD FOREST: in and near the cloud the crowns paler and greyer, hung with moss — beard-lichen in streaks down
+        // their undersides — and the trunks wrapped in it.
+        {
+          float mk = smoothstep(${(CF.base - 250).toFixed(1)}, ${(CF.base + 150).toFixed(1)}, vW.y);
+          if (mk > 0.0) {
+            float beard = smoothstep(0.5, 0.8, hash12(floor(vW.xz * 0.7))) * smoothstep(0.25, -0.5, vUp);
+            vec3 pale = alb * 1.35 + vec3(0.03, 0.04, 0.02);
+            alb = mix(alb, mix(pale, vec3(0.17, 0.21, 0.13), beard * 0.85), mk);
+            if (vTrunk > 0.5) alb = mix(alb, vec3(0.12, 0.16, 0.075) * (0.8 + 0.4 * hash12(floor(vW.xz * 2.0) + floor(vW.y))), mk * 0.85);
+          }
+        }
+        #endif
         float sun = max(dot(n, SUN_DIR), 0.0) * (vTrunk > 0.5 ? 0.35 : 1.0);
         #ifdef CFOREST
         sun *= uSunK;
