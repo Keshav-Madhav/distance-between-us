@@ -65,3 +65,29 @@ Result: 1–2 crashes a race (6–7 before) and the field within 4–8 s at the 
 - **Modes:** `C=flashflood node tools/bughunt.mjs 5417`. Boot, race, TIME TRIAL, DUEL, both extreme levels and
   ghost plus replay all pass.
 - **Frame cost** (frozen frame, T=36): 6.19 ms on HIGH, against MISTRIVER's 6.51.
+
+## Round 2 (critics, 2026-12-09)
+
+Art critic: 5.5/10 — round 1's breakages fixed (the water's value, the lens puffs, the grey wall), the dry line taught; but
+the water no mirror (a sand flat with road paint), your own craft never touching it, the rain the speed lines every
+course has, the Mach 6 white-out four times a race. Code critic: every level clean of wrecks and deterministic — but the
+IDEAL drove 18.4 s of 37.9 in the water (15.6 s with a dry lane in its own corridor: the RACING LINE, ROGUE, the medals
+and the AI's 1.64× all on a soft IDEAL), the grid converging and spinning at the start, pile-ups on one dry lane, the AI
+riding the waterline, respawns in the deepest water. What changed:
+
+- **A mirror in the water** (HIGH): YAKOU's and BLACK ICE's planar mirror at the flood's level under the camera, each
+  frame — the forest walls and the gates' posts in it, shimmering with the ripples; only the gates, the crafts and the
+  canopy drawn into it; more of the reflection at a grazing angle far off, the near water brown.
+- **No road paint:** foam soft, broken, gone by ~500 m, no second line; scum the mud's own colour; wakes ≤110 m, feathered,
+  the trail churned, none within ~40 m of the camera; the water's streaks ≤ 1:4 and faded far off (a bow-tie smear).
+- **Spray** you see: faded only right at the lens, from mid-hull, in clumps lighter at the top (made visible, fine streaks
+  along the throw read as radial speed lines).
+- **Rain** streaks ≤ 2.5 m, the near ones fainter, on their own layer (not in the mirror).
+- **HUD:** IN WATER and the ochre Mach with hysteresis; the Mach 6 barrier once a race and never in the water.
+- **The field:** each racer's dry lane from its own grid lane; lanes scored with a 50 m margin from the water; in a dry
+  band narrower than 300 m each racer its own slot, the weave scaled to it; respawns on the driest lane within ±250 m.
+  NORMAL 0 spins / crashes / misses (band off).
+- **The solver** plans round the water (core.js: each leg's length × its mean depth by when it gets there): IDEAL
+  **32.32 s** (was 37.90) — 8.0 s in the water (was 18.4), 2.4 s deep (was 9.4); ROGUE 29.82 s; AI 0.38 (NORMAL 52.98).
+- **Still open:** rain curtains ahead and a darkening sky, set pieces that show the level (a stilt village, a bridge),
+  the gate posts as flood gauges, the props in view; with the rubber band on, NORMAL still has 2 spins and a miss.
