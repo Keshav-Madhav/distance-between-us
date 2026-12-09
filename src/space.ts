@@ -174,7 +174,10 @@ export const SPACE_FN = /* glsl */ `
         }
         // The ground seen from up here: world (x, z) by the azimuthal-equidistant map about the camera.
         vec2 sptoWorld(vec3 n) {
-          float th = acos(clamp(n.y, -1.0, 1.0));
+          // (atan of the two sides, not acos(n.y): just under the camera n.y is ~1, where float32 acos resolves only ~3.5e-4
+          //  rad — the ground below quantized into ~2 km blocks, stair-stepped, as the world faded in under a dive (RE-ENTRY's
+          //  handover — the art critic's "ugliest thing in the race").)
+          float th = atan(length(n.xz), n.y);
           vec2 dir = length(n.xz) > 1e-6 ? normalize(n.xz) : vec2(0.0);
           return uSpCamXZ + dir * th * SP_R * 1000.0;
         }

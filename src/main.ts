@@ -4654,7 +4654,7 @@ function updateSpace(realDt = 1 / 60): void {
   // (CLOUD FOREST: the deck is its cloud sea's top, always there — world.ts puts it at the slab's top.)
   // (RE-ENTRY: the deck only as you come down near it — from 10–25 km it lay on the planet's own clouds as a white island
   //  with dithered steps: two cloud looks at once, the art critic.)
-  const deckK = CFOREST && !spaceOff ? 1 : upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) * (course.def.air?.model ? 1 - THREE.MathUtils.smoothstep(alt, 5000, 9000) : 1) : 0
+  const deckK = CFOREST && !spaceOff ? 1 : upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) * (course.def.air?.model ? 1 - THREE.MathUtils.smoothstep(alt, 6500, 8500) : 1) : 0
   sm.uCloudFade.value = CFOREST ? 1 : 1 - deckK
   // (CLOUD FOREST's sea only once the camera is out of the cloud's top: under it the slab is the cloud, and the sea's
   //  vertex work — its billows and the ground under each — went for nothing most of the race.)
@@ -4671,7 +4671,9 @@ function updateSpace(realDt = 1 / 60): void {
   // (Eased in from where the space layer takes over: at 2.5 km the full dip is 5° — a jump.)
   sm.uDip.value = Math.acos(PLANET_R / (PLANET_R + Math.max(0, alt))) * THREE.MathUtils.smoothstep(alt, 2500, 7000)
   // (From the moment the space pass is on: the ground's far ring turns into the planet behind it.)
-  wf.set(THREE.MathUtils.lerp(30000, 16000, THREE.MathUtils.smoothstep(alt, 5000, 16000)), THREE.MathUtils.smoothstep(alt, 12000, 26000), THREE.MathUtils.smoothstep(alt, 2500, 8000), THREE.MathUtils.smoothstep(alt, 800, 2600))
+  // (RE-ENTRY: the landforms sunk wherever the planet's clouds lie over the world — above ~6.5 km; over the clouds they
+  //  floated as brown rocks. Up again under the deck, once it is in, as you come down through 6.5–4 km.)
+  wf.set(THREE.MathUtils.lerp(30000, 16000, THREE.MathUtils.smoothstep(alt, 5000, 16000)), course.def.air?.model ? THREE.MathUtils.smoothstep(alt, 4000, 6500) : THREE.MathUtils.smoothstep(alt, 12000, 26000), THREE.MathUtils.smoothstep(alt, 2500, 8000), THREE.MathUtils.smoothstep(alt, 800, 2600))
 }
 // Sun shadows (src/shadow.ts): mesas, trees, towers and ships cast them; off on the low tier.
 const sunShadow = new SunShadow()

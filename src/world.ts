@@ -2343,6 +2343,15 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         if (uWorldFade.x > 0.0) {
           float rr = length(vW.xz - cameraPosition.xz);
           float k = smoothstep(uWorldFade.x * 0.35, uWorldFade.x * 0.85, rr);
+          #ifdef REENTRY
+          // (From high up the planet's own cloud shell, 2.6 km up, lies over the world too: where it is cloudy the pixel is the
+          //  space pass's — the world arrived under a dive as a clear red disc, a hole in the clouds round it (the art critic).
+          //  The deck takes over through 8.5–6.5 km, the same band: one cloud look at a time.)
+          if (cameraPosition.y > 6500.0 && k < 0.998) {
+            float tc = (cameraPosition.y - 2600.0) / max(1.0, cameraPosition.y - vW.y);
+            k = max(k, cloudAt(mix(cameraPosition.xz, vW.xz, tc)) * 0.95 * smoothstep(6500.0, 8500.0, cameraPosition.y));
+          }
+          #endif
           if (k > 0.002) col = mix(col, spacePixel(normalize(vW - cameraPosition)), k);
         }
         gl_FragColor = vec4(col, 1.0);
