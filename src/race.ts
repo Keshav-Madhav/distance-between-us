@@ -295,8 +295,9 @@ export class Race {
         this.bombs.forEach((B, k) => {
           for (const i of [B.i]) {
             const [tx, tz] = c.tangent(i), lat = -B.lat
-            // (r: the AI's footprint r·1.8 — the hit's 60 m and 35 more for the craft and its drift.)
-            const rk = { x: c.px[i] - tz * lat, z: c.pz[i] + tx * lat, r: 95 / 1.8, h: 10, i: -1e9, lat, storm: true as const, x0: B.x, z0: B.z, x1: B.x, z1: B.z }
+            // (r: the AI's footprint r·1.8 — the hit's 60 m and 25 more for the craft: at 95, plus drive()'s 30, each zone
+            //  blocked ±125 m and squeezed the salvo's gap to 20–40 m — the code critic, round 2.)
+            const rk = { x: c.px[i] - tz * lat, z: c.pz[i] + tx * lat, r: 85 / 1.8, h: 10, i: -1e9, lat, storm: true as const, x0: B.x, z0: B.z, x1: B.x, z1: B.z, bomb: k }
             c.rocks.push(rk)
             this.bombRocks.push({ rk, i, k })
           }
@@ -305,7 +306,9 @@ export class Race {
       }
       this.bombT = new Float64Array(this.bombs.length).fill(-1)
       this.bombL = new Float64Array(this.bombs.length)
-      this.#craterKey = ''
+      // (A key no set of craters joins to: '' — none landed — equalled it, and a restart kept the last race's 32 craters
+      //  in the ground until the first landing — the code critic, round 2.)
+      this.#craterKey = '-'
       this.syncBombs()
     }
     // THUNDERHEAD: the storm trees all standing; their place in course.rocks laid once (the AI's way round them, by
@@ -612,8 +615,9 @@ export class Race {
         const d = (this.bombs[k].i - ref.idx) * 40
         if (back && (this.bombs[k].i - back.idx) * 40 < -100) T[k] = -2
         // (Never one already closer than it can fly in its time: thrown as racing began, the first salvo came down behind.)
-        else if (d <= v * (FLIGHT_S + LEAD_S) && d > 0.85 * v * FLIGHT_S) { T[k] = this.clock; this.ev.bombThrown?.(k) }
-        else if (d <= 0.85 * v * FLIGHT_S && d > -100) T[k] = -2
+        // (Not one it would land less than ~0.2 s ahead of at today's speed: at 0.85 the reference, accelerating, overflew it.)
+        else if (d <= v * (FLIGHT_S + LEAD_S) && d > v * (FLIGHT_S + 0.2)) { T[k] = this.clock; this.ev.bombThrown?.(k) }
+        else if (d <= v * (FLIGHT_S + 0.2) && d > -100) T[k] = -2
       }
     }
     // The landings this step: craters into the ground first (the fire set on the crater's floor, not 5 m over it).
@@ -665,6 +669,9 @@ export class Race {
     for (const k of pick) list.push(this.bombs[k].x, this.bombs[k].z, -CRATER_D, CRATER_R)
     setMounds(list)
   }
+  /** EJECTA: the ground's craters laid again for the bombs as they stand (after a restore: one frame drew the abandoned
+   *  future's). */
+  syncGround(): void { if (this.bombT) { this.#craterKey = '-'; this.syncBombs() } }
   /** Each tree in the AI's rocks from its strike (where it will lie). */
   private syncStormRocks(): void {
     const T = this.stormT!
@@ -1460,9 +1467,15 @@ export class Race {
     const _t0x = c.tangent(r.idx), t0x = _t0x[0], t0z = _t0x[1]
     const myLat = (p.pos.x - c.px[r.idx]) * -t0z + (p.pos.z - c.pz[r.idx]) * t0x
     let aimI = -1
+    // EJECTA: a bomb's zone only for a racer that would get there as it lands (±0.4 s) — it strikes at its landing and
+    // never after; every rival steered round every zone from throw to landing, and the pack funnelled into each salvo's
+    // gap: every crash, spin and contact of the field (the code critic, round 2).
+    const bT = this.bombT, bSpd = Math.max(50, p.speed)
+    const bombOff = (o: { i: number; bomb?: number }) => o.bomb !== undefined && !!bT && Math.abs(((o.i - r.idx) * 40) / bSpd - (bT[o.bomb] + FLIGHT_S - this.clock)) > 0.4
     for (const rk of this.course.rocks) {
       // (Until it is actually behind: dropping it 80 m out swung the AI back into it at Mach 5.)
       if (rk.i < r.idx - 1 || rk.i > horizon) continue
+      if (bombOff(rk)) continue
       const soon = (rk.i - r.idx) * 40 < p.speed * 1.6 + 200
       // (Spires flare to ~1.7× their radius at the base: the footprint is r·1.8.)
       // (Where it actually is matters as far out as it looks: tested only in the last 1.6 s, a craft that
@@ -1473,7 +1486,7 @@ export class Race {
       // (Preallocated: this runs per racer per tick — fresh arrays here were GC pauses mid-race.)
       let nb = 0
       for (const o of this.course.rocks) {
-        if (Math.abs(o.i - rk.i) >= 12) continue
+        if (Math.abs(o.i - rk.i) >= 12 || bombOff(o)) continue
         const b0 = o.lat - o.r * 1.8 - 30, b1 = o.lat + o.r * 1.8 + 30
         let j = nb++
         while (j > 0 && BLK0[j - 1] > b0) { BLK0[j] = BLK0[j - 1]; BLK1[j] = BLK1[j - 1]; j-- }

@@ -3,7 +3,7 @@
 // Particles keep their own momentum with drag — an explosion at Mach 5 keeps flying a moment, then
 // falls behind, and you fly through it.
 import * as THREE from 'three'
-import { DUST, SKY_GLSL } from './terrain'
+import { DUST, EJECTA, SKY_GLSL } from './terrain'
 import { NOISE_TEX } from './shaders'
 
 export interface Emit {
@@ -221,7 +221,8 @@ export function resetE(): Emit {
 }
 
 export class Fx {
-  readonly glow = new Pool(2600, true)
+  // (EJECTA's eruption — the fountain, the bombs' trails, the craters' fires — kept 2,600 full from ~8 s: 4,096 there.)
+  readonly glow = new Pool(EJECTA ? 4096 : 2600, true)
   readonly smoke = new Pool(3200, false)
   readonly group = new THREE.Group()
   /** The camera's velocity this frame (the game sets it): still air streaks past at it (streak 2). */

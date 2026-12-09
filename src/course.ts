@@ -1426,7 +1426,8 @@ export class Course {
   readonly cps: Checkpoint[] = []
   readonly pads: Pad[] = []
   /** Spires standing on the straights (collide; the AI steers round them). lat: offset to the right. */
-  readonly rocks: { x: number; z: number; r: number; h: number; i: number; lat: number }[] = []
+  /** `bomb`: EJECTA — the bomb whose landing zone it is (race.ts: an obstacle only to a racer arriving as it lands). */
+  readonly rocks: { x: number; z: number; r: number; h: number; i: number; lat: number; bomb?: number }[] = []
   /** The jump ramps and whoops (x, z, height, radius, …), as laid: for tools (tools/perfectdrive.mjs). */
   mounds: number[] = []
   /** An ORBIT race's height (m) at every point of the line (null on the ground). */

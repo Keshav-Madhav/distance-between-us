@@ -34,17 +34,24 @@ export const CRATER_D = 5, CRATER_R = 55
 export function layoutBombs(c: Course, seed: number): Bomb[] {
   const r = rng(seed * 131 + 7), out: Bomb[] = []
   const laps = c.def.laps ?? 1, lapI = Math.round((c.finishI - c.startI) / laps)
-  let salvo = 0
+  let salvo = 0, lastI = -1e9
+  const gates = c.cps.map((cp) => cp.i)
   for (let lap = 0; lap < laps; lap++) {
     const step = lap === 0 ? 5000 : 3500
-    // (Lap 1's first from 13 km: from 7 km the first salvo was thrown as racing began and came down behind the field.)
-    for (let d = lap === 0 ? 13000 : 1500; d < lapI * 40 - (lap === laps - 1 ? 3000 : 800); d += step * (0.8 + r() * 0.4)) {
+    // (Lap 1's first from 17 km: from 7 km the first salvo was thrown as racing began and came down behind the field;
+    //  from 13 km, still accelerating off the grid, a fast start overflew it by 0.8–1.5 km — the code critic, round 2.)
+    for (let d = lap === 0 ? 17000 : 1500; d < lapI * 40 - (lap === laps - 1 ? 3000 : 800); d += step * (0.8 + r() * 0.4)) {
       let i = c.startI + lap * lapI + Math.round(d / 40)
       // (Onto a gentle stretch: search ±40 points for curvature under 1/7 km.)
       let best = -1
       for (let k = 0; k <= 40 && best < 0; k++) for (const s of [k, -k]) { const j = i + s; if (j > c.startI && j < c.finishI && c.curv[j] < 1 / 7000) { best = j; break } }
       if (best < 0) continue
       i = best
+      // (Not in the ~2 km before a gate, where the lane squeezes, nor just after it: moved ~600 m past it — or dropped,
+      //  if that crowds the last salvo or the next gate. The draws below made either way: the rest land as before.)
+      const gb = gates.find((gi) => gi - i >= 0 && gi - i < 50) ?? gates.find((gi) => i - gi >= 0 && i - gi < 8)
+      if (gb !== undefined) i = gb + 16
+      const drop = (i - lastI) * 40 < 1500 || gates.some((gi) => gi - i >= 0 && gi - i < 50) || i >= c.finishI - 100
       const n = 2 + Math.floor(r() * (lap === 0 ? 1.6 : 2.4))
       // Laterals: n spread across ±300 m round a gap ~280 m wide left open somewhere across the line. (At 150 m the
       // pack funnelled through it and bumped itself into wrecks.)
@@ -71,9 +78,9 @@ export function layoutBombs(c: Course, seed: number): Bomb[] {
           if (Math.abs(bl) < 200) { const push = 200 + rr - Math.abs(bl); bx += nx * push; bz += nz * push }
           debris.push([bx, bz, rr])
         }
-        out.push({ i: j, lat, x, z, lap, salvo, debris })
+        if (!drop) out.push({ i: j, lat, x, z, lap, salvo, debris })
       }
-      salvo++
+      if (!drop) { salvo++; lastI = i }
     }
   }
   return out
@@ -92,6 +99,9 @@ const DEB = 6
  *  cools over a minute and a column of smoke over each crater. */
 export class EruptionView {
   private readonly balls: THREE.InstancedMesh
+  /** Each bomb's head: a soft fireball sprite a dozen pixels across at any range — its own, not the glow pool's (full
+   *  from ~8 s, the pool refused half the heads: the bombs blinked — the code critic, round 2). */
+  private readonly heads: THREE.InstancedMesh
   private readonly rings: THREE.InstancedMesh
   private readonly rocks: THREE.InstancedMesh
   private readonly beams: THREE.InstancedMesh
@@ -119,6 +129,28 @@ export class EruptionView {
     this.placed = new Uint8Array(N)
     this.gy = new Float32Array(N).fill(NaN)
     this.balls = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(30, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.4, 0.9) }), N)
+    this.heads = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv; varying vec3 vW;
+        void main() {
+          vUv = uv; vec3 o = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vW = o;
+          float sz = max(110.0, length(o - cameraPosition) * 0.04) * length(instanceMatrix[0].xyz);
+          vec4 mv = viewMatrix * vec4(o, 1.0); mv.xy += position.xy * sz;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        ${SKY_GLSL}
+        ${DIM}
+        varying vec2 vUv; varying vec3 vW;
+        void main() {
+          float r = length(vUv - 0.5) * 2.0;
+          float a = exp(-r * r * 4.0) * (1.0 - smoothstep(0.8, 1.0, r));
+          gl_FragColor = vec4(vec3(6.0, 3.0, 1.2) * a * dimFog(vW), 1.0);
+        }`,
+    }), N)
+    this.heads.frustumCulled = false
+    scene.add(this.heads)
     const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }
     const vsT = /* glsl */ `
       attribute float aT;
@@ -341,7 +373,7 @@ export class EruptionView {
   }
   private hideAll(): void {
     const z = this.zero
-    for (const im of [this.balls, this.rings, this.rocks, this.beams, this.shocks, this.curtains, this.plumes]) { for (let k = 0; k < im.count; k++) im.setMatrixAt(k, z); im.instanceMatrix.needsUpdate = true }
+    for (const im of [this.balls, this.heads, this.rings, this.rocks, this.beams, this.shocks, this.curtains, this.plumes]) { for (let k = 0; k < im.count; k++) im.setMatrixAt(k, z); im.instanceMatrix.needsUpdate = true }
     this.placed.fill(0)
   }
   /** Where bomb k is at `clock` (thrown at t0): its arc from the vent to its landing, peaking ~1.6 km up. */
@@ -365,6 +397,7 @@ export class EruptionView {
       if (flying) {
         this.ballAt(k, t0, clock, this.v)
         this.balls.setMatrixAt(k, this.m.makeTranslation(this.v.x, this.v.y, this.v.z))
+        this.heads.setMatrixAt(k, this.m)
         const u = (clock - t0) / FLIGHT_S, R = 320 - (320 - 1.1 * HIT_R) * u
         this.m.makeScale(R, 35, R).setPosition(B.x, gy - 2, B.z)
         this.rings.setMatrixAt(k, this.m)
@@ -374,6 +407,7 @@ export class EruptionView {
         this.beamT.array[k] = Math.max(0.001, u)
       } else {
         this.balls.setMatrixAt(k, zero)
+        this.heads.setMatrixAt(k, zero)
         this.rings.setMatrixAt(k, zero)
         this.ringT.array[k] = 0
         this.beams.setMatrixAt(k, zero)
@@ -412,7 +446,7 @@ export class EruptionView {
         for (let q = 0; q < DEB; q++) this.heat.array[k * DEB + q] = 0
       }
     }
-    for (const im of [this.balls, this.rings, this.beams, this.shocks, this.curtains, this.plumes]) im.instanceMatrix.needsUpdate = true
+    for (const im of [this.balls, this.heads, this.rings, this.beams, this.shocks, this.curtains, this.plumes]) im.instanceMatrix.needsUpdate = true
     this.ringT.needsUpdate = true; this.beamT.needsUpdate = true; this.shockT.needsUpdate = true; this.curtT.needsUpdate = true; this.heat.needsUpdate = true; this.plumeT.needsUpdate = true
   }
 }

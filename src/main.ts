@@ -1094,7 +1094,7 @@ function updateFires(dt: number): void {
     const fade = 1 - f.t / f.life
     // Flames: small, dim and many, red-orange — never one white blob (the old wreck fire, at seven times full
     // red, bloomed the whole screen orange).
-    f.fa += dt * 45 * kr * fade
+    f.fa += dt * 45 * kr * fade * fx.glow.density
     while (f.fa >= 1) {
       f.fa--
       const e = resetE()
@@ -1105,7 +1105,7 @@ function updateFires(dt: number): void {
       fx.glow.emit(e)
     }
     // Smoke: thick and dark low down, greying as it rises and spreads (a column you see from kilometres off).
-    f.sa += dt * 16 * kr * (0.35 + 0.65 * fade)
+    f.sa += dt * 16 * kr * (0.35 + 0.65 * fade) * fx.smoke.density
     while (f.sa >= 1) {
       f.sa--
       const e = resetE()
@@ -6236,7 +6236,8 @@ function frame(now: number): void {
     // Lava fountains at the vent: molten rock thrown a kilometre up, glowing (only while you can see it: ~40 km) — by
     // time, not by frame (at 144 Hz there were twice as many, and they filled the glow pool).
     if (ek > 0.2 && camera.position.distanceToSquared(EJ_VENT) < 40000 * 40000) {
-      ejFount += realDt * 180 * fx.glow.density
+      // (100 a second, not 180: with the bombs' trails and the fires they filled the glow pool from ~8 s — round 2.)
+      ejFount += realDt * 100 * fx.glow.density
       for (; ejFount >= 1; ejFount--) {
         const e = resetE(), a = Math.random() * 6.283, sp = 60 + Math.random() * 160
         e.x = EJ_VENT.x + (Math.random() - 0.5) * 300; e.y = EJ_VENT.y; e.z = EJ_VENT.z + (Math.random() - 0.5) * 300
@@ -6249,13 +6250,9 @@ function frame(now: number): void {
     for (let k = 0; k < race.bombs.length; k++) {
       const t0 = race.bombT[k]
       if (t0 < 0 || race.clock >= t0 + FLIGHT_S) continue
-      // The head: a fireball that stays a dozen pixels across however far (56 m is 3 px at 8 km).
       const P1 = eruptView.ballAt(k, t0, race.clock, ejA)
       const dist = P1.distanceTo(camera.position)
-      const head = resetE()
-      head.x = P1.x; head.y = P1.y; head.z = P1.z; head.life = 0.08; head.size0 = Math.max(110, dist * 0.04); head.size1 = head.size0 * 0.8
-      head.r = 6; head.g = 3; head.b = 1.2; head.a = 1
-      fx.glow.emit(head)
+      // (Its head is eruption.ts's own sprite now: from the glow pool, full, half of them were refused.)
       // The trail: laid along the arc flown since it was last laid, by the race clock — so the same per metre at any frame
       // rate, nothing in a hitstop (per frame, at 144 Hz it doubled and filled the pools; in slow motion it heaped up).
       // (A later clock than now: a new race, a restore — laid again from the throw.)
@@ -7880,7 +7877,7 @@ const g = {
   // (An ORBIT race's racers fly FlightCraft: theirs too, and your flight controls.)
   // (AVALANCHE: its front, and who it has buried — `buried` undefined is no number, so it is carried as −1.)
   snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls }, fl: r.fl ? snapObj(r.fl) : null, buried: r.buried ?? -1 })), fc: { ...fc, aim: null }, aval: race.aval ? { ...race.aval } : null, pacer: race.pacer ? { ...race.pacer } : null, rng: rngState(), runTime, missedCount, time, repair: [repairSince, reassembleT] }),
-  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c); r.buried = (st.racers[k].buried ?? -1) >= 0 ? st.racers[k].buried : undefined; const sf = st.racers[k].fl; if (r.fl && sf) { restoreObj(r.fl, sf); r.fl.lethal = (sf.lethal as typeof r.fl.lethal) ?? null } }); if (st.fc) Object.assign(fc, st.fc); if (st.aval && race.aval) Object.assign(race.aval, st.aval); if (st.pacer && race.pacer) Object.assign(race.pacer, st.pacer); setRngState(st.rng); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
+  restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c); r.buried = (st.racers[k].buried ?? -1) >= 0 ? st.racers[k].buried : undefined; const sf = st.racers[k].fl; if (r.fl && sf) { restoreObj(r.fl, sf); r.fl.lethal = (sf.lethal as typeof r.fl.lethal) ?? null } }); if (st.fc) Object.assign(fc, st.fc); if (st.aval && race.aval) Object.assign(race.aval, st.aval); if (st.pacer && race.pacer) Object.assign(race.pacer, st.pacer); setRngState(st.rng); race.syncGround(); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
   prof: () => profSummary(), profReset: () => { profLog.length = 0 },
   snapCam: () => { cam.snap(player.heading) },
   /** Tests (tools/airrogue.mjs): one simulation step (no world streaming); your flight controls are `fc`. */
