@@ -51,7 +51,8 @@
   #grip.danger, #grip.spin { animation: gblink 0.18s infinite; }
   #grip.danger span, #grip.spin span { color: #ff5a4a; }
   @keyframes gblink { 50% { opacity: 0.4; } }
-  #burn { position: absolute; left: 50%; bottom: 23vh; transform: translateX(-50%); font-size: 13px; letter-spacing: 0.32em; font-weight: 700; color: #9fe8ff; text-shadow: 0 0 14px rgba(120,220,255,0.8); display: none; white-space: nowrap; padding: 6px 16px; border: 1px solid rgba(159,232,255,0.45); background: rgba(10,30,40,0.3); }
+  /* (40 px over the grip gauge: on it, AFTERBURNER and RELEASE SHIFT covered the gauge and squeezed its label — the art critic.) */
+  #burn { position: absolute; left: 50%; bottom: calc(23vh + 40px); transform: translateX(-50%); font-size: 13px; letter-spacing: 0.32em; font-weight: 700; color: #9fe8ff; text-shadow: 0 0 14px rgba(120,220,255,0.8); display: none; white-space: nowrap; padding: 6px 16px; border: 1px solid rgba(159,232,255,0.45); background: rgba(10,30,40,0.3); }
   #burn b { color: #fff; }
   #burn.fight { color: #ff6a4a; border-color: rgba(255,90,60,0.8); background: rgba(60,10,6,0.45); text-shadow: 0 0 14px rgba(255,80,50,0.9); animation: gblink 0.22s infinite; }
   #grip.locked { opacity: 0.35 !important; }

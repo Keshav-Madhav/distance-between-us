@@ -18,9 +18,10 @@ export interface Curtain {
   /** The polyline index where it crosses. */
   i: number
 }
-/** A chunk of the broken station's ice — or (RE-ENTRY) one of its parts, solid as a capsule along its long axis `ax`:
- *  half-length ha × r, radius hr × r (a sphere round a thin truss or a flat wing wrecked you on empty space). */
-export interface Chunk { x: number; y: number; z: number; r: number; i: number; ax?: [number, number, number]; ha?: number; hr?: number }
+/** A chunk of the broken station's ice — or (RE-ENTRY) one of its parts: solid as an oriented box `ob` (its three axes
+ *  flat in a, half extents h, metres — a capsule round a flat wing killed on empty space, 45% of wing wrecks: the code
+ *  critic), or a capsule along `ax` (half-length ha × r, radius hr × r: the hulk's spine and wings). */
+export interface Chunk { x: number; y: number; z: number; r: number; i: number; ax?: [number, number, number]; ha?: number; hr?: number; ob?: { a: number[]; h: [number, number, number] } }
 
 const MAX_CURTAINS = 8
 
@@ -262,8 +263,9 @@ export class AirTrack {
         const k = kindOf(j)
         q.setFromEuler(new THREE.Euler(h.x * 0.0013, h.z * 0.0017, h.y * 0.0011))
         meshes[k].setMatrixAt(at[k]++, m.compose(p.set(h.x, h.y, h.z), q, s.set(h.r, h.r, h.r)))
-        const ax = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
-        h.ax = [ax.x, ax.y, ax.z]; h.ha = k === 0 ? 0.95 : k === 1 ? 0.9 : 0.85; h.hr = k === 0 ? 0.18 : k === 1 ? 0.38 : 0.38
+        const X = new THREE.Vector3(1, 0, 0).applyQuaternion(q), Y = new THREE.Vector3(0, 1, 0).applyQuaternion(q), Z = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
+        const e = k === 0 ? [0.15, 0.15, 0.96] : k === 1 ? [0.03, 0.38, 0.91] : [0.37, 0.37, 0.94]
+        h.ob = { a: [X.x, X.y, X.z, Y.x, Y.y, Y.z, Z.x, Z.y, Z.z], h: [e[0] * h.r, e[1] * h.r, e[2] * h.r] }
       })
       for (const im of meshes) { im.computeBoundingSphere(); this.group.add(im) }
     } else {
@@ -319,16 +321,19 @@ export class AirTrack {
     // (RE-ENTRY low down: the beacons thinned and faded below ~5 km over the ground — by day, 45 m wide at the least, they hung
     //  over the desert as pale glass slabs; the arches carry the line there — the art critic.)
     if (this.perRing && eye) {
-      const k = THREE.MathUtils.smoothstep(eye.y - groundH(eye.x, eye.z), 1200, 5000)
+      // (From ~28 km down: through the dive the pills were the only near things, floating lozenges — round 2.)
+      const k = THREE.MathUtils.smoothstep(eye.y - groundH(eye.x, eye.z), 6000, 28000)
       this.corridor.mat.uniforms.uA.value = k
       this.corridor.mat.uniforms.uMinW.value = 8 + 37 * k
+      this.corridor.mat.uniforms.uLen.value *= 0.4 + 0.6 * k
       this.corridor.mesh.visible = k > 0.001
     }
     const dm = this.dust.mat.uniforms
     dm.uVel.value.copy(vel); dm.uLen.value = Math.min(160, Math.max(15, sp * 0.011))
     const hotK = Math.min(1, rho * 6)
     dm.uCol.value.setRGB(0.7 + 2.3 * hotK, 0.85 + 0.25 * hotK, 1.15 - 0.85 * hotK)
-    dm.uA.value = 0.28 + 0.22 * Math.min(1, sp / 12000) + 0.5 * hotK
+    // (Faded as you slow: stopped on the runway its streaks hung down the sky like rain — the art critic.)
+    dm.uA.value = (0.28 + 0.22 * Math.min(1, sp / 12000) + 0.5 * hotK) * THREE.MathUtils.smoothstep(sp, 300, 1500)
   }
   /** Flown through ring k: its flash. */
   flash(k: number): void {
@@ -369,15 +374,41 @@ export class AirTrack {
       // The closest point of the step's segment to the chunk.
       const ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z, L = ex * ex + ey * ey + ez * ez
       const u = L > 0 ? Math.min(1, Math.max(0, ((h.x - a.x) * ex + (h.y - a.y) * ey + (h.z - a.z) * ez) / L)) : 0
-      let dx = a.x + ex * u - h.x, dy = a.y + ey * u - h.y, dz = a.z + ez * u - h.z
-      if (h.ax) {
-        // (A part: the distance from that point to its axis's segment.)
-        const t = Math.max(-h.ha! * h.r, Math.min(h.ha! * h.r, dx * h.ax[0] + dy * h.ax[1] + dz * h.ax[2]))
-        dx -= h.ax[0] * t; dy -= h.ax[1] * t; dz -= h.ax[2] * t
-        const rp = h.hr! * h.r + cr
-        if (dx * dx + dy * dy + dz * dz < rp * rp) return true
+      if (h.ob) {
+        // (A part: the step's segment against its box, grown by the craft's radius — a slab test.)
+        let t0 = 0, t1 = 1, out = false
+        for (let k = 0; k < 3 && !out; k++) {
+          const A = h.ob.a, X = A[k * 3], Y = A[k * 3 + 1], Z = A[k * 3 + 2], hk = h.ob.h[k] + cr
+          const o = (a.x - h.x) * X + (a.y - h.y) * Y + (a.z - h.z) * Z, d = ex * X + ey * Y + ez * Z
+          if (Math.abs(d) < 1e-9) { if (Math.abs(o) > hk) out = true; continue }
+          let ta = (-hk - o) / d, tb = (hk - o) / d
+          if (ta > tb) { const t = ta; ta = tb; tb = t }
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb)
+          if (t0 > t1) out = true
+        }
+        if (!out) return true
         continue
       }
+      if (h.ax) {
+        // (A capsule: the closest distance between the step's segment and its axis's — both ends clamped.)
+        const hl = h.ha! * h.r, px = h.x - h.ax[0] * hl, py = h.y - h.ax[1] * hl, pz = h.z - h.ax[2] * hl
+        const d2x = h.ax[0] * 2 * hl, d2y = h.ax[1] * 2 * hl, d2z = h.ax[2] * 2 * hl
+        const rx = a.x - px, ry = a.y - py, rz = a.z - pz
+        const A1 = L, E = d2x * d2x + d2y * d2y + d2z * d2z, F = d2x * rx + d2y * ry + d2z * rz
+        let sp = 0, tp = 0
+        if (A1 <= 1e-9) tp = Math.max(0, Math.min(1, F / E))
+        else {
+          const C = ex * rx + ey * ry + ez * rz, B = ex * d2x + ey * d2y + ez * d2z, den = A1 * E - B * B
+          sp = den > 1e-9 ? Math.max(0, Math.min(1, (B * F - C * E) / den)) : 0
+          tp = (B * sp + F) / E
+          if (tp < 0) { tp = 0; sp = Math.max(0, Math.min(1, -C / A1)) } else if (tp > 1) { tp = 1; sp = Math.max(0, Math.min(1, (B - C) / A1)) }
+        }
+        const qx = a.x + ex * sp - (px + d2x * tp), qy = a.y + ey * sp - (py + d2y * tp), qz = a.z + ez * sp - (pz + d2z * tp)
+        const rp = h.hr! * h.r + cr
+        if (qx * qx + qy * qy + qz * qz < rp * rp) return true
+        continue
+      }
+      const dx = a.x + ex * u - h.x, dy = a.y + ey * u - h.y, dz = a.z + ez * u - h.z
       const rr = h.r * 0.85 + cr
       if (dx * dx + dy * dy + dz * dz < rr * rr) return true
     }
@@ -395,8 +426,9 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
     uniforms: { uHeat: { value: 0 }, uT: { value: 0 }, uStrong: { value: strong ? 1 : 0 } },
     vertexShader: /* glsl */ `
       uniform float uStrong;
-      varying vec3 vN; varying vec3 vV; varying float vZ;
+      varying vec3 vN; varying vec3 vV; varying float vZ; varying float vA; varying float vD;
       void main() {
+        vA = atan(position.y, position.x);
         // A sphere flared into a shock: narrow at the nose (+z), widening and stretched behind.
         vec3 p = position;
         float back = clamp(0.5 - 0.5 * p.z, 0.0, 1.0);
@@ -404,11 +436,11 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
         p.z = p.z > 0.0 ? p.z * 0.45 : p.z * mix(1.05, 1.8, uStrong);
         vZ = position.z;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = length(mv.xyz);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uHeat, uT, uStrong; varying vec3 vN; varying vec3 vV; varying float vZ;
+      uniform float uHeat, uT, uStrong; varying vec3 vN; varying vec3 vV; varying float vZ; varying float vA; varying float vD;
       void main() {
         float rim = pow(clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 3.5);
         // Brightest at the nose, fading down the trailing shock; flickering, streaming.
@@ -418,15 +450,28 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
         vec3 c = mix(vec3(1.4, 0.42, 0.12), vec3(2.0, 1.6, 1.3), smoothstep(0.6, 1.0, h));
         float a = rim * nose * fl * smoothstep(0.15, 0.85, h) * 0.55;
         if (uStrong > 0.5) {
-          c = mix(mix(vec3(1.6, 0.55, 0.15), vec3(1.9, 0.55, 0.75), smoothstep(0.35, 0.7, h)), vec3(1.9, 1.1, 1.4), smoothstep(0.8, 1.0, h));
-          a = (rim + 0.25 * (1.0 - rim) * nose) * nose * fl * smoothstep(0.1, 0.7, h) * 1.0;
+          // (RE-ENTRY: a burning shock, not a glass capsule — no even fill over the shell (it whitened the planet under the
+          //  craft, a milky dome), saturated orange-red at its edge, a hot cap at the nose, deep red down the tail, streaming
+          //  back in bands and soft at its end; no white-violet top — the art critic, round 2.)
+          float e = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+          float cap = 0.4 * (1.0 - e) * smoothstep(0.55, 1.0, vZ);
+          float flow = 0.5 + 0.5 * sin(vA * 6.0 + vZ * 9.0 - uT * 18.0) * sin(vA * 3.0 - vZ * 5.0 + uT * 11.0);
+          vec3 rimC = mix(vec3(2.4, 0.75, 0.22), vec3(0.9, 0.12, 0.05), smoothstep(0.0, -1.0, vZ));
+          c = (rimC * pow(e, 2.5) + vec3(2.8, 1.7, 0.9) * cap) / max(pow(e, 2.5) + cap, 1e-3);
+          a = (pow(e, 2.5) + cap) * (0.5 + 0.5 * flow) * smoothstep(-1.0, -0.55, vZ) * fl * smoothstep(0.1, 0.7, h) * 1.1;
+          // (Nosed down through the burn its tail rises round the chase camera: from inside, the shell's near side was a
+          //  cream hood over the bottom of the frame. Faded within ~6–16 m of the eye.)
+          a *= smoothstep(6.0, 16.0, vD);
         }
         gl_FragColor = vec4(c * a, 1.0);
       }`,
   })
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), mat)
   // (Strong: streaming past the wings, where the chase camera sees it.)
-  if (strong) mesh.scale.set(5, 3, 16)
+  // (Strong: its outer faces only — nosed down through the burn the chase camera is inside the shell, and its inner surface,
+  //  all seen at a grazing angle, lit as rim: a cream hood over the bottom of the frame.)
+  if (strong) mat.side = THREE.FrontSide
+  if (strong) mesh.scale.set(5, 3, 11)
   else mesh.scale.set(4.2, 2.4, 9)
   mesh.position.set(0, 0.3, 2.2)
   mesh.frustumCulled = false

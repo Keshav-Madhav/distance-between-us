@@ -542,8 +542,10 @@ export class FlightCraft {
       if (this.heat >= 1) this.overheat = true
       else if (this.overheat && this.heat < (A ? 0.3 : 0.7)) this.overheat = false
       if (this.overheat) this.speed = Math.max(fl, this.speed - ORBIT_F.overheatShed * dt)
-      // RE-ENTRY: held at full heat, burnt up.
-      if (A && this.overheat && this.heat >= 1 && this.ghost <= 0) { this.burnT += dt; if (this.burnT > A.burnUp && !this.lethal) { this.lethal = { kind: 'heat', speed: this.speed }; this.hull = 0 } }
+      // RE-ENTRY: held at full heat — not braking — burnt up. (Braking through OVERHEAT spares you: the point of no return was
+      //  ~30 km before the gauge first moved, so braking at the first heat it showed still burnt up — the code critic. Holding
+      //  W or W+Shift through still burns up.)
+      if (A && this.overheat && this.heat >= 1 && this.ghost <= 0 && !c.brake) { this.burnT += dt; if (this.burnT > A.burnUp && !this.lethal) { this.lethal = { kind: 'heat', speed: this.speed }; this.hull = 0 } }
       else this.burnT = 0
     }
     this.topMach = Math.max(this.topMach, this.mach)

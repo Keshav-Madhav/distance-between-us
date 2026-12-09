@@ -142,6 +142,7 @@ export class MiniMapGL {
   private count = 0
   /** Under the course's lines: a backing (RE-ENTRY low down: the panel see-through against a bright sky). */
   private readonly udata = new Float32Array(4 * STRIDE)
+  private readonly scratch = new Float32Array(STRIDE)
   private readonly ubuf: THREE.InstancedInterleavedBuffer
   private readonly under: THREE.InstancedBufferGeometry
   private ucount = 0
@@ -256,8 +257,9 @@ export class MiniMapGL {
   /** A box under the course's lines (a backing), at (x, y) px, half size (hx, hy), corners rounded r. */
   underBox(x: number, y: number, hx: number, hy: number, r: number, fill: RGBA): void {
     if (this.ucount >= 4) return
-    const c0 = this.count, d0 = this.data.slice(0, STRIDE)
-    // (Written as a box would be, then moved to the under-buffer.)
+    const c0 = this.count, d0 = this.scratch
+    // (Written as a box would be, then moved to the under-buffer; the slot it borrowed put back.)
+    d0.set(this.data.subarray(0, STRIDE))
     this.count = 0; this.push(1, x, y, hx, hy, r, 0, 0, fill, NONE, NONE, false)
     this.udata.set(this.data.subarray(0, STRIDE), this.ucount++ * STRIDE)
     this.data.set(d0, 0); this.count = c0

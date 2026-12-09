@@ -1565,6 +1565,11 @@ export const ORBIT_SUN: number[] = (() => {
   return [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)]
 })()
 
+/** RE-ENTRY's sun from orbit: ~25° right of the run and ~13° up, over the limb in the opening (its ground sun, ~73° right
+ *  for the low dawn's shadows, was off-screen from orbit — the opening lost its sun: the art critic). main.ts swings the
+ *  space pass's and the craft's sun from this to SUN_DIR through the burn, 110–45 km, behind its glow. */
+export const REENTRY_ORBIT_SUN: number[] = (() => { const v = [-0.42, 0.22, 0.88], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l) })()
+
 /** GLSL: skyColor(dir) and applyFog(col, worldPos). Needs cameraPosition. */
 export const SKY_GLSL = /* glsl */ `${BIOME_DEF}
 const vec3 SKY_ZENITH = ${v3(SKY.zenith)};
@@ -1688,7 +1693,13 @@ vec3 skyColor(vec3 d) {
   vec3 c = mix(SKY_HORIZON, SKY_ZENITH, pow(clamp(up, 0.0, 1.0), 0.55));
   // A warm haze band low in the sky, strongest toward the sun.
   float band = exp(-max(up, 0.0) * 9.0);
+  #ifdef REENTRY
+  // (RE-ENTRY: a narrower lobe — its sun ~7° up; as the S-bends swung the nose toward it the haze toward it, through the
+  //  fog, washed the right ~40% of the frame pale beige, sky and ground — the art critic.)
+  c = mix(c, SKY_HAZE, band * (0.35 + 0.4 * pow(sunAmt, 10.0)));
+  #else
   c = mix(c, SKY_HAZE, band * (0.35 + 0.55 * pow(sunAmt, 3.0)));
+  #endif
   // Below the horizon: the far desert's dust.
   c = mix(c, SKY_HAZE * 0.92, 1.0 - smoothstep(-0.12, 0.0, up));
   #ifdef BIOME_CITY
@@ -1764,7 +1775,15 @@ uniform float uSunK;
 // swell goes with you, and behind you the top is level again. From 30 m under a level top the sky showed through.)
 float cfLipK() { float z = cameraPosition.z; return smoothstep(54000.0, 55600.0, z) * (1.0 - smoothstep(57050.0, 57650.0, z)); }
 float cfCeil() { return ${CF.ceil.toFixed(1)} + 70.0 * cfLipK(); }
-float cfK() { float z = cameraPosition.z; float wave = 0.5 + 0.5 * sin(z / 1700.0); return mix(1.0, 0.35 + 0.65 * wave, smoothstep(46000.0, 48000.0, z) * (1.0 - smoothstep(55000.0, 56500.0, z))) * (1.0 + 2.5 * cfLipK()) / 340.0; }
+// (The moss forest's waves stand along the course — the density by the sample's z, averaged along the ray from the
+//  camera: walls of white you fly into and out of, ~1 s apart. By the camera's z alone the whole screen faded in and out,
+//  every ~3 s — the art critic.)
+float cfKAt(float z1) {
+  float z = cameraPosition.z, dz = z1 - z;
+  float wv = abs(dz) > 1.0 ? 600.0 * (cos(z / 600.0) - cos(z1 / 600.0)) / dz : sin(z / 600.0);
+  return mix(1.0, 0.35 + 0.65 * (0.5 + 0.5 * wv), smoothstep(46000.0, 48000.0, z) * (1.0 - smoothstep(55000.0, 56500.0, z))) * (1.0 + 2.5 * cfLipK()) / 340.0;
+}
+float cfK() { return cfKAt(cameraPosition.z); }
 // The cloud's colour as seen from a camera at height y looking along d: its grey base from under it, white inside, its
 // sunlit top from above (gold toward the low sun).
 vec3 cfCloudCol(float y, vec3 d) {
@@ -1853,7 +1872,7 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   #endif
   #ifdef CFOREST
   // (Not on the minimap: from 4 km up the whole course lies under the slab.)
-  res = mix(res, cfCloudCol(cameraPosition.y, d / max(dist, 1e-3)), (1.0 - exp(-cfDepth(wpos) * cfK())) * (1.0 - uMapView));
+  res = mix(res, cfCloudCol(cameraPosition.y, d / max(dist, 1e-3)), (1.0 - exp(-cfDepth(wpos) * cfKAt(wpos.z))) * (1.0 - uMapView));
   #endif
   return res;
 }

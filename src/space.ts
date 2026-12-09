@@ -14,7 +14,7 @@ import * as THREE from 'three'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
 import { SKY_GLSL_SHARED } from './sky'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
-import { BIOME, MOUND_U, ORBIT_SUN, SKY, SUN_DIR, SUN_EL, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
+import { BIOME, MOUND_U, ORBIT_SUN, REENTRY, SKY, SUN_DIR, SUN_EL, TERRAIN_GLSL, AURORA_NIGHT } from './terrain'
 
 /** Earth-sized: at 10 km the horizon is nearly flat, at 150 km a gentle arc (a 600 km planet read as a toy globe). */
 export const PLANET_R = 6_371_000
@@ -98,6 +98,9 @@ export const SPACE_U = {
   uCurtB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
   uCurtC: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
   uAurBg: { value: 1 },
+  // The star's direction as the space pass draws it (ORBIT_SUN; RE-ENTRY swings its own orbital sun to the ground's through
+  // the burn — main.ts).
+  uSpSun: { value: new THREE.Vector3(ORBIT_SUN[0], ORBIT_SUN[1], ORBIT_SUN[2]).normalize() },
   ...MOON_SKY_U,
 }
 export const SPACE_FN = /* glsl */ `
@@ -117,7 +120,8 @@ export const SPACE_FN = /* glsl */ `
         const float SP_R = ${(PLANET_R / 1000).toFixed(1)};
         const float SP_RA = ${((PLANET_R + ATMO_TOP) / 1000).toFixed(1)};
         const float SP_RC = SP_R + 2.6;
-        const vec3 SP_SUN = ${v3(ORBIT_SUN)}; // (arriving by night, the star's true height: src/terrain.ts)
+        uniform vec3 uSpSun; // (arriving by night, the star's true height: src/terrain.ts ORBIT_SUN)
+        #define SP_SUN uSpSun
         const float SP_SUNANG = ${SUN_ANG.toFixed(6)}; // the star's angular radius from this world (ORBIT's size)
         // (Each world's sky is the star system's, turned into its frame: uSkyM.)
         const vec3 SP_BR = ${v3(LOOK.br.map((x) => x * 0.75))};
@@ -201,11 +205,15 @@ export const SPACE_FN = /* glsl */ `
           // (Fine texture fades with height: from orbit it aliased into a crosshatch.)
           c *= 0.8 + 0.4 * mix(n3, 0.5, smoothstep(15.0, 60.0, uSpAlt));
           // A finer octave close in, faded by its footprint (the planet next to the crisp ground was mush).
-          float fineK = (1.0 - smoothstep(15000.0, 60000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(8.0, 30.0, uSpAlt));
+          // (RE-ENTRY: held to 70 km and a finer one under 25 km — diving through 30–45 km the planet below was mush, blurrier
+          //  as you came down: the art critic.)
+          float fineK = (1.0 - smoothstep(15000.0, 60000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(${REENTRY ? '20.0, 70.0' : '8.0, 30.0'}, uSpAlt));
           c *= 1.0 + (fbmT(xz * 0.0011 + 4.0) - 0.5) * 0.45 * fineK;
+          ${REENTRY ? 'c *= 1.0 + (fbmT(xz * 0.0045 + 9.0) - 0.5) * 0.35 * (1.0 - smoothstep(6000.0, 20000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(4.0, 25.0, uSpAlt));' : ''}
           // Rivers, the same ones the ground has.
           // (Only near you: at planet scale their regular meanders read as a pattern.)
-          float rv = riverAt(xz) * (1.0 - smoothstep(12000.0, 24000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(6.0, 14.0, uSpAlt));
+          // (RE-ENTRY: not till the world has them, under 4 km — 9–6 km up, a net of pale meanders over the desert.)
+          float rv = riverAt(xz) * (1.0 - smoothstep(12000.0, 24000.0, length(xz - uSpCamXZ))) * (1.0 - smoothstep(${REENTRY ? '2.0, 4.0' : '6.0, 14.0'}, uSpAlt));
           c = mix(c, ${v3(LOOK.water)}, smoothstep(0.35, 0.7, rv) * 0.55);
           return c;
         }

@@ -8,7 +8,7 @@ import type { Course } from './course'
 import { groundH, RE, reRunwayX } from './terrain'
 import { patchStandard } from './shaders'
 
-interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number }
+interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number; fall: number; smoke: boolean }
 
 /** About when the field passes z (race clock, s) — measured on the pack. */
 const fieldAt = (z: number) => 18 + (z - 105000) / 3900
@@ -18,8 +18,10 @@ export class Burners {
   private readonly pieces: Piece[] = []
   private readonly body: THREE.InstancedMesh
   private readonly bodyDir: THREE.InstancedBufferAttribute
+  private readonly bodyK: THREE.InstancedBufferAttribute
   private readonly fire: THREE.InstancedBufferGeometry
   private readonly fireMat: THREE.ShaderMaterial
+  private readonly smokeMat: THREE.ShaderMaterial
   private readonly glow: THREE.BufferGeometry
   private readonly m = new THREE.Matrix4()
   private readonly q = new THREE.Quaternion()
@@ -34,77 +36,102 @@ export class Burners {
     const c = course
     let seed = 4401
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    const at = (z: number) => { let i = c.startI; while (i < c.n - 1 && c.pz[i] < z) i++; return i }
     // 56 pieces over the burn (95–200 km): most 150–800 m beside or below the line, a few above it.
     for (let k = 0; k < 56; k++) {
-      const z = 95000 + rnd() * 105000
-      let i = c.startI
-      while (i < c.n - 1 && c.pz[i] < z) i++
-      const side = rnd() < 0.5 ? -1 : 1
-      this.pieces.push({ i, lat: side * (150 + rnd() * 650), up: -600 + rnd() * 850, v: 2600 + rnd() * 900, t0: fieldAt(z), r: 14 + rnd() * 36, spin: rnd() * 6.283 })
+      const z = 95000 + rnd() * 105000, side = rnd() < 0.5 ? -1 : 1
+      this.pieces.push({ i: at(z), lat: side * (150 + rnd() * 650), up: -600 + rnd() * 850, v: 2600 + rnd() * 900, t0: fieldAt(z), r: 14 + rnd() * 36, spin: rnd() * 6.283, fall: 0, smoke: false })
+    }
+    // And through the dive (200–235 km): ~20 cooled, trailing grey smoke, falling more steeply than the field — past you
+    // and down below. (45–57 s was one view with nothing near: the art critic, round 2.)
+    for (let k = 0; k < 20; k++) {
+      const z = 200000 + rnd() * 35000, side = rnd() < 0.5 ? -1 : 1
+      this.pieces.push({ i: at(z), lat: side * (200 + rnd() * 700), up: -150 + rnd() * 700, v: 2300 + rnd() * 600, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 250 + rnd() * 250, smoke: true })
     }
     const N = this.pieces.length
     this.t0 = Math.min(...this.pieces.map((P) => P.t0)); this.t1 = Math.max(...this.pieces.map((P) => P.t0))
-    const rock = new THREE.IcosahedronGeometry(1, 1)
-    const p = rock.attributes.position as THREE.BufferAttribute
-    for (let j = 0; j < p.count; j++) { const kk = 0.7 + 0.5 * Math.abs((Math.sin(j * 12.9898) * 43758.5453) % 1); p.setXYZ(j, p.getX(j) * kk, p.getY(j) * kk * 0.7, p.getZ(j) * kk) }
-    rock.computeVertexNormals()
-    // The body: charred, white-hot on the face it meets the air with (its travel), dark on its lee. (Flat bright, unlit, it
-    // read as a pale paper polygon.)
+    // The bodies: the station's modules, charred (round 2: a rock scaled per vertex index tore its faces apart — black
+    // and cream shards up close; and what burns should be the station).
+    const mod = mergeGeometries(moduleGeo(1.6, 0.36)); mod.computeVertexNormals()
     this.bodyDir = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3)
-    rock.setAttribute('aDir', this.bodyDir)
-    this.body = new THREE.InstancedMesh(rock, new THREE.ShaderMaterial({
+    this.bodyK = new THREE.InstancedBufferAttribute(new Float32Array(N), 1)
+    mod.setAttribute('aDir', this.bodyDir); mod.setAttribute('aK', this.bodyK)
+    // White-hot on the face it meets the air with (its travel), as hot as the air there; dark and charred on its lee,
+    // and all of it cold out of the air.
+    this.body = new THREE.InstancedMesh(mod, new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
-        attribute vec3 aDir; varying float vHot;
+        attribute vec3 aDir; attribute float aK; varying float vHot; varying float vK; varying vec3 vC;
         void main() {
           vec3 n = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-          vHot = dot(n, aDir);
+          vHot = dot(n, aDir); vK = aK; vC = color;
           gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float vHot;
+        varying float vHot; varying float vK; varying vec3 vC;
         void main() {
-          float h = smoothstep(-0.35, 0.85, vHot);
-          gl_FragColor = vec4(mix(vec3(0.09, 0.035, 0.02), vec3(2.6, 1.15, 0.4), h * h), 1.0);
+          float h = smoothstep(-0.35, 0.85, vHot) * vK;
+          vec3 cold = vC * 0.16 + vec3(0.04, 0.035, 0.03);
+          gl_FragColor = vec4(mix(mix(cold, vec3(0.09, 0.035, 0.02), vK), vec3(2.6, 1.15, 0.4), h * h), 1.0);
         }`,
+      vertexColors: true,
     }), N)
     // Its fire: a soft ribbon turned to the eye, streaming back along its travel ~26× its size — white-yellow at its head,
-    // orange, a dark red tail — flickering. (A solid cone seen from the side was a flat yellow wedge.)
+    // orange, a dark red tail — flickering; its smoke (the dive's pieces): the same ribbon, grey, normal-blended.
     const fg = new THREE.InstancedBufferGeometry()
     fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0]), 3))
     fg.setIndex([0, 1, 2, 2, 1, 3])
     fg.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3))
     fg.setAttribute('aDir', new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3))
     fg.setAttribute('aR', new THREE.InstancedBufferAttribute(new Float32Array(N), 1))
+    fg.setAttribute('aK', new THREE.InstancedBufferAttribute(new Float32Array(N), 1))
+    fg.setAttribute('aS', new THREE.InstancedBufferAttribute(new Float32Array(N), 1))
     fg.instanceCount = 0
     this.fire = fg
-    this.fireMat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uT: { value: 0 } },
-      vertexShader: /* glsl */ `
-        uniform float uT; attribute vec3 aPos, aDir; attribute float aR; varying vec2 vQ; varying float vS;
+    const ribbonVert = (lenK: number, wK: number) => /* glsl */ `
+        uniform float uT; attribute vec3 aPos, aDir; attribute float aR, aK, aS; varying vec2 vQ; varying float vS; varying float vK; varying float vSm;
         void main() {
           vec3 c = (viewMatrix * vec4(aPos, 1.0)).xyz, d = normalize(mat3(viewMatrix) * -aDir);
           float dist = length(c);
           vec3 side = normalize(cross(d, c / max(dist, 1e-3)) + vec3(1e-4));
-          vS = fract(aR * 7.31);
-          float len = aR * 26.0 * (0.88 + 0.12 * sin(uT * 7.0 + vS * 40.0));
-          float w = max(aR * 2.4 * (1.0 - 0.5 * position.y), dist * 0.0018);
+          vS = fract(aR * 7.31); vK = aK; vSm = aS;
+          float len = aR * ${lenK.toFixed(1)} * (0.88 + 0.12 * sin(uT * 7.0 + vS * 40.0));
+          float w = max(aR * ${wK.toFixed(2)} * (1.0 - 0.5 * position.y), dist * 0.0018);
           vQ = position.xy;
           gl_Position = projectionMatrix * vec4(c + d * (position.y * len - aR * 0.5) + side * (position.x * w), 1.0);
-        }`,
+        }`
+    this.fireMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uT: { value: 0 } },
+      vertexShader: ribbonVert(26, 2.4),
       fragmentShader: /* glsl */ `
-        uniform float uT; varying vec2 vQ; varying float vS;
+        uniform float uT; varying vec2 vQ; varying float vS; varying float vK; varying float vSm;
         void main() {
+          if (vK < 0.01) discard;
           float y = vQ.y;
           float across = exp(-vQ.x * vQ.x * 12.0 * (1.0 + 2.5 * y));
           float along = smoothstep(0.0, 0.05, y) * pow(1.0 - y, 1.4);
           float flick = 0.7 + 0.3 * sin(y * 22.0 - uT * 26.0 + vS * 31.0) * sin(y * 9.0 - uT * 11.0 + vS * 17.0);
           vec3 col = mix(vec3(2.6, 2.1, 1.4), vec3(2.2, 0.75, 0.18), smoothstep(0.0, 0.22, y));
           col = mix(col, vec3(0.55, 0.07, 0.03), smoothstep(0.3, 1.0, y));
-          gl_FragColor = vec4(col * across * along * flick, 1.0);
+          gl_FragColor = vec4(col * across * along * flick * vK, 1.0);
         }`,
     })
-    const fm = new THREE.Mesh(fg, this.fireMat)
+    this.smokeMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { uT: { value: 0 } },
+      vertexShader: ribbonVert(34, 4.2),
+      fragmentShader: /* glsl */ `
+        uniform float uT; varying vec2 vQ; varying float vS; varying float vK; varying float vSm;
+        void main() {
+          if (vSm < 0.01) discard;
+          float y = vQ.y;
+          float across = exp(-vQ.x * vQ.x * 7.0 * (1.0 + 1.5 * y));
+          float along = smoothstep(0.0, 0.08, y) * pow(1.0 - y, 1.2);
+          float puff = 0.75 + 0.25 * sin(y * 17.0 - uT * 6.0 + vS * 23.0);
+          gl_FragColor = vec4(mix(vec3(0.85, 0.82, 0.78), vec3(0.45, 0.42, 0.4), smoothstep(0.0, 0.8, y)), across * along * puff * 0.55 * vSm);
+        }`,
+    })
+    const fm = new THREE.Mesh(fg, this.fireMat), sm = new THREE.Mesh(fg, this.smokeMat)
     // Round its head, the fire's glow: a soft orange sprite, larger the nearer.
     this.glow = new THREE.BufferGeometry()
     this.glow.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3))
@@ -113,13 +140,13 @@ export class Burners {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
       vertexShader: /* glsl */ `
-        attribute float aR; uniform float uPx;
-        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = uPx * clamp(aR * 2600.0 / max(1.0, -mv.z), 4.0, 160.0); }`,
+        attribute float aR; uniform float uPx; varying float vR;
+        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vR = aR; gl_Position = projectionMatrix * mv; gl_PointSize = uPx * clamp(aR * 2600.0 / max(1.0, -mv.z), 4.0, 160.0) * step(0.5, aR); }`,
       fragmentShader: /* glsl */ `
         void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; float a = exp(-r * 5.0) * 0.85; gl_FragColor = vec4(vec3(2.2, 0.95, 0.3) * a, 1.0); }`,
     }))
-    for (const o of [this.body, fm, gm]) { o.frustumCulled = false; this.group.add(o) }
-    fm.renderOrder = 5; gm.renderOrder = 5
+    for (const o of [this.body, fm, sm, gm]) { o.frustumCulled = false; this.group.add(o) }
+    sm.renderOrder = 4; fm.renderOrder = 5; gm.renderOrder = 5
     this.group.visible = false
   }
 
@@ -127,36 +154,40 @@ export class Burners {
   update(clock: number | null, time = 0): void {
     this.group.visible = clock !== null && clock > this.t0 - 6 && clock < this.t1 + 8
     if (clock === null || !this.group.visible) return
-    const c = this.course, py = c.py!
+    const c = this.course, py = c.py!, heat = c.def.air?.model?.heat
     const fp = this.fire.attributes.aPos.array as Float32Array, fd = this.fire.attributes.aDir.array as Float32Array, fr = this.fire.attributes.aR.array as Float32Array
+    const fk = this.fire.attributes.aK.array as Float32Array, fs = this.fire.attributes.aS.array as Float32Array
     const gp = this.glow.attributes.position.array as Float32Array, gr = this.glow.attributes.aR.array as Float32Array
-    const bd = this.bodyDir.array as Float32Array
+    const bd = this.bodyDir.array as Float32Array, bk = this.bodyK.array as Float32Array
     let k = 0
     for (const P of this.pieces) {
-      const s = (clock - P.t0) * P.v
       // (Only round the field's time with it: before, it hasn't broken up yet; long after, it has burnt away.)
       if (clock < P.t0 - 6 || clock > P.t0 + 8) continue
+      const dt = clock - P.t0, s = dt * P.v
       const j = Math.max(0, Math.min(c.n - 2, P.i + Math.round(s / 40)))
-      const [tx, tz] = c.tangent(j), slope = (py[j + 1] - py[j]) / 40
-      const x = c.px[j] - tz * P.lat, z = c.pz[j] + tx * P.lat, y = py[j] + P.up
+      const [tx, tz] = c.tangent(j), slope = (py[j + 1] - py[j]) / 40 - P.fall / P.v
+      const x = c.px[j] - tz * P.lat, z = c.pz[j] + tx * P.lat, y = py[j] + P.up - P.fall * dt
       this.e.set(clock * 1.7 + P.spin, clock * 1.1 + P.spin * 2, 0)
       this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(P.r, P.r, P.r))
       this.body.setMatrixAt(k, this.m)
+      // (Burning only as hot as the air at its height: up in vacuum they trailed full fire while your own craft had no
+      //  heat — the art critic.)
+      const hk = P.smoke ? 0 : heat ? THREE.MathUtils.smoothstep(heat(y), 0.03, 0.5) : 1
       const dd = this.d.set(tx, slope, tz).normalize()
-      bd[k * 3] = dd.x; bd[k * 3 + 1] = dd.y; bd[k * 3 + 2] = dd.z
+      bd[k * 3] = dd.x; bd[k * 3 + 1] = dd.y; bd[k * 3 + 2] = dd.z; bk[k] = hk
       fp[k * 3] = x; fp[k * 3 + 1] = y; fp[k * 3 + 2] = z
       fd[k * 3] = dd.x; fd[k * 3 + 1] = dd.y; fd[k * 3 + 2] = dd.z
-      fr[k] = P.r
+      fr[k] = P.r; fk[k] = hk; fs[k] = P.smoke ? 1 : 0
       gp[k * 3] = x + dd.x * P.r * 0.6; gp[k * 3 + 1] = y + dd.y * P.r * 0.6; gp[k * 3 + 2] = z + dd.z * P.r * 0.6
-      gr[k] = P.r
+      gr[k] = hk > 0.05 ? P.r * hk : 0
       k++
     }
-    this.body.count = k; this.body.instanceMatrix.needsUpdate = true; this.bodyDir.needsUpdate = true
+    this.body.count = k; this.body.instanceMatrix.needsUpdate = true; this.bodyDir.needsUpdate = true; this.bodyK.needsUpdate = true
     this.fire.instanceCount = k
-    for (const a of ['aPos', 'aDir', 'aR']) this.fire.attributes[a].needsUpdate = true
+    for (const a of ['aPos', 'aDir', 'aR', 'aK', 'aS']) this.fire.attributes[a].needsUpdate = true
     this.glow.setDrawRange(0, k)
     this.glow.attributes.position.needsUpdate = true; this.glow.attributes.aR.needsUpdate = true
-    this.fireMat.uniforms.uT.value = time
+    this.fireMat.uniforms.uT.value = time; this.smokeMat.uniforms.uT.value = time
   }
 }
 
@@ -175,14 +206,16 @@ export class Airfield {
   private readonly papiAt = new THREE.Vector3()
 
   constructor() {
-    const P: number[] = [], C: number[] = []
+    const P: number[] = [], C: number[] = [], K: number[] = []
     const z0 = RE.z0, L = RE.z1 - RE.z0, hw = RE.half
-    const at = (ru: number, rv: number, r: number, g: number, b: number) => { const z = z0 + rv; P.push(reRunwayX(z) + ru, RE.level + 1.5, z); C.push(r, g, b) }
+    let kind = 0
+    const at = (ru: number, rv: number, r: number, g: number, b: number) => { const z = z0 + rv; P.push(reRunwayX(z) + ru, RE.level + 1.5, z); C.push(r, g, b); K.push(kind) }
     // The edges every 60 m, warm white; the last 600 m amber; the far end red across it.
     for (let v = 0; v <= L; v += 60) for (const s of [-1, 1]) { const amb = v > L - 600; at(s * (hw + 2), v, 1.0, amb ? 0.6 : 0.85, amb ? 0.15 : 0.55) }
     for (let u = -hw + 6; u <= hw - 6; u += 12) at(u, L + 2, 1.0, 0.08, 0.05)
     // The threshold: a green bar across, and wing bars past the edges.
     for (let u = -hw - 30; u <= hw + 30; u += 8) at(u, -3, 0.2, 1.0, 0.35)
+    kind = 1
     // The approach: the centreline for 900 m, three abreast, and a crossbar at 300 m.
     for (let v = -900; v < -10; v += 30) for (const u of [-4, 0, 4]) at(u, v, 1.0, 0.92, 0.8)
     for (let u = -36; u <= 36; u += 6) at(u, -300, 1.0, 0.92, 0.8)
@@ -191,23 +224,27 @@ export class Airfield {
     for (let v = -900; v <= -60; v += 60) at(0, v, 1, 1, 1)
     // PAPI: four abreast left of the runway (x is the pilot's left) at the aiming point.
     this.papi0 = P.length / 3
+    kind = 0
     for (let k = 0; k < 4; k++) at(hw + 30 + k * 12, 470, 1, 1, 1)
     this.papiAt.set(reRunwayX(z0 + 470) + hw + 48, RE.level + 1.5, z0 + 470)
     this.pos = new Float32Array(P); this.col = new Float32Array(C)
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3))
     this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3))
+    this.geo.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(K), 1))
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) }, uA: { value: 0 } },
       vertexShader: /* glsl */ `
-        attribute vec3 aCol; uniform float uPx, uA; varying vec3 vCol;
+        attribute vec3 aCol; attribute float aKind; uniform float uPx, uA; varying vec3 vCol;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           float d = max(1.0, -mv.z);
-          // (Never under 3 px; fading out past ~9 km so the airfield isn't a bright speck seen from the sky.)
-          vCol = aCol * 2.5 * uA * (1.0 - smoothstep(6000.0, 12000.0, d));
-          gl_PointSize = uPx * clamp(4200.0 / d, 3.0, 11.0);
+          // (Never under 4 px, brighter with distance — the edges' two lines draw the runway from ~8 km (at a 2° glance the
+          //  asphalt is lost in the haze, and it showed only ~1 km out: the art critic); gone past ~12 km so the airfield
+          //  isn't a speck seen from the sky. The approach's lights held back at range: bunched, they were one white blob.)
+          vCol = aCol * 2.5 * uA * min(1.0 + d / 2000.0, 4.0) * (1.0 - smoothstep(9000.0, 14000.0, d)) * mix(1.0, 1.0 - 0.8 * smoothstep(1500.0, 4000.0, d), aKind);
+          gl_PointSize = uPx * clamp(4200.0 / d, 4.0, 11.0);
         }`,
       fragmentShader: /* glsl */ `
         varying vec3 vCol;
@@ -384,7 +421,9 @@ export class Hulk {
       for (const g of moduleGeo(150, 24)) parts.push(g.rotateY(Math.PI / 2 + tilt).translate(side * 100, 0, zz))
     }
     const hull = mergeGeometries(parts); hull.computeVertexNormals()
-    const body = new THREE.Mesh(hull, partMat())
+    // (Lit a little more than the wreckage: against the planet it was a dark silhouette — the art critic.)
+    const hm = partMat(); hm.emissive.setRGB(0.3, 0.3, 0.31)
+    const body = new THREE.Mesh(hull, hm)
     const wm = wingMaterial()
     const wings = new THREE.Group()
     for (const [zz, side, a, broken] of [[820, 1, 0, 0], [820, -1, 0.06, 0], [-860, 1, 0.5, 1]] as [number, number, number, number][]) {
@@ -404,18 +443,29 @@ export class Hulk {
     }
     st.scale.setScalar(1.35)
     st.rotation.set(0.25, 0, 0.18)
-    this.spin = st
     this.group.add(st)
-    // Beside the rings' tube, a little over the line, near along it: 3.4 km to the right (x is the pilot's left), 700 m up,
-    // ~17° off the way. (2.6 km over the line it passed overhead unseen — the camera looks down through the fall.)
-    this.group.position.set(c.px[i] + tz * 3400, c.py![i] + 700, c.pz[i] - tx * 3400)
+    // Close beside the line and a little under it, near along it: 1.4 km to the side (x is the pilot's left), 300 m down,
+    // ~17° off the way — in the lower part of the down-looking frame. (2.6 km over the line it passed overhead unseen; 3.4 km
+    // off, a dark silhouette for ~1.5 s: the art critic.) Solid (its spine's lengths and its wings as capsules in the
+    // race's wreckage, AirTrack.chunks — the rivals steer round them as round any piece): inside the rivals' wander. Still,
+    // not tumbling, so what's solid is where it's drawn.
+    this.group.position.set(c.px[i] + tz * 1400, c.py![i] - 300, c.pz[i] - tx * 1400)
     this.group.rotation.y = Math.atan2(tx, tz) + 0.3
+    this.group.updateMatrixWorld(true)
+    const near = (x: number, zz: number) => { let k = c.startI, best = Infinity, bi = k; for (; k < c.finishI; k += 5) { const d = (c.px[k] - x) ** 2 + (c.pz[k] - zz) ** 2; if (d < best) { best = d; bi = k } } return bi }
+    const cap = (a: THREE.Vector3, b: THREE.Vector3, rad: number) => {
+      a.applyMatrix4(st.matrixWorld); b.applyMatrix4(st.matrixWorld)
+      const m = a.clone().add(b).multiplyScalar(0.5), ax = b.clone().sub(a), half = ax.length() / 2, R = half + rad
+      ax.normalize()
+      this.capsules.push({ x: m.x, y: m.y, z: m.z, r: R, i: near(m.x, m.z), ax: [ax.x, ax.y, ax.z], ha: half / R, hr: rad / R })
+    }
+    for (let k = 0; k < 5; k++) cap(new THREE.Vector3(0, 0, -900 + k * 360), new THREE.Vector3(0, 0, -900 + (k + 1) * 360), 165)
+    for (const [zz, side, L] of [[820, 1, 360], [820, -1, 360], [-860, 1, 170]] as [number, number, number][]) cap(new THREE.Vector3(side * 60, 0, zz), new THREE.Vector3(side * (60 + L), 0, zz), 55)
   }
-  private readonly spin: THREE.Group
-  /** Its slow tumble by the race clock (a replay's the same); drawn only within ~80 km of the eye. */
-  update(clock: number, eye: THREE.Vector3): void {
+  /** Its solid parts, for AirTrack.chunks (main.ts). */
+  readonly capsules: { x: number; y: number; z: number; r: number; i: number; ax: [number, number, number]; ha: number; hr: number }[] = []
+  /** Drawn only within ~80 km of the eye. */
+  update(_clock: number, eye: THREE.Vector3): void {
     this.group.visible = eye.distanceToSquared(this.group.position) < 8e4 * 8e4
-    if (!this.group.visible) return
-    this.spin.rotation.x = 0.25 + clock * 0.012; this.spin.rotation.z = 0.18 + clock * 0.007
   }
 }

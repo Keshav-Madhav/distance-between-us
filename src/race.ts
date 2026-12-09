@@ -25,6 +25,8 @@ const _aim = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vec
 export interface Racer {
   /** Your wreck, at rest or tumbling, waiting for the repair (main.ts: R after a 1.5 s look, or by itself). */
   waitRepair?: boolean
+  /** RE-ENTRY: its place in the parked field — the order it finished in (rollOut). */
+  parkSlot?: number
   name: string
   color: number
   p: Player
@@ -1008,6 +1010,9 @@ export class Race {
     }
     for (const r of this.racers) {
       const f = r.fl!
+      // (RE-ENTRY: ROGUE lands too — past its recording it carried on straight at Mach 10, under the ground ~10 s on: the
+      //  code critic.)
+      if (r.replay && r.finished && f.airModel) { this.rollOut(r, dt); continue }
       if (r.replay) { this.airReplay(r, this.clock, dt); r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx); this.gatesAir(r); continue }
       // A wreck (yours waiting for its repair, a rival's before its respawn) carries on along its path, falling.
       if (r.respawnT > 0 || (!r.ai && r.waitRepair)) {
@@ -1085,10 +1090,13 @@ export class Race {
     f.prev.copy(f.pos); f.prevQuat.copy(f.quat)
     // (Braked to stop ~300 m short of the runway's end, at least 450 m/s²; drawn in to a parking lane on it, each its own
     //  — rolled out straight from where they crossed, they ran off its end and stood 200–600 m beside it.)
-    const left = Math.max(50, RE.z1 - 300 - f.pos.z)
+    // (By the order they finished: five lanes 32 m apart, rows 220 m apart — by racer index, at IMPOSSIBLE every finisher
+    //  braked to the same stop and five pairs stood inside each other: the code critic.)
+    const slot = r.parkSlot ?? this.racers.indexOf(r)
+    const left = Math.max(50, RE.z1 - 300 - 220 * Math.floor(slot / 5) - f.pos.z)
     f.speed = Math.max(0, f.speed - Math.max(450, (f.speed * f.speed) / (2 * left)) * dt)
     f.levelAlong(hx, hz, 3 * dt)
-    const lane = reRunwayX(f.pos.z) + ((this.racers.indexOf(r) % 5) - 2) * 32
+    const lane = reRunwayX(f.pos.z) + ((slot % 5) - 2) * 32
     f.vel.set(hx * f.speed, 0, hz * f.speed)
     f.pos.x += f.vel.x * dt + (lane - f.pos.x) * Math.min(1, 1.2 * dt); f.pos.z += f.vel.z * dt
     const g = groundH(f.pos.x, f.pos.z) + 3
@@ -1127,6 +1135,7 @@ export class Race {
           r.finished = true
           r.finishTime = this.clock + r.penalty
           r.lastLap = r.bestLap = r.finishTime
+          r.parkSlot = this.racers.filter((q) => q.finished && q !== r).length
           this.ev.finish(r)
           return
         }
@@ -1147,9 +1156,10 @@ export class Race {
     const c = this.course.cps[Math.max(0, Math.min(this.K - 1, r.next - 1))]
     const f = r.fl!
     const off = r.ai ? (rand() - 0.5) * 1200 : 0
-    // (RE-ENTRY: at the speed of the air there — Mach 20 a few hundred metres over the mesas would hit the next one.)
+    // (RE-ENTRY: at the speed of the air there — Mach 20 a few hundred metres over the mesas would hit the next one; and
+    //  under the speed its heat holds even at, in the burn — at Mach 20 a repair at ring 8 overheated at once: the code critic.)
     const am = this.course.def.air?.model ?? null
-    f.reset(c.x + c.tx * 600 + c.tz * off * (am ? Math.min(1, c.half / 2500) : 1), c.z + c.tz * 600 - c.tx * off * (am ? Math.min(1, c.half / 2500) : 1), Math.atan2(c.tx, c.tz), 0, am ? Math.min(20, am.throttle(c.y)) : 20)
+    f.reset(c.x + c.tx * 600 + c.tz * off * (am ? Math.min(1, c.half / 2500) : 1), c.z + c.tz * 600 - c.tx * off * (am ? Math.min(1, c.half / 2500) : 1), Math.atan2(c.tx, c.tz), 0, am ? Math.min(20, am.throttle(c.y), 0.95 * Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * Math.max(1e-9, am.heat(c.y)))) / MACH) : 20)
     f.pos.y = c.y; f.prev.copy(f.pos)
     f.orbitRules = true; f.airModel = am; f.hardHits = !!am
     f.ghost = 2.5
@@ -1255,6 +1265,16 @@ export class Race {
     fc.aim!.set(_aim.x - f.pos.x, _aim.y - f.pos.y, _aim.z - f.pos.z).normalize()
     fc.turn = 0; fc.pitch = 0; fc.roll = 0
     return this.pilotThrottle(r, fc)
+  }
+
+  /** RE-ENTRY's heat ahead of a racer: the speed the hottest air on the next `sec` seconds of the line holds even at
+   *  (Infinity: none ahead) — the AI's own judgement (pilotThrottle), for your HEAT AHEAD cue. */
+  safeAhead(r: Racer, sec = 10): number {
+    const c = this.course, f = r.fl
+    if (!f?.airModel) return Infinity
+    let rho = 0
+    for (let k = r.idx; k < Math.min(c.n, r.idx + Math.round((f.speed * sec) / 40)); k += 25) rho = Math.max(rho, f.airModel.heat(c.py![k]))
+    return rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) : Infinity
   }
 
   /** The pilot's throttle, burner and retro (Race.pilot). */

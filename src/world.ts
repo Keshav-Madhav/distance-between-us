@@ -305,7 +305,16 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           // (Level: in the slab, all cloud; over it, cloud only on the rays dipping under the horizon — a 2 px band of it
           //  on the sky's level rays before.)
           else L = (y >= ${CF.base.toFixed(1)} && y <= top) || (y > top && d.y < 0.0) ? 1e6 : 0.0;
-          c = mix(c, cfCloudCol(y, d), 1.0 - exp(-L * cfK()));
+          vec3 cc = cfCloudCol(y, d);
+          // From under it, its base a ceiling: dark bellies between its seams where the ray meets it, drifting — a uniform
+          // grey read as an overcast sky, the climb toward it unfelt (the art critic).
+          if (y < ${CF.base.toFixed(1)} && d.y > 0.002) {
+            vec2 hp = cameraPosition.xz + d.xz * ((${CF.base.toFixed(1)} - y) / d.y);
+            float bn = fbmT(hp * 0.0011 + vec2(uTime * 0.004, 0.0)) * 0.65 + fbmT(hp * 0.0042 + 3.7) * 0.35;
+            float near = 1.0 - smoothstep(1500.0, 9000.0, length(hp - cameraPosition.xz));
+            cc *= mix(1.0, mix(0.62, 1.0, smoothstep(0.32, 0.72, bn)), near * (1.0 - smoothstep(${(CF.base - 260).toFixed(1)}, ${(CF.base - 20).toFixed(1)}, y) * 0.5));
+          }
+          c = mix(c, cc, 1.0 - exp(-L * cfKAt(cameraPosition.z + d.z * min(L, 60000.0))));
         }
         #endif
         // (In space mode only the sky above the horizon: below it the planet shows, not a painted ground.)
@@ -457,7 +466,7 @@ function mountains(): THREE.Mesh {
         // white; from over it their feet are in the cloud sea, their summits out of it.
         {
           vec3 wp = vec3(cameraPosition.x + vDir.x, vDir.y, cameraPosition.z + vDir.z);
-          c = mix(c, cfCloudCol(cameraPosition.y, normalize(wp - cameraPosition)), 1.0 - exp(-cfDepth(wp) * cfK()));
+          c = mix(c, cfCloudCol(cameraPosition.y, normalize(wp - cameraPosition)), 1.0 - exp(-cfDepth(wp) * cfKAt(wp.z)));
         }
         #endif
         gl_FragColor = vec4(c, 1.0);
@@ -1501,6 +1510,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         float reRun = 0.0, reLights = 0.0;
         {
           float ru = p.x - reRunwayXG(p.y), rv = p.y - ${RE.z0.toFixed(1)}, aru = abs(ru);
+          // (Its shoulders pale and graded, ±40 m: they hold contrast at a grazing glance, where the asphalt is lost.)
+          if (aru > ${RE.half.toFixed(1)} && aru < ${(RE.half + 40).toFixed(1)} && rv > -150.0 && rv < ${(RE.z1 - RE.z0 + 40).toFixed(1)})
+            alb = mix(vec3(0.66, 0.55, 0.41) * (0.9 + 0.2 * fbmT(p * 0.03)), alb, smoothstep(${(RE.half + 22).toFixed(1)}, ${(RE.half + 40).toFixed(1)}, aru));
           reRun = step(aru, ${RE.half.toFixed(1)}) * step(-150.0, rv) * step(rv, ${(RE.z1 - RE.z0).toFixed(1)});
           if (reRun > 0.0) {
             float fw = max(fwidth(ru), 0.01), fv = max(fwidth(rv), 0.01), w = max(fw, fv);
@@ -1512,7 +1524,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             asph *= 1.0 - 0.6 * rub * smoothstep(0.3, 0.75, fbmT(vec2(ru * 0.09, rv * 0.0025)));
             float paint = 0.0, yel = 0.0;
             if (rv < 0.0) {
-              // The blast pad: chevrons pointing to the threshold.
+              // The blast pad: pale concrete, chevrons pointing to the threshold.
+              asph = vec3(0.36, 0.35, 0.33) * (0.9 + 0.2 * fbmT(p * 0.05));
               yel = step(aru, ${(RE.half - 8).toFixed(1)}) * RB(fract((rv + aru * 0.8) / 45.0), 0.0, 0.35, max(w / 45.0, 0.01));
             } else {
               // The edges and the centreline's dashes.
@@ -2850,7 +2863,11 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
       varying vec3 vW;
       ${cloudGlsl('uAlt')}
       void main() {
+        // (RE-ENTRY: no cut — it fades by uDeck alone, a continuous layer over the world's arrival; cut by the world's band it
+        //  came in as halftone-dotted patches — the art critic.)
+        #ifndef REENTRY
         if (worldCut(vW, gl_FragCoord.xy)) discard;
+        #endif
         float cov = cloudAt(vW.xz);
         if (cov < 0.01) discard;
         float r = length(vW.xz - cameraPosition.xz);

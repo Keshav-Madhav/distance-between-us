@@ -53,7 +53,7 @@ import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './los
 import { WakePlumes } from './wake'
 import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
-import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
+import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, REENTRY_ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
 import { MOON_KEEP, MOON_LAYERS_U, MOON_TOUCH, MOONS_PER_WORLD } from './moons'
@@ -935,11 +935,14 @@ if (course.def.id === 'reentry') {
   }
   for (const cp of course.cps) {
     if (cp.z < 255000 || cp.z > 277000) continue
-    if (Math.abs(cp.z - 264000) < 500) {
+    // (By the ring's distance along the line, as gatesAt places it: compared with its world z, ring 15 sits at z 262.4 and
+    //  the mesas were never built — the code critic.)
+    if (Math.abs((cp.i - course.startI) * 40 - 264000) < 500) {
       for (const s of [-1, 1]) at(cp.z, s * (cp.half + 60 + 280), { r: 280, h: 160 + rnd() * 30, kind: 'mesa', v: Math.floor(rnd() * 3.999), yaw: rnd() * 6.28, sink: 0.1 })
       continue
     }
-    for (const s of [-1, 1]) { const r = 70 + rnd() * 40; at(cp.z + 120 + rnd() * 80, s * (cp.half + 80 + r), { r, h: 150 + rnd() * 100, kind: 'butte', v: Math.floor(rnd() * 2.999), yaw: rnd() * 6.28, tilt: (rnd() - 0.5) * 0.3, sink: 0.05 }) }
+    // (Upright — rnd() still drawn for its tilt, the sequence unchanged: a drawn tilt isn't in a rock's collision, the code critic.)
+    for (const s of [-1, 1]) { const r = 70 + rnd() * 40; at(cp.z + 120 + rnd() * 80, s * (cp.half + 80 + r), { r, h: 150 + rnd() * 100, kind: 'butte', v: Math.floor(rnd() * 2.999), yaw: rnd() * 6.28, tilt: rnd() * 0, sink: 0.05 }) }
   }
   world.addHeroes(L)
 }
@@ -1395,6 +1398,7 @@ let autoBurn = false
 const NO_CONTROL: import('./player').Controls = { steer: 0, strafe: 0, boost: false, burner: false, brake: false }
 let wrongT = 0
 let offT = 0
+let heatAheadT = 0
 let fovMax = CFG.camera.fovMax
 /** After the finish: autopilot + cinematic camera, until Esc hands control back. */
 let spectate = false
@@ -2202,6 +2206,7 @@ if (airfield) scene.add(airfield.group)
 // (And the station's hulk over the deorbit — the 9–20 s of nothing near, the art critic.)
 const hulk = course.def.id === 'reentry' ? new Hulk(course, 90000) : null
 if (hulk) scene.add(hulk.group)
+if (hulk && airTrack) airTrack.chunks.push(...hulk.capsules)
 if (airTrack) {
   scene.add(airTrack.group)
   race.air = airTrack
@@ -2214,7 +2219,16 @@ if (airTrack) for (const r of race.racers) if (r.fl) airFl.set(r.p, r.fl)
 /** An ORBIT race: a glowing head on each rival, seen from kilometres off. */
 const heads = airTrack ? makeHeads(race.racers.length, !!course.def.air?.model) : null
 const discs = airTrack && course.def.air?.model ? makeDiscs(race.racers.length) : null
-const HOT_TRAIL = new THREE.Color(2.4, 1.2, 0.5), HOT_HEAD = new THREE.Color(1.0, 0.6, 0.3), headC = new THREE.Color()
+// CLOUD FOREST: each rival's glow in the cloud — as strong as the white between you hides it (a JS twin of the slab's
+// depth, terrain.ts cfDepth): a rival 0.1 s ahead in it was ~20% seen, the field invisible in the white (the art critic).
+const cfGlow = CFOREST ? makeHeads(race.racers.length) : null
+const cfDepthJS = (a: THREE.Vector3, b: THREE.Vector3): number => {
+  const lo = Math.min(a.y, b.y), hi = Math.max(a.y, b.y), len = a.distanceTo(b)
+  const top = CF.ceil + 70 * THREE.MathUtils.smoothstep(a.z, 54000, 55600) * (1 - THREE.MathUtils.smoothstep(a.z, 57050, 57650))
+  const inS = Math.max(0, Math.min(hi, top) - Math.max(lo, CF.base)), span = Math.max(hi - lo, 1)
+  return len * inS / span + len * (1 - THREE.MathUtils.smoothstep(hi - lo, 0, 2)) * ((a.y >= CF.base && a.y <= top ? 1 : 0) - inS / span)
+}
+const HOT_TRAIL = new THREE.Color(2.4, 1.2, 0.5), HOT_HEAD = new THREE.Color(1.0, 0.6, 0.3), headC = new THREE.Color(), VAPOR_TRAIL = new THREE.Color(1.5, 1.5, 1.55)
 /** What the chase does to whoever it reaches: the snow buries, LAST TRAIN's train runs you down. */
 const caughtWord = () => (course.def.chase ? 'RUN DOWN' : 'BURIED')
 /** A course's arc (m from the start line) as a street v (citylayout) — where a race's own train runs, its head level with
@@ -2266,8 +2280,12 @@ function chaseDeathCam(): void {
   camera.fov = 58; camera.updateProjectionMatrix()
 }
 const HEAD_WHITE = new THREE.Color(1, 1, 1)
+const _reSun = new THREE.Vector3(), _reSun2 = new THREE.Vector3()
+let restT = 0
+const _restP = new THREE.Vector3(), _restL = new THREE.Vector3(), _restQ = new THREE.Quaternion()
 if (heads) scene.add(heads.points)
 if (discs) scene.add(discs.points)
+if (cfGlow) scene.add(cfGlow.points)
 flight.onHit = (dmg, kind) => { damageFlash = Math.min(1, damageFlash + dmg / 40); shake(Math.min(1, dmg / 30)); sound.bounce(Math.min(1, dmg / 30)); if (dmg >= 30) flash(kind === 'ground' ? 'GROUND' : 'ROCK') }
 // The ice locked a control (flight.ts AIR): say which, and the way out.
 flight.onFreeze = (axis) => {
@@ -2601,8 +2619,8 @@ const HINTS = {
   // An ORBIT race (docs/ORBIT-RACE.md): flown — and height, heat and the aurora are the race.
   // (RE-ENTRY its own rows: its heat is a band, its ground is real, and it has no curtains — it showed AURORA's: the art
   //  critic.)
-  orbit: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>BURNER (SPENDS ENERGY)', '<b>A D</b>TURN', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>S</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', ...(course.def.air?.model ? ['<b>HEAT</b>THE BURN, ~100–35 KM: BRAKE BEFORE THE HOT RINGS · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>GROUND</b>BELOW 30 KM THE GROUND AND THE MESAS ARE SOLID · MEET THEM HARD, YOU WRECK'] : ['<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4']), '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>R</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
-  orbitPad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>BURNER (SPENDS ENERGY)', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN', '<b>RIGHT STICK</b>ROLL', '<b>LT</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', ...(course.def.air?.model ? ['<b>HEAT</b>THE BURN, ~100–35 KM: BRAKE BEFORE THE HOT RINGS · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>GROUND</b>BELOW 30 KM THE GROUND AND THE MESAS ARE SOLID · MEET THEM HARD, YOU WRECK'] : ['<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4']), '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>Y</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
+  orbit: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>BURNER (SPENDS ENERGY)', '<b>A D</b>TURN', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>S</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', ...(course.def.air?.model ? ['<b>HEAT</b>THE BURN ~100–35 KM · BRAKE FROM ~130 KM, BEFORE IT SHOWS · FULL: THROTTLE LOCKED TILL IT COOLS · HELD FULL WITHOUT BRAKING, YOU BURN UP', '<b>GROUND</b>BELOW 30 KM THE GROUND AND THE MESAS ARE SOLID · MEET THEM HARD, YOU WRECK'] : ['<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4']), '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>R</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
+  orbitPad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>BURNER (SPENDS ENERGY)', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN', '<b>RIGHT STICK</b>ROLL', '<b>LT</b>RETRO: SLOW DOWN BEFORE THE AIR', '<b>HEIGHT</b>DIVING GAINS SPEED, CLIMBING COSTS IT', ...(course.def.air?.model ? ['<b>HEAT</b>THE BURN ~100–35 KM · BRAKE FROM ~130 KM, BEFORE IT SHOWS · FULL: THROTTLE LOCKED TILL IT COOLS · HELD FULL WITHOUT BRAKING, YOU BURN UP', '<b>GROUND</b>BELOW 30 KM THE GROUND AND THE MESAS ARE SOLID · MEET THEM HARD, YOU WRECK'] : ['<b>HEAT</b>BELOW ~110 KM THE AIR HEATS YOU · FULL, OVERHEAT: NO BURNER, SPEED LOST', '<b>AURORA</b>FLY THROUGH A CURTAIN\'S BRIGHT FOLD: +MACH 4']), '<b>TRAILS</b>RIDE A RIVAL\'S TRAIL: SLIPSTREAM · PULLED ON, BURNER REFILLED', '<b>Y</b>BACK TO THE LAST RING · AFTER A WRECK, THE REPAIR']),
 }
 let hintsKey: 'race' | 'hunt' | 'free' | 'system' | 'orbit' = 'race'
 let hintsT = 0, hintsPinned = false, hintsPad = false
@@ -3346,7 +3364,14 @@ function showResults(): void {
   if (mode !== 'race') return
   overlay = true
   // NEXT COURSE boots now, behind the results: pressing it is a cross-fade, not a load.
-  { const nx = COURSES[(COURSES.indexOf(course.def) + 1) % COURSES.length]; if (nx && nx !== course.def) prewarm(nx.id) }
+  // (RE-ENTRY: once your roll-out has stopped — booting it mid-landing stuttered the roll-out, frame gaps to ~220 ms: the
+  //  code critic.)
+  { const nx = COURSES[(COURSES.indexOf(course.def) + 1) % COURSES.length]
+    if (nx && nx !== course.def) {
+      if (!course.def.air?.model) prewarm(nx.id)
+      else { const id = runId, t0 = performance.now(); const go = () => { if (id !== runId || mode !== 'race') return; if (flight.speed < 5 || performance.now() - t0 > 12000) prewarm(nx.id); else setTimeout(go, 250) }; go() }
+    }
+  }
   // Best time per course.
   const me0 = race.racers[0]
   let newBest = false
@@ -3610,7 +3635,7 @@ function startRace(): void {
   runTime = 0
   damageFlash = 0
   slowmoT = 0
-  wrongT = offT = 0
+  wrongT = offT = heatAheadT = 0
   $('#title').classList.add('hide')
   $('#over').classList.add('hide')
   document.body.classList.toggle('world-lava', BIOME === 'lava'); document.body.classList.add('playing', 'racing')
@@ -4226,7 +4251,7 @@ function getHandoff(): Handoff {
   } else {
     // (The star's true height: a world entered by night lights its ground as at −6°, but climbing out puts you back
     //  over the night side, not at the terminator.)
-    up = new THREE.Vector3(0, 1, 0); sun = new THREE.Vector3(ORBIT_SUN[0], ORBIT_SUN[1], ORBIT_SUN[2]).normalize(); alt = flight.agl; biome = BIOME
+    up = new THREE.Vector3(0, 1, 0); sun = SPACE_U.uSpSun.value.clone(); alt = flight.agl; biome = BIOME
   }
   const f = flight.fwd
   const fh = f.clone().addScaledVector(up, -f.dot(up))
@@ -4650,6 +4675,14 @@ function updateSpace(realDt = 1 / 60): void {
   const sm = (world.sky.material as THREE.ShaderMaterial).uniforms
   const wf = WORLD_FADE.uWorldFade.value
   world.sky.visible = !on
+  // RE-ENTRY: its orbital sun over the limb up high, swung to the ground's low dawn sun through the burn (110–45 km) —
+  // the space pass's and the craft's light alike (terrain.ts REENTRY_ORBIT_SUN).
+  if (course.def.air?.model) {
+    const k = THREE.MathUtils.smoothstep(alt, 45000, 110000)
+    _reSun.set(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize().lerp(_reSun2.set(REENTRY_ORBIT_SUN[0], REENTRY_ORBIT_SUN[1], REENTRY_ORBIT_SUN[2]), k).normalize()
+    SPACE_U.uSpSun.value.copy(_reSun)
+    if (!system) world.sunLight.position.copy(_reSun)
+  }
   // The cloud layer: painted on the sky from below, a real deck from just under it upward.
   // (CLOUD FOREST: the deck is its cloud sea's top, always there — world.ts puts it at the slab's top.)
   // (RE-ENTRY: the deck only as you come down near it — from 10–25 km it lay on the planet's own clouds as a white island
@@ -4671,9 +4704,9 @@ function updateSpace(realDt = 1 / 60): void {
   // (Eased in from where the space layer takes over: at 2.5 km the full dip is 5° — a jump.)
   sm.uDip.value = Math.acos(PLANET_R / (PLANET_R + Math.max(0, alt))) * THREE.MathUtils.smoothstep(alt, 2500, 7000)
   // (From the moment the space pass is on: the ground's far ring turns into the planet behind it.)
-  // (RE-ENTRY: the landforms sunk wherever the planet's clouds lie over the world — above ~6.5 km; over the clouds they
-  //  floated as brown rocks. Up again under the deck, once it is in, as you come down through 6.5–4 km.)
-  wf.set(THREE.MathUtils.lerp(30000, 16000, THREE.MathUtils.smoothstep(alt, 5000, 16000)), course.def.air?.model ? THREE.MathUtils.smoothstep(alt, 4000, 6500) : THREE.MathUtils.smoothstep(alt, 12000, 26000), THREE.MathUtils.smoothstep(alt, 2500, 8000), THREE.MathUtils.smoothstep(alt, 800, 2600))
+  // (RE-ENTRY: the world — its ground and its landforms — only once you are in the deck's white, under 4.4 km: over the
+  //  planet's clouds its landforms floated as brown rocks, and through 6.5–4 km it arrived in patches over them.)
+  wf.set(THREE.MathUtils.lerp(30000, 16000, THREE.MathUtils.smoothstep(alt, 5000, 16000)), course.def.air?.model ? THREE.MathUtils.smoothstep(alt, 3200, 4400) : THREE.MathUtils.smoothstep(alt, 12000, 26000), THREE.MathUtils.smoothstep(alt, 2500, 8000), THREE.MathUtils.smoothstep(alt, 800, 2600))
 }
 // Sun shadows (src/shadow.ts): mesas, trees, towers and ships cast them; off on the low tier.
 const sunShadow = new SunShadow()
@@ -5352,7 +5385,11 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     v.plasma?.set(ht, time)
     v.heat = ht
     // (RE-ENTRY: in the burn every trail runs fire-coloured — the field ahead a meteor shower.)
-    if (afl.airModel && v.trailBase) { const k = THREE.MathUtils.smoothstep(ht, 0.3, 0.8); v.trail.forEach((t, j) => t.color.copy(v.trailBase![j]).lerp(HOT_TRAIL, k)) }
+    // (And through the dive, under ~20 km, white vapour: the field ahead drawing white lines down — the art critic.)
+    if (afl.airModel && v.trailBase) {
+      const k = THREE.MathUtils.smoothstep(ht, 0.3, 0.8), w = (1 - THREE.MathUtils.smoothstep(afl.pos.y, 12000, 20000)) * THREE.MathUtils.smoothstep(afl.pos.y, 600, 3000) * (1 - k)
+      v.trail.forEach((t, j) => t.color.copy(v.trailBase![j]).lerp(HOT_TRAIL, k).lerp(VAPOR_TRAIL, w * 0.8))
+    }
   }
   else if ((mode === 'hunt' || (mode === 'free' && freeAir)) && isMe) craft.root.quaternion.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
   // (THE SYSTEM: the star's heat on your hull.)
@@ -5860,6 +5897,15 @@ function frame(now: number): void {
     })
     heads.done(); discs?.done()
   }
+  if (cfGlow) {
+    cfGlow.points.visible = mode === 'race'
+    race.racers.forEach((r, i) => {
+      const at = visuals.get(r.p)!.craft.root.position, d = camera.position.distanceTo(at)
+      const hid = 1 - Math.exp(-cfDepthJS(camera.position, at) / 340)
+      cfGlow.set(i, at, rivalCols.get(r.p) ?? HEAD_WHITE, r.ai && !r.p.dead ? hid * THREE.MathUtils.smoothstep(d, 60, 200) * (1 - THREE.MathUtils.smoothstep(d, 2500, 4000)) : 0)
+    })
+    cfGlow.done()
+  }
   if (mode === 'hunt') {
     darts.draw(alpha, camera.position); rounds.draw(camera.position); missiles.draw()
     // Missile smoke: a puff per missile per frame.
@@ -5942,6 +5988,21 @@ function frame(now: number): void {
     airShake *= Math.exp(-realDt * 2.5)
     if (airShake > 0.01) fcam.shake = Math.max(fcam.shake, airShake)
     fcam.update(realDt, renderPos, flightQ, flight.vel, flight.mach, fovMax, flightPunch, flight.omega)
+    // RE-ENTRY at rest: the camera eases out into a slow orbit round your craft on the runway — the results' backdrop. (It
+    // stayed low behind the craft, the field a row of dots ~1 km on — the art critic; framed wide from 200 m, the craft was
+    // a speck.)
+    if (mode === 'race' && flight.airModel && race.racers[0].finished) {
+      restT = flight.speed < 300 ? restT + realDt : 0
+      const k = THREE.MathUtils.smoothstep(restT, 0.3, 3.5)
+      if (k > 0) {
+        // (A slow orbit round your craft, starting behind and to the left, ~32 m out and 9 m up.)
+        const [tx, tz] = course.tangent(race.racers[0].idx), ang = Math.atan2(-tx, -tz) - 0.7 + restT * 0.12
+        _restP.set(renderPos.x + Math.sin(ang) * 32, renderPos.y + 9, renderPos.z + Math.cos(ang) * 32)
+        _restL.set(renderPos.x, renderPos.y + 1.5, renderPos.z)
+        camera.position.lerp(_restP, k)
+        _restQ.copy(camera.quaternion); camera.up.set(0, 1, 0); camera.lookAt(_restL); camera.quaternion.slerpQuaternions(_restQ, camera.quaternion, k)
+      }
+    } else restT = 0
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
     if (dmgT > 0) { dmgT -= realDt; if (dmgT <= 0) $('#dmgarc').style.opacity = '0' }
     // Hit marker sits on the nose.
@@ -5977,7 +6038,8 @@ function frame(now: number): void {
   course.cullTo(me.idx)
   course.update(mode === 'race' ? me.next : -1, time, false)
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
-  if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
+  // (RE-ENTRY: the dust tinted by the heat, not the air's drag — held at 3 under 72 km, it was burn-orange over the desert.)
+  if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.airModel ? flight.airModel.heat(flight.pos.y) * 0.17 : flight.rho, realDt, camera.position)
   burners?.update(mode === 'race' ? race.clock : null, time)
   airfield?.update(time, camera.position)
   hulk?.update(mode === 'race' ? race.clock : time, camera.position)
@@ -6781,6 +6843,13 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       : Math.hypot(player.pos.x - course.px[me.idx], player.pos.z - course.pz[me.idx])
     offT = off > 2600 && race.state === 'racing' && !player.crashing ? offT + dt : 0
     if (offT > 1 && warnT < 0.5) warn('OFF COURSE', 'R TO RETURN TO THE LAST GATE')
+    // RE-ENTRY: the heat ahead, before the gauge moves — the point of no return was ~30 km before it did (the code critic):
+    // over the speed the hottest air in the next ~10 s holds even at.
+    if (course.def.air?.model) {
+      const sa = race.state === 'racing' && !me.finished && !player.crashing ? race.safeAhead(me, 10) : Infinity
+      heatAheadT = flight.speed > 1.1 * sa ? heatAheadT + dt : 0
+      if (heatAheadT > 0.25 && warnT < 0.5) warn('HEAT AHEAD', 'BRAKE · TOO FAST FOR THE AIR AHEAD')
+    }
     for (const el of enemyEls) el.style.display = 'none'
     // Rival tags.
     tagPlaced.length = 0
@@ -7328,10 +7397,12 @@ function drawMini(): void {
     if (st.lcWall) { m.capsule(st.x0!, st.z0!, st.x1!, st.z1!, 3, MC.rock, true, 0, NONE_RGBA, 8, MC.rock); continue }
     m.capsule(rk.x, rk.z, rk.x, rk.z, Math.max(6, rk.r * 1.8 * kk) + 2, NONE_RGBA, true, 2, MC.rock)
   }
-  const gh = course.gateHalf
+  const ringW = !!course.def.air?.ringAt
   for (let k = 0; k < course.cps.length; k++) {
     const c = course.cps[k]
     if (c.i < i0 || c.i > i1) continue
+    // (RE-ENTRY: each ring its own size — every gate was 5 km wide on the map, across the 180 m runway: the code critic.)
+    const gh = ringW ? c.half : course.gateHalf
     const fin = k === 0 || k === course.cps.length - 1, next = k === me.next
     m.capsule(c.x + c.tz * gh, c.z - c.tx * gh, c.x - c.tz * gh, c.z + c.tx * gh, next ? 2.5 : 1.5,
       next ? MC.gateNext : k === me.next + 1 ? MC.gateAfter : fin ? MC.gateFin : MC.gate, true, 0, NONE_RGBA, next ? 12 : 0, MC.gateNext)

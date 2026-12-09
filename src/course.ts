@@ -1023,7 +1023,9 @@ const RE_RING = (u: number, _x?: number, zIn?: number): number => {
   const z = zIn !== undefined ? zIn : u * RE_KM * 1000
   // (Low, 420 m: at 320 the field, flying at Mach 9 round the S-bends, missed one or two each.)
   // (The finish an arch ~170 m half across the runway — at 130 the fastest pilots came in wide of it.)
-  return z < 90000 ? 2500 : z < 170000 ? 2500 - 1000 * smooth01(90000, 170000, z) : z < 245000 ? 1500 - 800 * smooth01(170000, 245000, z) : z < 262000 ? 700 - 280 * smooth01(245000, 262000, z) : 420 - 250 * smooth01(279000, 282500, z)
+  // (The dive's pull-out ring ~950 m half: the field, still pitching out of a 45° dive, passed it at 0.75–0.99 of its half,
+  //  440–635 m over its centre — the code critic.)
+  return z < 90000 ? 2500 : z < 170000 ? 2500 - 1000 * smooth01(90000, 170000, z) : z < 245000 ? Math.max(1500 - 800 * smooth01(170000, 245000, z), 950 * smooth01(232000, 236000, z)) : z < 262000 ? 700 - 280 * smooth01(245000, 262000, z) : 420 - 250 * smooth01(279000, 282500, z)
 }
 export const REENTRY_DEF: CourseDef = {
   id: 'reentry',
