@@ -91,3 +91,32 @@ changed:
   lava and fire keep their brightness). REDUCE FLASHING tames the flash, the beat and the shake.
 - **Still open:** ash fall in lap 2, an INCOMING call for a salvo off screen, fountains in bursts, cinder cones in the
   sightlines to the summit.
+
+## Round 2 (critics, 2026-12-09)
+
+Art critic: 5/10 — the bombs now land ahead and are seen coming, lap 1's damage stays; but the debris read as glowing
+lattice "eggs" the field flew through, crater floors as flat yellow planes, the dust wall a tan pane, the umbrella a
+floating saucer, the trails strings of beads, the dusk never arrived, and every gate flashed the frame cyan. Code critic:
+deterministic, bughunt clean, IDEAL replays — but the glow pool full from ~8 s refused half the bombs' heads (they
+blinked), rivals dodged bombs that could never hit them (every crash, spin and contact of the field), NORMAL at 1.56×,
+the first salvo landing behind a fast start, a restart keeping the last race's craters. What changed:
+
+- **Debris** dark basalt, glowing in world-space fissures, each its own lump; thrown over 0.7 s from the crater,
+  outward, never within ±200 m of the line; dissolved near the camera.
+- **Craters** crust over (the floor fainter, τ 20 s), the glow capped and cut into cracks. **Dust wall** torn, ragged,
+  ash-dark, gone near the lens. **Ejecta curtain** a dark crown, its glow only at the lip's foot, gone near the lens.
+- **Umbrella** on the column's top, faded in with the eruption, lumpy, lit only near the trunk, out to 36 km.
+- **Trails** dashes along the arc, white-yellow to red; the smoke pale, uneven, faded near you. **Heads** their own
+  sprites (never refused); the glow pool 4,096 here, the fountain 100/s, fires by density.
+- **The dusk:** cirrus, moon and cumulus darkened under the ash; uEjDark to 0.6 by 42 s. **Plumes** dense, billowed,
+  sun-lit on one side; crater **fires** bigger, seen to 7 km.
+- **Warning:** beacons ≥ ~8 px at any range, a white core in a red rim, beating 1 → 4 Hz over the last second; INCOMING
+  once a salvo, with which way is clear if one will land on your line.
+- **Play:** a bomb's zone an obstacle only to a racer arriving within ±0.4 s of its landing (footprint 60 + 25 m);
+  salvos clear of the ~2 km before a gate; lap 1's first from 17 km, none thrown to land under ~0.2 s ahead; a restart
+  and a restore lay the ground clean. AI −0.25: NORMAL's winner 48.07 (1.66×). Field: NORMAL, band on 0 incidents.
+- **Game-wide:** gates' crossbars and tower lights dimmed within ~600 m of the camera (the cyan flood — cause inferred,
+  not yet seen gone in a live run); the Mach barrier on CINDER a warm heat flash.
+- **Still open:** the bombs have no stakes (none hits anyone; a design call — LEAD_S 0.7 puts every landing ahead of
+  the reference); ash fall in lap 2; impacts' streaks still round; the HUD minimap ring per landing; IMPOSSIBLE's wide
+  misses at the far bends; EASY's one contact pile-up.
