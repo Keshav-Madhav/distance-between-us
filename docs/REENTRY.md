@@ -148,3 +148,30 @@ pages, the minimap a fixed 380 km window, THE DIVE's banner while the heat still
 - **Measured:** 0 wrecks, 0 missed rings, no overheats at levels −0.7, default, 4.5; NORMAL's field 68.0–72.4 s;
   ROGUE 60.13 s (MEDAL_H 70: gold 67.9); bughunt all modes pass; frame cost (HIGH, M5) through every phase at or under
   the round-1 build's, the dive's peak 6.4 ms (was 8.1).
+
+## Round 2b (critics on round 2, 2026-12-09)
+
+Art critic: 6.5/10 (round 1: 5) — the reveal to the landing a real race, the station's wreckage a station, the burn heat;
+but the opening lost its sun, the dive still dragged, the 9–4 km handover crude (riverbed lines, floating rocks, a halftone
+deck), the sheath a glass capsule, the close pieces torn meshes. Code critic: nothing broken, every level clean — but ROGUE
+never landed, the IMPOSSIBLE field parked inside each other, the burn couldn't be survived by reacting to anything on
+screen, the 264 km mesas never built, wings killed on empty space. What changed:
+
+- **The opening's sun:** RE-ENTRY's own orbital sun ~25° right and 13° up over the limb (terrain.ts `REENTRY_ORBIT_SUN`),
+  swung to the ground's low dawn through the burn, 110–45 km — the space pass's sun now a uniform (`uSpSun`).
+- **The sheath:** a burning shock — rim and nose cap only, orange-red to deep red, streaming; outer faces only (nosed down
+  the chase camera was inside it: a cream hood).
+- **What burns:** the station's modules, charred, hot on their leading faces only as the air at their height heats them;
+  ~20 cooled pieces through the dive trailing grey smoke, falling past you.
+- **The dive:** the planet's finer octaves held lower; the field's trails white vapour under ~20 km; the pills fade from 28 km.
+- **The handover:** riverbeds only under 4 km; the deck continuous (no halftone); the world only inside the white-out.
+- **The hulk** 1.4 km off the line, under it, lit, still, solid (capsules in the wreckage; the rivals steer round it).
+- **The burn, fair:** burn-up only while not braking; OVERHEAT sheds 1100 m/s²; a HEAT AHEAD · BRAKE cue; the card says it.
+  TRIAL: braking ahead 62.2 s, overheat-then-brake 62.8, braking at 30% heat 63.2, W 70.6 (burn-up), W+Shift 76.1 (two).
+- **The landing:** ROGUE rolls out; parking by finishing order (≥ 31 m apart at IMPOSSIBLE); the haze lobe toward the low
+  sun narrower; the runway's lights brighter with distance, shoulders, a concrete blast pad; at rest a slow orbit round
+  your craft; the dust fades as you slow; the next course boots after your roll-out.
+- **Solid as drawn:** the station's parts oriented boxes, modules drums (phantom wrecks 3 of 49, were 22 of 57); the
+  mesas at 264 km built; buttes upright; the dive's pull-out ring ~950 m (passed ≤ 0.81 of its half at IMPOSSIBLE).
+- **The map:** each ring its own size.
+- **Measured:** 0 wrecks / misses / overheats at −0.7, default, 4.5 (NORMAL 69.3–72.6 s); ROGUE 60.42 s; bughunt 23/23.
