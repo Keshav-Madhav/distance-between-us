@@ -109,6 +109,13 @@ export interface CourseDef {
   /** A dip just past each jump's crest (depth, radius, how far past; m): the crest a lip. At Mach 10 a launch whose
    *  step ended 0–30 m past a round crest was caught by the hover on the next — half the field rode over it. */
   jumpDrop?: [number, number, number]
+  /** Each jump laid as this many mounds across the line, a radius apart (a level crest across the corridor, ~1.77× one
+   *  mound's height: a single round mound launched no one 120 m or more off the line). */
+  jumpRow?: number
+  /** Just launched, not caught by the crest still rising under you (player.ts LAUNCH). */
+  sureLaunch?: boolean
+  /** Gates made wider: [z (m), half (m)] — a gate within 1.5 km of z. */
+  wideGates?: [number, number][]
   /** Laps of a loop (default 1). */
   laps?: number
   /** Extra AI top speed on this course (Mach). */
@@ -967,6 +974,10 @@ export const CLOUD_FOREST: CourseDef = {
   // (Sharper than the usual mound: at Mach 10–11 the craft is on a crest's launching face for under a step, and on
   //  the second, on a level bench, most of the field rode over it.)
   rampH: 1.35, rampR: 0.86, jumpDrop: [22, 70, 75],
+  // (Each jump a level crest across the corridor, and no catch at the launch: 7 of 20 launched at NORMAL, none 120 m or
+  //  more off the line, and the solved lines skipped them — the code critic, round 2. Now every racer, Mach 6–10, at any
+  //  lane in ±200 m. Gate 12, in the first jump's flight where the line turns, wider: at IMPOSSIBLE 6 of 9 missed it.)
+  jumpRow: 7, sureLaunch: true, wideGates: [[60430, 420]],
   whoops: [],
   padEvery: 8000,
   spireGap: () => null,
@@ -1564,7 +1575,7 @@ export class Course {
     for (const i of gi) {
       const [tx, tz] = this.tangent(i)
       const ringAt = def.air?.ringAt
-      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE)), this.px[i], this.pz[i]) : this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1) })
+      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE)), this.px[i], this.pz[i]) : Math.max(this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1), ...(def.wideGates ?? []).map(([wz, wh]) => (Math.abs(this.pz[i] - wz) < 1500 ? wh : 0))) })
     }
 
     // Jumps: big mounds on the line, a few beside it (a choice of line); a few runs of whoops.
@@ -1578,8 +1589,12 @@ export class Course {
       const off = k % 3 === 1 ? 110 : k % 3 === 2 ? -110 : 0
       const h = (26 + (k % 4) * 4) * (def.rampH ?? 1), rr = (125 + (k % 3) * 20) * (def.rampR ?? 1)
       const o = def.jumpLat ? def.jumpLat[k] ?? 0 : def.rampHalf ? (k % 2 ? 125 : -125) : off
-      mounds.push(this.px[i] + tz * o, this.pz[i] - tx * o, h, rr)
-      if (def.jumpDrop) { const [dh, dr, da] = def.jumpDrop; mounds.push(this.px[i] + tz * o + tx * da, this.pz[i] - tx * o + tz * da, -dh, dr) }
+      const row = def.jumpRow ?? 1
+      for (let j = 0; j < row; j++) {
+        const oj = o + (j - (row - 1) / 2) * rr
+        mounds.push(this.px[i] + tz * oj, this.pz[i] - tx * oj, row > 1 ? h / 1.77 : h, rr)
+        if (def.jumpDrop) { const [dh, dr, da] = def.jumpDrop; mounds.push(this.px[i] + tz * oj + tx * da, this.pz[i] - tx * oj + tz * da, -dh / (row > 1 ? 1.15 : 1), dr) }
+      }
     })
     for (const f of def.whoops) {
       for (let w = 0; w < 4; w++) {

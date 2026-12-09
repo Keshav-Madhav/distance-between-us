@@ -17,7 +17,7 @@ import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVE
 import { HullPieces } from './hullbreak'
 import { Fx, resetE } from './particles'
 import { Trail, Trails } from './trails'
-import { Player } from './player'
+import { LAUNCH, Player } from './player'
 import { Combat } from './combat'
 import { FLIGHT, FlightCam, FlightCraft, type FlightControls, FLY_LEVEL, UP_REF } from './flight'
 import { Shards } from './shards'
@@ -420,6 +420,8 @@ if (FREE_MTN) {
   void startMountain(AVA_SHAPE, 'region').then((t) => { t.x0 += MTN_AT[0]; t.z0 += MTN_AT[1]; freeRegion = t })
 }
 const course = new Course(courseDef)
+// (CLOUD FOREST's sure launches — player.ts LAUNCH; per page, so a replay and the solver see the same rule.)
+LAUNCH.sure = !!courseDef.sureLaunch
 /** YAKOU: neon turn markers at its courses' bends (src/cityarrows.ts). */
 // (SKYWAY's at its deck's height: DECK isn't on until its race starts.)
 const turnArrows = BIOME === 'city' ? new TurnArrows(course, (x, z) => groundH(x, z) + (courseDef.id === 'skyway' ? DECK_Y : 0), course.gateHalf) : null
@@ -2307,6 +2309,15 @@ const cfWisps = CFOREST ? (() => {
   return { m, mat }
 })() : null
 if (cfWisps) scene.add(cfWisps.m)
+/** The slab's density along a ray from camera z to z1 — terrain.ts cfKAt, term for term (the lip's swell, the moss forest's
+ *  waves): with a flat 1/340 the glow was ~0.24 too weak over the lip, ~0.14 too strong in the waves — the code critic. */
+const cfKJS = (z: number, z1: number): number => {
+  const dz = z1 - z, wv = Math.abs(dz) > 1 ? (600 * (Math.cos(z / 600) - Math.cos(z1 / 600))) / dz : Math.sin(z / 600)
+  const band = THREE.MathUtils.smoothstep(z, 46000, 48000) * (1 - THREE.MathUtils.smoothstep(z, 55000, 56500))
+  const lip = THREE.MathUtils.smoothstep(z, 54000, 55600) * (1 - THREE.MathUtils.smoothstep(z, 57050, 57650))
+  return (THREE.MathUtils.lerp(1, 0.35 + 0.65 * (0.5 + 0.5 * wv), band) * (1 + 2.5 * lip)) / 340
+}
+const _glowP = new THREE.Vector3(), _glowD = new THREE.Vector3()
 const cfDepthJS = (a: THREE.Vector3, b: THREE.Vector3): number => {
   const lo = Math.min(a.y, b.y), hi = Math.max(a.y, b.y), len = a.distanceTo(b)
   const top = CF.ceil + 70 * THREE.MathUtils.smoothstep(a.z, 54000, 55600) * (1 - THREE.MathUtils.smoothstep(a.z, 57050, 57650)) - 60 * THREE.MathUtils.smoothstep(a.z, 57700, 58300) * (1 - THREE.MathUtils.smoothstep(a.z, 61500, 62500))
@@ -5988,8 +5999,11 @@ function frame(now: number): void {
     cfGlow.points.visible = mode === 'race'
     race.racers.forEach((r, i) => {
       const at = visuals.get(r.p)!.craft.root.position, d = camera.position.distanceTo(at)
-      const hid = 1 - Math.exp(-cfDepthJS(camera.position, at) / 340)
-      cfGlow.set(i, at, rivalCols.get(r.p) ?? HEAD_WHITE, r.ai && !r.p.dead ? hid * THREE.MathUtils.smoothstep(d, 60, 200) * (1 - THREE.MathUtils.smoothstep(d, 2500, 4000)) : 0)
+      const hid = 1 - Math.exp(-cfDepthJS(camera.position, at) * cfKJS(camera.position.z, at.z))
+      // (12 m toward the eye and 6 m up: inside the hull, depth-tested, the hull hid its core; just over a crest, the crest
+      //  hid it — the code critic.)
+      _glowP.copy(at).addScaledVector(_glowD.subVectors(camera.position, at).normalize(), 12); _glowP.y += 6
+      cfGlow.set(i, _glowP, rivalCols.get(r.p) ?? HEAD_WHITE, r.ai && !r.p.dead ? hid * THREE.MathUtils.smoothstep(d, 60, 200) * (1 - THREE.MathUtils.smoothstep(d, 2500, 4000)) : 0)
     })
     cfGlow.done()
   }

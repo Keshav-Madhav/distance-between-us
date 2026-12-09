@@ -36,6 +36,11 @@ export type BarrierPhase = 'none' | 'silence' | 'boom'
 const GRAVITY = 34
 /** Launch when the ground would have to take more than this much upward speed (m/s) away within 40 m. */
 const LAUNCH_DV = 45
+/** Per course (main.ts, from CourseDef.sureLaunch): just launched (~0.12 s), the crest still rising under the step lands you
+ *  only at the hull's floor, not the hover height — off a round crest the next step's ground was still ~1 m higher and
+ *  caught the craft: on CLOUD FOREST 7 of 20 launches at NORMAL (the code critic, round 2). Off elsewhere: it would move
+ *  every course's solved lines. */
+export const LAUNCH = { sure: false }
 
 export class Player {
   readonly pos = new THREE.Vector3(0, 4, 0)
@@ -525,7 +530,7 @@ export class Player {
       if (this.pos.y <= ride && this.airTime < 0.8 && slope > 0.01) {
         this.pos.y = ride
         this.vy = Math.max(this.vy, Math.min(slope * hs, this.cliffs ? 10 + 2 * m : 18 + 4 * m))
-      } else if (this.pos.y <= ride) {
+      } else if (this.pos.y <= (LAUNCH.sure && this.airTime < 0.12 ? g0 + 1.2 : ride)) {
         const terrainVy = slope * hs
         // (Against a rising slope at Mach speeds the raw number is hundreds of m/s: it is felt —
         // squash, dust, thump — but never damages. Landings are safe while in control.)
