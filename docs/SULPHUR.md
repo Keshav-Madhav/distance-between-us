@@ -82,3 +82,25 @@ landforms floated off the basin's walls; pebbles on the lakes. What changed:
 - **The basin clear:** no landform, boulder or clutter in it or on its rim (main.ts `inRuin`); no pebbles on the lakes.
 - **Still open:** wakes on the lakes, the near ground's sand ripples (a cracked salt crust), the minimap line's casing,
   blue flame, the plumes still a little brushy.
+
+## Round 2 (critics, 2026-12-09)
+
+Art critic: 5/10 — the plumes over the rim, the sky, the pale track work; but round 1's own fix (the lakes' rings out
+to 12 m) painted ~70% of the line ochre and rust and hid the springs and salt flats, the steam read as torn paper and a
+planted row of feathers, you never passed a steaming chimney (faceted lemon posts), the pools flashed mint. Code
+critic: times, AI, lines, DUEL, determinism fine — but CINDER's embers per drawn frame filled the glow pool at 120 Hz
+(distant rivals flickered), IMPOSSIBLE rivals thrown kilometres off by a chimney clip, 31 landforms floating on the
+basin's walls, the steam over crash smoke. What changed:
+
+- **Floor:** rings near the shore only (white 1.4 m, sulphur 3.2, ochre 5, rust 6.5); springs painted last; the fourth
+  off the lake; salt, sulphur and the sun whiter; the pebbles bleached, a third as many.
+- **Steam:** no twist in the wobble, each column its own wind and lean, the top dissolving, soft silhouettes, shaded
+  lumps; faded per fragment near the lens (stays over a chimney as you pass); sized by kind (the field's mostly low).
+- **Chimneys:** smooth normals (mergeVertices), rust→ochre→sulphur, wider salt bands, ochre run-off, a ragged lip.
+- **Pools** azure, in lobes; **HUD** speed cluster backed dark on the pale floor.
+- **Game-wide:** ambient particles by time (embers, snow, spores, leaves, city rain); the rivals' range glows a
+  reserved slice of the pool; IMPOSSIBLE rock glances ≤ 25°. **Here:** landforms vetoed over the whole basin; steam
+  under the particle pools.
+- Gate flash (EJECTA's finding): confirmed gone in live 60 fps races — SULPHUR 0/14, EJECTA 0/18, CALDERA 0/16.
+- **Still open:** the crest reveal (a camera pitch-down, the outer slope's crust), the lake's mirror and wakes, the
+  climb out's emptiness, the floor still more tan than white at speed, the springs' sinter rims and low steam.
