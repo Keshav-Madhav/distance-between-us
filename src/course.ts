@@ -1009,8 +1009,9 @@ export const RE_ALT = (u: number, x?: number, z?: number): number => {
   const hi = 160000 - 5000 * Math.min(1, zz / 70000) - 55000 * trap((zz - 70000) / 45000, 0.3) - 40000 * trap((zz - 105000) / 90000, 0.25) - 59000 * trap((zz - 185000) / 65000, 0.25)
   // Low: over the ground — out of the dive at 1 km, down to ~120 m over the mesas by 262 km, to ~45 m over the runway.
   // (Down to ~25 m onto the runway — at 70–80 m the field crossed it and flew on: no landing; the finishers roll out on it,
-  //  race.ts rollOut. Past its end up and away over the mesas, for anyone still flying.)
-  const agl = 1000 - 880 * trap((zz - 250000) / 12000, 0.3) - 95 * trap((zz - 279000) / 4000, 0.3) + 600 * trap((zz - 293000) / 6000, 0.3)
+  //  race.ts rollOut. Past its end up and away over the mesas, for anyone still flying. Down by 281 km: the last kilometre
+  //  of the final low and level over the approach lights.)
+  const agl = 1000 - 880 * trap((zz - 250000) / 12000, 0.3) - 95 * trap((zz - 277000) / 4000, 0.3) + 600 * trap((zz - 293000) / 6000, 0.3)
   const k = smooth01(244000, 252000, zz)
   if (k <= 0) return hi
   const g = x !== undefined && z !== undefined ? groundH(x, z) : 0

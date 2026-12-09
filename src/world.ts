@@ -1138,6 +1138,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 s1 = texture2D(tSand, p / 26.0, bias).rgb;
         // Up close, bump the light from the sand texture itself (ripples and grains catch the sun).
         float nearB = 1.0 - smoothstep(60.0, 260.0, length(vW - cameraPosition));
+        #ifdef REENTRY
+        // (Not on the runway: the sand's ripples showed through its asphalt.)
+        nearB *= 1.0 - step(abs(p.x - reRunwayXG(p.y)), ${(RE.half + 1).toFixed(1)}) * step(-151.0, p.y - ${RE.z0.toFixed(1)}) * step(p.y, ${(RE.z1 + 1).toFixed(1)});
+        #endif
         if (nearB > 0.0 && uDetail > 0.75) {
           float l0 = dot(s1, vec3(0.33));
           float lx = dot(texture2D(tSand, (p + vec2(0.35, 0.0)) / 26.0, bias).rgb, vec3(0.33));
@@ -1490,18 +1494,47 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
         }
         #ifdef REENTRY
-        // RE-ENTRY (docs/REENTRY.md): the runway — asphalt, its centreline dashed, its edges and its threshold painted.
+        // RE-ENTRY (docs/REENTRY.md): the runway — asphalt rubbered where the wheels come down, its markings as an airfield's
+        // (the threshold's piano keys, its number, the aiming point, the touchdown zone's bars, the centreline dashed, the
+        // edges), a blast pad of yellow chevrons before it. (A dark strip with a dashed line read as a desert highway — the
+        // art critic.) Markings sized for Mach 8: read from ~3 km.
         float reRun = 0.0, reLights = 0.0;
         {
-          float ru = p.x - reRunwayXG(p.y), rv = p.y - ${RE.z0.toFixed(1)};
-          reRun = step(abs(ru), ${RE.half.toFixed(1)}) * step(0.0, rv) * step(rv, ${(RE.z1 - RE.z0).toFixed(1)});
+          float ru = p.x - reRunwayXG(p.y), rv = p.y - ${RE.z0.toFixed(1)}, aru = abs(ru);
+          reRun = step(aru, ${RE.half.toFixed(1)}) * step(-150.0, rv) * step(rv, ${(RE.z1 - RE.z0).toFixed(1)});
           if (reRun > 0.0) {
-            float fw = max(fwidth(ru), 0.01);
-            vec3 asph = vec3(0.09, 0.085, 0.08) * (0.85 + 0.3 * fbmT(p * 0.05));
-            float paint = (1.0 - smoothstep(1.2 - fw, 1.2 + fw, abs(ru))) * step(fract(rv / 60.0), 0.5)
-              + (1.0 - smoothstep(1.0 - fw, 1.0 + fw, abs(abs(ru) - ${(RE.half - 6).toFixed(1)})))
-              + step(rv, 60.0) * step(fract(abs(ru) / 7.0), 0.55) * step(abs(ru), ${(RE.half - 12).toFixed(1)});
-            alb = mix(asph, vec3(0.85, 0.84, 0.8), clamp(paint, 0.0, 1.0));
+            float fw = max(fwidth(ru), 0.01), fv = max(fwidth(rv), 0.01), w = max(fw, fv);
+            #define RB(V, LO, HI, E) (smoothstep((LO) - (E), (LO) + (E), V) * (1.0 - smoothstep((HI) - (E), (HI) + (E), V)))
+            // (Weathered grey, not black: at 0.09 it read as a black void in the dawn light.)
+            vec3 asph = vec3(0.17, 0.165, 0.158) * (0.85 + 0.3 * fbmT(p * 0.05));
+            // The rubber: the wheels' tracks through the touchdown zone, dark and streaked along.
+            float rub = RB(rv, 150.0, 1900.0, 80.0) * (RB(aru, 4.0, 15.0, 3.0) + 0.6 * RB(aru, 19.0, 31.0, 3.0));
+            asph *= 1.0 - 0.6 * rub * smoothstep(0.3, 0.75, fbmT(vec2(ru * 0.09, rv * 0.0025)));
+            float paint = 0.0, yel = 0.0;
+            if (rv < 0.0) {
+              // The blast pad: chevrons pointing to the threshold.
+              yel = step(aru, ${(RE.half - 8).toFixed(1)}) * RB(fract((rv + aru * 0.8) / 45.0), 0.0, 0.35, max(w / 45.0, 0.01));
+            } else {
+              // The edges and the centreline's dashes.
+              paint += RB(aru, ${(RE.half - 8).toFixed(1)}, ${(RE.half - 5).toFixed(1)}, fw);
+              paint += RB(aru, -2.0, 2.0, fw) * RB(mod(rv, 100.0), 0.0, 60.0, fv) * step(620.0, rv) * step(rv, ${(RE.z1 - RE.z0 - 330).toFixed(1)});
+              // The piano keys: eight a side.
+              float kc = clamp(floor((aru - 14.0) / 9.0 + 0.5), 0.0, 7.0);
+              paint += RB(aru - (14.0 + 9.0 * kc), -2.75, 2.75, fw) * RB(rv, 15.0, 105.0, fv);
+              // The number, 36, upright to the approach: "3" on the pilot's left, "6" on the right (x is the pilot's left).
+              vec2 q3 = vec2(-ru + 28.0, rv - 150.0), q6 = vec2(-ru - 28.0, rv - 150.0);
+              #define SH(Q, Y0) (RB(Q.x, -20.0, 20.0, w) * RB(Q.y, Y0, (Y0) + 9.0, w))
+              #define SV(Q, X0, Y0) (RB(Q.x, X0, (X0) + 9.0, w) * RB(Q.y, Y0, (Y0) + 60.0, w))
+              paint += max(max(max(SH(q3, 111.0), SV(q3, 11.0, 60.0)), max(SV(q3, 11.0, 0.0), SH(q3, 0.0))), SH(q3, 55.5));
+              paint += max(max(max(SH(q6, 111.0), SV(q6, 11.0, 0.0)), max(SH(q6, 0.0), SV(q6, -20.0, 0.0))), max(SV(q6, -20.0, 60.0), SH(q6, 55.5)));
+              #undef SH
+              #undef SV
+              // The aiming point, and the touchdown zone's bars: two a side every 150 m.
+              paint += RB(aru, 38.0, 54.0, fw) * RB(rv, 400.0, 550.0, fv);
+              paint += RB(rv, 650.0, 1310.0, fv) * RB(mod(rv - 650.0, 150.0), 0.0, 60.0, fv) * (RB(aru, 22.0, 28.0, fw) + RB(aru, 32.0, 38.0, fw));
+            }
+            #undef RB
+            alb = mix(mix(asph, vec3(0.85, 0.84, 0.8), clamp(paint, 0.0, 1.0)), vec3(0.85, 0.62, 0.12), clamp(yel, 0.0, 1.0));
           }
           // The edge lights every 60 m, and the approach's strobes on the centreline for 900 m before it.
           float el = step(abs(abs(ru) - ${(RE.half + 2).toFixed(1)}), 1.6) * (1.0 - smoothstep(0.0, 1.6, abs(mod(rv, 60.0) - 30.0))) * step(0.0, rv) * step(rv, ${(RE.z1 - RE.z0).toFixed(1)});

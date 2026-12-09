@@ -1168,7 +1168,10 @@ export class Race {
     const lowK = c.def.air?.ringAt ? 1 - THREE.MathUtils.smoothstep(py[i] - groundH(c.px[i], c.pz[i]), 15000, 40000) : 0
     // (~1.4 s: at 0.5 s the craft, slower to pitch than to aim, overshot the dive's pull-out into the ground; at 1 s it swung
     //  ±300 m round the low line at Mach 10 and came in wide of the finish arch.)
-    const ahead = Math.min(18000, Math.max(6000, f.speed * 1.15)) * (1 - lowK) + Math.min(7000, Math.max(3000, f.speed * 1.4)) * lowK
+    // (RE-ENTRY's final approach — the line straight and level onto the runway for its last 5 km: nearer, ~0.6 s, to line up on
+    //  it in time; at ~1.4 s the field closed on it too slowly and crossed the threshold 40–110 m off.)
+    const finK = c.def.air?.ringAt ? 1 - THREE.MathUtils.smoothstep((c.cps[this.K - 1].i - i) * 40, 3000, 8000) : 0
+    const ahead = (Math.min(18000, Math.max(6000, f.speed * 1.15)) * (1 - lowK) + Math.min(7000, Math.max(3000, f.speed * 1.4)) * lowK) * (1 - finK) + Math.max(1200, f.speed * 0.6) * finK
     const j = Math.min(n - 1, i + Math.round(ahead / 40))
     const t = c.tangent(j), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
@@ -1211,6 +1214,9 @@ export class Race {
     const perRing = !!c.def.air?.ringAt, R = perRing ? c.cps[Math.min(this.K - 1, r.next)].half : c.ringR
     const lr = Math.sqrt(lx * lx + ly * ly), lim = perRing ? R - Math.min(650, 0.55 * R) : c.ringR - 650
     if (lr > lim) { lx *= lim / lr; ly *= lim / lr }
+    // (RE-ENTRY's final approach: the wander gone over the last 9–4 km before the finish — lined up on the runway's centreline
+    //  and down on the line. Riding the tube's edge, the field came in angled across the runway up to 200 m off it.)
+    if (perRing) { const fk = 1 - THREE.MathUtils.smoothstep((c.cps[this.K - 1].i - i) * 40, 4000, 9000); lx *= 1 - fk; ly *= 1 - fk }
     let ty = py[j] + ly
     // (Down to 20 m over the ground for the small rings — the runway's arch — else 40.)
     if (perRing) { const g = groundH(c.px[j] - tz * lx, c.pz[j] + tx * lx), agl = py[j] - g; ty = Math.max(g + (R < 250 ? 20 : 40), py[j] + THREE.MathUtils.clamp(ly, -0.4 * agl, 0.6 * agl)) }

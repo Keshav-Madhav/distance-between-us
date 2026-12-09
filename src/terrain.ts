@@ -782,10 +782,11 @@ export const RE = { z0: 282000, z1: 292000, half: 90, level: 0 }
 const RE_X0 = reBaseX(RE.z0), RE_DX = (reBaseX(RE.z1) - RE_X0) / (RE.z1 - RE.z0)
 /** The runway's centreline x at z. */
 export const reRunwayX = (z: number) => RE_X0 + (z - RE.z0) * RE_DX
-/** The line: its sweeping curves, then onto the runway's centreline (straight) from 2.5 km before it. */
+/** The line: its sweeping curves, then onto the runway's centreline — straight for the last 5 km before it, a final
+ *  approach to line up on (straight for 1.5 km, the field came in angled across it, up to 200 m off). */
 // (Eased onto it over ~8.5 km: blended in 3.5 km the line swung ~300 m sideways, and at Mach 10 a pilot slid 280 m wide of
 //  the finish arch.)
-export function reLineX(z: number): number { const k = smooth(RE.z0 - 10000, RE.z0 - 1500, z); return k <= 0 ? reBaseX(z) : reBaseX(z) * (1 - k) + reRunwayX(z) * k }
+export function reLineX(z: number): number { const k = smooth(RE.z0 - 13000, RE.z0 - 5000, z); return k <= 0 ? reBaseX(z) : reBaseX(z) * (1 - k) + reRunwayX(z) * k }
 function reH(x: number, z: number, h: number): number {
   if (z < RE.z0 - 600 || z > RE.z1 + 600) return h
   const w = smooth(RE.z0 - 600, RE.z0, z) * (1 - smooth(RE.z1, RE.z1 + 600, z)) * (1 - smooth(RE.half, RE.half + 250, Math.abs(x - reRunwayX(z))))
@@ -1498,11 +1499,15 @@ const LIGHTS: Record<string, Light> = {
   // ICEFALL: its own light — alpenglow, the sun just over the ridges from the other side, the snow rose and the sky
   // above it violet (it shared FROSTLINE's and the two read as one place — the world critic).
   alpenglow: { zenith: [0.012, 0.014, 0.06], horizon: [0.3, 0.2, 0.36], haze: [0.95, 0.55, 0.6], sunDir: [-0.72, 0.05, -0.69], fogK: 0.00007, sunCol: [1.75, 0.9, 0.78], tint: [0.95, 0.84, 0.95] },
+  // RE-ENTRY: its own dawn, low — the sun ~7° up, ~50° to the right of the run, so the mesas throw long shadows across
+  // the line; an orange haze, a deep sky overhead. (It shared CANYON RUN's dawn, ~19° up: low down a hazy late morning —
+  // the art critic. Ahead, ~27° off, its glare sat over the runway and bleached the craft.)
+  reentry: { zenith: [0.05, 0.16, 0.5], horizon: [0.75, 0.6, 0.55], haze: [1.0, 0.62, 0.38], sunDir: [-0.78, 0.12, 0.62], fogK: 0.00006, sunCol: [2.4, 1.55, 0.95], tint: [1.03, 0.93, 0.85] },
   // Canyon Run: dawn — cool blue-pink sky, a low sun from the east, rose light on the rock.
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },
 }
-const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', reentry: 'dawn', crossing: 'crossing', frostline: 'polar', icefall: 'alpenglow', blackice: 'blackice', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
+const COURSE_LIGHT: Record<string, string> = { aurora: 'aurora', avalanche: 'alpine', sprint: 'noon', 'dry-river': 'afternoon', circuit: 'golden', drag: 'dusk', oval: 'noon', canyon: 'dawn', reentry: 'reentry', crossing: 'crossing', frostline: 'polar', icefall: 'alpenglow', blackice: 'blackice', caldera: 'ember', ejecta: 'ember', sulphur: 'sulphur', giants: 'grove', balloons: 'balloondawn', faultline: 'ember', greenway: 'meadow', riverrun: 'meadow', timberline: 'meadow', obsidian: 'ember', whiteout: 'polar', mistriver: 'monsoon', understory: 'monsoon', thunderhead: 'storm', flashflood: 'rains', lostcity: 'monsoon', cloudforest: 'sunrise', icecave: 'polar', magma: 'ember', whitewater: 'meadow', neon: 'yakou', scramble: 'yakou', lantern: 'yakou', mirror: 'yakou', rainline: 'yakou', skyway: 'yakou', bullet: 'yakou', senbon: 'yakou', lasttrain: 'yakou' }
 /** The course's light moved to a lower sun (el, degrees): the sky through dusk to the blue hour, the sun's light
  *  warming and dimming; its bearing kept. Not below −6° — darker was unplayable — nor above the course's own. */
 function lightAt(base: Light, el: number): Light {

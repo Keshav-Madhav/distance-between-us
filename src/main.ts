@@ -26,7 +26,7 @@ import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeHeads, makePlasma } from './airtrack'
-import { Burners } from './reentry'
+import { Airfield, Burners } from './reentry'
 import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
 import { seracField, seracGeometry, seracProf } from './icefall'
@@ -2172,6 +2172,9 @@ const airTrack = course.def.air ? new AirTrack(course) : null
 // RE-ENTRY: the station's pieces burning down beside the field through the burn (src/reentry.ts).
 const burners = course.def.air?.model ? new Burners(course) : null
 if (burners) scene.add(burners.group)
+// (Its airfield: the runway's lights and its buildings — src/reentry.ts.)
+const airfield = course.def.id === 'reentry' ? new Airfield() : null
+if (airfield) scene.add(airfield.group)
 if (airTrack) {
   scene.add(airTrack.group)
   race.air = airTrack
@@ -5937,6 +5940,7 @@ function frame(now: number): void {
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
   burners?.update(mode === 'race' ? race.clock : null)
+  airfield?.update(time, camera.position)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
   // closes, and the whiteout when it takes you.
   // (LAST TRAIN: the same bar, veil and shaking for its train — no cloud, no mirror.)
