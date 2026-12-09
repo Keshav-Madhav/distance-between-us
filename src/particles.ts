@@ -151,8 +151,11 @@ export class Pool {
     this.mesh.renderOrder = additive ? 3 : 2
   }
 
-  emit(e: Emit): void {
-    if (this.alive >= this.n) return
+  /** `priority`: one of the few that must never be refused (the rivals' range glows, re-emitted every frame — a refusal is
+   *  a frame that rival is not drawn): the last 96 slots are theirs alone (SULPHUR's code critic, round 2: with the pool
+   *  full, 73% of them were refused and distant rivals flickered). */
+  emit(e: Emit, priority = false): void {
+    if (this.alive >= (priority ? this.n : this.n - 96)) return
     const i = this.alive++
     const i3 = i * 3
     this.p[i3] = e.x; this.p[i3 + 1] = e.y; this.p[i3 + 2] = e.z

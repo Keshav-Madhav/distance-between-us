@@ -518,7 +518,9 @@ const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) |
 const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
   if (!clearAt(x, z, r)) return false
   // (BLACK ICE: the whole lake, ~7 km out — 3 km left 48 glaciers on the ice.)
-  const B = course.box, m = BLACKI ? BI.half + 700 + BI.shoreW + 500 : 3000
+  // (SULPHUR SPRINGS: the whole basin, ±~10 km — 3 km left 31 landforms floating on its side walls, one 186 m over
+  //  the floor: the code critic, round 2.)
+  const B = course.box, m = BLACKI ? BI.half + 700 + BI.shoreW + 500 : SULPH ? SU.rx * SU.outer + 1500 : 3000
   for (let ix = Math.ceil((B.x0 - m - x) / TILE); ix <= Math.floor((B.x1 + m - x) / TILE); ix++)
     for (let iz = Math.ceil((B.z0 - m - z) / TILE); iz <= Math.floor((B.z1 + m - z) / TILE); iz++)
       if (inRuin(x + ix * TILE, z + iz * TILE, r)) return false
@@ -5514,6 +5516,15 @@ let speedFx = true
 const _upv = new THREE.Vector3()
 /** Motes owed (speed cues in the air): a rate per second, carried between frames. */
 let moteAcc = 0
+/** The air's ambient (snow, rain, spores, leaves, embers) by time, not by frame: per frame, at 120 Hz twice the 60 Hz count
+ *  and the glow pool full all race (SULPHUR's code critic, round 2). `per60`: the count a 60 Hz frame had. */
+let ambAcc = 0
+function ambN(per60: number, dt: number): number {
+  ambAcc = Math.min(ambAcc + per60 * 60 * Math.min(dt, 0.1), per60 * 3)
+  const n = Math.floor(ambAcc)
+  ambAcc -= n
+  return n
+}
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (The weather in the air round you — rain, snow, pollen, embers — stays down in the air.)
   const airLow = mode !== 'free' || p.pos.y - groundH(p.pos.x, p.pos.z) < 3000
@@ -5680,7 +5691,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       e.life = 0.04; e.size0 = sz; e.size1 = sz
       const col = rivalColor(p)
       e.r = col.r * 3; e.g = col.g * 3; e.b = col.b * 3; e.a = 1
-      fx.glow.emit(e)
+      fx.glow.emit(e, true)
     }
   }
   // Drifting: sand sprayed out sideways from under the hull, and glow sparks showing the charge.
@@ -5713,7 +5724,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // FROSTLINE: snow drifting through the air around you (a few flakes a frame, small, slow, wind-blown).
   if (isMe && airLow && BIOME === 'ice') {
     // (Never right at the camera — near flakes were big soft discs — fine, many, streaking with speed.)
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0, nA = ambN(24, dt); i < nA; i++) {
       const e = resetE()
       const ahead = 25 + Math.random() * 235, side = (Math.random() - 0.5) * 160
       e.x = tmp.x + p.fwd.x * ahead + p.right.x * side; e.z = tmp.z + p.fwd.z * ahead + p.right.z * side
@@ -5726,7 +5737,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // YAKOU's rain quarter: rain streaking past, as MONSOON's, teal in the haze.
   if (isMe && airLow && world.city && world.cityRain > 0.05) {
     // (Heavier than MONSOON's: the critics saw no rain at all in RAINLINE.)
-    const n = Math.round(70 * world.cityRain)
+    const n = ambN(70 * world.cityRain, dt)
     for (let i = 0; i < n; i++) {
       const e = resetE()
       const ahead = -20 + Math.random() * 220, side = (Math.random() - 0.5) * 180
@@ -5739,7 +5750,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   }
   // MONSOON: rain — streaks falling past you — and low mist drifting through the trunks.
   if (isMe && airLow && BIOME === 'jungle') {
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0, nA = ambN(26, dt); i < nA; i++) {
       const e = resetE()
       const ahead = -20 + Math.random() * 200, side = (Math.random() - 0.5) * 160
       e.x = tmp.x + p.fwd.x * ahead + p.right.x * side; e.z = tmp.z + p.fwd.z * ahead + p.right.z * side
@@ -5760,7 +5771,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   }
   // VERDANT: pollen and seed fluff drifting in the sun.
   if (isMe && airLow && BIOME === 'forest') {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0, nA = ambN(10, dt); i < nA; i++) {
       const e = resetE()
       const ahead = 25 + Math.random() * 235, side = (Math.random() - 0.5) * 180
       e.x = tmp.x + p.fwd.x * ahead + p.right.x * side; e.z = tmp.z + p.fwd.z * ahead + p.right.z * side
@@ -5772,7 +5783,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   }
   // CINDER: embers rising through the air around you, glowing, drifting with the heat.
   if (isMe && airLow && BIOME === 'lava') {
-    for (let i = 0; i < 14; i++) {
+    // (700 a second: 840 at 60 Hz kept 72% of the pool before anything else was lit.)
+    for (let i = 0, nA = ambN(700 / 60, dt); i < nA; i++) {
       const e = resetE()
       const ahead = 25 + Math.random() * 235, side = (Math.random() - 0.5) * 180
       e.x = tmp.x + p.fwd.x * ahead + p.right.x * side; e.z = tmp.z + p.fwd.z * ahead + p.right.z * side

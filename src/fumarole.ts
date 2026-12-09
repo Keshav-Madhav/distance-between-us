@@ -182,7 +182,7 @@ export class SteamColumns {
     this.mesh.count = tops.length
     this.mesh.frustumCulled = false
     // (Under the particles' order: drawn after them, it was blended over the crash smoke and fireballs.)
-    this.mesh.renderOrder = 2
+    this.mesh.renderOrder = 1
     scene.add(this.mesh)
   }
   update(time: number): void { this.mat.uniforms.uTime.value = time }

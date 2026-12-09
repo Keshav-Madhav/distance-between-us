@@ -889,8 +889,16 @@ export class Player {
       dh = THREE.MathUtils.clamp(dh, -(0.035 + 0.12 * hard), 0.035 + 0.12 * hard)
       this.heading += dh * (this.onRockFree ? 1 : o.big ? 0.65 : 0.3) * (0.2 + 0.8 * hard)
       this.updateAxes()
-      // IMPOSSIBLE rivals slide along the rock at full speed (only its direction changes).
-      if (this.unwreckable) { const sp0 = hyp(this.vel.x, this.vel.z), k = sp0 / Math.max(1, hyp(nvx, nvz)); this.setHorizontal(nvx * k, nvz * k) }
+      // IMPOSSIBLE rivals slide along the rock at full speed (only its direction changes) — turned at most 25° from where
+      // they were going: a glance, never a bounce (on a round chimney, near head-on, the tangent pointed across or back
+      // up the track and the rival was thrown 1.5–6.9 km off the course at Mach 8 — SULPHUR's code critic, round 2).
+      if (this.unwreckable) {
+        const sp0 = hyp(this.vel.x, this.vel.z), a0 = Math.atan2(this.vel.x, this.vel.z)
+        let da = Math.atan2(nvx, nvz) - a0
+        da = Math.atan2(Math.sin(da), Math.cos(da))
+        const a1 = a0 + THREE.MathUtils.clamp(da, -0.436, 0.436)
+        this.setHorizontal(Math.sin(a1) * sp0, Math.cos(a1) * sp0)
+      }
       else this.setHorizontal(nvx, nvz)
       this.yawRate *= 0.3
       // (A race: clipping the rock at speed — it survived, just — kicks the tail out: a spin-out.)
