@@ -98,3 +98,18 @@ map). What changed:
 - **Still open:** the station's hulk over the deorbit, the chase camera's bias above the velocity in the dive, the planet's
   detail from 40–150 km, the ground's dithered arrival under the planet's clouds, the runway's markings and lights, its own
   low dawn light, the corridor beacons over the desert.
+
+Code critic (round 1): AURORA, HUNT and FREE ROAM unchanged, the field clean at every level, no hitches, determinism exact
+— but the burn rewarded ignoring the heat (W+Shift held through it, overheated 13.6 s, 59 s; braking well, 64), the AI
+judged the heat at the lowest point ahead (cold, in a band), the RIVALS setting moved the winner 1.5 s, a missed low arch
+cost 0.13 s (cut to the Mach 8 floor), a 3° glide into the ground at Mach 9 was fatal, the menu read "3 Rings" from other
+pages, the minimap a fixed 380 km window, THE DIVE's banner while the heat still rose. What changed:
+
+- **OVERHEAT** locks the throttle and the burner till it cools to 0.3, and held at full heat 1.5 s more you burn up (a wreck:
+  the repair at the last ring) — W or W+Shift held through the burn now burns up at ~148 km; a pilot braking well finishes
+  in ~62 s, NORMAL's field 68–72.
+- **The floor** Mach 5 low down (8 in orbit): a missed arch costs.
+- **The AI** judges the hottest air ahead; the RIVALS level sets how hot it runs (NORMAL's field 68–72 s, IMPOSSIBLE 63–66).
+- **The ground** slope-aware and lethal by the angle (~5°), not a fixed 150 m/s.
+- **The minimap** closes in as you come down (2 km back, 12 km ahead low); the menu's ring count the course's own; THE
+  DIVE's banner at 212 km.

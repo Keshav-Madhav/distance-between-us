@@ -139,7 +139,13 @@ export function orbitAir(y: number): number { return y > 140000 ? 0 : Math.exp(-
 /** A race's own air under the orbit rules (RE-ENTRY, docs/REENTRY.md): drag's and heat's densities by height, the
  *  throttle's and burner's speeds (Mach) by height, and the height below which the ground and the rocks are there.
  *  (AURORA has none: orbitAir and ORBIT_F as they are.) */
-export interface AirModel { drag(y: number): number; heat(y: number): number; throttle(y: number): number; burner(y: number): number; groundBelow: number }
+export interface AirModel {
+  drag(y: number): number; heat(y: number): number; throttle(y: number): number; burner(y: number): number; groundBelow: number
+  /** Never slower (Mach) — lower near the ground, so a missed ring costs there (at orbit's Mach 8 floor a missed arch cost 0.13 s). */
+  floor(y: number): number
+  /** Burnt up: held at full heat this long (s) in OVERHEAT, the craft is lost (RE-ENTRY: else ignoring the heat won). */
+  burnUp: number
+}
 const sm01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** RE-ENTRY's air: the orbit's down to ~72 km, then held (the orbit's formula is ~92,000 at sea level — a wall); the heat a
  *  band, peaking ~78–60 km, gone by 35 km (the burn is a place, not the whole way down); the throttle's speeds falling
@@ -153,6 +159,10 @@ export const REENTRY_AIR: AirModel = {
   throttle: (y) => 9 + 21 * sm01(5000, 90000, y),
   burner: (y) => 12 + 30 * sm01(5000, 90000, y),
   groundBelow: 30000,
+  floor: (y) => 5 + 3 * sm01(20000, 60000, y),
+  // (Holding W+Shift through the burn, overheated 13.6 s, finished in 59 s — braking well, 64: the code critic. OVERHEAT now
+  //  locks the throttle and burner till it cools to 0.3, and held at full heat 1.5 s more you burn up.)
+  burnUp: 1.5,
 }
 
 export interface FlightControls {
@@ -259,6 +269,8 @@ export class FlightCraft {
   airModel: AirModel | null = null
   /** Into the ground or a rock hard, the craft is lost (HUNT's lethal hits) — RE-ENTRY low over the mesas. */
   hardHits = false
+  /** Seconds held at full heat in OVERHEAT (RE-ENTRY's burn-up). */
+  private burnT = 0
   /** Heat from the air (ORBIT race): 0 … 1. At 1, OVERHEAT: no burner and the speed shed hard until it cools
    *  to 0.7 — not burning up ("burnt up shouldn't happen when the race is in orbit", the player, 2026-11-29). */
   heat = 0
@@ -307,6 +319,7 @@ export class FlightCraft {
     this.ghost = 0
     this.rockGrace = 0
     this.lethal = null
+    this.burnT = 0
     this.brakeT = 0
     this.rates.set(0, 0, 0); this.omega.set(0, 0, 0)
     this.topMach = 0
@@ -460,7 +473,10 @@ export class FlightCraft {
       // coast — the air below 140 km, climbs and turns are all that slow you.
       const O = ORBIT_F, m = this.speed / MACH, A = this.airModel
       const tM = (A ? A.throttle(this.pos.y) : O.throttleMach) * this.capMul + O.wakeMach * this.wake, bM = (A ? A.burner(this.pos.y) : O.burnerMach) * this.capMul + O.wakeMach * this.wake
-      if (c.brake) this.speed = Math.max(O.floorMach * MACH, this.speed - O.retro * dt)
+      const fM = A ? A.floor(this.pos.y) : O.floorMach
+      if (c.brake) this.speed = Math.max(fM * MACH, this.speed - O.retro * dt)
+      // (RE-ENTRY: overheated, no thrust at all till it cools.)
+      else if (A && this.overheat) { /* coasting */ }
       else if (this.burning) this.speed += (m <= bM ? 1.5 * O.accel : (1.5 * O.accel) / (1 + ((m - bM) / 2) ** 1.6)) * dt
       else if (c.throttle) this.speed += (m <= tM ? O.accel : O.accel / (1 + ((m - tM) / 1.5) ** 1.6)) * dt
       // In a rival's trail: pulled on, and the burner refilled.
@@ -513,18 +529,22 @@ export class FlightCraft {
     this.speed -= this.speed * (this.orbitRules ? ORBIT_F.turnBleed : 1) * (0.1 * Math.min(1, Math.abs(this.rates.x) / pitchMax) + 0.07 * Math.min(1, Math.abs(this.rates.y) / turnMax) + 0.02 * Math.min(1, Math.abs(this.rates.z) / F.rollRate)) * dt
     // (A floor, never a ceiling: it used to clamp at Mach 6.2 in HUNT and 14–85 in FREE ROAM.)
     // (In vacuum, none: nothing to stall in — you can stop.)
-    this.speed = Math.max(this.speed, (this.orbitRules ? ORBIT_F.floorMach : F.floorMach * (1 - THREE.MathUtils.smoothstep(this.vac, 0.6, 0.95))) * MACH)
+    this.speed = Math.max(this.speed, (this.orbitRules ? (this.airModel ? this.airModel.floor(this.pos.y) : ORBIT_F.floorMach) : F.floorMach * (1 - THREE.MathUtils.smoothstep(this.vac, 0.6, 0.95))) * MACH)
     // The top of the air (ORBIT race): drag, and heat that builds with speed³ — at 1, burnt up. (Never while
     // a respawn's grace lasts.)
     if (this.orbitRules) {
       const v = this.speed, A = this.airModel
       this.rho = A ? A.drag(this.pos.y) : orbitAir(this.pos.y)
       const rhoH = A ? A.heat(this.pos.y) : this.rho
-      this.speed = Math.max(ORBIT_F.floorMach * MACH, v - ORBIT_F.drag * this.rho * v * v * dt)
+      const fl = (A ? A.floor(this.pos.y) : ORBIT_F.floorMach) * MACH
+      this.speed = Math.max(fl, v - ORBIT_F.drag * this.rho * v * v * dt)
       this.heat = Math.min(1, Math.max(0, this.heat + (ORBIT_F.heatK * rhoH * v * v * v - ORBIT_F.cool) * dt))
       if (this.heat >= 1) this.overheat = true
-      else if (this.overheat && this.heat < 0.7) this.overheat = false
-      if (this.overheat) this.speed = Math.max(ORBIT_F.floorMach * MACH, this.speed - ORBIT_F.overheatShed * dt)
+      else if (this.overheat && this.heat < (A ? 0.3 : 0.7)) this.overheat = false
+      if (this.overheat) this.speed = Math.max(fl, this.speed - ORBIT_F.overheatShed * dt)
+      // RE-ENTRY: held at full heat, burnt up.
+      if (A && this.overheat && this.heat >= 1 && this.ghost <= 0) { this.burnT += dt; if (this.burnT > A.burnUp && !this.lethal) { this.lethal = { kind: 'heat', speed: this.speed }; this.hull = 0 } }
+      else this.burnT = 0
     }
     this.topMach = Math.max(this.topMach, this.mach)
 
@@ -581,11 +601,12 @@ export class FlightCraft {
       // (Into the ground along its slope: a dune's face met level counts, not just the fall.)
       const e = 4, gx = (this.ground(this.pos.x + e, this.pos.z) - this.ground(this.pos.x - e, this.pos.z)) / (2 * e), gz = (this.ground(this.pos.x, this.pos.z + e) - this.ground(this.pos.x, this.pos.z - e)) / (2 * e)
       const into = (this.vel.x * gx + this.vel.z * gz - this.vel.y) / Math.sqrt(1 + gx * gx + gz * gz)
-      const descent = this.huntRules ? into : -this.vel.y
+      // (RE-ENTRY too slope-aware, and lethal by the angle, not a fixed 150 m/s: at Mach 9 a 3° glide was fatal.)
+      const descent = this.huntRules || this.hardHits ? into : -this.vel.y
       this.pos.y = g + 3
       if (this.vel.y < 0) this.vel.y = 0
       if (this.ghost <= 0 && descent > 40) {
-        if (this.huntRules || this.hardHits) this.hurt(descent > 150 ? 999 : 5 + (descent - 40) * 0.5, 'ground', descent)
+        if (this.huntRules || this.hardHits) this.hurt(descent > (this.hardHits ? Math.max(150, this.speed * 0.09) : 150) ? 999 : 5 + (descent - 40) * 0.5, 'ground', descent)
         else this.hurt(descent > 220 ? 20 : 4, 'ground')
       }
       this.agl = 3

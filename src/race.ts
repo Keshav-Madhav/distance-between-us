@@ -1255,14 +1255,17 @@ export class Race {
     const c = this.course, f = r.fl!, py = c.py!, n = c.n, i = r.idx
     // The air ahead: its lowest point in the next ~8 s, and the speed that holds even there (heat ∝ ρv³). The
     // better pilots run a little over it and let the heat build — braking only when it has.
-    let hMin = Infinity
-    for (let k = i; k < Math.min(n, i + Math.round((f.speed * 8) / 40)); k += 25) hMin = Math.min(hMin, py[k])
-    const rho = f.airModel ? f.airModel.heat(hMin) : orbitAir(hMin)
+    // (The hottest air ahead: with RE-ENTRY's heat a band, its lowest point ahead was cold — a safe speed of Infinity where
+    //  the hottest allowed Mach 11.5: the code critic. With the orbit's air the hottest is the lowest, as before.)
+    let rho = 0
+    for (let k = i; k < Math.min(n, i + Math.round((f.speed * 8) / 40)); k += 25) rho = Math.max(rho, f.airModel ? f.airModel.heat(py[k]) : orbitAir(py[k]))
     const sk = Math.min(1, r.skill)
-    const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk) : Infinity
     // Its pace: the better pilots hold the throttle nearer its full speed and spend the burner more freely; the
-    // course's level and the RIVALS setting on top (as on the ground).
+    // course's level and the RIVALS setting on top (as on the ground). (RE-ENTRY: the level also how hot it runs — it only
+    // moved the top speed, which the heat and the air cap anyway: EASY to IMPOSSIBLE moved the winner 1.5 s.)
     const lvl = (c.def.aiLevel ?? 0) + this.aiBoost
+    const hotK = f.airModel ? lvl : 0
+    const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk + 0.03 * hotK) : Infinity
     // A mild pull toward you, as on the ground: well ahead of you a rival eases a little and lights the burner
     // less; behind you it pushes (a few per cent; 12 km is ~1.2 s).
     const me = this.racers[0]
@@ -1270,7 +1273,7 @@ export class Race {
     r.band = band
     const top = ((f.airModel ? f.airModel.throttle(f.pos.y) : ORBIT_F.throttleMach) * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH * (1 + 0.1 * band)
     fc.throttle = f.speed < Math.min(safe, top)
-    fc.brake = f.speed > safe * 1.05 || f.heat > 0.4 + 0.28 * sk
+    fc.brake = f.speed > safe * 1.05 || f.heat > Math.min(0.9, 0.4 + 0.28 * sk + 0.08 * hotK)
     fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25
     return fc
   }

@@ -1043,7 +1043,8 @@ export const REENTRY_DEF: CourseDef = {
   spireGap: () => null,
   rockGateP: 0,
   seed: 331,
-  sections: [[1, 'THE ORBIT'], [70, 'DEORBIT'], [95, 'THE BURN'], [190, 'THE DIVE'], [250, 'THE MESAS'], [278, 'THE RUNWAY']],
+  // (THE DIVE once the heat is behind you — at 190 km it was still rising.)
+  sections: [[1, 'THE ORBIT'], [70, 'DEORBIT'], [95, 'THE BURN'], [212, 'THE DIVE'], [250, 'THE MESAS'], [278, 'THE RUNWAY']],
 }
 
 /** AURORA — the first ORBIT race (docs/ORBIT-RACE.md): one lap of POLAR SHELF's auroral oval, 250 km up at

@@ -2895,7 +2895,7 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
   const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
   // (Gates for the whole race, as the race screen counts them: the loaded course knows exactly.)
   // (Counted as the race counts them, start and finish lines aside: the menu said 35 where the HUD said 33.)
-  const gates = d === course.def ? course.cps.length - 2 : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
+  const gates = d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
   $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((turning / L) * 100)}%`, 'Turning') + cell(rmin > 20000 ? 'Straight' : `${(rmin / 1000).toFixed(1)} km`, 'Tightest') +
     (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
@@ -3015,7 +3015,8 @@ function drawAirPreview(d: CourseDef, xs: number[], zs: number[], arc: number[],
   $('#tp-name').textContent = d.name
   $('#tp-blurb').textContent = d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase())
   const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
-  const rings = d === course.def ? course.cps.length - 2 : Math.round((d.km * 1000) / d.gateEvery) - 1
+  // (A course's own gates where it places them — RE-ENTRY read "3 Rings" from another page.)
+  const rings = d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000) / d.gateEvery) - 1
   // (RE-ENTRY: a sprint from orbit to the ground — "Orbit, 1 lap" and "0 Curtains" were AURORA's.)
   const toGround = !!air.model
   $('#tp-stats').innerHTML = cell(`${d.km} km`, toGround ? 'Sprint, orbit to ground' : 'Orbit, 1 lap') + cell(String(rings), 'Rings') + cell(String(d.racers ?? 10), 'Racers') +
@@ -7033,7 +7034,7 @@ let arrowLblW = 0
 const MW = mini.width, MH = mini.height
 const MAP_H = MH - 56
 // (An ORBIT race: 50 km behind to 330 km ahead — ~35 s at its speeds, as the ground's window is.)
-const WIN_BACK = course.def.air ? 50000 : 1500, WIN_AHEAD = course.def.air ? 330000 : 7000
+let WIN_BACK = course.def.air ? 50000 : 1500, WIN_AHEAD = course.def.air ? 330000 : 7000
 const mk = (MAP_H - 24) / (WIN_BACK + WIN_AHEAD)
 const mapView = { cx: 0, cz: 0, kk: mk, ang: 0, fx: 0, fz: 1, init: false }
 /** The map's drawing — track lines, spires, gates, racers, your arrow, the panel and strip — on the GPU
@@ -7229,9 +7230,11 @@ function mapViewStep(): void {
   if (!mapView.init) { mapView.ang = want; mapView.init = true }
   mapView.ang += Math.atan2(Math.sin(want - mapView.ang), Math.cos(want - mapView.ang)) * Math.min(1, lastMs / 1000 * 2.5)
   const fx = Math.sin(mapView.ang), fz = Math.cos(mapView.ang)
+  // (RE-ENTRY: the window closing in as you come down — 380 km of it over the mesas showed nothing: the code critic.)
+  if (course.def.air?.model) { const k = THREE.MathUtils.smoothstep(player.pos.y - groundH(player.pos.x, player.pos.z), 3000, 60000); WIN_BACK = THREE.MathUtils.lerp(2000, 50000, k); WIN_AHEAD = THREE.MathUtils.lerp(12000, 330000, k) }
   const ahead = (WIN_AHEAD - WIN_BACK) / 2
   mapView.cx = player.pos.x + fx * ahead; mapView.cz = player.pos.z + fz * ahead
-  mapView.kk = mk; mapView.fx = fx; mapView.fz = fz
+  mapView.kk = course.def.air?.model ? (MAP_H - 24) / (WIN_BACK + WIN_AHEAD) : mk; mapView.fx = fx; mapView.fz = fz
 }
 /** The map's drawing this frame, on the GPU (src/minimap.ts), in its old canvas's order: the panel, the
  *  track's edges and centre line, the spires (a thin ring round each: the render shows the rock, the ring
