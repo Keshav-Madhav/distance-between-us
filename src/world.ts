@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BI, BLACKI, BIOME, CF, CFOREST, CITY, CR, RE, GI, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BI, BLACKI, BIOME, CF, CFOREST, CITY, CR, FLOOD, RE, GI, LC, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -762,6 +762,21 @@ vec3 cityGround(vec3 w) {
 /** Every ground material YAKOU's street is drawn with. */
 /** BLACK ICE (docs/BLACKICE.md): the lake's ice — the mirror, the bubbles frozen in it. (Its main block: the ground's
  *  fragment, `#ifdef BLACKI`.) */
+/** FLASH FLOOD: the water's mirror (src/cityreflect.ts, the plane at the flood's level under the camera — main.ts): what stands
+ *  over it — the forest walls, the gates' posts, the field — in it, shimmering with the ripples; where nothing is, the
+ *  analytic sky and walls. (Its reflection a tint of a featureless grey: the flood read as a sand flat — the art critic,
+ *  round 2.) Off (LOW, MEDIUM): the analytic one. */
+const FLOOD_GROUND = /* glsl */ `
+uniform sampler2D tCityRefl;
+uniform mat4 uCityReflM;
+uniform float uCityReflOn;
+vec3 floodRefl(vec3 w, vec3 fallback, vec2 off) {
+  if (uCityReflOn < 0.5) return fallback;
+  vec4 q = uCityReflM * vec4(w, 1.0);
+  vec4 m = texture2D(tCityRefl, q.xy / q.w + off, 1.0);
+  return mix(fallback, m.rgb, clamp(m.a, 0.0, 1.0));
+}
+`
 const BI_GROUND = /* glsl */ `
 uniform sampler2D tCityRefl;
 uniform mat4 uCityReflM;
@@ -818,7 +833,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   const mat = new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), ...(BLACKI ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), ...(BLACKI || FLOOD ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
@@ -1051,6 +1066,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       ${SPACE_FN}
       ${CITY ? CITY_GROUND : ''}
       ${BLACKI ? BI_GROUND : ''}
+      ${FLOOD ? FLOOD_GROUND : ''}
       // The coordinate along an upright face (m), from four upright planes 45 degrees apart — the one the face
       // is most nearly in mostly, each pointed the same way along it. (From two planes, on a face turned half-way
       // between them their coordinates cancelled along it: its rock stretched into streaks.)
@@ -2272,7 +2288,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // (The fine ripples and rain rings only within ~80 m: further out they read as asphalt grain.)
             float nearK = 1.0 - smoothstep(40.0, 80.0, dist);
             #ifdef FLOOD
-            vec2 fq = p * vec2(0.9, 0.15) + vec2(0.0, -uTime * 7.0);
+            // (1:2, not 1:6: streaked along the flow, in perspective the ripples were radial lines once the reflection was strong.)
+            vec2 fq = p * vec2(0.6, 0.3) + vec2(0.0, -uTime * 7.0);
             #else
             vec2 fq = p * 0.5;
             #endif
@@ -2289,17 +2306,23 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // FLASH FLOOD: silt-laden water — ochre-brown and lighter than the soaked bank (it read as wet asphalt, the same
             // value as the floor and green-grey far off), streaked along the flow, darker only where deep; the reflection
             // tinted by the silt and capped (most of it had been the near-black wall).
-            float silt = 0.82 + 0.36 * fbmT(vec2(p.x * 0.02, p.y * 0.0035) + vec2(0.0, -uTime * 0.02));
+            // (Streaks ≤ 1:4 and their contrast gone past ~300–900 m: stretched 1:6–1:12 at a grazing angle they terraced and
+            //  mip-smeared into a bow-tie at the frame's focus — round 2.)
+            float farF = 1.0 - smoothstep(300.0, 900.0, dist);
+            float silt = 0.82 + 0.36 * mix(0.5, fbmT(vec2(p.x * 0.02, p.y * 0.006) + vec2(0.0, -uTime * 0.02)), farF);
             vec3 mud = vec3(0.27, 0.17, 0.08) * silt * mix(1.0, 0.72, smoothstep(0.5, 3.0, dep)) * mix(0.25, 1.0, DAYK);
             // (The reflection barely tinted: tinted by the silt, far water was the same tan as the mud — a dirt road; the
             //  sky's grey sheen far off against the brown near is what says water.)
-            vec3 water = mix(mud, refl * vec3(1.0, 0.94, 0.86), 0.12 + 0.45 * frf);
+            // (The mirror where it reaches, shimmering with the ripples; and more of it at a grazing angle — the far third goes
+            //  silver-grey while the near water stays brown: a flooded plain.)
+            refl = floodRefl(vW, refl, rr * 0.03);
+            vec3 water = mix(mud, refl * vec3(1.0, 0.94, 0.86), 0.08 + frf * mix(0.3, 0.75, smoothstep(40.0, 220.0, dist)));
             // Sheen: long slicks of the sky along the flow (water, not a mud flat: flat ochre read as sand late on).
-            float sheen = smoothstep(0.55, 0.8, fbmT(vec2(p.x * 0.03, p.y * 0.0025) + vec2(0.0, -uTime * 0.04)));
+            float sheen = smoothstep(0.55, 0.8, fbmT(vec2(p.x * 0.03, p.y * 0.0075) + vec2(0.0, -uTime * 0.04))) * farF;
             water = mix(water, skyR * 0.8, sheen * 0.32 * (0.3 + 0.7 * frf));
             // Scum streaks drawn out along the flow (1:10, tens of metres), drifting downstream.
-            float scum = smoothstep(0.62, 0.72, fbmT(vec2(p.x * 0.05, p.y * 0.005) + vec2(0.0, -uTime * 0.05)));
-            water = mix(water, vec3(0.62, 0.57, 0.46) * mix(0.3, 1.0, DAYK), scum * 0.3 * smoothstep(0.15, 0.4, dep));
+            float scum = smoothstep(0.62, 0.72, fbmT(vec2(p.x * 0.05, p.y * 0.0125) + vec2(0.0, -uTime * 0.05))) * farF;
+            water = mix(water, mud * 1.5, scum * 0.15 * smoothstep(0.15, 0.4, dep));
             #else
             // LOST CITY's swamp: still, peaty and dark, the sky and the forest in it — the reflection capped and dimmed (at
             // 85% of the sky it was the fog's own grey: a flat plain, not water).
@@ -2333,11 +2356,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // pixel's own depth span), stretched along the flow; a fainter second line ~20 m out. Mixed in, not added
             // (+0.15 grey vanished in every frame).
             float fwD = fwidth(dep);
-            float lace = smoothstep(0.42, 0.62, fbmT(vec2(p.x * 0.12, p.y * 0.02) + vec2(0.0, -uTime * 0.25)));
+            // (Soft and broken, near-isotropic lace, gone by ~500 m, and no second line: the dashed white edge and foam2's
+            //  contour across the floor's bumps read as road markings — the art critic, round 2.)
+            float lace = smoothstep(0.3, 0.75, fbmT(p * 0.06 + vec2(0.0, -uTime * 0.25)));
             float w1 = max(0.07, fwD * 1.6);
-            float foam = smoothstep(0.0, 0.02, dep) * (1.0 - smoothstep(w1 * 0.6, w1, dep)) * lace;
-            float foam2 = smoothstep(0.24, 0.27, dep) * (1.0 - smoothstep(0.31, 0.31 + max(0.04, fwD * 2.0), dep)) * smoothstep(0.5, 0.7, lace) * 0.45;
-            col = mix(col, vec3(0.6, 0.57, 0.48) * mix(0.3, 1.0, DAYK), clamp(max(foam * 0.75, foam2), 0.0, 1.0));
+            float foam = smoothstep(0.0, 0.02, dep) * (1.0 - smoothstep(w1 * 0.6, w1, dep)) * lace * (1.0 - smoothstep(250.0, 500.0, dist));
+            col = mix(col, vec3(0.6, 0.57, 0.48) * mix(0.3, 1.0, DAYK), clamp(foam * 0.45, 0.0, 1.0));
             #else
             col += vec3(0.42, 0.44, 0.42) * smoothstep(0.0, 0.04, dep) * (1.0 - smoothstep(0.04, 0.3, dep)) * (0.5 + 0.5 * vnoise(p * 0.35 + uTime * 1.5)) * 0.35 * nearK;
             #endif
@@ -3340,7 +3364,7 @@ export class World {
   spikeMat: THREE.MeshStandardMaterial | null = null
   private fixedProf: Profile = () => 1
   private pebbles: THREE.InstancedMesh | null = null
-  private canopy: THREE.InstancedMesh | null = null
+  canopy: THREE.InstancedMesh | null = null
   /** YAKOU's buildings (src/cityview.ts), drawn round the camera; solid through near/topAt/surfaceAt. */
   readonly city: CityView | null = CITY ? new CityView() : null
   /** YAKOU's trains (src/citytrain.ts). */

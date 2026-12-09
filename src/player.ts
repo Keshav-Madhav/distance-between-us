@@ -40,7 +40,9 @@ const LAUNCH_DV = 45
  *  only at the hull's floor, not the hover height — off a round crest the next step's ground was still ~1 m higher and
  *  caught the craft: on CLOUD FOREST 7 of 20 launches at NORMAL (the code critic, round 2). Off elsewhere: it would move
  *  every course's solved lines. */
-export const LAUNCH = { sure: false }
+export const LAUNCH = { sure: false, barrierOnce: false }
+// (barrierOnce, per course — FLASH FLOOD: the Mach 6 barrier once a race and never in the water. The water's drag kept
+//  dropping you under Mach 5.4 and re-arming it: four white-outs a race — the art critic, round 2.)
 
 export class Player {
   readonly pos = new THREE.Vector3(0, 4, 0)
@@ -80,6 +82,8 @@ export class Player {
   barrier: BarrierPhase = 'none'
   barrierT = 0
   barrierCooldown = 0
+  /** The barrier has fired this race (LAUNCH.barrierOnce). */
+  barrierDone = false
   topMach = 0
   /** Speed multiplier ceiling (AI skill / rubber band). */
   maxMach = CFG.speed.boostMach
@@ -207,6 +211,7 @@ export class Player {
     this.barrier = 'none'
     this.barrierT = 0
     this.barrierCooldown = 0
+    this.barrierDone = false
     this.topMach = 0
     this.lastMach = Math.floor(mach)
     this.vel.copy(this.fwd).multiplyScalar(this.speed)
@@ -324,7 +329,7 @@ export class Player {
     // ── the barrier (the player only) ──
     if (this.announce) {
       this.barrierCooldown -= dt
-      if (this.barrier === 'none' && this.speed >= 5.88 * MACH && before < 5.88 * MACH && this.barrierCooldown <= 0) {
+      if (this.barrier === 'none' && this.speed >= 5.88 * MACH && before < 5.88 * MACH && this.barrierCooldown <= 0 && !(LAUNCH.barrierOnce && (this.barrierDone || this.water > 0.05))) {
         this.barrier = 'silence'
         this.barrierT = 0
         this.onBarrier?.('silence')
@@ -339,6 +344,7 @@ export class Player {
             this.barrier = 'boom'
             this.barrierT = 0
             this.speed = Math.max(this.speed, 6.05 * MACH)
+            this.barrierDone = true
             this.onBarrier?.('boom')
           } else { this.barrier = 'none'; this.barrierCooldown = 2 }
         }

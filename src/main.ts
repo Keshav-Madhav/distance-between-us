@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -423,6 +423,7 @@ if (FREE_MTN) {
 const course = new Course(courseDef)
 // (CLOUD FOREST's sure launches — player.ts LAUNCH; per page, so a replay and the solver see the same rule.)
 LAUNCH.sure = !!courseDef.sureLaunch
+LAUNCH.barrierOnce = courseDef.id === 'flashflood'
 /** YAKOU: neon turn markers at its courses' bends (src/cityarrows.ts). */
 // (SKYWAY's at its deck's height: DECK isn't on until its race starts.)
 const turnArrows = BIOME === 'city' ? new TurnArrows(course, (x, z) => groundH(x, z) + (courseDef.id === 'skyway' ? DECK_Y : 0), course.gateHalf) : null
@@ -973,7 +974,7 @@ scene.add(course.group)
 /** RACING LINE (settings): the fastest line found for this course, on the ground ahead. */
 const raceLine = new RaceLine()
 /** YAKOU's street mirror (null on every other world). */
-const cityMirror = world.city ? new CityMirror() : BLACKI ? new CityMirror(BI.level) : null
+const cityMirror = world.city ? new CityMirror() : BLACKI ? new CityMirror(BI.level) : FLOOD ? new CityMirror(0) : null
 /** YAKOU (a proof of concept, 2026-12-06 — the player: "try blurring so that racing maybe a little easier"): the speed
  *  blur stronger and nearer the middle, the busy neon either side smeared, the road ahead sharp. ?cityblur=0: off. */
 const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
@@ -982,7 +983,15 @@ const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
 // (BLACK ICE: and the world's lights — hidden, every lit material drawn in the ice needed a second program: 5 compiled as the
 //  mirror came on 1.5 km in, a 67–183 ms hitch every HIGH race, and the reflections lit by nothing but their glow — the code
 //  critic.)
-const MIRROR_KEEP: THREE.Object3D[] = [world.city?.group, world.cityTrain?.group, ...(BLACKI ? [world.courseRocks, world.hemi, world.sunLight, world.sunLight.target] : [])].filter((o): o is THREE.Object3D => !!o)
+/** FLASH FLOOD's water mirror: only the gates and the crafts over it (with the world's canopy, MIRROR_KEEP). */
+const _mirrorOnly: THREE.Object3D[] = []
+function mirrorOnly(): THREE.Object3D[] {
+  _mirrorOnly.length = 0
+  _mirrorOnly.push(course.group)
+  for (const v of visuals.values()) _mirrorOnly.push(v.craft.root)
+  return _mirrorOnly
+}
+const MIRROR_KEEP: THREE.Object3D[] = [world.city?.group, world.cityTrain?.group, ...(BLACKI ? [world.courseRocks, world.hemi, world.sunLight, world.sunLight.target] : []), ...(FLOOD ? [world.canopy, world.hemi, world.sunLight, world.sunLight.target] : [])].filter((o): o is THREE.Object3D => !!o)
 scene.add(raceLine.mesh)
 if (turnArrows) scene.add(turnArrows.mesh)
 const env = world.makeEnv(renderer)
@@ -1370,6 +1379,9 @@ const storm = STORM ? new Storm(scene, courseDef.seed) : null
 if (storm) storm.onStrike = (d, pan, close, big) => sound.thunder(d, pan, close, big)
 // (FLASH FLOOD's too: the rains breaking — thin at first, a downpour by the end.)
 const rain = STORM || FLOOD ? new Rain(scene, 1400) : null
+// (Its own layer, drawn by the camera but not FLASH FLOOD's water mirror: the near streaks mirrored were radial grey lines
+// across the water.)
+if (rain) { rain.mesh.layers.set(7); camera.layers.enable(7) }
 // THUNDERHEAD: (the trees' view is built at boot, above); per frame, what the storm and the trees are told — reused.
 const STORM_NONE = new Float64Array(6).fill(-1), stormLanded: boolean[] = []
 const stormSee = { clock: 0, cam: camera.position, px: 0, pz: 0, tx: 0, tz: 1 }
@@ -1402,6 +1414,7 @@ const NO_CONTROL: import('./player').Controls = { steer: 0, strafe: 0, boost: fa
 let wrongT = 0
 let offT = 0
 let heatAheadT = 0
+let wetOn = false, wetInT = 0, wetOutT = 0
 let fovMax = CFG.camera.fovMax
 /** After the finish: autopilot + cinematic camera, until Esc hands control back. */
 let spectate = false
@@ -6261,7 +6274,7 @@ function frame(now: number): void {
     const prog = FLOOD ? THREE.MathUtils.smoothstep(mode === 'race' ? race.clock : 0, 2, 40) : 1
     rain.setCount(Math.round(all * (FLOOD ? 0.35 + 0.65 * prog : 1)))
     rain.setBase(FLOOD ? 0.06 + 0.16 * prog : 0.012)
-    rain.setWide(FLOOD ? 1.6 : 1)
+    rain.setWide(FLOOD ? 1.6 : 1); rain.setLen(FLOOD ? 2.5 : 9, FLOOD ? 0.015 : 0.03)
     rain.setBeam(STORM ? 1 : 0)
     // (The camera's own motion: off your craft's, the streaks pointed wrong whenever it followed someone else.)
     camVel.copy(camera.position).sub(camPrev).divideScalar(Math.max(1e-3, realDt))
@@ -6709,7 +6722,8 @@ function frame(now: number): void {
   pm('shadow')
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
   // (BLACK ICE: only over its lake, and racing or roaming low over it.)
-  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500))
+  if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t)
+  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500), FLOOD ? mirrorOnly() : undefined)
   post.render(realDt)
   pm('render')
   if (freezeWanted) {
@@ -6784,6 +6798,12 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     barCells[i].classList.toggle('on', m >= i + 0.5 || m > i + 1)
     barCells[i].classList.toggle('white', m >= 5.9)
   }
+  // (In the water with hysteresis — on once over 0.15 m for 0.25 s, off after 0.6 s under 0.05: the chip and the ochre Mach
+  //  number flickered ~28 times a race, many for 0.1–0.3 s — the art critic, round 2.)
+  if (FLOOD || LOSTC) {
+    if (player.water > 0.15 && !player.airborne) { wetInT += dt; wetOutT = 0; if (wetInT > 0.25) wetOn = true }
+    else if (player.water < 0.05 || player.airborne) { wetOutT += dt; wetInT = 0; if (wetOutT > 0.6) wetOn = false }
+  }
   // In the air: how far the nose is from the travel — land straight or it spins.
   const al = $('#align')
   if (player.airborne && player.tumble <= 0 && player.airTime > 0.25 && Math.abs(player.slip * 57.3) > 8) {
@@ -6791,7 +6811,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     al.style.display = 'block'
     al.textContent = deg < 6 ? 'ALIGNED' : `NOSE ${deg.toFixed(0)}° OFF · ${player.slip > 0 ? 'STEER RIGHT' : 'STEER LEFT'}`
     al.className = deg > 26 ? 'bad' : 'ok'
-  } else if ((FLOOD || LOSTC) && player.water > 0.05 && !player.airborne && !player.dead && mode === 'race') {
+  } else if ((FLOOD || LOSTC) && wetOn && !player.airborne && !player.dead && mode === 'race' && Math.min(0.4, 0.12 * player.water) >= 0.05) {
     // FLASH FLOOD, LOST CITY's swamp: in the water, and what it costs a second (player.ts: min(40%, 12% a metre)).
     // (Over the slipstream: the course's own rule, never shown before — the drag felt like lag.)
     al.style.display = 'block'
@@ -6802,7 +6822,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     al.textContent = `SLIPSTREAM ${'▮'.repeat(Math.ceil(player.wake * 5))}`
     al.className = 'ok'
   } else al.style.display = 'none'
-  setCls($('#mach'), (FLOOD || LOSTC) && player.water > 0.05 && mode === 'race' ? 'wet' : '')
+  setCls($('#mach'), (FLOOD || LOSTC) && wetOn && mode === 'race' ? 'wet' : '')
   // Grip gauge: how much of the grip you are using; past the line you are sliding, red is a spin.
   const gg = $('#grip')
   const load = player.gripLoad
@@ -7809,7 +7829,7 @@ const g = {
   /** Tests: a whole frame's drawing as the loop does it — the sun's shadow maps, then the scene and passes. */
   // (The minimap too, as a real frame draws it: without it a re-drawn frame showed the map's panel see-through.)
   // (The mirror too — YAKOU's streets, BLACK ICE's lake: a bench without it understated their cost by 0.7–1.9 ms — the code critic.)
-  drawFrame: () => { scene.updateMatrixWorld(); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500)); post.render(0); renderMap() },
+  drawFrame: () => { scene.updateMatrixWorld(); if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500), FLOOD ? mirrorOnly() : undefined); post.render(0); renderMap() },
   sunShadow, LOD,
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */

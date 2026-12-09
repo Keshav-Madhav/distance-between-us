@@ -24,8 +24,8 @@ export class CityMirror {
   private rt: THREE.WebGLRenderTarget | null = null
   on = false
 
-  /** planeY: the mirror's height (the street's 0; BLACK ICE's lake level). */
-  constructor(readonly planeY = 0) { this.cam.layers.set(CITY_LAYER); this.cam.layers.enable(0) }
+  /** planeY: the mirror's height (the street's 0; BLACK ICE's lake level; FLASH FLOOD's water under the camera, each frame). */
+  constructor(public planeY = 0) { this.cam.layers.set(CITY_LAYER); this.cam.layers.enable(0) }
 
   setOn(on: boolean): void {
     this.on = on
@@ -35,7 +35,9 @@ export class CityMirror {
 
   /** world: its group's own things (the ground, the sky, the clouds) are hidden while the mirror draws — keep (the city, its trains)
    *  stays; everything else in the scene (your craft, the rivals, the gates, the trails) is mirrored too. */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, world?: THREE.Object3D, keep: THREE.Object3D[] = [], active = true): void {
+  /** only: if given, the scene's other top-level things are hidden too (FLASH FLOOD: the speed cues round the camera,
+   *  mirrored, were radial grey lines across the water). */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, world?: THREE.Object3D, keep: THREE.Object3D[] = [], active = true, only?: THREE.Object3D[]): void {
     if (!this.on) return
     camPos.setFromMatrixPosition(camera.matrixWorld)
     // (Under the street — a crater's floor: nothing to mirror. Away from it — BLACK ICE off its lake: none drawn.)
@@ -77,6 +79,7 @@ export class CityMirror {
     const hid: THREE.Object3D[] = HID
     hid.length = 0
     if (world) for (const o of world.children) if (!keep.includes(o) && o.visible) { o.visible = false; hid.push(o) }
+    if (only) for (const o of scene.children) if (o !== world && !only.includes(o) && !(o as THREE.Light).isLight && o.visible) { o.visible = false; hid.push(o) }
     renderer.render(scene, c)
     for (const o of hid) o.visible = true
     renderer.setRenderTarget(prevRT)

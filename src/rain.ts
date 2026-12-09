@@ -8,7 +8,7 @@ const BOX = new THREE.Vector3(90, 60, 90)
 
 export class Rain {
   readonly mesh: THREE.Mesh
-  private readonly u: { uCam: { value: THREE.Vector3 }; uVel: { value: THREE.Vector3 }; uTime: { value: number }; uBox: { value: THREE.Vector3 }; uFlash: { value: number }; uBase: { value: number }; uBeam: { value: number }; uWide: { value: number } }
+  private readonly u: { uCam: { value: THREE.Vector3 }; uVel: { value: THREE.Vector3 }; uTime: { value: number }; uBox: { value: THREE.Vector3 }; uFlash: { value: number }; uBase: { value: number }; uBeam: { value: number }; uWide: { value: number }; uMaxLen: { value: number }; uNearK: { value: number } }
 
   constructor(scene: THREE.Scene, count: number) {
     // Each streak a quad: (offset in the box, which end, which side) — the shader does the rest.
@@ -29,7 +29,7 @@ export class Rain {
     g.setAttribute('aEnd', new THREE.BufferAttribute(end, 2))
     g.setIndex(idx)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
-    this.u = { uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uBox: { value: BOX.clone() }, uFlash: MOUND_U.uFlash, uBase: { value: 0.012 }, uBeam: { value: 0 }, uWide: { value: 1 } }
+    this.u = { uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uBox: { value: BOX.clone() }, uFlash: MOUND_U.uFlash, uBase: { value: 0.012 }, uBeam: { value: 0 }, uWide: { value: 1 }, uMaxLen: { value: 9 }, uNearK: { value: 0.03 } }
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u,
       vertexShader: /* glsl */ `
@@ -38,6 +38,7 @@ export class Rain {
         uniform float uTime;
         uniform float uBeam;
         uniform float uWide;
+        uniform float uMaxLen;
         varying float vA;
         varying float vNear;
         varying float vBeam;
@@ -49,7 +50,7 @@ export class Rain {
           vec3 p = mod(position + fall * uTime * 6.0 - uCam, uBox) - uBox * 0.5 + uCam;
           // Drawn out along its motion over ~1/40 s (capped: at Mach 7 they'd be kilometres long), and a little wider
           // far off so they don't shimmer into nothing.
-          float len = min(length(rel) * 0.02, 9.0) + 0.5;
+          float len = min(length(rel) * 0.02, uMaxLen) + 0.5;
           vec3 dir = normalize(rel);
           vec3 a = p + dir * len * aEnd.x;
           vec3 view = normalize(a - cameraPosition);
@@ -68,13 +69,14 @@ export class Rain {
       fragmentShader: /* glsl */ `
         uniform float uFlash;
         uniform float uBase;
+        uniform float uNearK;
         varying float vA;
         varying float vNear;
         varying float vBeam;
         void main() {
           // Barely there in the dark (the nearest catch your own lights), the downpour shown in a flash — a texture over the
           // scene, never a curtain (at 0.9 a flash at Mach 7 drew warp-speed lines over the whole frame).
-          float k = uBase + 0.03 * vNear + 0.2 * min(uFlash, 1.2) + 0.35 * vBeam;
+          float k = uBase + uNearK * vNear + 0.2 * min(uFlash, 1.2) + 0.35 * vBeam;
           gl_FragColor = vec4(vec3(0.55, 0.62, 0.72) * k * vA, 1.0);
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -93,6 +95,9 @@ export class Rain {
   setWide(k: number): void { this.u.uWide.value = k }
   /** How much the rain in your headlights' cone shows (THUNDERHEAD's night: 1). */
   setBeam(k: number): void { this.u.uBeam.value = k }
+  /** Its streaks' longest (m) and the near ones' brightness — FLASH FLOOD shorter and fainter: 9 m streaks crossing the
+   *  frame read as the speed lines every course has (the art critic, round 2). */
+  setLen(maxLen: number, nearK: number): void { this.u.uMaxLen.value = maxLen; this.u.uNearK.value = nearK }
   /** How many streaks to draw (LOW draws fewer). */
   setCount(n: number): void { this.mesh.geometry.setDrawRange(0, Math.min(n, this.total) * 6) }
 

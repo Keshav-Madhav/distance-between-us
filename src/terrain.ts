@@ -1413,12 +1413,17 @@ float wakeFoam(vec2 p, out float trail) {
     if (s < 0.01) continue;
     vec2 fd = w.zw / s, d = p - w.xy;
     float along = -dot(d, fd);
-    if (along < -6.0 || along > 320.0 * s) continue;
+    // (≤110 m, feathered into short chevrons fading by 60% of their length, the trail churned and broken; none within ~40 m
+    //  of the camera — two solid white stripes 300 m long read as road paint, your own as headlight beams: round 2.)
+    float Lw = 110.0 * s;
+    if (along < -6.0 || along > Lw) continue;
     float al = max(along, 0.0), across = abs(d.x * fd.y - d.y * fd.x);
-    float fade = (1.0 - al / (320.0 * s)) * s * smoothstep(-6.0, 2.0, along);
+    float fade = (1.0 - smoothstep(0.0, 0.6 * Lw, al)) * s * smoothstep(-6.0, 2.0, along) * smoothstep(30.0, 60.0, length(p - cameraPosition.xz));
     float arm = 4.0 + al * 0.27, wdt = 1.6 + al * 0.03;
-    f = max(f, (1.0 - smoothstep(wdt * 0.35, wdt, abs(across - arm))) * fade);
-    trail = max(trail, (1.0 - smoothstep(2.0 + al * 0.03, 4.0 + al * 0.07, across)) * fade);
+    float feather = 0.5 + 0.5 * sin(al * 0.3 - across * 0.6);
+    f = max(f, (1.0 - smoothstep(wdt * 0.35, wdt, abs(across - arm))) * fade * feather * 0.6);
+    float churn = 0.5 + 0.5 * sin(al * 0.7 + across * 1.3) * sin(al * 0.23 - across * 0.9);
+    trail = max(trail, (1.0 - smoothstep(2.0 + al * 0.03, 4.0 + al * 0.07, across)) * fade * churn);
   }
   return f;
 }

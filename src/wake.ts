@@ -97,16 +97,21 @@ export class WakePlumes {
           if (vStr <= 0.001) discard;
           float u = vUv.x, v = vUv.y;
           // Streaks along the throw (fine across, long along), scrolling out from the hull; ragged at the top.
-          float across = v * 9.0 + (vKind == 0.0 ? 17.0 : 3.0 * vKind);
-          float st = n1(across * 2.3 + floor(u * 3.0) * 0.0) * 0.6 + n1(across * 5.1 - 7.0) * 0.4;
-          st = smoothstep(0.3, 0.95, st) * (0.5 + 0.5 * n1(u * 9.0 - uTime * 7.0 + across));
-          float a = st * smoothstep(0.0, 0.1, u) * (1.0 - smoothstep(0.45, 1.0, u)) * (1.0 - smoothstep(0.35, 1.0, v));
+          // (Clumps of spray, not fine lines: made visible close up, the fine streaks along the throw read as radial speed
+          //  lines spreading from the hull across the water — round 2. Densest at the hull, thinning out along the throw.)
+          float across = v * 3.2 + (vKind == 0.0 ? 17.0 : 3.0 * vKind);
+          float st = n1(across * 1.6) * 0.5 + n1(u * 11.0 - uTime * 8.0 + across * 2.0) * 0.5;
+          st = smoothstep(0.38, 0.85, st);
+          float a = st * smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.2, 0.85, u)) * (1.0 - smoothstep(0.3, 1.0, v));
           // (Gone near the lens, and faint: in a pack running the channel the camera sat among a dozen sheets — at 0.6
           //  a white veil over the screen.)
           float dc = length(vW - cameraPosition);
-          a *= smoothstep(10.0, 45.0, dc) * vStr * (vKind == 0.0 ? 0.28 : 0.3);
+          // (Faded only right at the lens, 4–12 m: over 10–45 m the chase camera, ~12 m back, never saw its own craft throw a
+          //  drop in 5 m of water — the art critic, round 2.)
+          a *= smoothstep(4.0, 12.0, dc) * vStr * (vKind == 0.0 ? 0.42 : 0.3);
           if (a < 0.004) discard;
-          vec3 c = vec3(0.86, 0.85, 0.8) * mix(0.35, 1.0, DAYK);
+          // (Lighter at its top edge, darker at its base.)
+          vec3 c = mix(vec3(0.62, 0.58, 0.5), vec3(0.95, 0.94, 0.91), smoothstep(0.1, 0.7, v)) * mix(0.35, 1.0, DAYK);
           gl_FragColor = vec4(applyFog(c, vW), a);
         }`,
     })
@@ -131,7 +136,8 @@ export class WakePlumes {
       this.wakes.push({ x: P.pos.x, z: P.pos.z, fx: P.fwd.x, fz: P.fwd.z, s: k, d: d2 })
       if (d2 > 4000 * 4000) continue
       const L = 25 + Math.min(45, P.speed * 0.02), H = 2 + 6 * Math.min(1, P.water * 0.8)
-      this.p.set(P.pos.x, P.pos.y - 1.6, P.pos.z)
+      // (From mid-hull, a few metres forward: flaring beside the craft in the chase view.)
+      this.p.set(P.pos.x + P.fwd.x * 3, P.pos.y - 1.6, P.pos.z + P.fwd.z * 3)
       this.q.setFromAxisAngle(this.up, Math.atan2(P.fwd.x, P.fwd.z))
       this.s.set(1, H, L)
       this.m.compose(this.p, this.q, this.s)
