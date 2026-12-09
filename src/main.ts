@@ -549,6 +549,8 @@ const eruptView = EJECTA ? new EruptionView(scene, layoutBombs(course, courseDef
 const EJ_VENT = ventAt()
 const eruptCol = EJECTA ? new EruptionColumn(scene) : null
 const eruptUmb = EJECTA ? new EruptionUmbrella(scene) : null
+// (SULPHUR SPRINGS' pale floor: a dark backing behind the speed cluster — index.html body.paleworld.)
+if (SULPH) document.body.classList.add('paleworld')
 /** EJECTA's per-frame scratch: craters by distance, each bomb's trail laid up to (race clock), the fountains' carry. */
 const ejPick: number[] = [], ejD2 = new Float64Array(64), ejTrail: number[] = [], ejA = new THREE.Vector3(), ejB = new THREE.Vector3()
 let ejFount = 0
@@ -586,7 +588,17 @@ if (course.def.mountain) {
   // Over the big springs by the line, and the great vents seen from the flats over the rim (terrain.ts SU).
   for (const [lat, z, r] of SU.springs) { const x = suLineX(z) + lat; tops.push([x, groundH(x, z), z, r * 0.18]) }
   for (const [lat, z, r] of SU.vents) { const x = suLineX(z) + lat; tops.push([x, groundH(x, z), z, r]) }
-  sulphurSteam = new SteamColumns(scene, tops.concat(field.tops))
+  // (Sizes by kind — the course's chimneys and the great vents tall; a spring a low blanket 60–120 m; the field's ~100–350
+  //  m, most of them low wisps: 235–780 m columns over 15–100 m chimneys read as a planted row of feathers — round 2.)
+  const nC = course.rocks.length, nS = nC + SU.springs.length, nV = nS + SU.vents.length
+  sulphurSteam = new SteamColumns(scene, tops.concat(field.tops), (i, r, v) => {
+    const tall: [number, number] = [Math.max(5, r * 1.3 * Math.sqrt(v)), (320 + r * 26) * (0.6 + 0.4 * v)]
+    if (i < nC || (i >= nS && i < nV)) return tall
+    if (i < nS) return [r * 3, 60 + 30 * v]
+    const H = (120 + r * 26) * (0.5 + v * 0.5)
+    const h = (((Math.sin(i * 12.9898) * 43758.5) % 1) + 1) % 1
+    return [Math.max(5, r * 1.3 * Math.sqrt(v)), h < 0.5 ? H * 0.45 : H]
+  })
 } else if (GIANTS) {
   // GIANTS (src/giants.ts): the giants standing in the nave — the course's towers, 2.6× a spire's height, solid; the
   // grove either side (decoration) and every crown, a roof high over the line; the fallen giants on their ridges; the

@@ -512,7 +512,8 @@ export const SU = {
   lake: -271,
   // Hot springs on the line (lateral, z, radius): pools 120–350 m across in rings of colour, steam over each — where the
   // racer sees them (30–90 m ones were 2 px from 4 m up, the lakes 1 km off invisible — the art critic).
-  springs: [[-140, 29400, 180], [190, 31600, 240], [-60, 34300, 300], [220, 36400, 150], [-210, 41300, 260], [80, 43300, 200], [-150, 45200, 140], [170, 52300, 170]] as [number, number, number][],
+  // (The fourth off the lake: on the water it was never drawn — round 2.)
+  springs: [[-140, 29400, 180], [190, 31600, 240], [-60, 34300, 300], [-260, 36400, 150], [-210, 41300, 260], [80, 43300, 200], [-150, 45200, 140], [170, 52300, 170]] as [number, number, number][],
   // The great vents: columns of steam 1.7–2.3 km tall over the near half of the basin, seen from the flats over the rim.
   vents: [[-2600, 19000, 62], [3400, 21500, 70], [-1500, 24500, 58], [4800, 26800, 66], [-4200, 28500, 74], [1800, 30500, 60], [-3300, 33800, 68], [5200, 35500, 55]] as [number, number, number][],
   // Bowls in the floor (lateral off the line, z, depth, radius): flooded, they are the lakes — the widest on the line.
@@ -1486,7 +1487,7 @@ const LIGHTS: Record<string, Light> = {
   // to rust; with the sun ahead every chimney and terrace faced you in its own shade).
   // (Near-white, not orange: the orange sun turned salt to (186,141,92) — its own ratio — and the whole basin to one
   //  sepia wash; the sky the ground's hue — the art critic.)
-  sulphur: { zenith: [0.08, 0.085, 0.11], horizon: [0.44, 0.41, 0.42], haze: [0.74, 0.66, 0.58], sunDir: [0.9, 0.3, -0.3], fogK: 0.00006, sunCol: [2.1, 1.85, 1.5], tint: [1.0, 0.96, 0.9] },
+  sulphur: { zenith: [0.08, 0.085, 0.11], horizon: [0.44, 0.41, 0.42], haze: [0.74, 0.66, 0.58], sunDir: [0.9, 0.3, -0.3], fogK: 0.00006, sunCol: [2.1, 1.95, 1.75], tint: [1.0, 0.98, 0.95] },
   // MONSOON: under the rain clouds — a dark green-grey overcast, the sun a pale smear, mist in the valleys.
   monsoon: { zenith: [0.08, 0.1, 0.095], horizon: [0.25, 0.3, 0.27], haze: [0.31, 0.37, 0.32], sunDir: [0.3, 0.72, -0.45], fogK: 0.00012, sunCol: [1.3, 1.36, 1.2], tint: [0.86, 1.0, 0.88] },
   // THUNDERHEAD: MONSOON at night under the storm — no moon, no stars, a total overcast. Almost black between the

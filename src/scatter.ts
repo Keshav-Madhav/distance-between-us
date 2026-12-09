@@ -256,7 +256,8 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'sulphur', build: sulphur(), cell: 9, grid: 56, density: 0.4, scale: [0.8, 2.4] },
     // (Pumice and heat cracks are debris: they belong on a raced lava floor — CINDER's worn floor fills the view.)
     // (Warm grey, not lavender: as pale as they were they were the brightest things in the frame — the art critic.)
-    { name: 'pumice', build: lowRock([0.44, 0.39, 0.34]), cell: 8, grid: 60, density: 0.35, scale: [0.4, 1.2], debris: true },
+    // (SULPHUR SPRINGS: bleached sinter, a third as many — grey stones on its floor read as a desert's: round 2.)
+    { name: 'pumice', build: lowRock(SULPH ? [0.86, 0.82, 0.7] : [0.44, 0.39, 0.34]), cell: 8, grid: 60, density: SULPH ? 0.12 : 0.35, scale: [0.4, 1.2], debris: true },
     { name: 'crack', build: crack(), cell: 9, grid: 60, density: 0.5, scale: [1.2, 3.0], glow: true, debris: true },
     { name: 'obsidian', build: shard([0.05, 0.05, 0.08]), cell: 8, grid: 60, density: 0.35, scale: [0.5, 1.4], tilt: 0.3 },
   ]),

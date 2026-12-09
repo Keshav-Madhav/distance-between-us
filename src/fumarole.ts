@@ -3,6 +3,7 @@
 // them); a field of smaller ones stands off it (decoration). Their steam: a column over each, billowing up and drifting
 // downwind — one instanced mesh, its look all in the shader (no particles: a pool full of steam starves the wrecks').
 import * as THREE from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { groundH, MOUND_U, SKY_GLSL, suT, WORLD_FADE } from './terrain'
 import { FBMT_GLSL, NOISE_GLSL, NOISE_TEX } from './shaders'
 
@@ -22,9 +23,12 @@ export function chimneyGeometry(seed: number): THREE.BufferGeometry {
   const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
   const colAt = (t: number, k: number): number[] => {
     // (Sulphur yellow all over but its very foot: rust and ochre to a third of its height, the obelisks read as stone.)
-    let c = mix(C.rust, C.ochre, sm(0.0, 0.06, t))
-    c = mix(c, C.sul, sm(0.05, 0.14, t))
-    for (const b of band) c = mix(c, C.salt, Math.max(0, 1 - Math.abs(t - b) / 0.035) * 0.85)
+    // (Rust to ochre over its foot's seventh, then sulphur by 0.3 — the rust was under the 8% sink; salt bands wide enough
+    //  to read; ochre run-off down from the lip on a third of its sides — the art critic, round 2.)
+    let c = mix(C.rust, C.ochre, sm(0.0, 0.14, t))
+    c = mix(c, C.sul, sm(0.14, 0.3, t))
+    for (const b of band) c = mix(c, C.salt, Math.max(0, 1 - Math.abs(t - b) / 0.06) * 0.95)
+    if ((Math.sin(k * 12.9898 + ph[2] * 7.1) * 43758.5 % 1 + 1) % 1 < 0.33) c = mix(c, C.ochre, sm(0.55, 0.9, t) * 0.7)
     c = mix(c, C.lip, sm(0.86, 0.98, t))
     const g = 0.88 + 0.24 * Math.sin(k * 2.1 + t * 13 + ph[0]) * Math.sin(k * 0.7 + ph[1])
     return [c[0] * g, c[1] * g, c[2] * g]
@@ -52,7 +56,8 @@ export function chimneyGeometry(seed: number): THREE.BufferGeometry {
     }
   // The lip: a ragged rim folding in to a throat that drops into the dark.
   const top = ring[ROWS], cx = lean[0], cz = lean[1]
-  const inner = top.map((v, k) => [cx + (v[0] - cx) * 0.55, 1 + 0.03 + (k % 2) * 0.03, cz + (v[2] - cz) * 0.55])
+  // (Ragged, not alternating: every other vertex up read as a crown.)
+  const inner = top.map((v) => [cx + (v[0] - cx) * 0.55, 1 + 0.03 + rnd() * 0.04, cz + (v[2] - cz) * 0.55])
   const throat = top.map((v) => [cx + (v[0] - cx) * 0.4, 0.86, cz + (v[2] - cz) * 0.4])
   for (let k = 0; k < SIDES; k++) {
     const k2 = (k + 1) % SIDES
@@ -62,9 +67,12 @@ export function chimneyGeometry(seed: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-  g.computeVertexNormals()
-  g.computeBoundingSphere()
-  return g
+  // (Its vertices shared, so its normals smooth: unindexed, every triangle had its own face normal — lemon facets. The
+  //  lip keeps its crease: its colours differ there.)
+  const m = mergeVertices(g, 1e-4)
+  m.computeVertexNormals()
+  m.computeBoundingSphere()
+  return m
 }
 
 /** A chimney's radius across it at height fraction `t`, in its own radii (collisions; the rivals keep 1.8 clear). */
@@ -100,7 +108,8 @@ export function chimneyField(lineX: (z: number) => number, seed: number, clear: 
 export class SteamColumns {
   readonly mesh: THREE.InstancedMesh
   private readonly mat: THREE.ShaderMaterial
-  constructor(scene: THREE.Scene, tops: [number, number, number, number][]) {
+  /** `size`: each top's [radius, height] (default: tall columns); `v` 0.5–2.5 varies them. */
+  constructor(scene: THREE.Scene, tops: [number, number, number, number][], size?: (i: number, r: number, v: number) => [number, number]) {
     const g = new THREE.CylinderGeometry(1, 1, 1, 14, 10, true)
     g.translate(0, 0.5, 0)
     this.mat = new THREE.ShaderMaterial({
@@ -123,12 +132,14 @@ export class SteamColumns {
           float t = position.y, a = atan(position.z, position.x);
           // Widening as it rises (×6 at the top, spreading flat downwind), its outline torn ±35% by billows rising with
           // time, leaning hard downwind. (Smooth sine bands, it read as a tube — a cotton swab — the art critic.)
-          float wob = 1.0 + 0.35 * (sin(t * 7.0 - uTime * 1.1 + vSeed * 6.3 + a * 2.0) * 0.6 + sin(t * 17.0 - uTime * 2.3 + vSeed * 3.0 + a * 5.0) * 0.4);
+          // (A gentler wobble, no twist round it: the helical folds read as torn paper; each its own wind and lean — one lean
+          //  and one curve over ~200 read as a planted row of feathers — the art critic, round 2.)
+          float wob = 1.0 + 0.15 * (sin(t * 7.0 - uTime * 1.1 + vSeed * 6.3) * 0.6 + sin(t * 17.0 - uTime * 2.3 + vSeed * 3.0) * 0.4);
           float rr = r0 * (1.0 + 5.0 * pow(t, 0.8)) * wob;
-          vec3 wind = vec3(0.55, 0.0, 0.25);
-          vec3 w = o + vec3(position.x * rr, t * H, position.z * rr) + wind * H * t * t * 0.65;
-          // (Its top spread out flat downwind.)
-          w += wind * r0 * 3.0 * smoothstep(0.6, 1.0, t) * max(0.0, dot(normalize(vec3(position.x, 0.0, position.z)), normalize(wind)));
+          vec3 wind = vec3(0.55 + 0.4 * (vSeed - 0.5), 0.0, 0.25 + 0.8 * (fract(vSeed * 7.1) - 0.5));
+          vec3 w = o + vec3(position.x * rr, t * H, position.z * rr) + wind * H * t * t * (0.35 + 0.6 * fract(vSeed * 3.7));
+          // (Its top spread a little downwind.)
+          w += wind * r0 * 0.8 * smoothstep(0.6, 1.0, t) * max(0.0, dot(normalize(vec3(position.x, 0.0, position.z)), normalize(wind)));
           vW = w; vT = t; vN = normalize(vec3(position.x, 0.0, position.z)); vO = o; vR = r0;
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
         }`,
@@ -146,15 +157,19 @@ export class SteamColumns {
         void main() {
           vec3 V = normalize(cameraPosition - vW);
           float rim = abs(dot(V, vN));
-          // Eaten away by noise scrolling up it — soft at its edges, torn into wisps at its top.
+          // Eaten away by noise scrolling up it — soft at its edges, torn into wisps at its top, dissolving there; its
+          // silhouette soft, its lumps shaded (crisp folded edges and flat tops read as paper — round 2).
           float b = fbmT(vec2(atan(vN.z, vN.x) * 1.3 + vSeed * 7.0, vT * 2.4 - uTime * 0.25) * 1.7 + vSeed * 3.0);
-          float a = smoothstep(0.05, 0.55, rim) * smoothstep(0.0, 0.06, vT) * smoothstep(0.25 + 0.5 * vT, 0.55 + 0.45 * vT, b + 0.3);
+          float a = pow(smoothstep(0.0, 0.9, rim), 1.5) * smoothstep(0.0, 0.06, vT) * smoothstep(0.15 + 0.55 * vT, 0.65 + 0.35 * vT, b + 0.3);
+          a *= 1.0 - smoothstep(0.6, 1.0, vT);
           // Lit by the low sun on its sun side, the sky's grey in its shade; looking toward the sun through it, it glows.
-          float lit = 0.5 + 0.5 * dot(normalize(vec3(vN.x, 0.25, vN.z)), SUN_DIR);
-          vec3 c = mix(vec3(0.5, 0.5, 0.52), vec3(1.0, 0.94, 0.84), lit) * (0.85 + 0.15 * vSeed);
+          vec3 nN = normalize(vN + 0.6 * vec3(b - 0.5, 0.4, fract(b * 7.0) - 0.5));
+          float lit = 0.5 + 0.5 * dot(nN, SUN_DIR);
+          vec3 c = mix(vec3(0.44, 0.44, 0.48), vec3(1.0, 0.94, 0.84), lit) * (0.85 + 0.15 * vSeed);
           c += SUN_COL * pow(max(dot(-V, SUN_DIR), 0.0), 6.0) * 0.35;
-          // (Gone as you pass close: flown by, a column was a flat translucent wall across the screen.)
-          a *= smoothstep(vR * 2.0 + 60.0, vR * 6.0 + 300.0, length(cameraPosition.xz - vO.xz));
+          // (Only what would cross the lens dissolves — by the fragment's own distance: faded by the column's foot, the whole
+          //  column was gone within ~200 m and you never passed a steaming chimney.)
+          a *= smoothstep(20.0, 140.0, length(cameraPosition - vW));
           c = applyFog(c, vW);
           gl_FragColor = vec4(c, a * 0.7);
         }`,
@@ -163,7 +178,7 @@ export class SteamColumns {
     const m = new THREE.Matrix4()
     // (Tall: 160 m columns over a 50 km basin were wisps on the horizon.)
     // (Sizes varied ×0.5–2.5: one size everywhere read as a planted row.)
-    tops.forEach(([x, y, z, r], i) => { const v = 0.5 + 2 * Math.abs(Math.sin(x * 0.0137 + z * 0.0091)); m.makeScale(Math.max(5, r * 1.3 * Math.sqrt(v)), (320 + r * 26) * (0.6 + 0.4 * v), Math.max(5, r * 1.3 * Math.sqrt(v))); m.setPosition(x, y, z); this.mesh.setMatrixAt(i, m) })
+    tops.forEach(([x, y, z, r], i) => { const v = 0.5 + 2 * Math.abs(Math.sin(x * 0.0137 + z * 0.0091)); const [R, H] = size ? size(i, r, v) : [Math.max(5, r * 1.3 * Math.sqrt(v)), (320 + r * 26) * (0.6 + 0.4 * v)]; m.makeScale(R, H, R); m.setPosition(x, y, z); this.mesh.setMatrixAt(i, m) })
     this.mesh.count = tops.length
     this.mesh.frustumCulled = false
     // (Under the particles' order: drawn after them, it was blended over the crash smoke and fireballs.)
