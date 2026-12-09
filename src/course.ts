@@ -1217,8 +1217,9 @@ MEDAL_H.avalanche = 57
 // AURORA (the first ORBIT race): gold about the field's winner on NORMAL (~135 s), the ROGUE run (tools/airrogue.mjs)
 // ~13% under it — to re-tune from human runs. (The smoothed course, 2026-11-29; it was 150 on the old slalom.)
 MEDAL_H.aurora = 140
-// RE-ENTRY: NORMAL's field ~66–69 s since the finish moved to the runway's threshold (docs/REENTRY.md).
-MEDAL_H.reentry = 69
+// RE-ENTRY: gold about NORMAL's winner — the field 68–72 s since the burn's heat counts (round 1b, docs/REENTRY.md); the
+// ROGUE run 60.1 s, ~11% under it (AURORA's ~13%).
+MEDAL_H.reentry = 70
 /**
  * Each course's IDEAL time: the fastest run a human could input (WASD + Shift, every key held >= 0.1 s, every
  * gate, on the track) — found by tools/optruns/solver, bench-verified, the RACING LINE in public/lines/.

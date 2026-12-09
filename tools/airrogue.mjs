@@ -33,7 +33,9 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
   const perRing = !!c.def.air.ringAt
   const ringAt = (i) => { if (!perRing) return c.ringR; for (const cp of c.cps) if (cp.i >= i) return cp.half; return c.cps[c.cps.length - 1].half }
   const aglAt = (i) => py[i] - g.groundH(c.px[i], c.pz[i])
-  const rideClamp = (i, v) => { const R = ringAt(i), m = perRing ? Math.min(R - 300, 0.45 * R) : R - 300; return Math.max(Math.max(-m, -(aglAt(i) - 40)), Math.min(m, v)) }
+  // (Never under 0: R − 300 on the finish arch, ~170 m, was −130 — the clamp then held the pilot 130 m off the line and it
+  //  flew past the arch, round and round the line's end.)
+  const rideClamp = (i, v) => { const R = ringAt(i), m = perRing ? Math.min(Math.max(R - 300, 0.3 * R), 0.45 * R) : R - 300; return Math.max(Math.max(-m, -(aglAt(i) - 40)), Math.min(m, v)) }
   // The pilot. P: look (s), ride[6] (m above the line at the rings, per section), heatMax, horizon (s), burnHz (s),
   // fold (1: chase), eMin (energy to light the burner).
   const v3 = (x, y, z) => ({ x, y, z })
@@ -99,6 +101,7 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
   let grid = 0
   while (g.race.state === 'grid') { g.step1(); grid++ }
   const s0 = g.snap()
+  const wreckLog = []
   const run = (P, rec) => {
     g.restore(s0)
     let st = 0, steps = 0
@@ -108,13 +111,18 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
       pose.push(f.pos.x, f.pos.y, f.pos.z, Math.atan2(fw.x, fw.z), Math.atan2(-rt.y, up.y), Math.asin(Math.max(-1, Math.min(1, fw.y))))
     }
     if (rec) push()
+    let wrecks = 0
     while (!me.finished && steps < 60 * 400) {
+      // (A wreck — RE-ENTRY's burn-up or the ground — repaired as the race does: back at the last ring. Without it a run
+      //  that wrecked never finished, and the search could not start.)
+      if (f.lethal || me.p.dead) { wrecks++; if (rec) wreckLog.push(`${f.lethal ? f.lethal.kind : 'dead'} z${(f.pos.z / 1000).toFixed(1)} y${Math.round(f.pos.y)}`); g.race.respawnAir(me); f.lethal = null }
       control(P)
       if (rec) inputs.push([Math.fround(fc.turn), Math.fround(fc.pitch), +fc.throttle | (+fc.burner << 1) | (+fc.brake << 2)])
       g.step1(); steps++
       if (rec && !me.finished && (++st & 1) === 0) push()
+      if (rec && steps % 1200 === 0) wreckLog.push(`t${steps / 60} z${(f.pos.z / 1000).toFixed(1)} agl${Math.round(f.pos.y - g.groundH(f.pos.x, f.pos.z))} v${Math.round(f.speed)} h${f.heat.toFixed(2)}${f.overheat ? ' OH' : ''} i${me.idx} nx${me.next}${me.waitRepair ? ' WR' : ''}${me.p.dead ? ' D' : ''}`)
     }
-    return { time: me.finished ? me.finishTime : Infinity, pose, inputs }
+    return { time: me.finished ? me.finishTime : Infinity, pose, inputs, wrecks }
   }
   const P0 = { lookLow: 1.0, ...(seed ?? { look: 1.2, ride: [0, 0, 1800, 0, 0, 0], heatMax: 0.92, horizon: 10, burnHz: 6, fold: 1, foldReach: 24000, eMin: 5, chunkClear: 300 }) }
   const steps = { look: 0.3, lookLow: 0.2, ride: perRing ? 300 : 800, heatMax: 0.04, horizon: 3, burnHz: 3, foldReach: 6000, eMin: 15, chunkClear: 100 }
@@ -122,8 +130,9 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
   const get = (P, k) => (k.startsWith('ride') ? P.ride[+k[4]] : P[k])
   const set = (P, k, v) => { const Q = { ...P, ride: P.ride.slice() }; if (k.startsWith('ride')) Q.ride[+k[4]] = v; else Q[k] = v; return Q }
   const lim = { heatMax: [0.5, 0.995], look: [0.4, 3], lookLow: [0.5, 2.5], horizon: [2, 30], burnHz: [0, 30], eMin: [0, 90], chunkClear: [150, 900], foldReach: [8000, 40000] }
-  let best = P0, bestT = run(P0, false).time
-  const log = [`start ${bestT.toFixed(3)}`]
+  const r0 = run(P0, true)
+  let best = P0, bestT = r0.time
+  const log = [`start ${bestT.toFixed(3)} wrecks ${r0.wrecks} ${wreckLog.slice(0, 40).join('\n')}`]
   const scale = Object.fromEntries(keys.map((k) => [k, 1]))
   for (let rd = 0; rd < ROUNDS; rd++) {
     let improved = false
