@@ -21,7 +21,7 @@ export interface Curtain {
 /** A chunk of the broken station's ice — or (RE-ENTRY) one of its parts: solid as an oriented box `ob` (its three axes
  *  flat in a, half extents h, metres — a capsule round a flat wing killed on empty space, 45% of wing wrecks: the code
  *  critic), or a capsule along `ax` (half-length ha × r, radius hr × r: the hulk's spine and wings). */
-export interface Chunk { x: number; y: number; z: number; r: number; i: number; ax?: [number, number, number]; ha?: number; hr?: number; ob?: { a: number[]; h: [number, number, number] } }
+export interface Chunk { x: number; y: number; z: number; r: number; i: number; ax?: [number, number, number]; ha?: number; hr?: number; ob?: { a: number[]; h: [number, number, number]; drum?: boolean } }
 
 const MAX_CURTAINS = 8
 
@@ -265,7 +265,7 @@ export class AirTrack {
         meshes[k].setMatrixAt(at[k]++, m.compose(p.set(h.x, h.y, h.z), q, s.set(h.r, h.r, h.r)))
         const X = new THREE.Vector3(1, 0, 0).applyQuaternion(q), Y = new THREE.Vector3(0, 1, 0).applyQuaternion(q), Z = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
         const e = k === 0 ? [0.15, 0.15, 0.96] : k === 1 ? [0.03, 0.38, 0.91] : [0.37, 0.37, 0.94]
-        h.ob = { a: [X.x, X.y, X.z, Y.x, Y.y, Y.z, Z.x, Z.y, Z.z], h: [e[0] * h.r, e[1] * h.r, e[2] * h.r] }
+        h.ob = { a: [X.x, X.y, X.z, Y.x, Y.y, Y.z, Z.x, Z.y, Z.z], h: [e[0] * h.r, e[1] * h.r, e[2] * h.r], drum: k === 2 }
       })
       for (const im of meshes) { im.computeBoundingSphere(); this.group.add(im) }
     } else {
@@ -374,6 +374,17 @@ export class AirTrack {
       // The closest point of the step's segment to the chunk.
       const ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z, L = ex * ex + ey * ey + ez * ez
       const u = L > 0 ? Math.min(1, Math.max(0, ((h.x - a.x) * ex + (h.y - a.y) * ey + (h.z - a.z) * ez) / L)) : 0
+      if (h.ob?.drum) {
+        // (A module: a drum along its z — its round body to 0.8 r, its narrower ends to 0.93 — sampled along the step every
+        //  ~15 m: a box round it caught the corners, a third of module wrecks on empty space.)
+        const A = h.ob.a, n = Math.min(16, 1 + Math.ceil(Math.sqrt(L) / 15))
+        for (let k = 0; k <= n; k++) {
+          const t = k / n, qx = a.x + ex * t - h.x, qy = a.y + ey * t - h.y, qz = a.z + ez * t - h.z
+          const lx = qx * A[0] + qy * A[1] + qz * A[2], ly = qx * A[3] + qy * A[4] + qz * A[5], lz = Math.abs(qx * A[6] + qy * A[7] + qz * A[8]), rr = Math.hypot(lx, ly)
+          if ((lz <= 0.8 * h.r + cr && rr <= 0.374 * h.r + cr) || (lz <= 0.93 * h.r + cr && rr <= 0.29 * h.r + cr)) return true
+        }
+        continue
+      }
       if (h.ob) {
         // (A part: the step's segment against its box, grown by the craft's radius — a slab test.)
         let t0 = 0, t1 = 1, out = false
