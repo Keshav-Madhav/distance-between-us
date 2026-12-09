@@ -541,7 +541,9 @@ export class FlightCraft {
       this.heat = Math.min(1, Math.max(0, this.heat + (ORBIT_F.heatK * rhoH * v * v * v - ORBIT_F.cool) * dt))
       if (this.heat >= 1) this.overheat = true
       else if (this.overheat && this.heat < (A ? 0.3 : 0.7)) this.overheat = false
-      if (this.overheat) this.speed = Math.max(fl, this.speed - ORBIT_F.overheatShed * dt)
+      // (RE-ENTRY harder: braking through OVERHEAT spares you a burn-up, and at 420 m/s² holding W+Shift into it and tapping
+      //  the brake at full heat beat braking ahead by ~1 s — fourteen seconds overheated cost too little.)
+      if (this.overheat) this.speed = Math.max(fl, this.speed - (A ? 1100 : ORBIT_F.overheatShed) * dt)
       // RE-ENTRY: held at full heat — not braking — burnt up. (Braking through OVERHEAT spares you: the point of no return was
       //  ~30 km before the gauge first moved, so braking at the first heat it showed still burnt up — the code critic. Holding
       //  W or W+Shift through still burns up.)
