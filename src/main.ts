@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -423,7 +423,7 @@ if (FREE_MTN) {
 const course = new Course(courseDef)
 // (CLOUD FOREST's sure launches — player.ts LAUNCH; per page, so a replay and the solver see the same rule.)
 LAUNCH.sure = !!courseDef.sureLaunch
-LAUNCH.barrierOnce = courseDef.id === 'flashflood'
+LAUNCH.barrierOnce = courseDef.id === 'flashflood' || courseDef.id === 'lostcity'
 /** YAKOU: neon turn markers at its courses' bends (src/cityarrows.ts). */
 // (SKYWAY's at its deck's height: DECK isn't on until its race starts.)
 const turnArrows = BIOME === 'city' ? new TurnArrows(course, (x, z) => groundH(x, z) + (courseDef.id === 'skyway' ? DECK_Y : 0), course.gateHalf) : null
@@ -514,7 +514,7 @@ const ruins = LOSTC ? layoutRuins(course, courseDef.seed) : []
 // (And the swamp either side of the causeway open water: no landform, no tree in it.)
 const inRuin0 = LOSTC ? ruinOff(ruins) : null
 // (CLOUD FOREST: nothing tall on the ridge's open top either — terrain.ts cfTop.)
-const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcSwampLevel(x, z) > -1e8 || lcSwampLevel(x + r, z) > -1e8 || lcSwampLevel(x - r, z) > -1e8 : CFOREST ? cfTop : SULPH ? (x: number, z: number, _r: number) => suT(x, z) < 1.15 : BLACKI ? onLake : CROSSING ? crOn : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
+const inRuin = inRuin0 ? (x: number, z: number, r: number) => inRuin0(x, z, r) || lcCourt(x, z, r) || lcInSwamp(x, z) || lcInSwamp(x + r, z) || lcInSwamp(x - r, z) : CFOREST ? cfTop : SULPH ? (x: number, z: number, _r: number) => suT(x, z) < 1.15 : BLACKI ? onLake : CROSSING ? crOn : GIANTS ? (x: number, z: number, r: number) => (z > GI.span[0] - 1500 && z < GI.span[1] + 1500 && Math.abs(x - giLineX(z)) < 3000 + r) || Math.abs(x - giLineX(z)) < 460 + r : null
 const clearW = !inRuin ? clearAt : (x: number, z: number, r: number) => {
   if (!clearAt(x, z, r)) return false
   // (BLACK ICE: the whole lake, ~7 km out — 3 km left 48 glaciers on the ice.)
@@ -983,6 +983,11 @@ const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
 // (BLACK ICE: and the world's lights — hidden, every lit material drawn in the ice needed a second program: 5 compiled as the
 //  mirror came on 1.5 km in, a 67–183 ms hitch every HIGH race, and the reflections lit by nothing but their glow — the code
 //  critic.)
+/** Whether the mirror draws this frame: BLACK ICE over its lake, elsewhere always. */
+function mirrorActive(): boolean {
+  if (BLACKI) return onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500
+  return true
+}
 /** FLASH FLOOD's water mirror: only the gates and the crafts over it (with the world's canopy, MIRROR_KEEP). */
 const _mirrorOnly: THREE.Object3D[] = []
 function mirrorOnly(): THREE.Object3D[] {
@@ -1416,6 +1421,7 @@ let offT = 0
 let heatAheadT = 0
 let wetOn = false, wetInT = 0, wetOutT = 0
 let fovMax = CFG.camera.fovMax
+let lcFovK = 0
 /** After the finish: autopilot + cinematic camera, until Esc hands control back. */
 let spectate = false
 /** Graphics settings (the Esc panel). */
@@ -3424,7 +3430,9 @@ $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!pa
 $('#b-again').onclick = () => { if (mode === 'hunt') startHunt(); else startRace() }
 $('#b-next').onclick = () => { pickedCourse = (COURSES.indexOf(course.def) + 1) % COURSES.length; menuMode = 'race'; menuStart() }
 $('#b-menu').onclick = () => toTitle()
-function flash(text: string, cls = ''): void { flashEl.textContent = text; flashEl.className = cls; flashT = 1.1; if (cls === 'sect') sectHold = 2.5 }
+// (A section's title clears any tip already up: only new ones were held back, and THE GREAT PYRAMID was drawn across a
+//  slipstream tip on the race's hero moment — LOST CITY's art critic, round 2.)
+function flash(text: string, cls = ''): void { flashEl.textContent = text; flashEl.className = cls; flashT = 1.1; if (cls === 'sect') { sectHold = 2.5; tips.hide() } }
 /** Seconds a section's title holds the screen: no new tip, no slipstream callout over it (the critics: the afterburner
  *  tip sat over the pyramids' reveal, the slipstream line on THE SPUR). */
 let sectHold = 0
@@ -6129,7 +6137,10 @@ function frame(now: number): void {
     const hm = $('#hitmark'); moveTo(hm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight, hm.classList.contains('kill') ? ' scale(1.4)' : '')
   } else {
     cam.holdCrash = (mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)
-    cam.update(realDt, time, player, renderPos, heading, world, fovMax)
+    // (LOST CITY's court, 44.5–49.5 km: the speed FOV's top at 75° — ~90° with the camera's Mach and boost terms — eased:
+    //  at Mach 10's 110–115° the twin pyramids were ~40 px until the last 1.5 km: the art critic, round 2.)
+    if (LOSTC) { const inC = player.pos.z > 44500 && player.pos.z < 49500 ? 1 : 0; lcFovK += (inC - lcFovK) * (1 - Math.exp(-realDt / 0.25)) }
+    cam.update(realDt, time, player, renderPos, heading, world, LOSTC ? THREE.MathUtils.lerp(fovMax, Math.min(fovMax, 75), lcFovK) : fovMax)
   }
 
   // Ground ↔ air in FREE ROAM: the camera eases from where it was (relative to the craft) to the new rig.
@@ -6723,7 +6734,7 @@ function frame(now: number): void {
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
   // (BLACK ICE: only over its lake, and racing or roaming low over it.)
   if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t)
-  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500), FLOOD ? mirrorOnly() : undefined)
+  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD ? mirrorOnly() : undefined)
   post.render(realDt)
   pm('render')
   if (freezeWanted) {
@@ -7814,6 +7825,8 @@ const g = {
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),
+  /** Tests: the water/street mirror on or off (A/B frames of the same moment). */
+  mirrorOn: (on: boolean) => cityMirror?.setOn(on),
   get mode() { return mode },
   start: () => startRace(),
   startHunt: () => startHunt(),
@@ -7831,7 +7844,7 @@ const g = {
   /** Tests: a whole frame's drawing as the loop does it — the sun's shadow maps, then the scene and passes. */
   // (The minimap too, as a real frame draws it: without it a re-drawn frame showed the map's panel see-through.)
   // (The mirror too — YAKOU's streets, BLACK ICE's lake: a bench without it understated their cost by 0.7–1.9 ms — the code critic.)
-  drawFrame: () => { scene.updateMatrixWorld(); if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, !BLACKI || (onLake(camera.position.x, camera.position.z, 3000) && camera.position.y < BI.level + 1500), FLOOD ? mirrorOnly() : undefined); post.render(0); renderMap() },
+  drawFrame: () => { scene.updateMatrixWorld(); if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD ? mirrorOnly() : undefined); post.render(0); renderMap() },
   sunShadow, LOD,
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */

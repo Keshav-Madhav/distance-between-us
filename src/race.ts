@@ -821,7 +821,7 @@ export class Race {
     for (const r of this.racers) {
       let w = 0
       for (const o of this.racers) {
-        if (o === r || o.p.dead || o.p.crashing || !wakeOn) continue
+        if (o === r || o.p.dead || o.p.crashing || !wakeOn || o.finished) continue
         const dx = o.p.pos.x - r.p.pos.x, dz = o.p.pos.z - r.p.pos.z
         const ahead = dx * r.p.fwd.x + dz * r.p.fwd.z
         const side = Math.abs(dx * r.p.right.x + dz * r.p.right.z)
@@ -832,9 +832,10 @@ export class Race {
       }
       r.p.wake += (w - r.p.wake) * Math.min(1, dt * 4)
     }
+    const c0Chase = !!this.course.def.chase || !!this.aval
     for (let i = 0; i < this.racers.length; i++)
       for (let j = i + 1; j < this.racers.length; j++)
-        if (!this.racers[i].replay && !this.racers[j].replay && this.racers[i].buried === undefined && this.racers[j].buried === undefined) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
+        if (!this.racers[i].replay && !this.racers[j].replay && this.racers[i].buried === undefined && this.racers[j].buried === undefined && (c0Chase || (!this.racers[i].finished && !this.racers[j].finished))) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
     if (this.aval) this.stepAval(dt)
     if (this.pacer) this.stepPacer(dt)
     if (this.stormT) this.stepStorm()
@@ -1397,7 +1398,7 @@ export class Race {
     // (Drag: no lane swings at all — the side thrusters below do the dodging, only when closing.)
     const settled = !c.def.drag
     for (const o of this.racers) {
-      if (o === r || !settled) continue
+      if (o === r || !settled || o.finished) continue
       const dx = o.p.pos.x - p.pos.x, dz = o.p.pos.z - p.pos.z
       const ahead = dx * p.fwd.x + dz * p.fwd.z
       const side = dx * p.right.x + dz * p.right.z
@@ -1444,6 +1445,9 @@ export class Race {
     // (tools/optline.mjs: a searched racing line for your autopilot — the lane at points along the course.)
     const pol = !r.ai ? this.playerPolicy : null
     if (pol) { const f = THREE.MathUtils.clamp(r.idx / pol.step, 0, pol.lane.length - 1.001), k = Math.floor(f), u = f - k; lane = pol.lane[k] + (pol.lane[k + 1] - pol.lane[k]) * u }
+    // (A narrower lane — LOST CITY's causeway: the field's spread scaled into it, not clamped — clamped, 38–48% of the field
+    //  rode its two edges, and every contact on the causeway was there: the code critic, round 2.)
+    if (!rl && laneCap < laneLim) lane *= laneCap / laneLim
     lane = rl ? rlC + THREE.MathUtils.clamp(lane, -rlW, rlW) : THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
     const horizon = r.idx + Math.round((p.speed * 3.5 + 400) / 40)
     // Where it actually is across the line (right = +).
@@ -1692,6 +1696,11 @@ export class Race {
       }
       ctl.strafe = THREE.MathUtils.clamp(push, -1, 1)
     }
+    // Past the line: off the throttle and braking down to a cruise — flat out, your craft ran out the 20 km run-off and
+    // crashed 46 km past the line behind the results (LOST CITY's code critic, round 2). Finishers are out of the
+    // contacts, the wakes and the lane swings (braked, they were obstacles past the line — round 1); not on a chase
+    // (LAST TRAIN's train, AVALANCHE's snow run on behind them).
+    if (r.finished && !c.def.chase && !this.aval) { ctl.boost = false; ctl.burner = false; ctl.brake = p.mach > 1.5 }
     // Stuck on something: back on the line. (Rivals only: flying you, the autopilot must not move your craft
     // by anything but its inputs — a replay could not reproduce the teleport.)
     if (r.ai && this.state === 'racing' && !r.finished) {

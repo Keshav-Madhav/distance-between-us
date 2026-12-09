@@ -818,8 +818,9 @@ export const LC = {
   // beside them in front hid them).
   fore: [44500, 51300, -1450, 1600] as [number, number, number, number],
   // The pyramids' level courts (x, z, radius flat, radius to the natural ground, level): a stepped pyramid on a slope
-  // floated ~9 m at its corners (the code critic). (lostcity.ts: the great at lat 625 by 49 km, the twin −645 by 49.4.)
-  pads: [[625, 49000, 560, 780, 2.0], [-645, 49400, 470, 680, 2.0]] as [number, number, number, number, number][],
+  // floated ~9 m at its corners (the code critic). (lostcity.ts: the great at lat 757 by 49 km, the twin −756 by 49.4.)
+  // (Turned ~34° and moved out to ~757 / −756 with them — round 2.)
+  pads: [[757, 49000, 560, 780, 2.0], [-756, 49400, 470, 680, 2.0]] as [number, number, number, number, number][],
   // Plazas: z from, z to, half-width, level (m) — the last, before the pyramid, the highest.
   plazas: [[30000, 31600, 380, 1.5], [33400, 35000, 420, 3.0], [36800, 38600, 460, 4.5], [41000, 44500, 520, 6.0]] as [number, number, number, number][],
 }
@@ -831,10 +832,12 @@ export function lcCourt(x: number, z: number, r: number): boolean {
   const [f0, f1, x0, x1] = LC.fore
   return z > f0 - r && z < f1 + r && x > x0 - r && x < x1 + r
 }
+/** The swamp's whole stretch, its fading ends too (the props kept out of it). */
+export function lcInSwamp(x: number, z: number): boolean { return lcAlong(z) > 0.02 && Math.abs(x) < LC.swamp }
 /** The swamp's water level where there is swamp (else −1e9). */
 export function lcSwampLevel(x: number, z: number): number {
   const al = lcAlong(z)
-  return al > 0.02 && Math.abs(x) < LC.swamp ? LC.swampLevel : -1e9
+  return al > 0.5 && Math.abs(x) < LC.swamp ? LC.swampLevel : -1e9
 }
 /** LOST CITY's own shape on top of the ground's: the causeway over its sunk swamp, the plazas flattened at their levels
  *  (all edges ramp-gentle: ≤ 9 m over 110 m across the causeway's sides, 300 m into a plaza — the FLASH FLOOD lesson). */
@@ -844,6 +847,11 @@ function lcH(x: number, z: number, h: number): number {
     const sw = (1 - smooth(LC.swamp - 400, LC.swamp, ax)) * al
     const top = (1 - smooth(LC.cwW, LC.cwW + LC.cwS, ax)) * al
     h = h * (1 - 0.75 * sw) - LC.swampSink * sw + (LC.cwH + LC.swampSink) * top
+    // (The water only where the bed is sunk (al > 0.5), the ground lifted clear of it where the swamp begins and ends: at
+    //  al > 0.02 a natural hollow on the line at the causeway's exit held a pool 4.8 m deep, a straight edge across it, and
+    //  5–8 of 10 racers drove through it every race — the code critic, round 2.)
+    const lift = smooth(0.2, 0.45, al) * (1 - smooth(0.5, 0.8, al))
+    if (lift > 0 && ax < LC.swamp && h < LC.swampLevel + 0.3) h += (LC.swampLevel + 0.3 - h) * lift
   }
   for (const [z0, z1, hx, lv] of LC.plazas) {
     const m = smooth(z0 - 300, z0, z) * (1 - smooth(z1, z1 + 300, z)) * (1 - smooth(hx, hx + 160, ax))
@@ -1338,6 +1346,8 @@ ${LOSTC ? `{
       float sw = (1.0 - smoothstep(${(LC.swamp - 400).toFixed(1)}, ${LC.swamp.toFixed(1)}, ax)) * al;
       float tp = (1.0 - smoothstep(${LC.cwW.toFixed(1)}, ${(LC.cwW + LC.cwS).toFixed(1)}, ax)) * al;
       h = h * (1.0 - 0.75 * sw) - ${LC.swampSink.toFixed(2)} * sw + ${(LC.cwH + LC.swampSink).toFixed(2)} * tp;
+      float lift = smoothstep(0.2, 0.45, al) * (1.0 - smoothstep(0.5, 0.8, al));
+      if (ax < ${LC.swamp.toFixed(1)} && h < ${(LC.swampLevel + 0.3).toFixed(2)}) h += (${(LC.swampLevel + 0.3).toFixed(2)} - h) * lift;
     }
     ${LC.plazas.map(([z0, z1, hx, lv]) => `{ float m = smoothstep(${(z0 - 300).toFixed(1)}, ${z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${z1.toFixed(1)}, ${(z1 + 300).toFixed(1)}, p.y)) * (1.0 - smoothstep(${hx.toFixed(1)}, ${(hx + 160).toFixed(1)}, ax)); h += (${lv.toFixed(2)} - h) * m; }`).join('\n    ')}
     ${LC.pads.map(([px, pz, r0, r1, lv]) => `{ float m = 1.0 - smoothstep(${r0.toFixed(1)}, ${r1.toFixed(1)}, length(p - vec2(${px.toFixed(1)}, ${pz.toFixed(1)}))); h += (${lv.toFixed(2)} - h) * m; }`).join('\n    ')}
@@ -1398,7 +1408,7 @@ float lcPaveG(vec2 p) {
 // LOST CITY's swamp (terrain.ts lcSwampLevel, the same).
 float lcSwampLevelG(vec2 p) {
   float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
-  return al > 0.02 && abs(p.x) < ${LC.swamp.toFixed(1)} ? ${LC.swampLevel.toFixed(2)} : -1e9;
+  return al > 0.5 && abs(p.x) < ${LC.swamp.toFixed(1)} ? ${LC.swampLevel.toFixed(2)} : -1e9;
 }
 #endif
 #if defined(FLOOD) || defined(LOSTC)

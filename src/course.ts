@@ -116,6 +116,9 @@ export interface CourseDef {
   sureLaunch?: boolean
   /** Gates made wider: [z (m), half (m)] — a gate within 1.5 km of z. */
   wideGates?: [number, number][]
+  /** Gates set off the line, at their own width: [z (m), offset (m, + the line's right), half (m)] — a gate within 1.5 km
+   *  of z (LOST CITY: in the root gates' openings, each off to one side). */
+  gateOff?: [number, number, number][]
   /** Laps of a loop (default 1). */
   laps?: number
   /** Extra AI top speed on this course (Mach). */
@@ -833,9 +836,14 @@ export const LOST_CITY: CourseDef = {
   xAt: (z) => lcBump(z, 1500, 8000, 420) + lcBump(z, 73000, 11000, -260),
   gateEvery: 4800,
   // (Stone stairs between the plazas — the game's own jumps, painted as steps.)
-  // (The second at 35.7 km: at 36.1 it stood in plaza 3's ramp, its kick cut from 21 m to ~15 — the code critic.)
+  // (The second at 36.2 km, off the line at x +110: at 36.1 it stood in plaza 3's ramp, its kick cut from 21 m to ~15 —
+  //  the code critic.)
+  // (A hop into the next plaza, the same for all: 18 m crests launched some and caught others, and those launched flew
+  //  7–11 km, over plazas 2 and 3 entirely — the code critic, round 2. A level crest across the corridor, sure launches.)
   jumps: [0.385, 0.425],
-  rampH: 0.7,
+  rampH: 0.18,
+  jumpRow: 7,
+  sureLaunch: true,
   whoops: [],
   padEvery: 7500,
   spireGap: () => null,
@@ -843,6 +851,11 @@ export const LOST_CITY: CourseDef = {
   seed: 173,
   lanes: [[13600, 28400, 55]],
   sections: [[3, 'THE OUTSKIRTS'], [14, 'THE CAUSEWAY'], [29, 'THE PLAZAS'], [45, 'THE GREAT PYRAMID'], [57, 'THE ROOT GATES'], [71, 'THE WAY OUT']],
+  // (Where the city frames them: one between the pyramids — at 47.4 km its posts stood in front of them the whole approach
+  //  — and one in each root gate's opening — they fell 1.7–2.2 km past each, stone, cyan, stone, cyan: the art critic,
+  //  round 2. The rest where every 4.8 km put them.)
+  gatesAt: [4659, 9307, 14067, 18827, 23587, 28347, 33107, 37867, 42627, 49200, 54600, 60000, 64500, 69000, 75930, 80667],
+  gateOff: [[49200, 0, 200], [60000, 0, 205], [64500, 140, 205], [69000, -140, 205]],
 }
 
 /** EJECTA (docs/EJECTA.md): CINDER's eruption — two laps round a cone that erupts during the race; bombs thrown ahead of
@@ -1575,6 +1588,8 @@ export class Course {
     for (const i of gi) {
       const [tx, tz] = this.tangent(i)
       const ringAt = def.air?.ringAt
+      const off = def.gateOff?.find(([oz]) => Math.abs(this.pz[i] - oz) < 1500)
+      if (off) { this.cps.push({ x: this.px[i] + tz * off[1], z: this.pz[i] - tx * off[1], tx, tz, i, y: this.py ? this.py[i] : 0, half: off[2] }); continue }
       this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE)), this.px[i], this.pz[i]) : Math.max(this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1), ...(def.wideGates ?? []).map(([wz, wh]) => (Math.abs(this.pz[i] - wz) < 1500 ? wh : 0))) })
     }
 

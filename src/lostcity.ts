@@ -18,6 +18,9 @@ export interface Ruin {
   cols: [number, number, number, number, number, number][]
   /** And stepped boxes (pyramids, temples): its tiers (half x, half z, bottom, top — scale 1, local), its foot's ground. */
   tiers?: [number, number, number, number][]
+  /** More stepped boxes, each at its own place (world x, z; its foot's ground), turned and scaled as the ruin: the gates'
+   *  pillars. */
+  boxes?: { x: number; z: number; gy: number; tiers: [number, number, number, number][] }[]
   gy: number
   /** How far from its middle anything of it reaches (m) — the collision's cull. */
   rad: number
@@ -208,6 +211,7 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
     let rad = 0
     for (const [cx, cz, cr] of R.cols) rad = Math.max(rad, Math.hypot(cx - R.x, cz - R.z) + cr)
     if (R.tiers) for (const [hx, hz] of R.tiers) rad = Math.max(rad, Math.hypot(hx, hz) * R.s)
+    if (R.boxes) for (const B of R.boxes) for (const [hx, hz] of B.tiers) rad = Math.max(rad, Math.hypot(B.x - R.x, B.z - R.z) + Math.hypot(hx, hz) * R.s)
     return { ...R, gy: groundH(R.x, R.z), rad }
   }
   const circ = (x: number, z: number, cr: number, top: number, bot = -1e9): [number, number, number, number, number, number] => [x, z, cr, top, bot, groundH(x, z)]
@@ -249,8 +253,12 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
   for (let zW = 44700; zW < 48000; zW += 400) for (const side of [-1, 1]) put('stela', at(zW), side * 200, 2.1, 0, 'back')
   // The great pyramid and its lesser twin, either side of the way within a few hundred metres of each other — two peaks
   // and the line between (the twin 1.6 km on never framed it); their near faces ~250 and ~330 m out (the field: ≤ 120).
-  put('pyramid', at(49000), 625, 2.5)
-  put('pyramid', at(49400), -645, 2.1)
+  // (Each turned ~34° toward the oncoming field: square to the line, its stair — the hero — was edge-on through the whole
+  //  approach and seen for a tenth of a second — the art critic, round 2.)
+  //  approach and seen for a tenth of a second — the art critic, round 2. Turned, their corners reach ~170 m further in:
+  //  out to ~760, the near corners ~250 and ~330 m out again.)
+  put('pyramid', at(49000), 757, 2.5, -0.6)
+  put('pyramid', at(49400), -756, 2.1, 0.6)
   put('temple', at(46800), -470, 1.3)
   // (The head stood inside the twin's first tiers.)
   put('head', at(46200), -430, 1.4)
@@ -259,14 +267,18 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
     const i = at(zW), [tx, tz] = c.tangent(i)
     const cols: Ruin['cols'] = []
     const P = (l: number): [number, number] => [c.px[i] + tz * l, c.pz[i] - tx * l]
+    // (The pillars as the boxes they are drawn — a 45 m circle let you through 22 m of drawn stone at their corners, and
+    //  blocked 8 m short of the upper tiers' faces; the wall to its drawn end — the code critic, round 2.)
+    const boxes: NonNullable<Ruin['boxes']> = []
     for (const sd of [-1, 1]) {
-      cols.push(circ(...P(off + sd * PILLAR_C), 45, 226))
-      for (let d = PILLAR_C + 50; d <= GATE_WALL; d += 16) cols.push(circ(...P(off + sd * d), 10, 70))
+      const [bx, bz] = P(off + sd * PILLAR_C)
+      boxes.push({ x: bx, z: bz, gy: groundH(bx, bz), tiers: [[48, 48, -40, 8], ...PILLAR_TIERS.filter(([, , y1]) => y1 > 8).map(([hw, y0, y1]): [number, number, number, number] => [hw, hw, Math.max(8, y0), y1])] })
+      for (let d = PILLAR_C + 50; d <= GATE_WALL + 30; d += 16) cols.push(circ(...P(off + sd * d), 10, 70))
     }
     // (The lintel: solid in the air too — FREE ROAM flew through it.)
     for (let l = -PILLAR_C; l <= PILLAR_C; l += 25) cols.push(circ(...P(off + l), 23, 268, 226))
     const [gx, gz] = P(off)
-    out.push(finish({ kind: 'gate', i, lat: off, x: gx, z: gz, yaw: Math.atan2(tx, tz), s: 1, cols }))
+    out.push(finish({ kind: 'gate', i, lat: off, x: gx, z: gz, yaw: Math.atan2(tx, tz), s: 1, cols, boxes }))
   }
   // The way out (70–84 km): a few walls and stelae, thinning. (480 m out: the field swings ~390 m wide in its bend at
   // a hard level.)
@@ -319,12 +331,31 @@ export class RuinClearings {
 /** The ruins' collisions (World.near's hook): circles where they stand (each tested at its own ground, between its
  *  bottom and top), and the stepped boxes of pyramids and temples — the tier at the craft's height, its nearest face.
  *  (One cylinder each, a pyramid let you through its first tier's ends and stopped you in the air ~365 m off its top.) */
+/** A box of a ruin (centred at bx, bz; local z offset cz; half hx, hz, scale 1 — turned and scaled as the ruin): an 8 m
+ *  obstacle with its edge on the face nearest you (its middle 8 m behind it: on the face, it blocked 8 m short), or, from
+ *  inside, just behind you from the nearest face so the push is out through it. */
+function boxNear(R: Ruin, bx: number, bz: number, x: number, z: number, cz: number, hx: number, hz: number, range: number, push: (x: number, z: number, cr: number, n: number) => number, n: number): number {
+  const ca = Math.cos(R.yaw), sa = Math.sin(R.yaw), dx = x - bx, dz = z - bz
+  const lx = (dx * ca - dz * sa) / R.s, lz = (dx * sa + dz * ca) / R.s - cz
+  let qx = Math.max(-hx, Math.min(hx, lx)), qz = Math.max(-hz, Math.min(hz, lz))
+  if (qx === lx && qz === lz) {
+    if (hx - Math.abs(lx) < hz - Math.abs(lz)) { qx = lx - Math.sign(lx) * 4 / R.s; qz = lz } else { qz = lz - Math.sign(lz) * 4 / R.s; qx = lx }
+  } else {
+    const ex = lx - qx, ez = lz - qz, el = Math.hypot(ex, ez)
+    qx -= (ex / el) * 8 / R.s; qz -= (ez / el) * 8 / R.s
+  }
+  qz += cz
+  const wx = bx + (qx * ca + qz * sa) * R.s, wz = bz + (-qx * sa + qz * ca) * R.s
+  return (x - wx) ** 2 + (z - wz) ** 2 < (range + 8) ** 2 ? push(wx, wz, 8, n) : n
+}
+
 export function ruinsNear(ruins: Ruin[], x: number, z: number, y: number, range: number, out: Obstacle[], n: number): number {
-  const push = (ox: number, oz: number, cr: number) => {
-    let o = out[n]
-    if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
+  const push = (ox: number, oz: number, cr: number, k = n) => {
+    let o = out[k]
+    if (!o) out[k] = o = { x: 0, z: 0, cr: 0, big: false }
     o.x = ox; o.z = oz; o.cr = cr; o.big = cr > 30; o.wall = false; o.fixedI = -1
-    n++
+    n = k + 1
+    return n
   }
   for (const R of ruins) {
     const rr = R.rad + range
@@ -336,17 +367,17 @@ export function ruinsNear(ruins: Ruin[], x: number, z: number, y: number, range:
       push(cx, cz, cr)
     }
     if (R.tiers) {
-      const h = (y - R.gy) / R.s, T = R.tiers.find(([, , y0, y1]) => h >= y0 && h < y1)
-      if (!T) continue
-      const ca = Math.cos(R.yaw), sa = Math.sin(R.yaw), dx = x - R.x, dz = z - R.z
-      const lx = (dx * ca - dz * sa) / R.s, lz = (dx * sa + dz * ca) / R.s, hx = T[0], hz = T[1]
-      let qx = Math.max(-hx, Math.min(hx, lx)), qz = Math.max(-hz, Math.min(hz, lz))
-      if (qx === lx && qz === lz) {
-        // (Inside: a point just behind you from the nearest face, so the push is out through it.)
-        if (hx - Math.abs(lx) < hz - Math.abs(lz)) { qx = lx - Math.sign(lx) * 4 / R.s; qz = lz } else { qz = lz - Math.sign(lz) * 4 / R.s; qx = lx }
+      // (The tiers from where they are drawn — sunk 1.5·s; collided from the ground they blocked 3.75 m over each ledge.)
+      const h = (y - R.gy + 1.5 * R.s) / R.s, T = R.tiers.find(([, , y0, y1]) => h >= y0 && h < y1)
+      if (T) {
+        n = boxNear(R, R.x, R.z, x, z, 0, T[0], T[1], range, push, n)
+        // The pyramid's hero stair, solid: 46 m wide, proud of the face, its front climbing back with the tiers.
+        if (R.kind === 'pyramid' && h < 156) { const zf = 154 - (h * 118) / 156; if (zf > T[1]) n = boxNear(R, R.x, R.z, x, z, (T[1] + zf) / 2, 23, (zf - T[1]) / 2, range, push, n) }
       }
-      const wx = R.x + (qx * ca + qz * sa) * R.s, wz = R.z + (-qx * sa + qz * ca) * R.s
-      if ((x - wx) ** 2 + (z - wz) ** 2 < (range + 8) ** 2) push(wx, wz, 8)
+    }
+    if (R.boxes) for (const B of R.boxes) {
+      const h = (y - B.gy + 1.5 * R.s) / R.s, T = B.tiers.find(([, , y0, y1]) => h >= y0 && h < y1)
+      if (T) n = boxNear(R, B.x, B.z, x, z, 0, T[0], T[1], range, push, n)
     }
   }
   return n
