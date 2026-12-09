@@ -1475,7 +1475,8 @@ const LIGHTS: Record<string, Light> = {
   // horizon and the haze gold. (Under the cloud its direct light is shut out: uSunK.)
   // (The sun ~32° off the line, not dead ahead: 14° off, with the line ±10°, the last gates and the finish sat in its
   //  glare, and back-lit the sea and the peaks flat. A rose-lilac horizon away from it — the art critic.)
-  sunrise: { zenith: [0.045, 0.1, 0.27], horizon: [0.62, 0.5, 0.56], haze: [1.0, 0.7, 0.44], sunDir: [0.5, 0.13, 0.86], fogK: 0.000045, sunCol: [2.3, 1.65, 1.05], tint: [1.02, 0.94, 0.86] },
+  // (Round 2: ~48° off +z — the line's last 4 km head 10–16° its way, and at 30° the sun sat on the last gate and the finish.)
+  sunrise: { zenith: [0.045, 0.1, 0.27], horizon: [0.62, 0.5, 0.56], haze: [1.0, 0.7, 0.44], sunDir: [0.73, 0.13, 0.67], fogK: 0.000045, sunCol: [2.3, 1.65, 1.05], tint: [1.02, 0.94, 0.86] },
   rains: { zenith: [0.05, 0.065, 0.065], horizon: [0.19, 0.23, 0.215], haze: [0.24, 0.28, 0.255], sunDir: [0.25, 0.75, -0.5], fogK: 0.00015, sunCol: [0.95, 1.0, 0.92], tint: [0.82, 0.95, 0.88] },
   // AURORA (an ORBIT race over POLAR SHELF): the hour before dawn — the sun ~4° under the horizon, so the
   // aurora shows over the whole course (the space pass fades it where the ground is sunlit), the dawn
