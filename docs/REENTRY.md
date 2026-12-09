@@ -113,3 +113,38 @@ pages, the minimap a fixed 380 km window, THE DIVE's banner while the heat still
 - **The ground** slope-aware and lethal by the angle (~5°), not a fixed 150 m/s.
 - **The minimap** closes in as you come down (2 km back, 12 km ahead low); the menu's ring count the course's own; THE
   DIVE's banner at 212 km.
+
+## Round 2 (the art critic's open items and the code critic's small ones, 2026-12-09)
+
+- **Its own dawn:** the sun ~7° up and ~73° right of the run — long mesa shadows across the line, an orange haze (it
+  shared CANYON RUN's ~19° dawn: a hazy late morning). Ahead, ~27° off, its glare sat over the runway and bleached the
+  craft; at ~50° the S-bends swung it into view and washed out half the frame.
+- **An airfield to land on** (src/reentry.ts `Airfield`, world.ts `#ifdef REENTRY`): grey asphalt rubbered through the
+  touchdown zone, piano keys, its number (36), the aiming point, the touchdown zone's bars, a yellow-chevron blast pad; its
+  lights as sprites never under 3 px — the edges (amber at the end, red across it), the green threshold bar, the approach
+  line and crossbar, a rabbit at 2 Hz, PAPI red/white by your height; a tower, three hangars on an apron and a windsock.
+- **The final approach:** the line straight onto the runway for its last 5 km, down to ~25 m by 281 km; the last gate on
+  the straight final (at 276 km along the line it sat in the bend onto it, cut wide by the field); the pilots' wander
+  gone, their look-ahead ~0.6 s, no burner and down to ~Mach 9.5 over it (at IMPOSSIBLE your autopilot came in at Mach
+  12.4 and missed the arch). The field crosses the threshold ~5–100 m off the centreline at 30–50 m.
+- **Close to things low down:** tall buttes in pairs framing each low arch, two mesas walling the arch at 264 km — solid,
+  ~60 m outside the arches.
+- **By day:** below ~10 km each rival a team-colour disc with a dark rim (never under 8 px); the corridor's beacons thin
+  and fade out below ~5 km (they hung over the desert as pale glass slabs).
+- **The camera** looks above the craft's travel by how steep the fall is (up to 20°): the planet's limb in frame through
+  the deorbit and the dive.
+- **A station, not ice:** its wreckage in orbit — lattice truss, solar wings, gold-banded modules (each solid as a capsule
+  along its long axis); its hulk (~2.4 km of spine, modules, wings) beside the tube over the deorbit; the pieces burning
+  through the burn charred and white-hot on their leading faces, trailing soft flickering fire (a cone was a flat wedge).
+- **The handover:** the blocks were the space pass's acos(n.y) — float32 resolves ~2 km just under the camera (atan
+  now); from high up the planet's cloud shell lies over the world too (it arrived as a clear red disc, a hole in the
+  clouds), the deck taking over through 8.5–6.5 km; the landforms sunk till the deck is in.
+- **The minimap** below ~30 km: a dark backing and the runway, a dark bar edged white.
+- **Code critic's small items:** OFF COURSE by the next ring's size (3 km at the least); ROGUE's replay takes the race's
+  air; bughunt's DUEL at IMPOSSIBLE waits for and reports the ROGUE (60.13 s here, 118.90 on AURORA). Left: the rivals'
+  one-step burner blink at their energy threshold (hysteresis made NORMAL's field 2–4 s faster).
+- **Doc fixes:** every craft's ground is `groundH` (not `World.surfaceAt`); the finish arch's half is ~210 m at the
+  threshold (RE_RING 420 → 170 over 279–282.5 km).
+- **Measured:** 0 wrecks, 0 missed rings, no overheats at levels −0.7, default, 4.5; NORMAL's field 68.0–72.4 s;
+  ROGUE 60.13 s (MEDAL_H 70: gold 67.9); bughunt all modes pass; frame cost (HIGH, M5) through every phase at or under
+  the round-1 build's, the dive's peak 6.4 ms (was 8.1).

@@ -140,6 +140,11 @@ export class MiniMapGL {
   private readonly data: Float32Array
   private readonly cap: number
   private count = 0
+  /** Under the course's lines: a backing (RE-ENTRY low down: the panel see-through against a bright sky). */
+  private readonly udata = new Float32Array(4 * STRIDE)
+  private readonly ubuf: THREE.InstancedInterleavedBuffer
+  private readonly under: THREE.InstancedBufferGeometry
+  private ucount = 0
   private readonly size = new THREE.Vector2()
 
   constructor(course: Course, MW: number, MH: number, MAP_H: number, cap: number) {
@@ -206,7 +211,16 @@ export class MiniMapGL {
     this.prims.setIndex([0, 1, 2, 2, 1, 3])
     ;(['iA', 'iS', 'iF', 'iK', 'iG'] as const).forEach((k, j) => this.prims.setAttribute(k, new THREE.InterleavedBufferAttribute(this.buf, 4, j * 4)))
     this.prims.instanceCount = 0
-    add(this.prims, new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: PRIM_VERT, fragmentShader: PRIM_FRAG, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), 3)
+    const primMat = new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: PRIM_VERT, fragmentShader: PRIM_FRAG, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
+    add(this.prims, primMat, 3)
+    this.ubuf = new THREE.InstancedInterleavedBuffer(this.udata, STRIDE)
+    this.ubuf.setUsage(THREE.DynamicDrawUsage)
+    this.under = new THREE.InstancedBufferGeometry()
+    this.under.setAttribute('position', this.prims.attributes.position)
+    this.under.setIndex(this.prims.index)
+    ;(['iA', 'iS', 'iF', 'iK', 'iG'] as const).forEach((k, j) => this.under.setAttribute(k, new THREE.InterleavedBufferAttribute(this.ubuf, 4, j * 4)))
+    this.under.instanceCount = 0
+    add(this.under, primMat, -1)
 
     this.U.uPanel.value.set(MW, MH)
     this.U.uO.value.set(MW / 2, 8 + MAP_H / 2)
@@ -223,7 +237,7 @@ export class MiniMapGL {
     const split = this.along[me0] * v.kk
     this.light.uniforms.uSplit.value = split
     this.dash.uniforms.uSplit.value = -1e9; this.dash.uniforms.uDash0.value = split
-    this.count = 0
+    this.count = 0; this.ucount = 0
   }
 
   private push(type: number, ax: number, ay: number, bx: number, by: number, r: number, sw: number, glow: number, fill: RGBA, stroke: RGBA, glowCol: RGBA, world: boolean): void {
@@ -238,6 +252,15 @@ export class MiniMapGL {
   /** A line a→b of width 2r with round ends (or a dot, a = b): world metres, or panel px (`world` false). */
   capsule(ax: number, ay: number, bx: number, by: number, r: number, fill: RGBA, world: boolean, sw = 0, stroke: RGBA = NONE, glow = 0, glowCol: RGBA = NONE): void {
     this.push(0, ax, ay, bx, by, r, sw, glow, fill, stroke, glowCol, world)
+  }
+  /** A box under the course's lines (a backing), at (x, y) px, half size (hx, hy), corners rounded r. */
+  underBox(x: number, y: number, hx: number, hy: number, r: number, fill: RGBA): void {
+    if (this.ucount >= 4) return
+    const c0 = this.count, d0 = this.data.slice(0, STRIDE)
+    // (Written as a box would be, then moved to the under-buffer.)
+    this.count = 0; this.push(1, x, y, hx, hy, r, 0, 0, fill, NONE, NONE, false)
+    this.udata.set(this.data.subarray(0, STRIDE), this.ucount++ * STRIDE)
+    this.data.set(d0, 0); this.count = c0
   }
   /** A box at (x, y) px, half size (hx, hy), corners rounded r. */
   box(x: number, y: number, hx: number, hy: number, r: number, fill: RGBA, sw = 0, stroke: RGBA = NONE): void {
@@ -255,6 +278,8 @@ export class MiniMapGL {
   render(renderer: THREE.WebGLRenderer, x: number, y: number, w: number, h: number): void {
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.count * STRIDE); this.buf.needsUpdate = true
     this.prims.instanceCount = this.count
+    this.ubuf.clearUpdateRanges(); this.ubuf.addUpdateRange(0, this.ucount * STRIDE); this.ubuf.needsUpdate = true
+    this.under.instanceCount = this.ucount
     renderer.getSize(this.size)
     const auto = renderer.autoClear
     renderer.autoClear = false

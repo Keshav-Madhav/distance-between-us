@@ -40,7 +40,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, GI, GIANTS, giLineX, LOSTC, lcCourt, lcSwampLevel, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -7308,6 +7308,17 @@ function drawMini(): void {
   m.begin(mapView, i0, i1, me0)
   m.box(MW / 2, MAP_H + 12 + (MH - MAP_H - 14) / 2, (MW - 4) / 2, (MH - MAP_H - 14) / 2, 14, MC.panel)
   m.box(MW / 2, 6 + (MAP_H + 4) / 2, (MW - 12) / 2, (MAP_H + 4) / 2, 14, NONE_RGBA, 3, MC.frame)
+  // RE-ENTRY below ~30 km: a dark backing (the see-through panel's lines vanished against the bright sky) and the runway, a
+  // dark bar edged white, from ~12 km out (the code critic, the art critic).
+  if (course.def.id === 'reentry') {
+    const agl = player.pos.y - groundH(player.pos.x, player.pos.z), lk = 1 - THREE.MathUtils.smoothstep(agl, 20000, 30000)
+    if (lk > 0.01) {
+      m.underBox(MW / 2, 6 + (MAP_H + 4) / 2, (MW - 12) / 2, (MAP_H + 4) / 2, 14, rgba(8, 10, 16, 0.55 * lk))
+      const zA = RE.z0, zB = RE.z1, w = Math.max(2, RE.half * kk)
+      m.capsule(reRunwayX(zA), zA, reRunwayX(zB), zB, w + 1.2, rgba(235, 235, 230, 0.9 * lk), true)
+      m.capsule(reRunwayX(zA), zA, reRunwayX(zB), zB, w, rgba(40, 42, 46, 0.95 * lk), true)
+    }
+  }
   for (const rk of course.rocks) {
     if (rk.i < i0 || rk.i > i1) continue
     // (THUNDERHEAD's fallen trees: a burning bar from foot to crown — as a spire's ring, 45 m too big and no direction.)
