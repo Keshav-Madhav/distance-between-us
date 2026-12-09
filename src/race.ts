@@ -52,6 +52,8 @@ export interface Racer {
   /** FLASH FLOOD: the dry lane it's heading for, and when it last looked (race clock). */
   dryLane?: number
   dryT?: number
+  /** FLASH FLOOD: how wide the dry band it rides is (m) — its weave scaled to it. */
+  dryW?: number
   stuck: number
   controls: Controls
   padCool: number
@@ -333,7 +335,9 @@ export class Race {
     this.racers.forEach((r, i) => { r.p.windPh = (i * 37.1) % 100; r.p.windT = 0 })
     // FLASH FLOOD: each racer's dry lane defined from the start (numbers ride in the savestate: a restored state never
     // carries one from its future).
-    if (c.def.flood) for (const r of this.racers) { r.dryLane = 0; r.dryT = -1 }
+    // (From its own grid lane: all from 0, the grid converged on the centreline and two rivals spun at 1 s every NORMAL
+    //  race — the code critic, round 2.)
+    if (c.def.flood) for (const r of this.racers) { r.dryLane = 0; r.dryW = 600; r.dryT = -1 }
     const start = c.cps[0]
     const heading = Math.atan2(start.tx, start.tz)
     // The player starts mid-pack (6th of 10); the rivals fill the other slots. Twenty: four abreast.
@@ -393,6 +397,8 @@ export class Race {
         r.foldT = 0; r.foldLast = -1; r.folds = 0
       })
     }
+    // (FLASH FLOOD: once the grid lanes are set — from its own grid lane.)
+    if (c.def.flood) for (const r of this.racers) r.dryLane = r.lane
     this.state = 'grid'
     this.clock = 0
     // (0.8 s more than the count: the menu was still fading over the first count.)
@@ -665,17 +671,44 @@ export class Race {
     for (const s of this.stormRocks) s.rk.i = T[s.k] >= 0 ? s.i : -1e9
   }
 
-  /** FLASH FLOOD: the lane (course lateral, right +) with the least floodwater 1.2 s ahead — depth costs 100 per metre,
-   *  moving across 0.08 per metre (a metre of water is worth a kilometre's move; dry everywhere, it stays put). */
+  /** FLASH FLOOD: the lane (course lateral, right +) with the least floodwater 1.2 s ahead — its depth and the depth 50 m
+   *  either side (a margin: on the first dry step the weave put it in the water half the time, ~13 s a race), 100 a metre,
+   *  moving across 0.08 a metre; and where the dry band is narrower than the field (300 m), each racer its own slot in it
+   *  (all on one lane, the field piled up — paired spins, a crash, wide misses: the code critic, round 2). Sets r.dryW. */
   private dryLaneAt(r: Racer, speed: number, cur: number): number {
     const c = this.course, L = Math.min(c.n - 1, r.idx + Math.round((speed * 1.2 + 200) / 40)), [tx, tz] = c.tangent(L)
     const lvl = floodLevel(c.pz[L], this.clock + 1.2)
-    let best = cur, bestS = Infinity
-    // (±250: the high bank's dry top is 150–340 m out at the end; further out and a bend's drift took them off the floor.)
-    for (let lat = -250; lat <= 250; lat += 50) {
-      const dep = Math.max(0, lvl - groundH(c.px[L] - tz * lat, c.pz[L] + tx * lat))
-      const sc = dep * 100 + Math.abs(lat - cur) * 0.08
-      if (sc < bestS) { bestS = sc; best = lat }
+    const dep = (lat: number) => Math.max(0, lvl - groundH(c.px[L] - tz * lat, c.pz[L] + tx * lat))
+    const N = 23, D: number[] = []
+    for (let k = 0; k < N; k++) D.push(dep(-275 + 25 * k))
+    let bi = 0, bs = Infinity
+    for (let k = 0; k < N; k++) {
+      const lat = -275 + 25 * k
+      // (±250: the high bank's dry top is 150–340 m out at the end; further out and a bend's drift took them off the floor.)
+      if (Math.abs(lat) > 250) continue
+      const m = D[k] + 0.5 * (D[Math.max(0, k - 2)] + D[Math.min(N - 1, k + 2)])
+      const sc = m * 100 + Math.abs(lat - cur) * 0.08
+      if (sc < bs) { bs = sc; bi = k }
+    }
+    let lo = bi, hi = bi
+    while (lo > 0 && D[lo - 1] <= D[bi] + 0.05) lo--
+    while (hi < N - 1 && D[hi + 1] <= D[bi] + 0.05) hi++
+    const a = Math.max(-250, -275 + 25 * lo), b = Math.min(250, -275 + 25 * hi)
+    r.dryW = b - a
+    if (b - a >= 300) return -275 + 25 * bi
+    const k = this.racers.indexOf(r), n = this.racers.length
+    return a + (b - a) * ((k + 0.5) / n)
+  }
+
+  /** FLASH FLOOD: the driest lane (course lateral, right +) at point i and race time t, within ±250 m — for a respawn
+   *  (at the gate's centre, by 35 s 12 of 20 respawn points were over 1.5 m deep: the code critic, round 2). */
+  private driestLat(i: number, t: number): number {
+    const c = this.course, [tx, tz] = c.tangent(i), lvl = floodLevel(c.pz[i], t)
+    let best = 0, bs = Infinity
+    for (let lat = -250; lat <= 250; lat += 25) {
+      const d = Math.max(0, lvl - groundH(c.px[i] - tz * lat, c.pz[i] + tx * lat))
+      const sc = d * 100 + Math.abs(lat) * 0.02
+      if (sc < bs) { bs = sc; best = lat }
     }
     return best
   }
@@ -914,6 +947,7 @@ export class Race {
     const hull = r.p.hull
     // A lane clear of every spire in the next 2 km (so a respawn never lands you straight back on one).
     let lat = r.ai ? (rand() - 0.5) * 120 : 0
+    if (c.def.flood) lat = THREE.MathUtils.clamp(this.driestLat(i, this.clock) + lat * 0.3, -250, 250)
     for (let tries = 0; tries < 12; tries++) {
       const hit = c.rocks.some((rk) => rk.i >= i && rk.i < i + 50 && Math.abs(rk.lat - lat) < rk.r * 1.8 + 40)
       if (!hit) break
@@ -938,7 +972,8 @@ export class Race {
       if (c.i < need) { const t = this.course.tangent(need); x = this.course.px[need]; z = this.course.pz[need]; tx = t[0]; tz = t[1]; at = need }
     }
     const heading = Math.atan2(tx, tz)
-    const off = r.ai ? (rand() - 0.5) * 80 : 0
+    let off = r.ai ? (rand() - 0.5) * 80 : 0
+    if (this.course.def.flood) off = THREE.MathUtils.clamp(-this.driestLat(at, this.clock) + off * 0.5, -250, 250)
     r.p.reset(x + tx * 40 + tz * off, z + tz * 40 - tx * off, heading, 1.4)
     // (From the gate's own index: a global search put a lap-two respawn back on lap one.)
     r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, at)
@@ -1356,7 +1391,7 @@ export class Race {
         r.dryLane = cur + THREE.MathUtils.clamp(want - cur, -25, 25); r.dryT = this.clock
       }
       // (Each its own weave about it: on the one dry lane the field rode nose to tail and piled up.)
-      lane = r.dryLane + (lane - r.lane) * 0.6
+      lane = r.dryLane + (lane - r.lane) * 0.6 * THREE.MathUtils.clamp((r.dryW ?? 600) / 300, 0.3, 1)
     }
     // (Drag: no swerving off the grid — every racer has one 60 m ahead in its lane, and all swung at once.)
     // (Drag: no lane swings at all — the side thrusters below do the dodging, only when closing.)

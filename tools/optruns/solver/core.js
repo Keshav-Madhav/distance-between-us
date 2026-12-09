@@ -130,6 +130,17 @@
     }
     const legObs = (a, b) => ALL.filter((o) => o.x > Math.min(a[0], b[0]) - 1500 && o.x < Math.max(a[0], b[0]) + 1500 && o.z > Math.min(a[1], b[1]) - 1500 && o.z < Math.max(a[1], b[1]) + 1500)
     const lam = prm.lam ?? 10000, Rc0 = prm.Rc ?? 4000, RcN = new Map()
+    // A flood course (FLASH FLOOD): the water costs — each leg's length × its mean depth (≤ 4 m) × water, the depth by
+    // the race clock when the run gets there (its pace from tRef, the last IDEAL's time). (Without it the IDEAL drove
+    // 18.4 s of 37.9 in the water, 15.6 of them with a dry lane in its own corridor — the code critic, round 2.)
+    const FLV = g.floodLevel, WL = FLV ? prm.water ?? 0.4 : 0, TR = prm.tRef ?? 38
+    const tAt = (i) => TR * Math.max(0, i - c.startI) / Math.max(1, c.finishI - c.startI)
+    const depthOn = (a, b, i0, i1) => {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.ceil(L / 150))
+      let s = 0
+      for (let j = 0; j <= n; j++) { const f = j / n, x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f; s += Math.min(4, Math.max(0, FLV(z, tAt(Math.round(i0 + (i1 - i0) * f))) - g.groundH(x, z))) }
+      return s / (n + 1)
+    }
     const rcOf = (k) => RcN.has(nodes[k]) ? RcN.get(nodes[k]) : Rc0
     let hist, best, cornerObs, failed, off, pts, raw, poly; const dropped = []; let polyFix = 0
     for (let pass = 0; ; pass++) {
@@ -149,7 +160,7 @@
             const h0 = Math.atan2(Bp[0] - A[0], Bp[1] - A[1]), Lp = Math.hypot(Bp[0] - A[0], Bp[1] - A[1])
             ck.forEach((u, j) => {
               const C = pt(k, u), lk = i1 + ',' + j
-              let ok = okLeg.get(lk); if (ok === undefined) { ok = clear(Bp, C, lo, nodes[k - 1].i, nodes[k].i); okLeg.set(lk, ok) }
+              let ok = okLeg.get(lk); if (ok === undefined) { ok = clear(Bp, C, lo, nodes[k - 1].i, nodes[k].i); if (ok !== false && WL) ok += WL * Math.hypot(C[0] - Bp[0], C[1] - Bp[1]) * depthOn(Bp, C, nodes[k - 1].i, nodes[k].i); okLeg.set(lk, ok) }
               if (ok === false) return
               const h1 = Math.atan2(C[0] - Bp[0], C[1] - Bp[1]), bs = wrap(h1 - h0), bend = Math.abs(bs), Ln = Math.hypot(C[0] - Bp[0], C[1] - Bp[1])
               let cpen = 0

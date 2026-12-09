@@ -7803,6 +7803,8 @@ function restoreObj(o: object, st: Record<string, unknown>): void {
 }
 const g = {
   ready: true,
+  /** FLASH FLOOD's water level at z and race time t (null elsewhere): for the solver's water term. */
+  floodLevel: FLOOD ? (z: number, t: number) => floodLevel(z, t) : null,
   /** YAKOU's city (null elsewhere): for the cost tools. */
   city: world.city,
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
