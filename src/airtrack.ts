@@ -500,6 +500,41 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
 /** An ORBIT race's rivals seen from afar: a glowing head on each, a few pixels across at any range — at 10 km/s
  *  half a second's gap is 5 km, where a ship is less than a pixel ("no rival ever appears on screen"). Faded
  *  out within a kilometre or so, where the ship itself shows. */
+/** CLOUD FOREST in the white: each rival a soft blob of its own colour, saturated, normal-blended, growing (20–40 px) as
+ *  the cloud hides it (a additive white glow on white was an 8 px smudge — the art critic, round 2). */
+export function makeBlobs(n: number): { points: THREE.Points; set(i: number, p: THREE.Vector3, col: THREE.Color, a: number): void; done(): void } {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 4)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('aCol', new THREE.BufferAttribute(col, 4))
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aCol; uniform float uPx; varying vec4 vCol;
+      void main() { vCol = aCol; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = uPx * (20.0 + 20.0 * aCol.a); }`,
+    fragmentShader: /* glsl */ `
+      varying vec4 vCol;
+      void main() {
+        vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q);
+        if (r > 1.0 || vCol.a < 0.004) discard;
+        gl_FragColor = vec4(vCol.rgb, vCol.a * exp(-r * 3.2) * 0.9);
+      }`,
+  })
+  const points = new THREE.Points(g, mat)
+  points.frustumCulled = false
+  points.renderOrder = 6
+  const tmp = new THREE.Color(), hsl = { h: 0, s: 0, l: 0 }
+  return {
+    points,
+    set(i, p, c, a) {
+      pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z
+      c.getHSL(hsl); tmp.setHSL(hsl.h, Math.min(1, hsl.s + 0.7 * (1 - hsl.s)), Math.min(0.55, Math.max(0.4, hsl.l)))
+      col[i * 4] = tmp.r; col[i * 4 + 1] = tmp.g; col[i * 4 + 2] = tmp.b; col[i * 4 + 3] = a
+    },
+    done() { g.attributes.position.needsUpdate = true; g.attributes.aCol.needsUpdate = true },
+  }
+}
 /** RE-ENTRY low down: each rival a team-colour disc with a dark rim, normal-blended, never under 8 px — by day the additive
  *  white heads vanished against the bright haze, a rival 300 m–1.5 km off a faint dot (the art critic). */
 export function makeDiscs(n: number): { points: THREE.Points; set(i: number, p: THREE.Vector3, col: THREE.Color, a: number): void; done(): void } {

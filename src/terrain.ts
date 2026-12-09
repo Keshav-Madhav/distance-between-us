@@ -964,13 +964,14 @@ float cfLineXG(float z) { return ${CF_LINE.map(([a, L, ph]) => `${a.toFixed(1)} 
 float cfRiseG(float z) { return ${CF.ramps.map(([z0, L, dh]) => `${dh.toFixed(1)} * smoothstep(${z0.toFixed(1)}, ${(z0 + L).toFixed(1)}, z)`).join(' + ')}; }
 float cfTopWG(float z) { return ${CF.top.toFixed(1)} - ${CF.narrow[2].toFixed(1)} * smoothstep(${CF.narrow[0].toFixed(1)}, ${CF.narrow[1].toFixed(1)}, z); }
 float cfTopG(vec2 p) { return smoothstep(${CF_OPEN[0].toFixed(1)}, ${CF_OPEN[1].toFixed(1)}, cfRiseG(p.y)) * (1.0 - smoothstep(-80.0, 30.0, abs(p.x - cfLineXG(p.y)) - cfTopWG(p.y))); }
-// The canopy's clearing on the ridge (1 inside it): its open top — but in the cloud only ±330 m each side, so the elfin
+// The canopy's clearing on the ridge (1 inside it): its open top — but in the cloud only ±290 m each side, so the elfin
 // trees loom out of the white beside you (cleared ±550 m, the fog hid every one — the art critic). Each tree in or out
-// whole (a band of it shrank crowns on full-height trunks: posts).
+// whole (a band of it shrank crowns on full-height trunks: posts). (±330 in round 1: faint crowns at the frame's edges, the
+// stretch empty — round 2.)
 float cfClearG(vec2 p) {
   float R = cfRiseG(p.y);
   float inC = smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.base + 50).toFixed(1)}, R) * (1.0 - smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil - 20).toFixed(1)}, R));
-  return step(0.5, smoothstep(${CF_OPEN[0].toFixed(1)}, ${CF_OPEN[1].toFixed(1)}, R) * (1.0 - smoothstep(-80.0, 30.0, abs(p.x - cfLineXG(p.y)) - mix(cfTopWG(p.y), 330.0, inC))));
+  return step(0.5, smoothstep(${CF_OPEN[0].toFixed(1)}, ${CF_OPEN[1].toFixed(1)}, R) * (1.0 - smoothstep(-80.0, 30.0, abs(p.x - cfLineXG(p.y)) - mix(cfTopWG(p.y), 290.0, inC))));
 }
 float cfAddG(vec2 p) {
   float R = cfRiseG(p.y), tw = cfTopWG(p.y), d = abs(p.x - cfLineXG(p.y));
@@ -1774,7 +1775,10 @@ uniform float uSunK;
 // solid white until the lip and out of it into the sun as you leave it. (By the camera's place along the course: the
 // swell goes with you, and behind you the top is level again. From 30 m under a level top the sky showed through.)
 float cfLipK() { float z = cameraPosition.z; return smoothstep(54000.0, 55600.0, z) * (1.0 - smoothstep(57050.0, 57650.0, z)); }
-float cfCeil() { return ${CF.ceil.toFixed(1)} + 70.0 * cfLipK(); }
+// Past the lip the top drops ~60 m (over the col to the summit's foot): the field, airborne off the lip, flies out over the
+// sea 60–80 m up, not skimming a cream floor 7–18 m under it (round 2).
+float cfDropK(float z) { return smoothstep(57700.0, 58300.0, z) * (1.0 - smoothstep(61500.0, 62500.0, z)); }
+float cfCeil() { return ${CF.ceil.toFixed(1)} + 70.0 * cfLipK() - 60.0 * cfDropK(cameraPosition.z); }
 // (The moss forest's waves stand along the course — the density by the sample's z, averaged along the ray from the
 //  camera: walls of white you fly into and out of, ~1 s apart. By the camera's z alone the whole screen faded in and out,
 //  every ~3 s — the art critic.)
@@ -1827,6 +1831,11 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   // (Not on the minimap: seen from 4 km up it was three quarters mist — MONSOON's map a pale grey sheet.)
   float mist = (1.0 - exp(-dist * 0.00042)) * (1.0 - smoothstep(10.0, 200.0, wpos.y)) * (1.0 - uMapView);
   f = max(f, mist * 0.92);
+  #endif
+  #ifdef CFOREST
+  // (Over the cloud the air is clear and dry: the sea and the peaks above the top mostly out of the haze within ~15 km —
+  //  round 2.)
+  f *= mix(1.0, 0.3 + 0.7 * smoothstep(15000.0, 40000.0, dist), smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, cameraPosition.y) * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil - 20).toFixed(1)}, wpos.y));
   #endif
   vec3 res = mix(col, skyColor(d / max(dist, 1e-3)), clamp(f, 0.0, 1.0));
   #ifdef BALLOONS

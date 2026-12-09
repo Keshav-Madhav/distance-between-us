@@ -310,11 +310,18 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           // grey read as an overcast sky, the climb toward it unfelt (the art critic).
           if (y < ${CF.base.toFixed(1)} && d.y > 0.002) {
             vec2 hp = cameraPosition.xz + d.xz * ((${CF.base.toFixed(1)} - y) / d.y);
-            float bn = fbmT(hp * 0.0011 + vec2(uTime * 0.004, 0.0)) * 0.65 + fbmT(hp * 0.0042 + 3.7) * 0.35;
+            // (And a fine octave, lumps of 30–80 m, its contrast growing as you near it: from 50–150 m under it the 900 m bellies
+            //  were bigger than what you saw — flat grey: round 2.)
+            float bn = fbmT(hp * 0.0011 + vec2(uTime * 0.004, 0.0)) * 0.5 + fbmT(hp * 0.0042 + 3.7) * 0.28 + fbmT(hp * 0.016 + 5.1) * 0.22;
             float near = 1.0 - smoothstep(1500.0, 9000.0, length(hp - cameraPosition.xz));
-            cc *= mix(1.0, mix(0.62, 1.0, smoothstep(0.32, 0.72, bn)), near * (1.0 - smoothstep(${(CF.base - 260).toFixed(1)}, ${(CF.base - 20).toFixed(1)}, y) * 0.5));
+            cc *= mix(1.0, mix(0.62, 1.0, smoothstep(0.32, 0.72, bn)), near * min(1.0, 0.6 + 0.6 * smoothstep(${(CF.base - 400).toFixed(1)}, ${(CF.base - 30).toFixed(1)}, y)));
           }
-          c = mix(c, cc, 1.0 - exp(-L * cfKAt(cameraPosition.z + d.z * min(L, 60000.0))));
+          // In it, looking up: the cloud's full depth and more near its top — no waves on those rays. (Through the thin parts of
+          //  the moss forest's waves the sun's disc, the cirrus and blue sky showed 150–250 m under the top: the reveal spent
+          //  before the break — round 2. The waves stay on the near-level rays: the walls.)
+          float kRay = cfKAt(cameraPosition.z + d.z * min(L, 60000.0));
+          if (y >= ${CF.base.toFixed(1)} && y <= top && d.y > 0.05) { kRay = (1.0 + 2.5 * cfLipK()) / 340.0; L += 400.0 * (1.0 - smoothstep(top - 40.0, top, y)); }
+          c = mix(c, cc, 1.0 - exp(-L * kRay));
         }
         #endif
         // (In space mode only the sky above the horizon: below it the planet shows, not a painted ground.)
@@ -1151,6 +1158,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (Not on the runway: the sand's ripples showed through its asphalt.)
         nearB *= 1.0 - step(abs(p.x - reRunwayXG(p.y)), ${(RE.half + 1).toFixed(1)}) * step(-151.0, p.y - ${RE.z0.toFixed(1)}) * step(p.y, ${(RE.z1 + 1).toFixed(1)});
         #endif
+        #ifdef CFOREST
+        // (No sand ripples on the moor over the cloud — round 2.)
+        nearB *= 1.0 - smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, vW.y);
+        #endif
         if (nearB > 0.0 && uDetail > 0.75) {
           float l0 = dot(s1, vec3(0.33));
           float lx = dot(texture2D(tSand, (p + vec2(0.35, 0.0)) / 26.0, bias).rgb, vec3(0.33));
@@ -1434,11 +1445,25 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float tu = fbmT(p * 0.045 + 3.0), cu = smoothstep(0.52, 0.68, fbmT(p * 0.011 + 9.0));
             // (Lit cushions, brighter than round 1's: under the cloud's grey the moss read as asphalt — the art critic.)
             vec3 moss = mix(vec3(0.1, 0.17, 0.06), vec3(0.17, 0.26, 0.08), tu);
-            vec3 turf = mix(vec3(0.44, 0.37, 0.17), vec3(0.3, 0.29, 0.13), tu);
+            // (Olive moor and tawny tussock in patches, lichen-grey tors breaking through: tan and sand-rippled, the ridge over the
+            //  cloud read as a desert dune — round 2.)
+            float pt = smoothstep(0.38, 0.62, fbmT(p * 0.0025 + 2.0));
+            vec3 turf = mix(mix(vec3(0.45, 0.38, 0.18), vec3(0.3, 0.34, 0.16), pt), mix(vec3(0.34, 0.3, 0.14), vec3(0.22, 0.27, 0.12), pt), tu);
             turf = mix(turf, vec3(0.14, 0.22, 0.08), cu * 0.6);
-            turf = mix(turf, vec3(0.43, 0.42, 0.39) * (0.8 + 0.3 * tu), smoothstep(0.78, 0.6, n.y));
+            float tor = smoothstep(0.66, 0.74, fbmT(p * 0.006 + 11.0)) * smoothstep(0.995, 0.93, n.y);
+            turf = mix(turf, vec3(0.5, 0.52, 0.5) * (0.8 + 0.3 * tu), max(smoothstep(0.78, 0.6, n.y), tor));
             alb = mix(alb, moss, mk * (1.0 - hk) * 0.75);
             alb = mix(alb, turf, hk);
+            // The island peaks (kilometres off the line): grey-green rock in strata, a dark forest skirt where they meet the
+            //  sea — not smooth tan pyramids.
+            float pkK = smoothstep(2500.0, 4500.0, abs(p.x - cfLineXG(p.y))) * smoothstep(${(CF.ceil - 300).toFixed(1)}, ${(CF.ceil - 100).toFixed(1)}, vW.y);
+            if (pkK > 0.0) {
+              float st = fract(vW.y / 85.0 + 0.3 * fbmT(p * 0.0008));
+              vec3 rk = vec3(0.38, 0.4, 0.42) * (0.82 + 0.3 * fbmT(p * 0.01 + 6.0)) * (1.0 - 0.18 * smoothstep(0.55, 0.7, st) * (1.0 - smoothstep(0.8, 0.95, st)));
+              rk = mix(rk, vec3(0.26, 0.31, 0.22), smoothstep(0.85, 0.97, n.y) * 0.6);
+              vec3 skirt = mix(vec3(0.06, 0.12, 0.05), vec3(0.1, 0.17, 0.07), tu);
+              alb = mix(alb, mix(skirt, rk, smoothstep(${(CF.ceil + 60).toFixed(1)}, ${(CF.ceil + 260).toFixed(1)}, vW.y)), pkK);
+            }
           }
         }
         #endif
@@ -1465,7 +1490,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #elif defined(BIOME_JUNGLE)
           #ifdef CFOREST
           // (CLOUD FOREST: over the treeline a trodden path through the tussock, pale — the mud track ran the moor black.)
-          alb = mix(alb, mix(vec3(0.13, 0.1, 0.06), vec3(0.36, 0.31, 0.19), smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y)), pack * 0.4);
+          // (Under the cloud a wet clay, not black mud — round 2.)
+          alb = mix(alb, mix(vec3(0.22, 0.17, 0.11), vec3(0.36, 0.31, 0.19), smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y)), pack * 0.4);
           #else
           alb = mix(alb, vec3(0.13, 0.1, 0.06), pack * 0.4); // a mud track through the moss (thin: the green shows)
           #endif
@@ -1927,7 +1953,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // Under the cloud the light is the overcast's, from the whole sky: what the sun loses, the sky gives back in part
         // (with the sun cut to a fifth and nothing in its place the floor read as asphalt — the art critic).
         // (In the cloud itself the light is the cloud's own, bright and from everywhere — under it, its grey base.)
-        col += alb * mix(skyColor(vec3(n.x, max(n.y, 0.1), n.z)), cfCloudCol(vW.y, vec3(0.0, 1.0, 0.0)), 0.6) * 0.8 * (1.0 - SUNK);
+        // (×1.2: still near-black asphalt under and in the cloud, luminance 33–39 — round 2.)
+        col += alb * mix(skyColor(vec3(n.x, max(n.y, 0.1), n.z)), cfCloudCol(vW.y, vec3(0.0, 1.0, 0.0)), 0.6) * 1.2 * (1.0 - SUNK);
         // Over the cloud, the sea's light thrown back up: the low sun on a white floor to every horizon (lit by the sun
         // alone, 9° up, the moor read black).
         col += alb * vec3(0.95, 0.86, 0.74) * 0.32 * smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 120).toFixed(1)}, vW.y) * (0.75 + 0.25 * (1.0 - n.y));
@@ -2092,7 +2119,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #elif defined(CFOREST)
           // (CLOUD FOREST: rare on the ridge, none over the cloud — 1 in 6 up there, the rain-stir sub-pixel past 60 m,
           //  read as shimmering gravel and grey smears, and over the cloud as black lakes across the moor.)
-          float cfR = smoothstep(${(CF.base - 300).toFixed(1)}, ${CF.base.toFixed(1)}, vW.y), cfHi = smoothstep(${(CF.ceil - 40).toFixed(1)}, ${(CF.ceil + 120).toFixed(1)}, vW.y);
+          // (None from 50 m under the cloud's top: one lay just past THE BREAK's landing — round 2.)
+          float cfR = smoothstep(${(CF.base - 300).toFixed(1)}, ${CF.base.toFixed(1)}, vW.y), cfHi = smoothstep(${(CF.ceil - 120).toFixed(1)}, ${(CF.ceil - 50).toFixed(1)}, vW.y);
           float pud = smoothstep(0.585 + 0.115 * cfR, 0.62 + 0.1 * cfR, pf) * dryK * (1.0 - cfHi);
           #else
           float pud = smoothstep(0.585, 0.62, pf) * dryK;
@@ -2773,14 +2801,20 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
       varying vec3 vN;
       varying float vShore;
       // The sea's height over the slab's top (m) at q: billows ~1 km across fading out past ~12 km (the grid there too
-      // coarse to hold them — they would swim), cumulus heaps ~4 km across; level within ~2 km of the line, where the
-      // ridge comes out of it (a heap there would bury the track).
+      // coarse to hold them — they would swim), cumulus heaps ~4 km across. Near the line low billows, 15–35 m (a heap there
+      // would bury the track), level only within ~150 m of it; over the col past the lip (no track to bury) billows in full.
+      // (Level within ~2 km of the line, the sea round THE BREAK was a blank cream floor: round 2.) Past the lip, ~60 m lower
+      // (terrain.ts cfDropK).
       float seaH(vec2 q, float r) {
         vec2 m = q + uCloudOff * 0.3;
         float b = fbmT(m * 0.00085 + 3.0) * 0.65 + fbmT(m * 0.0019 + 7.0) * 0.35;
-        float h = 110.0 * smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
-        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0));
-        return h * smoothstep(1300.0, 3200.0, abs(q.x - cfLineXG(q.y)));
+        float bil = smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
+        float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
+        float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
+        float h = bil * mix(25.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
+        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
+        float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
+        return h - 60.0 * drop;
       }
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
@@ -2790,7 +2824,8 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vN = normalize(vec3(h - seaH(w.xz + vec2(e, 0.0), r), e, h - seaH(w.xz + vec2(0.0, e), r)));
         w.y += h;
         // The shore: thin where the ground comes up to it (the sea laps the flanks, never a cut line).
-        vShore = smoothstep(0.0, 110.0, w.y - groundH(w.xz));
+        // (Over 25 m, broken by noise — over 110 m the sea never filled the col: round 2.)
+        vShore = smoothstep(0.0, 25.0 + 30.0 * fbmT(w.xz * 0.004 + 1.3), w.y - groundH(w.xz));
         vW = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
@@ -2802,6 +2837,22 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
       varying vec3 vW;
       varying vec3 vN;
       varying float vShore;
+      // The sea's height over the slab's top (m) at q: billows ~1 km across fading out past ~12 km (the grid there too
+      // coarse to hold them — they would swim), cumulus heaps ~4 km across. Near the line low billows, 15–35 m (a heap there
+      // would bury the track), level only within ~150 m of it; over the col past the lip (no track to bury) billows in full.
+      // (Level within ~2 km of the line, the sea round THE BREAK was a blank cream floor: round 2.) Past the lip, ~60 m lower
+      // (terrain.ts cfDropK).
+      float seaH(vec2 q, float r) {
+        vec2 m = q + uCloudOff * 0.3;
+        float b = fbmT(m * 0.00085 + 3.0) * 0.65 + fbmT(m * 0.0019 + 7.0) * 0.35;
+        float bil = smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
+        float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
+        float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
+        float h = bil * mix(25.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
+        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
+        float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
+        return h - 60.0 * drop;
+      }
       void main() {
         if (worldCut(vW, gl_FragCoord.xy)) discard;
         float r = length(vW.xz - cameraPosition.xz);
@@ -2812,12 +2863,20 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vec3 vd = normalize(vW - cameraPosition);
         // Lit by the low sun: gold where a billow faces it, lilac in the shade behind (wrapped — the cloud is lit
         // through, never black), the sky's blue-white on the tops.
-        float lit = smoothstep(-0.25, 0.55, dot(n, SUN_DIR));
+        // (A harder terminator, a lilac-blue shade and a gold lit side, and long shadows: the sun 9° up, each heap's cast
+        //  across the sea — 4 steps toward the sun through seaH. Washed to cream, luminance 195–224 over the whole lower half
+        //  — round 2.)
+        float lit = smoothstep(-0.05, 0.35, dot(n, SUN_DIR));
+        if (r < 12000.0) {
+          vec2 sd = normalize(SUN_DIR.xz); float tn = SUN_DIR.y / max(length(SUN_DIR.xz), 1e-3), h0 = vW.y - ${CF.ceil.toFixed(1)};
+          for (int k = 1; k <= 4; k++) { float dd = 120.0 * float(k * k); if (seaH(vW.xz + sd * dd, r) - h0 > dd * tn + 6.0) { lit *= 0.35; break; } }
+        }
         vec3 base = cfCloudCol(${(CF.ceil + 100).toFixed(1)}, vd);
-        vec3 col = base * mix(vec3(0.6, 0.57, 0.74), vec3(1.1, 0.96, 0.8), lit);
-        col += vec3(0.5, 0.26, 0.08) * pow(max(dot(n, SUN_DIR), 0.0), 2.0) * 0.35;
-        col *= 0.92 + 0.12 * fbmT(m * 0.0009 + 7.0);
-        col = applyFog(col, vW);
+        vec3 col = base * mix(vec3(0.42, 0.43, 0.62), vec3(1.25, 0.95, 0.62), lit);
+        col += vec3(0.55, 0.28, 0.08) * pow(max(dot(n, SUN_DIR), 0.0), 2.0) * 0.4 * lit;
+        // (Fine turrets on the near sea, gold-tipped.)
+        col *= 0.9 + 0.16 * fbmT(m * 0.0009 + 7.0) + 0.1 * (fbmT(m * 0.011 + 4.0) - 0.5) * (1.0 - smoothstep(800.0, 4000.0, r));
+        col = mix(col, applyFog(col, vW), 0.3 + 0.7 * smoothstep(15000.0, 40000.0, r));
         // (Only once you are out of its top: from inside or under it the slab's own fog is the cloud.)
         float a = 0.96 * uDeck * vShore * (1.0 - smoothstep(30000.0, 40000.0, r)) * smoothstep(${(CF.ceil - 40).toFixed(1)}, ${(CF.ceil + 5).toFixed(1)}, cameraPosition.y);
         gl_FragColor = vec4(col, a);

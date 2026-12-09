@@ -25,7 +25,7 @@ import { Rings } from './rings'
 import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
-import { AirTrack, makeDiscs, makeHeads, makePlasma } from './airtrack'
+import { AirTrack, makeBlobs, makeDiscs, makeHeads, makePlasma } from './airtrack'
 import { Airfield, Burners, Hulk } from './reentry'
 import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
@@ -2221,10 +2221,95 @@ const heads = airTrack ? makeHeads(race.racers.length, !!course.def.air?.model) 
 const discs = airTrack && course.def.air?.model ? makeDiscs(race.racers.length) : null
 // CLOUD FOREST: each rival's glow in the cloud — as strong as the white between you hides it (a JS twin of the slab's
 // depth, terrain.ts cfDepth): a rival 0.1 s ahead in it was ~20% seen, the field invisible in the white (the art critic).
-const cfGlow = CFOREST ? makeHeads(race.racers.length) : null
+const cfGlow = CFOREST ? makeBlobs(race.racers.length) : null
+// And the corridor's edges in the cloud: amber beacons either side every ~150 m, where the line's ground is in the slab —
+// a strobe running on toward the next gate (round 2: the line unreadable in the white).
+const cfBeacons = CFOREST ? (() => {
+  const P: number[] = []
+  for (let i = course.startI; i < course.finishI; i += 4) {
+    const g0 = groundH(course.px[i], course.pz[i])
+    if (g0 < CF.base - 60 || g0 > CF.ceil + 10) continue
+    const [tx, tz] = course.tangent(i), h = course.gateHalf
+    for (const sd of [-1, 1]) { const x = course.px[i] + tz * h * sd, z = course.pz[i] - tx * h * sd; P.push(x, groundH(x, z) + 4, z, i) }
+  }
+  // (Billboards ≥ 6 m, ~7 px far off — as point sprites, a few px each, they were never seen in the white.)
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3))
+  g.setIndex([0, 1, 2, 2, 1, 3])
+  g.setAttribute('aP', new THREE.InstancedBufferAttribute(new Float32Array(P), 4))
+  g.instanceCount = P.length / 4
+  const mat = new THREE.ShaderMaterial({
+    // (Normal-blended: additive amber on the cloud's white stayed white.)
+    transparent: true, depthWrite: false,
+    uniforms: { uT: { value: 0 } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aP; uniform float uT; varying float vA; varying vec2 vQ;
+      void main() {
+        vec4 mv = viewMatrix * vec4(aP.xyz, 1.0); float d = max(1.0, -mv.z);
+        float pulse = pow(0.5 + 0.5 * sin(aP.w * 0.5 - uT * 14.0), 10.0);
+        vA = (0.55 + 0.9 * pulse) * exp(-d / 1600.0);
+        mv.xy += position.xy * max(6.0, d * 0.009) * (1.0 + 0.4 * pulse);
+        vQ = position.xy;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying float vA; varying vec2 vQ;
+      void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; gl_FragColor = vec4(mix(vec3(1.0, 0.5, 0.08), vec3(1.4, 1.0, 0.5), exp(-r * 8.0)), min(1.0, vA) * exp(-r * 2.5)); }`,
+  })
+  const pts = new THREE.Mesh(g, mat)
+  pts.frustumCulled = false; pts.renderOrder = 5
+  return { pts, mat }
+})() : null
+if (cfBeacons) scene.add(cfBeacons.pts)
+// And wisps: ~300 soft billows of cloud, 30–120 m, wrapped in a box round the camera inside the slab, thickest where the
+// moss forest's waves stand — streaming past at Mach 7 (round 2: nothing passed near in the white; the waves read as the
+// horizon dimming, not walls).
+const cfWisps = CFOREST ? (() => {
+  const N = 300, g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3))
+  g.setIndex([0, 1, 2, 2, 1, 3])
+  let sd = 9137
+  const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
+  const a = new Float32Array(N * 4)
+  for (let k = 0; k < N; k++) { a[k * 4] = rnd(); a[k * 4 + 1] = rnd(); a[k * 4 + 2] = rnd(); a[k * 4 + 3] = 30 + 90 * rnd() * rnd() }
+  g.setAttribute('aS', new THREE.InstancedBufferAttribute(a, 4))
+  g.instanceCount = N
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uT: { value: 0 } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aS; uniform float uT; varying vec2 vQ; varying float vA;
+      void main() {
+        vec3 box = vec3(700.0, 260.0, 1400.0);
+        vec3 c = cameraPosition + (fract(aS.xyz - cameraPosition / box) - 0.5) * box;
+        // In the slab only, and thickest in the waves' thick parts (terrain.ts cfKAt's wave by z, 600 m).
+        float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y));
+        float wave = 0.5 + 0.5 * sin(c.z / 600.0);
+        float band = smoothstep(46000.0, 48000.0, cameraPosition.z) * (1.0 - smoothstep(55000.0, 56500.0, cameraPosition.z));
+        float d = length(c - cameraPosition);
+        vA = inS * mix(0.6, 0.25 + 0.75 * wave, band) * smoothstep(25.0, 90.0, d) * (1.0 - smoothstep(450.0, 680.0, d));
+        vec4 mv = viewMatrix * vec4(c, 1.0);
+        mv.xy += position.xy * aS.w * vec2(1.6, 0.8);
+        vQ = position.xy;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vQ; varying float vA;
+      void main() {
+        float r = dot(vQ, vQ);
+        float a = vA * exp(-r * 2.6) * 0.42;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(vec3(0.82, 0.82, 0.84), a);
+      }`,
+  })
+  const m = new THREE.Mesh(g, mat)
+  m.frustumCulled = false; m.renderOrder = 4
+  return { m, mat }
+})() : null
+if (cfWisps) scene.add(cfWisps.m)
 const cfDepthJS = (a: THREE.Vector3, b: THREE.Vector3): number => {
   const lo = Math.min(a.y, b.y), hi = Math.max(a.y, b.y), len = a.distanceTo(b)
-  const top = CF.ceil + 70 * THREE.MathUtils.smoothstep(a.z, 54000, 55600) * (1 - THREE.MathUtils.smoothstep(a.z, 57050, 57650))
+  const top = CF.ceil + 70 * THREE.MathUtils.smoothstep(a.z, 54000, 55600) * (1 - THREE.MathUtils.smoothstep(a.z, 57050, 57650)) - 60 * THREE.MathUtils.smoothstep(a.z, 57700, 58300) * (1 - THREE.MathUtils.smoothstep(a.z, 61500, 62500))
   const inS = Math.max(0, Math.min(hi, top) - Math.max(lo, CF.base)), span = Math.max(hi - lo, 1)
   return len * inS / span + len * (1 - THREE.MathUtils.smoothstep(hi - lo, 0, 2)) * ((a.y >= CF.base && a.y <= top ? 1 : 0) - inS / span)
 }
@@ -5897,6 +5982,8 @@ function frame(now: number): void {
     })
     heads.done(); discs?.done()
   }
+  if (cfBeacons) { cfBeacons.mat.uniforms.uT.value = time; cfBeacons.pts.visible = mode === 'race' || mode === 'title' }
+  if (cfWisps) cfWisps.m.visible = camera.position.y > CF.base - 80 && camera.position.y < CF.ceil + 120
   if (cfGlow) {
     cfGlow.points.visible = mode === 'race'
     race.racers.forEach((r, i) => {
