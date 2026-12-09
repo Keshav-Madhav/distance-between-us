@@ -29,6 +29,8 @@ export interface Ruin {
 /** The ruins' creepers and moss crowns: coloured as the jungle's foliage (forest mask ≥ 0.75) but out of its sway — the
  *  sway grows with height squared (shaders.ts), and on a 390 m pyramid it threw the leaves hundreds of metres out. */
 const VINE = 0.76
+/** The strangler figs' roots: pale bark (shaders.ts, LOST CITY: 0.55–0.75) — black-wet bark read as planks on grey stone. */
+const ROOT = 0.62
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
 const cyl = (r0: number, r1: number, h: number, n = 7) => new THREE.CylinderGeometry(r0, r1, h, n)
 
@@ -153,21 +155,34 @@ function gate(): THREE.BufferGeometry {
     // (The left one split: its upper part shifted, a root in the crack.)
     PILLAR_TIERS.forEach(([hw, y0, y1], t) => M.add(box(hw * 2, y1 - y0, hw * 2), ROCK, P + (sx < 0 && t >= 2 ? 4 : 0), (y0 + y1) / 2, sx < 0 && t >= 2 ? -3 : 0))
     M.add(box(96, 8, 96), ROCK, P, 4, 0)
-    // A strangler fig: roots from the crowns on the lintel draping over it and winding down the pillar, splitting near the
-    // foot and flaring into buttresses. (Eight straight cylinders read as fluting.)
-    for (let k = 0; k < 6; k++) {
-      let a = (k / 6) * Math.PI * 2 + r()
-      let pnt = V(P + Math.cos(a) * 40, 250, Math.sin(a) * 40 * 0.6)
-      for (let j = 0; j < 10; j++) {
-        const y = 250 - (j + 1) * 25, hw = (PILLAR_TIERS.find(([, y0, y1]) => y >= y0 && y < y1) ?? PILLAR_TIERS[0])[0] + 3
-        a += 0.45 + r() * 0.25
-        const flare = j >= 8 ? 1 + (j - 7) * 0.45 : 1
-        const nxt = V(P + Math.cos(a) * hw * 1.05 * flare, Math.max(0, y), Math.sin(a) * hw * 1.05 * flare)
-        seg(M, pnt, nxt, 3.6 - j * 0.12, 3.4 - j * 0.12 + (j >= 8 ? 1 : 0), BARK)
+    // A strangler fig: roots from the crowns on the lintel draping over it and winding down the pillar, hugging its faces
+    // (within ~2 m: a circle round a square pillar stood 5% off its faces and inside its corners), crossing and merging,
+    // tapering, flaring into buttresses at the foot. (Ten 25 m segments read as planks — the art critic, round 2.)
+    for (let k = 0; k < 8; k++) {
+      let a = (k / 8) * Math.PI * 2 + r() * 0.5
+      const turn = (k % 3 === 1 ? -1 : 1) * (0.16 + r() * 0.14)
+      const onFace = (ang: number, y: number, out: number) => {
+        const hw = (PILLAR_TIERS.find(([, y0, y1]) => y >= y0 && y < y1) ?? PILLAR_TIERS[0])[0] + out
+        const c = Math.cos(ang), sn = Math.sin(ang), m = Math.max(Math.abs(c), Math.abs(sn))
+        return V(P + (c / m) * hw, Math.max(0, y), (sn / m) * hw)
+      }
+      let pnt = V(P + Math.cos(a) * 30, 262, Math.sin(a) * 18)
+      const N = 20
+      for (let j = 0; j < N; j++) {
+        const y = 250 - (j + 1) * 12.5
+        a += turn
+        const flare = j >= N - 3 ? 1 + (j - (N - 4)) * 2.2 : 1.6
+        const nxt = onFace(a, y, flare)
+        seg(M, pnt, nxt, 4 - (j / N) * 2.5 + (j >= N - 3 ? 1.2 : 0), 4 - ((j + 1) / N) * 2.5 + (j >= N - 3 ? 1.6 : 0), ROOT)
         pnt = nxt
       }
     }
-    for (let k = 0; k < 3; k++) M.add(new THREE.IcosahedronGeometry(18 + r() * 8, 1), VINE, P + (r() - 0.5) * 50, 278 + r() * 12, (r() - 0.5) * 30, 1.4, 0.7, 1.2)
+    // Its crowns: broad, flat, canopy-sized, spread over the lintel toward the middle and spilling down the outer side.
+    for (let k = 0; k < 6; k++) {
+      const inward = k < 4, w = 18 + r() * 9
+      const x = inward ? P - sx * (r() * 110) : P + sx * (40 + r() * 25), y = inward ? 276 + r() * 14 : 205 + r() * 40
+      M.add(new THREE.IcosahedronGeometry(w, 1), VINE, x, y, (r() - 0.5) * 40, 1.5, inward ? 0.6 : 0.9, 1.3)
+    }
   }
   // The city wall it stands in, out into the trees each side: tall by the gate (45–60 m), stepping down outward, ragged,
   // root-split, broken low here and there (but solid — GATE_WALL: the only way on is through the gate).
@@ -182,10 +197,10 @@ function gate(): THREE.BufferGeometry {
   M.add(box(2 * PILLAR_C + 40, 32, 46), ROCK, -8, 242, 0)
   M.add(box(2 * PILLAR_C, 12, 40), ROCK, -14, 264, 0)
   M.add(box(40, 18, 40), ROCK, PILLAR_C + 18, 236, 4, 1, 1, 1, 0.4)
-  // Creepers: few, big, uneven, clumped by the pillars.
-  for (let k = 0; k < 14; k++) {
-    const sx = k % 2 ? 1 : -1, x = sx * (PILLAR_C - 40 - r() * 70), len = 10 + r() * 70
-    for (let j = 0; j * 9 < len; j++) M.add(new THREE.IcosahedronGeometry(6.5 - j * 0.35, 0), VINE, x + (r() - 0.5) * 4, 224 - j * 9, (r() - 0.5) * 12, 1.1, 1.5, 1.1)
+  // Creepers: few, long, hanging from the lintel as tapering curtains by the pillars (stacked balls read as beads).
+  for (let k = 0; k < 8; k++) {
+    const sx = k % 2 ? 1 : -1, x = sx * (PILLAR_C - 50 - r() * 80), len = 30 + r() * 70, z = (r() < 0.5 ? -1 : 1) * 23.5
+    for (let j = 0; j < 3; j++) { const l = len * (1 - j * 0.3), w = 12 - j * 3.5; M.add(box(w, l, 1.2), VINE, x + (r() - 0.5) * 3, 226 - l / 2, z + (z > 0 ? j * 0.3 : -j * 0.3)) }
   }
   return M.geometry()
 }
@@ -237,7 +252,8 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
   }
   // Its skyline: temple tops, 130–150 m, 0.7–1.2 km out, breaking the canopy ahead of you from kilometres off — the city
   // before you reach it. (Ruins 400–510 m out behind four rows of trunks never showed: the outskirts read as forest.)
-  for (const [zW, lat, s] of [[4200, -820, 2.7], [6900, 1050, 3.0], [8800, -700, 2.6], [10600, 900, 2.9], [12700, -1100, 3.0]]) put('temple', at(zW), lat, s)
+  // (A third bigger — combs ~230 m up: at 2.6–3.0 they stayed under the canopy's line from the course: round 2.)
+  for (const [zW, lat, s] of [[4200, -820, 2.7], [6900, 1050, 3.0], [8800, -700, 2.6], [10600, 900, 2.9], [12700, -1100, 3.0]]) put('temple', at(zW), lat * 1.08, s * 1.3)
   // And on the straight into the causeway (10–14 km) the colossal head and a run of wall close by, ~260 m out.
   put('head', at(11300), 265, 2.0)
   for (const zW of [12300, 12900, 13500]) put('wall', at(zW), -262, 1.5, Math.PI / 2)
@@ -280,6 +296,16 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
     const [gx, gz] = P(off)
     out.push(finish({ kind: 'gate', i, lat: off, x: gx, z: gz, yaw: Math.atan2(tx, tz), s: 1, cols, boxes }))
   }
+  // The verge, where the canopy hid the city (round 2: 0–14 and 51–84 km read as MIST RIVER — the art critic): ruins
+  // 280–330 m out, just outside the field's ±220 m, each in its own clearing. The straight after the pyramids: wall stubs,
+  // stelae, a second head; between the root gates the city wall's stubs along the way and stelae pairs.
+  for (const [zW, kind, lat, sc, yo] of [[51500, 'wall', -300, 1.4, Math.PI / 2], [52300, 'stela', 290, 2.0, 0], [53200, 'head', 310, 1.6, 0.3],
+    [55600, 'wall', 300, 1.3, Math.PI / 2], [56400, 'stela', -295, 2.0, 0], [57200, 'wall', -310, 1.4, Math.PI / 2]] as [number, RuinKind, number, number, number][])
+    put(kind, at(zW), lat, sc, yo, kind === 'stela' ? 'back' : 'line')
+  for (const zW of [61600, 62600, 66000, 67000]) for (const side of [-1, 1]) put('wall', at(zW), side * 305, 1.3, Math.PI / 2)
+  for (const zW of [63300, 67800]) for (const side of [-1, 1]) put('stela', at(zW), side * 285, 2.0, 0, 'back')
+  // The finish framed: a pair of stelae just outside its posts, facing the field.
+  { const fz = c.pz[c.finishI]; for (const side of [-1, 1]) put('stela', at(fz), side * 395, 2.3, 0, 'back') }
   // The way out (70–84 km): a few walls and stelae, thinning. (480 m out: the field swings ~390 m wide in its bend at
   // a hard level.)
   for (let zW = 70500; zW < 82000; zW += 1400 + r() * 1200) if (r() < 0.6) put(r() < 0.5 ? 'wall' : 'stela', at(zW), (r() < 0.5 ? -1 : 1) * (480 + r() * 70), 1.2 + r() * 0.4, (r() - 0.5) * 0.5)
@@ -288,7 +314,8 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
 
 /** The ground each ruin clears (centre, radius): no tree of the forest's stands in it. */
 // (Pyramids: their new base, ~300 × 280 at scale 1. A gate: its opening and pillars — crowns stood in gates 2 and 3.)
-const FOOT_R: Record<RuinKind, number> = { stela: 30, wall: 60, temple: 75, head: 45, pyramid: 220, gate: 300 }
+// (A gate's clearing out along its wall too — in the trees past ~330 m the wall never read: round 2.)
+const FOOT_R: Record<RuinKind, number> = { stela: 30, wall: 60, temple: 75, head: 45, pyramid: 220, gate: 520 }
 /** true where a tree of radius r would stand in a ruin's clearing (a grid of 1 km cells — called per tree placed). */
 export function ruinOff(ruins: Ruin[]): (x: number, z: number, r: number) => boolean {
   const cell = new Map<string, Ruin[]>(), key = (a: number, b: number) => a + ',' + b

@@ -1856,6 +1856,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float u = min(min(abs(bx), abs(24.0 - bx)), abs(bx - sa));
             float crs = bnd * 2.0 + step(sa, bx);
             float jA = (1.0 - smoothstep(0.2, 0.2 + fx * 1.5, u)) * (1.0 - smoothstep(1.2, 3.0, fx));
+            // (The long joints faded near the camera at speed, as the cross joints are, and softer: streaming past they
+            //  read as lane lines and floorboards — the art critic, round 2.)
+            jA *= 0.8 * mix(1.0, smoothstep(60.0, 300.0, dist), uSpeed);
             float L = 30.0 + 30.0 * hash12(vec2(crs, 7.3)), off = hash12(vec2(crs, 1.9)) * L;
             float sl = floor((p.y + off) / L), v = fract((p.y + off) / L) * L;
             float far = mix(1.0, smoothstep(150.0, 600.0, dist), uSpeed) * (1.0 - smoothstep(0.3, 0.8, fz));
@@ -1870,11 +1873,23 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // (A slab in twenty gone to moss.)
             moss = max(moss, step(0.95, hash12(vec2(crs, sl) + 3.3)) * 0.85);
             stone = mix(stone, vec3(0.13, 0.17, 0.08), joint * 0.7);
+            // Repairs: every ~270 m a patch two or three courses across, its own tone and its outline (the long strips unbroken
+            // read as planks).
+            {
+              float pc = floor(p.y / 270.0);
+              float pz0 = pc * 270.0 + 40.0 + 180.0 * hash12(vec2(pc, 8.1)), pxc = (hash12(vec2(pc, 3.7)) - 0.5) * 260.0;
+              vec2 pd = abs(vec2(p.x - pxc, p.y - pz0)) - vec2(18.0 + 14.0 * hash12(vec2(pc, 6.1)), 6.0 + 5.0 * hash12(vec2(pc, 2.9)));
+              float pe = max(pd.x, pd.y);
+              stone = mix(stone, vec3(0.31, 0.29, 0.24) * (0.78 + 0.3 * hash12(vec2(pc, 4.4))), 1.0 - smoothstep(-0.3, 0.3, pe));
+              stone *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.4 + fx * 1.5, abs(pe))) * (1.0 - smoothstep(1.2, 3.0, fx));
+            }
             stone = mix(stone, mossC, moss * 0.8);
             // The causeway's revetted sides: rougher, darker, more overgrown.
             stone = mix(stone * 0.7, stone, step(0.9, pv));
             // Mud and litter over it in patches — smaller, ragged, kept off the line itself (it swallowed whole courts).
-            float mud = smoothstep(0.62, 0.72, fbmT(p * 0.0135 + 21.0) + 0.1 * fbmT(p * 0.06 + 2.0)) * smoothstep(120.0, 220.0, abs(p.x)) * 0.6;
+            // (In the pyramids' court the mud only past ±300 m: the field runs at x ≈ 100–120 there, and brown filled the view.)
+            float crt = smoothstep(44300.0, 44700.0, p.y) * (1.0 - smoothstep(49300.0, 49700.0, p.y));
+            float mud = smoothstep(0.62, 0.72, fbmT(p * 0.0135 + 21.0) + 0.1 * fbmT(p * 0.06 + 2.0)) * smoothstep(mix(120.0, 300.0, crt), mix(220.0, 400.0, crt), abs(p.x)) * 0.6;
             alb = mix(alb, stone, pv * (1.0 - mud));
           }
         }
@@ -2605,7 +2620,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
         k *= 1.0 - smoothstep(0.16, 0.3, road);
         #ifdef LOSTC
-        k *= lcClear(o.xz) * (lcSwampLevelG(o.xz) > -1e8 ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
+        k *= lcClear(o.xz) * (lcInSwampG(o.xz) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
         #endif
         #ifdef CFOREST
         k *= 1.0 - cfClearG(o.xz);
@@ -2771,7 +2786,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         k *= 1.0 - smoothstep(0.16, 0.3, road);
         #ifdef LOSTC
         // (LOST CITY: none in the ruins' clearings, nor out in the swamp — open water to the forest's edge.)
-        if (k > 0.0) k *= lcClear(o) * (lcSwampLevelG(o) > -1e8 ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o)));
+        if (k > 0.0) k *= lcClear(o) * (lcInSwampG(o) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o)));
         #endif
         #ifdef CFOREST
         // (CLOUD FOREST: none on the ridge's open top — you look out over the flanks' crowns, falling away.)

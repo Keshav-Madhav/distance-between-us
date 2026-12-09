@@ -1696,6 +1696,8 @@ for (const [i, r] of race.racers.entries()) {
     t.width = r.ai ? (air ? 3 : 0.53) : air ? 1.2 : 0.48
     // (At least ~1.5 px wide at any range on a 720-line screen, faded out near the eye: seen across the sky.)
     if (air && r.ai) { t.near[0] = 300; t.near[1] = 3000; t.minW = 0.0032 }
+    // (LOST CITY's pale paving: a rival's ribbon beside you read as lane paint — faded out over its nearest 150 m.)
+    if (LOSTC && r.ai) { t.near[0] = 30; t.near[1] = 150 }
     trail.push(t)
   }
   const vapour: Trail[] = []

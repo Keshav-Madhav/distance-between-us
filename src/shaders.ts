@@ -233,10 +233,34 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           #ifdef BIOME_JUNGLE
           // MONSOON: limestone streaked dark with wet and furred with moss; black-wet bark; deep greens.
           if (vCrev < 0.25) {
+            #ifdef LOSTC
+            // LOST CITY's ruins: limestone laid in courses — a joint every 3.5 m up, blocks ~6 m along, each its own tone;
+            // paler high up (it was the fog's value at a kilometre), treads lighter than risers, streaked dark with wet low
+            // down. (7 m hashed cells read as a pixel mosaic on the pyramids — the art critic, round 2.)
+            float cy = vFogW.y / 3.5, fcy = fwidth(cy);
+            float blk = hash12(vec2(floor(cy), floor((vFogW.x + vFogW.z) / 6.0 + floor(cy) * 0.5)));
+            c = vec3(0.36, 0.35, 0.30) * (0.82 + 0.26 * blk);
+            c = mix(c, vec3(0.47, 0.45, 0.38) * (0.85 + 0.2 * blk), smoothstep(30.0, 150.0, hy));
+            c *= 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.07 + fcy, min(fract(cy), 1.0 - fract(cy)))) * (1.0 - smoothstep(0.4, 0.9, fcy));
+            c *= mix(1.0, 1.2, smoothstep(0.7, 0.9, vWN.y));
+            c *= 0.72 + 0.28 * mix(1.0, vnoise(vec2((vFogW.x - vFogW.z) * 0.05, vFogW.y * 0.02)), 1.0 - smoothstep(20.0, 90.0, hy));
+            float mossy = smoothstep(0.35, 0.75, vWN.y + 0.5 * vnoise(vFogW.xz * 0.02 + vFogW.y * 0.01)) * (1.0 - 0.6 * smoothstep(40.0, 160.0, hy));
+            c = mix(c, vec3(0.08, 0.15, 0.05) * (0.8 + 0.4 * blk), mossy);
+            #else
             c = vec3(0.34, 0.35, 0.31) * (0.75 + 0.3 * fh) * (0.7 + 0.3 * vnoise(vec2((vFogW.x - vFogW.z) * 0.05, vFogW.y * 0.02)));
             float mossy = smoothstep(0.25, 0.65, vWN.y + 0.5 * vnoise(vFogW.xz * 0.02 + vFogW.y * 0.01));
             c = mix(c, vec3(0.05, 0.12, 0.04) * (0.8 + 0.4 * fh), mossy);
-          } else if (vCrev < 0.75) c = vec3(0.1, 0.08, 0.06) * (0.8 + 0.3 * fh);
+            #endif
+          }
+          #ifdef LOSTC
+          // (The figs' roots pale — black-wet, on grey stone they read as planks: round 2.)
+          else if (vCrev > 0.55 && vCrev < 0.75) c = vec3(0.35, 0.32, 0.27) * (0.8 + 0.3 * fh) * (0.75 + 0.25 * vnoise(vFogW.xz * 0.2 + vFogW.y * 0.1));
+          #endif
+          else if (vCrev < 0.75) c = vec3(0.1, 0.08, 0.06) * (0.8 + 0.3 * fh);
+          #ifdef LOSTC
+          // (Its creepers and moss mats the jungle's leaf green, not near-black windows.)
+          else if (vCrev < 0.8) c = mix(vec3(0.07, 0.15, 0.05), vec3(0.13, 0.24, 0.07), sd) * (0.8 + 0.4 * fh);
+          #endif
           else {
             vec3 g0 = mix(vec3(0.02, 0.07, 0.03), vec3(0.09, 0.19, 0.05), sd);
             c = g0 * (0.75 + 0.5 * fh);

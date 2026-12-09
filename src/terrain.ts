@@ -1405,6 +1405,11 @@ float lcPaveG(vec2 p) {
   k = max(k, smoothstep(${(LC.cw1 - 200).toFixed(1)}, ${LC.cw1.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.wayEnd.toFixed(1)}, ${(LC.wayEnd + 300).toFixed(1)}, p.y)) * (1.0 - smoothstep(${(LC.wayW - 8).toFixed(1)}, ${LC.wayW.toFixed(1)}, ax)));
   return k;
 }
+// The swamp's whole stretch, its fading ends too (terrain.ts lcInSwamp): no trees in it.
+bool lcInSwampG(vec2 p) {
+  float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));
+  return al > 0.02 && abs(p.x) < ${LC.swamp.toFixed(1)};
+}
 // LOST CITY's swamp (terrain.ts lcSwampLevel, the same).
 float lcSwampLevelG(vec2 p) {
   float al = smoothstep(${(LC.cw0 - 900).toFixed(1)}, ${LC.cw0.toFixed(1)}, p.y) * (1.0 - smoothstep(${LC.cw1.toFixed(1)}, ${(LC.cw1 + 900).toFixed(1)}, p.y));

@@ -1440,7 +1440,13 @@ export class Race {
     const rl = r.ai && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[rlI]) : null
     const rlNow = rl && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[r.idx]) : null
     const rlMoving = !!rl && !!rlNow && Math.abs(rl[0] - rlNow[0]) > 25
-    const rlC = rl ? rl[0] : 0, rlW = rl ? Math.min(laneLimC, rl[1]) : laneLimC
+    // A gate of its own width, off the line (LOST CITY's root gates, the one between the pyramids: CourseDef.gateOff): in
+    // the last ~1 s before it the lane centred on it, inside 60% of its half — lanes about the line missed it (a miss keeps
+    // 60% of your speed) or met a pillar.
+    const gOwn = !rl && r.ai && toGate > 0 && toGate < p.speed + 300 && nextGate.half < gw
+    const gOff = gOwn ? (nextGate.x - c.px[nextGate.i]) * -nextGate.tz + (nextGate.z - c.pz[nextGate.i]) * nextGate.tx : 0
+    const rlC = rl ? rl[0] : gOff, rlW = rl ? Math.min(laneLimC, rl[1]) : gOwn ? Math.min(laneLimC, nextGate.half * 0.6) : laneLimC
+    const rlOn = !!rl || gOwn
 
     // (tools/optline.mjs: a searched racing line for your autopilot — the lane at points along the course.)
     const pol = !r.ai ? this.playerPolicy : null
@@ -1448,7 +1454,7 @@ export class Race {
     // (A narrower lane — LOST CITY's causeway: the field's spread scaled into it, not clamped — clamped, 38–48% of the field
     //  rode its two edges, and every contact on the causeway was there: the code critic, round 2.)
     if (!rl && laneCap < laneLim) lane *= laneCap / laneLim
-    lane = rl ? rlC + THREE.MathUtils.clamp(lane, -rlW, rlW) : THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
+    lane = rlOn ? rlC + THREE.MathUtils.clamp(lane, -rlW, rlW) : THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
     const horizon = r.idx + Math.round((p.speed * 3.5 + 400) / 40)
     // Where it actually is across the line (right = +).
     const _t0x = c.tangent(r.idx), t0x = _t0x[0], t0z = _t0x[1]
@@ -1494,7 +1500,7 @@ export class Race {
       break
     }
     // (Not after a spire's gap was chosen: clamping that pushed racers back into the spire.)
-    if (aimI < 0) lane = rl ? rlC + THREE.MathUtils.clamp(lane - rlC, -rlW, rlW) : THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
+    if (aimI < 0) lane = rlOn ? rlC + THREE.MathUtils.clamp(lane - rlC, -rlW, rlW) : THREE.MathUtils.clamp(lane, -laneLimC, laneLimC)
     // Flying you into the finish (see below): the lane through the finish gate is its middle, moved toward
     // the inside of the bend there — a craft at speed slides to the outside, and the drifting lane (−110 m
     // on CIRCUIT, on the outside) left nothing for the slide. Blended in over the approach: a step in the
