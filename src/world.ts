@@ -116,6 +116,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         #ifdef STORM
         moon = vec4(0.0); // (THUNDERHEAD: a total overcast — no moon, no stars)
         #endif
+        #ifdef EJECTA
+        moon.rgb *= max(0.0, 1.0 - uEjDark * 2.3); // (EJECTA: gone under the ash — round 2)
+        #endif
         c += moon.rgb * smoothstep(-0.01, 0.02, d.y);
         ${ground ? `c = mix(c, ${BIOME === 'lava' ? 'vec3(0.06, 0.04, 0.035)' : BIOME === 'ice' ? 'vec3(0.6, 0.66, 0.8)' : BIOME === 'forest' ? 'vec3(0.2, 0.3, 0.12)' : BIOME === 'jungle' ? 'vec3(0.05, 0.08, 0.05)' : BIOME === 'city' ? 'vec3(0.035, 0.014, 0.05)' : 'vec3(0.62, 0.3, 0.13)'}, 1.0 - smoothstep(-0.08, 0.0, d.y));` : ''}
         // Fair-weather cumulus on a plane 2.6 km up: fbm coverage, lit tops, grey-blue bases,
@@ -194,6 +197,12 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           #endif
           #ifdef NIGHT_SKY
           cir *= smoothstep(-0.12, 0.25, SUN_DIR.y);
+          #endif
+          #ifdef EJECTA
+          // (EJECTA: the cirrus gone under the ash, the cumulus darkened — bright cream cirrus stayed up under the full
+          //  eruption: the dusk never came — round 2.)
+          cir *= max(0.0, 1.0 - uEjDark * 2.3);
+          cc *= 1.0 - uEjDark;
           #endif
           c = mix(c, vec3(1.45, 1.42, 1.38) * SUN_TINT + vec3(1.0, 0.8, 0.55) * pow(s, 8.0) * 0.5, cir * 0.42 * uCloudFade);
           c = mix(c, cc, cov * fade * 0.92);
@@ -2284,7 +2293,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         float hov = exp(-dot(dc, dc) / 22.0) * near;
         #ifdef EJECTA
         // ...and their rims glowing, the floor molten as it lands, cooling (light of their own: they light the dusk).
-        col += vec3(2.6, 0.75, 0.12) * ejC.y;
+        // (In fissures through a black crust, not a lit plane.)
+        float ejF = min(abs(fbmT(p * 0.035) - 0.5), abs(fbmT(p * 0.11 + 7.0) - 0.5) * 1.6);
+        col += vec3(1.8, 0.45, 0.08) * ejC.y * mix(0.12, 1.0, smoothstep(0.06, 0.0, ejF));
         #endif
         #if defined(FLOOD) || defined(LOSTC)
         // FLASH FLOOD's water (terrain.ts floodLevel): brown, darker the deeper, the sky in it at a grazing angle, a sheet

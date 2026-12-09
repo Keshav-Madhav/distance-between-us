@@ -204,7 +204,8 @@ const FINAL = {
       c *= uExposure;
       // White-hot: the barrier. Floods from the centre outward.
       // (Edges only, the middle kept: a full-screen white-out was a flash-bang.)
-      c = mix(c, c * 1.6 + vec3(1.2, 1.1, 1.0), uWhite * smoothstep(0.12, 0.85, r));
+      // (CINDER: a heat flash, not a grey veil — white lifted over the dark lava plains read as fog: EJECTA's art critic.)
+      ${BIOME === 'lava' ? 'c = mix(c, c * 1.35 + vec3(0.7, 0.4, 0.18), uWhite * 0.6 * smoothstep(0.12, 0.85, r));' : 'c = mix(c, c * 1.6 + vec3(1.2, 1.1, 1.0), uWhite * smoothstep(0.12, 0.85, r));'}
       c = mix(c, c * 1.3 + vec3(1.0, 0.38, 0.15), uPlasma * smoothstep(0.35, 1.0, r) * (0.5 + 0.1 * sin(uTime * 23.0 + r * 30.0)));
       c = aces(c);
       // Grade: punchy, saturated, warm highlights, a cool lift in the shadows.

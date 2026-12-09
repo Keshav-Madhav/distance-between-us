@@ -52,7 +52,7 @@ import { isletGeometry, layoutBergs, layoutCracks, layoutIslets, onLake, ridgeSl
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
-import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, layoutBombs, ventAt } from './eruption'
+import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, HIT_R, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, REENTRY_ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
@@ -1087,11 +1087,14 @@ function updateFires(dt: number): void {
     const f = fires[i]
     f.t += dt
     if (f.t > f.life) { fires.splice(i, 1); continue }
-    if (camera.position.distanceToSquared(tmp.set(f.x, f.y, f.z)) > 4500 * 4500) continue
+    // (EJECTA's crater fires big and seen to 7 km — at 2–5 m, culled at 4.5, lap 1's damage could not be read in lap 2:
+    //  round 2. Their rate capped as for a k-2 fire: the size carries it.)
+    if (camera.position.distanceToSquared(tmp.set(f.x, f.y, f.z)) > (EJECTA && f.pin ? 7000 * 7000 : 4500 * 4500)) continue
+    const kr = Math.min(f.k, 2)
     const fade = 1 - f.t / f.life
     // Flames: small, dim and many, red-orange — never one white blob (the old wreck fire, at seven times full
     // red, bloomed the whole screen orange).
-    f.fa += dt * 45 * f.k * fade
+    f.fa += dt * 45 * kr * fade
     while (f.fa >= 1) {
       f.fa--
       const e = resetE()
@@ -1102,7 +1105,7 @@ function updateFires(dt: number): void {
       fx.glow.emit(e)
     }
     // Smoke: thick and dark low down, greying as it rises and spreads (a column you see from kilometres off).
-    f.sa += dt * 16 * f.k * (0.35 + 0.65 * fade)
+    f.sa += dt * 16 * kr * (0.35 + 0.65 * fade)
     while (f.sa >= 1) {
       f.sa--
       const e = resetE()
@@ -1503,15 +1506,29 @@ const race = new Race(course, player, {
   lunge() { if (course.def.chase) sound.horn(1) },
   // EJECTA: a bomb thrown — a dull boom from the summit; and one landing — the blast, the shake by how near, a fire
   // that burns on where it struck (the wreck of whoever it hit is the race's: race.ts).
-  bombThrown() {
+  bombThrown(k) {
     const v = camera.position, dx = EJ_VENT.x - v.x, dz = EJ_VENT.z - v.z
     sound.thunder(Math.hypot(dx, dz), THREE.MathUtils.clamp((dx * camRight.x + dz * camRight.z) / Math.max(1, Math.hypot(dx, dz)), -1, 1), false, false)
+    // The call, once a salvo: INCOMING, and if one will land on your line, which way is clear (round 1's #13, still
+    // open in round 2 — the beacons alone, at 5 px, were lost among the lava's orange).
+    const me = race.racers[0], B = race.bombs[k]
+    // (A clock gone back: a new race or a restore — every salvo callable again.)
+    if (race.clock < bombCallT) bombCallSalvo = -1
+    bombCallT = race.clock
+    if (k === undefined || !B || mode !== 'race' || me.finished || me.ai || B.salvo === bombCallSalvo) return
+    bombCallSalvo = B.salvo
+    const [tx, tz] = course.tangent(me.idx), pl = (player.pos.x - course.px[me.idx]) * tz - (player.pos.z - course.pz[me.idx]) * tx
+    const salvo = race.bombs.filter((b) => b.salvo === B.salvo)
+    const room = (l: number) => Math.min(...salvo.map((b) => Math.abs(b.lat - l)))
+    // (Lateral + is the line's left.)
+    if (room(pl) < HIT_R + 60) warn('INCOMING', room(pl + 200) > room(pl - 200) ? 'ON YOUR LINE · GO LEFT' : 'ON YOUR LINE · GO RIGHT')
+    else warn('INCOMING', 'WATCH THE BEACONS')
   },
   bombLand(k) {
     const B = race.bombs[k], gy = groundH(B.x, B.z), d = Math.hypot(B.x - camera.position.x, B.z - camera.position.z)
     sound.explosion(d, 1.6, THREE.MathUtils.clamp(((B.x - camera.position.x) * camRight.x + (B.z - camera.position.z) * camRight.z) / Math.max(1, d), -1, 1))
     if (d < 6000) shake(0.6 * (1 - d / 6000) * (settings.calm ? 0.5 : 1))
-    addFire(B.x, gy, B.z, 120, 1.6, true)
+    addFire(B.x, gy, B.z, 120, 3.5, true)
     // The strike: a flash (an instant, not a sun), a fireball that turns to smoke within the second, molten rock thrown
     // out in streaks, a dome of ash; the ejecta curtain and the dust wall racing out are eruption.ts's. (Seven round glows
     // 220–400 m blooming into one disc cut flat by the ground read as a second sunset — the art critic.) Each sprite's
@@ -3438,6 +3455,8 @@ function flash(text: string, cls = ''): void { flashEl.textContent = text; flash
 /** Seconds a section's title holds the screen: no new tip, no slipstream callout over it (the critics: the afterburner
  *  tip sat over the pyramids' reveal, the slipstream line on THE SPUR). */
 let sectHold = 0
+/** EJECTA: the last salvo called INCOMING, and when. */
+let bombCallSalvo = -1, bombCallT = 0
 function warn(big: string, small: string): void {
   ;(warnEl.querySelector('.big') as HTMLElement).textContent = big
   ;(warnEl.querySelector('.small') as HTMLElement).textContent = small
@@ -6167,7 +6186,7 @@ function frame(now: number): void {
   course.curtainK = avIntro ? 1 - THREE.MathUtils.smoothstep(race.countdown, 3, 3 + AVAL_SETTLE) : 1
   // (The pylons near you only — the camera is never far from your ship on a course.)
   course.cullTo(me.idx)
-  course.update(mode === 'race' ? me.next : -1, time, false)
+  course.update(mode === 'race' ? me.next : -1, time, false, camera.position)
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   // (RE-ENTRY: the dust tinted by the heat, not the air's drag — held at 3 under 72 km, it was burn-orange over the desert.)
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.airModel ? flight.airModel.heat(flight.pos.y) * 0.17 : flight.rho, realDt, camera.position)
@@ -6209,10 +6228,11 @@ function frame(now: number): void {
     for (; n < U.length; n++) U[n].set(0, 0, 0, 0)
     const ek = THREE.MathUtils.smoothstep(race.clock, 2, 9)
     eruptCol?.update(time, ek)
-    eruptUmb?.update(time, race.clock)
+    eruptUmb?.update(time, race.clock, ek)
     // (The sky darkening toward a red-brown ash dusk as the race goes: the light, not the exposure — an 18% dip dimmed
     //  the lava and the fire with everything else, and could not be seen.)
-    MOUND_U.uEjDark.value = 0.42 * THREE.MathUtils.smoothstep(race.clock, 4, 45)
+    // (Deeper over lap 2's second half: 0.42 by 30 s, 0.6 by 42 — round 2.)
+    MOUND_U.uEjDark.value = 0.42 * THREE.MathUtils.smoothstep(race.clock, 4, 30) + 0.18 * THREE.MathUtils.smoothstep(race.clock, 30, 42)
     // Lava fountains at the vent: molten rock thrown a kilometre up, glowing (only while you can see it: ~40 km) — by
     // time, not by frame (at 144 Hz there were twice as many, and they filled the glow pool).
     if (ek > 0.2 && camera.position.distanceToSquared(EJ_VENT) < 40000 * 40000) {
@@ -6244,21 +6264,28 @@ function frame(now: number): void {
       ejTrail[k] = race.clock
       const P0 = eruptView.ballAt(k, t0, ts, ejB)
       const L = P0.distanceTo(P1), wide = Math.max(1, dist * 0.0006)
-      const nG = Math.min(14, Math.ceil((L / 45) * fx.glow.density)), nS = Math.min(5, Math.ceil((L / 140) * fx.smoke.density))
+      // (Dashes along the arc, closer laid, white-yellow cooling to deep red: one round sprite per 45 m read as a string of
+      //  beads — the art critic, round 2.)
+      const nG = Math.min(24, Math.ceil((L / 18) * fx.glow.density)), nS = Math.min(5, Math.ceil((L / 140) * fx.smoke.density))
+      const dl = 1 / Math.max(1, L)
       for (let q = 0; q < nG; q++) {
         const f = (q + Math.random()) / nG, e = resetE()
         e.x = P0.x + (P1.x - P0.x) * f; e.y = P0.y + (P1.y - P0.y) * f; e.z = P0.z + (P1.z - P0.z) * f
-        e.life = 0.6; e.size0 = 70 * wide; e.size1 = 20 * wide
-        e.r = 4.5; e.g = 1.6; e.b = 0.4; e.a = 1
+        e.vx = (P1.x - P0.x) * dl * 50; e.vy = (P1.y - P0.y) * dl * 50; e.vz = (P1.z - P0.z) * dl * 50; e.streak = 1
+        e.life = 0.6; e.size0 = 45 * wide; e.size1 = 20 * wide
+        e.r = 5; e.g = 3.2; e.b = 1.2; e.a = 1; e.r1 = 0.8; e.g1 = 0.25; e.b1 = 0.15
         fx.glow.emit(e)
       }
-      // A dark trail that lingers and spreads: the arcs stay painted on the sky for a few seconds.
+      // A pale ash trail that lingers and spreads, uneven, faded near the camera: the arcs stay painted on the sky for a few
+      // seconds. (Dark on the dusk it could not be seen far off; near, its even sprites made straight-edged planks.)
       for (let q = 0; q < nS; q++) {
         const f = (q + Math.random()) / nS, e = resetE()
-        e.x = P0.x + (P1.x - P0.x) * f; e.y = P0.y + (P1.y - P0.y) * f; e.z = P0.z + (P1.z - P0.z) * f
-        e.life = 4 + Math.random(); e.size0 = 120; e.size1 = 340
-        e.r = 0.14; e.g = 0.12; e.b = 0.11; e.a = 0.5; e.drag = 0.5
-        fx.smoke.emit(e)
+        const s0 = 80 + Math.random() * 120, j = (Math.random() - 0.5) * 0.6 * s0
+        e.x = P0.x + (P1.x - P0.x) * f + j; e.y = P0.y + (P1.y - P0.y) * f + (Math.random() - 0.5) * 0.6 * s0; e.z = P0.z + (P1.z - P0.z) * f - j
+        const dc = Math.hypot(e.x - camera.position.x, e.y - camera.position.y, e.z - camera.position.z)
+        e.life = 4 + Math.random(); e.size0 = s0; e.size1 = 260 + Math.random() * 260
+        e.r = 0.32; e.g = 0.28; e.b = 0.25; e.a = 0.35 * THREE.MathUtils.smoothstep(dc, 150, 500); e.drag = 0.5
+        if (e.a > 0.01) fx.smoke.emit(e)
       }
     }
   }

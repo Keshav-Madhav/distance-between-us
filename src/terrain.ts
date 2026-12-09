@@ -1376,9 +1376,11 @@ vec2 ejCrater(vec2 p) {
     float age = max(0.0, uEjT - c.w);
     // Its rim glowing for a minute and more, its floor half a minute (a lap is ~20 s: at 25 s and 9 s lap 2 found
     // them nearly cold).
-    gl += exp(-(d - c.z * 0.9) * (d - c.z * 0.9) / 140.0) * exp(-age / 90.0) + exp(-d * d / (c.z * c.z * 0.15)) * exp(-age / 35.0) * 1.5;
+    // (The floor fainter and quicker to crust over — by lap 2 a black crust with a few live cracks; overlapping craters
+    //  capped, not summed past the bloom: flat yellow planes filled the lower half of the screen — round 2.)
+    gl += exp(-(d - c.z * 0.9) * (d - c.z * 0.9) / 140.0) * exp(-age / 90.0) + exp(-d * d / (c.z * c.z * 0.15)) * exp(-age / 20.0) * 0.6;
   }
-  return vec2(sc, gl);
+  return vec2(sc, min(gl, 1.0));
 }
 #endif
 // (LOST CITY's, FLASH FLOOD's and CLOUD FOREST's helpers live in the terrain chunk: the scatter includes only this one,

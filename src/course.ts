@@ -2217,10 +2217,13 @@ export class Course {
     }
   }
 
-  update(next: number, time: number, finalLap: boolean): void {
+  /** `cam`: the camera — a gate's crossbar and tower lights dimmed as you pass under them (HDR, in the bloom, they
+   *  flooded the whole frame cyan for ~0.15 s at every gate on the dark worlds — EJECTA's art critic, round 2). */
+  update(next: number, time: number, finalLap: boolean, cam?: THREE.Vector3): void {
     if (this.def.air) return
     const K = this.cps.length
     for (let k = 0; k < K; k++) {
+      const cp = this.cps[k], near = cam ? 0.25 + 0.75 * THREE.MathUtils.smoothstep(Math.hypot(cp.x - cam.x, cp.z - cam.z), 150, 600) : 1
       const isNext = k === next
       const isAfter = next >= 0 && k === next + 1
       const pulse = 0.75 + 0.25 * Math.sin(time * 6)
@@ -2230,6 +2233,7 @@ export class Course {
       // (THUNDERHEAD: the far gates a dim teal — cream planks floating in the black, louder than the route.)
       else if (STORM) this.col.setRGB(0.1, 0.35, 0.5).multiplyScalar(0.35)
       else this.col.setRGB(1.6, 1.2, 0.9).multiplyScalar(0.55)
+      this.col.multiplyScalar(near)
       this.beamMesh.setColorAt(k, this.col)
       for (let j = 0; j < 4; j++) this.towerLights.setColorAt(k * 4 + j, this.col)
     }

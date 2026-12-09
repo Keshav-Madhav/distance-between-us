@@ -61,7 +61,16 @@ export function layoutBombs(c: Course, seed: number): Bomb[] {
         const x = c.px[j] + tz * lat, z = c.pz[j] - tx * lat
         const debris: [number, number, number][] = []
         // (Six blocks 12–25 m round it: three of 5–9 m were specks at Mach 8.)
-        for (let q = 0; q < 6; q++) { const a = r() * 6.283, dd = 50 + r() * 90; debris.push([x + Math.cos(a) * dd, z + Math.sin(a) * dd, 12 + r() * 13]) }
+        // (Thrown outward, away from the line, and never inside ±200 m of it: drawn, not solid, the field flew through six in a
+        //  race — the art critic, round 2. The same draws as before: the bombs after them land where they did.)
+        const sd = lat === 0 ? 1 : Math.sign(lat), nx = tz * sd, nz = -tx * sd, out0 = Math.atan2(nz, nx)
+        for (let q = 0; q < 6; q++) {
+          const a = out0 + (r() - 0.5) * 2.6, dd = 50 + r() * 90, rr = 12 + r() * 13
+          let bx = x + Math.cos(a) * dd, bz = z + Math.sin(a) * dd
+          const bl = (bx - c.px[j]) * tz - (bz - c.pz[j]) * tx
+          if (Math.abs(bl) < 200) { const push = 200 + rr - Math.abs(bl); bx += nx * push; bz += nz * push }
+          debris.push([bx, bz, rr])
+        }
         out.push({ i: j, lat, x, z, lap, salvo, debris })
       }
       salvo++
@@ -154,7 +163,19 @@ export class EruptionView {
     const bm = new THREE.ShaderMaterial({
       ...add, side: THREE.FrontSide,
       uniforms: { uTime: this.uTime, uCalm: this.uCalm },
-      vertexShader: vsT,
+      // (Never under ~8 px wide: 60 m at most ranges, wider far off — at 3–6 km it was ~5 px, lost among the lava's
+      //  orange and the gates' frames — the art critic, round 2.)
+      vertexShader: /* glsl */ `
+        attribute float aT;
+        varying float vT; varying float vY; varying vec3 vW; varying vec3 vN; varying vec3 vC;
+        void main() {
+          vT = aT; vY = position.y;
+          vC = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float wk = max(1.0, length(cameraPosition.xz - vC.xz) * 0.0001);
+          vec4 w = modelMatrix * instanceMatrix * vec4(position.x * wk, position.y, position.z * wk, 1.0); vW = w.xyz;
+          vN = normalize(mat3(modelMatrix * instanceMatrix) * vec3(position.x, 0.0, position.z));
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
       fragmentShader: /* glsl */ `
         ${SKY_GLSL}
         ${DIM}
@@ -164,10 +185,13 @@ export class EruptionView {
           if (vT <= 0.0 || vT >= 1.0) discard;
           vec3 V = normalize(cameraPosition - vW);
           float rim = pow(abs(dot(V, normalize(vN))), 2.0);
-          float pulse = mix(0.8 + 0.2 * sin(uTime * (5.0 + 8.0 * vT)), 0.95, uCalm);
+          // A beat quickening ~1 → 4 Hz over its last second (steady with REDUCE FLASHING); a near-white core in a red rim — not
+          // the lava's own orange.
+          float hz = mix(1.0, 4.0, smoothstep(1.0 - 1.0 / ${FLIGHT_S.toFixed(2)}, 1.0, vT));
+          float pulse = mix(0.7 + 0.3 * sin(uTime * 6.283 * hz), 0.95, uCalm);
           float a = (1.0 - vY) * (1.0 - vY) * (0.3 + 0.7 * vT) * pulse * rim * smoothstep(0.0, 0.08, vT);
           a *= smoothstep(120.0, 500.0, length(cameraPosition.xz - vC.xz));
-          vec3 c = mix(vec3(3.2, 0.75, 0.12), vec3(3.0, 2.2, 1.4), pow(rim, 6.0));
+          vec3 c = mix(vec3(2.6, 0.35, 0.08), vec3(3.2, 2.9, 2.4), pow(rim, 4.0));
           c += vec3(2.4, 1.6, 0.9) * pow(1.0 - vY, 14.0);
           gl_FragColor = vec4(c * a * 0.6 * dimFog(vW) * mix(1.0, 0.6, uCalm), 1.0);
         }`,
@@ -181,15 +205,21 @@ export class EruptionView {
     sg.setAttribute('aT', this.shockT)
     const sm = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: this.uTime },
+      uniforms: { uTime: this.uTime, tNoise: { value: NOISE_TEX } },
       vertexShader: vsT,
       fragmentShader: /* glsl */ `
         ${SKY_GLSL}
+        ${FBMT_GLSL}
         varying float vT; varying float vY; varying vec3 vW; varying vec3 vN; varying vec3 vC;
         void main() {
           if (vT <= 0.0 || vT >= 1.0) discard;
-          float a = (1.0 - vY) * (1.0 - vY) * (1.0 - vT) * smoothstep(0.0, 0.1, vT) * 0.7;
-          vec3 c = mix(vec3(0.24, 0.17, 0.13), vec3(0.9, 0.35, 0.1), (1.0 - vY) * (1.0 - vT) * 0.6);
+          // Torn by noise, its top ragged, gone near the camera, ash-dark (a smooth tan pane with a hard edge slid over the
+          // lens — the art critic, round 2).
+          float b = fbmT(vec2(atan(vW.z - vC.z, vW.x - vC.x) * 8.0, vY * 2.5 - vT * 3.0));
+          float a = (1.0 - smoothstep(0.5, 1.0, vY + 0.4 * (b - 0.5))) * (1.0 - vT) * smoothstep(0.0, 0.1, vT) * 0.45;
+          a *= smoothstep(0.3, 0.6, b) * smoothstep(60.0, 350.0, length(cameraPosition.xz - vW.xz));
+          if (a < 0.01) discard;
+          vec3 c = mix(vec3(0.16, 0.12, 0.1), vec3(0.75, 0.3, 0.09), (1.0 - smoothstep(0.0, 0.3, vY)) * (1.0 - smoothstep(0.0, 0.4, vT)) * 0.6);
           gl_FragColor = vec4(applyFog(c, vW), a);
         }`,
     })
@@ -211,10 +241,13 @@ export class EruptionView {
         void main() {
           if (vT <= 0.0 || vT >= 1.0) discard;
           float b = fbmT(vec2(atan(vW.z - vC.z, vW.x - vC.x) * 3.0, vY * 2.0 - vT * 1.5) + 4.0);
+          // (A dark crown standing against the sky, gone near the camera, its glow only at the lip's foot: near, its HDR lip
+          //  swept over the lens as a yellow sheet — the art critic, round 2.)
           float a = smoothstep(0.3, 0.6, b) * (1.0 - smoothstep(0.5, 1.0, vT)) * (1.0 - smoothstep(0.6, 1.0, vY)) * 0.9;
+          a *= smoothstep(80.0, 400.0, length(vW - cameraPosition));
           if (a < 0.01) discard;
-          vec3 c = mix(vec3(0.12, 0.08, 0.06), vec3(0.26, 0.18, 0.13), b);
-          c += vec3(3.0, 0.9, 0.2) * smoothstep(0.35, 0.0, vY) * (1.0 - vT);
+          vec3 c = mix(vec3(0.07, 0.05, 0.04), vec3(0.17, 0.12, 0.09), b);
+          c += vec3(2.0, 0.55, 0.12) * smoothstep(0.12, 0.0, vY) * (1.0 - vT);
           gl_FragColor = vec4(applyFog(c, vW), a);
         }`,
     })
@@ -224,20 +257,32 @@ export class EruptionView {
     const dg = new THREE.DodecahedronGeometry(1, 0)
     dg.setAttribute('aHeat', this.heat)
     const dm = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.uTime, ...MOUND_U },
+      uniforms: { uTime: this.uTime, tNoise: { value: NOISE_TEX }, ...MOUND_U },
       vertexShader: /* glsl */ `
         attribute float aHeat;
         varying float vH; varying vec3 vW; varying vec3 vN; varying vec3 vL;
-        void main() { vH = aHeat; vL = position; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix * instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+        void main() {
+          vH = aHeat; vL = position;
+          // (Each its own lump: scaled unevenly and its corners pushed about by its place — one dodecahedron six times
+          //  over read as crates.)
+          vec3 o = instanceMatrix[3].xyz, sc = 0.6 + 0.8 * fract(sin(o.xzx * vec3(12.9898, 78.233, 37.719) + o.zxz * 0.013) * 43758.5);
+          vec3 pp = position * sc * (1.0 + 0.22 * sin(dot(position, vec3(3.1, 4.7, 2.3)) + o.x * 0.1));
+          vec4 w = modelMatrix * instanceMatrix * vec4(pp, 1.0); vW = w.xyz;
+          vN = normalize(mat3(modelMatrix * instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
       fragmentShader: /* glsl */ `
         ${SKY_GLSL}
+        ${FBMT_GLSL}
         varying float vH; varying vec3 vW; varying vec3 vN; varying vec3 vL;
         void main() {
+          // (Never round the camera: dissolved within ~40 m, dithered.)
+          float dc = length(vW - cameraPosition);
+          if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5) > smoothstep(25.0, 60.0, dc)) discard;
           vec3 n = normalize(vN);
-          vec3 c = vec3(0.09, 0.075, 0.07) * (SUN_COL * max(dot(n, SUN_DIR), 0.0) + skyColor(n) * 0.5 + 0.08);
-          // Cracks: thin seams in the block, glowing by its heat.
-          float s = abs(sin(vL.x * 7.1 + vL.y * 5.3) * sin(vL.z * 6.7 - vL.y * 4.1));
-          c += vec3(3.2, 0.9, 0.18) * smoothstep(0.12, 0.0, s) * vH + vec3(0.6, 0.15, 0.03) * vH * 0.3;
+          // Dark basalt, its fissures glowing by its heat (no glow of the body: orange blocks in a yellow net read as lanterns).
+          vec3 c = vec3(0.08, 0.068, 0.062) * (SUN_COL * max(dot(n, SUN_DIR), 0.0) + skyColor(n) * 0.5 + 0.08);
+          float f = abs(fbmT(vW.xz * 0.07 + vW.y * 0.05) - 0.5);
+          c += vec3(1.6, 0.45, 0.08) * smoothstep(0.035, 0.0, f) * vH;
           gl_FragColor = vec4(applyFog(c, vW), 1.0);
         }`,
     })
@@ -250,7 +295,7 @@ export class EruptionView {
     pg.setAttribute('aT', this.plumeT)
     const pm = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: this.uTime, ...MOUND_U },
+      uniforms: { uTime: this.uTime, tNoise: { value: NOISE_TEX }, ...MOUND_U },
       vertexShader: /* glsl */ `
         attribute float aT;
         uniform float uTime;
@@ -269,17 +314,23 @@ export class EruptionView {
         }`,
       fragmentShader: /* glsl */ `
         ${SKY_GLSL}
+        ${FBMT_GLSL}
         uniform float uTime;
         varying vec3 vW; varying float vY; varying vec3 vN; varying float vT; varying float vS; varying vec3 vO;
         void main() {
           if (vT <= 0.0) discard;
           vec3 V = normalize(cameraPosition - vW);
-          float a = smoothstep(0.05, 0.55, abs(dot(V, vN))) * (1.0 - smoothstep(0.4, 1.0, vY)) * smoothstep(0.0, 0.05, vY);
-          a *= (0.6 + 0.4 * sin(vY * 15.0 - uTime * 1.8 + vS * 9.0)) * 0.75;
+          // (Dense below its middle, only its top quarter fading; billowed by noise, not banded by a sine — dark on the dark
+          //  dusk with its top 60% gone, lap 1's damage could not be read from lap 2: round 2.)
+          float bl = fbmT(vec2(atan(vW.z - vO.z, vW.x - vO.x) * 2.0 + vS * 9.0, vY * 3.0 - uTime * 0.25));
+          float a = smoothstep(0.05, 0.55, abs(dot(V, vN))) * (1.0 - smoothstep(0.75, 1.0, vY)) * smoothstep(0.0, 0.05, vY);
+          a *= mix(0.9, 0.55, smoothstep(0.5, 1.0, vY)) * smoothstep(0.25, 0.55, bl + 0.2 * (1.0 - vY));
           // (Gone as you pass close: flown by at a few hundred metres it was a grey sheet across the screen.)
           a *= smoothstep(150.0, 650.0, length(cameraPosition.xz - vO.xz));
-          // Ash grey-brown, lit orange from the fire at its foot.
-          vec3 c = vec3(0.13, 0.11, 0.1) + vec3(1.6, 0.45, 0.08) * exp(-vY * 9.0) * exp(-vT / 60.0);
+          // Pale ash lit by the low sun on one side, dark on the other; lit orange from the fire at its foot.
+          float sl = 0.5 + 0.5 * dot(normalize(vN), normalize(vec3(SUN_DIR.x, 0.0, SUN_DIR.z)));
+          vec3 c = mix(vec3(0.07, 0.06, 0.055), vec3(0.4, 0.34, 0.3) * SUN_COL * 0.35, sl * sl) * (0.8 + 0.4 * bl);
+          c += vec3(1.6, 0.45, 0.08) * exp(-vY * 9.0) * exp(-vT / 60.0);
           gl_FragColor = vec4(applyFog(c, vW), a);
         }`,
     })
@@ -331,7 +382,7 @@ export class EruptionView {
       const age = landed ? clock - t0 - FLIGHT_S : -1
       // The dust wall (1.1 s) and the ejecta curtain (1.2 s).
       const sA = age / 1.1
-      if (sA > 0 && sA < 1) { const R = 60 + 1040 * Math.sqrt(sA); this.shocks.setMatrixAt(k, this.m.makeScale(R, 32, R).setPosition(B.x, gy - 2, B.z)); this.shockT.array[k] = sA }
+      if (sA > 0 && sA < 1) { const R = 60 + 1040 * Math.sqrt(sA); this.shocks.setMatrixAt(k, this.m.makeScale(R, 60, R).setPosition(B.x, gy - 2, B.z)); this.shockT.array[k] = sA }
       else { this.shocks.setMatrixAt(k, zero); this.shockT.array[k] = 0 }
       const cA = age / 1.2
       if (cA > 0 && cA < 1) { const e = Math.sqrt(cA), R = 60 + 640 * e; this.curtains.setMatrixAt(k, this.m.makeScale(R, 30 + 320 * e, R).setPosition(B.x, gy - 4, B.z)); this.curtT.array[k] = cA }
@@ -340,11 +391,15 @@ export class EruptionView {
       if (landed) {
         this.plumes.setMatrixAt(k, this.m.makeTranslation(B.x, gy - 3, B.z))
         this.plumeT.array[k] = age
-        if (!this.placed[k]) {
-          this.placed[k] = 1
+        // (Thrown: from the crater out to where it rests over its first 0.7 s, arcing 60–120 m up and tumbling — then placed
+        //  once. They appeared at rest, fully formed.)
+        if (this.placed[k] !== 1) {
+          const u = Math.min(1, age / 0.7)
+          this.placed[k] = u >= 1 ? 1 : 2
           for (let q = 0; q < DEB; q++) {
-            const [x, z, rr] = B.debris[q]
-            this.m.makeRotationY(k * 1.7 + q).scale(this.v.set(rr, rr * 0.75, rr)).setPosition(x, groundH(x, z) + rr * 0.3, z)
+            const [x, z, rr] = B.debris[q], h = 60 + 60 * ((q * 0.37 + k * 0.11) % 1)
+            const rx = B.x + (x - B.x) * u, rz = B.z + (z - B.z) * u, ry = gy + (groundH(x, z) + rr * 0.3 - gy) * u + 4 * h * u * (1 - u)
+            this.m.makeRotationY(k * 1.7 + q + (1 - u) * 5).scale(this.v.set(rr, rr * 0.75, rr)).setPosition(rx, ry, rz)
             this.rocks.setMatrixAt(k * DEB + q, this.m)
           }
           this.rocks.instanceMatrix.needsUpdate = true
@@ -426,8 +481,8 @@ export class EruptionColumn {
   update(time: number, k: number): void { this.mat.uniforms.uTime.value = time; this.mat.uniforms.uK.value = k }
 }
 
-/** The umbrella: the eruption's cloud spreading flat at 8–10 km over the whole course as the race goes on — 3 km across
- *  at first, ~25 km by lap 2, its edge torn, its underside lit orange over the vent. Over the field it is the sky. */
+/** The umbrella: the eruption's cloud spreading flat at 8–10 km over the whole course as the race goes on — 2.6 km across
+ *  at first, ~36 km by lap 2, its edge torn, its underside lit orange over the vent. Over the field it is the sky. */
 export class EruptionUmbrella {
   private readonly mat: THREE.ShaderMaterial
   constructor(scene: THREE.Scene) {
@@ -436,7 +491,7 @@ export class EruptionUmbrella {
     const vent = ventAt()
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: { value: 0 }, uR: { value: 3000 }, tNoise: { value: NOISE_TEX }, ...WORLD_FADE, ...MOUND_U },
+      uniforms: { uTime: { value: 0 }, uR: { value: 2600 }, uK: { value: 0 }, tNoise: { value: NOISE_TEX }, ...WORLD_FADE, ...MOUND_U },
       vertexShader: /* glsl */ `
         uniform float uR;
         varying vec3 vW; varying float vR;
@@ -449,27 +504,39 @@ export class EruptionUmbrella {
       fragmentShader: /* glsl */ `
         ${WORLD_GLSL}
         ${FBMT_GLSL}
-        uniform float uTime, uR;
+        uniform float uTime, uR, uK;
         varying vec3 vW; varying float vR;
         void main() {
           vec2 p = vW.xz - vec2(${vent.x.toFixed(1)}, ${vent.z.toFixed(1)});
           float b = fbmT(p * 0.00012 + vec2(uTime * 0.004, 0.0) + 2.0) * 0.6 + fbmT(p * 0.0005 + 5.0) * 0.4;
           float r = length(p) / uR;
-          float a = 1.0 - smoothstep(0.65 + 0.3 * b, 1.0, r);
+          // (Faded in with the eruption — at full size over a column a third as tall, it floated as a saucer.)
+          float a = (1.0 - smoothstep(0.65 + 0.3 * b, 1.0, r)) * smoothstep(0.55, 0.9, uK);
           if (a < 0.01) discard;
-          vec3 c = mix(vec3(0.05, 0.04, 0.04), vec3(0.13, 0.1, 0.095), b);
-          // Lit from below over the vent: the fountains and the lava in its underside.
+          // Lumpy underneath (mammatus): a cloud, not a lens.
+          float lump = fbmT(p * 0.0011 + 9.0);
+          vec3 c = mix(vec3(0.05, 0.04, 0.04), vec3(0.13, 0.1, 0.095), b) * (0.7 + 0.6 * lump);
+          // Lit from below only near the trunk (uniformly lit over kilometres it read as an orange lens).
           float below = step(vW.y, cameraPosition.y) < 0.5 ? 1.0 : 0.0;
-          c += vec3(1.6, 0.42, 0.08) * exp(-length(p) / 2500.0) * below;
+          c += vec3(1.6, 0.42, 0.08) * exp(-length(p) / 900.0) * 0.5 * below;
           gl_FragColor = vec4(applyFog(c, vW), a * 0.95);
         }`,
     })
     const m = new THREE.Mesh(g, this.mat)
+    this.mesh = m
     m.position.set(vent.x, vent.y + 8500, vent.z)
     m.frustumCulled = false
     m.renderOrder = 0
     scene.add(m)
   }
-  /** `clock`: the race clock — it spreads 3 → 25 km over ~45 s. */
-  update(time: number, clock: number): void { this.mat.uniforms.uTime.value = time; this.mat.uniforms.uR.value = 3000 + 22000 * THREE.MathUtils.smoothstep(clock, 4, 50) }
+  private readonly mesh: THREE.Mesh
+  /** `clock`: the race clock — it spreads from the column's 2.6 km to 36 km over the race (the start is 25 km from the
+   *  vent: at 25 km the far half of the loop was never under it); `k`: the eruption's strength — it sits on the column's
+   *  top (9 km × (0.25 + 0.75 k)) and fades in with it. */
+  update(time: number, clock: number, k = 1): void {
+    this.mat.uniforms.uTime.value = time
+    this.mat.uniforms.uK.value = k
+    this.mat.uniforms.uR.value = 2600 + 33400 * THREE.MathUtils.smoothstep(clock, 6, 60)
+    this.mesh.position.y = ventAt().y + 9000 * (0.25 + 0.75 * k) - 300
+  }
 }
