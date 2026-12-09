@@ -1073,7 +1073,8 @@ export class Race {
     f.prevQuat.copy(f.quat); f.quat.setFromEuler(_eul.set(-p.pitch, p.heading, p.bank, 'YXZ'))
     if (t === 0) f.prevQuat.copy(f.quat)
     f.vel.subVectors(f.pos, f.prev).divideScalar(dt); f.speed = f.vel.length(); p.speed = f.speed
-    f.rho = orbitAir(f.pos.y); f.heat = 0; f.burning = false
+    // (The race's own air where it has one: RE-ENTRY's orbit formula low down is ~92,000.)
+    f.rho = f.airModel ? f.airModel.drag(f.pos.y) : orbitAir(f.pos.y); f.heat = 0; f.burning = false
     p.dead = false
   }
 
@@ -1281,6 +1282,14 @@ export class Race {
     fc.throttle = f.speed < Math.min(safe, top)
     fc.brake = f.speed > safe * 1.05 || f.heat > Math.min(0.9, 0.4 + 0.28 * sk + 0.08 * hotK)
     fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25
+    // RE-ENTRY's final approach (its last ~7 km): a landing — no burner, down to ~Mach 9.5 (the better pilots a little
+    // faster). At IMPOSSIBLE your autopilot came in at Mach 12.4: the straight final was 1.2 s, too short to line up, and it
+    // went wide of the finish arch and on round the line's end.
+    if (c.def.air?.ringAt && (c.cps[this.K - 1].i - i) * 40 < 7000) {
+      const vmax = (9.5 + 0.4 * Math.min(1, r.skill)) * MACH
+      fc.burner = false
+      if (f.speed > vmax) { fc.throttle = false; fc.brake = f.speed > vmax * 1.03 }
+    }
     return fc
   }
 

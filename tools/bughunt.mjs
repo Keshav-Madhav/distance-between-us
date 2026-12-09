@@ -61,6 +61,9 @@ const raceToEnd = (p, opts = {}) => p.evaluate(async (o) => {
   // (Through the menu's own button: race.setMode alone was overwritten by startRace's — TRIAL and DUEL never ran.)
   const subB = (m) => document.querySelector(`[data-sub="${m}"]`)
   { const b = subB(o.sub ?? 'race'); if (b) b.click(); else if (o.sub) g.race.setMode(o.sub) }
+  // (DUEL at IMPOSSIBLE races the course's ROGUE run where it has one — fetched when DUEL is picked: wait for it, or the
+  //  usual IMPOSSIBLE rival raced instead and nobody knew — the code critic.)
+  if (o.sub === 'duel' && (o.level ?? 0) >= 4.5) for (let i = 0; i < 40 && !g.race.rogue; i++) await new Promise((r) => setTimeout(r, 100))
   g.start(); g.skipCountdown(); g.autopilot(true)
   await new Promise((r) => setTimeout(r, 1500))
   g.hold(true)
@@ -72,7 +75,8 @@ const raceToEnd = (p, opts = {}) => p.evaluate(async (o) => {
   const me = g.race.racers[0], pos = g.player.pos
   return { finished: me.finished, time: me.finishTime, place: me.place, finite: [pos.x, pos.y, pos.z, me.finishTime].every(Number.isFinite),
     others: g.race.racers.filter((r) => r.finished).map((r) => r.finishTime).every(Number.isFinite),
-    results: !document.querySelector('#over').classList.contains('hide'), mode: g.mode, sub: g.race.sub, racers: g.race.racers.length }
+    results: !document.querySelector('#over').classList.contains('hide'), mode: g.mode, sub: g.race.sub, racers: g.race.racers.length,
+    rogue: g.race.racers.find((r) => r.replay)?.finishTime ?? null }
 }, opts)
 function check(r, what) { if (!r.finished) throw new Error(`${what}: did not finish`); if (!r.finite || !r.others) throw new Error(`${what}: non-finite state ${JSON.stringify(r)}`); if (!r.results) throw new Error(`${what}: no results screen`) }
 
@@ -99,7 +103,7 @@ for (const [c, o] of MODES) await scenario(`modes:${c}:${JSON.stringify(o)}`, as
   const r = await raceToEnd(pg.p, o); check(r, c)
   // (The mode it was asked for must be the one raced — it wasn't, and nobody knew.)
   if ((o.sub ?? 'race') !== r.sub) throw new Error(`asked ${o.sub ?? 'race'}, raced ${r.sub}`)
-  pg.note = `${r.sub} ${r.racers} racers P${r.place} ${r.time.toFixed(2)} s`
+  pg.note = `${r.sub} ${r.racers} racers P${r.place} ${r.time.toFixed(2)} s${r.rogue !== null ? ` · ROGUE ${Number.isFinite(r.rogue) ? r.rogue.toFixed(2) : 'dnf'} s` : ''}`
   return pg
 })
 // 4. Ghost: race, reload, race again with it (real time, then sim) — finite, drawn, no errors; replay too.

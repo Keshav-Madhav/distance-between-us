@@ -6772,8 +6772,12 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (wrongT > 1.2 && warnT < 0.5) warn('WRONG WAY', 'TURN AROUND · R FOR THE LAST GATE')
     // (An ORBIT race: off the line in height too, and far wider — its rings are 5 km across and a curtain's fold
     //  hangs 6 km off it; past 2.6 km the autopilot itself was told it was off course.)
+    // (RE-ENTRY: by the next ring's size — six of them, 3 km at the least: low down, where the arches are 840 m across, the
+    //  orbit's 12 km gave no prompt 5–10 km off — the code critic.)
+    const off3 = race.isAir ? Math.hypot(player.pos.x - course.px[me.idx], player.pos.z - course.pz[me.idx], (player.pos.y - course.py![me.idx]) * 0.7) : 0
+    const nh = course.cps[Math.min(course.cps.length - 1, Math.max(0, me.next))]?.half ?? 2500
     const off = race.isAir
-      ? Math.hypot(player.pos.x - course.px[me.idx], player.pos.z - course.pz[me.idx], (player.pos.y - course.py![me.idx]) * 0.7) / 4.6
+      ? course.def.air?.ringAt ? (off3 / Math.max(6 * nh, 3000)) * 2600 : off3 / 4.6
       : Math.hypot(player.pos.x - course.px[me.idx], player.pos.z - course.pz[me.idx])
     offT = off > 2600 && race.state === 'racing' && !player.crashing ? offT + dt : 0
     if (offT > 1 && warnT < 0.5) warn('OFF COURSE', 'R TO RETURN TO THE LAST GATE')
