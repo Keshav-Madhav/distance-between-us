@@ -5978,7 +5978,7 @@ function frame(now: number): void {
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
   burners?.update(mode === 'race' ? race.clock : null, time)
   airfield?.update(time, camera.position)
-  hulk?.update(mode === 'race' ? race.clock : time)
+  hulk?.update(mode === 'race' ? race.clock : time, camera.position)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
   // closes, and the whiteout when it takes you.
   // (LAST TRAIN: the same bar, veil and shaking for its train — no cloud, no mirror.)

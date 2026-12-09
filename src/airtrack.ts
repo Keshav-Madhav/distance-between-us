@@ -265,7 +265,7 @@ export class AirTrack {
         const ax = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
         h.ax = [ax.x, ax.y, ax.z]; h.ha = k === 0 ? 0.95 : k === 1 ? 0.9 : 0.85; h.hr = k === 0 ? 0.18 : k === 1 ? 0.38 : 0.38
       })
-      for (const im of meshes) { im.frustumCulled = false; this.group.add(im) }
+      for (const im of meshes) { im.computeBoundingSphere(); this.group.add(im) }
     } else {
       const ice = new THREE.IcosahedronGeometry(1, 1)
       const pos = ice.attributes.position as THREE.BufferAttribute

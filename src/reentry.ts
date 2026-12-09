@@ -27,6 +27,8 @@ export class Burners {
   private readonly v = new THREE.Vector3()
   private readonly s = new THREE.Vector3()
   private readonly d = new THREE.Vector3()
+  private readonly t0: number
+  private readonly t1: number
 
   constructor(private readonly course: Course) {
     const c = course
@@ -41,6 +43,7 @@ export class Burners {
       this.pieces.push({ i, lat: side * (150 + rnd() * 650), up: -600 + rnd() * 850, v: 2600 + rnd() * 900, t0: fieldAt(z), r: 14 + rnd() * 36, spin: rnd() * 6.283 })
     }
     const N = this.pieces.length
+    this.t0 = Math.min(...this.pieces.map((P) => P.t0)); this.t1 = Math.max(...this.pieces.map((P) => P.t0))
     const rock = new THREE.IcosahedronGeometry(1, 1)
     const p = rock.attributes.position as THREE.BufferAttribute
     for (let j = 0; j < p.count; j++) { const kk = 0.7 + 0.5 * Math.abs((Math.sin(j * 12.9898) * 43758.5453) % 1); p.setXYZ(j, p.getX(j) * kk, p.getY(j) * kk * 0.7, p.getZ(j) * kk) }
@@ -122,8 +125,8 @@ export class Burners {
 
   /** Where each is at the race clock (none off a race). */
   update(clock: number | null, time = 0): void {
-    this.group.visible = clock !== null
-    if (clock === null) return
+    this.group.visible = clock !== null && clock > this.t0 - 6 && clock < this.t1 + 8
+    if (clock === null || !this.group.visible) return
     const c = this.course, py = c.py!
     const fp = this.fire.attributes.aPos.array as Float32Array, fd = this.fire.attributes.aDir.array as Float32Array, fr = this.fire.attributes.aR.array as Float32Array
     const gp = this.glow.attributes.position.array as Float32Array, gr = this.glow.attributes.aR.array as Float32Array
@@ -407,9 +410,12 @@ export class Hulk {
     // ~17° off the way. (2.6 km over the line it passed overhead unseen — the camera looks down through the fall.)
     this.group.position.set(c.px[i] + tz * 3400, c.py![i] + 700, c.pz[i] - tx * 3400)
     this.group.rotation.y = Math.atan2(tx, tz) + 0.3
-    for (const o of [body, wings]) o.frustumCulled = false
   }
   private readonly spin: THREE.Group
-  /** Its slow tumble by the race clock (a replay's the same). */
-  update(clock: number): void { this.spin.rotation.x = 0.25 + clock * 0.012; this.spin.rotation.z = 0.18 + clock * 0.007 }
+  /** Its slow tumble by the race clock (a replay's the same); drawn only within ~80 km of the eye. */
+  update(clock: number, eye: THREE.Vector3): void {
+    this.group.visible = eye.distanceToSquared(this.group.position) < 8e4 * 8e4
+    if (!this.group.visible) return
+    this.spin.rotation.x = 0.25 + clock * 0.012; this.spin.rotation.z = 0.18 + clock * 0.007
+  }
 }
