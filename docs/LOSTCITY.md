@@ -75,3 +75,38 @@ THUNDERHEAD and FLASH FLOOD, it is built around a place, not a new control.
   off to either side keeps the "line up" without a bend.
 - **The gates are 400 m wide, not 300.** At 350 m the field at a hard level bumped wheel to wheel through the first one
   and two spun out.
+
+## Round 2 (critics, 2026-12-09)
+
+Art critic: 5.5/10 — round 1's pyramids, stone gates and stelae read; but checkpoints stood in front of the pyramids and
+fell 2 km past each root gate, the reveal was ~40 px at the race's 110–115° FOV, half the race (0–14, 51–84 km) read as
+MIST RIVER, the stone a pixel mosaic, the paving floorboards. Code critic: race clean and deterministic, but your craft
+flew on flat out after the finish and crashed behind the results (every ground course), a hidden 4.8 m pool on the line
+at the causeway's exit, the stairs launching some racers 7–11 km and catching others, NORMAL mis-tuned (1.57×),
+collisions off their drawn faces. What changed:
+
+- **Checkpoints** where the city frames them: one between the pyramids (49.2 km, half 200), one in each root gate's
+  opening (CourseDef.gateOff: off the line, at their own width); rivals centre their lane on such a gate ~1 s out.
+- **The court:** the speed FOV's top at 75° (~90° all told) from 44.5 to 49.5 km; the pyramids turned ~34° to the field
+  (the stair seen the whole approach), moved out to ~757 / −756 (their near corners 250 / 330 m out); the mud only past
+  ±300 m. A section title clears the tip under it.
+- **After the finish** (every ground course): the cool-down back — off the throttle, braking to a cruise; finishers out
+  of contacts, wakes and lane swings; none on LAST TRAIN or AVALANCHE.
+- **The swamp's water** only where its bed is sunk, the ground lifted clear at its ends (no pool on the line).
+- **The stairs:** a rise into the next plaza, the same for all (rampH 0.18, a level crest across, sure launches): no one
+  launched; the plazas are driven, not flown over.
+- **Collisions as drawn:** the gate pillars as boxes (Ruin.boxes), tiers from their drawn base, the obstacle's edge on
+  the face, the pyramid's hero stair solid, the gate walls to their ends; the causeway's lanes scaled into its cap.
+- **The city in view:** ruins at the forest's edge after the pyramids and between the root gates (only on the side away
+  from the next gate's offset), temples ~330 m out, the skyline temples a third bigger, the finish framed by stelae; the
+  way out's ruins 640 m out. **Stone:** limestone in courses (LOST CITY only), paler on the pyramids' tops, leaf-green
+  moss mats; the figs' roots pale, hugging the pillars, broad crowns on the lintel, creepers as curtains. **Paving:**
+  softer long joints faded near the camera at speed, repair patches. Rivals' ribbons faded near you.
+- **Lines:** IDEAL **23.72 s** (was 23.88), ROGUE 23.43, AI −0.6 (NORMAL winner 38.5, 1.62×). Field: NORMAL, EASY, band on
+  0 incidents; IMPOSSIBLE 2 wide misses in the last bend. Frame cost +0.17 ms HIGH, +0.12 ms LOW.
+- **Tried and dropped:** a water mirror on the swamp (A/B frames: no visible difference — its cost for nothing); felling
+  the trees along 50–70 km for an open ruined avenue (an empty brown plain: worse than the forest walls).
+- **Still open:** the haze washes the verge's temples out at ~800 m — the city still mostly reads only up close after the
+  pyramids (the critic's COULD 1: a break in the cloud, light on the stone, may be the real fix); the swamp still not
+  quite water (reeds, snags); the spray's grey; IMPOSSIBLE's 2 misses. LAST TRAIN and AVALANCHE: your craft crashes after
+  the finish (pre-existing — the same on 5ef95a9).
