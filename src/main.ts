@@ -25,7 +25,7 @@ import { Rings } from './rings'
 import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
-import { AirTrack, makeHeads, makePlasma } from './airtrack'
+import { AirTrack, makeDiscs, makeHeads, makePlasma } from './airtrack'
 import { Airfield, Burners } from './reentry'
 import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
@@ -2186,6 +2186,7 @@ const airFl = new Map<Player, FlightCraft>()
 if (airTrack) for (const r of race.racers) if (r.fl) airFl.set(r.p, r.fl)
 /** An ORBIT race: a glowing head on each rival, seen from kilometres off. */
 const heads = airTrack ? makeHeads(race.racers.length, !!course.def.air?.model) : null
+const discs = airTrack && course.def.air?.model ? makeDiscs(race.racers.length) : null
 const HOT_TRAIL = new THREE.Color(2.4, 1.2, 0.5), HOT_HEAD = new THREE.Color(1.0, 0.6, 0.3), headC = new THREE.Color()
 /** What the chase does to whoever it reaches: the snow buries, LAST TRAIN's train runs you down. */
 const caughtWord = () => (course.def.chase ? 'RUN DOWN' : 'BURIED')
@@ -2239,6 +2240,7 @@ function chaseDeathCam(): void {
 }
 const HEAD_WHITE = new THREE.Color(1, 1, 1)
 if (heads) scene.add(heads.points)
+if (discs) scene.add(discs.points)
 flight.onHit = (dmg, kind) => { damageFlash = Math.min(1, damageFlash + dmg / 40); shake(Math.min(1, dmg / 30)); sound.bounce(Math.min(1, dmg / 30)); if (dmg >= 30) flash(kind === 'ground' ? 'GROUND' : 'ROCK') }
 // The ice locked a control (flight.ts AIR): say which, and the way out.
 flight.onFreeze = (axis) => {
@@ -5817,12 +5819,17 @@ function frame(now: number): void {
   // (A rival's head: gone within ~400 m — the ship shows — and while it's a wreck.)
   if (heads) {
     heads.points.visible = mode === 'race'
+    // (RE-ENTRY low down, by day: the team-colour discs instead — makeDiscs.)
+    const dayK = discs ? 1 - THREE.MathUtils.smoothstep(camera.position.y - groundH(camera.position.x, camera.position.z), 6000, 12000) : 0
+    if (discs) discs.points.visible = mode === 'race' && dayK > 0
     race.racers.forEach((r, i) => {
       const at = visuals.get(r.p)!.craft.root.position
       const hv = visuals.get(r.p)!.heat ?? 0
-      heads.set(i, at, headC.copy(rivalCols.get(r.p) ?? HEAD_WHITE).lerp(HOT_HEAD, THREE.MathUtils.smoothstep(hv, 0.3, 0.8)), r.ai && !r.p.dead ? THREE.MathUtils.smoothstep(camera.position.distanceTo(at), 250, 900) : 0)
+      const a = r.ai && !r.p.dead ? THREE.MathUtils.smoothstep(camera.position.distanceTo(at), 250, 900) : 0
+      heads.set(i, at, headC.copy(rivalCols.get(r.p) ?? HEAD_WHITE).lerp(HOT_HEAD, THREE.MathUtils.smoothstep(hv, 0.3, 0.8)), a * (1 - 0.75 * dayK))
+      discs?.set(i, at, rivalCols.get(r.p) ?? HEAD_WHITE, a * dayK)
     })
-    heads.done()
+    heads.done(); discs?.done()
   }
   if (mode === 'hunt') {
     darts.draw(alpha, camera.position); rounds.draw(camera.position); missiles.draw()

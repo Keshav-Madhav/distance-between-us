@@ -69,7 +69,7 @@ const MEMB_FRAG = /* glsl */ `
  *  The corridor's beacons (along the line, pulses racing on ahead) and the dust round you (along your travel). */
 const STREAK_VERT = /* glsl */ `
   attribute vec3 aPos; attribute vec3 aDir; attribute float aPh;
-  uniform float uLen, uT, uDust, uBox; uniform vec3 uVel;
+  uniform float uLen, uT, uDust, uBox, uMinW; uniform vec3 uVel;
   varying vec2 vQ; varying float vA;
   void main() {
     vec3 wp = aPos, dir = aDir;
@@ -85,7 +85,7 @@ const STREAK_VERT = /* glsl */ `
     vec3 c = c4.xyz, d = normalize(mat3(viewMatrix) * dir);
     float dist = length(c);
     vec3 side = normalize(cross(d, c / max(dist, 1e-3)) + vec3(1e-4));
-    float w = uDust > 0.5 ? max(0.6, dist * 0.0024) : max(45.0, dist * 0.0022);
+    float w = uDust > 0.5 ? max(0.6, dist * 0.0024) : max(uMinW, dist * 0.0022);
     vec3 p = c + d * (position.y * uLen) + side * (position.x * w);
     vQ = position.xy;
     // Beacons: pulses racing on along the course, far ones faded out.
@@ -114,7 +114,7 @@ function streakMesh(n: number, setup: (pos: Float32Array, dir: Float32Array, ph:
   g.instanceCount = n
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uLen: { value: 200 }, uT: { value: 0 }, uDust: { value: dust ? 1 : 0 }, uBox: { value: 900 }, uVel: { value: new THREE.Vector3(0, 0, 1) }, uCol: { value: new THREE.Color(1, 1, 1) }, uA: { value: 1 } },
+    uniforms: { uLen: { value: 200 }, uT: { value: 0 }, uMinW: { value: 45 }, uDust: { value: dust ? 1 : 0 }, uBox: { value: 900 }, uVel: { value: new THREE.Vector3(0, 0, 1) }, uCol: { value: new THREE.Color(1, 1, 1) }, uA: { value: 1 } },
     vertexShader: STREAK_VERT, fragmentShader: STREAK_FRAG,
   })
   const mesh = new THREE.Mesh(g, mat)
@@ -298,6 +298,14 @@ export class AirTrack {
     const sp = vel.length()
     this.corridor.mat.uniforms.uT.value = time
     this.corridor.mat.uniforms.uLen.value = Math.min(900, Math.max(80, sp * 0.045))
+    // (RE-ENTRY low down: the beacons thinned and faded below ~5 km over the ground — by day, 45 m wide at the least, they hung
+    //  over the desert as pale glass slabs; the arches carry the line there — the art critic.)
+    if (this.perRing && eye) {
+      const k = THREE.MathUtils.smoothstep(eye.y - groundH(eye.x, eye.z), 1200, 5000)
+      this.corridor.mat.uniforms.uA.value = k
+      this.corridor.mat.uniforms.uMinW.value = 8 + 37 * k
+      this.corridor.mesh.visible = k > 0.001
+    }
     const dm = this.dust.mat.uniforms
     dm.uVel.value.copy(vel); dm.uLen.value = Math.min(160, Math.max(15, sp * 0.011))
     const hotK = Math.min(1, rho * 6)
@@ -410,6 +418,45 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
 /** An ORBIT race's rivals seen from afar: a glowing head on each, a few pixels across at any range — at 10 km/s
  *  half a second's gap is 5 km, where a ship is less than a pixel ("no rival ever appears on screen"). Faded
  *  out within a kilometre or so, where the ship itself shows. */
+/** RE-ENTRY low down: each rival a team-colour disc with a dark rim, normal-blended, never under 8 px — by day the additive
+ *  white heads vanished against the bright haze, a rival 300 m–1.5 km off a faint dot (the art critic). */
+export function makeDiscs(n: number): { points: THREE.Points; set(i: number, p: THREE.Vector3, col: THREE.Color, a: number): void; done(): void } {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 4)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('aCol', new THREE.BufferAttribute(col, 4))
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aCol; uniform float uPx; varying vec4 vCol;
+      void main() {
+        vCol = aCol;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = uPx * clamp(7000.0 / max(1.0, -mv.z), 8.0, 13.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec4 vCol;
+      void main() {
+        float r = length(gl_PointCoord * 2.0 - 1.0);
+        if (r > 1.0 || vCol.a < 0.004) discard;
+        vec3 c = mix(vCol.rgb, vec3(0.03, 0.03, 0.04), smoothstep(0.58, 0.72, r));
+        gl_FragColor = vec4(c, vCol.a * (1.0 - smoothstep(0.88, 1.0, r)));
+      }`,
+  })
+  const points = new THREE.Points(g, mat)
+  points.frustumCulled = false
+  points.renderOrder = 5
+  return {
+    points,
+    set(i, p, c, a) {
+      pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z
+      col[i * 4] = c.r; col[i * 4 + 1] = c.g; col[i * 4 + 2] = c.b; col[i * 4 + 3] = a
+    },
+    done() { g.attributes.position.needsUpdate = true; g.attributes.aCol.needsUpdate = true },
+  }
+}
 export function makeHeads(n: number, big = false): { points: THREE.Points; set(i: number, p: THREE.Vector3, col: THREE.Color, a: number): void; done(): void } {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 4)
   const g = new THREE.BufferGeometry()
