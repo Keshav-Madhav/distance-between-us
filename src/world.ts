@@ -1880,8 +1880,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               float pz0 = pc * 270.0 + 40.0 + 180.0 * hash12(vec2(pc, 8.1)), pxc = (hash12(vec2(pc, 3.7)) - 0.5) * 260.0;
               vec2 pd = abs(vec2(p.x - pxc, p.y - pz0)) - vec2(18.0 + 14.0 * hash12(vec2(pc, 6.1)), 6.0 + 5.0 * hash12(vec2(pc, 2.9)));
               float pe = max(pd.x, pd.y);
-              stone = mix(stone, vec3(0.31, 0.29, 0.24) * (0.78 + 0.3 * hash12(vec2(pc, 4.4))), 1.0 - smoothstep(-0.3, 0.3, pe));
-              stone *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.4 + fx * 1.5, abs(pe))) * (1.0 - smoothstep(1.2, 3.0, fx));
+              float onW = step(0.9, pv);
+              stone = mix(stone, vec3(0.31, 0.29, 0.24) * (0.78 + 0.3 * hash12(vec2(pc, 4.4))), (1.0 - smoothstep(-0.3, 0.3, pe)) * onW);
+              stone *= 1.0 - 0.3 * onW * (1.0 - smoothstep(0.0, 0.4 + fx * 1.5, abs(pe))) * (1.0 - smoothstep(1.2, 3.0, fx));
             }
             stone = mix(stone, mossC, moss * 0.8);
             // The causeway's revetted sides: rougher, darker, more overgrown.

@@ -235,12 +235,14 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           if (vCrev < 0.25) {
             #ifdef LOSTC
             // LOST CITY's ruins: limestone laid in courses — a joint every 3.5 m up, blocks ~6 m along, each its own tone;
-            // paler high up (it was the fog's value at a kilometre), treads lighter than risers, streaked dark with wet low
+            // paler high up on the pyramids (their tops were the fog's value at a kilometre), treads lighter than risers, streaked dark with wet low
             // down. (7 m hashed cells read as a pixel mosaic on the pyramids — the art critic, round 2.)
             float cy = vFogW.y / 3.5, fcy = fwidth(cy);
             float blk = hash12(vec2(floor(cy), floor((vFogW.x + vFogW.z) / 6.0 + floor(cy) * 0.5)));
             c = vec3(0.36, 0.35, 0.30) * (0.82 + 0.26 * blk);
-            c = mix(c, vec3(0.47, 0.45, 0.38) * (0.85 + 0.2 * blk), smoothstep(30.0, 150.0, hy));
+            // (Paler only high up — the pyramids' upper tiers over the canopy: a whole temple pale was the haze's own value at
+            //  800 m in the open.)
+            c = mix(c, vec3(0.47, 0.45, 0.38) * (0.85 + 0.2 * blk), smoothstep(90.0, 230.0, hy));
             c *= 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.07 + fcy, min(fract(cy), 1.0 - fract(cy)))) * (1.0 - smoothstep(0.4, 0.9, fcy));
             c *= mix(1.0, 1.2, smoothstep(0.7, 0.9, vWN.y));
             c *= 0.72 + 0.28 * mix(1.0, vnoise(vec2((vFogW.x - vFogW.z) * 0.05, vFogW.y * 0.02)), 1.0 - smoothstep(20.0, 90.0, hy));

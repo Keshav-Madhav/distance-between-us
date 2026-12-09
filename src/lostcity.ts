@@ -297,18 +297,25 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
     out.push(finish({ kind: 'gate', i, lat: off, x: gx, z: gz, yaw: Math.atan2(tx, tz), s: 1, cols, boxes }))
   }
   // The verge, where the canopy hid the city (round 2: 0–14 and 51–84 km read as MIST RIVER — the art critic): ruins
-  // 280–330 m out, just outside the field's ±220 m, each in its own clearing. The straight after the pyramids: wall stubs,
+  // at the forest's edge, just outside the field's ±220 m, each in its own clearing. The straight after the pyramids: wall stubs,
   // stelae, a second head; between the root gates the city wall's stubs along the way and stelae pairs.
-  for (const [zW, kind, lat, sc, yo] of [[51500, 'wall', -300, 1.4, Math.PI / 2], [52300, 'stela', 290, 2.0, 0], [53200, 'head', 310, 1.6, 0.3],
-    [55600, 'wall', 300, 1.3, Math.PI / 2], [56400, 'stela', -295, 2.0, 0], [57200, 'wall', -310, 1.4, Math.PI / 2]] as [number, RuinKind, number, number, number][])
+  // (At the forest's edge, ~262 m as on the 10–14 km straight: at 290–330 they stood behind the trunks, unseen.)
+  for (const [zW, kind, lat, sc, yo] of [[51500, 'wall', -262, 1.7, Math.PI / 2], [52300, 'stela', 258, 2.4, 0], [53200, 'head', 275, 1.8, 0.3],
+    [55600, 'wall', 262, 1.6, Math.PI / 2], [56400, 'stela', -258, 2.4, 0], [57200, 'wall', -262, 1.7, Math.PI / 2]] as [number, RuinKind, number, number, number][])
     put(kind, at(zW), lat, sc, yo, kind === 'stela' ? 'back' : 'line')
-  for (const zW of [61600, 62600, 66000, 67000]) for (const side of [-1, 1]) put('wall', at(zW), side * 305, 1.3, Math.PI / 2)
-  for (const zW of [63300, 67800]) for (const side of [-1, 1]) put('stela', at(zW), side * 285, 2.0, 0, 'back')
+  // (Between the root gates only on the side away from the next gate's offset: the field lines up for each gate's
+  //  opening ~4 km out, out to ~265 m on its side — a stela pair there took two rivals.)
+  for (const [zW, side] of [[61600, -1], [62600, -1], [66000, 1], [67000, 1]]) put('wall', at(zW), side * 262, 1.6, Math.PI / 2)
+  for (const [zW, side] of [[63300, -1], [67800, 1]]) put('stela', at(zW), side * 258, 2.4, 0, 'back')
+  // (Low walls and stelae at the forest's edge read as dark bars at best: temples, their combs over the canopy, near
+  //  faces ~270 m out.)
+  for (const [zW, lat] of [[52800, 330], [56000, -335], [63300, -330], [67800, 330]]) put('temple', at(zW), lat, 1.7)
   // The finish framed: a pair of stelae just outside its posts, facing the field.
   { const fz = c.pz[c.finishI]; for (const side of [-1, 1]) put('stela', at(fz), side * 395, 2.3, 0, 'back') }
   // The way out (70–84 km): a few walls and stelae, thinning. (480 m out: the field swings ~390 m wide in its bend at
   // a hard level.)
-  for (let zW = 70500; zW < 82000; zW += 1400 + r() * 1200) if (r() < 0.6) put(r() < 0.5 ? 'wall' : 'stela', at(zW), (r() < 0.5 ? -1 : 1) * (480 + r() * 70), 1.2 + r() * 0.4, (r() - 0.5) * 0.5)
+  // (640 m out: at IMPOSSIBLE the field swings 430–530 m wide in the bend — a rival clipped one at 531, spun and was lost.)
+  for (let zW = 70500; zW < 82000; zW += 1400 + r() * 1200) if (r() < 0.6) put(r() < 0.5 ? 'wall' : 'stela', at(zW), (r() < 0.5 ? -1 : 1) * (640 + r() * 70), 1.2 + r() * 0.4, (r() - 0.5) * 0.5)
   return out
 }
 
