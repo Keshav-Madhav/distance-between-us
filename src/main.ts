@@ -27,6 +27,7 @@ import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeBlobs, makeDiscs, makeHeads, makePlasma } from './airtrack'
 import { Airfield, Burners, Hulk } from './reentry'
+import { cfSnags } from './cfsnags'
 import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
 import { seracField, seracGeometry, seracProf } from './icefall'
@@ -2309,6 +2310,9 @@ const cfWisps = CFOREST ? (() => {
   return { m, mat }
 })() : null
 if (cfWisps) scene.add(cfWisps.m)
+// (And its snags leaning in over the corridor in the cloud — src/cfsnags.ts.)
+const cfSnagMesh = CFOREST ? cfSnags(course) : null
+if (cfSnagMesh) scene.add(cfSnagMesh)
 /** The slab's density along a ray from camera z to z1 — terrain.ts cfKAt, term for term (the lip's swell, the moss forest's
  *  waves): with a flat 1/340 the glow was ~0.24 too weak over the lip, ~0.14 too strong in the waves — the code critic. */
 const cfKJS = (z: number, z1: number): number => {

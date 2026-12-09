@@ -1,0 +1,86 @@
+// CLOUD FOREST (docs/CLOUDFOREST.md): the snags of the cloud forest — gnarled old trees at the corridor's edges inside the
+// cloud, 35–55 m tall, leaning in over the line so their drooping, moss-hung crowns loom out of the white overhead, one
+// every ~120 m a side. (In the cloud the stretch was empty: faint flat crowns at the frame's edges, nothing passing near —
+// the art critic, round 2.) Decoration: outside the gates (±270 m and more at their feet), their crowns 30 m and more over
+// the field; not solid.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Course } from './course'
+import { CF, groundH } from './terrain'
+import { patchStandard } from './shaders'
+
+function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
+  const gg = g.index ? g.toNonIndexed() : g
+  const n = gg.attributes.position.count, cc = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) { cc[i * 3] = c.r; cc[i * 3 + 1] = c.g; cc[i * 3 + 2] = c.b }
+  gg.setAttribute('color', new THREE.BufferAttribute(cc, 3))
+  if (gg.attributes.uv) gg.deleteAttribute('uv')
+  if (gg.attributes.normal) gg.deleteAttribute('normal')
+  return gg
+}
+
+/** One snag, unit height (y 0 → 1): a twisted trunk, three limbs, drooping crowns, moss streamers hanging under them. */
+function snagGeometry(): THREE.BufferGeometry {
+  const BARK = new THREE.Color(0.17, 0.14, 0.11), MOSS = new THREE.Color(0.11, 0.17, 0.07), HANG = new THREE.Color(0.4, 0.43, 0.24)
+  const parts: THREE.BufferGeometry[] = []
+  // The trunk in two kinked lengths.
+  parts.push(paint(new THREE.CylinderGeometry(0.03, 0.05, 0.55, 7).translate(0, 0.275, 0), BARK))
+  parts.push(paint(new THREE.CylinderGeometry(0.02, 0.032, 0.5, 7).rotateZ(0.18).translate(-0.04, 0.78, 0), BARK))
+  const crowns: [number, number, number, number][] = [[-0.09, 1.0, 0, 0.2]]
+  // Limbs out and up, each ending in a crown.
+  for (const [a, y, L] of [[0.4, 0.6, 0.32], [2.5, 0.7, 0.28], [4.4, 0.82, 0.24]] as [number, number, number][]) {
+    const dx = Math.cos(a), dz = Math.sin(a)
+    const limb = new THREE.CylinderGeometry(0.008, 0.016, L, 5).translate(0, L / 2, 0).rotateZ(-0.95).rotateY(-a).translate(0, y, 0)
+    parts.push(paint(limb, BARK))
+    crowns.push([dx * L * 0.8, y + L * 0.5, dz * L * 0.8, 0.13])
+  }
+  for (const [x, y, z, r] of crowns) {
+    // Drooping: squashed, hung low, two lobes.
+    parts.push(paint(new THREE.IcosahedronGeometry(r, 1).scale(1.1, 0.55, 1.1).translate(x, y, z), MOSS))
+    parts.push(paint(new THREE.IcosahedronGeometry(r * 0.7, 1).scale(1, 0.6, 1).translate(x + r * 0.5, y - r * 0.15, z - r * 0.3), MOSS))
+    // Moss streamers: thin hanging cards under the crown.
+    for (let k = 0; k < 5; k++) {
+      const t = (k / 5) * Math.PI * 2, rr = r * 0.75
+      const card = new THREE.PlaneGeometry(0.018, 0.16 + 0.06 * (k % 3)).translate(0, -0.08 - 0.03 * (k % 3), 0).rotateY(t)
+      parts.push(paint(card.translate(x + Math.cos(t) * rr, y - r * 0.2, z + Math.sin(t) * rr), HANG))
+    }
+  }
+  const g = mergeGeometries(parts)
+  g.computeVertexNormals()
+  return g
+}
+
+/** The snags along the stretch of the line inside the cloud. */
+export function cfSnags(course: Course): THREE.InstancedMesh | null {
+  const c = course
+  let sd = 3313
+  const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
+  const mats: THREE.Matrix4[] = []
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+  for (let i = c.startI; i < c.finishI; i += 3) {
+    const g0 = groundH(c.px[i], c.pz[i])
+    if (g0 < CF.base - 40 || g0 > CF.ceil - 60) continue
+    const [tx, tz] = c.tangent(i)
+    for (const side of [-1, 1]) {
+      if (rnd() < 0.15) continue
+      // (Bases just outside the gates, ±270–330 m, 35–55 m tall: at ±300–380 and 25–40 m they were small grey shapes on
+      //  the horizon.)
+      const lat = side * (270 + rnd() * 60), x = c.px[i] + tz * lat, z = c.pz[i] - tx * lat
+      const H = 35 + rnd() * 20
+      // Leaning in toward the line, 15–30°, about the line's own direction; turned at random about its own axis.
+      ax.set(tx, 0, tz)
+      q.setFromAxisAngle(ax, side * (0.35 + rnd() * 0.26))
+      q2.setFromAxisAngle(up, rnd() * Math.PI * 2)
+      q.multiply(q2)
+      m.compose(p.set(x, groundH(x, z) - 1.5, z), q, s.set(H, H, H))
+      mats.push(m.clone())
+    }
+  }
+  if (!mats.length) return null
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide })
+  patchStandard(mat)
+  const im = new THREE.InstancedMesh(snagGeometry(), mat, mats.length)
+  mats.forEach((mm, k) => im.setMatrixAt(k, mm))
+  im.computeBoundingSphere()
+  return im
+}
