@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import type { Course } from './course'
 import { SPACE_U } from './space'
 import { groundH } from './terrain'
+import { wreckageMeshes } from './reentry'
 
 /** A curtain of the aurora hung across the course: a tall wavy sheet, its bright fold the boost. */
 export interface Curtain {
@@ -17,8 +18,9 @@ export interface Curtain {
   /** The polyline index where it crosses. */
   i: number
 }
-/** A chunk of the broken station's ice. */
-export interface Chunk { x: number; y: number; z: number; r: number; i: number }
+/** A chunk of the broken station's ice — or (RE-ENTRY) one of its parts, solid as a capsule along its long axis `ax`:
+ *  half-length ha × r, radius hr × r (a sphere round a thin truss or a flat wing wrecked you on empty space). */
+export interface Chunk { x: number; y: number; z: number; r: number; i: number; ax?: [number, number, number]; ha?: number; hr?: number }
 
 const MAX_CURTAINS = 8
 
@@ -250,18 +252,34 @@ export class AirTrack {
         this.chunks.push({ x: c.px[i] - tz * lat, y: py[i] + up, z: c.pz[i] + tx * lat, r: close ? 60 + rnd() * 140 : 80 + rnd() * 320, i })
       }
     }
-    const ice = new THREE.IcosahedronGeometry(1, 1)
-    const pos = ice.attributes.position as THREE.BufferAttribute
-    // (Lumpy, not a ball: each vertex out or in a little, the same for every chunk — they turn, so it reads.)
-    for (let v = 0; v < pos.count; v++) { const kk = 0.78 + 0.44 * Math.abs(Math.sin(v * 12.9898) * 43758.5453 % 1); pos.setXYZ(v, pos.getX(v) * kk, pos.getY(v) * kk * 0.8, pos.getZ(v) * kk) }
-    ice.computeVertexNormals()
-    const chunkMesh = new THREE.InstancedMesh(ice, new THREE.MeshStandardMaterial({ color: 0xb9d4ee, roughness: 0.35, metalness: 0.05, emissive: 0x2a4a66, flatShading: true }), this.chunks.length)
-    this.chunks.forEach((h, j) => {
-      q.setFromEuler(new THREE.Euler(h.x * 0.0013, h.z * 0.0017, h.y * 0.0011))
-      chunkMesh.setMatrixAt(j, m.compose(p.set(h.x, h.y, h.z), q, s.set(h.r, h.r, h.r)))
-    })
-    chunkMesh.frustumCulled = false
-    this.group.add(chunkMesh)
+    // (RE-ENTRY: the station's own wreckage — truss, wings, modules — src/reentry.ts; AURORA keeps its ice.)
+    if (c.def.air?.model) {
+      const kindOf = (j: number) => { const h = Math.abs(Math.sin(j * 91.7) * 43758.5453) % 1; return h < 0.4 ? 0 : h < 0.7 ? 1 : 2 }
+      const nk: [number, number, number] = [0, 0, 0]
+      this.chunks.forEach((_, j) => nk[kindOf(j)]++)
+      const meshes = wreckageMeshes(nk), at: [number, number, number] = [0, 0, 0]
+      this.chunks.forEach((h, j) => {
+        const k = kindOf(j)
+        q.setFromEuler(new THREE.Euler(h.x * 0.0013, h.z * 0.0017, h.y * 0.0011))
+        meshes[k].setMatrixAt(at[k]++, m.compose(p.set(h.x, h.y, h.z), q, s.set(h.r, h.r, h.r)))
+        const ax = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
+        h.ax = [ax.x, ax.y, ax.z]; h.ha = k === 0 ? 0.95 : k === 1 ? 0.9 : 0.85; h.hr = k === 0 ? 0.18 : k === 1 ? 0.38 : 0.38
+      })
+      for (const im of meshes) { im.frustumCulled = false; this.group.add(im) }
+    } else {
+      const ice = new THREE.IcosahedronGeometry(1, 1)
+      const pos = ice.attributes.position as THREE.BufferAttribute
+      // (Lumpy, not a ball: each vertex out or in a little, the same for every chunk — they turn, so it reads.)
+      for (let v = 0; v < pos.count; v++) { const kk = 0.78 + 0.44 * Math.abs(Math.sin(v * 12.9898) * 43758.5453 % 1); pos.setXYZ(v, pos.getX(v) * kk, pos.getY(v) * kk * 0.8, pos.getZ(v) * kk) }
+      ice.computeVertexNormals()
+      const chunkMesh = new THREE.InstancedMesh(ice, new THREE.MeshStandardMaterial({ color: 0xb9d4ee, roughness: 0.35, metalness: 0.05, emissive: 0x2a4a66, flatShading: true }), this.chunks.length)
+      this.chunks.forEach((h, j) => {
+        q.setFromEuler(new THREE.Euler(h.x * 0.0013, h.z * 0.0017, h.y * 0.0011))
+        chunkMesh.setMatrixAt(j, m.compose(p.set(h.x, h.y, h.z), q, s.set(h.r, h.r, h.r)))
+      })
+      chunkMesh.frustumCulled = false
+      this.group.add(chunkMesh)
+    }
   }
 
   /** Light the rings: the next bright and pulsing, the one after dimmer, the finish gold, passed ones faint. */
@@ -351,7 +369,15 @@ export class AirTrack {
       // The closest point of the step's segment to the chunk.
       const ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z, L = ex * ex + ey * ey + ez * ez
       const u = L > 0 ? Math.min(1, Math.max(0, ((h.x - a.x) * ex + (h.y - a.y) * ey + (h.z - a.z) * ez) / L)) : 0
-      const dx = a.x + ex * u - h.x, dy = a.y + ey * u - h.y, dz = a.z + ez * u - h.z
+      let dx = a.x + ex * u - h.x, dy = a.y + ey * u - h.y, dz = a.z + ez * u - h.z
+      if (h.ax) {
+        // (A part: the distance from that point to its axis's segment.)
+        const t = Math.max(-h.ha! * h.r, Math.min(h.ha! * h.r, dx * h.ax[0] + dy * h.ax[1] + dz * h.ax[2]))
+        dx -= h.ax[0] * t; dy -= h.ax[1] * t; dz -= h.ax[2] * t
+        const rp = h.hr! * h.r + cr
+        if (dx * dx + dy * dy + dz * dz < rp * rp) return true
+        continue
+      }
       const rr = h.r * 0.85 + cr
       if (dx * dx + dy * dy + dz * dz < rr * rr) return true
     }

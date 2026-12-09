@@ -26,7 +26,7 @@ import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeDiscs, makeHeads, makePlasma } from './airtrack'
-import { Airfield, Burners } from './reentry'
+import { Airfield, Burners, Hulk } from './reentry'
 import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
 import { seracField, seracGeometry, seracProf } from './icefall'
@@ -2199,6 +2199,9 @@ if (burners) scene.add(burners.group)
 // (Its airfield: the runway's lights and its buildings — src/reentry.ts.)
 const airfield = course.def.id === 'reentry' ? new Airfield() : null
 if (airfield) scene.add(airfield.group)
+// (And the station's hulk over the deorbit — the 9–20 s of nothing near, the art critic.)
+const hulk = course.def.id === 'reentry' ? new Hulk(course, 90000) : null
+if (hulk) scene.add(hulk.group)
 if (airTrack) {
   scene.add(airTrack.group)
   race.air = airTrack
@@ -5973,8 +5976,9 @@ function frame(now: number): void {
   course.update(mode === 'race' ? me.next : -1, time, false)
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.rho, realDt, camera.position)
-  burners?.update(mode === 'race' ? race.clock : null)
+  burners?.update(mode === 'race' ? race.clock : null, time)
   airfield?.update(time, camera.position)
+  hulk?.update(mode === 'race' ? race.clock : time)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
   // closes, and the whiteout when it takes you.
   // (LAST TRAIN: the same bar, veil and shaking for its train — no cloud, no mirror.)
