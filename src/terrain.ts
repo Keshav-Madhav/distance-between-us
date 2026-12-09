@@ -1499,10 +1499,11 @@ const LIGHTS: Record<string, Light> = {
   // ICEFALL: its own light — alpenglow, the sun just over the ridges from the other side, the snow rose and the sky
   // above it violet (it shared FROSTLINE's and the two read as one place — the world critic).
   alpenglow: { zenith: [0.012, 0.014, 0.06], horizon: [0.3, 0.2, 0.36], haze: [0.95, 0.55, 0.6], sunDir: [-0.72, 0.05, -0.69], fogK: 0.00007, sunCol: [1.75, 0.9, 0.78], tint: [0.95, 0.84, 0.95] },
-  // RE-ENTRY: its own dawn, low — the sun ~7° up, ~50° to the right of the run, so the mesas throw long shadows across
+  // RE-ENTRY: its own dawn, low — the sun ~7° up, ~73° to the right of the run, so the mesas throw long shadows across
   // the line; an orange haze, a deep sky overhead. (It shared CANYON RUN's dawn, ~19° up: low down a hazy late morning —
-  // the art critic. Ahead, ~27° off, its glare sat over the runway and bleached the craft.)
-  reentry: { zenith: [0.05, 0.16, 0.5], horizon: [0.75, 0.6, 0.55], haze: [1.0, 0.62, 0.38], sunDir: [-0.78, 0.12, 0.62], fogK: 0.00006, sunCol: [2.4, 1.55, 0.95], tint: [1.03, 0.93, 0.85] },
+  // the art critic. Ahead, ~27° off, its glare sat over the runway and bleached the craft; at ~50° the S-bends swung it
+  // into view and it washed out half the frame.)
+  reentry: { zenith: [0.05, 0.16, 0.5], horizon: [0.75, 0.6, 0.55], haze: [1.0, 0.62, 0.38], sunDir: [-0.95, 0.12, 0.29], fogK: 0.00006, sunCol: [2.4, 1.55, 0.95], tint: [1.03, 0.93, 0.85] },
   // Canyon Run: dawn — cool blue-pink sky, a low sun from the east, rose light on the rock.
   dawn: { zenith: [0.07, 0.24, 0.68], horizon: [0.6, 0.7, 0.9], haze: [0.96, 0.8, 0.72], sunDir: [-0.7, 0.32, 0.65], fogK: 0.000068, sunCol: [2.4, 2.05, 1.75], tint: [1.0, 0.94, 0.9] },
   dusk: { zenith: [0.05, 0.17, 0.52], horizon: [0.55, 0.62, 0.82], haze: [0.96, 0.66, 0.48], sunDir: [-0.66, 0.24, -0.73], fogK: 0.000072, sunCol: [2.35, 1.8, 1.3], tint: [1.0, 0.9, 0.8] },

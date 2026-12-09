@@ -919,6 +919,30 @@ if (BIOME !== 'desert' && BIOME !== 'city') {
   //  line — the code critic.)
   world.addHeroes(heroes.filter((h) => !(canyon && canyon.covers(h.x, h.z, h.r)) && !(MOUNTAIN && offMassif(h.x, h.z, h.r)) && !(inRuin && inRuin(h.x, h.z, h.r)) && !(course.def.flood && course.distance(h.x, h.z) <= course.def.clearance! + h.r)))
 }
+// RE-ENTRY low over the mesas (docs/REENTRY.md): its own set pieces beside the line — tall buttes in pairs framing the low
+// arches just past each, and two mesas walling the arch at 264 km, the field threading between them. (An open plain with
+// buttes 0.4–1.5 km off read as empty: "busy, close to things" wasn't met low down — the art critic.) Solid, as every rock
+// below 30 km: kept ~60 m outside the arches, where the field flies inside them.
+if (course.def.id === 'reentry') {
+  let sd = 77101
+  const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
+  const L: Parameters<typeof world.addHeroes>[0] = []
+  const at = (z: number, lat: number, o: Omit<(typeof L)[number], 'x' | 'z'>) => {
+    let i = course.startI
+    while (i < course.finishI && course.pz[i] < z) i++
+    const [tx, tz] = course.tangent(i)
+    L.push({ x: course.px[i] + tz * lat, z: course.pz[i] - tx * lat, ...o })
+  }
+  for (const cp of course.cps) {
+    if (cp.z < 255000 || cp.z > 277000) continue
+    if (Math.abs(cp.z - 264000) < 500) {
+      for (const s of [-1, 1]) at(cp.z, s * (cp.half + 60 + 280), { r: 280, h: 160 + rnd() * 30, kind: 'mesa', v: Math.floor(rnd() * 3.999), yaw: rnd() * 6.28, sink: 0.1 })
+      continue
+    }
+    for (const s of [-1, 1]) { const r = 70 + rnd() * 40; at(cp.z + 120 + rnd() * 80, s * (cp.half + 80 + r), { r, h: 150 + rnd() * 100, kind: 'butte', v: Math.floor(rnd() * 2.999), yaw: rnd() * 6.28, tilt: (rnd() - 0.5) * 0.3, sink: 0.05 }) }
+  }
+  world.addHeroes(L)
+}
 scene.add(world.group)
 // Near-field scatter: harmless ground clutter round the camera (pebbles, grass, scrub, mounds, vents, flags).
 // (Its placement pass needs float render targets: WebGL2 with EXT_color_buffer_float, nearly every GPU.)

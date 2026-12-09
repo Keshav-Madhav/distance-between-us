@@ -1035,7 +1035,9 @@ export const REENTRY_DEF: CourseDef = {
   air: { alt: RE_ALT, ringR: 2500, ringAt: RE_RING, iceU: [0.04, 0.24], model: REENTRY_AIR },
   gateHalf: 2500,
   gateEvery: 64000,
-  gatesAt: [25000, 50000, 75000, 95000, 115000, 135000, 155000, 175000, 195000, 212000, 228000, 242000, 252000, 258000, 264000, 270000, 276000],
+  // (Metres along the line. The last on the straight final, ~4 km before the threshold: at 276 it sat in the bend onto
+  //  the final, the field cut it wide — three to five missed it a race.)
+  gatesAt: [25000, 50000, 75000, 95000, 115000, 135000, 155000, 175000, 195000, 212000, 228000, 242000, 252000, 258000, 264000, 270000, 279500],
   // (Mesas and buttes beside the line low down: none within 400 m of it.)
   clearance: 400,
   jumps: [],
