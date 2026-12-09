@@ -4,10 +4,76 @@
 // World.near hook here), and shafts of sun slanting down through gaps in the roof.
 import * as THREE from 'three'
 import { GI, giLineX, groundH, MOUND_U, SKY_GLSL, SUN_DIR, WORLD_FADE } from './terrain'
+import { FBMT_GLSL, NOISE_TEX } from './shaders'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Obstacle } from './world'
 
 const rngOf = (seed: number) => { let s = seed * 48271 + 11; return () => ((s = (s * 16807) % 2147483647) / 2147483647) }
 const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+
+/** The vault's backing: a dark leaf-roof over the nave just above the boughs' tips, so the sky shows only through a
+ *  few big ragged windows — where the shafts come down through it on the line, and over each fallen giant — not through
+ *  hundreds of slivers between the boughs' facets, which swept across the top of the frame like breaking glass (the art
+ *  critic, round 2). In 4 km chunks, culled whole. `first`: the first rank (the boughs' trunks). */
+export function vaultBacking(scene: THREE.Scene, first: Giant[], spots: [number, number, number][]): void {
+  const sun = new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize()
+  const STEP = 200, HW = 560, CH = 4000, NL = 8
+  const roofY = (z: number): number => {
+    let mh = Infinity
+    for (const t of first) if (Math.abs(t.z - z) < 700) mh = Math.min(mh, t.h)
+    return groundH(giLineX(z), z) + (mh === Infinity ? 300 : 0.75 * mh) + 40
+  }
+  // The windows: [x, z, half along, half across] — where each shaft on the line meets the roof, and over each log.
+  const wins: THREE.Vector4[] = []
+  for (const [x, z, w] of spots) {
+    if (Math.abs(x - giLineX(z)) > 320) continue
+    const Y = roofY(z) - groundH(x, z)
+    wins.push(new THREE.Vector4(x + (sun.x / sun.y) * Y, z + (sun.z / sun.y) * Y, 90 + w * 0.8, 60 + w * 0.5))
+  }
+  for (const [lz] of GI.logs) wins.push(new THREE.Vector4(giLineX(lz), lz, 130, 110))
+  for (let z0 = GI.span[0]; z0 < GI.span[1]; z0 += CH) {
+    const z1 = Math.min(GI.span[1], z0 + CH), nz = Math.max(1, Math.round((z1 - z0) / STEP))
+    const pos: number[] = [], uv: number[] = [], idx: number[] = []
+    for (let j = 0; j <= nz; j++) {
+      const z = z0 + ((z1 - z0) * j) / nz, cx = giLineX(z), y = roofY(z)
+      for (let k = 0; k <= NL; k++) {
+        const u = k / NL, lat = (u * 2 - 1) * HW
+        // (Sagging a little toward the middle — no flat ceiling.)
+        pos.push(cx + lat, y - 25 * (1 - (u * 2 - 1) ** 2), z); uv.push(u, j / nz)
+      }
+    }
+    for (let j = 0; j < nz; j++) for (let k = 0; k < NL; k++) { const a = j * (NL + 1) + k, b = a + NL + 1; idx.push(a, b, a + 1, a + 1, b, b + 1) }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)
+    g.computeBoundingSphere()
+    const mine = wins.filter((w) => w.y > z0 - 400 && w.y < z1 + 400).slice(0, 16)
+    while (mine.length < 16) mine.push(new THREE.Vector4(0, -1e9, 1, 1))
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: { uWin: { value: mine }, tNoise: { value: NOISE_TEX }, ...MOUND_U, ...WORLD_FADE },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv; varying vec3 vW;
+        void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: /* glsl */ `
+        ${SKY_GLSL}
+        ${FBMT_GLSL}
+        uniform vec4 uWin[16];
+        varying vec2 vUv; varying vec3 vW;
+        void main() {
+          // Ragged leafy edges in world space (no screen dither to shimmer): the windows, and its sides under the crowns.
+          float n = fbmT(vW.xz * 0.012 + 3.0);
+          float open = 0.0;
+          for (int i = 0; i < 16; i++) { vec2 d = (vW.xz - uWin[i].xy) / uWin[i].zw; open = max(open, 1.0 - smoothstep(0.7, 1.0, length(d) + 0.35 * (n - 0.5))); }
+          float side = smoothstep(0.82, 1.0, abs(vUv.x * 2.0 - 1.0) + 0.25 * (n - 0.5));
+          if (max(open, side) > 0.5) discard;
+          vec3 c = vec3(0.035, 0.06, 0.04) * (0.8 + 0.4 * fbmT(vW.xz * 0.004 + 9.0));
+          gl_FragColor = vec4(applyFog(c, vW), 1.0);
+        }`,
+    })
+    const m = new THREE.Mesh(g, mat)
+    scene.add(m)
+  }
+}
 
 /** A giant's trunk of unit foot radius and unit height (y 0…1; its foot sunk by the caller): a column tapering to
  *  0.45, its foot flared into buttresses, deep vertical furrows in its bark. Red-brown bark, the furrows dark, moss
@@ -90,10 +156,12 @@ export function logGeometry(): THREE.BufferGeometry {
   const pos: number[] = [], col: number[] = []
   const prof = (k: number) => { const v = -1.8 + (3.6 * k) / N; return [v, Math.exp(-v * v)] }
   const bark = (k: number, i: number, y: number) => {
-    const g = Math.abs(Math.sin(k * 2.3 + i * 0.7)) * 0.5 + 0.5 * Math.abs(Math.sin(k * 5.1))
-    const moss = sm(0.82, 0.97, y)
-    const c = [0.4 - 0.18 * g, 0.2 - 0.09 * g, 0.12 - 0.05 * g]
-    return [c[0] + (0.2 - c[0]) * moss, c[1] + (0.32 - c[1]) * moss, c[2] + (0.1 - c[2]) * moss]
+    // (Broad, low-contrast bark — fine furrows across the way strobed at Mach 7 — under a bright moss crest, a green bar
+    //  across the dark floor: the old dark crest read as maroon clay — the art critic, round 2.)
+    const g = 0.5 + 0.5 * Math.sin(k * 0.6 + i * 0.35)
+    const moss = sm(0.75, 0.95, y)
+    const c = [0.36 - 0.08 * g, 0.18 - 0.04 * g, 0.1 - 0.02 * g]
+    return [c[0] + (0.3 - c[0]) * moss, c[1] + (0.45 - c[1]) * moss, c[2] + (0.12 - c[2]) * moss]
   }
   for (let i = 0; i < LEN; i++)
     for (let k = 0; k < N; k++) {
@@ -120,11 +188,62 @@ export function logGeometry(): THREE.BufferGeometry {
   return g
 }
 
+/** A fallen giant's trunk beyond the ridge it is half-buried in where it crosses the line: a true cylinder (radius `r`)
+ *  running out `len` m along +x from x 0, ending in its root plate (`root`) or its snapped top — so the berm reads as
+ *  a tree from kilometres off (the art critic, round 2: the logs were clay ramps, no end ever seen). Non-solid: past the
+ *  nave's solid giants. */
+export function fallenEndGeometry(len: number, r: number, root: boolean, seed: number): THREE.BufferGeometry {
+  const rnd = rngOf(seed)
+  const parts: THREE.BufferGeometry[] = []
+  const paint = (g: THREE.BufferGeometry, f: (x: number, y: number, z: number, ny: number) => [number, number, number]) => {
+    const n = g.index ? g.toNonIndexed() : g
+    n.computeVertexNormals()
+    const P = n.attributes.position, N = n.attributes.normal, C: number[] = []
+    for (let i = 0; i < P.count; i++) C.push(...f(P.getX(i), P.getY(i), P.getZ(i), N.getY(i)))
+    n.setAttribute('color', new THREE.Float32BufferAttribute(C, 3))
+    if (n.attributes.uv) n.deleteAttribute('uv')
+    parts.push(n)
+  }
+  const bark = (x: number, _y: number, _z: number, ny: number): [number, number, number] => {
+    const m = sm(0.45, 0.85, ny), g = 0.5 + 0.5 * Math.sin(x * 0.02)
+    return [0.34 - 0.06 * g + (0.3 - 0.34) * m, 0.17 - 0.03 * g + (0.45 - 0.17) * m, 0.1 + (0.12 - 0.1) * m]
+  }
+  const trunk = new THREE.CylinderGeometry(r * (root ? 1.05 : 0.8), r, len, 16, 6, true)
+  trunk.rotateZ(-Math.PI / 2).translate(len / 2, r * 0.75, 0)
+  paint(trunk, bark)
+  if (root) {
+    // The root plate: a wall of earth and roots torn up with it, and roots splaying from its rim.
+    const rp = r * 3.6
+    const plate = new THREE.CylinderGeometry(rp, rp * 0.85, 10, 18, 1, false)
+    plate.rotateZ(-Math.PI / 2).translate(len + 5, rp * 0.55, 0)
+    paint(plate, (_x, y) => { const t = 0.85 + 0.15 * Math.sin(y * 0.3); return [0.25 * t, 0.17 * t, 0.1 * t] })
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2 + rnd() * 0.4, L = rp * (0.6 + rnd() * 0.5)
+      const rt = new THREE.ConeGeometry(r * 0.28, L, 6)
+      rt.rotateZ(-Math.PI / 2).rotateX(a).translate(len + 10 + L * 0.35, rp * 0.55 + Math.sin(a) * rp * 0.9, Math.cos(a) * rp * 0.9)
+      paint(rt, () => [0.3, 0.2, 0.12])
+    }
+  } else {
+    // The snapped top: pale splinters, jagged.
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2, L = r * (1.2 + rnd() * 2.2)
+      const sp = new THREE.ConeGeometry(r * 0.32, L, 4)
+      sp.rotateZ(-Math.PI / 2).translate(len + L / 2 - 2, r * 0.75 + Math.sin(a) * r * 0.55, Math.cos(a) * r * 0.55)
+      paint(sp, () => [0.75, 0.6, 0.4])
+    }
+  }
+  const g = mergeGeometries(parts)!
+  g.computeBoundingSphere()
+  return g
+}
+
 /** The hollow giant: a 3/4 shell of unit radius along x (−1…1), open below, its bark outside, its inside charred black
  *  and dark heartwood, smooth. */
 export function hollowGeometry(): THREE.BufferGeometry {
-  const SIDES = 40, LEN = 16
+  const SIDES = 40, LEN = 32
   const pos: number[] = [], col: number[] = []
+  const [hz0, hz1] = GI.hollow, HL = hz1 - hz0
+  const mixC = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
   const a0 = -0.25 * Math.PI, a1 = 1.25 * Math.PI
   const pt = (a: number, u: number, rr: number) => [u, Math.sin(a) * rr, Math.cos(a) * rr]
   for (let i = 0; i < LEN; i++)
@@ -135,12 +254,33 @@ export function hollowGeometry(): THREE.BufferGeometry {
       const g = 0.5 + 0.5 * Math.abs(Math.sin(k * 3.3 + i * 0.9))
       const c = [0.42 - 0.16 * g, 0.21 - 0.08 * g, 0.12 - 0.04 * g]
       for (const q of [0, 2, 1, 1, 2, 3]) { pos.push(...v[q]); col.push(...c) }
-      // Inside: charred, ember-dark wood (a fire hollowed it), in streaks along it.
+      // Inside: charred, ember-dark wood (a fire hollowed it), in streaks along it — but unburnt heartwood for its first
+      // ~150 m from each mouth, an ember band where the burn begins, char by ~300 m: dark, then glowing, then black (charred
+      // from the rim, the mouth read as a solid dome with a mouse-hole — the art critic, round 2).
       const w = [pt(b0, u0, 0.88), pt(b0, u1, 0.88), pt(b1, u0, 0.88), pt(b1, u1, 0.88)]
       const ch = 0.5 + 0.5 * Math.sin(k * 1.9 + i * 0.3)
-      const ci = [0.07 + 0.1 * ch, 0.05 + 0.05 * ch, 0.04 + 0.03 * ch]
-      for (const q of [0, 1, 2, 1, 3, 2]) { pos.push(...w[q]); col.push(...ci) }
+      const char = [0.07 + 0.1 * ch, 0.05 + 0.05 * ch, 0.04 + 0.03 * ch]
+      const cIn = (u: number) => {
+        const dEnd = (1 - Math.abs(u)) * HL / 2
+        const heart = [0.45 * (0.85 + 0.15 * ch), 0.28 * (0.85 + 0.15 * ch), 0.16]
+        const ember = [0.55, 0.2, 0.06]
+        return dEnd < 150 ? mixC(heart, ember, sm(100, 150, dEnd)) : mixC(ember, char, sm(150, 300, dEnd))
+      }
+      const c0 = cIn(u0), c1 = cIn(u1)
+      const cw = [c0, c1, c0, c1]
+      for (const q of [0, 1, 2, 1, 3, 2]) { pos.push(...w[q]); col.push(...cw[q]) }
     }
+  // The cut faces at each mouth: pale sapwood, banded in growth rings, so the opening is outlined in a bright ring.
+  for (const u of [-1, 1]) for (let k = 0; k < SIDES; k++) {
+    const b0 = a0 + ((a1 - a0) * k) / SIDES, b1 = a0 + ((a1 - a0) * (k + 1)) / SIDES
+    for (let j = 0; j < 4; j++) {
+      const r0 = 0.88 + (0.12 * j) / 4, r1 = 0.88 + (0.12 * (j + 1)) / 4
+      const tone = 0.85 + 0.15 * Math.sin(((r0 + r1) / 2) * 90)
+      const c = j === 3 ? [0.4, 0.22, 0.12] : [0.66 * tone, 0.46 * tone, 0.28 * tone]
+      const v = [pt(b0, u, r0), pt(b0, u, r1), pt(b1, u, r0), pt(b1, u, r1)]
+      for (const q of u > 0 ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3]) { pos.push(...v[q]); col.push(...c) }
+    }
+  }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
@@ -238,7 +378,8 @@ export class Shafts {
   readonly mesh: THREE.InstancedMesh
   readonly spots: [number, number, number][] = []
   private readonly mat: THREE.ShaderMaterial
-  constructor(scene: THREE.Scene, seed: number) {
+  /** `extra`: beams placed on purpose (x, z) — one on each fallen giant's crossing. */
+  constructor(scene: THREE.Scene, seed: number, extra: [number, number][] = []) {
     const r = rngOf(seed + 101)
     const g = new THREE.PlaneGeometry(1, 1, 1, 8)
     g.translate(0, 0.5, 0)
@@ -255,6 +396,12 @@ export class Shafts {
       const m = new THREE.Matrix4()
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sun)
       m.compose(new THREE.Vector3(x, gy, z), q, new THREE.Vector3(w, len, 1))
+      list.push(m)
+      this.spots.push([x, z, w * 0.9])
+    }
+    for (const [x, z] of extra) {
+      const gy = groundH(x, z), w = 120, len = 330 / sun.y
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, gy, z), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sun), new THREE.Vector3(w, len, 1))
       list.push(m)
       this.spots.push([x, z, w * 0.9])
     }

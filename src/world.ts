@@ -288,6 +288,10 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
         // (YAKOU's star is under the horizon, always: nothing.)
         #elif defined(BIOME_ICE)
         c += vec3(1.0, 0.75, 0.6) * (smoothstep(0.99955, 0.9998, s) * 12.0 + pow(s, 900.0) * 2.0 + pow(s, 30.0) * 0.15 + pow(s, 4.0) * 0.05);
+        #elif defined(GIANTS)
+        // (GIANTS: under the roof the disc and its halo a tenth — peeking through the vault's gaps frame by frame, bloomed,
+        //  it flashed the whole screen ~18 times a race; the shafts carry the sun there — the art critic, round 2.)
+        c += vec3(1.0, 0.9, 0.75) * (smoothstep(0.99955, 0.9998, s) * 40.0 + pow(s, 900.0) * 4.0 + (pow(s, 30.0) * 0.4 + pow(s, 4.0) * 0.1) * 0.45) * mix(0.1, 1.0, smoothstep(0.34, 1.0, uSunK));
         #else
         c += vec3(1.0, 0.9, 0.75) * (smoothstep(0.99955, 0.9998, s) * 40.0 + pow(s, 900.0) * 4.0 + (pow(s, 30.0) * 0.4 + pow(s, 4.0) * 0.1) * ${BIOME === 'forest' ? '0.45' : '1.0'});
         #endif
@@ -2147,6 +2151,16 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
           water *= 0.85 + 0.15 * fbmT(p * 0.01 + vec2(uTime * 0.03, 0.0));
           water += vec3(0.9, 0.85, 0.7) * pow(max(dot(Rw, SUN_DIR), 0.0), 160.0) * 1.2 * SUNK;
+          #ifdef GIANTS
+          // (Under the grove: dark teal-brown with the roof's green in it, gold only where a shaft lands — bright blue sky
+          //  under a black roof, the brightest thing low in the frame — the art critic, round 2.)
+          {
+            float gW = smoothstep(${(GI.span[0] - 1200).toFixed(1)}, ${GI.span[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${GI.span[1].toFixed(1)}, ${(GI.span[1] + 1200).toFixed(1)}, p.y)) * (1.0 - smoothstep(2200.0, 3000.0, abs(p.x - giLineXG(p.y))));
+            vec3 gw = mix(vec3(0.04, 0.07, 0.06), vec3(0.05, 0.08, 0.05), fr) * mix(0.5, 1.0, DAYK);
+            gw += vec3(0.9, 0.7, 0.35) * giShaftG(p) * (0.25 + 0.5 * fr);
+            water = mix(water, gw, gW);
+          }
+          #endif
           col = mix(col, water, w);
         }
         #ifdef BIOME_JUNGLE
@@ -3464,6 +3478,21 @@ export class World {
     return this.crustM
   }
   private crustM: THREE.MeshStandardMaterial | null = null
+  /** GIANTS' hollow giant: its wood glowing a little of its own (the mouth's pale cut face, the heartwood, the ember
+   *  band) — inside, out of the sun and under the roof, any colour read as pure black (the art critic, round 2). */
+  hollowMat(): THREE.MeshStandardMaterial {
+    if (!this.hollowM) {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true, side: THREE.DoubleSide })
+      patchStandard(m, { shadow: true, detail: true })
+      patchLodDither(m)
+      const prev = m.onBeforeCompile
+      m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.35;') }
+      m.customProgramCacheKey = () => 'giants-hollow'
+      this.hollowM = m
+    }
+    return this.hollowM
+  }
+  private hollowM: THREE.MeshStandardMaterial | null = null
   seracMat(): THREE.MeshStandardMaterial {
     if (!this.seracM) {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, flatShading: true })

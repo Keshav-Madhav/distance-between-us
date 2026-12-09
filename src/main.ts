@@ -42,7 +42,7 @@ import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
-import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf } from './giants'
+import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, vaultBacking, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
@@ -665,14 +665,32 @@ if (course.def.mountain) {
     la.push(lx, lz, half * 1.2, H)
   }
   world.addDecor(logGeometry(), lm, la, world.crustMat())
+  // ...and each one's trunk beyond its ridge, out into the grove: its root plate on one side, its snapped top on the other.
+  {
+    const rootM: THREE.Matrix4[] = [], topM: THREE.Matrix4[] = [], rootA: number[] = [], topA: number[] = []
+    GI.logs.forEach(([lz, , half], k) => {
+      const lx = giLineX(lz)
+      for (const sd of [-1, 1]) {
+        const ex = lx + sd * half * 0.9, isRoot = (k % 2 === 0) === (sd > 0)
+        const m = new THREE.Matrix4().compose(v3.set(ex, groundH(ex, lz) - 6, lz), q.setFromAxisAngle(up, sd > 0 ? 0 : Math.PI), sc.set(1, 1, 1))
+        ;(isRoot ? rootM : topM).push(m); (isRoot ? rootA : topA).push(ex + sd * 250, lz, 320, 160)
+      }
+    })
+    world.addDecor(fallenEndGeometry(430, 22, true, 5), rootM, rootA, world.crustMat())
+    world.addDecor(fallenEndGeometry(430, 22, false, 9), topM, topA, world.crustMat())
+  }
   // The hollow giant: along the line, its floor the ground, its walls solid (hollowNear).
   {
     const [z0, z1, R] = GI.hollow, zc = (z0 + z1) / 2, xc = giLineX(zc), dx = giLineX(z1) - giLineX(z0)
     q.setFromAxisAngle(up, -Math.PI / 2 + Math.atan2(dx, z1 - z0))
-    world.addDecor(hollowGeometry(), [new THREE.Matrix4().compose(v3.set(xc, groundH(xc, zc), zc), q, sc.set((z1 - z0) / 2, R / 0.88, R / 0.88))], [xc, zc, (z1 - z0) * 0.6, R], world.chimneyMat(true))
+    world.addDecor(hollowGeometry(), [new THREE.Matrix4().compose(v3.set(xc, groundH(xc, zc), zc), q, sc.set((z1 - z0) / 2, R / 0.88, R / 0.88))], [xc, zc, (z1 - z0) * 0.6, R], world.hollowMat())
     world.ruinsNear = (x, z, y, range, out, n) => hollowNear(x, z, y, range, out, n, world.courseOn)
   }
-  groveShafts = new Shafts(scene, courseDef.seed)
+  // (A beam on each fallen giant's crossing, on purpose: it glows as a gold bar from 2–3 km — round 2.)
+  groveShafts = new Shafts(scene, courseDef.seed, GI.logs.map(([lz]) => [giLineX(lz), lz]))
+  // (A pool of light on the floor just inside each of the hollow's mouths: inside it read as pure black — round 2.)
+  for (const hz of [GI.hollow[0] + 70, GI.hollow[1] - 70]) groveShafts.spots.push([giLineX(hz), hz, 70])
+  vaultBacking(scene, grove.filter((t) => t.solid && Math.abs(t.x - giLineX(t.z)) < 520), groveShafts.spots)
 } else if (BALLOONS) {
   // DAWN BALLOONS (src/balloons.ts): the balloons by the race clock; the ones standing near the line solid till they lift
   // (racing only).
@@ -6669,7 +6687,8 @@ function frame(now: number): void {
   // (In vacuum the sun is a disc, not a halo; looking at it, less again — the grey veil.)
   // (ORBIT: less as the star fills the view — its surface bloomed before the exposure could stop down for it, and up
   //  close the screen was white.)
-  post.bloom.strength = CFG.post.bloom * (1 - 0.45 * space.vac) * (1 - 0.35 * space.vac * SPACE_U.uSunView.value) * (system ? 1 - 0.95 * Math.min(1, sysCover * 8) : 1)
+  // (GIANTS: under the roof the bloom down with the sun — what peeked through a gap bloomed over the whole frame.)
+  post.bloom.strength = CFG.post.bloom * (1 - 0.45 * space.vac) * (1 - 0.35 * space.vac * SPACE_U.uSunView.value) * (system ? 1 - 0.95 * Math.min(1, sysCover * 8) : 1) * (GIANTS ? 0.45 + 0.55 * MOUND_U.uSunK.value : 1)
   world.ground.uCloudOff.value.copy((world.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff.value)
   post.bloom.threshold = CFG.post.bloomThreshold
   const onGrid = mode === 'race' && race.state === 'grid'

@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import { refined, swapLater } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
-import { BIOME, CF, CFOREST, CRATER_U, DAYK, MOUND_U, MOUNTAIN_PAGE, SU, SULPH, TERRAIN_GLSL } from './terrain'
+import { BIOME, CF, CFOREST, CRATER_U, DAYK, GI, GIANTS, MOUND_U, MOUNTAIN_PAGE, SU, SULPH, TERRAIN_GLSL } from './terrain'
 
 /** A prop's shape; `low`, a lighter one for LOW (setLow). */
 type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry }
@@ -376,7 +376,7 @@ export class Scatter {
       uK3: { value: new THREE.Vector4(noEdge ? 1 : 0, wornClear ? 1 : 0, river ? 1 : BIOME === 'ice' ? 2 : 0, k.far ? 1 : 0) },
       // near part (0 none, 1 the refined near ring, 2 a solid kind's main field: skips that ring), bigger lens clearance at speed
       // …, CLOUD FOREST: a broadleaf kind (none past the treeline — jungle ferns on the moor over the cloud sea)
-      uK4: { value: new THREE.Vector4(near ? 1 : SOLID.has(k.name) && !k.glow ? 2 : 0, BIGNEAR(k) ? 1 : 0, CFOREST && CF_BROADLEAF.has(k.name) ? 1 : 0, SULPH && !SU_BASIN.has(k.name) ? 1 : 0) },
+      uK4: { value: new THREE.Vector4(near ? 1 : SOLID.has(k.name) && !k.glow ? 2 : 0, BIGNEAR(k) ? 1 : 0, CFOREST && CF_BROADLEAF.has(k.name) ? 1 : 0, (SULPH && !SU_BASIN.has(k.name)) || (GIANTS && k.name === 'lily') ? 1 : 0) },
     }
     // (Its row in the placement texture: the kind's own; a near twin shares its kind's.)
     if (!near) {
@@ -470,6 +470,9 @@ vec3 scPos; float scS; float scA; float scT;`
         #endif
         #ifdef REENTRY
         scS *= 1.0 - step(0.05, reRunwayW(xz)); // (RE-ENTRY: nothing on the runway)
+        #endif
+        #ifdef GIANTS
+        if (uK4.w > 0.5) scS *= 1.0 - step(0.05, (smoothstep(${(GI.span[0] - 1200).toFixed(1)}, ${GI.span[0].toFixed(1)}, xz.y) * (1.0 - smoothstep(${GI.span[1].toFixed(1)}, ${(GI.span[1] + 1200).toFixed(1)}, xz.y)) * (1.0 - smoothstep(2200.0, 3000.0, abs(xz.x - giLineXG(xz.y)))))); // (GIANTS: no lily pads under the grove's roof — round 2)
         #endif
         #ifdef SULPH
         // (SULPHUR SPRINGS: nothing on its lakes; in its basin only its own kinds.)
@@ -607,6 +610,9 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             #endif
             #ifdef CFOREST
             if (K4.z > 0.5) keep *= 1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, gy); // (no ferns on the moor)
+            #endif
+            #ifdef GIANTS
+            if (K4.w > 0.5) keep *= 1.0 - step(0.05, (smoothstep(${(GI.span[0] - 1200).toFixed(1)}, ${GI.span[0].toFixed(1)}, xz.y) * (1.0 - smoothstep(${GI.span[1].toFixed(1)}, ${(GI.span[1] + 1200).toFixed(1)}, xz.y)) * (1.0 - smoothstep(2200.0, 3000.0, abs(xz.x - giLineXG(xz.y))))));
             #endif
             #ifdef SULPH
             { float t = suTG(xz); keep *= step(gSuDepth, -0.3) * (K4.w > 0.5 ? step(1.05, t) : 1.0) * (1.0 - step(0.58, t) * step(t, 1.0) * step(xz.y, ${(SU.cz - 5000).toFixed(1)})); } // (none on the lakes or the stair; the basin's own kinds)
