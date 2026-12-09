@@ -87,3 +87,31 @@ reflections always overcast, the map fogged. What changed:
   puddles over the cloud (the shader's noise runs above the JS twin: "1 in 50" was a third of the moor).
 - **Reflections:** a second environment map from over the cloud, swapped as the camera crosses its top. **The map:**
   every patched material takes `uMapView` (and the sun's share), so it is drawn clear.
+
+## Round 2 (critics, 2026-12-09)
+
+Art critic: 5/10 — the break itself works (solid white at the lip, the sky opening as you leave the ground), the overcast
+honest; but the cloud stretch empty, the sea at the break a blank cream floor, the summit a desert (sand-rippled tan dune,
+tan pyramids), the reveal spent in the moss forest, rivals unreadable in the white. Code critic: everything clean at every
+level — but the jumps optional (7 of 20 launched at NORMAL, none 120 m or more off the line; the solved lines skipped
+them: round 1's fix never worked), gate 12 missed by 6 of 9 at IMPOSSIBLE, the glow's strength not the fog's. What changed:
+
+- **The jumps:** each a level crest across the corridor, seven mounds a radius apart (CourseDef `jumpRow`); just launched,
+  the crest under you lands you only at the hull's floor (player.ts `LAUNCH`, CourseDef `sureLaunch` — CLOUD FOREST only:
+  elsewhere it would move every solved line). Every racer launches both jumps at NORMAL (1.5–1.95 s, 80–126 m up), the
+  winner 38.75 s, 0 wrecks or misses. Re-solved: IDEAL 23.77 s, ROGUE 23.18 s (both jumps), AI −0.27 (winner 39.07).
+- **Gate 12** (in the first jump's flight, where the line turns) 420 m half (CourseDef `wideGates`): IMPOSSIBLE misses 9 → 5.
+- **In the white:** snags 35–55 m leaning in over the corridor (src/cfsnags.ts) — moss crowns and streamers, looming
+  silhouettes; ~300 wisps streaming past, thickest in the waves; the canopy's clearing ±290 m; rivals a soft blob of
+  their own colour (normal-blended, as strong as the shader's own fog on them, 12 m toward the eye); amber edge beacons
+  with a strobe running on toward the next gate (billboards: as point sprites they were never seen).
+- **The reveal kept for the break:** inside the slab, rays looking up take its full depth and more near its top.
+- **The sea:** its top ~60 m lower past the lip (you fly out over it); low billows near the line, full over the col; a
+  hard gold/lilac terminator, long self-shadows from the 9° sun, turrets, a 25 m broken shore; clear air over the cloud.
+- **Over the cloud:** an olive and tawny moor, lichen-grey tors, no sand ripples; the island peaks grey-green rock in strata
+  with dark forest skirts into the sea. The sun ~48° off +z (at 30° it sat on the last gates and the finish).
+- **Under it:** the ceiling's bellies (darken only: bright seams lit the puddles in reflection), a fine octave near the base;
+  a wet clay track; more of the overcast's light; no puddles near the top.
+- **Still open:** moss cushions, tree ferns and logs on the corridor floor; the spur's flanks (see down into the valleys);
+  the treeline fringe; the near sea at the lip still hazy; karst pinnacles; the FREE ROAM sea's rim; the post-finish
+  hitch while the next course boots (generic).
