@@ -5925,6 +5925,9 @@ function frame(now: number): void {
     fcam.lift = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 20000, 80000) : 0
     // An ORBIT race: the view widens with orbital speed, and the air's heat buffets it.
     fcam.orbit = mode === 'race' && race.isAir
+    // (RE-ENTRY: by how steep the fall is — ~10° under it, up to 20° — so through the 45–50° deorbit and dive the planet's
+    //  limb comes into the top of the frame; a fixed 9° still stared down into the blur.)
+    fcam.bias = fcam.orbit && flight.airModel ? THREE.MathUtils.clamp(-Math.asin(THREE.MathUtils.clamp(flight.vel.y / Math.max(1, flight.speed), -1, 1)) - 0.17, 0, 0.35) * THREE.MathUtils.smoothstep(flight.agl, 15000, 25000) : 0
     // (Climbing out of a world the lens narrows from 60 to 300 km up, so the system's handover — 1,500 km up either
     //  way — finds the same lens, and falling into a world it opens again as the air begins.)
     fcam.space = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 60000, 300000) : 0

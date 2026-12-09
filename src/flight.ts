@@ -781,6 +781,10 @@ export class FlightCam {
   private liftS = 0
   /** An ORBIT race: the field of view follows orbital speed (Mach 16 → 38), not the air's Mach 1 → 5. */
   orbit = false
+  /** RE-ENTRY high up: the view tilted this far (rad) above the craft's travel — nosed down through the deorbit and the
+   *  dive it stared straight down into the planet's blur; tilted, the limb stays in frame (the art critic). */
+  bias = 0
+  private biasS = 0
   /** Free space (ORBIT's system, 0 … 1): Mach means nothing there, so the view stays a calm lens — it followed Mach,
    *  and any cruise opened it to 98-104°: the star and the worlds shrank to specks and the star stretched into an
    *  oval toward the screen's edge. `warp` (0 … 1, the cruise building) widens it a little. */
@@ -808,6 +812,8 @@ export class FlightCam {
     else this.omS.set(0, 0, 0)
     _lead.crossVectors(this.omS, fwd).multiplyScalar(FlightCam.LEAD)
     const wantFwd = _wf.copy(fwd).add(_lead).normalize()
+    this.biasS = this.init ? this.biasS + (this.bias - this.biasS) * (1 - Math.exp(-dt * 1.2)) : this.bias
+    if (this.biasS > 1e-3) wantFwd.addScaledVector(UP_REF, Math.tan(this.biasS)).normalize()
     const wantBack = _wb.copy(fwd).addScaledVector(_lead, 1.1).multiplyScalar(0.7).addScaledVector(vdir, 0.3).normalize()
     // The view's up: the world's, taking a little of the craft's roll — and all of it when the craft
     // goes past vertical (through a loop the world's up would flip the view).
