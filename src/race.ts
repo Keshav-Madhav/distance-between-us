@@ -1268,7 +1268,7 @@ export class Race {
     //  arches only: on the orbit's 5 km rings the nearer aim moved the field into the wreckage.)
     let jl = j
     if (c.def.air?.ringAt && r.next < this.K - 2 && c.cps[r.next].half < 1000) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) jl = ri }
-    const t = c.tangent(jl), tx = t[0], tz = t[1]
+    const t = c.tangent(j), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
     // slow wander of its own — not a fixed slot ("always flying in the same formations", 2026-11-30).
     const k0 = THREE.MathUtils.smoothstep(this.clock, 2, 16), ph = r.skill * 37.7 + r.name.charCodeAt(0) * 0.61
@@ -1315,7 +1315,15 @@ export class Race {
     let ty = py[j] + ly
     // (Down to 20 m over the ground for the small rings — the runway's arch — else 40.)
     if (perRing) { const g = groundH(c.px[j] - tz * lx, c.pz[j] + tx * lx), agl = py[j] - g; ty = Math.max(g + (R < 250 ? 20 : 40), py[j] + THREE.MathUtils.clamp(ly, -0.4 * agl, 0.6 * agl)) }
-    _aim.set(c.px[jl] - tz * lx, ty, c.pz[jl] + tx * lx)
+    _aim.set(c.px[j] - tz * lx, ty, c.pz[j] + tx * lx)
+    // (The low arch's own place across, the slope to the far point kept: its height scaled by the nearer distance, and never
+    //  under 40 m over the ground there. Height taken whole from the far point with the arch's place, the aim sat kilometres
+    //  under ring 11 in the dive (every rival missed it) and into the ground under the low arches.)
+    if (jl !== j) {
+      const tl = c.tangent(jl), ax = c.px[jl] - tl[1] * lx, az = c.pz[jl] + tl[0] * lx
+      const dj = Math.max(1, hyp(_aim.x - f.pos.x, _aim.z - f.pos.z)), dr = hyp(ax - f.pos.x, az - f.pos.z)
+      _aim.set(ax, Math.max(groundH(ax, az) + 40, f.pos.y + (ty - f.pos.y) * Math.min(1, dr / dj)), az)
+    }
     // The ice ahead (the next ~4 s): the first chunk the path toward the aim would meet — that path carried on
     // past the aim — and the pilot aims beside it instead, on the side the path already passes it, until it is
     // by. (Nudging the far aim point off it turned the nose too little, too late: a rival flying its lane into
