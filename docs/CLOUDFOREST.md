@@ -157,3 +157,22 @@ the new gate 12, it rained over the cloud, and the doubled sand wisps overflowed
   - the orange exhaust pool, the most saturated thing in the cloud;
   - snags not solid where ROGUE runs;
   - the post-finish hitch.
+
+## Round 3b (art critic, 2026-12-10)
+
+Art critic: 5/10 (round 3: 5.5) — no sky blink, no bands over the landing ridge, smooth slab fog on the ground, the giant
+snags loom; but the cloud sea had never been drawn from above (its faces pointed down and were culled: the "cream floor"
+was the slab's fog on the ground), round 3's fade over eye height flattened every heap to the horizon (the far ranges a
+skyline), the wisps cut into shelves by the ground and one-frame grey veils ~6 a second, the col a milky haze with crowns
+floating in it, the beacons gold half-domes. What changed:
+
+- **The sea faces up**, drawn from above at last: softer light, every term under 1; under the ground within ~500 m of the
+  line where the ground comes near it (it buried the landing ridge's foot); full over the col; the col's billows off the
+  line. Its fade over eye height only in the cap's window round the camera. LOW: no shadow march or fine lumps (the
+  visible sea ≈ +3% of a SwiftShader frame at the col).
+- **Wisps:** 600 of 15–60 m, clear of the ground and faded into it, gone as they grow large in view and out of the path
+  ahead, alpha ≤ 0.35, nearer the fog's grey, gone above the top. Deterministic 60 fps through the moss forest: 3
+  lower-half jumps over 8 (max 13), was 15 of 30–60.
+- **Beacons** lifted clear of the ground, core under 1 (no bloom streak), off above the cloud's top.
+- **Still open:** the far ranges' ring sunk under the sea (S3); the moor and the peaks (S4); the break's sunrise (S5); the
+  giant snags as discs on a pole (S2); the strobe not reading as a running light.

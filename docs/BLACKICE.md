@@ -133,3 +133,29 @@ collided 24–79 m before their ice, the smoke pool full all race on the ice wor
 - **Still open:** bubbles never seen in play; the storm flat for 24 km before the corona; the islets as teal gems; the
   mirror doubling the shock rings; cracks keyed to your own progress (fast runs meet them behind); AVALANCHE's serac
   towers still the circle profile.
+
+## Round 3 (critics, 2026-12-10)
+
+Art critic: 6/10 (round 2: 5) — round 2's scratch bars, tan wedge and warp tunnel gone, the storm builds, the flight off
+ridge 1 the best floor in the game; but the mirror drew see-through things as black boxes (a slab in every gate, squares
+round every mote, a straight grey band across the lake), a fresh crack along the view a blocky neon band, every crack broke
+1.3–3 km behind the leader, the ridges a pale-blue pool floor (luma 52 → 98), the thruster pool five times the ice. Code
+critic: IMPOSSIBLE's 1.3× steps strode over the ridges' launch and the rivals that never flew took the podium; the islets
+still a circle (31–62 m of wall) and the profile helper wrong for their seed. What changed:
+
+- **The mirror** draws only the course and the crafts besides the kept world (as FLASH FLOOD's): no fx, shock rings or race
+  line in the ice. Additive course and craft materials no longer write alpha (the boxes).
+- **Cracks:** a crack's width from its own footprint across it (fwidth of the distance), its light never past 1, dimmer far
+  off. Each breaks by the followed racer's own progress — across ones 0.9–2 km ahead, alongside ones 200–600 m —
+  re-derived every frame (restores and seeks agree). On the pack's pace no medal run saw one break ahead.
+- **Ridges:** dark glassy plates, each its own mirror (a mosaic of black and aurora), the seams white fractures.
+- **Thruster pool** a third on BLACK ICE; the sand wisps small, faint ice dust (snowball bokeh on the mirror).
+- **Play:** an IMPOSSIBLE rival on a crest course also tests its step's midpoint for the launch: 10/10 at both ridges,
+  winner 15.95 s. seracProfOf searches from corner 0's own angle; the islets on it (6–8 m of wall, 2–5 m into). The last
+  gate 320 m wide. Finished rivals ease apart (parked ≥ 9 m apart, was 0.7–2.7). The in-air tip goes 0.3 s after landing.
+- **Behind the results** (every course): the next course's boot compiles a few objects at a time and waits 1.5 s for the
+  card (600–900 ms frames on HIGH).
+- **Lines** unchanged: IDEAL 21.15, ROGUE 20.75 replay exactly. NORMAL 34.97 (1.65×), levels as before.
+- **Still open:** the corona still a white starburst and mirrored as one (art SHOULD 6); the old cracks double chalk lines
+  near and rivers from the air; the islets as teal gems; no bubbles; snow and motes living mostly behind the camera (L4);
+  crack-tip flares per drawn frame (L5); THE CORONA flown over by the fastest runs.
