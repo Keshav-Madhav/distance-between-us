@@ -1263,11 +1263,12 @@ export class Race {
     const j = Math.min(n - 1, i + Math.round(ahead / 40))
     // (RE-ENTRY: within ~1.5 s of a low arch, aimed across at the arch itself, not past it — the chord to a point 3–7 km on
     //  cut ring 16's edge off the S-bend at 0.99 of its half: the code critic, round 3. Across only, the height still from
-    //  the far point: aimed at the arch in height too the chord dipped to 3 m over the ground. Not the last arch before the
-    //  finish, 550 m off the runway's axis: aimed at, the field crossed the finish up to 357 m wide — round 3b. The low
+    //  the far point: aimed at the arch in height too the chord dipped to 3 m over the ground. The last arch before the finish
+    //  too (left out, the field cut it at 1.14 of its half): 550 m off the runway's axis, the field once crossed the finish
+    //  up to 357 m wide after it — the final's landing assist (drive) brings them in now — round 3b. The low
     //  arches only: on the orbit's 5 km rings the nearer aim moved the field into the wreckage.)
     let jl = j
-    if (c.def.air?.ringAt && r.next < this.K - 2 && c.cps[r.next].half < 1000) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) jl = ri }
+    if (c.def.air?.ringAt && r.next < this.K - 1 && c.cps[r.next].half < 1000) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) jl = ri }
     const t = c.tangent(j), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
     // slow wander of its own — not a fixed slot ("always flying in the same formations", 2026-11-30).
@@ -1338,18 +1339,6 @@ export class Race {
         if (u <= 0 || u >= hu) continue
         const dx = f.pos.x + ex * u - h.x, dy = f.pos.y + ey * u - h.y, dz = f.pos.z + ez * u - h.z
         if (dx * dx + dy * dy + dz * dz < (h.r + 300) ** 2) { hit = h; hu = u; sx = dx; sy = dy; sz = dz }
-      }
-      // (And along where it's actually going, the next 1.5 s: dodging what lay on the path to its aim, a rival's velocity
-      //  carried it into a drum 55° off that path — level −2's wreck at 38.8 km: the code critic, round 3b.)
-      if (!hit) {
-        const vx = f.vel.x * 1.5, vy = f.vel.y * 1.5, vz = f.vel.z * 1.5, V = vx * vx + vy * vy + vz * vz
-        if (V > 0) for (const h of this.air.chunks) {
-          if (h.i < i - 3 || h.i > i + reach) continue
-          const u = ((h.x - f.pos.x) * vx + (h.y - f.pos.y) * vy + (h.z - f.pos.z) * vz) / V
-          if (u <= 0 || u >= 1 || u >= hu) continue
-          const dx = f.pos.x + vx * u - h.x, dy = f.pos.y + vy * u - h.y, dz = f.pos.z + vz * u - h.z
-          if (dx * dx + dy * dy + dz * dz < (h.r + 150) ** 2) { hit = h; hu = u; sx = dx; sy = dy; sz = dz }
-        }
       }
       if (hit) {
         // (Dead on: round it over the top — any side will do, the same one every time.)
