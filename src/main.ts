@@ -6330,9 +6330,9 @@ function frame(now: number): void {
         const e = resetE(), r = S[q + 3]
         e.x = S[q] + (Math.random() - 0.5) * r; e.y = S[q + 1] + (Math.random() - 0.5) * r; e.z = S[q + 2] + (Math.random() - 0.5) * r
         e.vx = 0; e.vy = 6; e.vz = 0
-        e.life = 3.2 + Math.random(); e.size0 = r * 0.9; e.size1 = r * 3.2
-        const k = 0.16 + Math.random() * 0.06
-        e.r = k; e.g = k * 0.95; e.b = k * 0.9; e.a = 0.7
+        e.life = 3.2 + Math.random(); e.size0 = r * 1.4; e.size1 = r * 4.5
+        const k = 0.08 + Math.random() * 0.05
+        e.r = k; e.g = k * 0.95; e.b = k * 0.9; e.a = 0.9
         fx.smoke.emit(e)
       }
     }
