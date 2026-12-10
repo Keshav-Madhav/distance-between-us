@@ -3842,6 +3842,7 @@ function startRace(): void {
   damageFlash = 0
   slowmoT = 0
   wrongT = offT = 0; heatAhead = false
+  if (machDim) { machDim = false; ($('#mach') as HTMLElement).style.opacity = '' }
   $('#title').classList.add('hide')
   $('#over').classList.add('hide')
   document.body.classList.toggle('world-lava', BIOME === 'lava'); document.body.classList.add('playing', 'racing')
@@ -5584,6 +5585,7 @@ function ambN(per60: number, dt: number): number {
   return n
 }
 const flameS = new WeakMap<Player, number>()
+let machDim = false
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (The weather in the air round you — rain, snow, pollen, embers — stays down in the air.)
   const airLow = mode !== 'free' || p.pos.y - groundH(p.pos.x, p.pos.z) < 3000
@@ -6271,6 +6273,14 @@ function frame(now: number): void {
     project(proj.copy(flight.pos).addScaledVector(flight.fwd, 800))
     // (A kill's bigger X: the scale its class gave, now that the transform is written here.)
     const hm = $('#hitmark'); moveTo(hm, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight, hm.classList.contains('kill') ? ' scale(1.4)' : '')
+    // (RE-ENTRY: the Mach readout dimmed while your craft sits on it — nosed down through the burn the chase view puts the
+    //  craft at the bottom of the frame, the digits over its engines — the art critic, round 3.)
+    if (course.def.air?.model) {
+      project(proj.copy(renderPos))
+      const sx = (proj.x * 0.5 + 0.5) * innerWidth, sy = (-proj.y * 0.5 + 0.5) * innerHeight
+      const on = proj.z < 1 && Math.abs(sx - innerWidth / 2) < 170 && sy > innerHeight * 0.985 - 74 - 150
+      if (machDim !== on) { machDim = on; ($('#mach') as HTMLElement).style.opacity = on ? '0.5' : '' }
+    }
   } else {
     cam.holdCrash = (mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)
     // (LOST CITY's court, 44.5–49.5 km: the speed FOV's top at 75° — ~90° with the camera's Mach and boost terms — eased:
