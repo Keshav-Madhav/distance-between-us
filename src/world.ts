@@ -2909,7 +2909,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
  * (A flat ring with a texture until round 1: from 10–100 m over it a lake, a salt flat, a hard waterline round every
  * island — the art critic.)
  */
-function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
+function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number }): THREE.Mesh {
   // A polar grid round the camera, its rings closer in near the middle (r ∝ i²): ~110 m apart at 2 km, ~500 at 20 km.
   const NR = 160, NA = 288, pos: number[] = [], idx: number[] = []
   for (let i = 0; i <= NR; i++) {
@@ -2918,7 +2918,11 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
   }
   for (let i = 0; i < NR; i++) for (let a = 0; a < NA; a++) {
     const a1 = (a + 1) % NA, v00 = i * NA + a, v01 = i * NA + a1, v10 = (i + 1) * NA + a, v11 = (i + 1) * NA + a1
-    idx.push(v00, v10, v01, v01, v10, v11)
+    // (Facing up: wound v00 v10 v01 its faces pointed down, and front-faced, seen from above every one was culled — the
+    //  sea had never been drawn from over it, only the undersides of heaps over the eye: the "cream floor" was the slab's
+    //  fog on the ground, the round-3 blink a heap's underside — the art critic, round 3b. From inside a heap its faces
+    //  are culled, so no ceiling.)
+    idx.push(v00, v01, v10, v01, v11, v10)
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -2927,7 +2931,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uCloudOff: cloudOff, tNoise: { value: NOISE_TEX }, uAlt: { value: 0 }, uDeck: { value: 0 }, ...WORLD_FADE, ...MOUND_U },
+    uniforms: { uCloudOff: cloudOff, tNoise: { value: NOISE_TEX }, uAlt: { value: 0 }, uDeck: { value: 0 }, uSeaQ: detail ?? { value: 1 }, ...WORLD_FADE, ...MOUND_U },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       ${FBMT_GLSL}
@@ -2944,7 +2948,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vec2 m = q + uCloudOff * 0.3;
         float b = fbmT(m * 0.00085 + 3.0) * 0.65 + fbmT(m * 0.0019 + 7.0) * 0.35;
         float bil = smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
-        float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
+        float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y)) * smoothstep(300.0, 600.0, dl);
         float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
         float h = bil * mix(38.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
         h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
@@ -2963,9 +2967,16 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         //  art critic, round 3.)
         { float cap = cameraPosition.y - 30.0, kc = 1.0 - smoothstep(300.0, 900.0, r), hh = max(15.0 - abs(w.y - cap), 0.0) / 15.0;
           w.y = mix(w.y, min(w.y, cap) - hh * hh * 15.0 * 0.25, kc); }
+        float gh = groundH(w.xz);
+        // (Within ~500 m of the line, where the ground comes within ~40 m of it, under the ground: drawn at last, the sea
+        //  buried the summit ridge's foot where the field comes down — round 3b.)
+        { float kl = 1.0 - smoothstep(300.0, 500.0, abs(w.x - cfLineXG(w.z)));
+          w.y = mix(w.y, min(w.y, gh - 6.0), kl * (1.0 - smoothstep(25.0, 45.0, w.y - gh))); }
         // The shore: thin where the ground comes up to it (the sea laps the flanks, never a cut line).
-        // (Over 25 m, broken by noise — over 110 m the sea never filled the col: round 2.)
-        vShore = smoothstep(0.0, 25.0 + 30.0 * fbmT(w.xz * 0.004 + 1.3), w.y - groundH(w.xz));
+        // (Over 25 m, broken by noise — over 110 m the sea never filled the col: round 2. Over the col over 20 m: full of
+        //  cloud, not a milky haze with the crowns showing through — round 3b.)
+        float colS = smoothstep(57500.0, 57800.0, w.z) * (1.0 - smoothstep(59600.0, 60000.0, w.z));
+        vShore = smoothstep(0.0, mix(25.0 + 30.0 * fbmT(w.xz * 0.004 + 1.3), 20.0, colS), w.y - gh);
         vW = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
@@ -2974,6 +2985,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
       ${FBMT_GLSL}
       uniform vec2 uCloudOff;
       uniform float uDeck;
+      uniform float uSeaQ;
       varying vec3 vW;
       varying vec3 vN;
       varying float vShore;
@@ -2986,7 +2998,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vec2 m = q + uCloudOff * 0.3;
         float b = fbmT(m * 0.00085 + 3.0) * 0.65 + fbmT(m * 0.0019 + 7.0) * 0.35;
         float bil = smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
-        float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
+        float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y)) * smoothstep(300.0, 600.0, dl);
         float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
         float h = bil * mix(38.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
         h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
@@ -2998,30 +3010,39 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         float r = length(vW.xz - cameraPosition.xz);
         vec2 m = vW.xz + uCloudOff * 0.3;
         // Small lumps in the light (too small for the grid): the noise's slope tips the normal.
-        float f0 = fbmT(m * 0.0052 + 2.0), fx = fbmT((m + vec2(25.0, 0.0)) * 0.0052 + 2.0), fz = fbmT((m + vec2(0.0, 25.0)) * 0.0052 + 2.0);
-        // (Stronger: billows 25 m over a kilometre are near level, and under a 9° sun every one lit the same — a cream floor,
-        //  luminance 189–228: the art critic, round 3.)
-        vec3 n = normalize(vN + vec3(f0 - fx, 0.0, f0 - fz) * 20.0 * (1.0 - smoothstep(3000.0, 9000.0, r)));
+        // (Not on LOW, nor the fine turrets below: drawn at last, the sea covers half the screen over the col.)
+        vec3 n = vN;
+        if (uSeaQ > 0.25) {
+          float f0 = fbmT(m * 0.0052 + 2.0), fx = fbmT((m + vec2(25.0, 0.0)) * 0.0052 + 2.0), fz = fbmT((m + vec2(0.0, 25.0)) * 0.0052 + 2.0);
+          // (Stronger: billows 25 m over a kilometre are near level, and under a 9° sun every one lit the same — a cream
+          //  floor, luminance 189–228: the art critic, round 3.)
+          n = normalize(vN + vec3(f0 - fx, 0.0, f0 - fz) * 20.0 * (1.0 - smoothstep(3000.0, 9000.0, r)));
+        }
         vec3 vd = normalize(vW - cameraPosition);
         // Lit by the low sun: gold where a billow faces it, lilac in the shade behind (wrapped — the cloud is lit
         // through, never black), the sky's blue-white on the tops.
         // (A harder terminator, a lilac-blue shade and a gold lit side, and long shadows: the sun 9° up, each heap's cast
         //  across the sea — 4 steps toward the sun through seaH. Washed to cream, luminance 195–224 over the whole lower half
         //  — round 2.)
-        float lit = smoothstep(-0.02, 0.26, dot(n, SUN_DIR));
-        if (r < 12000.0) {
+        // (Softer, and every term under 1: drawn at last it was two-tone camouflage, its lit side past 1 under bloom — round 3b.)
+        float lit = smoothstep(-0.15, 0.35, dot(n, SUN_DIR));
+        // (Not on LOW: drawn at last, the march runs over a third of the screen.)
+        if (r < 12000.0 && uSeaQ > 0.25) {
           vec2 sd = normalize(SUN_DIR.xz); float tn = SUN_DIR.y / max(length(SUN_DIR.xz), 1e-3), h0 = vW.y - ${CF.ceil.toFixed(1)};
-          for (int k = 1; k <= 4; k++) { float dd = 120.0 * float(k * k); if (seaH(vW.xz + sd * dd, r) - h0 > dd * tn + 6.0) { lit *= 0.35; break; } }
+          for (int k = 1; k <= 4; k++) { float dd = 120.0 * float(k * k); if (seaH(vW.xz + sd * dd, r) - h0 > dd * tn + 6.0) { lit *= 0.6; break; } }
         }
         vec3 base = cfCloudCol(${(CF.ceil + 100).toFixed(1)}, vd);
-        vec3 col = base * mix(vec3(0.42, 0.43, 0.62), vec3(1.25, 0.95, 0.62), lit);
-        col += vec3(0.55, 0.28, 0.08) * pow(max(dot(n, SUN_DIR), 0.0), 2.0) * 0.4 * lit;
+        vec3 col = base * mix(vec3(0.57, 0.62, 0.86), vec3(0.96, 0.97, 0.88), lit);
+        col += vec3(0.55, 0.28, 0.08) * pow(max(dot(n, SUN_DIR), 0.0), 2.0) * 0.25 * lit;
         // (Fine turrets on the near sea, gold-tipped.)
-        col *= 0.9 + 0.16 * fbmT(m * 0.0009 + 7.0) + 0.1 * (fbmT(m * 0.011 + 4.0) - 0.5) * (1.0 - smoothstep(800.0, 4000.0, r));
+        col *= 0.9 + 0.16 * fbmT(m * 0.0009 + 7.0) + (uSeaQ > 0.25 ? 0.1 * (fbmT(m * 0.011 + 4.0) - 0.5) * (1.0 - smoothstep(800.0, 4000.0, r)) : 0.0);
+        col = min(col, vec3(1.0));
         col = mix(col, applyFog(col, vW), 0.3 + 0.7 * smoothstep(15000.0, 40000.0, r));
         // (Only once you are out of its top: from inside or under it the slab's own fog is the cloud.)
-        float a = 0.96 * uDeck * vShore * (1.0 - smoothstep(30000.0, 40000.0, r)) * smoothstep(${(CF.ceil - 40).toFixed(1)}, ${(CF.ceil + 5).toFixed(1)}, cameraPosition.y);
-        a *= 1.0 - smoothstep(cameraPosition.y - 25.0, cameraPosition.y - 5.0, vW.y);
+        float a = 0.96 * uDeck * vShore * (1.0 - smoothstep(30000.0, 40000.0, r)) * smoothstep(cfCeil() - 40.0, cfCeil() + 5.0, cameraPosition.y);
+        // (Only in the cap's window round the camera: everywhere, every heap over eye height out to the horizon was gone at
+        //  the reveal, and the far ranges stood over a flat sea as a pale skyline — the art critic, round 3b.)
+        a *= 1.0 - smoothstep(cameraPosition.y - 25.0, cameraPosition.y - 5.0, vW.y) * (1.0 - smoothstep(300.0, 900.0, r));
         gl_FragColor = vec4(col, a);
       }`,
   })
@@ -3716,7 +3737,7 @@ export class World {
       this.mapGround = mesh
       this.group.add(mesh)
     }
-    this.deck = (CFOREST ? cfCloudSea : cloudDeck)((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 })
+    this.deck = CFOREST ? cfCloudSea((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 }, this.ground.uDetail) : cloudDeck((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 })
     this.group.add(this.deck)
     if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
     // YAKOU: the city stands instead of the painted ranges and the pebbles.

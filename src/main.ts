@@ -6,7 +6,7 @@ import { CityTrains, type RaceTrain } from './citytrain'
 import '@fontsource/chakra-petch/400.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
-import { DETAIL_U, patchStandard } from './shaders'
+import { DETAIL_U, patchStandard, WORLD_GLSL } from './shaders'
 import { Canyon, WATER_T } from './canyon'
 import { startLand, startMountain } from './landjob'
 import { AVA_SHAPE } from './avashape'
@@ -2347,21 +2347,28 @@ const cfBeacons = CFOREST ? (() => {
   const mat = new THREE.ShaderMaterial({
     // (Normal-blended: additive amber on the cloud's white stayed white.)
     transparent: true, depthWrite: false,
-    uniforms: { uT: { value: 0 } },
+    uniforms: { uT: { value: 0 }, uTop: { value: CF.ceil } },
     vertexShader: /* glsl */ `
-      attribute vec4 aP; uniform float uT; varying float vA; varying vec2 vQ;
+      attribute vec4 aP; uniform float uT, uTop; varying float vA; varying vec2 vQ;
       void main() {
         vec4 mv = viewMatrix * vec4(aP.xyz, 1.0); float d = max(1.0, -mv.z);
         float pulse = pow(0.5 + 0.5 * sin(aP.w * 0.5 - uT * 14.0), 10.0);
-        vA = (0.55 + 0.9 * pulse) * exp(-d / 1600.0);
+        // (Off once you are out of the cloud's top: from over it they glowed up through the col's cloud and stood on the
+        //  sunlit ridge as gold half-domes — round 3b.)
+        vA = (0.55 + 0.9 * pulse) * exp(-d / 1600.0) * (1.0 - smoothstep(uTop - 40.0, uTop + 15.0, cameraPosition.y));
         // (3× the size within ~250 m, eased back by 600 m.)
-        mv.xy += position.xy * max(6.0, d * 0.009) * mix(3.0, 1.0, smoothstep(250.0, 600.0, d)) * (1.0 + 0.4 * pulse);
+        float sz = max(6.0, d * 0.009) * mix(3.0, 1.0, smoothstep(250.0, 600.0, d)) * (1.0 + 0.4 * pulse);
+        // (Lifted clear of the ground by most of their size: centred 4 m up, the ground cut each into a half-dome — "golden
+        //  igloos".)
+        mv = viewMatrix * vec4(aP.xyz + vec3(0.0, max(0.0, 0.75 * sz - 4.0), 0.0), 1.0);
+        mv.xy += position.xy * sz;
         vQ = position.xy;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       varying float vA; varying vec2 vQ;
-      void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; gl_FragColor = vec4(mix(vec3(1.0, 0.5, 0.08), vec3(1.4, 1.0, 0.5), exp(-r * 8.0)), min(1.0, vA) * exp(-r * 2.5)); }`,
+      // (Its core under 1: past it, under bloom, a horizontal streak across the frame.)
+      void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; gl_FragColor = vec4(mix(vec3(1.0, 0.5, 0.08), vec3(1.0, 0.82, 0.45), exp(-r * 8.0)), min(1.0, vA) * exp(-r * 2.5) * (1.0 - smoothstep(0.6, 1.0, r))); }`,
   })
   const pts = new THREE.Mesh(g, mat)
   pts.frustumCulled = false; pts.renderOrder = 5
@@ -2372,20 +2379,23 @@ if (cfBeacons) scene.add(cfBeacons.pts)
 // moss forest's waves stand — streaming past at Mach 7 (round 2: nothing passed near in the white; the waves read as the
 // horizon dimming, not walls).
 const cfWisps = CFOREST ? (() => {
-  const N = 450, g = new THREE.InstancedBufferGeometry()
+  // (600 of 15–60 m, was 450 of 30–120: at Mach 7.8 a 288 m quad 60 m off crossed the near fade in a frame or two and
+  //  washed the whole screen grey for one frame, ~6 a second — the art critic, round 3b.)
+  const N = 600, g = new THREE.InstancedBufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3))
   g.setIndex([0, 1, 2, 2, 1, 3])
   let sd = 9137
   const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
   const a = new Float32Array(N * 4)
-  for (let k = 0; k < N; k++) { a[k * 4] = rnd(); a[k * 4 + 1] = rnd(); a[k * 4 + 2] = rnd(); a[k * 4 + 3] = 30 + 90 * rnd() * rnd() }
+  for (let k = 0; k < N; k++) { a[k * 4] = rnd(); a[k * 4 + 1] = rnd(); a[k * 4 + 2] = rnd(); a[k * 4 + 3] = 15 + 45 * rnd() * rnd() }
   g.setAttribute('aS', new THREE.InstancedBufferAttribute(a, 4))
   g.instanceCount = N
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { uT: { value: 0 }, uTop: { value: CF.ceil } },
+    uniforms: { uT: { value: 0 }, uTop: { value: CF.ceil }, ...WORLD_FADE, ...MOUND_U },
     vertexShader: /* glsl */ `
-      attribute vec4 aS; uniform float uT, uTop; varying vec2 vQ; varying float vA; varying float vY;
+      ${WORLD_GLSL}
+      attribute vec4 aS; uniform float uT, uTop; varying vec2 vQ; varying float vA; varying float vY; varying float vClr;
       void main() {
         // (A tall box, 500 m, its centre 60 m under the eye, and faded toward every face: in a 150 m box, where the ground
         //  fell away below its floor the layer of wisps in front of it ended — a straight edge across the ground, and the
@@ -2394,33 +2404,47 @@ const cfWisps = CFOREST ? (() => {
         vec3 fr = fract(aS.xyz - (cameraPosition + vec3(0.0, -60.0, 0.0)) / box);
         vec3 c = cameraPosition + vec3(0.0, -60.0, 0.0) + (fr - 0.5) * box;
         vec3 fe = smoothstep(vec3(0.0), vec3(0.15), fr) * (1.0 - smoothstep(vec3(0.85), vec3(1.0), fr));
+        // (Clear of the ground: centres down at it, the ground cut every quad along a line — straight shelves and blocks
+        //  on the ground all through the cloud: the art critic, round 3b.)
+        float W = aS.w;
+        c.y = max(c.y, groundH(c.xz) + 0.8 * W);
         // In the slab only, and thickest in the waves' thick parts (terrain.ts cfKAt's wave by z, 600 m).
         // (Out of it as you leave its top — the wisps are for being inside the white: from just over the top, present only
         //  where the ground fell under it, they drew the top's contour on the ridge as a hard line — and thinning over
         //  ~180 m under the top, as the slab's own fog does now — round 3.)
-        float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(uTop - 180.0, uTop, c.y)) * (1.0 - smoothstep(uTop - 40.0, uTop + 15.0, cameraPosition.y));
+        float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(uTop - 180.0, uTop, c.y)) * (1.0 - smoothstep(uTop - 60.0, uTop - 5.0, cameraPosition.y));
         float wave = 0.5 + 0.5 * sin(c.z / 600.0);
         float band = smoothstep(46000.0, 48000.0, cameraPosition.z) * (1.0 - smoothstep(55000.0, 56500.0, cameraPosition.z));
         float d = length(c - cameraPosition);
         vA = inS * mix(0.6, 0.25 + 0.75 * wave, band) * smoothstep(25.0, 90.0, d) * (1.0 - smoothstep(450.0, 680.0, d)) * fe.x * fe.y * fe.z;
+        // Never through the lens: gone as one grows past ~15–35° across, and none in the path within ~400 m ahead — they
+        // stream past at the sides.
+        vec3 cR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), cU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+        vec3 cF = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]), rel = c - cameraPosition;
+        float ah = dot(rel, cF);
+        vA *= 1.0 - smoothstep(0.25, 0.6, W * 2.4 / d);
+        vA *= mix(1.0, smoothstep(0.6, 1.4, abs(dot(rel, cR)) / (W * 2.4)), step(0.0, ah) * (1.0 - smoothstep(300.0, 400.0, ah)));
+        vec3 pw = c + cR * position.x * W * 2.4 + cU * position.y * W * 0.8;
+        vClr = pw.y - groundH(pw.xz);
         vec4 mv = viewMatrix * vec4(c, 1.0);
-        mv.xy += position.xy * aS.w * vec2(2.4, 0.8);
+        mv.xy += position.xy * W * vec2(2.4, 0.8);
         vQ = position.xy; vY = smoothstep(${CF.base.toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      varying vec2 vQ; varying float vA; varying float vY;
+      varying vec2 vQ; varying float vA; varying float vY; varying float vClr;
       void main() {
         float r = dot(vQ, vQ);
         // (To nothing at the circle, never cut by the quad: exp(−2.6 r) left ~7% at its edge and more in its corners, and
         //  the straight edges of a few hundred overlapping wisps stacked into hard-edged bands over the ground — the "fog
         //  blocks" through the cloud and the bands over the ridge out of its top: the art critic, round 3.)
         if (r > 1.0) discard;
-        float a = vA * exp(-r * 2.6) * (1.0 - smoothstep(0.55, 1.0, r)) * 0.6;
+        // (Never past 0.35, and faded out over the last ~25 m to the ground.)
+        float a = min(vA * exp(-r * 2.6) * (1.0 - smoothstep(0.55, 1.0, r)) * 0.6, 0.35) * smoothstep(2.0, 25.0, vClr);
         if (a < 0.004) discard;
-        // (Darker than the fog low in the cloud, lighter near its top, lit from above — the fog's own 0.82 grey made them
-        //  invisible.)
-        gl_FragColor = vec4(mix(vec3(0.6, 0.62, 0.63), vec3(0.98, 0.97, 0.95), vY) * (0.92 + 0.12 * (0.5 - vQ.y * 0.5)), a);
+        // (A little darker than the fog low in the cloud, lighter near its top, lit from above — the fog's own 0.82 grey
+        //  made them invisible; further from it they were glaring veils — round 3b.)
+        gl_FragColor = vec4(mix(vec3(0.66, 0.68, 0.69), vec3(0.95, 0.94, 0.92), vY) * (0.92 + 0.12 * (0.5 - vQ.y * 0.5)), a);
       }`,
   })
   const m = new THREE.Mesh(g, mat)
@@ -6194,7 +6218,8 @@ function frame(now: number): void {
   if (cfWisps) {
     const cz = camera.position.z, sm = THREE.MathUtils.smoothstep
     cfWisps.mat.uniforms.uTop.value = CF.ceil + 70 * sm(cz, 54000, 55600) * (1 - sm(cz, 57050, 57650)) - 60 * sm(cz, 57700, 58300) * (1 - sm(cz, 61500, 62500))
-    cfWisps.m.visible = camera.position.y > CF.base - 80 && camera.position.y < cfWisps.mat.uniforms.uTop.value + 20
+    cfWisps.m.visible = camera.position.y > CF.base - 80 && camera.position.y < cfWisps.mat.uniforms.uTop.value
+    if (cfBeacons) cfBeacons.mat.uniforms.uTop.value = cfWisps.mat.uniforms.uTop.value
   }
   if (cfGlow) {
     cfGlow.points.visible = mode === 'race'
