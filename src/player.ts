@@ -524,11 +524,22 @@ export class Player {
       //  round 3.)
       let sA = slopeAhead
       if (LAUNCH.sure) { const L = hs * dt; if (L > 40) { const n1 = this.ground(this.pos.x + ux * (L + 20), this.pos.z + uz * (L + 20)), n0 = this.ground(this.pos.x + ux * (L - 20), this.pos.z + uz * (L - 20)); sA = Math.min(sA, (n1 - n0) / 40) } }
-      if (slope > 0.02 && (slope - sA) * hs > (LAUNCH_DV + 0.05 * hs) * (this.cliffs ? 1.5 : 1)) {
+      const lThr = (LAUNCH_DV + 0.05 * hs) * (this.cliffs ? 1.5 : 1)
+      let go = slope > 0.02 && (slope - sA) * hs > lThr, lVy = terrainVy
+      // (Crest courses, IMPOSSIBLE's rivals: their 1.3× steps, 76–91 m at Mach 10–12, strode over a ridge's launch window,
+      //  and the 1–3 that never left the ground took the podium — the code critic, BLACK ICE round 3. The step's midpoint
+      //  tested too; only they take this path, so the IDEAL, the ROGUE and every lower level are untouched.)
+      if (!go && LAUNCH.crest && this.unwreckable && hs * dt > 50) {
+        const hh = hs * dt * 0.5, mx = this.pos.x + ux * hh, mz = this.pos.z + uz * hh
+        const mA = this.ground(mx + ux * 20, mz + uz * 20), mB = this.ground(mx - ux * 20, mz - uz * 20), mC = this.ground(mx + ux * 60, mz + uz * 60)
+        const ms = (mA - mB) / 40
+        if (ms > 0.02 && (ms - (mC - mA) / 40) * hs > lThr) { go = true; lVy = ms * hs }
+      }
+      if (go) {
         this.airborne = true
         this.airTime = 0
         // (Toned down: ~3.5 s of air at Mach 11, ~2.5 s at Mach 6.)
-        this.vy = Math.min(terrainVy, this.cliffs ? 10 + 2 * m : 18 + 4 * m)
+        this.vy = Math.min(lVy, this.cliffs ? 10 + 2 * m : 18 + 4 * m)
         this.launchVy = this.vy
         this.onLaunch?.(this.vy)
       } else {

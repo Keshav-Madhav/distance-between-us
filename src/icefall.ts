@@ -63,9 +63,12 @@ export function seracProfOf(seed: number): (th: number, t: number) => number {
   for (let k = 0; k < SIDES; k++) { const r = 0.75 + rnd() * 0.5, a = ((k + (rnd() - 0.5) * 0.5) / SIDES) * Math.PI * 2; pts.push([Math.cos(a) * r, Math.sin(a) * r, a]) }
   const TAU = Math.PI * 2
   return (th: number, t: number) => {
-    const a = ((th % TAU) + TAU) % TAU
-    let k = SIDES - 1
-    for (let i = 0; i < SIDES; i++) { const ai = ((pts[i][2] % TAU) + TAU) % TAU; if (ai <= a) k = i }
+    // (θ taken from corner 0's own angle: wrapped to [0, 2π) each, a corner 0 at a negative angle sent every direction
+    //  between 0 and corner 1 to the edge (SIDES−1 → 0) — out by up to a radius; seeds 37 (BLACK ICE's islets), 5 and 29 —
+    //  the code critic, BLACK ICE round 3.)
+    const a = ((((th - pts[0][2]) % TAU) + TAU) % TAU) + pts[0][2]
+    let k = 0
+    for (let i = 1; i < SIDES; i++) if (pts[i][2] <= a) k = i
     // The edge from the corner at or before θ to the next.
     const A = pts[k], B = pts[(k + 1) % SIDES], ux = Math.cos(a), uz = Math.sin(a)
     const ex = B[0] - A[0], ez = B[1] - A[1], den = ux * ez - uz * ex

@@ -33,7 +33,7 @@ export function stormAt(x: number, z: number, clock: number): [number, number, n
 // ───────────────────────────── the ringing cracks ─────────────────────────────
 
 /** A crack that runs through the ice: from (x, z) at `ang`, starting at race clock t0, `speed` m/s to `len` m. */
-export interface IceCrack { t0: number; x: number; z: number; ang: number; len: number; speed: number; seed: number; along: boolean }
+export interface IceCrack { t0: number; x: number; z: number; ang: number; len: number; speed: number; seed: number; along: boolean; trig: number }
 
 /** The cracks, keyed to the race clock: as the leader comes, one breaks near the line every ~1–2 km and shoots across
  *  the ice — out toward the shore, or across the line ahead of you; through THE NARROWS most run alongside the field, as
@@ -45,14 +45,31 @@ export function layoutCracks(seed: number): IceCrack[] {
     if (along) {
       // (Alongside: 150–500 m off the line, the way the field goes, about as fast — a white line keeping pace.)
       const lat = side * (150 + r() * 350)
-      out.push({ t0: pass(z) - 0.3 - r() * 0.6, x: lx + lat * Math.cos(head), z: z - lat * Math.sin(head), ang: head + side * 0.04 * r(), len: 6000 + r() * 5000, speed: 2600 + r() * 900, seed: r() * 100, along })
+      const t0 = pass(z) - 0.3 - r() * 0.6
+      out.push({ t0, x: lx + lat * Math.cos(head), z: z - lat * Math.sin(head), ang: head + side * 0.04 * r(), len: 6000 + r() * 5000, speed: 2600 + r() * 900, seed: r() * 100, along, trig: z - 200 - 400 * ((t0 * 7.13) % 1) })
     } else {
       // (Across: breaking just in front of the pack, 0.9–2 km ahead, and across the line out over the ice to one side.)
       const lat = side * (100 + r() * 300)
-      out.push({ t0: pass(z) - 0.3 - r() * 0.4, x: lx + lat * Math.cos(head), z: z - lat * Math.sin(head), ang: head + side * (Math.PI / 2) + (r() - 0.5) * 0.9, len: 2000 + r() * 5000, speed: 1800 + r() * 1500, seed: r() * 100, along })
+      const t0 = pass(z) - 0.3 - r() * 0.4
+      out.push({ t0, x: lx + lat * Math.cos(head), z: z - lat * Math.sin(head), ang: head + side * (Math.PI / 2) + (r() - 0.5) * 0.9, len: 2000 + r() * 5000, speed: 1800 + r() * 1500, seed: r() * 100, along, trig: z - 900 - 1100 * ((t0 * 7.13) % 1) })
     }
   }
   return out
+}
+
+/** Break each crack by the followed racer's own progress (z, at speed v m/s): an across crack when it comes within its
+ *  0.9–2 km lead of it, an alongside one ~200–600 m short of it. (On the pack's pace, 0 of 31 broke in front of anyone
+ *  faster than NORMAL's winner — the spectacle rang behind every medal run: both critics, round 3.) Re-derived from the
+ *  same place every frame, so a restore or a seek gives the same times; null (off a race) keeps the pack's schedule. */
+const T0_BASE = new WeakMap<IceCrack, number>()
+export function latchCracks(list: IceCrack[], clock: number, z: number | null, v: number): void {
+  for (const c of list) {
+    if (!T0_BASE.has(c)) T0_BASE.set(c, c.t0)
+    if (z === null) { c.t0 = T0_BASE.get(c)!; continue }
+    if (z < c.trig) { c.t0 = 1e9; (c as IceCrack & { _l?: boolean })._l = false; continue }
+    const l = c as IceCrack & { _l?: boolean }
+    if (!l._l || c.t0 > clock) { c.t0 = clock - (z - c.trig) / Math.max(v, 100); l._l = true }
+  }
 }
 
 /** How long a crack stays drawn after it stops (s). (30: stale ones crowded out fresh ones for a trailing racer.) */

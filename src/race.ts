@@ -1802,6 +1802,18 @@ export class Race {
     // contacts, the wakes and the lane swings (braked, they were obstacles past the line — round 1); not on a chase
     // (LAST TRAIN's train, AVALANCHE's snow run on behind them).
     if (r.finished && !c.def.chase && !this.aval) { ctl.boost = false; ctl.burner = false; ctl.brake = p.mach > 1.5 }
+    // (…and a finished rival eases off sideways from any finisher within ~14 m: out of the contacts, braked rivals drifted
+    //  together and parked 0.7–2.7 m apart, two crafts drawn through each other — the code critic, BLACK ICE round 3.)
+    if (r.ai && r.finished && !c.def.chase && !this.aval) {
+      let push = 0
+      for (const o of this.racers) {
+        if (o === r || !o.finished || o.p.dead) continue
+        const dx = o.p.pos.x - p.pos.x, dz = o.p.pos.z - p.pos.z
+        const ahead = dx * p.fwd.x + dz * p.fwd.z, side = dx * p.right.x + dz * p.right.z
+        if (Math.abs(ahead) < 30 && Math.abs(side) < 14) push += side > 0 ? -1 : side < 0 ? 1 : (this.racers.indexOf(r) & 1 ? 1 : -1)
+      }
+      if (push) ctl.strafe = THREE.MathUtils.clamp(push, -1, 1)
+    }
     // Stuck on something: back on the line. (Rivals only: flying you, the autopilot must not move your craft
     // by anything but its inputs — a replay could not reproduce the teleport.)
     if (r.ai && this.state === 'racing' && !r.finished) {

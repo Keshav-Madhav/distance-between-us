@@ -35,7 +35,8 @@ export interface TipCtx {
   water: number
 }
 
-interface Tip { id: string; where: string; text: string; when: (c: TipCtx) => boolean }
+/** `until`: the moment is over — the tip goes once it has held 0.3 s. */
+interface Tip { id: string; where: string; text: string; when: (c: TipCtx) => boolean; until?: (c: TipCtx) => boolean }
 
 /** Key caps: [W] → a boxed key. */
 const k = (s: string) => s.replace(/\[([^\]]+)\]/g, '<span class="kc">$1</span>')
@@ -89,7 +90,7 @@ const TIPS: Tip[] = [
   { id: 'any-wake', where: 'race', text: 'Slipstream: right behind a rival you go faster. Pull out to pass.', when: (c) => c.wake > 0.35 },
   { id: 'any-slide', where: 'race', text: 'Sliding. Ease off the steering, or countersteer to catch it.', when: (c) => c.drifting || Math.abs(c.slip) > 0.35 },
   { id: 'any-spin', where: 'race', text: 'Spun out. Next time: less steering at speed, and countersteer when the gauge goes red.', when: (c) => c.spin },
-  { id: 'any-air', where: 'race', text: 'In the air: steer to line the nose up with your travel before you land.', when: (c) => c.airborne },
+  { id: 'any-air', where: 'race', text: 'In the air: steer to line the nose up with your travel before you land.', when: (c) => c.airborne, until: (c) => !c.airborne },
   { id: 'any-miss', where: 'race', text: 'Missed a gate. They are wide — line up a few hundred metres early.', when: (c) => c.missed > 0 },
   { id: 'any-burn', where: 'race', text: 'Afterburner on: steering is stiffer. Let go of [Shift] before the bends.', when: (c) => c.burnHeld > 2.5 },
   { id: 'any-hull', where: 'race', text: 'Hull low. It heals if you stay out of trouble for a few seconds.', when: (c) => c.hull < 45 },
@@ -111,6 +112,8 @@ const KEY = 'dbu-tips-seen'
 export class Tips {
   private seen = new Set<string>()
   private showT = 0
+  private cur: Tip | null = null
+  private overT = 0
   /** The tip on screen is a course's own (a general one can be cut short by it). */
   private showingCourse = false
   private checkT = 0
@@ -124,6 +127,9 @@ export class Tips {
   update(dt: number, c: TipCtx): void {
     if (this.showT > 0) {
       this.showT -= dt
+      // (Gone with its moment: the in-air tip stayed 4.4 s on the ground after BLACK ICE's ridge-1 landing, over THE
+      //  CORONA's title — the code critic, rounds 2–3.)
+      if (this.cur?.until) { this.overT = this.cur.until(c) ? this.overT + dt : 0; if (this.overT > 0.3) this.showT = 0 }
       if (this.showT <= 0) this.el.classList.remove('on')
       // A course's own tip (a section coming up: the hairpins, the forest) cuts a general one short.
       if (this.showingCourse || !this.enabled) return
@@ -157,6 +163,7 @@ export class Tips {
     this.el.classList.add('on')
     // (3–4.5 s: at 5–8 s they stayed long after the moment, over whatever came next.)
     this.showT = Math.min(4.5, 3 + tip.text.length * 0.02)
+    this.cur = tip; this.overT = 0
     this.showingCourse = course
     this.checkT = 1.5
   }

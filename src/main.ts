@@ -48,7 +48,7 @@ import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fuma
 import { Storm } from './storm'
 import { Rain } from './rain'
 import { layoutStormTrees, StormTreesView, stormNear, FALL as STORM_FALL } from './stormtrees'
-import { isletGeometry, layoutBergs, layoutCracks, layoutIslets, onLake, ridgeSlabs, stormAt, syncCracks } from './blackice'
+import { isletGeometry, latchCracks, layoutBergs, layoutCracks, layoutIslets, onLake, ridgeSlabs, stormAt, syncCracks } from './blackice'
 import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
@@ -773,7 +773,7 @@ if (course.def.mountain) {
     }
     isletMat.customProgramCacheKey = () => 'blackice-islet'
   }
-  world.addFixed(layoutIslets(courseDef.seed), { geo: isletGeometry(37), prof: seracProf, sink: 0.15, mat: isletMat, unbreakable: true })
+  world.addFixed(layoutIslets(courseDef.seed), { geo: isletGeometry(37), prof: seracProfOf(37), sink: 0.15, mat: isletMat, unbreakable: true }) // (as drawn: the circle was 31–62 m of invisible wall — round 3)
 } else world.addFixed(course.rocks)
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
@@ -3620,7 +3620,8 @@ function showResults(): void {
   //  code critic.)
   { const nx = COURSES[(COURSES.indexOf(course.def) + 1) % COURSES.length]
     if (nx && nx !== course.def) {
-      if (!course.def.air?.model) prewarm(nx.id)
+      // (Once the card has settled, ~1.5 s: booted as it came up, its first frames hitched — the code critic, BLACK ICE round 3.)
+      if (!course.def.air?.model) { const id = runId; setTimeout(() => { if (id === runId && mode === 'race') prewarm(nx.id) }, 1500) }
       else { const id = runId, t0 = performance.now(); const go = () => { if (id !== runId || mode !== 'race') return; if (flight.speed < 5 || performance.now() - t0 > 12000) prewarm(nx.id); else setTimeout(go, 250) }; go() }
     }
   }
@@ -6573,6 +6574,8 @@ function frame(now: number): void {
     if (!hemiBase) hemiBase = world.hemi.color.clone()
     world.hemi.color.copy(hemiBase).add(iceC.setRGB(0.05 * L, 0.3 * L, 0.15 * L))
     const racing = mode === 'race' && world.courseOn
+    { const fp = race.racers[0]?.p
+      latchCracks(iceCracks, racing ? race.clock : 0, racing && fp ? fp.pos.z : null, fp ? fp.speed : 0) }
     syncCracks(iceCracks, racing ? race.clock : null, cx, cz)
     // A crack's running tip: a white-blue flare racing across the ice ahead (seen at a grazing angle from 7 m up, a tip in
     // the ice alone was 1–3 px on the horizon — the art critic).
@@ -7957,6 +7960,18 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
   const all: THREE.Object3D[] = []
   renderer.setRenderTarget(target)
   try {
+    // (Booting behind a running world, a few objects' programs at a time, the main thread handed back between: in one call
+    //  the next course's ~100 programs were 600–900 ms frames on the results card after BLACK ICE and RE-ENTRY — the code
+    //  critics, round 3. A fresh boot keeps the one parallel call: nothing is being flown.)
+    if (EMBED) {
+      const parts: THREE.Object3D[] = []
+      for (const o of root.children) { if (o.children.length > 12) parts.push(...o.children); else parts.push(o) }
+      for (let i = 0; i < parts.length; i += 3) {
+        const grp = parts.slice(i, i + 3)
+        for (const o of grp) { renderer.setRenderTarget(target); await renderer.compileAsync(o, camera, root as THREE.Scene) }
+        await breathe()
+      }
+    }
     await renderer.compileAsync(root, camera)
     // …and drawn once (into a 4×4 target, culling off): the browser's GL layer finishes a program on its
     // first real draw — compiled ahead or not — and three reads its log then: 203 ms the first time the

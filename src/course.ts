@@ -1151,6 +1151,8 @@ export const BLACK_ICE: CourseDef = {
   rockGateP: 0,
   seed: 293,
   sections: [[1, 'THE SHORE'], [7, 'THE BLACK ICE'], [20.5, 'THE PRESSURE RIDGES'], [36.5, 'THE CORONA'], [50, 'THE NARROWS'], [61, 'THE FAR SHORE']],
+  // (The S-bend into THE FAR SHORE: IMPOSSIBLE at Mach 12 missed it 16 m wide in 3 of 4 fields — the code critic, round 3.)
+  wideGates: [[61660, 320]],
 }
 
 /** THE CROSSING (docs/CROSSING.md): RED MESA crossed — three ways at every split (a canyon, a mesa top, a salt pan), walled
