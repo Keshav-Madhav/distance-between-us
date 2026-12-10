@@ -588,7 +588,9 @@ export function bvInV(x: number, z: number): number { return bvSpan(z) * bvInD(M
  *  lake) — the art critic. 0 there, 1 elsewhere. */
 export function bvRiverK(x: number, z: number): number {
   const d = Math.abs(x - bvLineX(z)), fw = bvFloorW(z)
-  return (1 - smooth(fw * 0.8, fw + 300, d) * bvInD(d, fw)) * (1 - smooth(43000, 44000, z) * (1 - smooth(60000, 61000, z)) * (1 - smooth(400, 600, d)))
+  // (And none along the line from the grid to the crest: the grid stood on a river, the line ran ~3 km on a reed lake
+  //  like RIVERRUN's — round 2.)
+  return (1 - smooth(fw * 0.8, fw + 300, d) * bvInD(d, fw)) * (1 - smooth(-3000, -2000, z) * (1 - smooth(60000, 61000, z)) * (1 - smooth(400, 600, d)))
 }
 /** How high the ridge's shadow reaches at z (m): the sun clearing the ridge ahead as the race goes — the walls' tops lit
  *  from the start, the light coming down them, the floor in the sun from ~54 km (the art critic: one camera-wide dimming
@@ -1097,7 +1099,7 @@ float riverAt(vec2 p) {
   #elif defined(BIOME_FOREST)
   float r = (1.0 - smoothstep(0.05, 0.4, abs(c))) * smoothstep(0.22, 0.48, m);
   ${CFOREST ? `if (r > 0.0) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(p) * cfSpanG(p.y));` : ''}
-  ${BALLOONS ? `if (r > 0.0) { float d = abs(p.x - bvLineXG(p.y)), fw = bvFloorWG(p.y); r *= (1.0 - smoothstep(fw * 0.8, fw + 300.0, d) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d))) * (1.0 - smoothstep(43000.0, 44000.0, p.y) * (1.0 - smoothstep(60000.0, 61000.0, p.y)) * (1.0 - smoothstep(400.0, 600.0, d))); }` : ''}
+  ${BALLOONS ? `if (r > 0.0) { float d = abs(p.x - bvLineXG(p.y)), fw = bvFloorWG(p.y); r *= (1.0 - smoothstep(fw * 0.8, fw + 300.0, d) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d))) * (1.0 - smoothstep(-3000.0, -2000.0, p.y) * (1.0 - smoothstep(60000.0, 61000.0, p.y)) * (1.0 - smoothstep(400.0, 600.0, d))); }` : ''}
   ${GIANTS ? `if (r > 0.0) r *= 1.0 - (1.0 - smoothstep(${GI.hollow[1].toFixed(1)}, ${(GI.hollow[1] + 300).toFixed(1)}, p.y)) * smoothstep(${(GI.hollow[0] - 300).toFixed(1)}, ${GI.hollow[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(GI.hollow[2] + 60).toFixed(1)}, ${(GI.hollow[2] + 220).toFixed(1)}, abs(p.x - giLineXG(p.y))));` : ''}
   return r;
   #else

@@ -178,7 +178,9 @@ varying float vGore; varying float vU; varying float vLy; varying vec3 vDye2; va
   m = mix(m, 0.4, far);
   diffuseColor.rgb = mix(diffuseColor.rgb, vDye2, m);
   // (Seams: a shade darker where the gores meet.)
-  diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - far) * pow(abs(vU - 0.5) * 2.0, 6.0);
+  // (Clamped: vU strays past 0–1 at the seam, and the sixth power of it made colours far past 1 — white blobs bloomed
+  //  near the sun and single-pixel sparkles over every distant flight on HIGH — the art critic, round 2.)
+  diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - far) * pow(min(abs(vU - 0.5) * 2.0, 1.0), 6.0);
 }`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 // (The sun as it is where the balloon is: the directional light carries the camera's share.)

@@ -1532,7 +1532,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #elif defined(BALLOONS)
           // (DAWN BALLOONS: the meadow flattened pale by the field, not a dirt road — the lower half of every frame was
           //  asphalt, the art critic.)
-          alb = mix(alb, vec3(0.3, 0.4, 0.16), pack * 0.35);
+          alb = mix(alb, vec3(0.36, 0.45, 0.22), pack * 0.5);
           #elif defined(BIOME_FOREST)
           alb = mix(alb, vec3(0.28, 0.24, 0.17), pack * 0.6); // a dirt road through the grass (thin: the meadow shows)
           #else
@@ -1995,15 +1995,20 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (DAWN BALLOONS: in the ridge's shadow the floor takes the bright dawn sky's light — with a third of the sun and
         //  nothing for the rest, the meadows read as asphalt.)
         // (The sky's light on grass, green-cool: the lilac dawn sky alone turned the shaded meadow grey.)
-        col += alb * mix(skyColor(vec3(n.x, max(n.y, 0.2), n.z)), vec3(0.62, 0.78, 0.6), 0.45) * 0.8 * (1.0 - SUNK);
+        // (Brighter in the shade — the shaded meadow was L 62–75, a murky pond: the art critic, round 2.)
+        col += alb * mix(skyColor(vec3(n.x, max(n.y, 0.2), n.z)), vec3(0.62, 0.78, 0.6), 0.45) * 1.1 * (1.0 - SUNK);
         {
           // Dew: in the shade the wet meadow takes the bright sky at a glancing angle (silvery, not dark).
           vec3 Vd = normalize(cameraPosition - vW);
-          col += skyColor(reflect(-Vd, n)) * 0.08 * pow(1.0 - max(dot(Vd, n), 0.0), 4.0) * (1.0 - SUNK);
+          col += skyColor(reflect(-Vd, n)) * 0.22 * pow(1.0 - max(dot(Vd, n), 0.0), 4.0) * (1.0 - SUNK);
           // In the sun: the low light on the grass blades (they stand up toward it — flat ground took the 7° sun at
           // n·l ≈ 0.13 and the lit meadow read as mud).
           vec3 ng = normalize(n + 0.8 * vec3(SUN_DIR.x, 0.0, SUN_DIR.z));
-          col += alb * SUN_COL * max(dot(ng, SUN_DIR) - max(dot(n, SUN_DIR), 0.0), 0.0) * 0.6 * SUNK;
+          vec3 albL = mix(alb, vec3(0.30, 0.44, 0.12), 0.5 * SUNK);
+          col += albL * SUN_COL * max(dot(ng, SUN_DIR) - max(dot(n, SUN_DIR), 0.0), 0.0) * 0.6 * SUNK;
+          // Backlit blades: the sun ahead the whole race, the grass glows gold toward it (it was the dullest thing in
+          // the frame, olive-mustard — round 2).
+          col += albL * SUN_COL * pow(max(dot(-Vd, SUN_DIR), 0.0), 3.0) * 0.55 * SUNK;
         }
         #endif
         #ifdef CFOREST
