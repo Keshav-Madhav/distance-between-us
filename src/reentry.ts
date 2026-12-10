@@ -310,7 +310,9 @@ export class Airfield {
           // (Past ~2 km each light held under the bloom threshold (2.4) — the 4 px floor, not HDR, keeps them seen; only the
           //  green threshold bar (kind 2) and the rabbit (3) run hot at range, to draw the eye down the runway.)
           float acc = step(1.5, aKind), appr = step(0.5, aKind) * (1.0 - acc);
-          float gain = 2.5 * min(1.0 + d / 2000.0, 1.8) * mix(1.0, mix(0.42, 1.25, acc), smoothstep(1500.0, 4500.0, d));
+          // (At 0.42 far off they sat under the bright haze near the horizon — max-blended, invisible; at 0.7 they're over it and,
+          //  never summed, bloom only as two soft lines.)
+          float gain = 2.5 * min(1.0 + d / 2000.0, 1.8) * mix(1.0, mix(0.7, 1.25, acc), smoothstep(1500.0, 4500.0, d));
           vCol = aCol * gain * uA * (1.0 - smoothstep(9000.0, 14000.0, d)) * mix(1.0, 1.0 - 0.8 * smoothstep(1500.0, 4000.0, d), appr);
           gl_PointSize = uPx * clamp(4200.0 / d, 5.0, 11.0);
           vFar = smoothstep(1500.0, 4000.0, d);
