@@ -299,7 +299,7 @@ export class Airfield {
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation,
       uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) }, uA: { value: 0 } },
       vertexShader: /* glsl */ `
-        attribute vec3 aCol; attribute float aKind; uniform float uPx, uA; varying vec3 vCol;
+        attribute vec3 aCol; attribute float aKind; uniform float uPx, uA; varying vec3 vCol; varying float vFar;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
@@ -313,13 +313,16 @@ export class Airfield {
           float gain = 2.5 * min(1.0 + d / 2000.0, 1.8) * mix(1.0, mix(0.42, 1.25, acc), smoothstep(1500.0, 4500.0, d));
           vCol = aCol * gain * uA * (1.0 - smoothstep(9000.0, 14000.0, d)) * mix(1.0, 1.0 - 0.8 * smoothstep(1500.0, 4000.0, d), appr);
           gl_PointSize = uPx * clamp(4200.0 / d, 5.0, 11.0);
+          vFar = smoothstep(1500.0, 4000.0, d);
         }`,
       fragmentShader: /* glsl */ `
-        varying vec3 vCol;
+        varying vec3 vCol; varying float vFar;
         void main() {
           vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q);
           if (r > 1.0) discard;
-          gl_FragColor = vec4(vCol * (exp(-r * 6.0) + 0.25 * exp(-r * 2.0)), 1.0);
+          // (Far off a fuller disc: max-blended over the bright haze, the soft glow's core was one pixel over the background and
+          //  the edge lines didn't show from 4 km — the art critic, round 3b.)
+          gl_FragColor = vec4(vCol * mix(exp(-r * 6.0) + 0.25 * exp(-r * 2.0), 1.0 - smoothstep(0.35, 1.0, r), vFar), 1.0);
         }`,
     })
     const pts = new THREE.Points(this.geo, this.mat)
