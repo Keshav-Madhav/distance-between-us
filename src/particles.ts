@@ -3,7 +3,7 @@
 // Particles keep their own momentum with drag — an explosion at Mach 5 keeps flying a moment, then
 // falls behind, and you fly through it.
 import * as THREE from 'three'
-import { DUST, EJECTA, SKY_GLSL } from './terrain'
+import { BIOME, DUST, EJECTA, SKY_GLSL } from './terrain'
 import { NOISE_TEX } from './shaders'
 
 export interface Emit {
@@ -227,15 +227,18 @@ export class Fx {
   // (EJECTA's eruption — the fountain, the bombs' trails, the craters' fires — kept 2,600 full from ~8 s: 4,096 there.)
   readonly glow = new Pool(EJECTA ? 4096 : 2600, true)
   readonly smoke = new Pool(3200, false)
+  /** The ice worlds' falling snow, its own pool: in the smoke's it kept that full all race and refused 22% of itself and
+   *  42–81% of the crafts' wash and spray, any crash smoke too (BLACK ICE's code critic, round 2). */
+  readonly air = new Pool(BIOME === 'ice' ? 4000 : 16, false)
   readonly group = new THREE.Group()
   /** The camera's velocity this frame (the game sets it): still air streaks past at it (streak 2). */
   readonly camVel = CAM_VEL
   constructor() {
-    this.group.add(this.smoke.mesh, this.glow.mesh)
+    this.group.add(this.smoke.mesh, this.glow.mesh, this.air.mesh)
   }
-  update(dt: number): void { this.glow.update(dt); this.smoke.update(dt) }
-  shift(dx: number, dz: number): void { this.glow.shift(dx, dz); this.smoke.shift(dx, dz) }
-  clear(): void { this.glow.clear(); this.smoke.clear() }
+  update(dt: number): void { this.glow.update(dt); this.smoke.update(dt); this.air.update(dt) }
+  shift(dx: number, dz: number): void { this.glow.shift(dx, dz); this.smoke.shift(dx, dz); this.air.shift(dx, dz) }
+  clear(): void { this.glow.clear(); this.smoke.clear(); this.air.clear() }
 
   /** A big fireball with smoke, sparks and debris, carried by (vx, vy, vz). */
   explosion(x: number, y: number, z: number, vx: number, vy: number, vz: number, scale: number): void {

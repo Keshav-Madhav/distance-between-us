@@ -52,6 +52,27 @@ export function seracGeometry(seed: number): THREE.BufferGeometry {
 /** A serac's radius across it at height fraction `t`, in its own radii (the collision's and the rivals' measure:
  *  facets reach ~1.56 at the foot; the rivals keep 1.8 clear). */
 export const seracProf = (_th: number, t: number): number => 1.12 * (1.25 - 0.4 * t)
+/** seracGeometry(seed)'s own outline as a profile: the polygon's radius at angle θ (along its edges, not just its
+ *  corners) × its taper — the circle above hit you 24–79 m before a berg's drawn ice in most directions and let you
+ *  14–35 m into it in a few (BLACK ICE's code critic, round 2). The same draws as seracGeometry. */
+export function seracProfOf(seed: number): (th: number, t: number) => number {
+  let s = seed * 7919 + 13
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
+  const SIDES = 6 + Math.floor(rnd() * 3)
+  const pts: [number, number, number][] = []
+  for (let k = 0; k < SIDES; k++) { const r = 0.75 + rnd() * 0.5, a = ((k + (rnd() - 0.5) * 0.5) / SIDES) * Math.PI * 2; pts.push([Math.cos(a) * r, Math.sin(a) * r, a]) }
+  const TAU = Math.PI * 2
+  return (th: number, t: number) => {
+    const a = ((th % TAU) + TAU) % TAU
+    let k = SIDES - 1
+    for (let i = 0; i < SIDES; i++) { const ai = ((pts[i][2] % TAU) + TAU) % TAU; if (ai <= a) k = i }
+    // The edge from the corner at or before θ to the next.
+    const A = pts[k], B = pts[(k + 1) % SIDES], ux = Math.cos(a), uz = Math.sin(a)
+    const ex = B[0] - A[0], ez = B[1] - A[1], den = ux * ez - uz * ex
+    const d = Math.abs(den) > 1e-6 ? (A[0] * ez - A[1] * ex) / den : Math.hypot(A[0], A[1])
+    return Math.max(0.3, Math.min(1.3, d)) * (1.25 - 0.4 * t) + 0.04
+  }
+}
 
 /** The serac fields: blocks heaped in a broken jumble along both margins of the icefall's floor (70–112 km) — a
  *  clear lane down its middle, the chaos either side — as instance matrices with their [x, z, reach, height] for

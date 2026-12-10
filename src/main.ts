@@ -30,7 +30,7 @@ import { Airfield, Burners, Hulk } from './reentry'
 import { cfSnags } from './cfsnags'
 import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
-import { seracField, seracGeometry, seracProf } from './icefall'
+import { seracField, seracGeometry, seracProf, seracProfOf } from './icefall'
 import { placeSupported, setFloatTargets } from './placepass'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, vaultBacking, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -424,7 +424,7 @@ const course = new Course(courseDef)
 // (CLOUD FOREST's sure launches — player.ts LAUNCH; per page, so a replay and the solver see the same rule.)
 LAUNCH.sure = !!courseDef.sureLaunch
 LAUNCH.barrierOnce = courseDef.id === 'flashflood' || courseDef.id === 'lostcity'
-LAUNCH.crest = courseDef.id === 'giants'
+LAUNCH.crest = courseDef.id === 'giants' || courseDef.id === 'blackice'
 /** YAKOU: neon turn markers at its courses' bends (src/cityarrows.ts). */
 // (SKYWAY's at its deck's height: DECK isn't on until its race starts.)
 const turnArrows = BIOME === 'city' ? new TurnArrows(course, (x, z) => groundH(x, z) + (courseDef.id === 'skyway' ? DECK_Y : 0), course.gateHalf) : null
@@ -733,7 +733,22 @@ if (course.def.mountain) {
     bergMat.customProgramCacheKey = () => 'blackice-berg'
   }
   const bergs = layoutBergs(courseDef.seed)
-  world.addFixed(bergs.filter((b) => b.solid), { geo: seracGeometry(17), prof: seracProf, sink: 0.12, mat: bergMat, unbreakable: true })
+  world.addFixed(bergs.filter((b) => b.solid), { geo: seracGeometry(17), prof: seracProfOf(17), sink: 0.12, mat: bergMat, unbreakable: true })
+  // THE NARROWS' granite banks: walls along their foot while racing, where they steepen past ~60% — glancing, never
+  // wrecking (GIANTS' hollow's soft walls). As ramps you drove 450 m up them at Mach 10 and off over the plateau (the code
+  // critic, round 2). FREE ROAM keeps them to climb.
+  world.ruinsNear = (x, z, y, range, out, n) => {
+    if (!world.courseOn || mode !== 'race' || z < 52300 || z > 63500) return n
+    const lx = biLineX(z), d = x - lx, W = biHalf(z) + 250, big = 400
+    for (const sd of [-1, 1]) {
+      if (Math.abs(d - sd * W) > range + 10 || y > groundH(lx + sd * W, z) + 300) continue
+      let o = out[n]
+      if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
+      o.x = lx + sd * (W + big); o.z = z; o.cr = big; o.big = false; o.wall = true; o.soft = true; o.fixedI = -1
+      n++
+    }
+    return n
+  }
   {
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), sc = new THREE.Vector3(), bm: THREE.Matrix4[] = [], ba: number[] = []
     for (const b of bergs.filter((g) => !g.solid)) {
@@ -5762,7 +5777,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       e.y = groundH(e.x, e.z) + 1 + Math.random() * 30
       e.vx = 14 + Math.random() * 6; e.vy = -2 - Math.random() * 2; e.vz = 6
       e.life = 2.5; e.size0 = 0.1; e.size1 = 0.1; e.r = 1.6; e.g = 1.7; e.b = 1.9; e.a = 0.9; e.streak = p.mach > 1.5 ? 1 : 0
-      fx.smoke.emit(e)
+      fx.air.emit(e)
     }
   }
   // YAKOU's rain quarter: rain streaking past, as MONSOON's, teal in the haze.
