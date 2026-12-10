@@ -2,7 +2,8 @@
 // tools/raceline.mjs → public/lines/<course>.json), laid on the ground ahead of you like a racing game's
 // line, coloured by what the fastest run was doing there: blue burner, green throttle, yellow lift,
 // red brake, violet airborne (its shadow on the ground). It shows the next ~5 km and fades either end.
-// An air race's line (tools/airrogue.mjs MODE=ideal, `air: 1`): a wider ribbon at the line's own height, level across,
+// An air race's line (tools/airrogue.mjs MODE=ideal, `air: 1`): a wider ribbon at the line's own height, turned to face the
+// eye about its own direction (level across, it was edge-on whenever you flew at its height — most of the low course),
 // shown ~28 km ahead — at Mach 10–25 the ground line's 5 km was gone in a fraction of a second.
 import * as THREE from 'three'
 import { groundH } from './terrain'
@@ -22,11 +23,18 @@ export class RaceLine {
 
   constructor() {
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uCur: { value: 0 }, uT: { value: 0 }, uAhead: { value: AHEAD } },
+      uniforms: { uCur: { value: 0 }, uT: { value: 0 }, uAhead: { value: AHEAD }, uAir: { value: 0 } },
       vertexShader: /* glsl */ `
-        attribute vec3 col; attribute float ci; attribute float side;
+        attribute vec3 col; attribute float ci; attribute float side; attribute vec3 tng;
+        uniform float uAir;
         varying vec3 vCol; varying float vCi; varying float vSide;
-        void main() { vCol = col; vCi = ci; vSide = side; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        void main() {
+          vCol = col; vCi = ci; vSide = side;
+          vec3 p = position;
+          // (Air: the centreline, widened across its direction as seen from the eye.)
+          if (uAir > 0.5) { vec3 w = (modelMatrix * vec4(p, 1.0)).xyz; vec3 sd = normalize(cross(tng, normalize(w - cameraPosition)) + vec3(1e-5)); p += sd * side * ${AIR_HALF.toFixed(1)}; }
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
       fragmentShader: /* glsl */ `
         uniform float uCur; uniform float uT; uniform float uAhead;
         varying vec3 vCol; varying float vCi; varying float vSide;
@@ -60,6 +68,7 @@ export class RaceLine {
       this.mesh.geometry.dispose()
       this.mesh.geometry = j ? this.build(j.s, !!j.air) : new THREE.BufferGeometry()
       this.mat.uniforms.uAhead.value = j?.air ? AIR_AHEAD : AHEAD
+      this.mat.uniforms.uAir.value = j?.air ? 1 : 0
       this.time = j?.time ?? null
     }).catch(() => { if (this.want === id) { this.id = id; this.want = '' } })
   }
@@ -69,7 +78,7 @@ export class RaceLine {
   private build(s: number[], air = false): THREE.BufferGeometry {
     const half = air ? AIR_HALF : HALF, stepM = air ? AIR_STEP : STEP_M
     const N = 6, n = s.length / N
-    const pos: number[] = [], col: number[] = [], ci: number[] = [], side: number[] = [], idx: number[] = []
+    const pos: number[] = [], col: number[] = [], ci: number[] = [], side: number[] = [], idx: number[] = [], tng: number[] = []
     let v = 0, fresh = true
     for (let k = 0; k < n - 1; k++) {
       const a = k * N, b = a + N
@@ -80,9 +89,11 @@ export class RaceLine {
       const m = Math.max(1, Math.ceil(len / stepM))
       for (let j = fresh ? 0 : 1; j <= m; j++) {
         const u = j / m, x = ax + dx * u, z = az + dz * u, i = s[a + 5] + (s[b + 5] - s[a + 5]) * u, y = s[a + 1] + (s[b + 1] - s[a + 1]) * u
+        const dy = s[b + 1] - s[a + 1], tl = Math.hypot(dx, dy, dz) || 1
         for (const sd of [-1, 1]) {
-          const px = x + nx * half * sd, pz = z + nz * half * sd
-          pos.push(px, air ? y : groundH(px, pz) + LIFT, pz); col.push(c.r, c.g, c.b); ci.push(i); side.push(sd)
+          // (Air: both edges on the centreline — the shader widens it to face the eye.)
+          const px = air ? x : x + nx * half * sd, pz = air ? z : z + nz * half * sd
+          pos.push(px, air ? y : groundH(px, pz) + LIFT, pz); col.push(c.r, c.g, c.b); ci.push(i); side.push(sd); tng.push(dx / tl, dy / tl, dz / tl)
         }
         if (j > 0) { const p = v - 2; idx.push(p, p + 1, v, p + 1, v + 1, v) }
         v += 2
@@ -94,6 +105,7 @@ export class RaceLine {
     g.setAttribute('col', new THREE.Float32BufferAttribute(col, 3))
     g.setAttribute('ci', new THREE.Float32BufferAttribute(ci, 1))
     g.setAttribute('side', new THREE.Float32BufferAttribute(side, 1))
+    g.setAttribute('tng', new THREE.Float32BufferAttribute(tng, 3))
     g.setIndex(idx)
     return g
   }
