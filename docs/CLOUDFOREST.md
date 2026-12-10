@@ -115,3 +115,45 @@ them: round 1's fix never worked), gate 12 missed by 6 of 9 at IMPOSSIBLE, the g
 - **Still open:** moss cushions, tree ferns and logs on the corridor floor; the spur's flanks (see down into the valleys);
   the treeline fringe; the near sea at the lip still hazy; karst pinnacles; the FREE ROAM sea's rim; the post-finish
   hitch while the next course boots (generic).
+
+## Round 3 (critics, 2026-12-10)
+
+Art critic: 5.5/10 (round 2: 5). The moss forest no longer gives away the sky, and rivals read in the white. But the sky
+blinked mid-jump, the ground in the cloud was cut into hard-edged blocks, the sea was still a cream floor and the white
+still empty. Code critic: no H. At Mach 13 and up the jumps could be ridden over (the IDEAL skipped jump 1), gate 15 was
+the new gate 12, it rained over the cloud, and the doubled sand wisps overflowed the pool. What changed:
+
+- **The "fog blocks" and stacked bands:** the cloud wisps. Their quads were never faded to nothing at the edges (~7% left,
+  more in the corners), and a few hundred overlapping drew straight edges. Their box, which moves with the camera, was
+  150 m tall, so where the ground fell under its floor the layer ended in a line. Found by hiding the scene's meshes in
+  halves. Now:
+  - each wisp fades to nothing inside its quad;
+  - the box is 500 m tall and faded toward every face;
+  - the wisps fade out as the camera leaves the cloud's top, and over ~180 m under it.
+  - The slab's base and top are also ragged (±~25 m by place) and soft (~60 m smooth min and max). The ground streaks from
+    the speed-feel work are kept near only (within ~140 m): farther out their slow change along the way also banded.
+- **The sky blink:** the sea is kept 30 m under the camera within ~900 m (a smooth minimum) and faded above it. Its full
+  billows over the col reached the airborne camera.
+- **The sea:** billows 38 m near the line, the lumps' slope ×2.2 in the light, and a harder terminator.
+- **The white:**
+  - beacons every ~120 m at 0.85 of the gate's half, 3× the size within ~250 m;
+  - wisps lower, 3:1, darker than the fog low down and lighter near the top;
+  - every third snag a 75–95 m giant leaning 37–45°.
+- **In the cloud:** no sand wisps (grey discs on the lens), and the edge blur ×0.6. No tips in a race's last 6 km.
+- **The wear mask:** square texels where a course is narrow enough. CLOUD FOREST's were 40 m across.
+- **The jumps:** on sure-launch courses the crest within the next step counts too.
+  - The field launches both jumps at every level, IMPOSSIBLE included (it was 6–7 of 10).
+  - Re-solved: IDEAL 23.68 s (both jumps), ROGUE 23.15 s.
+  - LOST CITY, the other sure-launch course: unchanged (23.72 / 23.43).
+- **Gate 15** is 420 m wide: IMPOSSIBLE's misses went from 6 to 1.
+- **No rain** over the cloud's top.
+- **Measured:** NORMAL 39.13 s band off (1.65 × IDEAL) and 37.98 band on; EASY 49.37; IMPOSSIBLE 17.55 (the ×1.3 clock).
+  0 wrecks, both jumps 10/10, bughunt 16/16 (with LOST CITY).
+- **Still open:**
+  - the break's sunrise (the sun is out of frame at the lip);
+  - the moor still brown, and the peaks without landforms;
+  - the spur reads as the floor;
+  - the treeline fringe;
+  - the orange exhaust pool, the most saturated thing in the cloud;
+  - snags not solid where ROGUE runs;
+  - the post-finish hitch.
