@@ -2490,8 +2490,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         col += vec3(1.4, 0.55, 0.18) * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed);
         // The ground within ~200 m streaked along your travel by speed — what motion blur makes of it (at Mach 10 the
         // near ground mip-blurred to a still smooth plane, no flow to read). (Trials 2026-12-10, kept by the user.)
-        { float dC = length(vW.xz - cameraPosition.xz); float nk = (1.0 - smoothstep(40.0, 220.0, dC)) * uSpeed;
-          vec2 sdv = vec2(-uFwd.y, uFwd.x); float stk = fbmT(vec2(dot(p, sdv) * 0.35, dot(p, uFwd) * 0.004));
+        // (Only near — within ~140 m — and faded where its streaks across fall under a pixel: farther off the fine streaks
+        //  averaged away and their slow change along the way (250 m) was left, drawn as hard-edged bands across the ground —
+        //  CLOUD FOREST's "fog blocks": the art critic, round 3.)
+        { float dC = length(vW.xz - cameraPosition.xz); vec2 sdv = vec2(-uFwd.y, uFwd.x); float acr = dot(p, sdv) * 0.35;
+          float nk = (1.0 - smoothstep(30.0, 140.0, dC)) * uSpeed * (1.0 - smoothstep(0.35, 0.9, fwidth(acr)));
+          float stk = fbmT(vec2(acr, dot(p, uFwd) * 0.0012));
           col *= 1.0 + (stk - 0.5) * 0.45 * nk; }
 
         col = applyFog(col, vW);
