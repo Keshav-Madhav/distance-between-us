@@ -173,6 +173,7 @@ console.log(IDEAL ? 'IDEAL' : 'ROGUE', res.time.toFixed(3), 's', JSON.stringify(
 fs.mkdirSync('tools/optruns', { recursive: true })
 if (IDEAL) {
   fs.writeFileSync(`tools/optruns/${course}-airideal.json`, JSON.stringify({ course, time: res.time, params: res.params, log: res.log }))
+  fs.writeFileSync(`tools/optruns/${course}-airideal-inputs.json`, JSON.stringify({ time: res.time, steps: res.inputs }))
   if (Number.isFinite(res.time)) fs.writeFileSync(`public/lines/${course}.json`, JSON.stringify({ time: +res.time.toFixed(3), air: 1, s: res.line.map((v, k) => (k % 6 === 3 || k % 6 === 4 || k % 6 === 5 ? v : Math.round(v))) }))
   await b.close()
   process.exit(0)

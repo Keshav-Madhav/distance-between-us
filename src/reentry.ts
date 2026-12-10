@@ -530,20 +530,20 @@ export class Hulk {
     // each wing plate, the two torn-off modules. (Capsules of 165 m round a 62 m truss wrecked 509 lanes with nothing drawn
     // within 7 m, some 80–160 m off, and 14 lanes flew through drawn parts unharmed — the code critic, round 3.)
     const _c = new THREE.Vector3(), _ax = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
-    const box = (M: THREE.Matrix4, hx: number, hy: number, hz: number) => {
+    const box = (M: THREE.Matrix4, hx: number, hy: number, hz: number, drum = false) => {
       _c.setFromMatrixPosition(M)
       M.extractBasis(_ax[0], _ax[1], _ax[2])
       const h: [number, number, number] = [hx * _ax[0].length(), hy * _ax[1].length(), hz * _ax[2].length()]
       for (const v of _ax) v.normalize()
       const r = Math.hypot(h[0], h[1], h[2])
-      this.solids.push({ x: _c.x, y: _c.y, z: _c.z, r, i: near(_c.x, _c.z), ob: { a: [_ax[0].x, _ax[0].y, _ax[0].z, _ax[1].x, _ax[1].y, _ax[1].z, _ax[2].x, _ax[2].y, _ax[2].z], h } })
+      this.solids.push({ x: _c.x, y: _c.y, z: _c.z, r, i: near(_c.x, _c.z), ob: { a: [_ax[0].x, _ax[0].y, _ax[0].z, _ax[1].x, _ax[1].y, _ax[1].z, _ax[2].x, _ax[2].y, _ax[2].z], h, ...(drum ? { drum: true, dl: [h[2], Math.max(h[0], h[1])] as [number, number] } : {}) } })
     }
     const L = new THREE.Matrix4(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3()
     const local = (x: number, y: number, z: number, e: THREE.Euler) => M.multiplyMatrices(st.matrixWorld, L.compose(pv.set(x, y, z), q.setFromEuler(e), one))
     for (let k = 0; k < 5; k++) box(local(0, 0, -720 + k * 360, new THREE.Euler()), 24.6, 24.6, 180)
-    for (const [zz, side, tilt] of [[-520, 1, 0], [-120, -1, 0.05], [300, 1, -0.04], [610, -1, 0]] as [number, number, number][]) box(local(side * 100, 0, zz, new THREE.Euler(0, Math.PI / 2 + tilt, 0)), 25, 25, 84)
+    for (const [zz, side, tilt] of [[-520, 1, 0], [-120, -1, 0.05], [300, 1, -0.04], [610, -1, 0]] as [number, number, number][]) box(local(side * 100, 0, zz, new THREE.Euler(0, Math.PI / 2 + tilt, 0)), 25, 25, 84, true)
     for (const w of wings.children) { (w as THREE.Mesh).geometry.computeBoundingBox(); const bb = (w as THREE.Mesh).geometry.boundingBox!; box(w.matrixWorld, (bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2) }
-    for (const m of torn) box(m.matrixWorld, 25, 25, 84)
+    for (const m of torn) box(m.matrixWorld, 25, 25, 84, true)
   }
   /** Its solid parts, for AirTrack.chunks (main.ts). */
   readonly solids: Chunk[] = []

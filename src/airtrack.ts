@@ -21,7 +21,7 @@ export interface Curtain {
 /** A chunk of the broken station's ice — or (RE-ENTRY) one of its parts: solid as an oriented box `ob` (its three axes
  *  flat in a, half extents h, metres — a capsule round a flat wing killed on empty space, 45% of wing wrecks: the code
  *  critic), or a capsule along `ax` (half-length ha × r, radius hr × r: the hulk's spine and wings). */
-export interface Chunk { x: number; y: number; z: number; r: number; i: number; ax?: [number, number, number]; ha?: number; hr?: number; ob?: { a: number[]; h: [number, number, number]; drum?: boolean } }
+export interface Chunk { x: number; y: number; z: number; r: number; i: number; ax?: [number, number, number]; ha?: number; hr?: number; ob?: { a: number[]; h: [number, number, number]; drum?: boolean; dl?: [number, number] } }
 
 const MAX_CURTAINS = 8
 
@@ -381,7 +381,9 @@ export class AirTrack {
         for (let k = 0; k <= n; k++) {
           const t = k / n, qx = a.x + ex * t - h.x, qy = a.y + ey * t - h.y, qz = a.z + ez * t - h.z
           const lx = qx * A[0] + qy * A[1] + qz * A[2], ly = qx * A[3] + qy * A[4] + qz * A[5], lz = Math.abs(qx * A[6] + qy * A[7] + qz * A[8]), rr = Math.hypot(lx, ly)
-          if ((lz <= 0.8 * h.r + cr && rr <= 0.374 * h.r + cr) || (lz <= 0.93 * h.r + cr && rr <= 0.29 * h.r + cr)) return true
+          // (Its own half-length and radius where given — the hulk's modules: as boxes their corners stood ~15 m clear.)
+          const D = h.ob.dl
+          if (D ? lz <= D[0] + cr && rr <= D[1] + cr : (lz <= 0.8 * h.r + cr && rr <= 0.374 * h.r + cr) || (lz <= 0.93 * h.r + cr && rr <= 0.29 * h.r + cr)) return true
         }
         continue
       }

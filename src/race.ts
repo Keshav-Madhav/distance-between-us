@@ -205,7 +205,9 @@ export class Race {
   constructor(readonly course: Course, readonly player: Player, private readonly ev: RaceEvents) {
     this.K = course.cps.length
     this.isAir = !!course.def.air
-    if (course.def.gatesAt && !course.def.air) {
+    // (And RE-ENTRY's rings, 4–25 km apart: by passed × the mean spacing a racer passing an orbit ring fell ~10 km "behind"
+    //  and passing a low one jumped ~9 km ahead — places flipped 10 → 1 → 10 at ring passes: the code critic, round 3b.)
+    if ((course.def.gatesAt && !course.def.air) || course.def.air?.ringAt) {
       let acc = 0, i0 = course.cps[0].i
       this.gateDist = course.cps.map((cp) => { for (let i = i0; i < cp.i; i++) acc += hyp(course.px[i + 1] - course.px[i], course.pz[i + 1] - course.pz[i]); i0 = Math.max(i0, cp.i); return acc })
     }
@@ -1258,12 +1260,15 @@ export class Race {
     //  it in time; at ~1.4 s the field closed on it too slowly and crossed the threshold 40–110 m off.)
     const finK = c.def.air?.ringAt ? 1 - THREE.MathUtils.smoothstep((c.cps[this.K - 1].i - i) * 40, 3000, 8000) : 0
     const ahead = (Math.min(18000, Math.max(6000, f.speed * 1.15)) * (1 - lowK) + Math.min(7000, Math.max(3000, f.speed * 1.4)) * lowK) * (1 - finK) + Math.max(1200, f.speed * 0.6) * finK
-    let j = Math.min(n - 1, i + Math.round(ahead / 40))
-    // (RE-ENTRY: within ~1.5 s of a ring, aimed at the ring itself, not past it — the chord to a point 3–7 km on cut ring 16's
-    //  edge off the S-bend at 0.99 of its half, ~100 m from its butte, at the hardest levels: the code critic, round 3.)
-    // (The low arches only: on the orbit's 5 km rings the nearer aim moved the field into the wreckage and wide of ring 4.)
-    if (c.def.air?.ringAt && r.next < this.K - 1 && c.cps[r.next].half < 1000) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) j = ri }
-    const t = c.tangent(j), tx = t[0], tz = t[1]
+    const j = Math.min(n - 1, i + Math.round(ahead / 40))
+    // (RE-ENTRY: within ~1.5 s of a low arch, aimed across at the arch itself, not past it — the chord to a point 3–7 km on
+    //  cut ring 16's edge off the S-bend at 0.99 of its half: the code critic, round 3. Across only, the height still from
+    //  the far point: aimed at the arch in height too the chord dipped to 3 m over the ground. Not the last arch before the
+    //  finish, 550 m off the runway's axis: aimed at, the field crossed the finish up to 357 m wide — round 3b. The low
+    //  arches only: on the orbit's 5 km rings the nearer aim moved the field into the wreckage.)
+    let jl = j
+    if (c.def.air?.ringAt && r.next < this.K - 2 && c.cps[r.next].half < 1000) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) jl = ri }
+    const t = c.tangent(jl), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
     // slow wander of its own — not a fixed slot ("always flying in the same formations", 2026-11-30).
     const k0 = THREE.MathUtils.smoothstep(this.clock, 2, 16), ph = r.skill * 37.7 + r.name.charCodeAt(0) * 0.61
@@ -1310,7 +1315,7 @@ export class Race {
     let ty = py[j] + ly
     // (Down to 20 m over the ground for the small rings — the runway's arch — else 40.)
     if (perRing) { const g = groundH(c.px[j] - tz * lx, c.pz[j] + tx * lx), agl = py[j] - g; ty = Math.max(g + (R < 250 ? 20 : 40), py[j] + THREE.MathUtils.clamp(ly, -0.4 * agl, 0.6 * agl)) }
-    _aim.set(c.px[j] - tz * lx, ty, c.pz[j] + tx * lx)
+    _aim.set(c.px[jl] - tz * lx, ty, c.pz[jl] + tx * lx)
     // The ice ahead (the next ~4 s): the first chunk the path toward the aim would meet — that path carried on
     // past the aim — and the pilot aims beside it instead, on the side the path already passes it, until it is
     // by. (Nudging the far aim point off it turned the nose too little, too late: a rival flying its lane into
@@ -1325,6 +1330,18 @@ export class Race {
         if (u <= 0 || u >= hu) continue
         const dx = f.pos.x + ex * u - h.x, dy = f.pos.y + ey * u - h.y, dz = f.pos.z + ez * u - h.z
         if (dx * dx + dy * dy + dz * dz < (h.r + 300) ** 2) { hit = h; hu = u; sx = dx; sy = dy; sz = dz }
+      }
+      // (And along where it's actually going, the next 1.5 s: dodging what lay on the path to its aim, a rival's velocity
+      //  carried it into a drum 55° off that path — level −2's wreck at 38.8 km: the code critic, round 3b.)
+      if (!hit) {
+        const vx = f.vel.x * 1.5, vy = f.vel.y * 1.5, vz = f.vel.z * 1.5, V = vx * vx + vy * vy + vz * vz
+        if (V > 0) for (const h of this.air.chunks) {
+          if (h.i < i - 3 || h.i > i + reach) continue
+          const u = ((h.x - f.pos.x) * vx + (h.y - f.pos.y) * vy + (h.z - f.pos.z) * vz) / V
+          if (u <= 0 || u >= 1 || u >= hu) continue
+          const dx = f.pos.x + vx * u - h.x, dy = f.pos.y + vy * u - h.y, dz = f.pos.z + vz * u - h.z
+          if (dx * dx + dy * dy + dz * dz < (h.r + 150) ** 2) { hit = h; hu = u; sx = dx; sy = dy; sz = dz }
+        }
       }
       if (hit) {
         // (Dead on: round it over the top — any side will do, the same one every time.)
@@ -1392,7 +1409,7 @@ export class Race {
     const hotK = f.airModel ? lvl : 0
     // (Below NORMAL the level bites harder in the burn — the race's time is mostly there, and at 0.03 a level EASY's winner
     //  came in level with NORMAL's: round 3.)
-    const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk + (hotK < 0 ? 0.06 : 0.03) * hotK) : Infinity
+    const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk + (hotK < 0 ? 0.08 : 0.03) * hotK) : Infinity
     // A mild pull toward you, as on the ground: well ahead of you a rival eases a little and lights the burner
     // less; behind you it pushes (a few per cent; 12 km is ~1.2 s).
     const me = this.racers[0]
@@ -1403,7 +1420,7 @@ export class Race {
       //  winner, and EASY to HARD came out in no order: the code critic, round 3.)
       // (Faded out over the last ~25 km: at IMPOSSIBLE the field came onto the final ~11% faster, too fast to slow for the
       //  landing in time, and flew past the finish arch.)
-      * (f.airModel ? 1 + (lvl < 0 ? 0.07 : 0.025) * lvl * THREE.MathUtils.smoothstep((c.cps[this.K - 1].i - i) * 40, 12000, 25000) : 1)
+      * (f.airModel ? 1 + (lvl < 0 ? 0.1 : 0.025) * lvl * THREE.MathUtils.smoothstep((c.cps[this.K - 1].i - i) * 40, 12000, 25000) : 1)
     fc.throttle = f.speed < Math.min(safe, top)
     fc.brake = f.speed > safe * 1.05 || f.heat > Math.min(0.9, 0.4 + 0.28 * sk + 0.08 * hotK)
     fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25

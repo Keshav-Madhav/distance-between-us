@@ -5579,6 +5579,7 @@ let moteAcc = 0
  *  its motes and wingtip vapour never showed, even at 60 m over the mesas at Mach 10 — the code critic, round 3. */
 function vacSeen(): number { return flight.airModel ? THREE.MathUtils.smoothstep(flight.pos.y, 40000, 80000) : flight.vac }
 let groundMoteAcc = 0
+let wispAcc = 0
 /** The air's ambient (snow, rain, spores, leaves, embers) by time, not by frame: per frame, at 120 Hz twice the 60 Hz count
  *  and the glow pool full all race (SULPHUR's code critic, round 2). `per60`: the count a 60 Hz frame had. */
 let ambAcc = 0
@@ -5923,9 +5924,12 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   }
   // Speed cues: sand wisps hanging low in the air ahead, which rush past at your speed. (Not in an air race: RE-ENTRY's
   // roll-out filled with orange discs, ~3× once there were more of them — the art critic, round 3b.)
-  if (isMe && !p.airborne && p.mach > 0.8 && !(mode === 'race' && race.isAir)) {
+  // (Never flying: the flight's syncTo sets airborne false, and they were laid on the ground 1–160 km below every frame —
+  //  ~2,000 invisible quads in the smoke pool uncapped: the code critic, round 3b. Per second, not per frame.)
+  if (isMe && !p.airborne && p.mach > 0.8 && !flyingNow()) {
     // (Twice as many as they were and nearer the lens — dust you pass through: trials 2026-12-10, kept.)
-    const n = Math.min(14, Math.floor(p.mach * 2.4))
+    wispAcc = Math.min(wispAcc + Math.min(14, p.mach * 2.4) * 60 * dt, 28)
+    const n = Math.floor(wispAcc); wispAcc -= n
     for (let i = 0; i < n; i++) {
       const ahead = 50 + Math.random() * 220, side = (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 45)
       const x = tmp.x + p.fwd.x * ahead + p.right.x * side, z = tmp.z + p.fwd.z * ahead + p.right.z * side
@@ -6340,7 +6344,9 @@ function frame(now: number): void {
     const S = burners.smokeAt
     for (let q = 0; q < S.length; q += 10) {
       const x = S[q], y = S[q + 1], z = S[q + 2], lx = S[q + 3], ly = S[q + 4], lz = S[q + 5], r = S[q + 6]
-      if ((x - camera.position.x) ** 2 + (y - camera.position.y) ** 2 + (z - camera.position.z) ** 2 > 6000 * 6000) continue
+      // (Only ahead of you or within ~1.5 km: a piece is live 9 s and passed in ~2.4.)
+      const ddx = x - camera.position.x, ddy = y - camera.position.y, ddz = z - camera.position.z, d2 = ddx * ddx + ddy * ddy + ddz * ddz
+      if (d2 > 6000 * 6000 || (d2 > 1500 * 1500 && ddx * flight.vel.x + ddy * flight.vel.y + ddz * flight.vel.z < 0)) continue
       const seg = Math.hypot(x - lx, y - ly, z - lz), n = Math.min(6, Math.ceil(seg / (0.9 * r)))
       for (let k = 0; k < n; k++) {
         const u = (k + Math.random()) / n, e = resetE()
@@ -7040,9 +7046,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     const ht = player.dead ? 0 : flight.heat
     gg.style.opacity = '1'
     ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, ht).toFixed(3)})`
-    setCls(gg, flight.overheat || ht > 0.8 ? 'danger' : ht > 0.55 ? 'slide' : ht > 0.3 ? 'edge' : '')
+    setCls(gg, flight.overheat || ht > 0.8 || heatAhead ? 'danger' : ht > 0.55 ? 'slide' : ht > 0.3 ? 'edge' : '')
     setText(gg.querySelector('span')!, flight.overheat ? 'OVERHEAT' : heatAhead ? 'BRAKE · HEAT AHEAD' : ht > 0.8 ? 'HOT' : 'HEAT')
-    if (heatAhead && !flight.overheat && ht <= 0.8) setCls(gg, 'danger')
   } else if (IN_SYSTEM && sunHeat > 0.005) {
     // THE SYSTEM, near the star: the gauge is its HEAT — full, you burn up.
     gg.style.opacity = '1'
@@ -7201,10 +7206,12 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (offT > 1 && warnT < 0.5) warn('OFF COURSE', 'R TO RETURN TO THE LAST GATE')
     // RE-ENTRY: the heat ahead, before the gauge moves — the point of no return was ~30 km before it did (the code critic):
     // coasting on from here for 8 s, would you overheat? The banner once at its onset, then the gauge says BRAKE till it
-    // clears. (Never in orbit, above 140 km. Was "over the speed the hottest air ahead holds even at": on from 4 s in for
-    // 17–34 s of every race, the perfect pilot's too, and obeying it cost 9 s — the code critic, round 3.)
+    // clears. (Was "over the speed the hottest air ahead holds even at": on from 4 s in for 17–34 s of every race, the perfect
+    // pilot's too, and obeying it cost 9 s — the code critic, round 3. And not gated at 140 km: holding W through orbit you
+    // are past the point of no return above it, and a pilot obeying the cue still overheated ~20 s — round 3b. In cold
+    // air it's the heat you have: the autopilot never sees it.)
     if (course.def.air?.model) {
-      const pk = race.state === 'racing' && !me.finished && !player.crashing && flight.pos.y < 140000 ? race.heatPeak(me, 8) : 0
+      const pk = race.state === 'racing' && !me.finished && !player.crashing ? race.heatPeak(me, 8) : 0
       const was = heatAhead
       heatAhead = heatAhead ? pk > 0.75 : pk > 0.9 && !fc.brake
       if (heatAhead && !was && warnT < 0.5) warn('HEAT AHEAD', 'BRAKE NOW · COASTING ON, YOU OVERHEAT')
