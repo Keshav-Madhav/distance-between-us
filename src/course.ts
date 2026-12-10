@@ -2030,7 +2030,10 @@ export class Course {
     const m = 700
     x0 -= m; x1 += m; z0 -= m; z1 += m
     // (A weak machine's at half: a loop's box is near square — 8192² is ~256 MB of texture, 4096² a quarter.)
-    const H = size, W = Math.max(64, Math.ceil(((x1 - x0) / (z1 - z0)) * H / 4) * 4)
+    // (Square texels where the course is narrow enough — CLOUD FOREST's are 10 m along and were 40 m across, and its scorched
+    //  lanes, darkened hard in the cloud, came out as blocky dark rectangles with straight edges: the art critic, round 3 —
+    //  but never wider than a quarter of the height: a loop's near-square box at 8192² would be ~256 MB.)
+    const H = size, W = Math.max(64, Math.ceil(Math.min(((x1 - x0) / (z1 - z0)) * H, H / 4) / 4) * 4)
     const kx = W / (x1 - x0), kz = H / (z1 - z0)
     const cv = document.createElement('canvas')
     cv.width = W; cv.height = H

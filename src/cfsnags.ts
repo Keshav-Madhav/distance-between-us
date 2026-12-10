@@ -57,6 +57,7 @@ export function cfSnags(course: Course): THREE.InstancedMesh | null {
   const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
   const mats: THREE.Matrix4[] = []
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+  let nk = 0
   for (let i = c.startI; i < c.finishI; i += 3) {
     const g0 = groundH(c.px[i], c.pz[i])
     if (g0 < CF.base - 40 || g0 > CF.ceil - 60) continue
@@ -66,10 +67,13 @@ export function cfSnags(course: Course): THREE.InstancedMesh | null {
       // (Bases just outside the gates, ±270–330 m, 35–55 m tall: at ±300–380 and 25–40 m they were small grey shapes on
       //  the horizon.)
       const lat = side * (270 + rnd() * 60), x = c.px[i] + tz * lat, z = c.pz[i] - tx * lat
-      const H = 35 + rnd() * 20
-      // Leaning in toward the line, 15–30°, about the line's own direction; turned at random about its own axis.
+      // (Every third a giant, 75–95 m, leaning 37–45° in over the corridor: its crown in the top third of the frame, nearer
+      //  the line and less fogged — at 35–55 m they stayed faint shapes ~300 m out: the art critic, round 3.)
+      const big = nk++ % 3 === 0
+      const H = big ? 75 + rnd() * 20 : 35 + rnd() * 20
+      // Leaning in toward the line, 15–30° (the giants 37–45°), about the line's own direction; turned at random about its axis.
       ax.set(tx, 0, tz)
-      q.setFromAxisAngle(ax, side * (0.35 + rnd() * 0.26))
+      q.setFromAxisAngle(ax, side * (big ? 0.65 + rnd() * 0.14 : 0.35 + rnd() * 0.26))
       q2.setFromAxisAngle(up, rnd() * Math.PI * 2)
       q.multiply(q2)
       m.compose(p.set(x, groundH(x, z) - 1.5, z), q, s.set(H, H, H))

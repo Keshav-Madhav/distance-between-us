@@ -2927,7 +2927,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         float bil = smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
         float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
         float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
-        float h = bil * mix(25.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
+        float h = bil * mix(38.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
         h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
         float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
         return h - 60.0 * drop;
@@ -2939,6 +2939,11 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         float e = 60.0 + r * 0.01;
         vN = normalize(vec3(h - seaH(w.xz + vec2(e, 0.0), r), e, h - seaH(w.xz + vec2(0.0, e), r)));
         w.y += h;
+        // (Never over the camera: kept 30 m under it within ~900 m round it, a smooth minimum so no crease shows — jumping out
+        //  over the col, at ~1,320 m, its full billows reached the camera and for 3–4 frames the sky was a cream ceiling: the
+        //  art critic, round 3.)
+        { float cap = cameraPosition.y - 30.0, kc = 1.0 - smoothstep(300.0, 900.0, r), hh = max(15.0 - abs(w.y - cap), 0.0) / 15.0;
+          w.y = mix(w.y, min(w.y, cap) - hh * hh * 15.0 * 0.25, kc); }
         // The shore: thin where the ground comes up to it (the sea laps the flanks, never a cut line).
         // (Over 25 m, broken by noise — over 110 m the sea never filled the col: round 2.)
         vShore = smoothstep(0.0, 25.0 + 30.0 * fbmT(w.xz * 0.004 + 1.3), w.y - groundH(w.xz));
@@ -2964,7 +2969,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         float bil = smoothstep(0.36, 0.64, b) * (1.0 - smoothstep(9000.0, 15000.0, r));
         float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
         float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
-        float h = bil * mix(25.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
+        float h = bil * mix(38.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
         h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
         float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
         return h - 60.0 * drop;
@@ -2975,14 +2980,16 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vec2 m = vW.xz + uCloudOff * 0.3;
         // Small lumps in the light (too small for the grid): the noise's slope tips the normal.
         float f0 = fbmT(m * 0.0052 + 2.0), fx = fbmT((m + vec2(25.0, 0.0)) * 0.0052 + 2.0), fz = fbmT((m + vec2(0.0, 25.0)) * 0.0052 + 2.0);
-        vec3 n = normalize(vN + vec3(f0 - fx, 0.0, f0 - fz) * 9.0 * (1.0 - smoothstep(3000.0, 9000.0, r)));
+        // (Stronger: billows 25 m over a kilometre are near level, and under a 9° sun every one lit the same — a cream floor,
+        //  luminance 189–228: the art critic, round 3.)
+        vec3 n = normalize(vN + vec3(f0 - fx, 0.0, f0 - fz) * 20.0 * (1.0 - smoothstep(3000.0, 9000.0, r)));
         vec3 vd = normalize(vW - cameraPosition);
         // Lit by the low sun: gold where a billow faces it, lilac in the shade behind (wrapped — the cloud is lit
         // through, never black), the sky's blue-white on the tops.
         // (A harder terminator, a lilac-blue shade and a gold lit side, and long shadows: the sun 9° up, each heap's cast
         //  across the sea — 4 steps toward the sun through seaH. Washed to cream, luminance 195–224 over the whole lower half
         //  — round 2.)
-        float lit = smoothstep(-0.05, 0.35, dot(n, SUN_DIR));
+        float lit = smoothstep(-0.02, 0.26, dot(n, SUN_DIR));
         if (r < 12000.0) {
           vec2 sd = normalize(SUN_DIR.xz); float tn = SUN_DIR.y / max(length(SUN_DIR.xz), 1e-3), h0 = vW.y - ${CF.ceil.toFixed(1)};
           for (int k = 1; k <= 4; k++) { float dd = 120.0 * float(k * k); if (seaH(vW.xz + sd * dd, r) - h0 > dd * tn + 6.0) { lit *= 0.35; break; } }
@@ -2995,6 +3002,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         col = mix(col, applyFog(col, vW), 0.3 + 0.7 * smoothstep(15000.0, 40000.0, r));
         // (Only once you are out of its top: from inside or under it the slab's own fog is the cloud.)
         float a = 0.96 * uDeck * vShore * (1.0 - smoothstep(30000.0, 40000.0, r)) * smoothstep(${(CF.ceil - 40).toFixed(1)}, ${(CF.ceil + 5).toFixed(1)}, cameraPosition.y);
+        a *= 1.0 - smoothstep(cameraPosition.y - 25.0, cameraPosition.y - 5.0, vW.y);
         gl_FragColor = vec4(col, a);
       }`,
   })

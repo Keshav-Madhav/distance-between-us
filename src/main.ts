@@ -2329,10 +2329,11 @@ const cfGlow = CFOREST ? makeBlobs(race.racers.length) : null
 // a strobe running on toward the next gate (round 2: the line unreadable in the white).
 const cfBeacons = CFOREST ? (() => {
   const P: number[] = []
-  for (let i = course.startI; i < course.finishI; i += 4) {
+  // (Every ~120 m at 0.85 of the gate's half: every 160 m at its edge they were 3–6 px dots in the white — round 3.)
+  for (let i = course.startI; i < course.finishI; i += 3) {
     const g0 = groundH(course.px[i], course.pz[i])
     if (g0 < CF.base - 60 || g0 > CF.ceil + 10) continue
-    const [tx, tz] = course.tangent(i), h = course.gateHalf
+    const [tx, tz] = course.tangent(i), h = course.gateHalf * 0.85
     for (const sd of [-1, 1]) { const x = course.px[i] + tz * h * sd, z = course.pz[i] - tx * h * sd; P.push(x, groundH(x, z) + 4, z, i) }
   }
   // (Billboards ≥ 6 m, ~7 px far off — as point sprites, a few px each, they were never seen in the white.)
@@ -2351,7 +2352,8 @@ const cfBeacons = CFOREST ? (() => {
         vec4 mv = viewMatrix * vec4(aP.xyz, 1.0); float d = max(1.0, -mv.z);
         float pulse = pow(0.5 + 0.5 * sin(aP.w * 0.5 - uT * 14.0), 10.0);
         vA = (0.55 + 0.9 * pulse) * exp(-d / 1600.0);
-        mv.xy += position.xy * max(6.0, d * 0.009) * (1.0 + 0.4 * pulse);
+        // (3× the size within ~250 m, eased back by 600 m.)
+        mv.xy += position.xy * max(6.0, d * 0.009) * mix(3.0, 1.0, smoothstep(250.0, 600.0, d)) * (1.0 + 0.4 * pulse);
         vQ = position.xy;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -2381,10 +2383,12 @@ const cfWisps = CFOREST ? (() => {
     transparent: true, depthWrite: false,
     uniforms: { uT: { value: 0 } },
     vertexShader: /* glsl */ `
-      attribute vec4 aS; uniform float uT; varying vec2 vQ; varying float vA;
+      attribute vec4 aS; uniform float uT; varying vec2 vQ; varying float vA; varying float vY;
       void main() {
-        vec3 box = vec3(700.0, 260.0, 1400.0);
-        vec3 c = cameraPosition + (fract(aS.xyz - cameraPosition / box) - 0.5) * box;
+        // (A lower, flatter box, its centre 35 m under the eye: more of them low, crossing the dark ground and the snags —
+        //  higher up they were grey on grey, never seen: the art critic, round 3.)
+        vec3 box = vec3(700.0, 150.0, 1400.0);
+        vec3 c = cameraPosition + vec3(0.0, -35.0, 0.0) + (fract(aS.xyz - (cameraPosition + vec3(0.0, -35.0, 0.0)) / box) - 0.5) * box;
         // In the slab only, and thickest in the waves' thick parts (terrain.ts cfKAt's wave by z, 600 m).
         float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y));
         float wave = 0.5 + 0.5 * sin(c.z / 600.0);
@@ -2392,17 +2396,19 @@ const cfWisps = CFOREST ? (() => {
         float d = length(c - cameraPosition);
         vA = inS * mix(0.6, 0.25 + 0.75 * wave, band) * smoothstep(25.0, 90.0, d) * (1.0 - smoothstep(450.0, 680.0, d));
         vec4 mv = viewMatrix * vec4(c, 1.0);
-        mv.xy += position.xy * aS.w * vec2(1.6, 0.8);
-        vQ = position.xy;
+        mv.xy += position.xy * aS.w * vec2(2.4, 0.8);
+        vQ = position.xy; vY = smoothstep(${CF.base.toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      varying vec2 vQ; varying float vA;
+      varying vec2 vQ; varying float vA; varying float vY;
       void main() {
         float r = dot(vQ, vQ);
-        float a = vA * exp(-r * 2.6) * 0.42;
+        float a = vA * exp(-r * 2.6) * 0.6;
         if (a < 0.004) discard;
-        gl_FragColor = vec4(vec3(0.82, 0.82, 0.84), a);
+        // (Darker than the fog low in the cloud, lighter near its top, lit from above — the fog's own 0.82 grey made them
+        //  invisible.)
+        gl_FragColor = vec4(mix(vec3(0.6, 0.62, 0.63), vec3(0.98, 0.97, 0.95), vY) * (0.92 + 0.12 * (0.5 - vQ.y * 0.5)), a);
       }`,
   })
   const m = new THREE.Mesh(g, mat)
@@ -2781,6 +2787,9 @@ function updateTips(dt: number): void {
   if (sectHold > 0) return
   burnHeld = player.burning ? burnHeld + dt : 0
   const me = race.racers[0]
+  // (None in a race's last ~6 km: CLOUD FOREST's second jump lands there, and its "In the air…" tip sat over FINAL GATE and
+  //  the finish — the art critic, round 3.)
+  if (mode === 'race' && race.toGo(me) < 6000) { tips.hide(); return }
   const lapI = (course.finishI - course.startI) / (course.def.laps ?? 1)
   c.mode = mode; c.course = course.def.id; c.t = runTime
   c.km = mode === 'race' ? (((me.idx - course.startI) % lapI) * 40) / 1000 : 0
@@ -5926,7 +5935,9 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // roll-out filled with orange discs, ~3× once there were more of them — the art critic, round 3b.)
   // (Never flying: the flight's syncTo sets airborne false, and they were laid on the ground 1–160 km below every frame —
   //  ~2,000 invisible quads in the smoke pool uncapped: the code critic, round 3b. Per second, not per frame.)
-  if (isMe && !p.airborne && p.mach > 0.8 && !flyingNow()) {
+  // (CLOUD FOREST inside the cloud: none — in the white they were round grey discs near the craft, dirt on the lens; its
+  //  wisps do that job there — the art critic, round 3.)
+  if (isMe && !p.airborne && p.mach > 0.8 && !flyingNow() && !(CFOREST && camera.position.y > CF.base && camera.position.y < CF.ceil)) {
     // (Twice as many as they were and nearer the lens — dust you pass through: trials 2026-12-10, kept.)
     wispAcc = Math.min(wispAcc + Math.min(14, p.mach * 2.4) * 60 * dt, 28)
     const n = Math.floor(wispAcc); wispAcc -= n
@@ -6770,7 +6781,10 @@ function frame(now: number): void {
   if (player.barrier === 'silence') white = Math.min(1, white + realDt * 1.6)
   else white = Math.max(0, white - realDt * (player.barrier === 'boom' ? 1.6 : 4))
   P.uSpeed.value = play ? s : 0
-  P.uBlur.value = play ? settings.blur * (cine ? 0.3 : 1) * CFG.post.radialBlur * (s * s * 1.2 + player.boost * 0.4 + white * 0.6 + impactPulse * 0.8) * (1 - space.vac) * CITY_BLUR : 0
+  // (CLOUD FOREST in the cloud: ×0.6 — the ferns and snags at the frame's edges are the only near detail there, and the blur
+  //  smeared them to green mush: the art critic, round 3.)
+  const cfBlur = CFOREST && camera.position.y > CF.base && camera.position.y < CF.ceil ? 0.6 : 1
+  P.uBlur.value = play ? settings.blur * (cine ? 0.3 : 1) * CFG.post.radialBlur * (s * s * 1.2 + player.boost * 0.4 + white * 0.6 + impactPulse * 0.8) * (1 - space.vac) * CITY_BLUR * cfBlur : 0
   // (Not in vacuum: at cruise speeds it split every star into red, green and blue copies.)
   P.uAberr.value = play ? CFG.post.aberration * (s + player.boost * 0.5 + damageFlash + impactPulse * 2.5) * (1 - space.vac) : 0
   // (Flying, the edge streaks come in sooner — near full by Mach 3, more on the burner: the ground's
