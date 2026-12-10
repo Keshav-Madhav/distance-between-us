@@ -5692,11 +5692,15 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   craft.lod(camera.position, wreck || repairing)
   // Its pieces home onto it as drawn now.
   if (repairing) pieces.home(craft, rt)
-  const throttle = wreck || repairing ? 0 : 0.3 + 0.7 * p.throttle
+  // (An air race's finisher rolled out and slowing: the engines idle — parked, it still showed a full plume streaming over the
+  //  runway in the rest camera's shot.)
+  const parked = mode === 'race' && race.isAir && !!race.racers.find((q) => q.p === p)?.finished
+  const throttle = wreck || repairing ? 0 : parked ? 0.3 * THREE.MathUtils.smoothstep(p.speed, 0, 600) : 0.3 + 0.7 * p.throttle
   // (An air race's rivals: the burner's flame eased — on in ~0.08 s, off in ~0.35 s. Their pilots switch it on and off up to
   //  ~11 times a second as the energy crosses their line, a flame strobe on any rival near you — the critics, round 3.)
   let boost = p.boost
   if (!isMe && race.isAir) { const b0 = flameS.get(p) ?? boost; boost = b0 + (boost - b0) * (1 - Math.exp(-dt * (boost > b0 ? 12 : 3))); flameS.set(p, boost) }
+  if (parked) boost = 0
   craft.setFlames(throttle, boost, time + (isMe ? 0 : p.pos.x * 0.01))
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
   if (!isMe) { const rc = rivalCols.get(p); if (rc) craft.setFlameTint(rc, 0.55) }
