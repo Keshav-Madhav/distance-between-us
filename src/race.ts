@@ -1157,7 +1157,8 @@ export class Race {
     const left = Math.max(50, RE.z1 - 300 - 220 * Math.floor(slot / 5) - f.pos.z)
     // (Braked exactly onto its slot — v²/2d, not "at least 450 m/s²": at 450 each stopped where its finish speed took it,
     //  ~9.7–10.3 km on, the rows' 220 m lost in that spread, and slots 0 and 5 (one lane) parked 14 m apart.)
-    f.speed = Math.max(0, f.speed - ((f.speed * f.speed) / (2 * left)) * dt)
+    // (At least 60 m/s²: v²/2d alone tailed off — still creeping at 7–12 m/s 15 s after the finish.)
+    f.speed = Math.max(0, f.speed - Math.max(60, (f.speed * f.speed) / (2 * left)) * dt)
     f.levelAlong(hx, hz, 3 * dt)
     const lane = reRunwayX(f.pos.z) + ((slot % 5) - 2) * 32
     f.vel.set(hx * f.speed, 0, hz * f.speed)

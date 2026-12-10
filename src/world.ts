@@ -3054,8 +3054,10 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         // sheet (2.6 km), so the desert shows through gaps before you are out of the cloud; and the sheet itself thins
         // within ~350 m of the eye. (It was a flat white floor for ~2 s and then gone in one frame as you crossed the
         // sheet: the reveal arrived as a cut — the art critic, round 3.)
-        float open = 1.05 * (1.0 - smoothstep(2650.0, 4500.0, cameraPosition.y));
-        float hole = fbmT((vW.xz + uCloudOff) * 0.00032 + 3.0) * 0.65 + fbmT((vW.xz + uCloudOff) * 0.0015 + 9.0) * 0.35;
+        // (Evenly with height, and the noise's contrast stretched: fbm sits mostly in 0.4–0.6, and the deck tore open all at
+        //  once, ~0.1 s at 3.6 km.)
+        float open = 1.05 * clamp((4500.0 - cameraPosition.y) / 1850.0, 0.0, 1.0);
+        float hole = clamp((fbmT((vW.xz + uCloudOff) * 0.00032 + 3.0) * 0.65 + fbmT((vW.xz + uCloudOff) * 0.0015 + 9.0) * 0.35 - 0.5) * 2.6 + 0.5, 0.0, 1.0);
         a *= smoothstep(open - 0.12, open + 0.12, hole);
         a *= smoothstep(40.0, 350.0, abs(cameraPosition.y - vW.y));
         if (a < 0.004) discard;

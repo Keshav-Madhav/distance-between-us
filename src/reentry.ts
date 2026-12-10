@@ -49,7 +49,7 @@ export class Burners {
     // the art critic, round 3; 45–57 s was one view with nothing near, round 2.)
     for (let k = 0; k < 20; k++) {
       const z = 200000 + rnd() * 35000, side = rnd() < 0.5 ? -1 : 1
-      this.pieces.push({ i: at(z), lat: side * (150 + rnd() * 300), up: -(50 + rnd() * 250), v: 0, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 120 + rnd() * 180, smoke: true })
+      this.pieces.push({ i: at(z), lat: side * (100 + rnd() * 250), up: -(40 + rnd() * 200), v: 0, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 350 + rnd() * 450, smoke: true })
     }
     const N = this.pieces.length
     this.t0 = Math.min(...this.pieces.map((P) => P.t0)); this.t1 = Math.max(...this.pieces.map((P) => P.t0))
@@ -63,21 +63,25 @@ export class Burners {
     // and all of it cold out of the air.
     this.body = new THREE.InstancedMesh(mod, new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
-        attribute vec3 aDir; attribute float aK; varying float vHot; varying float vK; varying vec3 vC;
+        attribute vec3 aDir; attribute float aK; varying float vHot; varying float vK; varying vec3 vC; varying vec3 vW;
         void main() {
           vec3 n = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
           vHot = dot(n, aDir); vK = aK; vC = color;
+          vW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float vHot; varying float vK; varying vec3 vC;
+        varying float vHot; varying float vK; varying vec3 vC; varying vec3 vW;
         void main() {
           float h = smoothstep(-0.35, 0.85, vHot) * vK;
           vec3 cold = vC * 0.16 + vec3(0.04, 0.035, 0.03);
           // (Burning, an ember on every face: the lee side the chase camera sees showed as solid black dots round the ring
           //  — the art critic, round 3.)
           vec3 lee = mix(cold, vec3(0.09, 0.035, 0.02), vK) + vec3(0.9, 0.25, 0.06) * vK * 0.45;
-          gl_FragColor = vec4(mix(lee, vec3(2.6, 1.15, 0.4), h * h), 1.0);
+          // (Into the air's haze with distance — the desert's beige: at 15 km through air a cold body drew pure black.)
+          vec3 col = mix(lee, vec3(2.6, 1.15, 0.4), h * h);
+          col = mix(col, vec3(0.52, 0.42, 0.34), (1.0 - exp(-length(vW - cameraPosition) / 5000.0)) * 0.85 * (1.0 - vK));
+          gl_FragColor = vec4(col, 1.0);
         }`,
       vertexColors: true,
     }), N)
@@ -94,10 +98,11 @@ export class Burners {
     fg.instanceCount = 0
     this.fire = fg
     const ribbonVert = (lenK: number, wK: number) => /* glsl */ `
-        uniform float uT; attribute vec3 aPos, aDir; attribute float aR, aK, aS; varying vec2 vQ; varying float vS; varying float vK; varying float vSm;
+        uniform float uT; attribute vec3 aPos, aDir; attribute float aR, aK, aS; varying vec2 vQ; varying float vS; varying float vK; varying float vSm; varying float vFar;
         void main() {
           vec3 c = (viewMatrix * vec4(aPos, 1.0)).xyz, d = normalize(mat3(viewMatrix) * -aDir);
           float dist = length(c);
+          vFar = exp(-dist / 7000.0);
           vec3 side = normalize(cross(d, c / max(dist, 1e-3)) + vec3(1e-4));
           vS = fract(aR * 7.31); vK = aK; vSm = aS;
           float len = aR * ${lenK.toFixed(1)} * (0.88 + 0.12 * sin(uT * 7.0 + vS * 40.0));
@@ -127,7 +132,7 @@ export class Burners {
       uniforms: { uT: { value: 0 } },
       vertexShader: ribbonVert(34, 6.0),
       fragmentShader: /* glsl */ `
-        uniform float uT; varying vec2 vQ; varying float vS; varying float vK; varying float vSm;
+        uniform float uT; varying vec2 vQ; varying float vS; varying float vK; varying float vSm; varying float vFar;
         void main() {
           if (vSm < 0.01) discard;
           float y = vQ.y;
@@ -135,7 +140,7 @@ export class Burners {
           float along = smoothstep(0.0, 0.08, y) * pow(1.0 - y, 1.2);
           float puff = 0.75 + 0.25 * sin(y * 17.0 - uT * 6.0 + vS * 23.0);
           // (Dark at its head, greying back: pale grey was lost on the beige planet below — the art critic, round 3.)
-          gl_FragColor = vec4(mix(vec3(0.22, 0.2, 0.19), vec3(0.55, 0.52, 0.5), smoothstep(0.0, 0.8, y)), across * along * puff * 0.75 * vSm);
+          gl_FragColor = vec4(mix(vec3(0.22, 0.2, 0.19), vec3(0.55, 0.52, 0.5), smoothstep(0.0, 0.8, y)), across * along * puff * 0.75 * vSm * vFar);
         }`,
     })
     const fm = new THREE.Mesh(fg, this.fireMat), sm = new THREE.Mesh(fg, this.smokeMat)
@@ -176,8 +181,10 @@ export class Burners {
       let dt: number, s: number
       if (P.smoke) {
         if (P.live === undefined) {
-          if (!eye || eye.i < P.i - 125 || eye.i >= P.i) continue
-          P.live = clock; P.pv = 0.55 * eye.v
+          // (A third of your speed and falling steeply: at half your speed, nearly along your way, their smoke pointed at the
+          //  camera — seen end-on, a dark dot under the craft.)
+          if (!eye || eye.i < P.i - 150 || eye.i >= P.i) continue
+          P.live = clock; P.pv = 0.33 * eye.v
         }
         dt = clock - P.live; s = dt * P.pv!
         if (dt > 9) continue
