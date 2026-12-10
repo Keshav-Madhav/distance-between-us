@@ -1582,6 +1582,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             #define RB(V, LO, HI, E) (smoothstep((LO) - (E), (LO) + (E), V) * (1.0 - smoothstep((HI) - (E), (HI) + (E), V)))
             // (Weathered grey, not black: at 0.09 it read as a black void in the dawn light.)
             vec3 asph = vec3(0.17, 0.165, 0.158) * (0.85 + 0.3 * fbmT(p * 0.05));
+            // (Paler with distance — concrete in the haze — so the strip separates from the red dirt beyond ~2 km: at a 1–2°
+            //  glance the dark asphalt was lost until ~0.6 km out — the art critic, round 3b.)
+            asph = mix(asph, vec3(0.36, 0.35, 0.33), smoothstep(1500.0, 5000.0, length(p - cameraPosition.xz)));
             // The rubber: the wheels' tracks through the touchdown zone, dark and streaked along.
             float rub = RB(rv, 150.0, 1900.0, 80.0) * (RB(aru, 4.0, 15.0, 3.0) + 0.6 * RB(aru, 19.0, 31.0, 3.0));
             asph *= 1.0 - 0.6 * rub * smoothstep(0.3, 0.75, fbmT(vec2(ru * 0.09, rv * 0.0025)));
