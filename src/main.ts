@@ -2404,7 +2404,11 @@ const cfWisps = CFOREST ? (() => {
       varying vec2 vQ; varying float vA; varying float vY;
       void main() {
         float r = dot(vQ, vQ);
-        float a = vA * exp(-r * 2.6) * 0.6;
+        // (To nothing at the circle, never cut by the quad: exp(−2.6 r) left ~7% at its edge and more in its corners, and
+        //  the straight edges of a few hundred overlapping wisps stacked into hard-edged bands over the ground — the "fog
+        //  blocks" through the cloud and the bands over the ridge out of its top: the art critic, round 3.)
+        if (r > 1.0) discard;
+        float a = vA * exp(-r * 2.6) * (1.0 - smoothstep(0.55, 1.0, r)) * 0.6;
         if (a < 0.004) discard;
         // (Darker than the fog low in the cloud, lighter near its top, lit from above — the fog's own 0.82 grey made them
         //  invisible.)
