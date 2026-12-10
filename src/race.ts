@@ -243,6 +243,8 @@ export class Race {
     const c = this.course
     // The race's randomness from the course (a run is reproducible: see src/rng.ts).
     seedRng(c.def.seed * 7919 + 17)
+    this.raceCount++
+    this.routeRot = [0, 1, 2].map((si) => Math.floor(((Math.sin(this.raceCount * 12.9898 + si * 78.233) * 43758.5453) % 1 + 1) % 1 * 3))
     // AVALANCHE: the snow, loosed from the release zone above the grid (avalOnGrid).
     this.aval = c.def.mountain?.avalanche || c.def.chase ? { s: AV_S0, v: 0, t: 0 } : null
     // MIRROR BAY's maglev: waiting with its nose `lead` down the course (stepPacer).
@@ -754,6 +756,13 @@ export class Race {
     return r.passed * (this.course.length / this.K) - d
   }
 
+  /** THE CROSSING: each split's route rotation this race (a new draw each race, by the race's count this session — the
+   *  course's seeded rng is reseeded every race). In the state: a savestate carries it. */
+  routeRot: number[] = [0, 0, 0]
+  private raceCount = 0
+  /** Whose route (routeLane's `who`): its grid slot; DUEL's rival straight on (with three side routes it ran 6.4 s
+   *  behind your autopilot; straight on it wins by 0.02 s — the code critic, round 2). */
+  routeWho(r: Racer): number { return this.racers.length <= 2 ? -1 : this.racers.indexOf(r) }
   /** Each gate's distance along the course from the start (only a course that places its own gates: gatesAt). */
   private gateDist: number[] | null = null
 
@@ -956,6 +965,15 @@ export class Race {
     // A lane clear of every spire in the next 2 km (so a respawn never lands you straight back on one).
     let lat = r.ai ? (rand() - 0.5) * 120 : 0
     if (c.def.flood) lat = THREE.MathUtils.clamp(this.driestLat(i, this.clock) + lat * 0.3, -250, 250)
+    // THE CROSSING: back on its own route — a rival's, or the one you were on (the nearest to the wreck). (On the line —
+    // the straight-on route — a rival 1.3 km off steered back across a fin and a mesa, flying 11.6 s and losing 12 s; you
+    // were moved onto the shortest route: the code critic, round 2.)
+    if (c.def.routeLane) {
+      const myLat = (r.p.pos.x - c.px[i]) * -tz + (r.p.pos.z - c.pz[i]) * tx
+      let rl = r.ai ? c.def.routeLane(this.routeWho(r), c.pz[i], this.routeRot) : null
+      if (!r.ai) for (let w = 0; w < 3; w++) { const q = c.def.routeLane(w, c.pz[i], this.routeRot); if (q && (!rl || Math.abs(q[0] - myLat) < Math.abs(rl[0] - myLat))) rl = q }
+      if (rl) lat = rl[0] + (r.ai ? (rand() - 0.5) * Math.min(120, rl[1]) : 0)
+    }
     for (let tries = 0; tries < 12; tries++) {
       const hit = c.rocks.some((rk) => rk.i >= i && rk.i < i + 50 && Math.abs(rk.lat - lat) < rk.r * 1.8 + 40)
       if (!hit) break
@@ -1444,9 +1462,12 @@ export class Race {
     //  line's heading the rivals lagged it 350–550 m — ~11 junction gates missed a race, up the canyon's walls as they
     //  formed: the code critic.)
     const rlI = Math.min(n - 1, r.idx + Math.round((p.speed * 0.33) / 40))
-    const rl = r.ai && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[rlI]) : null
-    const rlNow = rl && c.def.routeLane ? c.def.routeLane(this.racers.indexOf(r), c.pz[r.idx]) : null
-    const rlMoving = !!rl && !!rlNow && Math.abs(rl[0] - rlNow[0]) > 25
+    const rWho = this.routeWho(r)
+    const rl = r.ai && c.def.routeLane ? c.def.routeLane(rWho, c.pz[rlI], this.routeRot) : null
+    const rlNow = rl && c.def.routeLane ? c.def.routeLane(rWho, c.pz[r.idx], this.routeRot) : null
+    // (By how hard it turns, not whenever the route moves: cut through every parting and meeting — 8 km of each 20 km
+    //  sector on a side route, never straight on — the burner cost the side routes 0.7–2 s: the code critic, round 2.)
+    const rlMoving = !!rl && !!rlNow && Math.abs(rl[0] - rlNow[0]) > 25 + 0.06 * p.speed
     // A gate of its own width, off the line (LOST CITY's root gates, the one between the pyramids: CourseDef.gateOff): in
     // the last ~1 s before it the lane centred on it, inside 60% of its half — lanes about the line missed it (a miss keeps
     // 60% of your speed) or met a pillar.
@@ -1725,6 +1746,9 @@ export class Race {
     if (r.ai && this.state === 'racing' && !r.finished) {
       r.stuck = p.speed < 120 ? r.stuck + dt : 0
       if (r.stuck > 2.5) this.respawn(r)
+      // THE CROSSING: a rival knocked ~450 m off its route (onto a fin, another route) is put back on it — steering across
+      // it flew over fins and mesas for 10–12 s, 900 m off and 214 m up a wall (the code critic, round 2).
+      else if (rl && !p.airborne && Math.abs(myLat - rl[0]) > 450) this.respawnNear(r)
     }
   }
 

@@ -79,7 +79,7 @@ export interface CourseDef {
   padsAt?: [number, number][]
   /** A rival's route here (THE CROSSING): from its number in the field and z, its route's centre (lat m, right +) and how
    *  far it may wander about it — or null off the routes. */
-  routeLane?: (who: number, z: number) => [number, number] | null
+  routeLane?: (who: number, z: number, rot?: readonly number[]) => [number, number] | null
   /** Jumps, as fractions of the race (on the line every third; the test hooks use these). */
   jumps: number[]
   /** Runs of whoops (four small mounds), as fractions. */
@@ -1174,14 +1174,19 @@ export const CROSSING_DEF: CourseDef = {
   sections: [[1, 'THE APPROACH'], [3, 'SPLIT · CANYON LEFT · PAN · MESA RIGHT'], [23, 'SPLIT · MESA LEFT · CANYON · PAN RIGHT'], [43, 'SPLIT · PAN LEFT · MESA · CANYON RIGHT'], [68, 'THE RUN HOME']],
   // (Each rival its own way each split: ~40% straight on, ~30% each side; in the canyon kept to ±90 m of its middle and on
   //  the mesa to ±110 — the walls and the cliffs are the ground.)
-  routeLane: (who, z) => {
+  routeLane: (who, z, rot) => {
     const s0 = crSectorAt(z)
     if (s0 < 0) return null
     // (Three to each way every split, each rival on a different way each time: by hash, the first canyon took six of nine
     //  and every rival's routes were its grid slot's, the same every race — the code critic.)
+    // (rot: each split's rotation this race (race.ts routeRot) — fixed, slots 1/4/7 took three side routes every race and
+    //  the same three rivals won at every level: the code critic, round 2. who −1: straight on (DUEL's rival).)
     const si = CR.sectors.findIndex(([a]) => a === s0), kinds = CR.sectors[si][1]
-    const k = (who + si + (crHash(si * 3.7) < 0.5 ? 0 : 1)) % 3
-    return [crRouteLat(k, s0, z), kinds[k] === 'C' ? 90 : kinds[k] === 'P' ? 70 : 260]
+    const k = who < 0 ? 1 : (who + si + (crHash(si * 3.7) < 0.5 ? 0 : 1) + (rot?.[si] ?? 0)) % 3
+    // (Narrowed onto the side routes' pads within 1.5 km of them: ±32 m pads, ±90–260 m lanes — hit by chance, 13 of 36,
+    //  and the side routes cost the AI 0.7–2 s each.)
+    const pad = k !== 1 && Math.abs(Math.abs(z - (s0 + CR.len / 2)) - 2500) < 1500
+    return [crRouteLat(k, s0, z), pad ? 12 : kinds[k] === 'C' ? 90 : kinds[k] === 'P' ? 70 : 260]
   },
 }
 

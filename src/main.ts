@@ -3512,7 +3512,7 @@ $('#b-next').onclick = () => { pickedCourse = (COURSES.indexOf(course.def) + 1) 
 $('#b-menu').onclick = () => toTitle()
 // (A section's title clears any tip already up: only new ones were held back, and THE GREAT PYRAMID was drawn across a
 //  slipstream tip on the race's hero moment — LOST CITY's art critic, round 2.)
-function flash(text: string, cls = ''): void { flashEl.textContent = text; flashEl.className = cls; flashT = 1.1; if (cls === 'sect') { sectHold = 2.5; tips.hide() } }
+function flash(text: string, cls = ''): void { flashEl.textContent = text; flashEl.className = cls + (cls === 'sect' && text.length > 24 ? ' long' : ''); flashT = 1.1; if (cls === 'sect') { sectHold = 2.5; tips.hide() } }
 /** Seconds a section's title holds the screen: no new tip, no slipstream callout over it (the critics: the afterburner
  *  tip sat over the pyramids' reveal, the slipstream line on THE SPUR). */
 let sectHold = 0
