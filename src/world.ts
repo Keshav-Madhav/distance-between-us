@@ -1979,6 +1979,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #else
         vec3 col = alb * (SUN_COL * sun + skyColor(n) * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL * (0.6 + 0.4 * n.y));
         #endif
+        #ifdef GIANTS
+        // (Under the roof a warm fill from the gold haze: the floor at the line was near black, no ground to read speed by —
+        //  the art critic, round 2.)
+        col += alb * vec3(0.98, 0.86, 0.6) * 0.12 * (1.0 - SUNK) / 0.66;
+        #endif
         // In a cast shadow the sunlit ground around it and the open sky still light it: ~35% of the sun as
         // bounce (a mesa's shadow fell to flat black: the track and craft read as a void — the art review).
         // (× the sun's share: under CLOUD FOREST's cloud the bounce outshone the light — the shade 1.3–1.5× brighter than

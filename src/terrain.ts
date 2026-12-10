@@ -1885,6 +1885,9 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     float cin = smoothstep(${(GI.span[0] - 800).toFixed(1)}, ${(GI.span[0] + 800).toFixed(1)}, cz) * (1.0 - smoothstep(${(GI.span[1] - 800).toFixed(1)}, ${(GI.span[1] + 800).toFixed(1)}, cz)) * (1.0 - smoothstep(2000.0, 2800.0, abs(cx))) * (1.0 - smoothstep(300.0, 520.0, cameraPosition.y));
     float g = cin * (1.0 - smoothstep(380.0, 620.0, wpos.y));
     float hz = (1.0 - exp(-dist * 0.00038)) * g * (1.0 - uMapView);
+    // (Thicker at eye level — the colonnade recedes into gold by ~2 km rather than opening onto the meadow's sky and hills
+    //  between the trunks: the art critic, round 2.)
+    hz = max(hz, (1.0 - exp(-dist * 0.0007)) * cin * (1.0 - smoothstep(cameraPosition.y + 80.0, cameraPosition.y + 260.0, wpos.y)) * (1.0 - uMapView));
     res = mix(res, vec3(0.98, 0.86, 0.6) * (0.6 + 0.35 * uSunK), hz * 0.62);
   }
   #endif

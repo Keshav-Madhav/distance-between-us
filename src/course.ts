@@ -933,7 +933,8 @@ export const GIANTS_DEF: CourseDef = {
   //  ±300 off the fallen giants, hit it — and inside the hollow giant and its mouth, within its walls.)
   lanes: [[GI.span[0] - 1500, GI.span[1], 110], [GI.hollow[0] - 9000, GI.hollow[1] + 100, 50]],
   seed: 263,
-  sections: [[1, 'THE MEADOW'], [9, 'THE EDGE'], [12, 'THE NAVE'], [21, 'THE FALLEN'], [37, 'THE DEEP GROVE'], [41.2, 'THE HOLLOW'], [61, 'THE CLEARING']],
+  // (Where the set pieces are: THE FALLEN came at 21 km, after the first fallen giant was flown — round 2.)
+  sections: [[1, 'THE MEADOW'], [9, 'THE EDGE'], [11, 'THE NAVE'], [14.2, 'THE FALLEN'], [30, 'THE DEEP GROVE'], [41.2, 'THE HOLLOW'], [43, 'AMONG THE OLDEST'], [53.3, 'THE LAST GIANT'], [61, 'THE CLEARING']],
 }
 
 /** SULPHUR SPRINGS (docs/SULPHUR.md): CINDER's hydrothermal basin — over its rim, down a stair of sulphur terraces, across
