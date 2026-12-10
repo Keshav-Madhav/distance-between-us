@@ -226,3 +226,43 @@ IDEAL (RACING LINE silently blank), the hulk was solid far beyond what was drawn
 - **Still open:** the planet shows no landforms in the dive (stamp the mesa field from ~20 km), the dive smoke is subtle,
   one rival wrecks on an orbit chunk at z 38.8 km at level −2 (recheck once the level is set), the rivals are still
   beads, and finishers cross the threshold left of centre.
+
+## Round 3b (critics on round 3, 2026-12-10)
+
+Art critic: 7/10 (round 3: 6.5). The reveal is a real tear through the cloud (biggest one-frame step 5.3, was 65). The
+sun egg, the warp bars and the hulk-as-pylon are fixed, and the minimap reads at every height. Still weak: the dive, the
+final (no runway until ~1.3 km), the sheath (a glass dome) and the payoff hidden under the results card. Four regressions
+came from round 3: standings gaps, a horizon line, sand discs and a ribbon behind the parked craft. What changed:
+
+- **Regressions:**
+  - Standings gaps are never negative or smaller than the row above, and POS is held 0.6 s.
+  - The cloud sheet dissolves at a grazing angle, and its far fade comes in under 5 km.
+  - No sand wisps in an air race.
+  - The engine's ground glow fades out with speed.
+  - A finisher's trail fades as it stops: parked, its 60 m gap left a ribbon from its engines back over the runway.
+  - Its engines idle.
+- **The dive:** smoke is laid by distance along each piece's path, so a trail is one drifting, billowing plume. Each piece
+  has an ember, and the pieces are lit by the sun (unlit, they were black specks round the rings).
+- **The sheath:** flame tongues cover everything but the nose cap, with real gaps. Its outline is ragged (vertex noise),
+  its rim softer, and it eases in over 0.3 s instead of popping in after a repair.
+- **The payoff:** the results card is docked right on RE-ENTRY. The rest camera swings ±46° behind your craft, at 44 m
+  out and 13 m up, with the craft in the left third.
+- **The final:**
+  - A 2.5° glide onto the threshold, eased up from 120 m after ring 16 to ~330 m at 275 km, 25 m over the threshold.
+  - Rivals are eased onto the glide line over the last 4 km. They crossed 80–110 m high and up to 320 m off; now
+    54–74 m high and within 64 m.
+  - The finish diamond is hidden in the last 4 km.
+  - The runway lights sit 3.5 m up, at least 5 px, a fuller disc far off, at 0.7 far brightness. Max-blended over the
+    bright haze they were invisible from 4 km.
+  - The runway is paler with distance.
+- **The HUD:** speed lines are half strength by 2.4 km. The Mach readout is lower, smaller and dim under the craft.
+- **RACING LINE in the air:** ~5 px on screen, faded within 150–600 m, 12 km ahead low down.
+- **IDEAL and ROGUE** re-recorded on the glide line: 60.467 s and 60.050 s.
+- **Measured:** no wrecks, misses or overheats from −0.7 to 4.5, band on and off. Winners are unchanged (NORMAL 67.3 band
+  off, 69.3 band on). Parking ≥ 31.7 m. bughunt passes.
+- **Still open:**
+  - The runway's surface doesn't read beyond ~1.5 km, though the lights draw it as an "A" from ~2 km.
+  - No landforms on the planet in the dive.
+  - The 70 s sun wash on HIGH.
+  - The rivals are beads.
+  - The AI's ratio and the medals wait on the user's times.
