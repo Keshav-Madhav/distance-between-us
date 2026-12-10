@@ -1155,7 +1155,9 @@ export class Race {
     //  braked to the same stop and five pairs stood inside each other: the code critic.)
     const slot = r.parkSlot ?? this.racers.indexOf(r)
     const left = Math.max(50, RE.z1 - 300 - 220 * Math.floor(slot / 5) - f.pos.z)
-    f.speed = Math.max(0, f.speed - Math.max(450, (f.speed * f.speed) / (2 * left)) * dt)
+    // (Braked exactly onto its slot — v²/2d, not "at least 450 m/s²": at 450 each stopped where its finish speed took it,
+    //  ~9.7–10.3 km on, the rows' 220 m lost in that spread, and slots 0 and 5 (one lane) parked 14 m apart.)
+    f.speed = Math.max(0, f.speed - ((f.speed * f.speed) / (2 * left)) * dt)
     f.levelAlong(hx, hz, 3 * dt)
     const lane = reRunwayX(f.pos.z) + ((slot % 5) - 2) * 32
     f.vel.set(hx * f.speed, 0, hz * f.speed)
@@ -1244,7 +1246,10 @@ export class Race {
     //  it in time; at ~1.4 s the field closed on it too slowly and crossed the threshold 40–110 m off.)
     const finK = c.def.air?.ringAt ? 1 - THREE.MathUtils.smoothstep((c.cps[this.K - 1].i - i) * 40, 3000, 8000) : 0
     const ahead = (Math.min(18000, Math.max(6000, f.speed * 1.15)) * (1 - lowK) + Math.min(7000, Math.max(3000, f.speed * 1.4)) * lowK) * (1 - finK) + Math.max(1200, f.speed * 0.6) * finK
-    const j = Math.min(n - 1, i + Math.round(ahead / 40))
+    let j = Math.min(n - 1, i + Math.round(ahead / 40))
+    // (RE-ENTRY: within ~1.5 s of a ring, aimed at the ring itself, not past it — the chord to a point 3–7 km on cut ring 16's
+    //  edge off the S-bend at 0.99 of its half, ~100 m from its butte, at the hardest levels: the code critic, round 3.)
+    if (c.def.air?.ringAt && r.next < this.K - 1) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) j = ri }
     const t = c.tangent(j), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
     // slow wander of its own — not a fixed slot ("always flying in the same formations", 2026-11-30).
@@ -1379,6 +1384,9 @@ export class Race {
     const band = r === me || this.noBand ? 0 : THREE.MathUtils.clamp(-((r.idx - me.idx) * 40) / 12000, -0.2, 0.3)
     r.band = band
     const top = ((f.airModel ? f.airModel.throttle(f.pos.y) : ORBIT_F.throttleMach) * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH * (1 + 0.1 * band)
+      // (RE-ENTRY: the level a pace on the whole low course too, steeper below NORMAL — its additive Mach barely moved the
+      //  winner, and EASY to HARD came out in no order: the code critic, round 3.)
+      * (f.airModel ? 1 + (lvl < 0 ? 0.07 : 0.025) * lvl : 1)
     fc.throttle = f.speed < Math.min(safe, top)
     fc.brake = f.speed > safe * 1.05 || f.heat > Math.min(0.9, 0.4 + 0.28 * sk + 0.08 * hotK)
     fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25

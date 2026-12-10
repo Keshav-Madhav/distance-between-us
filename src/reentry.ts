@@ -5,6 +5,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Course } from './course'
+import type { Chunk } from './airtrack'
 import { groundH, RE, reRunwayX } from './terrain'
 import { patchStandard } from './shaders'
 
@@ -445,34 +446,44 @@ export class Hulk {
     const st = new THREE.Group()
     st.add(body, wings)
     // Two modules torn off, drifting beside it.
+    const torn: THREE.Mesh[] = []
     for (const [x, y, zz, r] of [[260, -140, -300, 0.7], [-220, 160, 420, 1.9]] as [number, number, number, number][]) {
       const mm = mergeGeometries(moduleGeo(150, 24)); mm.computeVertexNormals()
       const m = new THREE.Mesh(mm, partMat()); m.position.set(x, y, zz); m.rotation.set(r, r * 1.7, r * 0.4)
-      st.add(m)
+      st.add(m); torn.push(m)
     }
     st.scale.setScalar(1.35)
     st.rotation.set(0.25, 0, 0.18)
     this.group.add(st)
-    // Close beside the line and a little under it, near along it: 1.4 km to the side (x is the pilot's left), 300 m down,
-    // ~17° off the way — in the lower part of the down-looking frame. (2.6 km over the line it passed overhead unseen; 3.4 km
-    // off, a dark silhouette for ~1.5 s: the art critic.) Solid (its spine's lengths and its wings as capsules in the
-    // race's wreckage, AirTrack.chunks — the rivals steer round them as round any piece): inside the rivals' wander. Still,
-    // not tumbling, so what's solid is where it's drawn.
-    this.group.position.set(c.px[i] + tz * 1400, c.py![i] - 300, c.pz[i] - tx * 1400)
-    this.group.rotation.y = Math.atan2(tx, tz) + 0.3
+    // Beside the line and under it, turned ~55° across the way: its spine spans the lower part of the down-looking frame as
+    // you pass, a wreck you skim, its near end ~600 m off the line. (Along the way, ~17° off, it showed end-on as a thin
+    // pylon for ~1.5 s — the art critic, round 3. 2.6 km over the line it passed overhead unseen; 3.4 km off, a dark
+    // silhouette for ~1.5 s.) Still, not tumbling, so what's solid is where it's drawn.
+    this.group.position.set(c.px[i] + tz * 1600, c.py![i] - 450, c.pz[i] - tx * 1600)
+    this.group.rotation.y = Math.atan2(tx, tz) + 0.96
     this.group.updateMatrixWorld(true)
     const near = (x: number, zz: number) => { let k = c.startI, best = Infinity, bi = k; for (; k < c.finishI; k += 5) { const d = (c.px[k] - x) ** 2 + (c.pz[k] - zz) ** 2; if (d < best) { best = d; bi = k } } return bi }
-    const cap = (a: THREE.Vector3, b: THREE.Vector3, rad: number) => {
-      a.applyMatrix4(st.matrixWorld); b.applyMatrix4(st.matrixWorld)
-      const m = a.clone().add(b).multiplyScalar(0.5), ax = b.clone().sub(a), half = ax.length() / 2, R = half + rad
-      ax.normalize()
-      this.capsules.push({ x: m.x, y: m.y, z: m.z, r: R, i: near(m.x, m.z), ax: [ax.x, ax.y, ax.z], ha: half / R, hr: rad / R })
+    // Solid as drawn: oriented boxes (AirTrack.chunkHit's `ob`) round each part — the truss in five lengths, each module,
+    // each wing plate, the two torn-off modules. (Capsules of 165 m round a 62 m truss wrecked 509 lanes with nothing drawn
+    // within 7 m, some 80–160 m off, and 14 lanes flew through drawn parts unharmed — the code critic, round 3.)
+    const _c = new THREE.Vector3(), _ax = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+    const box = (M: THREE.Matrix4, hx: number, hy: number, hz: number) => {
+      _c.setFromMatrixPosition(M)
+      M.extractBasis(_ax[0], _ax[1], _ax[2])
+      const h: [number, number, number] = [hx * _ax[0].length(), hy * _ax[1].length(), hz * _ax[2].length()]
+      for (const v of _ax) v.normalize()
+      const r = Math.hypot(h[0], h[1], h[2])
+      this.solids.push({ x: _c.x, y: _c.y, z: _c.z, r, i: near(_c.x, _c.z), ob: { a: [_ax[0].x, _ax[0].y, _ax[0].z, _ax[1].x, _ax[1].y, _ax[1].z, _ax[2].x, _ax[2].y, _ax[2].z], h } })
     }
-    for (let k = 0; k < 5; k++) cap(new THREE.Vector3(0, 0, -900 + k * 360), new THREE.Vector3(0, 0, -900 + (k + 1) * 360), 165)
-    for (const [zz, side, L] of [[820, 1, 360], [820, -1, 360], [-860, 1, 170]] as [number, number, number][]) cap(new THREE.Vector3(side * 60, 0, zz), new THREE.Vector3(side * (60 + L), 0, zz), 55)
+    const L = new THREE.Matrix4(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3()
+    const local = (x: number, y: number, z: number, e: THREE.Euler) => M.multiplyMatrices(st.matrixWorld, L.compose(pv.set(x, y, z), q.setFromEuler(e), one))
+    for (let k = 0; k < 5; k++) box(local(0, 0, -720 + k * 360, new THREE.Euler()), 24.6, 24.6, 180)
+    for (const [zz, side, tilt] of [[-520, 1, 0], [-120, -1, 0.05], [300, 1, -0.04], [610, -1, 0]] as [number, number, number][]) box(local(side * 100, 0, zz, new THREE.Euler(0, Math.PI / 2 + tilt, 0)), 25, 25, 84)
+    for (const w of wings.children) { (w as THREE.Mesh).geometry.computeBoundingBox(); const bb = (w as THREE.Mesh).geometry.boundingBox!; box(w.matrixWorld, (bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2) }
+    for (const m of torn) box(m.matrixWorld, 25, 25, 84)
   }
   /** Its solid parts, for AirTrack.chunks (main.ts). */
-  readonly capsules: { x: number; y: number; z: number; r: number; i: number; ax: [number, number, number]; ha: number; hr: number }[] = []
+  readonly solids: Chunk[] = []
   /** Drawn only within ~80 km of the eye. */
   update(_clock: number, eye: THREE.Vector3): void {
     this.group.visible = eye.distanceToSquared(this.group.position) < 8e4 * 8e4

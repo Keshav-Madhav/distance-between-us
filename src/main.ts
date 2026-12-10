@@ -2308,7 +2308,7 @@ if (airfield) scene.add(airfield.group)
 // (And the station's hulk over the deorbit — the 9–20 s of nothing near, the art critic.)
 const hulk = course.def.id === 'reentry' ? new Hulk(course, 90000) : null
 if (hulk) scene.add(hulk.group)
-if (hulk && airTrack) airTrack.chunks.push(...hulk.capsules)
+if (hulk && airTrack) airTrack.chunks.push(...hulk.solids)
 if (airTrack) {
   scene.add(airTrack.group)
   race.air = airTrack
@@ -3268,7 +3268,7 @@ function drawAirPreview(d: CourseDef, xs: number[], zs: number[], arc: number[],
   const rings = d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000) / d.gateEvery) - 1
   // (RE-ENTRY: a sprint from orbit to the ground — "Orbit, 1 lap" and "0 Curtains" were AURORA's.)
   const toGround = !!air.model
-  $('#tp-stats').innerHTML = cell(`${d.km} km`, toGround ? 'Sprint, orbit to ground' : 'Orbit, 1 lap') + cell(String(rings), 'Rings') + cell(String(d.racers ?? 10), 'Racers') +
+  $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, toGround ? 'Sprint, orbit to ground' : 'Orbit, 1 lap') + cell(String(rings), 'Rings') + cell(String(d.racers ?? 10), 'Racers') +
     cell(toGround ? `${Math.round(hMax / 1000)} km → 0` : `${Math.round(hMin / 1000)}–${Math.round(hMax / 1000)} km`, 'Height') + (toGround ? cell('~100–35 km', 'The burn') : cell(String((air.curtainU ?? []).reduce((n, [a, b]) => n + Math.round(((b - a) * L) / d.gateEvery), 0)), 'Curtains')) +
     cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
@@ -5567,6 +5567,9 @@ let speedFx = true
 const _upv = new THREE.Vector3()
 /** Motes owed (speed cues in the air): a rate per second, carried between frames. */
 let moteAcc = 0
+/** How much vacuum the air's look should show: RE-ENTRY's orbit rules set the flight's vac to 1 at any height (physics), so
+ *  its motes and wingtip vapour never showed, even at 60 m over the mesas at Mach 10 — the code critic, round 3. */
+function vacSeen(): number { return flight.airModel ? THREE.MathUtils.smoothstep(flight.pos.y, 40000, 80000) : flight.vac }
 let groundMoteAcc = 0
 /** The air's ambient (snow, rain, spores, leaves, embers) by time, not by frame: per frame, at 120 Hz twice the 60 Hz count
  *  and the glow pool full all race (SULPHUR's code critic, round 2). `per60`: the count a 60 Hz frame had. */
@@ -5701,7 +5704,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     //  so hard turns drew no more vapour than a straight line. A full-rate turn above ~Mach 1.5 pulls
     //  long wingtip trails; a gentle one none.)
     const vap = flyingNow()
-      ? THREE.MathUtils.clamp((p.mach - 0.9) / 1.2, 0, 1) * THREE.MathUtils.smoothstep(flight.omega.length(), 0.3, 0.95) * 1.5 * (1 - flight.vac)
+      ? THREE.MathUtils.clamp((p.mach - 0.9) / 1.2, 0, 1) * THREE.MathUtils.smoothstep(flight.omega.length(), 0.3, 0.95) * 1.5 * (1 - vacSeen())
       : THREE.MathUtils.clamp((p.mach - 1.5) / 3, 0, 1) * (0.25 + Math.min(1, Math.abs(p.yawRate) * 1.4))
     for (let i = 0; i < 2; i++) {
       nozzleW.copy(craft.wingtips[i]).applyMatrix4(craft.body.matrixWorld)
@@ -5851,8 +5854,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // height there was nothing near enough to pass: Mach 3 read as a glide.) Small additive quads in the
   // glow pool: no measurable frame cost. (Cloud puffs to fly through at 1–2 km were tried — billboards
   // that far off read as a row of round blobs in the sky — and left out.)
-  if (isMe && speedFx && flyingNow() && flight.vac < 0.95) {
-    const air = (1 - flight.vac) * (1 - 0.6 * flight.thin)
+  if (isMe && speedFx && flyingNow() && vacSeen() < 0.95) {
+    const air = (1 - vacSeen()) * (1 - 0.6 * flight.thin)
     const vd = tmp2.copy(flight.vel).normalize()
     const side = tmp3.set(-vd.z, 0, vd.x)
     if (side.lengthSq() < 1e-4) side.set(1, 0, 0)
@@ -6238,11 +6241,12 @@ function frame(now: number): void {
       restT = flight.speed < 300 ? restT + realDt : 0
       const k = THREE.MathUtils.smoothstep(restT, 0.3, 3.5)
       if (k > 0) {
-        // (A slow orbit round your craft, starting behind and to the left, ~34 m out and 7 m up, aimed ~7 m to its right so
-        //  it sits left of centre, clear of the results card.)
+        // (A slow orbit round your craft, starting behind and to the left, ~44 m out and 13 m up — over the neighbours parked
+        //  32 m either side, never through them (at 32 m out a neighbour came 9 m from the lens: the code critic) — aimed
+        //  ~7 m to its right so it sits left of centre, clear of the results card.)
         const [tx, tz] = course.tangent(race.racers[0].idx), ang = Math.atan2(-tx, -tz) - 0.7 + restT * 0.12
         const sx = Math.sin(ang), cz = Math.cos(ang)
-        _restP.set(renderPos.x + sx * 34, renderPos.y + 7, renderPos.z + cz * 34)
+        _restP.set(renderPos.x + sx * 44, renderPos.y + 13, renderPos.z + cz * 44)
         // (The view's right, looking in from the orbit (−sin, −cos): (cos, 0, −sin).)
         _restL.set(renderPos.x + cz * 7, renderPos.y + 1.5, renderPos.z - sx * 7)
         camera.position.lerp(_restP, k)
