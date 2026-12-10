@@ -1039,7 +1039,13 @@ export const RE_ALT = (u: number, x?: number, z?: number): number => {
   // (Down to ~25 m onto the runway — at 70–80 m the field crossed it and flew on: no landing; the finishers roll out on it,
   //  race.ts rollOut. Past its end up and away over the mesas, for anyone still flying. Down by 281 km: the last kilometre
   //  of the final low and level over the approach lights.)
-  const agl = 1000 - 880 * trap((zz - 250000) / 12000, 0.3) - 95 * trap((zz - 277000) / 4000, 0.3) + 600 * trap((zz - 293000) / 6000, 0.3)
+  // (The final a 2.5° glide onto the runway's threshold (282 km), 25 m over it: eased up from the mesas' 120 m after ring 16 to
+  //  ~330 m at 275 km. Level at ~120 m to ~30 m, at a 1–2° glance the runway didn't exist until ~1.3 km out and the asphalt
+  //  first showed at ~0.6 km — the art critic, round 3b.)
+  const base = 1000 - 880 * trap((zz - 250000) / 12000, 0.3)
+  const glide = 25 + Math.max(0, 282000 - zz) * Math.tan((2.5 * Math.PI) / 180)
+  const gk = smooth01(268800, 275000, zz)
+  const agl = base * (1 - gk) + Math.min(glide, 560) * gk + 600 * trap((zz - 293000) / 6000, 0.3)
   const k = smooth01(244000, 252000, zz)
   if (k <= 0) return hi
   const g = x !== undefined && z !== undefined ? groundH(x, z) : 0
