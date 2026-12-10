@@ -1663,15 +1663,20 @@ vec3 aurora(vec3 d) {
   // The corona: rays from all round converging, turning slowly, a dark eye at their centre — ahead along the course, ~32°
   // up, where the race camera sees it (overhead, at ~78°, it was never in frame: the art critic).
   if (uBiStorm.y > 0.001) {
-    vec3 mz = normalize(vec3(0.0, 0.62, 1.0));
+    // (~19° right of the line: on the vanishing point its spokes continued the ice's bars into a hyperspace tunnel — the
+    //  art critic, round 2.)
+    vec3 mz = normalize(vec3(0.38, 0.62, 1.0));
     float cz = dot(d, mz);
     if (cz > 0.2) {
       vec3 e1 = normalize(cross(mz, vec3(1.0, 0.0, 0.0))), e2 = cross(mz, e1);
       float phi = atan(dot(d, e2), dot(d, e1)), r = acos(clamp(cz, -1.0, 1.0));
       // (Fine rays: in frame, broad ones filled it with green bars.)
-      float rr = pow(0.5 + 0.5 * sin(phi * 31.0 + 3.0 * sin(phi * 5.0 + t) + t * 0.6), 6.0) * (0.45 + 0.55 * sin(phi * 9.0 - t * 1.3 + 1.0) * sin(phi * 4.0 + t * 0.4));
-      float band = smoothstep(0.04, 0.22, r) * (1.0 - smoothstep(0.55, 1.15, r));
-      acc += mix(vec3(0.2, 1.0, 0.5), vec3(0.55, 0.06, 0.2), smoothstep(0.3, 1.0, r)) * max(rr, 0.0) * band * uBiStorm.y * 0.8;
+      // (Soft folds broken along their length and pulsing in toward the eye, out of a green glow, a smaller band: hard even
+      //  spokes over ~65° read as a laser starburst — round 2.)
+      float rr = pow(0.5 + 0.5 * sin(phi * 31.0 + 3.0 * sin(phi * 5.0 + t) + t * 0.6), 2.5) * (0.45 + 0.55 * sin(phi * 9.0 - t * 1.3 + 1.0) * sin(phi * 4.0 + t * 0.4));
+      rr *= 0.3 + 0.7 * smoothstep(0.2, 0.9, 0.5 + 0.5 * sin(r * 18.0 + phi * 2.0 + t * 3.0) * sin(r * 7.0 - phi * 3.0 - t * 1.7));
+      float band = smoothstep(0.05, 0.2, r) * (1.0 - smoothstep(0.35, 0.8, r));
+      acc += (mix(vec3(0.2, 1.0, 0.5), vec3(0.55, 0.06, 0.2), smoothstep(0.3, 0.8, r)) * max(rr, 0.0) + vec3(0.04, 0.25, 0.12) * (1.0 - smoothstep(0.05, 0.5, r))) * band * uBiStorm.y * 0.6;
     }
   }
   return acc * uBiStorm.x * (1.0 + uBiStorm.z) * smoothstep(0.02, 0.1, d.y);

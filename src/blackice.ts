@@ -9,7 +9,9 @@ const rngOf = (seed: number) => { let s = seed * 69621 + 3; return () => ((s = (
 const smooth = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
 /** About when the pack passes z (race clock, s). (Measured on the pack, not the leader: on the leader's time, and a second
  *  or two early besides, the cracks broke 4–6 km ahead of the camera — 1–3 px on the horizon: the art critic.) */
-const pass = (z: number) => 3.3 + z / 2980
+// (2220 m/s, the pack's pace since the AI's retune: at 2980 every crack broke earlier and earlier ahead of the field —
+//  2.8–8.4 km out from ~12 s, 1–3 px on the horizon: the art critic, round 2.)
+const pass = (z: number) => 3.3 + z / 2220
 /** The line's heading at z (radians from +z toward +x). */
 const headAt = (z: number) => Math.atan2((biLineX(z + 50) - biLineX(z - 50)) / 100, 1)
 

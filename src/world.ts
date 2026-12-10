@@ -798,11 +798,14 @@ uniform vec4 uBiCrack[8];
 uniform vec4 uBiCrackB[8];
 // The mirror (src/cityreflect.ts, about the ice's level; HIGH only): your craft, the rivals, the gates, the bergs, over
 // the sky's own reflection.
-vec3 biMirror(vec3 w, vec3 sky) {
+vec3 biMirror(vec3 w, vec3 sky, float k) {
   if (uCityReflOn < 0.5) return sky;
   vec4 q = uCityReflM * vec4(w, 1.0);
   vec4 m = texture2D(tCityRefl, q.xy / q.w);
-  return mix(sky, m.rgb, clamp(m.a, 0.0, 1.0));
+  m.a *= k;
+  // (Clamped: the craft's underside, its env map's pale lower hemisphere at 1.7 with clearcoat, was an HDR plate that
+  //  showed even at the ~0.03 Fresnel under the craft — a flat tan trapezoid in every HIGH lake frame — round 2.)
+  return mix(sky, min(m.rgb, vec3(1.5)), clamp(m.a, 0.0, 1.0));
 }
 // The bubbles frozen in it: columns of white discs — gas that rose as it froze — at four depths, seen through the
 // surface along the view ray bent into the ice (slope: across per metre down), so each column stacks and the depths
@@ -2076,9 +2079,19 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             vec3 Ns = normalize(vec3(sw.x * 0.05, 1.0, sw.y * 0.05));
             // On a ridge: upended plates, each its own tilt (18 m cells), seams between them.
             float rk = smoothstep(2.0, 8.0, rdg);
-            vec2 pc = floor(p / 18.0), pf = fract(p / 18.0);
-            float seam = 1.0 - smoothstep(0.0, 0.08, min(min(pf.x, 1.0 - pf.x), min(pf.y, 1.0 - pf.y)));
-            if (rk > 0.0) Ns = normalize(mix(Ns, normalize(vec3(hash12(pc) - 0.5, 1.2, hash12(pc + 7.7) - 0.5)), rk));
+            // (Shoved plates in a Voronoi mosaic, their seams dim — 18 m squares with bright seams were a cyan Tron grid on every
+            //  tier — the art critic, round 2.)
+            vec2 pc = vec2(0.0); float seam = 0.0;
+            if (rk > 0.0) {
+              vec2 g0 = floor(p / 24.0), f0 = fract(p / 24.0); float d1 = 9.0, d2 = 9.0; pc = g0;
+              for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+                vec2 o = vec2(float(i), float(j)), cc = g0 + o, rv = o + vec2(hash12(cc), hash12(cc + 5.3)) - f0;
+                float dd = dot(rv, rv); if (dd < d1) { d2 = d1; d1 = dd; pc = cc; } else if (dd < d2) d2 = dd;
+              }
+              float e = sqrt(d2) - sqrt(d1);
+              seam = (1.0 - smoothstep(0.0, fwidth(e) * 1.5 + 0.015, e)) * (1.0 - smoothstep(250.0, 800.0, dist));
+              Ns = normalize(mix(Ns, normalize(vec3(hash12(pc) - 0.5, 1.2, hash12(pc + 7.7) - 0.5)), rk));
+            }
             float fr = 0.02 + 0.98 * pow(1.0 - cosI, 5.0) * 0.8;
             vec3 R = reflect(V, Ns); R.y = abs(R.y);
             // (LOW: the aurora in it a soft glow by height and bearing — its curtains a second time on half the screen cost
@@ -2087,7 +2100,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // (With the curtains' rays, black between: an even teal gradient read as green glass — the art critic.)
             float azR = atan(R.x, R.z);
             vec3 auR = full ? aurora(R) : vec3(0.1, 0.75, 0.38) * uBiStorm.x * (1.0 + uBiStorm.z) * smoothstep(0.03, 0.12, R.y) * exp(-max(R.y - 0.12, 0.0) * 4.0) * (0.5 + 0.45 * sin(azR * 3.0 + uBiStorm.w * 0.05)) * (0.25 + 0.75 * smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(azR * 17.0 + 2.0 * sin(azR * 6.0) + uBiStorm.w * 0.1)));
-            vec3 sky = biMirror(vW + vec3(Ns.x, 0.0, Ns.z) * 40.0, skyColor(R) + auR * 0.8);
+            // (The mirror only where the ice reflects — at a grazing angle: looking steeply down under the craft its image showed
+            //  through the night's exposure as a tan trapezoid; the gates and bergs, far and grazing, keep theirs.)
+            vec3 sky = biMirror(vW + vec3(Ns.x, 0.0, Ns.z) * 40.0, skyColor(R) + auR * 0.8, smoothstep(0.1, 0.3, fr));
             vec3 T = refract(V, vec3(0.0, 1.0, 0.0), 0.763);
             vec2 slope = T.xz / max(-T.y, 0.08);
             float fp = max(length(fwidth(p)), 0.01);
@@ -2103,12 +2118,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // The old cracks: white sheets slanting into the ice — where the view ray crosses the crack's plane between the
             // surface and 5 m down (the sign of the same field at the two depths flips), a translucent sheet as wide as the
             // parallax; its edge at the surface brighter. (Two depths drawn as lines were a faint double line.)
-            vec2 q0 = p + slope * 0.3, q1 = p + slope * 5.0 + vec2(2.5, 0.0);
+            // (1.5 m down, antialiased, the near ones faded at speed: 5 m, near the camera they were 30–60 px white ribbons with
+            //  staircase edges — roads, plastic strips — round 2.)
+            vec2 q0 = p + slope * 0.3, q1 = p + slope * 1.5 + vec2(0.8, 0.0);
             float s0 = fbmT(q0 * 0.0016 + 3.0) - 0.5, w0 = max(fwidth(s0), 1e-5);
             float cmask = smoothstep(0.42, 0.58, fbmT(q0 * 0.00045 + 9.0));
             float edge = 1.0 - smoothstep(w0 * 0.6, w0 * 1.6, abs(s0));
             float sheet = 0.0;
-            if (full) { float s1 = fbmT(q1 * 0.0016 + 3.0) - 0.5; sheet = step(s0 * s1, 0.0); }
+            if (full) { float s1 = fbmT(q1 * 0.0016 + 3.0) - 0.5, ss = s0 * s1; sheet = (1.0 - smoothstep(0.0, fwidth(ss) * 1.5 + 1e-6, ss)) * mix(1.0, smoothstep(40.0, 160.0, dist), uSpeed); }
             under += lit * (sheet * 0.35 + edge * 0.8) * cmask * (1.0 - smoothstep(1500.0, 4000.0, dist)) * (1.0 - open) * (1.0 - rk);
             // The ringing cracks (src/blackice.ts): each runs out from where it broke, its tip a point of light.
             float ring = 0.0;
@@ -2137,10 +2154,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // The worn line: the field's wash scours pale scratches along it.
             vec2 tuvB = (p - uTrackBox.xy) / uTrackBox.zw;
             float wrB = (uTrackOn > 0.01 && tuvB.x > 0.0 && tuvB.y > 0.0 && tuvB.x < 1.0 && tuvB.y < 1.0) ? texture2D(tTrack, tuvB).r : 0.0;
-            float scr = smoothstep(0.55, 0.8, fbmT(vec2(latL * 0.25, p.y * 0.0025) + 7.0)) * smoothstep(0.05, 0.7, wrB) * (1.0 - smoothstep(300.0, 1500.0, dist));
-            vec3 ice = under * (1.0 - fr) + sky * fr + vec3(0.55, 0.95, 1.0) * ring + lit * scr * 0.35;
-            // A ridge's plates: thick blue ice, bright blue-white along their seams.
-            ice = mix(ice, mix(vec3(0.25, 0.5, 0.6) * lit + sky * fr * 0.5, lit * 1.5, seam), rk);
+            // (Few, thin, near and dim: dozens of 2–4 m lanes out to 1.5 km made radial warp-speed bars over two-thirds of the
+            //  lake frames and buried the mirror — round 2.)
+            float scr = smoothstep(0.76, 0.84, fbmT(vec2(latL * 1.2, p.y * 0.0025) + 7.0)) * smoothstep(0.3, 0.8, wrB) * (1.0 - smoothstep(100.0, 600.0, dist)) * clamp(0.6 / max(fwidth(latL * 1.2) * 3.0, 1e-3), 0.0, 1.0);
+            vec3 ice = under * (1.0 - fr) + sky * fr + vec3(0.55, 0.95, 1.0) * ring + lit * scr * 0.12;
+            // A ridge's plates: thick blue ice, its seams snow-dusted and dim.
+            ice = mix(ice, mix(vec3(0.08, 0.2, 0.32) * lit * 2.0 + sky * fr * 0.7, vec3(0.8, 0.88, 0.96) * lit * 0.7, seam * 0.5), rk);
             // Wind-blown snow over it in thin streaks across the wind, off the line (the field's wash has swept it): matte, lit
             // as snow. (Blobs 300–900 m across, teal in the aurora's light, filled the whole lower screen as the line crossed one.)
             float sn = smoothstep(0.66, 0.74, fbmT(vec2(p.x * 0.0011 + p.y * 0.0004, (p.y * 0.0035 - p.x * 0.0009) * 6.0) + 4.0)) * (1.0 - open) * smoothstep(150.0, 450.0, abs(latL)) * (1.0 - rk);
