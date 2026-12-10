@@ -27,17 +27,19 @@ export class RaceLine {
       vertexShader: /* glsl */ `
         attribute vec3 col; attribute float ci; attribute float side; attribute vec3 tng;
         uniform float uAir;
-        varying vec3 vCol; varying float vCi; varying float vSide;
+        varying vec3 vCol; varying float vCi; varying float vSide; varying float vEye;
         void main() {
           vCol = col; vCi = ci; vSide = side;
           vec3 p = position;
+          vEye = length((modelMatrix * vec4(p, 1.0)).xyz - cameraPosition);
           // (Air: the centreline, widened across its direction as seen from the eye.)
           if (uAir > 0.5) { vec3 w = (modelMatrix * vec4(p, 1.0)).xyz; vec3 sd = normalize(cross(tng, normalize(w - cameraPosition)) + vec3(1e-5)); p += sd * side * ${AIR_HALF.toFixed(1)}; }
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         uniform float uCur; uniform float uT; uniform float uAhead;
-        varying vec3 vCol; varying float vCi; varying float vSide;
+        varying vec3 vCol; varying float vCi; varying float vSide; varying float vEye;
+        uniform float uAir;
         void main() {
           float d = vCi - uCur;
           float a = smoothstep(${(-BEHIND).toFixed(1)}, 1.0, d) * (1.0 - smoothstep(uAhead * 0.55, uAhead, d));
@@ -46,6 +48,9 @@ export class RaceLine {
           float chev = fract(vCi - abs(vSide) * 0.12 - uT * 0.6);
           float stripe = 0.55 + 0.45 * smoothstep(0.0, 0.08, chev) * (1.0 - smoothstep(0.42, 0.5, chev));
           a *= edge * stripe * 0.85;
+          // (Air: faded within ~1 km of the eye — the line where you are is hundreds of metres off you, and that near stretch
+          //  swept across the screen as a huge band.)
+          if (uAir > 0.5) a *= smoothstep(250.0, 1000.0, vEye);
           if (a < 0.01) discard;
           gl_FragColor = vec4(vCol * 1.25, a);
         }`,
