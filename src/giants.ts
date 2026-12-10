@@ -381,7 +381,9 @@ export class Shafts {
   /** `extra`: beams placed on purpose (x, z) — one on each fallen giant's crossing. */
   constructor(scene: THREE.Scene, seed: number, extra: [number, number][] = []) {
     const r = rngOf(seed + 101)
-    const g = new THREE.PlaneGeometry(1, 1, 1, 8)
+    // (An open cone, wider at the floor, not a plane turned to face you: near its axis the turn swung it from a rod to a
+    //  slab within metres, and overhead it read as a solid tan plank — the art critic, round 2.)
+    const g = new THREE.CylinderGeometry(0.75, 1.0, 1, 10, 8, true)
     g.translate(0, 0.5, 0)
     const list: THREE.Matrix4[] = []
     const sun = new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize()
@@ -395,13 +397,13 @@ export class Shafts {
       const len = top / sun.y
       const m = new THREE.Matrix4()
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sun)
-      m.compose(new THREE.Vector3(x, gy, z), q, new THREE.Vector3(w, len, 1))
+      m.compose(new THREE.Vector3(x, gy, z), q, new THREE.Vector3(w * 0.5, len, w * 0.5))
       list.push(m)
       this.spots.push([x, z, w * 0.9])
     }
     for (const [x, z] of extra) {
       const gy = groundH(x, z), w = 120, len = 330 / sun.y
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, gy, z), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sun), new THREE.Vector3(w, len, 1))
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, gy, z), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sun), new THREE.Vector3(w * 0.5, len, w * 0.5))
       list.push(m)
       this.spots.push([x, z, w * 0.9])
     }
@@ -410,32 +412,32 @@ export class Shafts {
       uniforms: { uTime: { value: 0 }, ...MOUND_U, ...WORLD_FADE },
       vertexShader: /* glsl */ `
         uniform float uTime;
-        varying vec2 vUv; varying vec3 vW;
+        varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying float vAx;
         void main() {
           vUv = uv;
-          // Turned about its own axis to face you.
+          vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz;
+          vN = normalize(mat3(modelMatrix * instanceMatrix) * vec3(position.x, 0.0, position.z));
+          // The camera's distance from its axis, in its widths: faded as you pass through it.
           vec3 o = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          vec3 ax = normalize(mat3(modelMatrix * instanceMatrix) * vec3(0.0, 1.0, 0.0));
-          float len = length(mat3(modelMatrix * instanceMatrix) * vec3(0.0, 1.0, 0.0));
+          vec3 ax = mat3(modelMatrix * instanceMatrix) * vec3(0.0, 1.0, 0.0);
+          float len = length(ax); ax /= len;
           float wid = length(mat3(modelMatrix * instanceMatrix) * vec3(1.0, 0.0, 0.0));
-          vec3 toCam = cameraPosition - o;
-          vec3 side = normalize(cross(ax, toCam));
-          vec3 w = o + ax * position.y * len + side * position.x * wid * (1.0 + 0.6 * position.y);
-          vW = w;
-          gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+          vec3 c = cameraPosition - o; float t = clamp(dot(c, ax), 0.0, len);
+          vAx = length(c - ax * t) / max(1.0, wid);
+          gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */ `
         ${SKY_GLSL}
         uniform float uTime;
-        varying vec2 vUv; varying vec3 vW;
+        varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying float vAx;
         void main() {
-          // (Clamped: a hair under 0 at its edges, pow gave NaN — black blocks spread by the bloom.)
-          float across = max(0.0, 1.0 - abs(vUv.x - 0.5) * 2.0);
-          float a = pow(across, 1.6) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+          vec3 V = normalize(cameraPosition - vW);
+          // A soft core from any side (its faces seen face-on, its rim thin).
+          float a = pow(abs(dot(normalize(vN), V)), 1.5) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.7, 1.0, vUv.y));
           a *= 0.8 + 0.2 * sin(vUv.y * 9.0 + uTime * 0.4 + vW.x * 0.01);
           float far = length(vW - cameraPosition);
-          a *= smoothstep(30.0, 160.0, far) * exp(-far * 0.00018);
-          gl_FragColor = vec4(SUN_COL * vec3(1.0, 0.92, 0.72) * a * 0.2, 1.0);
+          a *= smoothstep(0.5, 2.0, vAx) * smoothstep(30.0, 160.0, far) * exp(-far * 0.00018);
+          gl_FragColor = vec4(SUN_COL * vec3(1.0, 0.92, 0.72) * a * 0.14, 1.0);
         }`,
     })
     this.mesh = new THREE.InstancedMesh(g, this.mat, Math.max(1, list.length))
