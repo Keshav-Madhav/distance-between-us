@@ -86,10 +86,25 @@ export function layoutBalloons(seed: number): Balloon[] {
     count += n
   }
   // The payoff past the crest: in the light, level with the crest and below it.
+  // (Below the crest's eye line — baskets 20–110 m over the plain beyond, ~150 m under the crest — and more of them:
+  //  level with it, the payoff was a thin row on the horizon — the art critic, round 2.)
   for (let i = 0; i < 40; i++) {
     const z = 61000 + r() * 11000, lat = (r() < 0.5 ? -1 : 1) * (500 + r() * 3500), x = bvLineX(z) + lat
-    const want = Math.max(40, 250 + r() * 230 - groundH(x, z)), rise = 1.5 + r() * 1.5
+    const want = 20 + r() * 90, rise = 1.5 + r() * 1.5
     out.push({ x, z, ...size(), t0: pass(z) - riseFor(want, rise), rise, vx: 2, vz: 1.5, ...look(), near: false })
+  }
+  for (let i = 0; i < 24; i++) {
+    const z = 61000 + r() * 9000, lat = (r() < 0.5 ? -1 : 1) * (300 + r() * 2700), x = bvLineX(z) + lat
+    const want = 20 + r() * 90, rise = 1.5 + r() * 1.5
+    out.push({ x, z, ...size(), t0: pass(z) - riseFor(want, rise), rise, vx: 2, vz: 1.5, ...look(), near: false })
+  }
+  // Up the climb a flight beside you (52–60 km, 250–900 m out — in the race's view, outside the field's lanes), baskets
+  // 20–160 m over the slope as you pass: you rise past them, level with you and then below by the crest (ahead and above
+  // the whole climb, they were only seen by turning 60°).
+  for (let i = 0; i < 50; i++) {
+    const z = 52000 + r() * 8000, lat = (r() < 0.5 ? -1 : 1) * (250 + r() * 650), x = bvLineX(z) + lat
+    const want = 20 + r() * 140, rise = 1.5 + r() * 2
+    out.push({ x, z, ...size(), t0: pass(z) - riseFor(want, rise), rise, vx: 1.5, vz: 1, ...look(), near: false })
   }
   return out
 }
