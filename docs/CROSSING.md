@@ -99,3 +99,25 @@ tall pillars on the side routes' floors, the bughunt's TRIAL and DUEL never run.
   field met the desert's landforms).
 - **Measured:** no flights; no wrecks in the race; 3/3/3 on every split; bughunt with TRIAL (1 racer) and DUEL (2) really
   run; frame cost HIGH 3.06 vs SPRINT 3.34 ms, LOW 0.45 vs 0.53.
+
+## Round 2 (critics, 2026-12-10)
+
+Art critic: 6/10 (round 1: 4) — the canyon a benched sandstone canyon now, the pan a salt flat, the light fixed; but the
+mesa still no view and a runway grid that strobed, one prow at splits 1 and 2 and none at split 3, pylon boxes and
+pillars in the side routes' path, the HUD washed out on the salt. Code critic: places by real distance, junctions
+nearly never missed, no wrecks, lines exact — but the grid decided the race (routes fixed by slot, side routes costing
+the AI 0.7–2 s, the same three rivals winning at every level, DUEL's rival on three side routes), repaired rivals unable
+to get back, walls/fins/prows without collision. What changed:
+
+- **Prows** exempt from the mesa's 0.3 fin height, tips ×1.8 — six at the splits and merges.
+- **No pylons** where the routes part; **tall scatter** 320 m clear of every route (crRouteDG).
+- **The mesa's deck** warm slickrock, cross-bedded, wavy joints along, sparse irregular cracks across (no strobe).
+- **HUD** backed dark (paleworld); long section titles smaller (the splits' banners covered the minimap).
+- **The field:** routes drawn each race (routeRot); rivals narrowed onto their side route's pads (41 pads hit at NORMAL,
+  was 19); the burner cut only on a hard turn; DUEL's rival straight on; repairs onto your own route; a rival ~450 m
+  off its route put back on it.
+- **Lines** unchanged (IDEAL 25.13, ROGUE 24.97); AI −0.25 (NORMAL 41.50, 1.65×; the scan monotone, its winners
+  varied). Field clean at NORMAL and band on; IMPOSSIBLE 1 miss.
+- **Still open:** soft walls on the routes' walls, fins and prows (with per-route bounds for the solver: the IDEAL rides
+  105 m up split 2's canyon wall, worth ≤ 0.07 s); the mesa's overlook (a window in the fin, the pads at the lip); the
+  route beacons fanning from each junction; the canyon's shade walls; the mirage.
