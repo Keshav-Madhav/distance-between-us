@@ -1849,9 +1849,15 @@ float cfDepth(vec3 w) {
   //  stacked bands over the ridge out of its top: the art critic, round 3.)
   float rg = wfNoise(w.xz * 0.004) + 0.5 * wfNoise(w.xz * 0.011 + 7.3) - 0.75;
   float top = cfCeil() + 34.0 * rg, base = ${CF.base.toFixed(1)} + 46.0 * rg;
-  float inS = max(0.0, min(hi, top) - max(lo, base));
+  // (Soft edges, ~60 m: a hard min/max made the fog jump over a few metres of height at the slab's top and base, and the
+  //  ground's LOD rings, a few metres apart in height there, drew it as stacked bands with straight edges.)
+  float kS = 60.0;
+  float hT = max(kS - abs(hi - top), 0.0) / kS, mnT = min(hi, top) - hT * hT * kS * 0.25;
+  float hB = max(kS - abs(lo - base), 0.0) / kS, mxB = max(lo, base) + hB * hB * kS * 0.25;
+  float inS = max(0.0, mnT - mxB);
   float span = max(hi - lo, 1.0);
-  return len * inS / span + len * (1.0 - smoothstep(0.0, 2.0, hi - lo)) * (step(base, y0) * step(y0, top) - inS / span);
+  float camIn = smoothstep(base - 30.0, base + 30.0, y0) * (1.0 - smoothstep(top - 30.0, top + 30.0, y0));
+  return len * min(1.0, inS / span) + len * (1.0 - smoothstep(0.0, 2.0, hi - lo)) * (camIn - min(1.0, inS / span));
 }
 #endif
 #if !defined(CFOREST) && !defined(GIANTS) && !defined(BALLOONS)
