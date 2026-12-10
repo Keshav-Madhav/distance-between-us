@@ -6,12 +6,10 @@
 //   shake     — trauma², smooth noise, a speed-rumble floor; impact kicks are positional springs
 //   collision — never below the ground (at the camera and halfway to the craft), never inside rock
 import * as THREE from 'three'
-import { CFG, SFX } from './config'
+import { CFG } from './config'
 import { groundH } from './terrain'
 import type { Player } from './player'
 import type { Obstacle, World } from './world'
-
-const _right = new THREE.Vector3()
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
 
@@ -47,8 +45,6 @@ export class ChaseCam {
   private readonly obs: Obstacle[] = []
   trauma = 0
   punch = 0
-  private lastSpd = 0
-  private accK = 0
   private yawInit = false
   private spinA = 0
 
@@ -206,13 +202,11 @@ export class ChaseCam {
     const air = p.airborne ? Math.min(1, p.airTime * 2) : 0
     // Spinning: pull back and up so the whirl reads (the camera holds the travel, the craft turns).
     const spinA = this.spinA += ((p.spin > 0 ? 1 : p.recover > 0 ? 0.5 : 0) - this.spinA) * Math.min(1, dt * 4)
-    // (sfx=cam: lower and closer at speed — the ground's flow nearer the lens.)
-    const lowCam = SFX.has('cam') ? 1 : 0
-    // (sfx=far: farther back and a little higher at speed — the user: farther feels faster, closer sluggish; a study of
-    //  third-person racers found the same of a higher camera at high speed.)
-    const farCam = SFX.has('far') ? 1 : 0
-    const dist = this.dist.step(C.distBase + s * (0.9 - 1.9 * lowCam + 4.5 * farCam) + p.boost * C.distBoost * 0.6 + g * 1.6 + air * 2.5 + spinA * 7 + (p.drifting ? Math.min(2, Math.abs(dt0) * 4) : 0), dt)
-    const h = this.height.step(C.height - s * (0.25 + 1.15 * lowCam - 1.6 * farCam) + air * 2.2 + p.brake * 0.4 + spinA * 3.5, dt)
+    // Farther back and a little higher at speed (+4.5 m, +1.35 m at Mach 6): more of the ground rushing round the craft
+    // in view. (Trials 2026-12-10, the user: farther feels faster, closer sluggish — lower-and-closer and a tighter view
+    // were tried and dropped.)
+    const dist = this.dist.step(C.distBase + s * 5.4 + p.boost * C.distBoost * 0.6 + g * 1.6 + air * 2.5 + spinA * 7 + (p.drifting ? Math.min(2, Math.abs(dt0) * 4) : 0), dt)
+    const h = this.height.step(C.height + s * 1.35 + air * 2.2 + p.brake * 0.4 + spinA * 3.5, dt)
     const fx = Math.sin(yaw), fz = Math.cos(yaw)
     _pos.set(at.x - fx * dist, at.y + h, at.z - fz * dist)
     // Never inside rock: walk the camera in toward the craft until it is clear.
@@ -258,24 +252,8 @@ export class ChaseCam {
     cam.rotateY(noise(ts, 1) * amt)
     cam.rotateX(noise(ts, 7) * amt)
     cam.rotateZ(noise(ts, 13) * amt * 0.8)
-    // (sfx=shake: a fine rumble by speed — the hull on the air at Mach 10: a few centimetres, ~20 Hz, in position, and a
-    //  hair of rotation; more on the ground than in the air, more boosting.)
-    if (SFX.has('shake') && !p.dead) {
-      const rk = s * s * (p.airborne ? 0.35 : 1) * (1 + 0.6 * p.boost) * (C.reduceShake ? 0.3 : 1), tr = time * 22
-      cam.position.addScaledVector(_right.set(1, 0, 0).applyQuaternion(cam.quaternion), noise(tr, 3) * 0.045 * rk)
-      cam.position.y += noise(tr, 5) * 0.035 * rk
-      cam.rotateX(noise(tr, 9) * 0.0016 * rk); cam.rotateZ(noise(tr, 11) * 0.0012 * rk)
-    }
-
     this.punch *= Math.exp(-dt * 3)
-    // (sfx=fov: a tighter view — capped near 86°, ~+4 past Mach 6 — so the world near the centre moves more pixels a
-    //  second; and the change felt: a bigger kick boosting and while the speed climbs.)
-    const tight = SFX.has('fov')
-    const acc = (p.speed - this.lastSpd) / Math.max(dt, 1e-3); this.lastSpd = p.speed
-    this.accK += (THREE.MathUtils.clamp(acc / 250, 0, 1) - this.accK) * Math.min(1, dt * 3)
-    const fovT = tight
-      ? C.fovBase + (Math.min(fovMax, 82) - C.fovBase) * Math.pow(s, 1.25) + Math.min(4, Math.max(0, p.mach - 6) * 1) + p.boost * 8 + this.accK * 6 + this.punch - p.brake * 6 + air * 4 + (p.drifting ? Math.min(1, p.drift / 2.6) * 4 : 0) - spinA * 4
-      : C.fovBase + (fovMax - C.fovBase) * Math.pow(s, 1.25) + Math.min(12, Math.max(0, p.mach - 6) * 3) + p.boost * 3 + this.punch - p.brake * 6 + air * 4 + (p.drifting ? Math.min(1, p.drift / 2.6) * 4 : 0) - spinA * 4
+    const fovT = C.fovBase + (fovMax - C.fovBase) * Math.pow(s, 1.25) + Math.min(12, Math.max(0, p.mach - 6) * 3) + p.boost * 3 + this.punch - p.brake * 6 + air * 4 + (p.drifting ? Math.min(1, p.drift / 2.6) * 4 : 0) - spinA * 4
     cam.fov = this.fov.step(fovT, dt)
     cam.updateProjectionMatrix()
   }

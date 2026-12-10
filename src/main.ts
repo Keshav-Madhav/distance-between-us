@@ -11,7 +11,7 @@ import { Canyon, WATER_T } from './canyon'
 import { startLand, startMountain } from './landjob'
 import { AVA_SHAPE } from './avashape'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
-import { CFG, MACH, REBASE, TILE, SFX } from './config'
+import { CFG, MACH, REBASE, TILE } from './config'
 import { LAND_VETO, PROP_REACH, World, prebuildLand } from './world'
 import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
@@ -5874,10 +5874,10 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       fx.glow.emit(e)
     }
   }
-  // (sfx=motes: on the ground too, motes hanging low in the air to either side, drawn as streaks of their motion past
-  //  the camera (streak 2, as flying has) — perspective-true, they run outward from ahead; none in a 6 m lane round the
-  //  path, so the view ahead stays clear. Per second × dt, as the flying motes.)
-  if (isMe && speedFx && SFX.has('motes') && !flyingNow() && p.mach > 0.8 && !p.dead) {
+  // On the ground too, motes hanging low in the air to either side, drawn as streaks of their motion past the camera
+  // (streak 2, as flying has) — perspective-true, they run outward from ahead; none in a 6 m lane round the path, so the
+  // view ahead stays clear. Per second × dt, as the flying motes. (Trials 2026-12-10, kept by the user.)
+  if (isMe && speedFx && !flyingNow() && p.mach > 0.8 && !p.dead) {
     groundMoteAcc = Math.min(groundMoteAcc + Math.min(22, (p.mach - 0.8) * 3.5) * 60 * dt, 64)
     const n = Math.floor(groundMoteAcc)
     groundMoteAcc -= n
@@ -5895,11 +5895,10 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   }
   // Speed cues: sand wisps hanging low in the air ahead, which rush past at your speed.
   if (isMe && !p.airborne && p.mach > 0.8) {
-    // (sfx=near: twice as many, nearer the lens — dust you pass through.)
-    const nearW = SFX.has('near')
-    const n = nearW ? Math.min(14, Math.floor(p.mach * 2.4)) : Math.min(6, Math.floor(p.mach * 1.2))
+    // (Twice as many as they were and nearer the lens — dust you pass through: trials 2026-12-10, kept.)
+    const n = Math.min(14, Math.floor(p.mach * 2.4))
     for (let i = 0; i < n; i++) {
-      const ahead = nearW ? 50 + Math.random() * 220 : 120 + Math.random() * 260, side = (Math.random() < 0.5 ? -1 : 1) * (nearW ? 7 + Math.random() * 45 : 14 + Math.random() * 60)
+      const ahead = 50 + Math.random() * 220, side = (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 45)
       const x = tmp.x + p.fwd.x * ahead + p.right.x * side, z = tmp.z + p.fwd.z * ahead + p.right.z * side
       const e = resetE()
       e.x = x; e.y = groundH(x, z) + 0.6 + Math.random() * 5; e.z = z

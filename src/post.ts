@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { CFG, SFX } from './config'
+import { CFG } from './config'
 import { NOISE_TEX } from './shaders'
 import { BIOME, BLACKI, STORM } from './terrain'
 
@@ -123,8 +123,8 @@ const FINAL = {
       }
 
       // Radial blur: strength grows with r², so the middle (where you aim) stays sharp.
-      // (sfx=blur: a little more at the edges only, never the middle — a study found blur lowers the speed felt.)
-      float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r * ${SFX.has('blur') ? '(1.0 + 0.6 * smoothstep(0.45, 0.9, r))' : '1.0'};
+      // (A little more toward the edges only, never the middle: blur where you look lowers the speed felt.)
+      float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r * (1.0 + 0.6 * smoothstep(0.45, 0.9, r));
       // (Cost: the old loop read 36 texels a pixel at full Retina resolution. Now the middle, where
       // there is no blur, reads 3; the edges read 8 for the blur + 2 for the fringe.)
       vec2 ca = d * uAberr * r * 2.0;
@@ -180,17 +180,19 @@ const FINAL = {
       // Speed streaks: pale spokes flowing outward at the edges of the view.
       if (uStreak > 0.004) {
         float sa = atan(da.y, da.x);
-        // (sfx=lines: more of them and ~2.5× as fast, thinner — the user: faster, more speed cues.)
-        float lanes = ${SFX.has('lines') ? '260.0' : '200.0'};
+        // (More of them, thinner, ~3× as fast as they were: trials 2026-12-10, the user — faster, more speed cues.)
+        float lanes = 260.0;
         float lane = floor((sa / 6.2831853 + 0.5) * lanes);
         float lh = fract(sin(lane * 91.17) * 4373.13);
         float across = abs(fract((sa / 6.2831853 + 0.5) * lanes) - 0.5) * 2.0;
-        float thin = 1.0 - smoothstep(0.0, mix(0.2, 0.5, uStreak) * ${SFX.has('lines') ? '0.75' : '1.0'}, across);
-        float run = fract(r * (1.2 + lh * 1.8) * ${SFX.has('lines') ? '1.6' : '1.0'} - uStreakT * (0.7 + lh) * ${SFX.has('lines') ? '3.2' : '1.0'} + lh * 7.0);
-        // (sfx=lines: longer dashes — at 3× the speed a short dash jumps more than half its length a frame and strobes.)
-        float dash = smoothstep(0.0, 0.06, run) * (1.0 - smoothstep(${SFX.has('lines') ? '0.3 + 0.3 * lh, 0.72 + 0.25 * lh' : '0.2 + 0.3 * lh, 0.55 + 0.3 * lh'}, run));
-        float on = step(1.0 - mix(0.15, 0.6, uStreak) * ${SFX.has('lines') ? '1.4' : '1.0'}, lh);
-        float edge = smoothstep(mix(0.5, 0.35, uStreak), 0.95, r);
+        float thin = 1.0 - smoothstep(0.0, mix(0.2, 0.5, uStreak) * 0.75, across);
+        float run = fract(r * (1.2 + lh * 1.8) * 1.6 - uStreakT * (0.7 + lh) * 3.2 + lh * 7.0);
+        // (Dashes long enough not to strobe at this speed — a short dash jumping more than half its length a frame
+        //  flickers — but a little shorter than the trial's, the user's pick.)
+        float dash = smoothstep(0.0, 0.06, run) * (1.0 - smoothstep(0.24 + 0.25 * lh, 0.6 + 0.22 * lh, run));
+        float on = step(1.0 - mix(0.15, 0.6, uStreak) * 1.4, lh);
+        // (Starting a little farther from the centre than they did: the user, 2026-12-10.)
+        float edge = smoothstep(mix(0.6, 0.47, uStreak), 1.0, r);
         // (Mostly below the horizon, where the ground rushes: across the sky they were clutter.)
         edge *= mix(0.35, 1.0, smoothstep(-0.1, 0.15, -da.y));
         float sk = thin * dash * on * edge * uStreak;

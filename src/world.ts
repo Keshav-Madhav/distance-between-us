@@ -2,7 +2,7 @@
 // coarse far, each snapped to its own grid so nothing swims), shader-wrapped pebbles, CPU-wrapped
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
-import { REBASE, TILE, SFX } from './config'
+import { REBASE, TILE } from './config'
 import { BI, BLACKI, BIOME, CF, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
@@ -2484,11 +2484,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         //  infinity × 0 is NaN — a black line on the ground straight ahead, a "post" on the horizon.)
         float behind = exp(-sd * sd) * (1.0 - smoothstep(-4.0, 0.0, ba)) * exp(min(ba, 0.0) / 26.0) * near;
         col += vec3(1.4, 0.55, 0.18) * behind * (0.1 + 0.6 * uBoost);
-        ${SFX.has('near') ? `// (sfx=near: the ground within ~200 m streaked along your travel by speed — what motion blur makes of it: the
-        //  near ground mip-blurred to a still smooth plane at Mach 10, no flow to read.)
+        // The ground within ~200 m streaked along your travel by speed — what motion blur makes of it (at Mach 10 the
+        // near ground mip-blurred to a still smooth plane, no flow to read). (Trials 2026-12-10, kept by the user.)
         { float dC = length(vW.xz - cameraPosition.xz); float nk = (1.0 - smoothstep(40.0, 220.0, dC)) * uSpeed;
           vec2 sdv = vec2(-uFwd.y, uFwd.x); float stk = fbmT(vec2(dot(p, sdv) * 0.35, dot(p, uFwd) * 0.004));
-          col *= 1.0 + (stk - 0.5) * 0.45 * nk; }` : ''}
+          col *= 1.0 + (stk - 0.5) * 0.45 * nk; }
 
         col = applyFog(col, vW);
         // Climbing: over the outer part of the flat world the ground turns into exactly what the space
