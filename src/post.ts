@@ -186,8 +186,9 @@ const FINAL = {
         float lh = fract(sin(lane * 91.17) * 4373.13);
         float across = abs(fract((sa / 6.2831853 + 0.5) * lanes) - 0.5) * 2.0;
         float thin = 1.0 - smoothstep(0.0, mix(0.2, 0.5, uStreak) * ${SFX.has('lines') ? '0.75' : '1.0'}, across);
-        float run = fract(r * (1.2 + lh * 1.8) * ${SFX.has('lines') ? '1.6' : '1.0'} - uStreakT * (0.7 + lh) * ${SFX.has('lines') ? '2.5' : '1.0'} + lh * 7.0);
-        float dash = smoothstep(0.0, 0.06, run) * (1.0 - smoothstep(0.2 + 0.3 * lh, 0.55 + 0.3 * lh, run));
+        float run = fract(r * (1.2 + lh * 1.8) * ${SFX.has('lines') ? '1.6' : '1.0'} - uStreakT * (0.7 + lh) * ${SFX.has('lines') ? '3.2' : '1.0'} + lh * 7.0);
+        // (sfx=lines: longer dashes — at 3× the speed a short dash jumps more than half its length a frame and strobes.)
+        float dash = smoothstep(0.0, 0.06, run) * (1.0 - smoothstep(${SFX.has('lines') ? '0.3 + 0.3 * lh, 0.72 + 0.25 * lh' : '0.2 + 0.3 * lh, 0.55 + 0.3 * lh'}, run));
         float on = step(1.0 - mix(0.15, 0.6, uStreak) * ${SFX.has('lines') ? '1.4' : '1.0'}, lh);
         float edge = smoothstep(mix(0.5, 0.35, uStreak), 0.95, r);
         // (Mostly below the horizon, where the ground rushes: across the sky they were clutter.)

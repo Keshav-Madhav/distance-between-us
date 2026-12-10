@@ -5563,6 +5563,7 @@ let speedFx = true
 const _upv = new THREE.Vector3()
 /** Motes owed (speed cues in the air): a rate per second, carried between frames. */
 let moteAcc = 0
+let groundMoteAcc = 0
 /** The air's ambient (snow, rain, spores, leaves, embers) by time, not by frame: per frame, at 120 Hz twice the 60 Hz count
  *  and the glow pool full all race (SULPHUR's code critic, round 2). `per60`: the count a 60 Hz frame had. */
 let ambAcc = 0
@@ -5870,6 +5871,25 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       e.life = 0.7; e.size0 = 0.2; e.size1 = 0.2
       const k = 1.5 * Math.min(1, p.mach / 3)
       e.r = 1.0 * k; e.g = 1.0 * k; e.b = 1.05 * k; e.a = 1; e.streak = 2
+      fx.glow.emit(e)
+    }
+  }
+  // (sfx=motes: on the ground too, motes hanging low in the air to either side, drawn as streaks of their motion past
+  //  the camera (streak 2, as flying has) — perspective-true, they run outward from ahead; none in a 6 m lane round the
+  //  path, so the view ahead stays clear. Per second × dt, as the flying motes.)
+  if (isMe && speedFx && SFX.has('motes') && !flyingNow() && p.mach > 0.8 && !p.dead) {
+    groundMoteAcc = Math.min(groundMoteAcc + Math.min(22, (p.mach - 0.8) * 3.5) * 60 * dt, 64)
+    const n = Math.floor(groundMoteAcc)
+    groundMoteAcc -= n
+    for (let i = 0; i < n; i++) {
+      const e = resetE()
+      const ahead = 30 + Math.random() * 330, sgn = Math.random() < 0.5 ? -1 : 1, side = sgn * (6 + Math.pow(Math.random(), 0.7) * 60)
+      e.x = tmp.x + p.fwd.x * ahead + p.right.x * side; e.z = tmp.z + p.fwd.z * ahead + p.right.z * side
+      e.y = groundH(e.x, e.z) + 0.4 + Math.pow(Math.random(), 1.6) * 9
+      e.vx = 0; e.vy = 0; e.vz = 0
+      e.life = 0.6; e.size0 = 0.16 + Math.random() * 0.1; e.size1 = e.size0
+      const k = 1.1 * Math.min(1, (p.mach - 0.8) / 3)
+      e.r = DUST[0] * 1.6 * k + 0.25 * k; e.g = DUST[1] * 1.7 * k + 0.25 * k; e.b = DUST[2] * 1.9 * k + 0.25 * k; e.a = 1; e.streak = 2
       fx.glow.emit(e)
     }
   }
