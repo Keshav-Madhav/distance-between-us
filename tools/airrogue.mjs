@@ -4,12 +4,15 @@
 // chases the curtains' folds — and a search over those numbers (coordinate descent, each try a whole race from
 // GO, put back from a savestate). Rings may be missed or skipped if that is faster: only the finish counts.
 //   node tools/airrogue.mjs 5417 aurora          (ROUNDS=8; SEED=<json> to start from a run's params)
+// MODE=ideal: IDEAL's rules instead — every ring flown through, no wreck, and no key changed sooner than 6 steps (0.1 s) after
+// it last changed (a human's press). Output: tools/optruns/<course>-airideal.json and public/lines/<course>.json (RACING
+// LINE: x, y, z, action, 0, course index every 4 steps; air: 1 — drawn at its height, not on the ground).
 // Output: tools/optruns/<course>-airrogue.json (params, time, the run's inputs) and public/lines/<course>-rogue.json
 // (the pose every 2 steps from GO: x, y, z, heading, bank, pitch — DUEL at IMPOSSIBLE replays it).
 import { chromium } from 'playwright-core'
 import fs from 'node:fs'
 const port = process.argv[2] ?? '5417', course = process.argv[3] ?? 'aurora'
-const ROUNDS = +(process.env.ROUNDS ?? 8)
+const ROUNDS = +(process.env.ROUNDS ?? 8), IDEAL = process.env.MODE === 'ideal'
 let seed = null
 if (process.env.SEED && fs.existsSync(process.env.SEED)) seed = JSON.parse(fs.readFileSync(process.env.SEED, 'utf8')).params
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle'] })
@@ -18,7 +21,7 @@ const errs = []; p.on('pageerror', (e) => errs.push(String(e).slice(0, 300)))
 await p.goto(`http://localhost:${port}/?course=${course}&fixed=1&q=low`)
 await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 })
 await p.evaluate(() => { localStorage.setItem('dbu-sub', 'trial'); document.querySelector('#submodes button[data-sub=trial]').click() })
-const res = await p.evaluate(async ([ROUNDS, seed]) => {
+const res = await p.evaluate(async ([ROUNDS, seed, IDEAL]) => {
   const g = window.__g, c = g.course, A = g.airTrack, me = g.race.racers[0], f = g.flight, fc = g.fc
   const py = c.py, n = c.n, STEP = 1 / 60
   const K = 343, O = { heatK: 2.0e-12, cool: 0.16 }
@@ -105,7 +108,9 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
   const run = (P, rec) => {
     g.restore(s0)
     let st = 0, steps = 0
-    const pose = [], inputs = []
+    const pose = [], inputs = [], line = []
+    // (IDEAL: each key held at least 6 steps once changed.)
+    const held = [true, false, false], since = [99, 99, 99]
     const push = () => {
       const fw = f.fwd, up = f.up, rt = f.right
       pose.push(f.pos.x, f.pos.y, f.pos.z, Math.atan2(fw.x, fw.z), Math.atan2(-rt.y, up.y), Math.asin(Math.max(-1, Math.min(1, fw.y))))
@@ -117,12 +122,20 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
       //  that wrecked never finished, and the search could not start.)
       if (f.lethal || me.p.dead) { wrecks++; if (rec) wreckLog.push(`${f.lethal ? f.lethal.kind : 'dead'} z${(f.pos.z / 1000).toFixed(1)} y${Math.round(f.pos.y)}`); g.race.respawnAir(me); f.lethal = null }
       control(P)
+      if (IDEAL) {
+        const want = [fc.throttle, fc.burner, fc.brake]
+        for (let q = 0; q < 3; q++) { if (want[q] !== held[q] && since[q] >= 6) { held[q] = want[q]; since[q] = 0 } since[q]++ }
+        fc.throttle = held[0]; fc.burner = held[1]; fc.brake = held[2]
+      }
+      if (rec && IDEAL && steps % 4 === 0) line.push(f.pos.x, f.pos.y, f.pos.z, fc.brake ? 0 : fc.burner ? 3 : fc.throttle ? 2 : 1, 0, me.idx)
       if (rec) inputs.push([Math.fround(fc.turn), Math.fround(fc.pitch), +fc.throttle | (+fc.burner << 1) | (+fc.brake << 2)])
       g.step1(); steps++
       if (rec && !me.finished && (++st & 1) === 0) push()
       if (rec && steps % 1200 === 0) wreckLog.push(`t${steps / 60} z${(f.pos.z / 1000).toFixed(1)} agl${Math.round(f.pos.y - g.groundH(f.pos.x, f.pos.z))} v${Math.round(f.speed)} h${f.heat.toFixed(2)}${f.overheat ? ' OH' : ''} i${me.idx} nx${me.next}${me.waitRepair ? ' WR' : ''}${me.p.dead ? ' D' : ''}`)
     }
-    return { time: me.finished ? me.finishTime : Infinity, pose, inputs, wrecks }
+    // (IDEAL: a ring missed, or a wreck, and the run does not count.)
+    const missed = IDEAL ? g.snap().missedCount : 0
+    return { time: me.finished && (!IDEAL || (missed === 0 && wrecks === 0)) ? me.finishTime : Infinity, pose, inputs, wrecks, line }
   }
   const P0 = { lookLow: 1.0, ...(seed ?? { look: 1.2, ride: [0, 0, 1800, 0, 0, 0], heatMax: 0.92, horizon: 10, burnHz: 6, fold: 1, foldReach: 24000, eMin: 5, chunkClear: 300 }) }
   const steps = { look: 0.3, lookLow: 0.2, ride: perRing ? 300 : 800, heatMax: 0.04, horizon: 3, burnHz: 3, foldReach: 6000, eMin: 15, chunkClear: 100 }
@@ -153,11 +166,17 @@ const res = await p.evaluate(async ([ROUNDS, seed]) => {
   }
   const fin = run(best, true)
   // (The grid's steps first, as the race records them: the throttle held.)
-  return { time: fin.time, params: best, log, pose: fin.pose, inputs: Array.from({ length: grid }, () => [0, 0, 1]).concat(fin.inputs), missed: g.snap().missedCount }
-}, [ROUNDS, seed])
+  return { time: fin.time, params: best, log, pose: fin.pose, line: fin.line, inputs: Array.from({ length: grid }, () => [0, 0, 1]).concat(fin.inputs), missed: g.snap().missedCount }
+}, [ROUNDS, seed, IDEAL])
 console.log(res.log.join('\n'))
-console.log('ROGUE', res.time.toFixed(3), 's', JSON.stringify(res.params), 'samples', res.pose.length / 6, errs.slice(0, 3).join(' | '))
+console.log(IDEAL ? 'IDEAL' : 'ROGUE', res.time.toFixed(3), 's', JSON.stringify(res.params), 'samples', res.pose.length / 6, 'missed', res.missed, errs.slice(0, 3).join(' | '))
 fs.mkdirSync('tools/optruns', { recursive: true })
+if (IDEAL) {
+  fs.writeFileSync(`tools/optruns/${course}-airideal.json`, JSON.stringify({ course, time: res.time, params: res.params, log: res.log }))
+  if (Number.isFinite(res.time)) fs.writeFileSync(`public/lines/${course}.json`, JSON.stringify({ time: +res.time.toFixed(3), air: 1, s: res.line.map((v, k) => (k % 6 === 3 || k % 6 === 4 || k % 6 === 5 ? v : Math.round(v))) }))
+  await b.close()
+  process.exit(0)
+}
 fs.writeFileSync(`tools/optruns/${course}-airrogue.json`, JSON.stringify({ course, time: res.time, params: res.params, log: res.log }))
 // (tools/rendrun.mjs INPUTS= plays these back: a rendered video of the run.)
 fs.writeFileSync(`tools/optruns/${course}-airrogue-inputs.json`, JSON.stringify({ time: res.time, steps: res.inputs }))
