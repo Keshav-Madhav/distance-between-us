@@ -2370,7 +2370,7 @@ if (cfBeacons) scene.add(cfBeacons.pts)
 // moss forest's waves stand — streaming past at Mach 7 (round 2: nothing passed near in the white; the waves read as the
 // horizon dimming, not walls).
 const cfWisps = CFOREST ? (() => {
-  const N = 300, g = new THREE.InstancedBufferGeometry()
+  const N = 450, g = new THREE.InstancedBufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3))
   g.setIndex([0, 1, 2, 2, 1, 3])
   let sd = 9137
@@ -2385,16 +2385,19 @@ const cfWisps = CFOREST ? (() => {
     vertexShader: /* glsl */ `
       attribute vec4 aS; uniform float uT; varying vec2 vQ; varying float vA; varying float vY;
       void main() {
-        // (A lower, flatter box, its centre 35 m under the eye: more of them low, crossing the dark ground and the snags —
-        //  higher up they were grey on grey, never seen: the art critic, round 3.)
-        vec3 box = vec3(700.0, 150.0, 1400.0);
-        vec3 c = cameraPosition + vec3(0.0, -35.0, 0.0) + (fract(aS.xyz - (cameraPosition + vec3(0.0, -35.0, 0.0)) / box) - 0.5) * box;
+        // (A tall box, 500 m, its centre 60 m under the eye, and faded toward every face: in a 150 m box, where the ground
+        //  fell away below its floor the layer of wisps in front of it ended — a straight edge across the ground, and the
+        //  wrapping wisps popped at the faces: the art critic, round 3.)
+        vec3 box = vec3(700.0, 500.0, 1400.0);
+        vec3 fr = fract(aS.xyz - (cameraPosition + vec3(0.0, -60.0, 0.0)) / box);
+        vec3 c = cameraPosition + vec3(0.0, -60.0, 0.0) + (fr - 0.5) * box;
+        vec3 fe = smoothstep(vec3(0.0), vec3(0.15), fr) * (1.0 - smoothstep(vec3(0.85), vec3(1.0), fr));
         // In the slab only, and thickest in the waves' thick parts (terrain.ts cfKAt's wave by z, 600 m).
         float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y));
         float wave = 0.5 + 0.5 * sin(c.z / 600.0);
         float band = smoothstep(46000.0, 48000.0, cameraPosition.z) * (1.0 - smoothstep(55000.0, 56500.0, cameraPosition.z));
         float d = length(c - cameraPosition);
-        vA = inS * mix(0.6, 0.25 + 0.75 * wave, band) * smoothstep(25.0, 90.0, d) * (1.0 - smoothstep(450.0, 680.0, d));
+        vA = inS * mix(0.6, 0.25 + 0.75 * wave, band) * smoothstep(25.0, 90.0, d) * (1.0 - smoothstep(450.0, 680.0, d)) * fe.x * fe.y * fe.z;
         vec4 mv = viewMatrix * vec4(c, 1.0);
         mv.xy += position.xy * aS.w * vec2(2.4, 0.8);
         vQ = position.xy; vY = smoothstep(${CF.base.toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y);
