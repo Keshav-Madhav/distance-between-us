@@ -49,7 +49,8 @@ export class RaceLine {
           if (a < 0.01) discard;
           gl_FragColor = vec4(vCol * 1.25, a);
         }`,
-      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      // (Both faces: turned to the eye, the air's ribbon came out wound backwards and was culled.)
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     })
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat)
     this.mesh.frustumCulled = false
