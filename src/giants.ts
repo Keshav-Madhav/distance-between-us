@@ -15,7 +15,7 @@ const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max
  *  few big ragged windows — where the shafts come down through it on the line, and over each fallen giant — not through
  *  hundreds of slivers between the boughs' facets, which swept across the top of the frame like breaking glass (the art
  *  critic, round 2). In 4 km chunks, culled whole. `first`: the first rank (the boughs' trunks). */
-export function vaultBacking(scene: THREE.Scene, first: Giant[], spots: [number, number, number][]): void {
+export function vaultBacking(scene: THREE.Object3D, first: Giant[], spots: [number, number, number][]): void {
   const sun = new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize()
   const STEP = 200, HW = 560, CH = 4000, NL = 8
   const roofY = (z: number): number => {

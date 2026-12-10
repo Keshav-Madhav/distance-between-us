@@ -1946,7 +1946,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         sun *= SUNK;
         #ifdef GIANTS
         // (GIANTS: under the roof a third of the sun — the full of it where a shaft lands.)
-        sun = max(sun, max(dot(n, SUN_DIR), 0.0) * giShaftG(p) * (1.0 - SUNK) * 1.1);
+        // (Only under the roof: its 16-spot loop ran on every ground pixel, the meadow and FREE ROAM too — 17 ms of a weak
+        //  GPU's frame: round 2.)
+        if (SUNK < 0.999) sun = max(sun, max(dot(n, SUN_DIR), 0.0) * giShaftG(p) * (1.0 - SUNK) * 1.1);
         #endif
         #endif
         // Cloud shadows: the same coverage the sky draws, projected down along the sun, drifting.

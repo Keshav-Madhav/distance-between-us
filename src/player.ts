@@ -40,7 +40,10 @@ const LAUNCH_DV = 45
  *  only at the hull's floor, not the hover height — off a round crest the next step's ground was still ~1 m higher and
  *  caught the craft: on CLOUD FOREST 7 of 20 launches at NORMAL (the code critic, round 2). Off elsewhere: it would move
  *  every course's solved lines. */
-export const LAUNCH = { sure: false, barrierOnce: false }
+export const LAUNCH = { sure: false, barrierOnce: false, crest: false }
+// (crest, per course — GIANTS: for its first 0.15 s a launch is held at the ground under it, with its launch's climb, so
+//  the step past a fallen giant's crest — 51–74 m at Mach 9–13 — doesn't land it 30 m over the dip and drag it down at
+//  hundreds of m/s: the IDEAL never flew, half the field hopped into the dip first — the code critic, round 2.)
 // (barrierOnce, per course — FLASH FLOOD: the Mach 6 barrier once a race and never in the water. The water's drag kept
 //  dropping you under Mach 5.4 and re-arming it: four white-outs a race — the art critic, round 2.)
 
@@ -62,6 +65,8 @@ export class Player {
   vy = 0
   airborne = false
   airTime = 0
+  /** The vertical speed it was launched with (LAUNCH.crest). */
+  launchVy = 0
   /** Suspension squash, 0 … 1 (visual). */
   squash = 0
   /** Height above ground. */
@@ -514,6 +519,7 @@ export class Player {
         this.airTime = 0
         // (Toned down: ~3.5 s of air at Mach 11, ~2.5 s at Mach 6.)
         this.vy = Math.min(terrainVy, this.cliffs ? 10 + 2 * m : 18 + 4 * m)
+        this.launchVy = this.vy
         this.onLaunch?.(this.vy)
       } else {
         const w = H.hoverW
@@ -533,7 +539,10 @@ export class Player {
       // On a ramp's rising face the ground climbs far faster than the launch (~1 km/s at Mach 10
       // against ~75 m/s): it re-landed the next frame, on every course — "sticky to the floor". Riding
       // the face to the crest makes the launch real.
-      if (this.pos.y <= ride && this.airTime < 0.8 && slope > 0.01) {
+      if (LAUNCH.crest && this.airTime < 0.15 && this.pos.y <= ride) {
+        this.pos.y = ride
+        this.vy = Math.max(this.vy, this.launchVy)
+      } else if (this.pos.y <= ride && this.airTime < 0.8 && slope > 0.01) {
         this.pos.y = ride
         this.vy = Math.max(this.vy, Math.min(slope * hs, this.cliffs ? 10 + 2 * m : 18 + 4 * m))
       } else if (this.pos.y <= (LAUNCH.sure && this.airTime < 0.12 ? g0 + 1.2 : ride)) {
@@ -850,9 +859,12 @@ export class Player {
       const tx = vx - vn * nx, tz = vz - vn * nz
       const tl = hyp(tx, tz)
       // Friction: proportional to how hard you hit.
-      const fr = Math.max(0, 1 - (o.big ? 0.9 : 0.5) * (-vn) / Math.max(tl + -vn, 1))
-      const nvx = tx * fr - e * vn * nx
-      const nvz = tz * fr - e * vn * nz
+      // (A soft wall — GIANTS' hollow — glances: the speed along it nearly all kept, a small push off it; a 2° brush at Mach
+      //  10 span you out and usually wrecked you, against the design's "its walls glance, never stop" — the code critic,
+      //  round 2.)
+      const fr = o.soft ? 0.97 : Math.max(0, 1 - (o.big ? 0.9 : 0.5) * (-vn) / Math.max(tl + -vn, 1))
+      const nvx = tx * fr - (o.soft ? 0.1 : e) * vn * nx
+      const nvz = tz * fr - (o.soft ? 0.1 : e) * vn * nz
       const sev = -vn / 600
       // Hard into rock: not a deflection — a wreck. Off the race, only a real hit: more than 300 m/s into a big
       // rock (a shallow one at Mach 5 scrapes; walls and trackside blocks only ever glance you off). In a race
@@ -874,7 +886,7 @@ export class Player {
       // (FREE ROAM: the nose is put along the face, a few degrees out, the way it was already going —
       //  the craft runs on beside it. Part-way, W drove it back into a gorge wall every few seconds; onto
       //  the bounce, it crossed the gorge into the other wall: Mach 5 hits until the hull was gone.)
-      if (this.onRockFree) {
+      if (this.onRockFree || o.soft) {
         const s = this.fwd.x * -nz + this.fwd.z * nx >= 0 ? 1 : -1
         nh = Math.atan2(-nz * s + nx * 0.1, nx * s + nz * 0.1)
       }
@@ -887,7 +899,7 @@ export class Player {
       // (And never all at once: at most ~2-9° a step, so even a hard hit turns it over a few frames — at 54° a step a
       //  head-on bump at Mach 1 flung the camera round.)
       dh = THREE.MathUtils.clamp(dh, -(0.035 + 0.12 * hard), 0.035 + 0.12 * hard)
-      this.heading += dh * (this.onRockFree ? 1 : o.big ? 0.65 : 0.3) * (0.2 + 0.8 * hard)
+      this.heading += dh * (this.onRockFree || o.soft ? 1 : o.big ? 0.65 : 0.3) * (0.2 + 0.8 * hard)
       this.updateAxes()
       // IMPOSSIBLE rivals slide along the rock at full speed (only its direction changes) — turned at most 25° from where
       // they were going: a glance, never a bounce (on a round chimney, near head-on, the tangent pointed across or back
@@ -903,12 +915,13 @@ export class Player {
       this.yawRate *= 0.3
       // (A race: clipping the rock at speed — it survived, just — kicks the tail out: a spin-out.)
       // (From 60 m/s into it: at 35, a 3° graze at Mach 1.75 span you out.)
-      if (this.raceRules && -vn > 60 && hyp(nvx, nvz) > 600 && !this.unwreckable) this.startSpin(false)
+      if (this.raceRules && -vn > 60 && hyp(nvx, nvz) > 600 && !this.unwreckable && !o.soft) this.startSpin(false)
       this.scrape = Math.min(1, this.scrape + 0.5 + sev)
       this.scrapeAt.set(o.x + nx * o.cr, this.pos.y - 0.5, o.z + nz * o.cr)
       if (sev > 0.02 || !o.big) this.onCrash?.(sev, o.big, this.scrapeAt.x, this.scrapeAt.y, this.scrapeAt.z, nx, nz)
       if (this.onRockFree) this.onRockFree(-vn, o.big || !!o.wall)
-      else if (this.unwreckable) { /* no damage */ } else if (o.big) this.hull -= Math.min(45, sev * 40)
+      else if (this.unwreckable) { /* no damage */ } else if (o.soft) this.hull -= 1.5 * hard
+      else if (o.big) this.hull -= Math.min(45, sev * 40)
       // (A rub at a crawl costs next to nothing: 2 a step, grinding a wall slowly drained the hull.)
       else this.hull -= (2 + sev * 10) * hard
       this.sinceHurt = 0

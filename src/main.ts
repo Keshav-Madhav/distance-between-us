@@ -424,6 +424,7 @@ const course = new Course(courseDef)
 // (CLOUD FOREST's sure launches — player.ts LAUNCH; per page, so a replay and the solver see the same rule.)
 LAUNCH.sure = !!courseDef.sureLaunch
 LAUNCH.barrierOnce = courseDef.id === 'flashflood' || courseDef.id === 'lostcity'
+LAUNCH.crest = courseDef.id === 'giants'
 /** YAKOU: neon turn markers at its courses' bends (src/cityarrows.ts). */
 // (SKYWAY's at its deck's height: DECK isn't on until its race starts.)
 const turnArrows = BIOME === 'city' ? new TurnArrows(course, (x, z) => groundH(x, z) + (courseDef.id === 'skyway' ? DECK_Y : 0), course.gateHalf) : null
@@ -563,6 +564,9 @@ const dropAt: THREE.Vector3[] = []
 const wakeAdapt: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3; vel: THREE.Vector3; speed: number; water: number; airborne: boolean; dead: boolean }[] = []
 let sulphurSteam: SteamColumns | null = null
 let groveShafts: Shafts | null = null
+/** GIANTS: the vault's boughs and its backing — the sky of the grove, shown only with the course (FREE ROAM, HUNT: a
+ *  ceiling of foliage floated over an open meadow — the code critic, round 2). */
+const groveSky = new THREE.Group()
 const shaftPick: [number, number][] = []
 let balloonsView: BalloonsView | null = null
 // BLACK ICE: the cracks that ring through the ice (by the race clock), the clock last frame (to ring each as it starts), the
@@ -652,7 +656,7 @@ if (course.def.mountain) {
       }
       bm.count = k
       bm.computeBoundingSphere()
-      scene.add(bm)
+      groveSky.add(bm)
     }
   }
   // The fallen giants: logs lying across the line on their ridges (terrain.ts giLogs: their tops the ground's).
@@ -664,7 +668,15 @@ if (course.def.mountain) {
     lm.push(new THREE.Matrix4().compose(v3.set(lx, base, lz), q, sc.set(half * 0.95, H, r)))
     la.push(lx, lz, half * 1.2, H)
   }
-  world.addDecor(logGeometry(), lm, la, world.crustMat())
+  // (Each laid on the ridge it lies in, vertex by vertex — its skin half a metre over the ground you ride, its back down
+  //  into the dip: one profile over one ground sample stood 6–30 m over the ridge, and at speed the craft and the camera
+  //  went inside the log — the code critic, round 2.)
+  lm.forEach((m, k) => {
+    const g = logGeometry().applyMatrix4(m), P = g.attributes.position
+    for (let i = 0; i < P.count; i++) P.setY(i, groundH(P.getX(i), P.getZ(i)) + 0.5)
+    g.computeVertexNormals(); g.computeBoundingSphere()
+    world.addDecor(g, [new THREE.Matrix4()], la.slice(k * 4, k * 4 + 4), world.crustMat())
+  })
   // ...and each one's trunk beyond its ridge, out into the grove: its root plate on one side, its snapped top on the other.
   {
     const rootM: THREE.Matrix4[] = [], topM: THREE.Matrix4[] = [], rootA: number[] = [], topA: number[] = []
@@ -688,9 +700,10 @@ if (course.def.mountain) {
   }
   // (A beam on each fallen giant's crossing, on purpose: it glows as a gold bar from 2–3 km — round 2.)
   groveShafts = new Shafts(scene, courseDef.seed, GI.logs.map(([lz]) => [giLineX(lz), lz]))
+  scene.add(groveSky)
   // (A pool of light on the floor just inside each of the hollow's mouths: inside it read as pure black — round 2.)
   for (const hz of [GI.hollow[0] + 70, GI.hollow[1] - 70]) groveShafts.spots.push([giLineX(hz), hz, 70])
-  vaultBacking(scene, grove.filter((t) => t.solid && Math.abs(t.x - giLineX(t.z)) < 520), groveShafts.spots)
+  vaultBacking(groveSky, grove.filter((t) => t.solid && Math.abs(t.x - giLineX(t.z)) < 520), groveShafts.spots)
 } else if (BALLOONS) {
   // DAWN BALLOONS (src/balloons.ts): the balloons by the race clock; the ones standing near the line solid till they lift
   // (racing only).
@@ -6426,6 +6439,10 @@ function frame(now: number): void {
   // GIANTS: the shafts, where they land near you (the ground's lit patches), and under the roof a third of the sun.
   if (groveShafts) {
     groveShafts.update(time)
+    // (With the course only; and the vault's chunks only within ~8 km — by then the gold haze is past 95%: about 900 of
+    //  1,476 boughs were drawn, ~25–37 ms of a SwiftShader LOW frame — the code critic, round 2.)
+    groveSky.visible = groveShafts.mesh.visible = world.courseOn
+    if (world.courseOn) for (const ch of groveSky.children) { const bs = (ch as THREE.InstancedMesh).isInstancedMesh ? (ch as THREE.InstancedMesh).boundingSphere : (ch as THREE.Mesh).geometry.boundingSphere; if (bs) ch.visible = camera.position.distanceTo(bs.center) < 8000 + bs.radius }
     const U = MOUND_U.uShaft.value, cx = camera.position.x, cz = camera.position.z, sp = groveShafts.spots
     let n = 0
     // (The nearest 16: the first 16 in z put 10 behind you.)
