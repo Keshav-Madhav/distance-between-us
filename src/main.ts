@@ -2301,6 +2301,7 @@ const fc: FlightControls = { pitch: 0, turn: 0, roll: 0, throttle: false, brake:
 const airTrack = course.def.air ? new AirTrack(course) : null
 // RE-ENTRY: the station's pieces burning down beside the field through the burn (src/reentry.ts).
 const burners = course.def.air?.model ? new Burners(course) : null
+const burnEye = { i: 0, v: 0, pos: new THREE.Vector3(), pxK: 600 }
 if (burners) scene.add(burners.group)
 // (Its airfield: the runway's lights and its buildings — src/reentry.ts.)
 const airfield = course.def.id === 'reentry' ? new Airfield() : null
@@ -2857,6 +2858,8 @@ const debugEl = $('#debug')
 const raceEl = $('#race')
 const standEl = $('#stand')
 const standRows: Racer[] = []
+/** The standings as shown (with hysteresis), and how long each has been ahead of the one shown above it. */
+const dispOrder: Racer[] = [], upT = new Map<Racer, number>()
 const standEls = Array.from({ length: 10 }, () => {
   const el = document.createElement('div'), name = document.createElement('span'), gap = document.createElement('span')
   gap.className = 'g'; el.append(name, gap); standEl.append(el)
@@ -5580,6 +5583,7 @@ function ambN(per60: number, dt: number): number {
   ambAcc -= n
   return n
 }
+const flameS = new WeakMap<Player, number>()
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (The weather in the air round you — rain, snow, pollen, embers — stays down in the air.)
   const airLow = mode !== 'free' || p.pos.y - groundH(p.pos.x, p.pos.z) < 3000
@@ -5683,7 +5687,11 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // Its pieces home onto it as drawn now.
   if (repairing) pieces.home(craft, rt)
   const throttle = wreck || repairing ? 0 : 0.3 + 0.7 * p.throttle
-  craft.setFlames(throttle, p.boost, time + (isMe ? 0 : p.pos.x * 0.01))
+  // (An air race's rivals: the burner's flame eased — on in ~0.08 s, off in ~0.35 s. Their pilots switch it on and off up to
+  //  ~11 times a second as the energy crosses their line, a flame strobe on any rival near you — the critics, round 3.)
+  let boost = p.boost
+  if (!isMe && race.isAir) { const b0 = flameS.get(p) ?? boost; boost = b0 + (boost - b0) * (1 - Math.exp(-dt * (boost > b0 ? 12 : 3))); flameS.set(p, boost) }
+  craft.setFlames(throttle, boost, time + (isMe ? 0 : p.pos.x * 0.01))
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
   if (!isMe) { const rc = rivalCols.get(p); if (rc) craft.setFlameTint(rc, 0.55) }
   else craft.setDriftTint(p.drift >= 2 ? 2 : 1, isMe && p.drift >= 0.9 && !p.burning ? Math.min(1, (p.drift - 0.9) * 4) * (0.75 + 0.25 * Math.sin(time * 30)) : 0)
@@ -6297,7 +6305,10 @@ function frame(now: number): void {
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   // (RE-ENTRY: the dust tinted by the heat, not the air's drag — held at 3 under 72 km, it was burn-orange over the desert.)
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.airModel ? flight.airModel.heat(flight.pos.y) * 0.17 : flight.rho, realDt, camera.position)
-  burners?.update(mode === 'race' ? race.clock : null, time)
+  // (Its eye: your camera's place on the line and your speed, for the dive's pieces; px per metre a metre off, for the far
+  //  bodies' fade.)
+  if (burners) { burnEye.i = race.racers[0].idx; burnEye.v = flight.speed; burnEye.pos.copy(camera.position); burnEye.pxK = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) }
+  burners?.update(mode === 'race' ? race.clock : null, time, burners ? burnEye : undefined)
   airfield?.update(time, camera.position)
   hulk?.update(mode === 'race' ? race.clock : time, camera.position)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
@@ -6713,7 +6724,10 @@ function frame(now: number): void {
   P.uAberr.value = play ? CFG.post.aberration * (s + player.boost * 0.5 + damageFlash + impactPulse * 2.5) * (1 - space.vac) : 0
   // (Flying, the edge streaks come in sooner — near full by Mach 3, more on the burner: the ground's
   //  rush is far below, and at 1 km Mach 3 showed only a faint trace of them.)
-  const streakK = flyingNow() ? THREE.MathUtils.clamp((player.mach - 0.7) / 2.6 + (flight.burning ? 0.2 : 0), 0, 1.1) : THREE.MathUtils.clamp((player.mach - 0.8) / 4, 0, 1)
+  // (RE-ENTRY: by your height over the ground — full low over the mesas, where there is something to rush past, faint in the
+  //  dive: at 18 km with nothing near they read as warp bars — the art critic, round 3.)
+  const streakK = (flyingNow() ? THREE.MathUtils.clamp((player.mach - 0.7) / 2.6 + (flight.burning ? 0.2 : 0), 0, 1.1) : THREE.MathUtils.clamp((player.mach - 0.8) / 4, 0, 1))
+    * (flyingNow() && flight.airModel ? 1 - 0.7 * THREE.MathUtils.smoothstep(flight.agl, 1500, 8000) : 1)
   P.uStreak.value = play ? (cine ? 0.25 : 1) * (BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : 1) * (FLOOD ? 0.4 : 1) * CFG.post.streaks * streakK * (1 - space.vac) : 0
   P.uStreakT.value += realDt * (0.4 + player.mach * 0.45)
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
@@ -7039,30 +7053,44 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     const me = race.racers[0]
     if (slow && resultsOpen && !overEl.classList.contains('hide')) renderResults()
     if (slow) {
-      setHtml($('#r-pos'), `${me.place}<small>/${race.racers.length}</small>`)
+      // The order shown, with hysteresis: a racer moves up past the one shown above it only once it is 0.15 s ahead or has
+      // held it 0.4 s (finishers at once). Side by side at Mach 25 the field is within 0.3 s, and POS read 10 → 6 → 3 in a
+      // quarter of a second, the board reshuffling every frame — the art critic, round 3. (The race's places are untouched.)
+      if (race.racers.some((r) => r.place < 1)) dispOrder.length = 0
+      else if (dispOrder.length !== race.racers.length || race.countdown > 0) { dispOrder.length = 0; dispOrder.push(...race.racers); dispOrder.sort((a, b) => a.place - b.place); upT.clear() }
+      else for (let k = 0; k < dispOrder.length - 1; k++) {
+        const a = dispOrder[k], b = dispOrder[k + 1]
+        if (b.place < a.place) {
+          const t = (upT.get(b) ?? 0) + 0.1
+          if (a.finished || b.finished || (race.progress(b) - race.progress(a)) / Math.max(800, player.speed) > 0.15 || t >= 0.4) { dispOrder[k] = b; dispOrder[k + 1] = a; upT.delete(b) } else upT.set(b, t)
+        } else upT.delete(b)
+      }
+      const myShown = dispOrder.length ? dispOrder.indexOf(me) + 1 : me.place
+      setHtml($('#r-pos'), `${myShown}<small>/${race.racers.length}</small>`)
       // An overtake is an event: P3 → P2 pops (held a moment, so a jostle doesn't spam it), the box flashes.
       // (Only once the new place has held 0.9 s: side by side with a rival, P2/P3 swapped every few
       // frames and the label never left the screen.)
       if (race.countdown > 0) { lastPlace = 0; posHold = 0 }
-      else if (lastPlace === 0) lastPlace = me.place
-      else if (me.finished || me.place === lastPlace) posHold = 0
+      else if (lastPlace === 0) lastPlace = myShown
+      else if (me.finished || myShown === lastPlace) posHold = 0
       else if ((posHold += 0.1) >= 0.9) {
         // (One at a time: the last one goes, or P8 → P7 and P7 → P8 stacked as half-faded ghosts.)
         document.querySelectorAll('#pops .posmsg').forEach((e) => e.remove())
-        pop(`P${lastPlace} → P${me.place}`, 'posmsg'); if (me.place < lastPlace) sound.chime(1, false)
+        pop(`P${lastPlace} → P${myShown}`, 'posmsg'); if (myShown < lastPlace) sound.chime(1, false)
         const box = $('#r-pos').parentElement!
-        box.classList.remove('gain', 'lose'); void box.offsetWidth; box.classList.add(me.place < lastPlace ? 'gain' : 'lose')
-        lastPlace = me.place; posHold = 0
+        box.classList.remove('gain', 'lose'); void box.offsetWidth; box.classList.add(myShown < lastPlace ? 'gain' : 'lose')
+        lastPlace = myShown; posHold = 0
       }
       setHtml($('#r-lap'), `${(race.toGo(me) / 1000).toFixed(1)}<small> KM</small>`)
       setText($('#r-pen'), '')
       // Rows built once; each tick only changes text that actually changed (no innerHTML re-parse,
       // no style recalc of the whole panel).
       // (Places are 0 until the race has ticked once: nothing to list yet.)
-      for (const r of race.racers) if (r.place >= 1) standRows[r.place - 1] = r
+      if (dispOrder.length) dispOrder.forEach((r, k) => (standRows[k] = r))
+      else for (const r of race.racers) if (r.place >= 1) standRows[r.place - 1] = r
       const top = standRows[0], lead = top ? race.progress(top) : 0
       // Ten rows at most: with a bigger field, the top three and the six around you.
-      const N = race.racers.length, myP = race.racers[0].place
+      const N = race.racers.length, myP = myShown
       let shown = 0
       for (let k = 0; top && k < N && shown < standEls.length; k++) {
         if (!standRows[k]) continue
@@ -7070,7 +7098,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         const r = standRows[k], row = standEls[shown++]
         row.el.style.display = ''
         const gap = r.buried !== undefined ? caughtWord() : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : `+${((lead - race.progress(r)) / Math.max(800, player.speed)).toFixed(2)}`
-        const name = `${r.place}\u00a0\u00a0${r.name}`
+        const name = `${k + 1}\u00a0\u00a0${r.name}`
         if (row.who !== r) { row.who = r; row.el.className = r.ai ? '' : 'me'; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
         if (row.gap.textContent !== gap) row.gap.textContent = gap
@@ -7659,8 +7687,10 @@ function drawMini(): void {
   // dark bar edged white, from ~12 km out (the code critic, the art critic).
   if (course.def.id === 'reentry') {
     const agl = player.pos.y - groundH(player.pos.x, player.pos.z), lk = 1 - THREE.MathUtils.smoothstep(agl, 20000, 30000)
+    // (The backing at every height — up high a ring's glow swallowed the map and through the burn its lines were thin white
+    //  on the orange edge glow: the art critic, round 3.)
+    m.underBox(MW / 2, 6 + (MAP_H + 4) / 2, (MW - 12) / 2, (MAP_H + 4) / 2, 14, rgba(8, 10, 16, 0.55))
     if (lk > 0.01) {
-      m.underBox(MW / 2, 6 + (MAP_H + 4) / 2, (MW - 12) / 2, (MAP_H + 4) / 2, 14, rgba(8, 10, 16, 0.55 * lk))
       const zA = RE.z0, zB = RE.z1, w = Math.max(2, RE.half * kk)
       m.capsule(reRunwayX(zA), zA, reRunwayX(zB), zB, w + 1.2, rgba(235, 235, 230, 0.9 * lk), true)
       m.capsule(reRunwayX(zA), zA, reRunwayX(zB), zB, w, rgba(40, 42, 46, 0.95 * lk), true)

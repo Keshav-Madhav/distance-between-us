@@ -341,12 +341,16 @@ export const SPACE_FN = /* glsl */ `
             float sd = dot(d, SP_SUN);
             vec3 sunLow = vec3(1.0, 0.96, 0.9) * (smoothstep(0.99996, 0.99999, sd) * 600.0 + pow(max(sd, 0.0), 20000.0) * 6.0 + pow(max(sd, 0.0), 2000.0) * 0.6);
             // Up there, ORBIT's star exactly: its size from here, limb-darkened, the same glare.
-            float sk = SP_SUNANG / max(sang, SP_SUNANG);
+            // (One disc whose SIZE follows the height — the low sun's ~0.36° up to ORBIT's — always at full brightness with its
+            //  glare; the look switches to it by ~95 km. Two suns cross-faded by brightness made a big, flat, glareless cream
+            //  egg round a small one at 18–32 s — the art critic, round 3.)
+            float sAng = mix(0.0063, SP_SUNANG, vacK);
+            float sk = sAng / max(sang, sAng);
             // (Its face's colours and limb as ORBIT's: linear gold, white-hot at this exposure.)
-            float smu = sqrt(max(1.0 - pow(sang / SP_SUNANG, 2.0), 0.0));
-            vec3 sunHi = sang < SP_SUNANG ? mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.13), pow(smu, 0.45)) * 14.0 * (1.0 - 0.62 * (1.0 - smu)) : vec3(0.0);
+            float smu = sqrt(max(1.0 - pow(sang / sAng, 2.0), 0.0));
+            vec3 sunHi = sang < sAng ? mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.13), pow(smu, 0.45)) * 14.0 * (1.0 - 0.62 * (1.0 - smu)) : vec3(0.0);
             sunHi += vec3(1.0, 0.88, 0.72) * (sk * sk * sk * sk * 0.5 + sk * sk * 0.015);
-            back += mix(sunLow, sunHi, vacK);
+            back += mix(sunLow, sunHi, smoothstep(0.0, 0.25, vacK));
           }
           col += back * trans;
           // The ground's own haze, shared: the same fog the flat world uses (thinned by height the same

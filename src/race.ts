@@ -1249,7 +1249,8 @@ export class Race {
     let j = Math.min(n - 1, i + Math.round(ahead / 40))
     // (RE-ENTRY: within ~1.5 s of a ring, aimed at the ring itself, not past it — the chord to a point 3–7 km on cut ring 16's
     //  edge off the S-bend at 0.99 of its half, ~100 m from its butte, at the hardest levels: the code critic, round 3.)
-    if (c.def.air?.ringAt && r.next < this.K - 1) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) j = ri }
+    // (The low arches only: on the orbit's 5 km rings the nearer aim moved the field into the wreckage and wide of ring 4.)
+    if (c.def.air?.ringAt && r.next < this.K - 1 && c.cps[r.next].half < 1000) { const ri = c.cps[r.next].i; if (ri > i && ri < j && (ri - i) * 40 > 600 && (ri - i) * 40 < f.speed * 1.5) j = ri }
     const t = c.tangent(j), tx = t[0], tz = t[1]
     // Its place in the rings' tube (across, up): its grid slot eased toward the line over the first ~15 s, then a
     // slow wander of its own — not a fixed slot ("always flying in the same formations", 2026-11-30).
@@ -1386,7 +1387,9 @@ export class Race {
     const top = ((f.airModel ? f.airModel.throttle(f.pos.y) : ORBIT_F.throttleMach) * (0.92 + 0.08 * Math.min(1.2, r.skill)) + lvl * 0.8) * MACH * (1 + 0.1 * band)
       // (RE-ENTRY: the level a pace on the whole low course too, steeper below NORMAL — its additive Mach barely moved the
       //  winner, and EASY to HARD came out in no order: the code critic, round 3.)
-      * (f.airModel ? 1 + (lvl < 0 ? 0.07 : 0.025) * lvl : 1)
+      // (Faded out over the last ~25 km: at IMPOSSIBLE the field came onto the final ~11% faster, too fast to slow for the
+      //  landing in time, and flew past the finish arch.)
+      * (f.airModel ? 1 + (lvl < 0 ? 0.07 : 0.025) * lvl * THREE.MathUtils.smoothstep((c.cps[this.K - 1].i - i) * 40, 12000, 25000) : 1)
     fc.throttle = f.speed < Math.min(safe, top)
     fc.brake = f.speed > safe * 1.05 || f.heat > Math.min(0.9, 0.4 + 0.28 * sk + 0.08 * hotK)
     fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25

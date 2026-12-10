@@ -9,7 +9,7 @@ import type { Chunk } from './airtrack'
 import { groundH, RE, reRunwayX } from './terrain'
 import { patchStandard } from './shaders'
 
-interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number; fall: number; smoke: boolean }
+interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number; fall: number; smoke: boolean; live?: number; pv?: number }
 
 /** About when the field passes z (race clock, s) — measured on the pack. */
 const fieldAt = (z: number) => 18 + (z - 105000) / 3900
@@ -43,11 +43,13 @@ export class Burners {
       const z = 95000 + rnd() * 105000, side = rnd() < 0.5 ? -1 : 1
       this.pieces.push({ i: at(z), lat: side * (150 + rnd() * 650), up: -600 + rnd() * 850, v: 2600 + rnd() * 900, t0: fieldAt(z), r: 14 + rnd() * 36, spin: rnd() * 6.283, fall: 0, smoke: false })
     }
-    // And through the dive (200–235 km): ~20 cooled, trailing grey smoke, falling more steeply than the field — past you
-    // and down below. (45–57 s was one view with nothing near: the art critic, round 2.)
+    // And through the dive (200–235 km): ~20 cooled, trailing dark smoke, falling with you — each set going as you come
+    // within ~5 km of it, at about half your speed, 150–450 m beside the line and 50–300 m under it, so it slides past in
+    // ~2–3 s. (On the field's clock they were 5–17 km ahead the whole dive, 1–6 px black specks at the vanishing point —
+    // the art critic, round 3; 45–57 s was one view with nothing near, round 2.)
     for (let k = 0; k < 20; k++) {
       const z = 200000 + rnd() * 35000, side = rnd() < 0.5 ? -1 : 1
-      this.pieces.push({ i: at(z), lat: side * (200 + rnd() * 700), up: -150 + rnd() * 700, v: 2300 + rnd() * 600, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 250 + rnd() * 250, smoke: true })
+      this.pieces.push({ i: at(z), lat: side * (150 + rnd() * 300), up: -(50 + rnd() * 250), v: 0, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 120 + rnd() * 180, smoke: true })
     }
     const N = this.pieces.length
     this.t0 = Math.min(...this.pieces.map((P) => P.t0)); this.t1 = Math.max(...this.pieces.map((P) => P.t0))
@@ -72,7 +74,10 @@ export class Burners {
         void main() {
           float h = smoothstep(-0.35, 0.85, vHot) * vK;
           vec3 cold = vC * 0.16 + vec3(0.04, 0.035, 0.03);
-          gl_FragColor = vec4(mix(mix(cold, vec3(0.09, 0.035, 0.02), vK), vec3(2.6, 1.15, 0.4), h * h), 1.0);
+          // (Burning, an ember on every face: the lee side the chase camera sees showed as solid black dots round the ring
+          //  — the art critic, round 3.)
+          vec3 lee = mix(cold, vec3(0.09, 0.035, 0.02), vK) + vec3(0.9, 0.25, 0.06) * vK * 0.45;
+          gl_FragColor = vec4(mix(lee, vec3(2.6, 1.15, 0.4), h * h), 1.0);
         }`,
       vertexColors: true,
     }), N)
@@ -120,7 +125,7 @@ export class Burners {
     this.smokeMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       uniforms: { uT: { value: 0 } },
-      vertexShader: ribbonVert(34, 4.2),
+      vertexShader: ribbonVert(34, 6.0),
       fragmentShader: /* glsl */ `
         uniform float uT; varying vec2 vQ; varying float vS; varying float vK; varying float vSm;
         void main() {
@@ -129,7 +134,8 @@ export class Burners {
           float across = exp(-vQ.x * vQ.x * 7.0 * (1.0 + 1.5 * y));
           float along = smoothstep(0.0, 0.08, y) * pow(1.0 - y, 1.2);
           float puff = 0.75 + 0.25 * sin(y * 17.0 - uT * 6.0 + vS * 23.0);
-          gl_FragColor = vec4(mix(vec3(0.85, 0.82, 0.78), vec3(0.45, 0.42, 0.4), smoothstep(0.0, 0.8, y)), across * along * puff * 0.55 * vSm);
+          // (Dark at its head, greying back: pale grey was lost on the beige planet below — the art critic, round 3.)
+          gl_FragColor = vec4(mix(vec3(0.22, 0.2, 0.19), vec3(0.55, 0.52, 0.5), smoothstep(0.0, 0.8, y)), across * along * puff * 0.75 * vSm);
         }`,
     })
     const fm = new THREE.Mesh(fg, this.fireMat), sm = new THREE.Mesh(fg, this.smokeMat)
@@ -151,9 +157,13 @@ export class Burners {
     this.group.visible = false
   }
 
-  /** Where each is at the race clock (none off a race). */
-  update(clock: number | null, time = 0): void {
-    this.group.visible = clock !== null && clock > this.t0 - 6 && clock < this.t1 + 8
+  private lastClock = -1
+  /** Where each is at the race clock (none off a race); `eye` your camera (its place on the line, its speed, where it is). */
+  update(clock: number | null, time = 0, eye?: { i: number; v: number; pos: THREE.Vector3; pxK: number }): void {
+    // (A new race: the dive's pieces wait for you again.)
+    if (clock !== null && clock < this.lastClock - 1) for (const P of this.pieces) P.live = undefined
+    if (clock !== null) this.lastClock = clock
+    this.group.visible = clock !== null && clock > this.t0 - 6 && clock < this.t1 + 12
     if (clock === null || !this.group.visible) return
     const c = this.course, py = c.py!, heat = c.def.air?.model?.heat
     const fp = this.fire.attributes.aPos.array as Float32Array, fd = this.fire.attributes.aDir.array as Float32Array, fr = this.fire.attributes.aR.array as Float32Array
@@ -163,13 +173,26 @@ export class Burners {
     let k = 0
     for (const P of this.pieces) {
       // (Only round the field's time with it: before, it hasn't broken up yet; long after, it has burnt away.)
-      if (clock < P.t0 - 6 || clock > P.t0 + 8) continue
-      const dt = clock - P.t0, s = dt * P.v
+      let dt: number, s: number
+      if (P.smoke) {
+        if (P.live === undefined) {
+          if (!eye || eye.i < P.i - 125 || eye.i >= P.i) continue
+          P.live = clock; P.pv = 0.55 * eye.v
+        }
+        dt = clock - P.live; s = dt * P.pv!
+        if (dt > 9) continue
+      } else {
+        if (clock < P.t0 - 6 || clock > P.t0 + 8) continue
+        dt = clock - P.t0; s = dt * P.v
+      }
       const j = Math.max(0, Math.min(c.n - 2, P.i + Math.round(s / 40)))
-      const [tx, tz] = c.tangent(j), slope = (py[j + 1] - py[j]) / 40 - P.fall / P.v
+      const [tx, tz] = c.tangent(j), slope = (py[j + 1] - py[j]) / 40 - P.fall / Math.max(1, P.smoke ? P.pv! : P.v)
       const x = c.px[j] - tz * P.lat, z = c.pz[j] + tx * P.lat, y = py[j] + P.up - P.fall * dt
       this.e.set(clock * 1.7 + P.spin, clock * 1.1 + P.spin * 2, 0)
-      this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(P.r, P.r, P.r))
+      // (A body under ~3 px shrinks away — its fire and glow carry it: at 15 km a dark body was a dead pixel — the art critic.)
+      const px = eye ? (P.r * eye.pxK) / Math.max(1, eye.pos.distanceTo(this.v.set(x, y, z))) : 99
+      const rs = P.r * THREE.MathUtils.smoothstep(px, 1.5, 4)
+      this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(rs, rs, rs))
       this.body.setMatrixAt(k, this.m)
       // (Burning only as hot as the air at its height: up in vacuum they trailed full fire while your own craft had no
       //  heat — the art critic.)

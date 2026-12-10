@@ -452,6 +452,8 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
       }`,
     fragmentShader: /* glsl */ `
       uniform float uHeat, uT, uStrong; varying vec3 vN; varying vec3 vV; varying float vZ; varying float vA; varying float vD;
+      float pH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      float pN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(pH(i), pH(i + vec2(1.0, 0.0)), f.x), mix(pH(i + vec2(0.0, 1.0)), pH(i + 1.0), f.x), f.y); }
       void main() {
         float rim = pow(clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 3.5);
         // Brightest at the nose, fading down the trailing shock; flickering, streaming.
@@ -468,8 +470,15 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
           float cap = 0.4 * (1.0 - e) * smoothstep(0.55, 1.0, vZ);
           float flow = 0.5 + 0.5 * sin(vA * 6.0 + vZ * 9.0 - uT * 18.0) * sin(vA * 3.0 - vZ * 5.0 + uT * 11.0);
           vec3 rimC = mix(vec3(2.4, 0.75, 0.22), vec3(0.9, 0.12, 0.05), smoothstep(0.0, -1.0, vZ));
-          c = (rimC * pow(e, 2.5) + vec3(2.8, 1.7, 0.9) * cap) / max(pow(e, 2.5) + cap, 1e-3);
-          a = (pow(e, 2.5) + cap) * (0.5 + 0.5 * flow) * smoothstep(-1.0, -0.55, vZ) * fl * smoothstep(0.1, 0.7, h) * 1.1;
+          // (Behind the nose the shell breaks into flame tongues streaming back, with gaps — noise round it (in cos/sin of the
+          //  angle: no seam) and along it, running aft — and its rim softer: a smooth shell with a crisp, even outline still
+          //  read as a glass capsule — the art critic, round 3.)
+          float sl = vZ * 2.5 + uT * 9.0;
+          float n = 0.5 * (pN(vec2(cos(vA) * 2.6 + 7.0, sl)) + pN(vec2(sin(vA) * 2.6 + 3.0, sl * 1.3 + 5.0)));
+          float tongue = mix(1.0, smoothstep(0.38, 0.68, n), smoothstep(0.35, -0.1, vZ));
+          float ee = pow(e, 1.7);
+          c = (rimC * ee + vec3(2.8, 1.7, 0.9) * cap) / max(ee + cap, 1e-3);
+          a = (ee * (0.6 + 0.4 * n) + cap) * tongue * (0.5 + 0.5 * flow) * smoothstep(-1.0, -0.55, vZ) * fl * smoothstep(0.1, 0.7, h) * 0.95;
           // (Nosed down through the burn its tail rises round the chase camera: from inside, the shell's near side was a
           //  cream hood over the bottom of the frame. Faded within ~6–16 m of the eye.)
           a *= smoothstep(6.0, 16.0, vD);
