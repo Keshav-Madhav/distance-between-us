@@ -175,3 +175,54 @@ screen, the 264 km mesas never built, wings killed on empty space. What changed:
   mesas at 264 km built; buttes upright; the dive's pull-out ring ~950 m (passed ≤ 0.81 of its half at IMPOSSIBLE).
 - **The map:** each ring its own size.
 - **Measured:** 0 wrecks / misses / overheats at −0.7, default, 4.5 (NORMAL 69.3–72.6 s); ROGUE 60.42 s; bughunt 23/23.
+
+## Round 3 (critics, 2026-12-10)
+
+Art critic: 6.5/10. The orbit opening is now the best minute, the 9–4 km handover is clean and the threshold is a real
+airfield moment. But the reveal arrived as a one-frame cut, the dive still dragged (its pieces black specks 5–17 km
+ahead), the final's focal point was a white bloom ball, the sheath was a glass capsule under the HUD's Mach digits, and
+the rest camera lost your craft. Code critic: nothing crashed and every level was clean. But the HEAT AHEAD cue was on for
+17–34 s of every race (obeying it cost 9 s), brake taps defeated the burn-up rule, EASY's field beat NORMAL's, there was no
+IDEAL (RACING LINE silently blank), the hulk was solid far beyond what was drawn, and ring 16 was a near miss. What changed:
+
+- **The reveal:** the deck tears open diving at it, in ragged holes that widen evenly with height from 4.5 km down to the
+  sheet. The sheet thins near the eye, the world arrives from 5.8 km under full cover, and the far ranges sink by height
+  under the space pass's switch. The worst one-frame brightness drop went from 65 levels to 4.
+- **The airfield's lights:** max-blended (never summed). Each light is held under the bloom threshold past ~2 km. Only the
+  green bar and the rabbit run hot at range.
+- **The rest camera:** its slerp was aliased to its own quaternion, so the lookAt was thrown away. It now orbits 44 m out
+  and 13 m up, over the parked neighbours, with your craft left of centre and clear of the results card.
+- **HEAT AHEAD:** predictive, shown when coasting on for 8 s would overheat you. It shows as a banner once, then BRAKE on
+  the gauge, and never above 140 km. A pilot obeying it finishes within 0.35 s of perfect braking, with no overheat.
+- **The burn harder to cheat:** braking spends the burn-up count rather than resetting it, and an overheated hull cools at
+  0.55×. TRIAL (LOWWS): perfect 62.13 s. Taps at full heat burn up (79.1). Overheat-then-brake is 67.3 (was 62.8; +5 s).
+- **The field:** rivals never use the burner in hot air unless well under its safe speed. The level is also a pace on the
+  low course (7% per level below NORMAL, 2.5% above, faded over the last 25 km) and bites harder in the burn below NORMAL.
+  Winners, band off: −5 83.6, −3.5 75.4, −2 71.6, −0.7 68.5, 0 67.3, 1 66.1, 2.2 64.3, 4.5 63.4. With the band on, EASY
+  is +3.1% over NORMAL. No wrecks, misses, overheats or burn-ups at −0.7 to 4.5, band on and off.
+- **Parking:** each racer brakes exactly onto its slot (v²/2d, at least 60 m/s²). At "at least 450" slots 0 and 5 parked
+  14 m apart.
+- **The hulk:** solid as drawn, as oriented boxes round each part (lanes wrecked 20–40 m from anything drawn: 5, all inside
+  the truss lattice; it was 127 lanes at 40–160 m). It is turned ~55° across the way, 450 m under it, so it reads as a
+  wreck you skim rather than a pylon.
+- **Rings:** the pilot aims at each low arch itself within ~1.5 s of it. The big orbit rings are left alone: there, aiming
+  at the ring moved the field into the wreckage.
+- **The dive:** speed lines by height over the ground (faint in the dive, where they read as warp bars). Its smoking pieces
+  are set going as you come within ~6 km, start over the line and fall through your height as you reach them, drifting
+  across under your path. They leave dark puffs in the air: their ribbons, seen end-on, were short wide boxes. Bodies under
+  ~3 px shrink away, cold ones fade into the beige, and burning ones glow ember on every face.
+- **The sheath:** its rim is broken into streaming flame tongues behind the nose. The flight camera keeps its height (even
+  1.2 m lower, the sheath's outline was lost). The Mach readout dims while your craft sits on it.
+- **The sun:** one disc whose size follows the height. Two cross-faded suns made a flat cream egg at 18–32 s.
+- **The HUD:** the standings are shown with hysteresis (POS read 10 → 6 → 3 in a quarter second at Mach 25). The minimap's
+  backing is shown at every height, the rivals' burner flame eases on and off (a strobe at ~11 Hz), and the preview says
+  280 km.
+- **IDEAL and ROGUE:** `tools/airrogue.mjs MODE=ideal` (every ring, no wreck, keys held ≥ 0.1 s) gives IDEAL 60.467 s and
+  RACING LINE (`public/lines/reentry.json`, `air: 1`), drawn at its height, turned to the eye, faded within 1 km and shown
+  ~28 km ahead. ROGUE re-searched from it: 60.05 s.
+- **Waiting on the user:** the AI's ratio to IDEAL, and the medals with it. NORMAL's winner is ~1.12× IDEAL against the
+  1.64× rule elsewhere, and the user will decide after timing their own runs (2026-12-10). `IDEAL_T.reentry` is left out
+  until then; only the medals read it.
+- **Still open:** the planet shows no landforms in the dive (stamp the mesa field from ~20 km), the dive smoke is subtle,
+  one rival wrecks on an orbit chunk at z 38.8 km at level −2 (recheck once the level is set), the rivals are still
+  beads, and finishers cross the threshold left of centre.
