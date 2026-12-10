@@ -344,7 +344,7 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color): THREE.ShaderMateri
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, // (additive, alpha left alone: as AdditiveBlending it wrote alpha 1 into BLACK ICE's mirror target and drew a black box there — the art critic, round 3)
     side: THREE.DoubleSide,
     uniforms: {
       uThrottle: { value: 0 }, uBoost: { value: 0 }, uTime: { value: 0 },

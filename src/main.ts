@@ -1051,6 +1051,8 @@ function mirrorActive(): boolean {
 }
 /** FLASH FLOOD's water mirror: only the gates and the crafts over it (with the world's canopy, MIRROR_KEEP). */
 const _mirrorOnly: THREE.Object3D[] = []
+/** What the water's or the ice's mirror draws besides the kept world: the course and the crafts. (BLACK ICE too: drawing
+ *  the whole scene, its fx pools, shock rings and race line came out as black boxes in the ice — the art critic, round 3.) */
 function mirrorOnly(): THREE.Object3D[] {
   _mirrorOnly.length = 0
   _mirrorOnly.push(course.group)
@@ -5959,6 +5961,9 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       e.vx = 0; e.vy = 0; e.vz = 0
       e.life = 0.5 + Math.random() * 0.4; e.size0 = 1 + Math.random() * 2; e.size1 = 2.5 + Math.random() * 3
       e.r = DUST[0] * 1.15; e.g = DUST[1] * 1.3; e.b = DUST[2] * 1.5; e.a = 0.35
+      // (BLACK ICE: fine ice dust, small and faint — on the black mirror the soft 1–5 m puffs were pale snowball bokeh, the
+      //  brightest near things after the craft: the art critic, round 3.)
+      if (BLACKI) { e.size0 = 0.3 + Math.random() * 0.4; e.size1 = e.size0 * 1.4; e.a = 0.16 }
       fx.smoke.emit(e)
     }
   }
@@ -6969,7 +6974,7 @@ function frame(now: number): void {
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
   // (BLACK ICE: only over its lake, and racing or roaming low over it.)
   if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t)
-  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD ? mirrorOnly() : undefined)
+  cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD || BLACKI ? mirrorOnly() : undefined)
   post.render(realDt)
   pm('render')
   if (freezeWanted) {
@@ -8108,7 +8113,7 @@ const g = {
   /** Tests: a whole frame's drawing as the loop does it — the sun's shadow maps, then the scene and passes. */
   // (The minimap too, as a real frame draws it: without it a re-drawn frame showed the map's panel see-through.)
   // (The mirror too — YAKOU's streets, BLACK ICE's lake: a bench without it understated their cost by 0.7–1.9 ms — the code critic.)
-  drawFrame: () => { scene.updateMatrixWorld(); if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD ? mirrorOnly() : undefined); post.render(0); renderMap() },
+  drawFrame: () => { scene.updateMatrixWorld(); if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t); sunShadow.update(renderer, scene, camera.position, new THREE.Vector3(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10])); cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD || BLACKI ? mirrorOnly() : undefined); post.render(0); renderMap() },
   sunShadow, LOD,
   /** Tests (tools/rollout.mjs): a savestate of the simulation — the craft, the race and every racer, the RNG,
    *  the run clock — taken and put back, so alternatives can be tried from the same moment. */

@@ -2151,15 +2151,21 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               float wob = (mix(hash12(vec2(i0, b.z)), hash12(vec2(i0 + 1.0, b.z)), fract(sg)) - 0.5) * 80.0 + (hash12(vec2(floor(u / 21.0), b.z + 3.0)) - 0.5) * 2.5;
               float dv = abs(dot(rel, vec2(dir.y, -dir.x)) - wob);
               // (A hairline: under a pixel its share of the pixel, never widened — widened, kilometres off it was a white road.)
-              float cov = min(1.0, 0.5 / max(fp, 1e-3)), ww = max(fp * 0.5, 0.15);
+              // (Its own footprint across it, fwidth(dv), not the pixel's isotropic one: at a grazing angle that is stretched tens
+              //  of metres along the view, and a crack running along the view was drawn that wide, in 2×2 blocks — a blocky
+              //  neon-cyan band across the lake: the art critic, round 3.)
+              float fw = max(fwidth(dv), 1e-3);
+              float cov = min(1.0, 0.6 / fw), ww = max(fw * 0.5, 0.15);
               float inRun = step(0.0, u) * step(u, front);
-              float line = (1.0 - smoothstep(ww, ww * 2.0, dv)) * inRun * cov;
+              float line = (1.0 - smoothstep(ww, ww + fw, dv)) * inRun * cov;
               // A glow in the ice round it, fading as it ages.
               float fresh = exp(-max(front - u, 0.0) / 500.0) * (run < b.x ? 1.0 : exp(-(run - b.x) / b.y * 1.2));
-              float halo = exp(-dv / 4.0) * inRun * fresh * 0.3;
+              float halo = exp(-dv / max(4.0, fw)) * inRun * fresh * 0.3 * min(1.0, 4.0 / fw);
               float tip = run < b.x ? exp(-(u - front) * (u - front) / 4900.0) * exp(-dv * dv / 900.0) : 0.0;
-              ring += line * (0.2 + 1.8 * fresh) + halo + tip * 2.2;
+              ring += min(line * (0.2 + 1.8 * fresh) + halo, 1.0) + min(tip * 2.2, 1.0);
             }
+            // (Never past 1 — past it, under bloom, a crack burned white — and dimmer far off.)
+            ring = min(ring, 1.0) * (1.0 - 0.5 * smoothstep(1000.0, 3000.0, dist));
             // The worn line: the field's wash scours pale scratches along it.
             vec2 tuvB = (p - uTrackBox.xy) / uTrackBox.zw;
             float wrB = (uTrackOn > 0.01 && tuvB.x > 0.0 && tuvB.y > 0.0 && tuvB.x < 1.0 && tuvB.y < 1.0) ? texture2D(tTrack, tuvB).r : 0.0;
@@ -2168,7 +2174,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float scr = smoothstep(0.76, 0.84, fbmT(vec2(latL * 1.2, p.y * 0.0025) + 7.0)) * smoothstep(0.3, 0.8, wrB) * (1.0 - smoothstep(100.0, 600.0, dist)) * clamp(0.6 / max(fwidth(latL * 1.2) * 3.0, 1e-3), 0.0, 1.0);
             vec3 ice = under * (1.0 - fr) + sky * fr + vec3(0.55, 0.95, 1.0) * ring + lit * scr * 0.12;
             // A ridge's plates: thick blue ice, its seams snow-dusted and dim.
-            ice = mix(ice, mix(vec3(0.08, 0.2, 0.32) * lit * 2.0 + sky * fr * 0.7, vec3(0.8, 0.88, 0.96) * lit * 0.7, seam * 0.5), rk);
+            // (Dark glassy plates whose look is their own mirror, seams white fractures: lit flat pale blue under the storm the
+            //  crests were a swimming-pool floor, and the frame's brightness jumped 52 → 98 there — the art critic, round 3.)
+            { float pk = hash12(floor(p / 26.0) + 3.1);
+              vec3 plate = vec3(0.01, 0.03, 0.05) + vec3(0.08, 0.2, 0.32) * lit * 0.35 + sky * (0.25 + 0.75 * fr) * mix(0.35, 1.1, pk);
+              ice = mix(ice, mix(plate, vec3(0.8, 0.88, 0.96) * lit * 0.55, seam * 0.6), rk); }
             // Wind-blown snow over it in thin streaks across the wind, off the line (the field's wash has swept it): matte, lit
             // as snow. (Blobs 300–900 m across, teal in the aurora's light, filled the whole lower screen as the line crossed one.)
             float sn = smoothstep(0.66, 0.74, fbmT(vec2(p.x * 0.0011 + p.y * 0.0004, (p.y * 0.0035 - p.x * 0.0009) * 6.0) + 4.0)) * (1.0 - open) * smoothstep(150.0, 450.0, abs(latL)) * (1.0 - rk);
@@ -2472,7 +2482,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         // The hover's glow on the ground: the thrusters' own warm light, on every world. (A cold blue on the ice and
         // a teal on VERDANT and MONSOON read as a stain on the mud and the snow — the art critic, the user's pick.)
-        #if defined(BIOME_ICE)
+        #if defined(BLACKI)
+        // (BLACK ICE: night and a mirror — the craft's own reflection carries the flame; at 0.26 the pool was five times the
+        //  ice beside it, a floodlit carpet under the Mach digits — the art critic, round 3.)
+        col += vec3(1.0, 0.5, 0.2) * hov * 0.08;
+        #elif defined(BIOME_ICE)
         col += vec3(1.0, 0.5, 0.2) * hov * 0.26;
         #elif defined(STORM)
         // (A third at night: full, it was an orange campfire under and behind you that read as sand.)
@@ -2487,7 +2501,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         //  infinity × 0 is NaN — a black line on the ground straight ahead, a "post" on the horizon.)
         float behind = exp(-sd * sd) * (1.0 - smoothstep(-4.0, 0.0, ba)) * exp(min(ba, 0.0) / 26.0) * near;
         // (Gone with the speed: parked after RE-ENTRY's roll-out, the rest camera found a 250 px orange streak behind the craft.)
-        col += vec3(1.4, 0.55, 0.18) * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed);
+        col += vec3(1.4, 0.55, 0.18) * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed)${BLACKI ? ' * 0.3' : ''};
         // The ground within ~200 m streaked along your travel by speed — what motion blur makes of it (at Mach 10 the
         // near ground mip-blurred to a still smooth plane, no flow to read). (Trials 2026-12-10, kept by the user.)
         // (Only near — within ~140 m, where a streak is many pixels wide — and its change along the way stretched to ~800 m:
