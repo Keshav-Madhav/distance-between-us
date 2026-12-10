@@ -80,3 +80,25 @@ alone, nothing to weave, the AI's balloon rocks a step stale after a restore. Wh
   balloon rocks synced at the top of each step; off a race the balloons on a slow clock of their own (they rise and
   settle over ~26 minutes; at time × 0.3 the valley emptied in four).
 - **The mist** in banks, its top rising and falling 60–170 m, only in the valley, never thick on the line close by.
+
+## Round 2 (critics, 2026-12-10)
+
+Art critic: 5.5/10 (HIGH 5, LOW 6.5; round 1 ~4) — the balloons proper now (smooth envelopes, patterns, cables,
+flights), the sun hidden till the light arrives; but on HIGH one shader term blew the envelopes near the sun into white
+blobs and sparkled every distant flight, half of every frame a flat dark meadow, the climax a thin row on the horizon,
+the line on water. Code critic: nothing HIGH — AI, lines, determinism, frame cost all pass; IMPOSSIBLE missed gate 10,
+nothing to weave, a standing balloon wrecking you 40 m from its centre. What changed:
+
+- **The envelopes' seam term clamped** (vU past 0–1, its sixth power far past 1): no blobs, no sparkles on HIGH.
+- **The meadow:** brighter dewy shade (fill 1.1, dew 0.22), the worn line a pale flattened green; in the sun fresh
+  green, glowing backlit toward the sun ahead.
+- **No rivers along the line** from the grid to the crest (the grid stood on a river, ~3 km of reed lake).
+- **The climax:** 50 balloons up the climb beside you (52–60 km, 250–900 m out) — you rise past them; the payoff past
+  the crest 64, baskets 20–110 m over the plain, below the crest's eye line.
+- **Play:** balloons collide by height as drawn (basket, cables, the envelope's profile); every other launch-field pair
+  in to 230–300 m (something to weave — under the envelopes, between the baskets); the fast bend's gates wider;
+  IMPOSSIBLE's glances held to the first hit's heading (game-wide).
+- **Lines:** IDEAL **19.65 s**, ROGUE 19.53, AI −0.29 (NORMAL 32.20, 1.64×). Field clean; IMPOSSIBLE 2 misses. Frame cost
+  2.48 → 2.06 ms HIGH, 0.59 → 0.49 LOW.
+- **Still open:** a far ridge for the sun to clear (the disc fades in at a flat horizon); balloons lifting at the grid
+  in the count; the burner's glow inside the envelope; near mist wisps; the middle (19–30 km) thin.
