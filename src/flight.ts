@@ -848,10 +848,9 @@ export class FlightCam {
     // (In free space a little further back again: through the 60° lens the craft filled a sixth of the view's width,
     //  and the worlds read small beside it.)
     const sp = this.space
-    // (RE-ENTRY's look-up bias: the camera lower as it grows, 1.2 m at the most — tilted up from behind and above, the craft sank
-    //  to the bottom of the frame under the HUD's Mach digits through the burn — the art critic, round 3. Not 3 m: that put
-    //  the camera inside the stretched sheath, drawn by its outer faces only, and it vanished.)
-    cam.position.copy(at).addScaledVector(this.back, -(14 + 3 * k + 5 * l + 6 * sp)).addScaledVector(this.upS, 4.6 + 0.6 * k + 3.4 * l + 1.4 * sp - Math.min(1.2, 14 * Math.tan(this.biasS) * 0.25))
+    // (RE-ENTRY: not lowered under the look-up bias — even 1.2 m lower, the sheath's outline was lost from the chase view; the
+    //  Mach readout dims under the craft instead (main.ts).)
+    cam.position.copy(at).addScaledVector(this.back, -(14 + 3 * k + 5 * l + 6 * sp)).addScaledVector(this.upS, 4.6 + 0.6 * k + 3.4 * l + 1.4 * sp)
     const g = this.ground(cam.position.x, cam.position.z)
     if (cam.position.y < g + 1.6) cam.position.y = g + 1.6
     cam.up.copy(this.upS)
