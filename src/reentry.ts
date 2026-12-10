@@ -169,11 +169,16 @@ export class Burners {
   }
 
   private lastClock = -1
+  /** The dive's live smoking pieces this frame (x, y, z, r each): main.ts leaves dark puffs where they pass. (A ribbon
+   *  streaming back along their way was seen end-on from the chase view — short, wide boxes; a trail of puffs reads from
+   *  any side and you fly past it.) */
+  readonly smokeAt: number[] = []
   /** Where each is at the race clock (none off a race); `eye` your camera (its place on the line, its speed, where it is). */
   update(clock: number | null, time = 0, eye?: { i: number; v: number; pos: THREE.Vector3; pxK: number }): void {
     // (A new race: the dive's pieces wait for you again.)
     if (clock !== null && clock < this.lastClock - 1) for (const P of this.pieces) P.live = undefined
     if (clock !== null) this.lastClock = clock
+    this.smokeAt.length = 0
     this.group.visible = clock !== null && clock > this.t0 - 6 && clock < this.t1 + 12
     if (clock === null || !this.group.visible) return
     const c = this.course, py = c.py!, heat = c.def.air?.model?.heat
@@ -217,7 +222,8 @@ export class Burners {
       bd[k * 3] = dd.x; bd[k * 3 + 1] = dd.y; bd[k * 3 + 2] = dd.z; bk[k] = hk
       fp[k * 3] = x; fp[k * 3 + 1] = y; fp[k * 3 + 2] = z
       fd[k * 3] = dd.x; fd[k * 3 + 1] = dd.y; fd[k * 3 + 2] = dd.z
-      fr[k] = P.r; fk[k] = hk; fs[k] = P.smoke ? 1 : 0
+      fr[k] = P.r; fk[k] = hk; fs[k] = 0
+      if (P.smoke) this.smokeAt.push(x, y, z, P.r)
       gp[k * 3] = x + dd.x * P.r * 0.6; gp[k * 3 + 1] = y + dd.y * P.r * 0.6; gp[k * 3 + 2] = z + dd.z * P.r * 0.6
       gr[k] = hk > 0.05 ? P.r * hk : 0
       k++

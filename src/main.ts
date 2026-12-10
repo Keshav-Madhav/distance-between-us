@@ -2302,6 +2302,7 @@ const airTrack = course.def.air ? new AirTrack(course) : null
 // RE-ENTRY: the station's pieces burning down beside the field through the burn (src/reentry.ts).
 const burners = course.def.air?.model ? new Burners(course) : null
 const burnEye = { i: 0, v: 0, pos: new THREE.Vector3(), pxK: 600 }
+let diveSmokeAcc = 0
 if (burners) scene.add(burners.group)
 // (Its airfield: the runway's lights and its buildings — src/reentry.ts.)
 const airfield = course.def.id === 'reentry' ? new Airfield() : null
@@ -6319,6 +6320,23 @@ function frame(now: number): void {
   //  bodies' fade.)
   if (burners) { burnEye.i = race.racers[0].idx; burnEye.v = flight.speed; burnEye.pos.copy(camera.position); burnEye.pxK = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) }
   burners?.update(mode === 'race' ? race.clock : null, time, burners ? burnEye : undefined)
+  // (The dive's pieces: dark smoke left in the air where they pass, ~14 puffs a second each, greying as it spreads.)
+  if (burners && burners.smokeAt.length && mode === 'race') {
+    const S = burners.smokeAt
+    diveSmokeAcc = Math.min(diveSmokeAcc + 14 * Math.min(realDt, 0.1), 3)
+    const per = Math.floor(diveSmokeAcc); diveSmokeAcc -= per
+    for (let q = 0; q < S.length; q += 4) {
+      for (let n = per; n > 0; n--) {
+        const e = resetE(), r = S[q + 3]
+        e.x = S[q] + (Math.random() - 0.5) * r; e.y = S[q + 1] + (Math.random() - 0.5) * r; e.z = S[q + 2] + (Math.random() - 0.5) * r
+        e.vx = 0; e.vy = 6; e.vz = 0
+        e.life = 3.2 + Math.random(); e.size0 = r * 0.9; e.size1 = r * 3.2
+        const k = 0.16 + Math.random() * 0.06
+        e.r = k; e.g = k * 0.95; e.b = k * 0.9; e.a = 0.7
+        fx.smoke.emit(e)
+      }
+    }
+  }
   airfield?.update(time, camera.position)
   hulk?.update(mode === 'race' ? race.clock : time, camera.position)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
