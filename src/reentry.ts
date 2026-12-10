@@ -51,7 +51,11 @@ export class Burners {
       const z = 200000 + rnd() * 35000, side = rnd() < 0.5 ? -1 : 1
       // (Drifting across under your path as they fall — their smoke seen side-on: along your way it trailed straight back at
       //  the camera, end-on, a dark dot.)
-      this.pieces.push({ i: at(z), lat: side * (450 + rnd() * 450), up: -(60 + rnd() * 220), v: 0, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 350 + rnd() * 450, smoke: true, dl: -side * (350 + rnd() * 450) })
+      //  (Set going ~6 km ahead, you reach each in ~2.4 s: starting ~0.6–1.1 km over the line, falling 300–500 m/s, they pass
+      //  your height as you reach them — falling past you. Falling from under the line they were kilometres below you by
+      //  then, 4–8 km off.)
+      const fall = 300 + rnd() * 200
+      this.pieces.push({ i: at(z), lat: side * (500 + rnd() * 500), up: fall * 2.3 - 80, v: 0, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall, smoke: true, dl: -side * (150 + rnd() * 200) })
     }
     const N = this.pieces.length
     this.t0 = Math.min(...this.pieces.map((P) => P.t0)); this.t1 = Math.max(...this.pieces.map((P) => P.t0))
