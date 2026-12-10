@@ -1379,7 +1379,9 @@ export class Race {
     // moved the top speed, which the heat and the air cap anyway: EASY to IMPOSSIBLE moved the winner 1.5 s.)
     const lvl = (c.def.aiLevel ?? 0) + this.aiBoost
     const hotK = f.airModel ? lvl : 0
-    const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk + 0.03 * hotK) : Infinity
+    // (Below NORMAL the level bites harder in the burn — the race's time is mostly there, and at 0.03 a level EASY's winner
+    //  came in level with NORMAL's: round 3.)
+    const safe = rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) * (1 + 0.06 * sk + (hotK < 0 ? 0.06 : 0.03) * hotK) : Infinity
     // A mild pull toward you, as on the ground: well ahead of you a rival eases a little and lights the burner
     // less; behind you it pushes (a few per cent; 12 km is ~1.2 s).
     const me = this.racers[0]
