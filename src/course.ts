@@ -6,7 +6,7 @@
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
 import { REENTRY_AIR, type AirModel } from './flight'
-import { BIOME, biLineX, reLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
+import { BIOME, biLineX, reLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, crSpread, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -1812,6 +1812,9 @@ export class Course {
     let pi = 0
     for (let i = 0; i < n; i += pylonEvery) {
       const [tx, tz] = this.tangent(i)
+      // (THE CROSSING: none where its routes part — every side route crossed the line's rows at a shallow angle twice a
+      //  split, a pylon's lit box filling a quarter of the screen — the art critic, round 2.)
+      if (this.def.routeLane) { const s0 = crSectorAt(this.pz[i]); if (s0 >= 0 && crSpread(s0, this.pz[i]) > 0.02) continue }
       for (const side of [-1, 1]) {
         const edge = Math.min(this.gateHalf - 10, 250 + Math.max(0, this.gateHalf - 260))
         const x = this.px[i] + tz * edge * side, z = this.pz[i] - tx * edge * side

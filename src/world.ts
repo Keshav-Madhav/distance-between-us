@@ -1652,11 +1652,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // The mesa's top: buff slickrock jointed in ~30 m blocks (in the line's frame), red sand in the joints, desert
             // varnish darker toward the rim, a pale band at the lip.
             // (Thin and staggered, as the rock splits — a heavy even grid read as a tiled floor.)
-            vec2 jq = vec2(lineD, p.y) / vec2(28.0, 33.0);
-            jq.x += 0.5 * step(0.5, fract(floor(jq.y) * 0.5)) + 0.25 * (hash12(vec2(floor(jq.y), 3.0)) - 0.5);
-            vec2 jf = abs(fract(jq) - 0.5);
-            float joint = 1.0 - smoothstep(0.465, 0.49, max(jf.x, jf.y)) * (1.0 - smoothstep(0.0, 0.08, fwidth(jq.x)));
-            vec3 slick = mix(vec3(0.64, 0.55, 0.45) * (0.85 + 0.25 * fbmT(p * 0.012)), vec3(0.5, 0.28, 0.16), (1.0 - joint) * 0.7);
+            // (Warm Navajo slickrock in cross-bedded swirls, its joints wavy along the way and its cracks across it sparse
+            //  and irregular, faded where they'd strobe — a buff deck jointed every 33 m read as a runway and flickered at
+            //  Mach 6.6: the art critic, round 2.)
+            float lw = (lineD + 8.0 * sin(p.y / 260.0)) / 31.0, colI = floor(lw);
+            float jLen = smoothstep(0.465, 0.49, abs(fract(lw) - 0.5)) * (1.0 - smoothstep(0.0, 0.08, fwidth(lw)));
+            float spc = 90.0 + 70.0 * hash12(vec2(colI, 4.1)), cy = (p.y + hash12(vec2(colI, 7.3)) * spc) / spc;
+            float jCr = smoothstep(0.47, 0.495, abs(fract(cy) - 0.5)) * (1.0 - smoothstep(0.02, 0.06, fwidth(cy)));
+            vec3 slick = vec3(0.80, 0.53, 0.37) * (0.85 + 0.25 * fbmT(p * 0.012));
+            float cbd = sin((lineD * 0.8 + p.y * 0.25) / 7.0 + 5.0 * fbmT(p * 0.003));
+            slick = mix(slick, vec3(0.68, 0.40, 0.26), smoothstep(0.6, 0.95, cbd) * 0.5);
+            slick = mix(slick, vec3(0.5, 0.28, 0.16), max(jLen, jCr) * 0.7);
             float rim = smoothstep(0.5, 0.95, 1.0 - crL.y);
             slick = mix(slick, slick * 0.7, rim) + vec3(0.12, 0.1, 0.08) * smoothstep(0.85, 0.95, 1.0 - crL.y);
             alb = mix(alb, slick, smoothstep(0.3, 0.8, crL.y) * flatK);

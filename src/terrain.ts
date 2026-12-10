@@ -738,7 +738,8 @@ function crFinEnv(s0: number, z: number): [number, number] {
   const hk = smooth(nose, nose + 300, z) * (1 - smooth(end - 300, end, z))
   // (Its tip ~190 m across: 50 m was finer than the far ground's 60 m cells — drawn as nothing from the approach.)
   const tw = Math.max(0.45, smooth(nose, nose + 1600, z) * (1 - smooth(end - 1600, end, z)))
-  return [hk * (1 + 0.45 * (1 - smooth(nose + 300, nose + 1400, z))), tw]
+  // (The tip ×1.8: at ×1.45 the one prow a split had was a small spire under 2 s out — round 2.)
+  return [hk * (1 + 0.8 * (1 - smooth(nose + 300, nose + 1400, z))), tw]
 }
 /** Route k's (0 left, 1 straight on, 2 right) centre across the line at z in the sector starting at s0 (the AI's lane:
  *  right +; the world's x the other way — right is −x, going +z). */
@@ -766,7 +767,10 @@ function crH(x: number, z: number, h: number): number {
     const [fh, tw] = crFinEnv(s0, z)
     if (fh > 0) for (const sd of [-0.5, 0.5]) {
       // (Low beside a mesa — its own cliffs are the wall; at full height they walled its view in.)
-      const low = kinds[sd < 0 ? 2 : 0] === 'P' || kinds[1] === 'P' ? 0.3 : 1
+      // (Not its prows: at 0.3 the mesa cut them too — one prow at splits 1 and 2, none at split 3: the art critic, round 2.)
+      const low0 = kinds[sd < 0 ? 2 : 0] === 'P' || kinds[1] === 'P' ? 0.3 : 1
+      const nose = s0 + CR.nose, fend = s0 + CR.len - CR.nose
+      const low = 1 + (low0 - 1) * smooth(nose + 1400, nose + 2600, z) * (1 - smooth(fend - 2600, fend - 1400, z))
       const dq = d - sd * CR.lat * A, q = Math.abs(dq) - 0.6 * crWob(z, sd < 0 ? 3 : 4, Math.sign(dq))
       add += crFinH(z, sd) * low * fh * (1 - smooth(CR.fin[1] * tw, (CR.fin[1] + CR.fin[2]) * tw, q))
     }
@@ -1004,6 +1008,13 @@ float crWobG(float z, float k, float sd) { return 30.0 * sin(z / 610.0 + k * 1.7
 float crFloorC(float u) { float t = clamp((u - ${CR.kinds.C[1].toFixed(1)}) / ${CR.kinds.C[2].toFixed(1)}, 0.0, 1.0); float f = t * 3.0 - floor(t * 3.0); t = (floor(t * 3.0) + smoothstep(0.3, 0.7, f)) / 3.0; return 1.0 - t * t * (3.0 - 2.0 * t); }
 float crFloorP(float u) { return 1.0 - (0.35 * smoothstep(${CR.kinds.P[1].toFixed(1)}, ${(CR.kinds.P[1] + 12).toFixed(1)}, u) + 0.65 * smoothstep(${(CR.kinds.P[1] + 8).toFixed(1)}, ${(CR.kinds.P[1] + CR.kinds.P[2]).toFixed(1)}, u)); }
 float crFloorS(float u) { return 1.0 - smoothstep(${CR.kinds.S[1].toFixed(1)}, ${(CR.kinds.S[1] + CR.kinds.S[2]).toFixed(1)}, u); }
+// How far a point is from the nearest route's centre in its sector (1e9 outside them): the scatter keeps tall things
+// 320 m clear of every route the whole sector — the floors' look fades in the first and last 2.4 km, where the side
+// routes cross open desert, and pillars stood in their lanes (the art critic, round 2).
+float crRouteDG(vec2 p) {
+  ${CR.sectors.map(([s0]) => `if (p.y > ${s0.toFixed(1)} && p.y < ${(s0 + CR.len).toFixed(1)}) { float A = smoothstep(${s0.toFixed(1)}, ${(s0 + CR.split).toFixed(1)}, p.y) * (1.0 - smoothstep(${(s0 + CR.len - CR.split).toFixed(1)}, ${(s0 + CR.len).toFixed(1)}, p.y)), d = p.x - crLineXG(p.y); return min(abs(d), min(abs(d - ${CR.lat.toFixed(1)} * A), abs(d + ${CR.lat.toFixed(1)} * A))); }`).join(' ')}
+  return 1e9;
+}
 float crAddG(vec2 p, out float damp, out vec4 look, out float wall) {
   float add = 0.0; damp = 0.0; look = vec4(0.0); wall = 0.0;
   float d = p.x - crLineXG(p.y);
@@ -1018,12 +1029,13 @@ float crAddG(vec2 p, out float damp, out vec4 look, out float wall) {
     float nose = ${(s0 + CR.nose).toFixed(1)}, fend = ${(s0 + CR.len - CR.nose).toFixed(1)};
     float hk = smoothstep(nose, nose + 300.0, p.y) * (1.0 - smoothstep(fend - 300.0, fend, p.y));
     float tw = max(0.45, smoothstep(nose, nose + 1600.0, p.y) * (1.0 - smoothstep(fend - 1600.0, fend, p.y)));
-    float fh = hk * (1.0 + 0.45 * (1.0 - smoothstep(nose + 300.0, nose + 1400.0, p.y)));
+    float fh = hk * (1.0 + 0.8 * (1.0 - smoothstep(nose + 300.0, nose + 1400.0, p.y)));
+    float lz = smoothstep(nose + 1400.0, nose + 2600.0, p.y) * (1.0 - smoothstep(fend - 2600.0, fend - 1400.0, p.y));
     if (fh > 0.0) {
       float dq0 = d + ${(0.5 * CR.lat).toFixed(1)} * A, dq1 = d - ${(0.5 * CR.lat).toFixed(1)} * A;
       float q0 = abs(dq0) - 0.6 * crWobG(p.y, 3.0, sign(dq0)), q1 = abs(dq1) - 0.6 * crWobG(p.y, 4.0, sign(dq1));
-      float h0 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 - 2.1) + 0.08 * sin(p.y / 317.0 - 4.55)) * ${(kinds[2] === 'P' || kinds[1] === 'P' ? 0.3 : 1).toFixed(2)};
-      float h1 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 + 2.1) + 0.08 * sin(p.y / 317.0 + 4.55)) * ${(kinds[0] === 'P' || kinds[1] === 'P' ? 0.3 : 1).toFixed(2)};
+      float h0 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 - 2.1) + 0.08 * sin(p.y / 317.0 - 4.55)) * mix(1.0, ${(kinds[2] === 'P' || kinds[1] === 'P' ? 0.3 : 1).toFixed(2)}, lz);
+      float h1 = ${CR.fin[0].toFixed(1)} * (0.78 + 0.14 * sin(p.y / 900.0 + 2.1) + 0.08 * sin(p.y / 317.0 + 4.55)) * mix(1.0, ${(kinds[0] === 'P' || kinds[1] === 'P' ? 0.3 : 1).toFixed(2)}, lz);
       float f0 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)} * tw, ${(CR.fin[1] + CR.fin[2]).toFixed(1)} * tw, q0), f1 = 1.0 - smoothstep(${CR.fin[1].toFixed(1)} * tw, ${(CR.fin[1] + CR.fin[2]).toFixed(1)} * tw, q1);
       add += fh * (h0 * f0 + h1 * f1);
       look.w = hk * max(f0, f1);

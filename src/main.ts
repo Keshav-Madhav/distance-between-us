@@ -553,7 +553,8 @@ const EJ_VENT = ventAt()
 const eruptCol = EJECTA ? new EruptionColumn(scene) : null
 const eruptUmb = EJECTA ? new EruptionUmbrella(scene) : null
 // (SULPHUR SPRINGS' pale floor: a dark backing behind the speed cluster — index.html body.paleworld.)
-if (SULPH) document.body.classList.add('paleworld')
+// (THE CROSSING too: on its salt pans the white HUD text washed out — round 2.)
+if (SULPH || CROSSING) document.body.classList.add('paleworld')
 /** EJECTA's per-frame scratch: craters by distance, each bomb's trail laid up to (race clock), the fountains' carry. */
 const ejPick: number[] = [], ejD2 = new Float64Array(64), ejTrail: number[] = [], ejA = new THREE.Vector3(), ejB = new THREE.Vector3()
 let ejFount = 0
