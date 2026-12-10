@@ -113,3 +113,23 @@ left out the mirror. What changed:
 - **The bergs' shade** glows blue; the speed streaks gentler on the ice.
 - **Measured:** 0 wrecks; bughunt 14/14; shader checks clean (BLACK ICE, FROSTLINE, GIANTS, SULPHUR, THUNDERHEAD); frame
   cost with the mirror on HIGH +0.9 ms (open ice) to +2.5 ms (the ridge) over FROSTLINE; LOW +0.07 ms.
+
+## Round 2 (critics, 2026-12-10)
+
+Art critic: 5/10 (round 1: 6) — round 1's fixes held (no teal snow flashes, THE NARROWS a channel, LOW's ice streaked,
+the corona in frame) and the black mirror under the storm is the best floor in the game; but the worn line's scratches
+were radial warp-speed bars over two-thirds of the lake, the ridges a cyan Tron grid, the corona a laser starburst on
+the vanishing point, the old cracks white ribbons near the camera, a tan trapezoid under the craft on HIGH. Code critic:
+the ridges launched only off the lead's far lip (3–4 of 10 hopped at NORMAL), the narrows' banks were ramps, the bergs
+collided 24–79 m before their ice, the smoke pool full all race on the ice worlds. What changed:
+
+- **Scratches** few, ~0.8 m, gone by 600 m, a third as bright. **Ridges** shoved blue plates (Voronoi), dim seams.
+- **Corona** ~19° right of the line, soft broken rays pulsing in from a green glow, a smaller band.
+- **Crack sheets** 1.5 m deep, antialiased, the near ones faded at speed; the ringing cracks timed to the pack's 2220 m/s.
+- **The mirror** only at a grazing angle, its sample capped (no tan trapezoid; the gates and bergs keep theirs).
+- **Play:** LAUNCH.crest (every racer flies both ridges; IDEAL and ROGUE unchanged); THE NARROWS' banks soft walls while
+  racing; the bergs' collision from their drawn outline (seracProfOf); the ice worlds' snow in its own pool.
+- **Lines** unchanged: IDEAL 21.15, ROGUE 20.75, AI −0.2 (NORMAL 34.97, 1.65×). Frame cost +0.1 ms HIGH, −0.15 LOW.
+- **Still open:** bubbles never seen in play; the storm flat for 24 km before the corona; the islets as teal gems; the
+  mirror doubling the shock rings; cracks keyed to your own progress (fast runs meet them behind); AVALANCHE's serac
+  towers still the circle profile.
