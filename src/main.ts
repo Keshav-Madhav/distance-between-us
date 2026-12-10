@@ -5715,7 +5715,10 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     // (FLASH FLOOD, LOST CITY's swamp: a rival's ribbon fades while it runs in water — over the flood the coloured
     //  strips read as road paint; its wake on the water says where it is.)
     const wetK = (FLOOD || LOSTC) && !isMe ? 1 - 0.85 * THREE.MathUtils.smoothstep(p.water, 0.05, 0.4) : 1
-    v.trail[i].strength = (isMe ? 0.2 + p.boost * 0.8 : airR ? 0.6 + p.boost * 0.4 : 0.16 + p.boost * 0.18) * wetK
+    // (An air race's finisher slowing to a stop: its trail fades out — its newest point rides along with the craft until it has
+    //  gone 60 m, so parked, a ribbon reached from the engines back to the last point laid: three orange bands over the
+    //  runway in the rest camera's shot.)
+    v.trail[i].strength = (isMe ? 0.2 + p.boost * 0.8 : airR ? 0.6 + p.boost * 0.4 : 0.16 + p.boost * 0.18) * wetK * (parked ? THREE.MathUtils.smoothstep(p.speed, 30, 600) : 1)
   }
   if (isMe) {
     // (Flying: from the nose's swing — the Player's yaw rate is the ground model's, never set in the air,
