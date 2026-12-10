@@ -471,14 +471,14 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
           float flow = 0.5 + 0.5 * sin(vA * 6.0 + vZ * 9.0 - uT * 18.0) * sin(vA * 3.0 - vZ * 5.0 + uT * 11.0);
           vec3 rimC = mix(vec3(2.4, 0.75, 0.22), vec3(0.9, 0.12, 0.05), smoothstep(0.0, -1.0, vZ));
           // (Behind the nose the shell breaks into flame tongues streaming back, with gaps — noise round it (in cos/sin of the
-          //  angle: no seam) and along it, running aft — and its rim softer: a smooth shell with a crisp, even outline still
-          //  read as a glass capsule — the art critic, round 3.)
+          //  angle: no seam) and along it, running aft: a smooth shell with a crisp, even outline read as a glass capsule —
+          //  the art critic, round 3.)
           float sl = vZ * 2.5 + uT * 9.0;
           float n = 0.5 * (pN(vec2(cos(vA) * 2.6 + 7.0, sl)) + pN(vec2(sin(vA) * 2.6 + 3.0, sl * 1.3 + 5.0)));
-          float tongue = mix(1.0, smoothstep(0.32, 0.6, n) * 1.35, smoothstep(0.35, -0.1, vZ));
-          float ee = pow(e, 1.7);
+          float ee = pow(e, 2.0);
           c = (rimC * ee + vec3(2.8, 1.7, 0.9) * cap) / max(ee + cap, 1e-3);
-          a = (ee * (0.6 + 0.4 * n) + cap) * tongue * (0.5 + 0.5 * flow) * smoothstep(-1.0, -0.55, vZ) * fl * smoothstep(0.1, 0.7, h) * 1.5;
+          a = (ee + cap) * (0.5 + 0.5 * flow) * smoothstep(-1.0, -0.55, vZ) * fl * smoothstep(0.1, 0.7, h) * 1.1;
+          a *= mix(1.0, 0.25 + 1.2 * smoothstep(0.3, 0.66, n), 1.0 - smoothstep(-0.1, 0.35, vZ));
           // (Nosed down through the burn its tail rises round the chase camera: from inside, the shell's near side was a
           //  cream hood over the bottom of the frame. Faded within ~6–16 m of the eye.)
           a *= smoothstep(6.0, 16.0, vD);
