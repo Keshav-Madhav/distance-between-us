@@ -127,3 +127,6 @@ export function burnShape(m: number, soft: number): number {
   const b1 = 1 - 0.97 ** 2, w = 0.06 * soft, p = ((2 * 0.97) / soft) * w / b1
   return b1 * (1 + (m - m1) / w) ** -p
 }
+
+/** Speed-feel trials (?sfx=fov,cam,shake,near — any mix): to compare how Mach speed reads, before one is kept. */
+export const SFX: ReadonlySet<string> = new Set(typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('sfx') ?? '').split(',').filter(Boolean) : [])
