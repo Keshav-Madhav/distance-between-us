@@ -266,3 +266,17 @@ came from round 3: standings gaps, a horizon line, sand discs and a ribbon behin
   - The 70 s sun wash on HIGH.
   - The rivals are beads.
   - The AI's ratio and the medals wait on the user's times.
+- **The code critic, round 3b** (on 252649c), and what changed after:
+  - HEAT AHEAD is no longer gated at 140 km. A pilot obeying the game's own cue on screen, holding W+Shift, now finishes
+    62.5–62.8 s with no overheat; it was 68.7 s with 20 s of OVERHEAT, against 62.2 for perfect braking.
+  - The low-arch aim works across only, keeping the slope to the far point and 40 m over the ground. It once dipped the
+    field to 3 m, and when it took its height whole from the far point every rival missed ring 11.
+  - Places come from real distance along the line (they flipped 10 → 1 → 10 at ring passes).
+  - Sand wisps are never emitted in any flying mode, and are counted per second. The dive's smoke only comes from pieces
+    ahead or within 1.5 km. The hulk's modules collide as drums.
+  - The level is steeper below NORMAL. EASY is +3.0% over NORMAL with the band off, and the levels are monotone.
+  - A velocity-ray dodge was tried and reverted: it brought two debris wrecks at IMPOSSIBLE in orbit.
+  - Measured from −2 to 4.5, band on and off: 0 misses, 0 wrecks, worst ring 0.82, min AGL ≥ 37 m, finish within
+    −125..30 m of the centreline. Winners, band off: −5 91.0, −2 72.3, −0.7 68.8, 0 66.8, 1 66.0, 4.5 62.8.
+  - Still open: two debris wrecks at level −5 on the orbit chunk at z 38.8 km. This matters if the user's ratio needs
+    levels that deep; fix the dodge then. The post-finish boot stutter is also still open.
