@@ -83,3 +83,29 @@ shade a band round the planet, ~4× GREENWAY's triangles. What changed:
 - **Measured:** 0 wrecks at default (2 at hard: a swing to −448 m, one past the hollow).
 - **Still open:** the boughs' edges jagged; root plates and snapped tops for the fallen giants; a crack of sun in the
   hollow; the clearing ringed with giants; the near ground's ripples under the grove.
+
+## Round 2 (critics, 2026-12-09/10)
+
+Art critic: 5/10 (round 1 ~3) — the nave a real cathedral now, but the sun flashed the whole screen ~18 times a race,
+the vault's sky slivers flickered like breaking glass, the fallen giants were clay ramps, the hollow a dome with a
+mouse-hole, the nave's rivers bright blue with lily pads. Code critic: six HIGHs — the AI drifted (1.58×), the logs
+never launched the IDEAL or ROGUE (one step past the crest landed it 30 m up), the hollow's walls wrecked you, the log
+meshes stood 6–30 m over the ridges, the grove's sky floated in FREE ROAM, the grove 1.7× GREENWAY on a weak GPU.
+What changed:
+
+- **Flashes:** under the roof the sun's disc a tenth, the bloom down with uSunK (live: 19 → 3 flashes a race).
+- **The roof:** a dark backing over the boughs (vaultBacking) with a few big ragged windows where the shafts come down
+  and over each log (the top band's frame change halved). **Shafts:** soft open cones, faded as you pass their axis.
+- **The hollow:** pale sapwood rims in growth rings, heartwood, an ember band, then char; its own faint glow; light
+  pools inside the mouths. **Rivers** under the grove dark teal-brown, gold where a shaft lands, no lily pads.
+- **The logs:** each laid on its ridge vertex by vertex (no more flying inside it); a moss crest; trunks running on
+  beyond the ridges to a root plate and a snapped top; a beam on each crossing.
+- **Floor** lit by a warm fill under the roof; **haze** thicker at eye level (no meadow between the trunks);
+  **sections** where the set pieces are.
+- **Play:** launches held over the crests (LAUNCH.crest); soft walls glance (no spin, a scrape); the grove's sky with
+  the course only; the vault drawn within ~8 km; the shafts' ground light only under the roof.
+- **Lines:** IDEAL **22.53 s** (flown now; was 21.53, never flying), ROGUE 22.08, AI −0.3 (NORMAL 35.68). Every racer
+  flies all three logs; NORMAL, EASY, band on clean. Frame cost 1.69 → 1.60 ms HIGH, 0.48 → 0.42 LOW.
+- **Still open:** the crowns as stacked pancakes and the titans as cairns, never seen from the line; the start and the
+  clearing still GREENWAY's meadow; log 1's flight overflies log 2 at IDEAL pace and above; IMPOSSIBLE's weave and gate
+  7; the remaining grove flicker (the colonnade at Mach 7); LOW's clump counts.
