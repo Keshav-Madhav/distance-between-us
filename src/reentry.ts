@@ -9,7 +9,7 @@ import type { Chunk } from './airtrack'
 import { groundH, RE, reRunwayX } from './terrain'
 import { patchStandard } from './shaders'
 
-interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number; fall: number; smoke: boolean; live?: number; pv?: number }
+interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number; fall: number; smoke: boolean; live?: number; pv?: number; dl?: number }
 
 /** About when the field passes z (race clock, s) — measured on the pack. */
 const fieldAt = (z: number) => 18 + (z - 105000) / 3900
@@ -49,7 +49,9 @@ export class Burners {
     // the art critic, round 3; 45–57 s was one view with nothing near, round 2.)
     for (let k = 0; k < 20; k++) {
       const z = 200000 + rnd() * 35000, side = rnd() < 0.5 ? -1 : 1
-      this.pieces.push({ i: at(z), lat: side * (100 + rnd() * 250), up: -(40 + rnd() * 200), v: 0, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 350 + rnd() * 450, smoke: true })
+      // (Drifting across under your path as they fall — their smoke seen side-on: along your way it trailed straight back at
+      //  the camera, end-on, a dark dot.)
+      this.pieces.push({ i: at(z), lat: side * (450 + rnd() * 450), up: -(60 + rnd() * 220), v: 0, t0: fieldAt(z), r: 16 + rnd() * 30, spin: rnd() * 6.283, fall: 350 + rnd() * 450, smoke: true, dl: -side * (350 + rnd() * 450) })
     }
     const N = this.pieces.length
     this.t0 = Math.min(...this.pieces.map((P) => P.t0)); this.t1 = Math.max(...this.pieces.map((P) => P.t0))
@@ -194,7 +196,8 @@ export class Burners {
       }
       const j = Math.max(0, Math.min(c.n - 2, P.i + Math.round(s / 40)))
       const [tx, tz] = c.tangent(j), slope = (py[j + 1] - py[j]) / 40 - P.fall / Math.max(1, P.smoke ? P.pv! : P.v)
-      const x = c.px[j] - tz * P.lat, z = c.pz[j] + tx * P.lat, y = py[j] + P.up - P.fall * dt
+      const lat = P.lat + (P.dl ?? 0) * dt
+      const x = c.px[j] - tz * lat, z = c.pz[j] + tx * lat, y = py[j] + P.up - P.fall * dt
       this.e.set(clock * 1.7 + P.spin, clock * 1.1 + P.spin * 2, 0)
       // (A body under ~3 px shrinks away — its fire and glow carry it: at 15 km a dark body was a dead pixel — the art critic.)
       const px = eye ? (P.r * eye.pxK) / Math.max(1, eye.pos.distanceTo(this.v.set(x, y, z))) : 99
@@ -204,7 +207,9 @@ export class Burners {
       // (Burning only as hot as the air at its height: up in vacuum they trailed full fire while your own craft had no
       //  heat — the art critic.)
       const hk = P.smoke ? 0 : heat ? THREE.MathUtils.smoothstep(heat(y), 0.03, 0.5) : 1
-      const dd = this.d.set(tx, slope, tz).normalize()
+      // (Its way through the air: along the line, falling, and — the dive's pieces — across it.)
+      const sv = P.smoke ? P.pv! : P.v, dlr = (P.dl ?? 0) / Math.max(1, sv)
+      const dd = this.d.set(tx - tz * dlr, slope, tz + tx * dlr).normalize()
       bd[k * 3] = dd.x; bd[k * 3 + 1] = dd.y; bd[k * 3 + 2] = dd.z; bk[k] = hk
       fp[k * 3] = x; fp[k * 3 + 1] = y; fp[k * 3 + 2] = z
       fd[k * 3] = dd.x; fd[k * 3 + 1] = dd.y; fd[k * 3 + 2] = dd.z
