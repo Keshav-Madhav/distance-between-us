@@ -67,6 +67,9 @@ export class Player {
   airTime = 0
   /** The vertical speed it was launched with (LAUNCH.crest). */
   launchVy = 0
+  /** IMPOSSIBLE's glances: the heading at the first hit, held for a moment (s). */
+  glanceA = 0
+  glanceT = 0
   /** Suspension squash, 0 … 1 (visual). */
   squash = 0
   /** Height above ground. */
@@ -238,6 +241,7 @@ export class Player {
 
   step(dt: number, c: Controls, world: World, frozen = false): void {
     this.prev.copy(this.pos)
+    if (this.glanceT > 0) this.glanceT -= dt
     this.prevHeading = this.heading
     this.prevBank = this.bank
     this.prevPitch = this.pitch
@@ -905,11 +909,17 @@ export class Player {
       // they were going: a glance, never a bounce (on a round chimney, near head-on, the tangent pointed across or back
       // up the track and the rival was thrown 1.5–6.9 km off the course at Mach 8 — SULPHUR's code critic, round 2).
       if (this.unwreckable) {
-        const sp0 = hyp(this.vel.x, this.vel.z), a0 = Math.atan2(this.vel.x, this.vel.z)
+        // (Against the direction at the first hit for a moment after it, and the nose turned with it: per step, two props
+        //  on consecutive steps turned a rival 48° and it slid out ~40° to its nose, 3 km off the course — DAWN BALLOONS'
+        //  code critic, round 2.)
+        const sp0 = hyp(this.vel.x, this.vel.z), a0 = this.glanceT > 0 ? this.glanceA : Math.atan2(this.vel.x, this.vel.z)
+        if (this.glanceT <= 0) this.glanceA = a0
+        this.glanceT = 0.3
         let da = Math.atan2(nvx, nvz) - a0
         da = Math.atan2(Math.sin(da), Math.cos(da))
         const a1 = a0 + THREE.MathUtils.clamp(da, -0.436, 0.436)
         this.setHorizontal(Math.sin(a1) * sp0, Math.cos(a1) * sp0)
+        this.heading = a1; this.updateAxes()
       }
       else this.setHorizontal(nvx, nvz)
       this.yawRate *= 0.3

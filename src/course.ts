@@ -907,6 +907,9 @@ export const DAWN_BALLOONS: CourseDef = {
   rockGateP: 0,
   seed: 277,
   sections: [[1, 'THE VALLEY FLOOR'], [12, 'THE LAUNCH FIELD'], [30, 'THE DRIFT'], [45, 'THE CLIMB'], [59, 'THE RIDGE']],
+  // (The fastest stretch's two bend gates wider: every IMPOSSIBLE rival, your HARD autopilot and an ELITE rival missed the
+  //  13° bend's at 49.2 km wide — the code critic, round 2.)
+  wideGates: [[49159, 380], [34410, 360]],
 }
 
 /** GIANTS (docs/GIANTS.md): VERDANT's grove of giant trees — out of the meadows into its nave, over fallen giants, through

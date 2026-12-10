@@ -35,6 +35,13 @@ const WHITE: [number, number, number] = [0.96, 0.94, 0.9]
 /** Where the envelope sits over its basket (×h): a gap for the burner and the cables (flush, the basket read as a black
  *  dot jammed against the mouth — the art critic). */
 const MOUTH = 0.16
+/** The envelope's radius at height fraction t (0 its mouth … 1 its crown), its widest 0.5 — envelopeGeometry's profile. */
+const ENV_PROF: [number, number][] = [[0, 0.13], [0.15, 0.22], [0.35, 0.38], [0.55, 0.47], [0.7, 0.5], [0.82, 0.47], [0.92, 0.35], [0.98, 0.18], [1, 0.02]]
+function envR(t: number): number {
+  if (t <= 0) return ENV_PROF[0][1]
+  for (let i = 1; i < ENV_PROF.length; i++) if (t <= ENV_PROF[i][0]) { const [t0, r0] = ENV_PROF[i - 1], [t1, r1] = ENV_PROF[i]; return r0 + ((r1 - r0) * (t - t0)) / (t1 - t0) }
+  return 0.02
+}
 
 /** The field, deterministic from the seed:
  *  - at the grid, eight on the meadows 450–1,500 m off the line — half lifting in the count and the first seconds (the
@@ -60,9 +67,13 @@ export function layoutBalloons(seed: number): Balloon[] {
     out.push({ x: bvLineX(z) + lat, z, ...size(), t0: i % 3 === 0 ? -4 + r() * 6 : 8 + r() * 30, rise: 1.5 + r() * 1.5, vx: 0.5, vz: 0.3, ...look(), near: Math.abs(lat) < 700 })
   }
   // The launch field's pairs.
+  // (Every other pair in to 230–300 m, inside reach of the field's lanes: at 420–650 m there was nothing to weave — the
+  //  nearest any racer came to a solid balloon was 346 m — the code critic, round 2.)
+  let pi = 0
   for (let z = 12500; z < 30000; z += 2000 + r() * 800) {
+    const close = pi++ % 2 === 1
     for (const side of [-1, 1]) {
-      const zz = z + (r() - 0.5) * 300, lat = side * (420 + r() * 230)
+      const zz = z + (r() - 0.5) * 300, lat = side * (close ? 230 + r() * 70 : 420 + r() * 230)
       out.push({ x: bvLineX(zz) + lat, z: zz, ...size(), t0: pass(zz) - 0.6 + r() * 2.4, rise: 3 + r() * 2, vx: 0, vz: 0, ...look(), near: true })
     }
   }
@@ -339,10 +350,16 @@ export function balloonsNear(list: Balloon[], clock: () => number, on: () => boo
     if (!b.near || c > clearAt(b)) continue
     const dx = x - b.x, dz = z - b.z, reach = range + b.r
     if (dx * dx + dz * dz > reach * reach) continue
-    if (y > groundH(b.x, b.z) + liftAt(b, c) + b.h * (MOUTH + 1)) continue
+    const hy = y - groundH(b.x, b.z) - liftAt(b, c)
+    if (hy > b.h * (MOUTH + 1)) continue
+    // (Its radius by height, as drawn: the basket, the cables, then the envelope's own profile — one 0.55·r circle at any
+    //  height wrecked you 39.5 m from a standing balloon's centre where only a 6.6 m basket stands — the code critic,
+    //  round 2.)
+    const cr = hy < b.h * 0.08 ? b.h * 0.05 : hy < b.h * MOUTH ? b.h * 0.1 : envR((hy - b.h * MOUTH) / b.h) * 2 * b.r * 0.9
+    if (dx * dx + dz * dz > (range + cr) * (range + cr)) continue
     let o = out[n]
     if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-    o.x = b.x; o.z = b.z; o.cr = b.r * 0.55; o.big = true; o.wall = false; o.soft = false; o.fixedI = -1
+    o.x = b.x; o.z = b.z; o.cr = cr; o.big = true; o.wall = false; o.soft = false; o.fixedI = -1
     n++
   }
   return n
