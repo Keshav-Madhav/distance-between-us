@@ -538,7 +538,10 @@ export class FlightCraft {
       const rhoH = A ? A.heat(this.pos.y) : this.rho
       const fl = (A ? A.floor(this.pos.y) : ORBIT_F.floorMach) * MACH
       this.speed = Math.max(fl, v - ORBIT_F.drag * this.rho * v * v * dt)
-      this.heat = Math.min(1, Math.max(0, this.heat + (ORBIT_F.heatK * rhoH * v * v * v - ORBIT_F.cool) * dt))
+      // (RE-ENTRY: overheated, the hull soaks — it cools at 0.55× till it is out of OVERHEAT (0.3), the throttle locked all the
+      //  while. Overheating and braking then came in only ~0.6 s behind braking ahead: the overspeed through the deorbit
+      //  paid for it — the code critic, round 3.)
+      this.heat = Math.min(1, Math.max(0, this.heat + (ORBIT_F.heatK * rhoH * v * v * v - ORBIT_F.cool * (A && this.overheat ? 0.55 : 1)) * dt))
       if (this.heat >= 1) this.overheat = true
       else if (this.overheat && this.heat < (A ? 0.3 : 0.7)) this.overheat = false
       // (RE-ENTRY harder: braking through OVERHEAT spares you a burn-up, and at 420 m/s² holding W+Shift into it and tapping
@@ -547,8 +550,11 @@ export class FlightCraft {
       // RE-ENTRY: held at full heat — not braking — burnt up. (Braking through OVERHEAT spares you: the point of no return was
       //  ~30 km before the gauge first moved, so braking at the first heat it showed still burnt up — the code critic. Holding
       //  W or W+Shift through still burns up.)
-      if (A && this.overheat && this.heat >= 1 && this.ghost <= 0 && !c.brake) { this.burnT += dt; if (this.burnT > A.burnUp && !this.lethal) { this.lethal = { kind: 'heat', speed: this.speed }; this.hull = 0 } }
-      else this.burnT = 0
+      // (Braking spends the count, never resets it: a 0.1 s tap of S a second at full heat reset it every time, and W+Shift
+      //  held through the burn finished 0.2 s behind braking ahead — the code critic, round 3. Braking that pulls the heat
+      //  under full stops the count.)
+      if (A && this.overheat && this.heat >= 1 && this.ghost <= 0) { this.burnT = Math.max(0, this.burnT + (c.brake ? -dt : dt)); if (this.burnT > A.burnUp && !this.lethal) { this.lethal = { kind: 'heat', speed: this.speed }; this.hull = 0 } }
+      else if (!this.overheat) this.burnT = 0
     }
     this.topMach = Math.max(this.topMach, this.mach)
 

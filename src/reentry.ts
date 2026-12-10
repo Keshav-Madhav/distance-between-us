@@ -214,6 +214,7 @@ export class Airfield {
     for (let v = 0; v <= L; v += 60) for (const s of [-1, 1]) { const amb = v > L - 600; at(s * (hw + 2), v, 1.0, amb ? 0.6 : 0.85, amb ? 0.15 : 0.55) }
     for (let u = -hw + 6; u <= hw - 6; u += 12) at(u, L + 2, 1.0, 0.08, 0.05)
     // The threshold: a green bar across, and wing bars past the edges.
+    kind = 2
     for (let u = -hw - 30; u <= hw + 30; u += 8) at(u, -3, 0.2, 1.0, 0.35)
     kind = 1
     // The approach: the centreline for 900 m, three abreast, and a crossbar at 300 m.
@@ -221,6 +222,7 @@ export class Airfield {
     for (let u = -36; u <= 36; u += 6) at(u, -300, 1.0, 0.92, 0.8)
     // The rabbit: 15 flashers down the approach (one lit at a time, running in).
     this.rabbit0 = P.length / 3
+    kind = 3
     for (let v = -900; v <= -60; v += 60) at(0, v, 1, 1, 1)
     // PAPI: four abreast left of the runway (x is the pilot's left) at the aiming point.
     this.papi0 = P.length / 3
@@ -232,7 +234,10 @@ export class Airfield {
     this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3))
     this.geo.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(K), 1))
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      // (Max, not additive: at a 1–2° glance ~150 edge lights land on a few dozen pixels, and summed they were one white
+      //  bloom ball in the finish arch from 7 km to 1 km — the art critic, round 3. Taking the brighter, the two edge
+      //  lines stay two lines converging on the arch.)
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation,
       uniforms: { uPx: { value: Math.min(2, window.devicePixelRatio || 1) }, uA: { value: 0 } },
       vertexShader: /* glsl */ `
         attribute vec3 aCol; attribute float aKind; uniform float uPx, uA; varying vec3 vCol;
@@ -243,7 +248,11 @@ export class Airfield {
           // (Never under 4 px, brighter with distance — the edges' two lines draw the runway from ~8 km (at a 2° glance the
           //  asphalt is lost in the haze, and it showed only ~1 km out: the art critic); gone past ~12 km so the airfield
           //  isn't a speck seen from the sky. The approach's lights held back at range: bunched, they were one white blob.)
-          vCol = aCol * 2.5 * uA * min(1.0 + d / 2000.0, 4.0) * (1.0 - smoothstep(9000.0, 14000.0, d)) * mix(1.0, 1.0 - 0.8 * smoothstep(1500.0, 4000.0, d), aKind);
+          // (Past ~2 km each light held under the bloom threshold (2.4) — the 4 px floor, not HDR, keeps them seen; only the
+          //  green threshold bar (kind 2) and the rabbit (3) run hot at range, to draw the eye down the runway.)
+          float acc = step(1.5, aKind), appr = step(0.5, aKind) * (1.0 - acc);
+          float gain = 2.5 * min(1.0 + d / 2000.0, 1.8) * mix(1.0, mix(0.42, 1.25, acc), smoothstep(1500.0, 4500.0, d));
+          vCol = aCol * gain * uA * (1.0 - smoothstep(9000.0, 14000.0, d)) * mix(1.0, 1.0 - 0.8 * smoothstep(1500.0, 4000.0, d), appr);
           gl_PointSize = uPx * clamp(4200.0 / d, 4.0, 11.0);
         }`,
       fragmentShader: /* glsl */ `

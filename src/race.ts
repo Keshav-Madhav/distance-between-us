@@ -1338,6 +1338,25 @@ export class Race {
     return rho > 1e-5 ? Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * rho)) : Infinity
   }
 
+  /** RE-ENTRY: the heat a racer would peak at coasting on from here for `sec` s along the line's air (drag and heat as
+   *  flight.ts steps them) — your HEAT AHEAD cue marks the point of no return, not the even-heat speed. (Over that speed was
+   *  normal and safe for a long while: the old cue showed from 4 s in, 157 km up, for 17–34 s of every race, and obeying
+   *  it cost 9 s — the code critic, round 3.) */
+  heatPeak(r: Racer, sec = 8): number {
+    const c = this.course, f = r.fl
+    if (!f?.airModel) return 0
+    const A = f.airModel, py = c.py!
+    let v = f.speed, h = f.heat, pk = h, k = r.idx
+    for (let t = 0; t < sec && k < c.n; t += 0.25) {
+      const y = py[k]
+      v = Math.max(A.floor(y) * MACH, v - ORBIT_F.drag * A.drag(y) * v * v * 0.25)
+      h = Math.max(0, h + (ORBIT_F.heatK * A.heat(y) * v * v * v - ORBIT_F.cool) * 0.25)
+      if (h > pk) pk = h
+      k += Math.max(1, Math.round((v * 0.25) / 40))
+    }
+    return pk
+  }
+
   /** The pilot's throttle, burner and retro (Race.pilot). */
   private pilotThrottle(r: Racer, fc: FlightControls): FlightControls {
     const c = this.course, f = r.fl!, py = c.py!, n = c.n, i = r.idx
@@ -1363,6 +1382,9 @@ export class Race {
     fc.throttle = f.speed < Math.min(safe, top)
     fc.brake = f.speed > safe * 1.05 || f.heat > Math.min(0.9, 0.4 + 0.28 * sk + 0.08 * hotK)
     fc.burner = !fc.brake && f.energy > 50 - 35 * Math.min(1, r.skill) + (band < -0.1 ? 35 : 0) && f.speed < Math.min(safe - 400, top + (4 + 6 * r.skill + lvl) * (1 + band) * MACH) && f.heat < 0.25
+      // (RE-ENTRY: never in hot air unless well under its safe speed — the heat caps the speed there anyway, and the better
+      //  pilots spent their energy in the burn and ran dry in the dive: EASY's field beat NORMAL's — the code critic, round 3.)
+      && (!f.airModel || rho <= 1e-5 || f.speed < safe * 0.9)
     // RE-ENTRY's final approach (its last ~7 km): a landing — no burner, down to ~Mach 9.5 (the better pilots a little
     // faster). At IMPOSSIBLE your autopilot came in at Mach 12.4: the straight final was 1.2 s, too short to line up, and it
     // went wide of the finish arch and on round the line's end.

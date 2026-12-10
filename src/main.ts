@@ -1482,7 +1482,7 @@ let autoBurn = false
 const NO_CONTROL: import('./player').Controls = { steer: 0, strafe: 0, boost: false, burner: false, brake: false }
 let wrongT = 0
 let offT = 0
-let heatAheadT = 0
+let heatAhead = false
 let wetOn = false, wetInT = 0, wetOutT = 0
 let fovMax = CFG.camera.fovMax
 let lcFovK = 0
@@ -2481,7 +2481,7 @@ function chaseDeathCam(): void {
 const HEAD_WHITE = new THREE.Color(1, 1, 1)
 const _reSun = new THREE.Vector3(), _reSun2 = new THREE.Vector3()
 let restT = 0
-const _restP = new THREE.Vector3(), _restL = new THREE.Vector3(), _restQ = new THREE.Quaternion()
+const _restP = new THREE.Vector3(), _restL = new THREE.Vector3(), _restQ = new THREE.Quaternion(), _restQ2 = new THREE.Quaternion()
 if (heads) scene.add(heads.points)
 if (discs) scene.add(discs.points)
 if (cfGlow) scene.add(cfGlow.points)
@@ -3838,7 +3838,7 @@ function startRace(): void {
   runTime = 0
   damageFlash = 0
   slowmoT = 0
-  wrongT = offT = heatAheadT = 0
+  wrongT = offT = 0; heatAhead = false
   $('#title').classList.add('hide')
   $('#over').classList.add('hide')
   document.body.classList.toggle('world-lava', BIOME === 'lava'); document.body.classList.add('playing', 'racing')
@@ -4898,7 +4898,9 @@ function updateSpace(realDt = 1 / 60): void {
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
   if (!system) { updateMoonSky(alt); if (BIOME !== 'forest') setProvFit(camera.position.x, camera.position.z) }
-  if (!on) { sm.uAir.value = 1; sm.uDip.value = 0; wf.set(0, 0, 0, 0); space.vac = 0; world.hemi.intensity = world.hemiK; dust.mesh.visible = false; return }
+  // (RE-ENTRY: the far ranges keep sinking by height under the switch — they rose in one frame as the space pass went
+  //  off at 2.5 km, a pop on the reveal.)
+  if (!on) { sm.uAir.value = 1; sm.uDip.value = 0; wf.set(0, 0, 0, upHigh && course.def.air?.model && !spaceOff ? THREE.MathUtils.smoothstep(alt, 800, 2600) : 0); space.vac = 0; world.hemi.intensity = world.hemiK; dust.mesh.visible = false; return }
   space.update(camera, sm.uCloudOff.value, time, worldShift)
   dust.update(realDt, flight.vel, camera.position, mode === 'free' && space.vac > 0.4)
   // Above the air there is no sky to light you: the sun, and a little light back off the planet.
@@ -4909,7 +4911,9 @@ function updateSpace(realDt = 1 / 60): void {
   // (From the moment the space pass is on: the ground's far ring turns into the planet behind it.)
   // (RE-ENTRY: the world — its ground and its landforms — only once you are in the deck's white, under 4.4 km: over the
   //  planet's clouds its landforms floated as brown rocks, and through 6.5–4 km it arrived in patches over them.)
-  wf.set(THREE.MathUtils.lerp(30000, 16000, THREE.MathUtils.smoothstep(alt, 5000, 16000)), course.def.air?.model ? THREE.MathUtils.smoothstep(alt, 3200, 4400) : THREE.MathUtils.smoothstep(alt, 12000, 26000), THREE.MathUtils.smoothstep(alt, 2500, 8000), THREE.MathUtils.smoothstep(alt, 800, 2600))
+  //  (From 5.8 km now, still under the deck's full cover: the deck tears open from 4.5 km, and the world must be whole
+  //  under its holes.)
+  wf.set(THREE.MathUtils.lerp(30000, 16000, THREE.MathUtils.smoothstep(alt, 5000, 16000)), course.def.air?.model ? THREE.MathUtils.smoothstep(alt, 4600, 5800) : THREE.MathUtils.smoothstep(alt, 12000, 26000), THREE.MathUtils.smoothstep(alt, 2500, 8000), THREE.MathUtils.smoothstep(alt, 800, 2600))
 }
 // Sun shadows (src/shadow.ts): mesas, trees, towers and ships cast them; off on the low tier.
 const sunShadow = new SunShadow()
@@ -6234,12 +6238,19 @@ function frame(now: number): void {
       restT = flight.speed < 300 ? restT + realDt : 0
       const k = THREE.MathUtils.smoothstep(restT, 0.3, 3.5)
       if (k > 0) {
-        // (A slow orbit round your craft, starting behind and to the left, ~32 m out and 9 m up.)
+        // (A slow orbit round your craft, starting behind and to the left, ~34 m out and 7 m up, aimed ~7 m to its right so
+        //  it sits left of centre, clear of the results card.)
         const [tx, tz] = course.tangent(race.racers[0].idx), ang = Math.atan2(-tx, -tz) - 0.7 + restT * 0.12
-        _restP.set(renderPos.x + Math.sin(ang) * 32, renderPos.y + 9, renderPos.z + Math.cos(ang) * 32)
-        _restL.set(renderPos.x, renderPos.y + 1.5, renderPos.z)
+        const sx = Math.sin(ang), cz = Math.cos(ang)
+        _restP.set(renderPos.x + sx * 34, renderPos.y + 7, renderPos.z + cz * 34)
+        // (The view's right, looking in from the orbit (−sin, −cos): (cos, 0, −sin).)
+        _restL.set(renderPos.x + cz * 7, renderPos.y + 1.5, renderPos.z - sx * 7)
         camera.position.lerp(_restP, k)
-        _restQ.copy(camera.quaternion); camera.up.set(0, 1, 0); camera.lookAt(_restL); camera.quaternion.slerpQuaternions(_restQ, camera.quaternion, k)
+        // (Into its own quaternion first: slerpQuaternions(a, b) copies a into itself before reading b, and b was the
+        //  camera's own quaternion — the slerp went from the chase view to the chase view, the lookAt was thrown away,
+        //  and the orbit slid your craft off the frame — the art critic, round 3.)
+        _restQ.copy(camera.quaternion); camera.up.set(0, 1, 0); camera.lookAt(_restL); _restQ2.copy(camera.quaternion)
+        camera.quaternion.slerpQuaternions(_restQ, _restQ2, k)
       }
     } else restT = 0
     if (hitT > 0) { hitT -= realDt; if (hitT <= 0) $('#hitmark').style.opacity = '0' }
@@ -6966,7 +6977,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     gg.style.opacity = '1'
     ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, ht).toFixed(3)})`
     setCls(gg, flight.overheat || ht > 0.8 ? 'danger' : ht > 0.55 ? 'slide' : ht > 0.3 ? 'edge' : '')
-    setText(gg.querySelector('span')!, flight.overheat ? 'OVERHEAT' : ht > 0.8 ? 'HOT' : 'HEAT')
+    setText(gg.querySelector('span')!, flight.overheat ? 'OVERHEAT' : heatAhead ? 'BRAKE · HEAT AHEAD' : ht > 0.8 ? 'HOT' : 'HEAT')
+    if (heatAhead && !flight.overheat && ht <= 0.8) setCls(gg, 'danger')
   } else if (IN_SYSTEM && sunHeat > 0.005) {
     // THE SYSTEM, near the star: the gauge is its HEAT — full, you burn up.
     gg.style.opacity = '1'
@@ -7103,11 +7115,14 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     offT = off > 2600 && race.state === 'racing' && !player.crashing ? offT + dt : 0
     if (offT > 1 && warnT < 0.5) warn('OFF COURSE', 'R TO RETURN TO THE LAST GATE')
     // RE-ENTRY: the heat ahead, before the gauge moves — the point of no return was ~30 km before it did (the code critic):
-    // over the speed the hottest air in the next ~10 s holds even at.
+    // coasting on from here for 8 s, would you overheat? The banner once at its onset, then the gauge says BRAKE till it
+    // clears. (Never in orbit, above 140 km. Was "over the speed the hottest air ahead holds even at": on from 4 s in for
+    // 17–34 s of every race, the perfect pilot's too, and obeying it cost 9 s — the code critic, round 3.)
     if (course.def.air?.model) {
-      const sa = race.state === 'racing' && !me.finished && !player.crashing ? race.safeAhead(me, 10) : Infinity
-      heatAheadT = flight.speed > 1.1 * sa ? heatAheadT + dt : 0
-      if (heatAheadT > 0.25 && warnT < 0.5) warn('HEAT AHEAD', 'BRAKE · TOO FAST FOR THE AIR AHEAD')
+      const pk = race.state === 'racing' && !me.finished && !player.crashing && flight.pos.y < 140000 ? race.heatPeak(me, 8) : 0
+      const was = heatAhead
+      heatAhead = heatAhead ? pk > 0.75 : pk > 0.9 && !fc.brake
+      if (heatAhead && !was && warnT < 0.5) warn('HEAT AHEAD', 'BRAKE NOW · COASTING ON, YOU OVERHEAT')
     }
     for (const el of enemyEls) el.style.display = 'none'
     // Rival tags.

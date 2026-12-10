@@ -3049,6 +3049,17 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         vec3 base = vec3(${LOOK.cloud.map((x) => x.toFixed(3)).join(', ')}) * (skyColor(vec3(0.0, -0.2, 0.0)) * 0.45 + SUN_COL * 0.12);
         vec3 col = applyFog(above ? top : base, vW);
         float a = smoothstep(0.0, 0.6, cov) * uDeck * (1.0 - smoothstep(30000.0, 40000.0, r));
+        #ifdef REENTRY
+        // RE-ENTRY: diving at it the deck tears open — ragged holes, kilometres across, widening from 4.5 km down to the
+        // sheet (2.6 km), so the desert shows through gaps before you are out of the cloud; and the sheet itself thins
+        // within ~350 m of the eye. (It was a flat white floor for ~2 s and then gone in one frame as you crossed the
+        // sheet: the reveal arrived as a cut — the art critic, round 3.)
+        float open = 1.05 * (1.0 - smoothstep(2650.0, 4500.0, cameraPosition.y));
+        float hole = fbmT((vW.xz + uCloudOff) * 0.00032 + 3.0) * 0.65 + fbmT((vW.xz + uCloudOff) * 0.0015 + 9.0) * 0.35;
+        a *= smoothstep(open - 0.12, open + 0.12, hole);
+        a *= smoothstep(40.0, 350.0, abs(cameraPosition.y - vW.y));
+        if (a < 0.004) discard;
+        #endif
         gl_FragColor = vec4(col, a);
       }`,
   })
