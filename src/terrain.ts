@@ -1844,10 +1844,14 @@ float cfDepth(vec3 w) {
   float y0 = cameraPosition.y, y1 = w.y, lo = min(y0, y1), hi = max(y0, y1), len = length(w - cameraPosition);
   // (The level ray's limit taken smoothly: a hard switch at 1 m drew contour bands and flickered the deck crossing
   //  the top — the code critic.)
-  float top = cfCeil();
-  float inS = max(0.0, min(hi, top) - max(lo, ${CF.base.toFixed(1)}));
+  // (Its base and top ragged by the far point's place, ±~25 m in ~250 m cells: flat planes, where the climbing ground
+  //  crossed them the fog changed along a ruler-straight contour — a hard step across the ground all through the cloud,
+  //  stacked bands over the ridge out of its top: the art critic, round 3.)
+  float rg = wfNoise(w.xz * 0.004) + 0.5 * wfNoise(w.xz * 0.011 + 7.3) - 0.75;
+  float top = cfCeil() + 34.0 * rg, base = ${CF.base.toFixed(1)} + 46.0 * rg;
+  float inS = max(0.0, min(hi, top) - max(lo, base));
   float span = max(hi - lo, 1.0);
-  return len * inS / span + len * (1.0 - smoothstep(0.0, 2.0, hi - lo)) * (step(${CF.base.toFixed(1)}, y0) * step(y0, top) - inS / span);
+  return len * inS / span + len * (1.0 - smoothstep(0.0, 2.0, hi - lo)) * (step(base, y0) * step(y0, top) - inS / span);
 }
 #endif
 #if !defined(CFOREST) && !defined(GIANTS) && !defined(BALLOONS)
