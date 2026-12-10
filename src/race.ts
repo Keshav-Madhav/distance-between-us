@@ -1095,6 +1095,17 @@ export class Race {
       if (!r.ai && this.holdMe) { f.prev.copy(f.pos); f.syncTo(r.p); continue }
       const c = r.ai ? this.pilot(r) : mc!
       f.step(r.ai && r.p.unwreckable ? dt * 1.3 : dt, c, world)
+      // (RE-ENTRY's last ~4 km: a rival eased onto the glide line, across and in height, harder toward the threshold — on the
+      //  2.5° glide the pilots, slow to pitch, crossed it 80–110 m high and up to 320 m off the runway's centreline, then
+      //  dropped onto it.)
+      if (r.ai && f.airModel && this.course.def.air?.ringAt) {
+        const dFin = (this.course.cps[this.K - 1].i - r.idx) * 40
+        if (dFin < 4000 && dFin > -100) {
+          const i = r.idx, k = Math.min(1, 3 * (1 - Math.max(0, dFin) / 4000) * dt)
+          f.pos.x += (this.course.px[i] - f.pos.x) * k
+          f.pos.y += (this.course.py![i] - f.pos.y) * k
+        }
+      }
       // The launch: thrown on, hardest at first.
       if ((r.launchT ?? 0) > 0) {
         const k = Math.min(dt, r.launchT!), w = (2 * r.launchT!) / LAUNCH_T
