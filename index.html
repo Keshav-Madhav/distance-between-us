@@ -14,6 +14,9 @@
   #hud { opacity: 0; transition: opacity 0.6s; }
   #hud.on { opacity: 1; }
   #mach { position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); text-align: center; text-shadow: 0 0 18px rgba(255,120,40,0.6); transition: opacity 0.35s; }
+  /* (RE-ENTRY: dimmed, lower and smaller while your craft sits on it — the digits and the heat bar crossed its plumes.) */
+  #mach.under { opacity: 0.45; transform: translateX(-50%) translateY(40px) scale(0.85); }
+  #mach { transition: opacity 0.35s, transform 0.35s; }
   #mach .lab { font-size: 13px; letter-spacing: 0.5em; opacity: 0.75; }
   #mach .kms { font-size: 13px; letter-spacing: 0.25em; opacity: 0.8; margin-top: 2px; font-variant-numeric: tabular-nums; }
   #mach .num { font-size: 64px; font-weight: 700; line-height: 0.95; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
@@ -260,6 +263,9 @@
   /* After a race: save this run's inputs (a file you can load back from SETTINGS · REPLAY A RUN). Kept small
      and quiet in the card's corner — for the curious, out of everyone else's way. */
   #over .card { position: relative; }
+  /* (RE-ENTRY: the results docked right, the runway and your craft left — the rest camera's payoff shot.) */
+  #over.side { align-items: flex-end; padding-right: 4vw; background: linear-gradient(90deg, rgba(8,3,2,0) 35%, rgba(8,3,2,0.55)); }
+  #over.side .card { max-width: min(600px, 46vw); }
   #dl-inputs { position: absolute; right: 12px; bottom: 9px; font-size: 9px; letter-spacing: 0.16em; color: var(--ink); opacity: 0.38; text-decoration: none; cursor: pointer; }
   #dl-inputs:hover, #dl-inputs:focus-visible { opacity: 0.9; text-decoration: underline; }
   #dl-inputs[hidden] { display: none; }

@@ -2483,7 +2483,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (exp(min(ba, 0)): ahead of the craft ba runs to kilometres, exp overflowed to infinity, and
         //  infinity × 0 is NaN — a black line on the ground straight ahead, a "post" on the horizon.)
         float behind = exp(-sd * sd) * (1.0 - smoothstep(-4.0, 0.0, ba)) * exp(min(ba, 0.0) / 26.0) * near;
-        col += vec3(1.4, 0.55, 0.18) * behind * (0.1 + 0.6 * uBoost);
+        // (Gone with the speed: parked after RE-ENTRY's roll-out, the rest camera found a 250 px orange streak behind the craft.)
+        col += vec3(1.4, 0.55, 0.18) * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed);
         // The ground within ~200 m streaked along your travel by speed — what motion blur makes of it (at Mach 10 the
         // near ground mip-blurred to a still smooth plane, no flow to read). (Trials 2026-12-10, kept by the user.)
         { float dC = length(vW.xz - cameraPosition.xz); float nk = (1.0 - smoothstep(40.0, 220.0, dC)) * uSpeed;
@@ -3060,6 +3061,10 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
         float hole = clamp((fbmT((vW.xz + uCloudOff) * 0.00032 + 3.0) * 0.65 + fbmT((vW.xz + uCloudOff) * 0.0015 + 9.0) * 0.35 - 0.5) * 2.6 + 0.5, 0.0, 1.0);
         a *= smoothstep(open - 0.12, open + 0.12, hole);
         a *= smoothstep(40.0, 350.0, abs(cameraPosition.y - vW.y));
+        // (A sheet seen grazing dissolves into the haze, and under 5 km its far fade comes in: its 30–40 km rim, edge-on from
+        //  a kilometre over it, was a hard, stair-stepped line across the reveal — the art critic, round 3b.)
+        a *= smoothstep(0.015, 0.08, abs(normalize(vW - cameraPosition).y));
+        a *= 1.0 - smoothstep(mix(14000.0, 30000.0, smoothstep(3000.0, 5000.0, cameraPosition.y)), mix(26000.0, 40000.0, smoothstep(3000.0, 5000.0, cameraPosition.y)), r);
         if (a < 0.004) discard;
         #endif
         gl_FragColor = vec4(col, a);

@@ -436,12 +436,17 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     uniforms: { uHeat: { value: 0 }, uT: { value: 0 }, uStrong: { value: strong ? 1 : 0 } },
     vertexShader: /* glsl */ `
-      uniform float uStrong;
+      uniform float uStrong, uT;
       varying vec3 vN; varying vec3 vV; varying float vZ; varying float vA; varying float vD;
+      float vH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      float vNz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(vH(i), vH(i + vec2(1.0, 0.0)), f.x), mix(vH(i + vec2(0.0, 1.0)), vH(i + 1.0), f.x), f.y); }
       void main() {
         vA = atan(position.y, position.x);
         // A sphere flared into a shock: narrow at the nose (+z), widening and stretched behind.
         vec3 p = position;
+        // (RE-ENTRY: a ragged silhouette — pushed out and in along the normal by noise running aft, more toward the tail:
+        //  alpha alone can't break a crisp outline, and it still read as a glass dome — the art critic, round 3b.)
+        if (uStrong > 0.5) { float sl = position.z * 2.5 + uT * 9.0; float n2 = 0.5 * (vNz(vec2(cos(vA) * 2.6 + 11.0, sl)) + vNz(vec2(sin(vA) * 2.6 + 5.0, sl * 1.3 + 2.0))); p += normal * (n2 - 0.5) * 0.5 * (1.0 - 0.5 * (position.z + 1.0) * 0.6); }
         float back = clamp(0.5 - 0.5 * p.z, 0.0, 1.0);
         p.xy *= mix(0.35, 1.1, sqrt(back));
         p.z = p.z > 0.0 ? p.z * 0.45 : p.z * mix(1.05, 1.8, uStrong);
@@ -475,10 +480,12 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
           //  the art critic, round 3.)
           float sl = vZ * 2.5 + uT * 9.0;
           float n = 0.5 * (pN(vec2(cos(vA) * 2.6 + 7.0, sl)) + pN(vec2(sin(vA) * 2.6 + 3.0, sl * 1.3 + 5.0)));
-          float ee = pow(e, 2.0);
+          // (Tongues everywhere but the nose cap, their gaps to nothing, and a softer rim: on the aft shell alone they were
+          //  faded near the camera, and the forward shell — the outline you see — stayed a dome — the art critic, round 3b.)
+          float ee = pow(e, 3.0) * 0.7;
           c = (rimC * ee + vec3(2.8, 1.7, 0.9) * cap) / max(ee + cap, 1e-3);
-          a = (ee + cap) * (0.5 + 0.5 * flow) * smoothstep(-1.0, -0.55, vZ) * fl * smoothstep(0.1, 0.7, h) * 1.1;
-          a *= mix(1.0, 0.25 + 1.2 * smoothstep(0.3, 0.66, n), 1.0 - smoothstep(-0.1, 0.35, vZ));
+          a = (ee + cap) * (0.5 + 0.5 * flow) * smoothstep(-1.0, -0.55, vZ) * fl * smoothstep(0.1, 0.7, h) * 1.5;
+          a *= mix(1.0, smoothstep(0.38, 0.62, n) * 1.3, 1.0 - smoothstep(0.6, 0.85, vZ));
           // (Nosed down through the burn its tail rises round the chase camera: from inside, the shell's near side was a
           //  cream hood over the bottom of the frame. Faded within ~6–16 m of the eye.)
           a *= smoothstep(6.0, 16.0, vD);
@@ -496,11 +503,15 @@ export function makePlasma(strong = false): { mesh: THREE.Mesh; set: (heat: numb
   mesh.position.set(0, 0.3, 2.2)
   mesh.frustumCulled = false
   mesh.visible = false
+  // (Eased in over ~0.3 s, out at once: after a repair it appeared in one frame, +23 in the frame's brightness.)
+  let cur = 0, lastT = -1
   return {
     mesh,
     set(heat, time) {
-      mesh.visible = heat > 0.15
-      mat.uniforms.uHeat.value = heat
+      const dt = lastT < 0 ? 0 : Math.min(0.1, Math.max(0, time - lastT)); lastT = time
+      cur = heat > cur ? cur + (heat - cur) * Math.min(1, dt / 0.3) : heat
+      mesh.visible = cur > 0.15
+      mat.uniforms.uHeat.value = cur
       mat.uniforms.uT.value = time
     },
   }

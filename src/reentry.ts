@@ -9,7 +9,7 @@ import type { Chunk } from './airtrack'
 import { groundH, RE, reRunwayX } from './terrain'
 import { patchStandard } from './shaders'
 
-interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number; fall: number; smoke: boolean; live?: number; pv?: number; dl?: number }
+interface Piece { i: number; lat: number; up: number; v: number; t0: number; r: number; spin: number; fall: number; smoke: boolean; live?: number; pv?: number; dl?: number; lx?: number; ly?: number; lz?: number }
 
 /** About when the field passes z (race clock, s) — measured on the pack. */
 const fieldAt = (z: number) => 18 + (z - 105000) / 3900
@@ -68,19 +68,23 @@ export class Burners {
     // White-hot on the face it meets the air with (its travel), as hot as the air there; dark and charred on its lee,
     // and all of it cold out of the air.
     this.body = new THREE.InstancedMesh(mod, new THREE.ShaderMaterial({
+      uniforms: { uSun: this.sunU },
       vertexShader: /* glsl */ `
-        attribute vec3 aDir; attribute float aK; varying float vHot; varying float vK; varying vec3 vC; varying vec3 vW;
+        attribute vec3 aDir; attribute float aK; varying float vHot; varying float vK; varying vec3 vC; varying vec3 vW; varying vec3 vNw;
         void main() {
           vec3 n = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-          vHot = dot(n, aDir); vK = aK; vC = color;
+          vHot = dot(n, aDir); vK = aK; vC = color; vNw = n;
           vW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float vHot; varying float vK; varying vec3 vC; varying vec3 vW;
+        uniform vec3 uSun;
+        varying float vHot; varying float vK; varying vec3 vC; varying vec3 vW; varying vec3 vNw;
         void main() {
           float h = smoothstep(-0.35, 0.85, vHot) * vK;
-          vec3 cold = vC * 0.16 + vec3(0.04, 0.035, 0.03);
+          // (Lit by the sun, as the AirTrack wreckage beside them is: unlit, the same station showed as solid black specks
+          //  round the rings — the art critic, round 3b.)
+          vec3 cold = vC * (0.1 + 0.85 * max(dot(normalize(vNw), uSun), 0.0)) + vec3(0.03, 0.028, 0.025);
           // (Burning, an ember on every face: the lee side the chase camera sees showed as solid black dots round the ring
           //  — the art critic, round 3.)
           vec3 lee = mix(cold, vec3(0.09, 0.035, 0.02), vK) + vec3(0.9, 0.25, 0.06) * vK * 0.45;
@@ -169,10 +173,13 @@ export class Burners {
   }
 
   private lastClock = -1
-  /** The dive's live smoking pieces this frame (x, y, z, r each): main.ts leaves dark puffs where they pass. (A ribbon
-   *  streaming back along their way was seen end-on from the chase view — short, wide boxes; a trail of puffs reads from
-   *  any side and you fly past it.) */
+  /** The dive's live smoking pieces this frame (x, y, z, last x, y, z, r, vx, vy, vz each): main.ts lays dark smoke along the
+   *  way each came this frame. (A ribbon streaming back along their way was seen end-on from the chase view — short, wide
+   *  boxes; puffs read from any side and you fly past them.) */
   readonly smokeAt: number[] = []
+  private readonly sunU = { value: new THREE.Vector3(0, 1, 0) }
+  /** The sun's direction (the space pass's, swung from the orbit's to the dawn's): the bodies lit by it. */
+  setSun(d: THREE.Vector3): void { this.sunU.value.copy(d) }
   /** Where each is at the race clock (none off a race); `eye` your camera (its place on the line, its speed, where it is). */
   update(clock: number | null, time = 0, eye?: { i: number; v: number; pos: THREE.Vector3; pxK: number }): void {
     // (A new race: the dive's pieces wait for you again.)
@@ -223,9 +230,14 @@ export class Burners {
       fp[k * 3] = x; fp[k * 3 + 1] = y; fp[k * 3 + 2] = z
       fd[k * 3] = dd.x; fd[k * 3 + 1] = dd.y; fd[k * 3 + 2] = dd.z
       fr[k] = P.r; fk[k] = hk; fs[k] = 0
-      if (P.smoke) this.smokeAt.push(x, y, z, P.r)
+      if (P.smoke) {
+        if (P.lx === undefined || dt < 0.02) { P.lx = x; P.ly = y; P.lz = z }
+        this.smokeAt.push(x, y, z, P.lx, P.ly!, P.lz!, P.r, dd.x * sv, dd.y * sv - P.fall, dd.z * sv)
+        P.lx = x; P.ly = y; P.lz = z
+      }
       gp[k * 3] = x + dd.x * P.r * 0.6; gp[k * 3 + 1] = y + dd.y * P.r * 0.6; gp[k * 3 + 2] = z + dd.z * P.r * 0.6
-      gr[k] = hk > 0.05 ? P.r * hk : 0
+      // (The dive's pieces an ember at the head of their smoke: what's falling reads, and the trail has a source.)
+      gr[k] = hk > 0.05 ? P.r * hk : P.smoke ? P.r * 0.4 : 0
       k++
     }
     this.body.count = k; this.body.instanceMatrix.needsUpdate = true; this.bodyDir.needsUpdate = true; this.bodyK.needsUpdate = true
@@ -255,7 +267,8 @@ export class Airfield {
     const P: number[] = [], C: number[] = [], K: number[] = []
     const z0 = RE.z0, L = RE.z1 - RE.z0, hw = RE.half
     let kind = 0
-    const at = (ru: number, rv: number, r: number, g: number, b: number) => { const z = z0 + rv; P.push(reRunwayX(z) + ru, RE.level + 1.5, z); C.push(r, g, b); K.push(kind) }
+    // (3.5 m up: at a 1° glance from 7 km the terrain's rise hid sprites at 1.5 — the art critic, round 3b.)
+    const at = (ru: number, rv: number, r: number, g: number, b: number) => { const z = z0 + rv; P.push(reRunwayX(z) + ru, RE.level + 3.5, z); C.push(r, g, b); K.push(kind) }
     // The edges every 60 m, warm white; the last 600 m amber; the far end red across it.
     for (let v = 0; v <= L; v += 60) for (const s of [-1, 1]) { const amb = v > L - 600; at(s * (hw + 2), v, 1.0, amb ? 0.6 : 0.85, amb ? 0.15 : 0.55) }
     for (let u = -hw + 6; u <= hw - 6; u += 12) at(u, L + 2, 1.0, 0.08, 0.05)
@@ -299,7 +312,7 @@ export class Airfield {
           float acc = step(1.5, aKind), appr = step(0.5, aKind) * (1.0 - acc);
           float gain = 2.5 * min(1.0 + d / 2000.0, 1.8) * mix(1.0, mix(0.42, 1.25, acc), smoothstep(1500.0, 4500.0, d));
           vCol = aCol * gain * uA * (1.0 - smoothstep(9000.0, 14000.0, d)) * mix(1.0, 1.0 - 0.8 * smoothstep(1500.0, 4000.0, d), appr);
-          gl_PointSize = uPx * clamp(4200.0 / d, 4.0, 11.0);
+          gl_PointSize = uPx * clamp(4200.0 / d, 5.0, 11.0);
         }`,
       fragmentShader: /* glsl */ `
         varying vec3 vCol;

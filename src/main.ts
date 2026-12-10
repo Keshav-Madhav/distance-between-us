@@ -2302,7 +2302,6 @@ const airTrack = course.def.air ? new AirTrack(course) : null
 // RE-ENTRY: the station's pieces burning down beside the field through the burn (src/reentry.ts).
 const burners = course.def.air?.model ? new Burners(course) : null
 const burnEye = { i: 0, v: 0, pos: new THREE.Vector3(), pxK: 600 }
-let diveSmokeAcc = 0
 if (burners) scene.add(burners.group)
 // (Its airfield: the runway's lights and its buildings — src/reentry.ts.)
 const airfield = course.def.id === 'reentry' ? new Airfield() : null
@@ -2861,6 +2860,7 @@ const standEl = $('#stand')
 const standRows: Racer[] = []
 /** The standings as shown (with hysteresis), and how long each has been ahead of the one shown above it. */
 const dispOrder: Racer[] = [], upT = new Map<Racer, number>()
+let posShown = 0, posShownT = -9
 const standEls = Array.from({ length: 10 }, () => {
   const el = document.createElement('div'), name = document.createElement('span'), gap = document.createElement('span')
   gap.className = 'g'; el.append(name, gap); standEl.append(el)
@@ -3610,6 +3610,9 @@ function showResults(): void {
   renderResults()
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || buriedMe || inputRec.length < 3
   $('#over .go').textContent = buriedMe ? 'R TO RACE AGAIN · H FOR HUNT · ESC TO WATCH' : 'R TO RACE AGAIN · H FOR HUNT · ESC TO KEEP FLYING'
+  // (RE-ENTRY: the card docked right — the rest camera's slow arc round your craft on the runway is the payoff, and the
+  //  centred card hid it completely — the art critic, round 3b.)
+  $('#over').classList.toggle('side', !!course.def.air?.model)
   $('#over').classList.remove('hide')
 }
 function showHuntOver(won = false): void {
@@ -3843,7 +3846,7 @@ function startRace(): void {
   damageFlash = 0
   slowmoT = 0
   wrongT = offT = 0; heatAhead = false
-  if (machDim) { machDim = false; ($('#mach') as HTMLElement).style.opacity = '' }
+  if (machDim) { machDim = false; $('#mach').classList.remove('under') }
   $('#title').classList.add('hide')
   $('#over').classList.add('hide')
   document.body.classList.toggle('world-lava', BIOME === 'lava'); document.body.classList.add('playing', 'racing')
@@ -5911,8 +5914,9 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       fx.glow.emit(e)
     }
   }
-  // Speed cues: sand wisps hanging low in the air ahead, which rush past at your speed.
-  if (isMe && !p.airborne && p.mach > 0.8) {
+  // Speed cues: sand wisps hanging low in the air ahead, which rush past at your speed. (Not in an air race: RE-ENTRY's
+  // roll-out filled with orange discs, ~3× once there were more of them — the art critic, round 3b.)
+  if (isMe && !p.airborne && p.mach > 0.8 && !(mode === 'race' && race.isAir)) {
     // (Twice as many as they were and nearer the lens — dust you pass through: trials 2026-12-10, kept.)
     const n = Math.min(14, Math.floor(p.mach * 2.4))
     for (let i = 0; i < n; i++) {
@@ -6252,14 +6256,15 @@ function frame(now: number): void {
       restT = flight.speed < 300 ? restT + realDt : 0
       const k = THREE.MathUtils.smoothstep(restT, 0.3, 3.5)
       if (k > 0) {
-        // (A slow orbit round your craft, starting behind and to the left, ~44 m out and 13 m up — over the neighbours parked
-        //  32 m either side, never through them (at 32 m out a neighbour came 9 m from the lens: the code critic) — aimed
-        //  ~7 m to its right so it sits left of centre, clear of the results card.)
-        const [tx, tz] = course.tangent(race.racers[0].idx), ang = Math.atan2(-tx, -tz) - 0.7 + restT * 0.12
+        // (A slow swing behind your craft, ±46° about straight behind, ~44 m out and 13 m up — over the neighbours parked 32 m
+        //  either side, never through them (a full orbit brought one into the foreground: the art critic; at 32 m out one
+        //  came 9 m from the lens: the code critic) — aimed ~24 m to its right so it sits in the left third, clear of the
+        //  results card docked right.)
+        const [tx, tz] = course.tangent(race.racers[0].idx), ang = Math.atan2(-tx, -tz) + 0.8 * Math.sin(restT * 0.12)
         const sx = Math.sin(ang), cz = Math.cos(ang)
         _restP.set(renderPos.x + sx * 44, renderPos.y + 13, renderPos.z + cz * 44)
         // (The view's right, looking in from the orbit (−sin, −cos): (cos, 0, −sin).)
-        _restL.set(renderPos.x + cz * 7, renderPos.y + 1.5, renderPos.z - sx * 7)
+        _restL.set(renderPos.x + cz * 24, renderPos.y + 1.5, renderPos.z - sx * 24)
         camera.position.lerp(_restP, k)
         // (Into its own quaternion first: slerpQuaternions(a, b) copies a into itself before reading b, and b was the
         //  camera's own quaternion — the slerp went from the chase view to the chase view, the lookAt was thrown away,
@@ -6280,7 +6285,7 @@ function frame(now: number): void {
       project(proj.copy(renderPos))
       const sx = (proj.x * 0.5 + 0.5) * innerWidth, sy = (-proj.y * 0.5 + 0.5) * innerHeight
       const on = proj.z < 1 && Math.abs(sx - innerWidth / 2) < 170 && sy > innerHeight * 0.985 - 74 - 150
-      if (machDim !== on) { machDim = on; ($('#mach') as HTMLElement).style.opacity = on ? '0.5' : '' }
+      if (machDim !== on) { machDim = on; $('#mach').classList.toggle('under', on) }
     }
   } else {
     cam.holdCrash = (mode === 'race' && !!race.racers[0].waitRepair) || (mode === 'free' && freeWreckT > 0)
@@ -6320,23 +6325,28 @@ function frame(now: number): void {
   //  bodies' fade.)
   if (burners) { burnEye.i = race.racers[0].idx; burnEye.v = flight.speed; burnEye.pos.copy(camera.position); burnEye.pxK = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) }
   burners?.update(mode === 'race' ? race.clock : null, time, burners ? burnEye : undefined)
-  // (The dive's pieces: dark smoke left in the air where they pass, ~14 puffs a second each, greying as it spreads.)
+  // (The dive's pieces: dark smoke laid along the way each came this frame — spaced by distance, ~0.9 of its size apart, so
+  //  a trail is one plume; drifting a little with it, billowing. Puffs by time stamped evenly spaced dark beads — the art
+  //  critic, round 3b. Only the ones within ~6 km of you: the smoke pool is shared.)
   if (burners && burners.smokeAt.length && mode === 'race') {
+    burners.setSun(SPACE_U.uSpSun.value)
     const S = burners.smokeAt
-    diveSmokeAcc = Math.min(diveSmokeAcc + 14 * Math.min(realDt, 0.1), 3)
-    const per = Math.floor(diveSmokeAcc); diveSmokeAcc -= per
-    for (let q = 0; q < S.length; q += 4) {
-      for (let n = per; n > 0; n--) {
-        const e = resetE(), r = S[q + 3]
-        e.x = S[q] + (Math.random() - 0.5) * r; e.y = S[q + 1] + (Math.random() - 0.5) * r; e.z = S[q + 2] + (Math.random() - 0.5) * r
-        e.vx = 0; e.vy = 6; e.vz = 0
-        e.life = 3.2 + Math.random(); e.size0 = r * 1.4; e.size1 = r * 4.5
-        const k = 0.08 + Math.random() * 0.05
-        e.r = k; e.g = k * 0.95; e.b = k * 0.9; e.a = 0.9
+    for (let q = 0; q < S.length; q += 10) {
+      const x = S[q], y = S[q + 1], z = S[q + 2], lx = S[q + 3], ly = S[q + 4], lz = S[q + 5], r = S[q + 6]
+      if ((x - camera.position.x) ** 2 + (y - camera.position.y) ** 2 + (z - camera.position.z) ** 2 > 6000 * 6000) continue
+      const seg = Math.hypot(x - lx, y - ly, z - lz), n = Math.min(6, Math.ceil(seg / (0.9 * r)))
+      for (let k = 0; k < n; k++) {
+        const u = (k + Math.random()) / n, e = resetE()
+        e.x = lx + (x - lx) * u + (Math.random() - 0.5) * 0.5 * r; e.y = ly + (y - ly) * u + (Math.random() - 0.5) * 0.5 * r; e.z = lz + (z - lz) * u + (Math.random() - 0.5) * 0.5 * r
+        e.vx = 0.12 * S[q + 7] + (Math.random() - 0.5) * 12; e.vy = 0.12 * S[q + 8] + (Math.random() - 0.5) * 12; e.vz = 0.12 * S[q + 9] + (Math.random() - 0.5) * 12
+        e.drag = 0.6
+        e.life = 2.4 + Math.random() * 0.8; e.size0 = r * (1.1 + 0.7 * Math.random()); e.size1 = r * 4
+        e.r = 0.16; e.g = 0.13; e.b = 0.11; e.a = 0.8
         fx.smoke.emit(e)
       }
     }
   }
+
   airfield?.update(time, camera.position)
   hulk?.update(mode === 'race' ? race.clock : time, camera.position)
   // AVALANCHE: its cloud where its front is; how far behind you (the HUD's bar), the veil and the shaking as it
@@ -6755,7 +6765,8 @@ function frame(now: number): void {
   // (RE-ENTRY: by your height over the ground — full low over the mesas, where there is something to rush past, faint in the
   //  dive: at 18 km with nothing near they read as warp bars — the art critic, round 3.)
   const streakK = (flyingNow() ? THREE.MathUtils.clamp((player.mach - 0.7) / 2.6 + (flight.burning ? 0.2 : 0), 0, 1.1) : THREE.MathUtils.clamp((player.mach - 0.8) / 4, 0, 1))
-    * (flyingNow() && flight.airModel ? 1 - 0.7 * THREE.MathUtils.smoothstep(flight.agl, 1500, 8000) : 1)
+    // (Half strength by 2.4 km, full only where the mesas rush past: at 1500–8000 m they were full over the reveal — round 3b.)
+    * (flyingNow() && flight.airModel ? 1 - 0.75 * THREE.MathUtils.smoothstep(flight.agl, 400, 4000) : 1)
   P.uStreak.value = play ? (cine ? 0.25 : 1) * (BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : 1) * (FLOOD ? 0.4 : 1) * CFG.post.streaks * streakK * (1 - space.vac) : 0
   P.uStreakT.value += realDt * (0.4 + player.mach * 0.45)
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
@@ -6930,7 +6941,7 @@ function frame(now: number): void {
   pm('map')
   fpsBox(lastMs, realDt)
   inputView()
-  raceLine.update(settings.line && mode === 'race' && !overlay, race.racers[0].idx, time)
+  raceLine.update(settings.line && mode === 'race' && !overlay, race.racers[0].idx, time, race.isAir && flight.agl < 2000)
   hudT -= realDt; hudTxtT -= realDt
   updateHud(realDt, hudT <= 0, hudTxtT <= 0)
   pm('hud')
@@ -7093,7 +7104,10 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
           if (a.finished || b.finished || (race.progress(b) - race.progress(a)) / Math.max(800, player.speed) > 0.15 || t >= 0.4) { dispOrder[k] = b; dispOrder[k + 1] = a; upT.delete(b) } else upT.set(b, t)
         } else upT.delete(b)
       }
-      const myShown = dispOrder.length ? dispOrder.indexOf(me) + 1 : me.place
+      // (And the POS digit held 0.6 s a change at least: at the orbit's start it still read 9 → 10 → 9 → 8 → 7 in 0.6 s.)
+      const myNow = dispOrder.length ? dispOrder.indexOf(me) + 1 : me.place
+      if (myNow !== posShown && (race.clock - posShownT >= 0.6 || race.clock < posShownT || race.countdown > 0 || me.finished)) { posShown = myNow; posShownT = race.clock }
+      const myShown = posShown || myNow
       setHtml($('#r-pos'), `${myShown}<small>/${race.racers.length}</small>`)
       // An overtake is an event: P3 → P2 pops (held a moment, so a jostle doesn't spam it), the box flashes.
       // (Only once the new place has held 0.9 s: side by side with a rival, P2/P3 swapped every few
@@ -7119,13 +7133,17 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const top = standRows[0], lead = top ? race.progress(top) : 0
       // Ten rows at most: with a bigger field, the top three and the six around you.
       const N = race.racers.length, myP = myShown
-      let shown = 0
+      let shown = 0, prevGap = 0
       for (let k = 0; top && k < N && shown < standEls.length; k++) {
         if (!standRows[k]) continue
         if (N > standEls.length && k >= 3 && Math.abs(k + 1 - myP) > 3 && !(myP <= 7 && k < 10)) continue
         const r = standRows[k], row = standEls[shown++]
         row.el.style.display = ''
-        const gap = r.buried !== undefined ? caughtWord() : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : `+${((lead - race.progress(r)) / Math.max(800, player.speed)).toFixed(2)}`
+        // (Never under the row above, never negative: the order shown lags the true one by its hysteresis, and against a
+        //  shown top that wasn't leading the gaps read "+-0.83" and out of order — the art critic, round 3b.)
+        let gs = ''
+        if (!(r.buried !== undefined || r.finished || top.finished || r === top)) { prevGap = Math.max(prevGap, (lead - race.progress(r)) / Math.max(800, player.speed)); gs = `+${prevGap.toFixed(2)}` }
+        const gap = r.buried !== undefined ? caughtWord() : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : gs
         const name = `${k + 1}\u00a0\u00a0${r.name}`
         if (row.who !== r) { row.who = r; row.el.className = r.ai ? '' : 'me'; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
@@ -7229,7 +7247,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     project(proj.set(c.x, gateY(c), c.z))
     const gm = $('#gmark')
     const gd = Math.hypot(c.x - player.pos.x, c.z - player.pos.z)
-    const gon = !me.finished && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95 && gd > 150
+    // (RE-ENTRY's finish inside its last 4 km: no diamond — it sat on the runway's threshold, the arch already the target.)
+    const gon = !me.finished && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95 && gd > 150 && !(course.def.air?.model && me.next === race.K - 1 && gd < 4000)
     gm.style.display = gon ? 'block' : 'none'
     // …and the gate after it, smaller and fainter: where the next turn goes.
     const c2 = course.cps[Math.min(me.next + 1, course.cps.length - 1)]

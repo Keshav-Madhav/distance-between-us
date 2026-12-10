@@ -33,7 +33,9 @@ export class RaceLine {
           vec3 p = position;
           vEye = length((modelMatrix * vec4(p, 1.0)).xyz - cameraPosition);
           // (Air: the centreline, widened across its direction as seen from the eye.)
-          if (uAir > 0.5) { vec3 w = (modelMatrix * vec4(p, 1.0)).xyz; vec3 sd = normalize(cross(tng, normalize(w - cameraPosition)) + vec3(1e-5)); p += sd * side * ${AIR_HALF.toFixed(1)}; }
+          // (A constant ~5 px on screen, 1.5–45 m: at a fixed 45 m it fanned into searchlight beams near and a picket fence low
+          //  down — the art critic, round 3b.)
+          if (uAir > 0.5) { vec3 w = (modelMatrix * vec4(p, 1.0)).xyz; vec3 sd = normalize(cross(tng, normalize(w - cameraPosition)) + vec3(1e-5)); p += sd * side * clamp(length(w - cameraPosition) * 0.004, 1.5, ${AIR_HALF.toFixed(1)}); }
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -50,7 +52,7 @@ export class RaceLine {
           a *= edge * stripe * 0.85;
           // (Air: faded within ~1 km of the eye — the line where you are is hundreds of metres off you, and that near stretch
           //  swept across the screen as a huge band.)
-          if (uAir > 0.5) a *= smoothstep(250.0, 1000.0, vEye);
+          if (uAir > 0.5) a *= smoothstep(150.0, 600.0, vEye);
           if (a < 0.01) discard;
           gl_FragColor = vec4(vCol * 1.25, a);
         }`,
@@ -116,8 +118,10 @@ export class RaceLine {
     return g
   }
 
-  /** Each frame: shown (racing, switched on, this course has a line) at the player's place on the course. */
-  update(on: boolean, courseIdx: number, t: number): void {
+  /** Each frame: shown (racing, switched on, this course has a line) at the player's place on the course. (`low`: an air
+   *  race low down — ~12 km ahead, not 28: at a grazing view 28 km compressed into a fence.) */
+  update(on: boolean, courseIdx: number, t: number, low = false): void {
+    if (this.mat.uniforms.uAir.value > 0.5) this.mat.uniforms.uAhead.value = low ? 300 : AIR_AHEAD
     this.mesh.visible = on && this.id !== '' && this.want === '' && !!this.mesh.geometry.index
     this.mat.uniforms.uCur.value = courseIdx
     this.mat.uniforms.uT.value = t
