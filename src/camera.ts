@@ -208,8 +208,11 @@ export class ChaseCam {
     const spinA = this.spinA += ((p.spin > 0 ? 1 : p.recover > 0 ? 0.5 : 0) - this.spinA) * Math.min(1, dt * 4)
     // (sfx=cam: lower and closer at speed — the ground's flow nearer the lens.)
     const lowCam = SFX.has('cam') ? 1 : 0
-    const dist = this.dist.step(C.distBase + s * (0.9 - 1.9 * lowCam) + p.boost * C.distBoost * 0.6 + g * 1.6 + air * 2.5 + spinA * 7 + (p.drifting ? Math.min(2, Math.abs(dt0) * 4) : 0), dt)
-    const h = this.height.step(C.height - s * (0.25 + 1.15 * lowCam) + air * 2.2 + p.brake * 0.4 + spinA * 3.5, dt)
+    // (sfx=far: farther back and a little higher at speed — the user: farther feels faster, closer sluggish; a study of
+    //  third-person racers found the same of a higher camera at high speed.)
+    const farCam = SFX.has('far') ? 1 : 0
+    const dist = this.dist.step(C.distBase + s * (0.9 - 1.9 * lowCam + 4.5 * farCam) + p.boost * C.distBoost * 0.6 + g * 1.6 + air * 2.5 + spinA * 7 + (p.drifting ? Math.min(2, Math.abs(dt0) * 4) : 0), dt)
+    const h = this.height.step(C.height - s * (0.25 + 1.15 * lowCam - 1.6 * farCam) + air * 2.2 + p.brake * 0.4 + spinA * 3.5, dt)
     const fx = Math.sin(yaw), fz = Math.cos(yaw)
     _pos.set(at.x - fx * dist, at.y + h, at.z - fz * dist)
     // Never inside rock: walk the camera in toward the craft until it is clear.

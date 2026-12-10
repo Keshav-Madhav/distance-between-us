@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { CFG } from './config'
+import { CFG, SFX } from './config'
 import { NOISE_TEX } from './shaders'
 import { BIOME, BLACKI, STORM } from './terrain'
 
@@ -123,7 +123,8 @@ const FINAL = {
       }
 
       // Radial blur: strength grows with r², so the middle (where you aim) stays sharp.
-      float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r;
+      // (sfx=blur: a little more at the edges only, never the middle — a study found blur lowers the speed felt.)
+      float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r * ${SFX.has('blur') ? '(1.0 + 0.6 * smoothstep(0.45, 0.9, r))' : '1.0'};
       // (Cost: the old loop read 36 texels a pixel at full Retina resolution. Now the middle, where
       // there is no blur, reads 3; the edges read 8 for the blur + 2 for the fringe.)
       vec2 ca = d * uAberr * r * 2.0;
@@ -179,14 +180,15 @@ const FINAL = {
       // Speed streaks: pale spokes flowing outward at the edges of the view.
       if (uStreak > 0.004) {
         float sa = atan(da.y, da.x);
-        float lanes = 200.0;
+        // (sfx=lines: more of them and ~2.5× as fast, thinner — the user: faster, more speed cues.)
+        float lanes = ${SFX.has('lines') ? '260.0' : '200.0'};
         float lane = floor((sa / 6.2831853 + 0.5) * lanes);
         float lh = fract(sin(lane * 91.17) * 4373.13);
         float across = abs(fract((sa / 6.2831853 + 0.5) * lanes) - 0.5) * 2.0;
-        float thin = 1.0 - smoothstep(0.0, mix(0.2, 0.5, uStreak), across);
-        float run = fract(r * (1.2 + lh * 1.8) - uStreakT * (0.7 + lh) + lh * 7.0);
+        float thin = 1.0 - smoothstep(0.0, mix(0.2, 0.5, uStreak) * ${SFX.has('lines') ? '0.75' : '1.0'}, across);
+        float run = fract(r * (1.2 + lh * 1.8) * ${SFX.has('lines') ? '1.6' : '1.0'} - uStreakT * (0.7 + lh) * ${SFX.has('lines') ? '2.5' : '1.0'} + lh * 7.0);
         float dash = smoothstep(0.0, 0.06, run) * (1.0 - smoothstep(0.2 + 0.3 * lh, 0.55 + 0.3 * lh, run));
-        float on = step(1.0 - mix(0.15, 0.6, uStreak), lh);
+        float on = step(1.0 - mix(0.15, 0.6, uStreak) * ${SFX.has('lines') ? '1.4' : '1.0'}, lh);
         float edge = smoothstep(mix(0.5, 0.35, uStreak), 0.95, r);
         // (Mostly below the horizon, where the ground rushes: across the sky they were clutter.)
         edge *= mix(0.35, 1.0, smoothstep(-0.1, 0.15, -da.y));
