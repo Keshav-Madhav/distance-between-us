@@ -994,7 +994,8 @@ export const CLOUD_FOREST: CourseDef = {
   // (Each jump a level crest across the corridor, and no catch at the launch: 7 of 20 launched at NORMAL, none 120 m or
   //  more off the line, and the solved lines skipped them — the code critic, round 2. Now every racer, Mach 6–10, at any
   //  lane in ±200 m. Gate 12, in the first jump's flight where the line turns, wider: at IMPOSSIBLE 6 of 9 missed it.)
-  jumpRow: 7, sureLaunch: true, wideGates: [[60430, 420]],
+  // (Gate 15, in jump 2's flight, wider too: at IMPOSSIBLE 3–5 of 9 missed it, your autopilot too — the code critic, round 3.)
+  jumpRow: 7, sureLaunch: true, wideGates: [[60430, 420], [75675, 420]],
   whoops: [],
   padEvery: 8000,
   spireGap: () => null,

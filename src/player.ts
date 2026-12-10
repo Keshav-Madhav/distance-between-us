@@ -518,7 +518,13 @@ export class Player {
       // (FREE ROAM — `cliffs` — holds the ground harder: a crest takes half as much again to let go,
       //  and its hop is low and short, ~1.3 s at Mach 6. Driving W-only, the hover was in the air 40%
       //  of the time on hops alone.)
-      if (slope > 0.02 && (slope - slopeAhead) * hs > (LAUNCH_DV + 0.05 * hs) * (this.cliffs ? 1.5 : 1)) {
+      // (Sure-launch courses: the crest within the next step counts too — at Mach 13 a 74 m step strode over the window where
+      //  the 20–60 m look-ahead had passed the crest and the ±20 m slope was still rising, and riding over kept full speed:
+      //  jump 1 launched 81–88% of the time at Mach 13–14, 13 of 20 at IMPOSSIBLE, the IDEAL skipped it — the code critic,
+      //  round 3.)
+      let sA = slopeAhead
+      if (LAUNCH.sure) { const L = hs * dt; if (L > 40) { const n1 = this.ground(this.pos.x + ux * (L + 20), this.pos.z + uz * (L + 20)), n0 = this.ground(this.pos.x + ux * (L - 20), this.pos.z + uz * (L - 20)); sA = Math.min(sA, (n1 - n0) / 40) } }
+      if (slope > 0.02 && (slope - sA) * hs > (LAUNCH_DV + 0.05 * hs) * (this.cliffs ? 1.5 : 1)) {
         this.airborne = true
         this.airTime = 0
         // (Toned down: ~3.5 s of air at Mach 11, ~2.5 s at Mach 6.)

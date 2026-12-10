@@ -2381,9 +2381,9 @@ const cfWisps = CFOREST ? (() => {
   g.instanceCount = N
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { uT: { value: 0 } },
+    uniforms: { uT: { value: 0 }, uTop: { value: CF.ceil } },
     vertexShader: /* glsl */ `
-      attribute vec4 aS; uniform float uT; varying vec2 vQ; varying float vA; varying float vY;
+      attribute vec4 aS; uniform float uT, uTop; varying vec2 vQ; varying float vA; varying float vY;
       void main() {
         // (A tall box, 500 m, its centre 60 m under the eye, and faded toward every face: in a 150 m box, where the ground
         //  fell away below its floor the layer of wisps in front of it ended — a straight edge across the ground, and the
@@ -2393,7 +2393,10 @@ const cfWisps = CFOREST ? (() => {
         vec3 c = cameraPosition + vec3(0.0, -60.0, 0.0) + (fr - 0.5) * box;
         vec3 fe = smoothstep(vec3(0.0), vec3(0.15), fr) * (1.0 - smoothstep(vec3(0.85), vec3(1.0), fr));
         // In the slab only, and thickest in the waves' thick parts (terrain.ts cfKAt's wave by z, 600 m).
-        float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y));
+        // (Out of it as you leave its top — the wisps are for being inside the white: from just over the top, present only
+        //  where the ground fell under it, they drew the top's contour on the ridge as a hard line — and thinning over
+        //  ~180 m under the top, as the slab's own fog does now — round 3.)
+        float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(uTop - 180.0, uTop, c.y)) * (1.0 - smoothstep(uTop - 40.0, uTop + 15.0, cameraPosition.y));
         float wave = 0.5 + 0.5 * sin(c.z / 600.0);
         float band = smoothstep(46000.0, 48000.0, cameraPosition.z) * (1.0 - smoothstep(55000.0, 56500.0, cameraPosition.z));
         float d = length(c - cameraPosition);
@@ -6183,7 +6186,11 @@ function frame(now: number): void {
     heads.done(); discs?.done()
   }
   if (cfBeacons) { cfBeacons.mat.uniforms.uT.value = time; cfBeacons.pts.visible = mode === 'race' || mode === 'title' }
-  if (cfWisps) cfWisps.m.visible = camera.position.y > CF.base - 80 && camera.position.y < CF.ceil + 120
+  if (cfWisps) {
+    const cz = camera.position.z, sm = THREE.MathUtils.smoothstep
+    cfWisps.mat.uniforms.uTop.value = CF.ceil + 70 * sm(cz, 54000, 55600) * (1 - sm(cz, 57050, 57650)) - 60 * sm(cz, 57700, 58300) * (1 - sm(cz, 61500, 62500))
+    cfWisps.m.visible = camera.position.y > CF.base - 80 && camera.position.y < cfWisps.mat.uniforms.uTop.value + 20
+  }
   if (cfGlow) {
     cfGlow.points.visible = mode === 'race'
     race.racers.forEach((r, i) => {
@@ -6496,7 +6503,10 @@ function frame(now: number): void {
     // (FLASH FLOOD: the downpour builds with the river — at 0.025→0.06 it was 1–4% on a grey sky, and the speed streaks,
     //  ten times brighter, buried it: they are cut on this course, below.)
     const prog = FLOOD ? THREE.MathUtils.smoothstep(mode === 'race' ? race.clock : 0, 2, 40) : 1
-    rain.setCount(Math.round(all * (FLOOD ? 0.35 + 0.65 * prog : 1)))
+    // (CLOUD FOREST: none over the cloud's top — the air there is clear and dry; it fell through the sunrise: the code critic,
+    //  round 3.)
+    const cfDry = CFOREST ? 1 - THREE.MathUtils.smoothstep(camera.position.y, CF.ceil - 40, CF.ceil + 60) : 1
+    rain.setCount(Math.round(all * (FLOOD ? 0.35 + 0.65 * prog : 1) * cfDry))
     rain.setBase(FLOOD ? 0.06 + 0.16 * prog : 0.012)
     rain.setWide(FLOOD ? 1.6 : 1); rain.setLen(FLOOD ? 2.5 : 9, FLOOD ? 0.015 : 0.03)
     rain.setBeam(STORM ? 1 : 0)
