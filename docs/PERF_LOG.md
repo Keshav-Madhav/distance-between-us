@@ -305,3 +305,12 @@ lit pixel, at any intensity and any range.
 - **Frame (HIGH, DPR 1, frozen, 4491 old vs 5417 new):** 12 s 5.04 → 4.63 ms, 33 s 4.31 → 4.43 (noise), 48 s
   7.06 → 6.18 ms. (The hide-one-part breakdown claimed 2.4 + 1.1 ms: hiding a light also changes every program —
   measure a replacement head to head.)
+
+## 2026-12-11 — HIGH survey: the new races against the old (742a5b7, frozen at 20 s, DPR 1, 1280×720)
+
+UNDERSTORY 7.59 ms, MIST RIVER 6.69, SPRINT 4.11, CANYON 5.27 (old) — CLOUD FOREST 7.86, FLASH FLOOD 7.49, LOST CITY
+6.53, THUNDERHEAD 6.39, BLACK ICE 6.36, EJECTA 5.48, SULPHUR 5.21, GIANTS 5.06 (new). After GIANTS' noRefine and
+THUNDERHEAD's lights the new races sit with their worlds' old ones on a fast GPU (the MONSOON three within 0.3 ms of
+UNDERSTORY); none is an outlier. Their breakdowns are flat (CLOUD FOREST's biggest part, its ground's mid ring, ~1 ms of
+9.5). Left: LOW on a weak GPU (SwiftShader), which needs a quiet machine — with another session's builds running
+(load 25–35) the same-page toggles swung ±1 s and were thrown away.
