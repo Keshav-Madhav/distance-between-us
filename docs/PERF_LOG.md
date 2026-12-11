@@ -314,3 +314,15 @@ THUNDERHEAD's lights the new races sit with their worlds' old ones on a fast GPU
 UNDERSTORY); none is an outlier. Their breakdowns are flat (CLOUD FOREST's biggest part, its ground's mid ring, ~1 ms of
 9.5). Left: LOW on a weak GPU (SwiftShader), which needs a quiet machine — with another session's builds running
 (load 25–35) the same-page toggles swung ±1 s and were thrown away.
+
+## 2026-12-11 — THUNDERHEAD on LOW (SwiftShader, 960×540, frozen at 48 s): what a weak GPU pays
+Same-page toggles, alternating, medians of 3–5 (only on a quiet machine: with another session's builds running, single
+parts swung ±600 ms and the runs were thrown away). THUNDERHEAD 271 ms against UNDERSTORY ~190 at the same moment.
+Per part (THUNDERHEAD / UNDERSTORY, ms): scatter 52 / <6, canopy 50 / 29, near ground ring 44 / 28, the course's
+obstacles (spires, storm trees) 41 / 20, the storm trees' fire glow and smoke 16 / —, rain 11 / —, the map's own ground
+29 / 29. Tried and dropped:
+- The fire's light (FIRE_U) on and off at 48 s: −2.7 ms (noise; the nearest fire was ~3 km off, past its 900 m reach).
+- The map's ground at 160 m on LOW instead of 80 m (a quarter of the vertices): 215.8 vs 221.7 ms — noise; its cost is
+  not its vertices (reverted).
+Open: why THUNDERHEAD's scatter costs ~9× UNDERSTORY's at its moment (no storm rules in scatter.ts — the view, or the
+night's lift); the smoke columns' overdraw on LOW.
