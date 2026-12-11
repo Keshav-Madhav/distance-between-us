@@ -61,6 +61,9 @@ export function cfSnags(course: Course): THREE.InstancedMesh | null {
   for (let i = c.startI; i < c.finishI; i += 3) {
     const g0 = groundH(c.px[i], c.pz[i])
     if (g0 < CF.base - 40 || g0 > CF.ceil - 60) continue
+    // (None in the col past THE BREAK's lip: flown over, seen only from over the sea, their crowns stood out of it as dark
+    //  blobs — the art critic, round 4.)
+    if (c.pz[i] > 57300 && c.pz[i] < 62500) continue
     const [tx, tz] = c.tangent(i)
     for (const side of [-1, 1]) {
       if (rnd() < 0.15) continue
