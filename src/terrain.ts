@@ -60,7 +60,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
 const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '') + (COURSE_ID === 'reentry' ? '#ifndef REENTRY\n#define REENTRY\n#endif\n' : '')
-const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
+const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'ice' && COURSE_ID !== 'blackice' ? '#ifndef BI_FREE\n#define BI_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -114,7 +114,7 @@ export function riverAt(x: number, z: number): number {
     if (FF_FREE && FFR.on && r > 0) { const l = ffLocal(x, z); if (l) return r * (1 - ffCoreK(l[0], l[1])) }
     return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : r }
   // (BLACK ICE: none on its lake — its ice is its own.)
-  return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
+  return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : BI_FREE && BIR.on ? biRiverFree(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
 }
 
 /**
@@ -131,6 +131,8 @@ export const MOUND_U = {
   uLcFree: { value: 0 },
   /** FLASH FLOOD's valley in MONSOON's open world: 1 in FREE ROAM and HUNT (FFR.on). */
   uFfFree: { value: 0 },
+  /** BLACK ICE's lake in POLAR SHELF's open world: 1 in FREE ROAM and HUNT (BIR.on). */
+  uBiFree: { value: 0 },
   // VERDANT's lakes (lakeAt): the noise they are read from (set by src/shaders.ts), and how far the world's wrap has
   // shifted everything — the lakes, as the planet view, sit at the unwrapped place.
   tLakeNoise: { value: null as DataTexture | null },
@@ -787,6 +789,40 @@ export function biRidges(x: number, z: number): number {
   }
   return add
 }
+/** BLACK ICE's lake in POLAR SHELF's open world (FREE ROAM, HUNT on its other pages — docs/FREE-PLACES.md): its own frame
+ *  at BI_AT (once in each REBASE), 60 km west of the courses (AVALANCHE's massif stands 60–96 km east). */
+export const BI_FREE = BIOME === 'ice' && !BLACKI
+export const BI_AT: [number, number] = [-60000, -30000]
+export const BIR = { on: false }
+const BIR_BOX = [-11000, 11000, 0, 72000]
+function biLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, BI_AT[0] + BIR_BOX[0], BIR_BOX[1] - BIR_BOX[0]) - BI_AT[0], pz = wrapNear(z, BI_AT[1] + BIR_BOX[2], BIR_BOX[3] - BIR_BOX[2]) - BI_AT[1]
+  return px > BIR_BOX[0] && px < BIR_BOX[1] && pz > BIR_BOX[2] && pz < BIR_BOX[3] ? [px, pz] : null
+}
+/** A world point in BLACK ICE's own frame while its region is on (null off it, or off). */
+export function biLocalPt(x: number, z: number): [number, number] | null { return BI_FREE && BIR.on ? biLocal(x, z) : null }
+/** BLACK ICE's region: no river over its lake (1 − biLake in its frame). */
+function biRiverFree(x: number, z: number): number { const l = biLocal(x, z); return l ? 1 - biLake(l[0], l[1]) : 1 }
+/** BLACK ICE's region: nothing placed for the plain on the lake, its shores, or the narrows' banks. */
+export function biFreeVeto(x: number, z: number, r: number): boolean {
+  if (!BI_FREE || !BIR.on) return false
+  const l = biLocal(x, z)
+  if (!l) return false
+  const along = smooth(BI.span[0] - BI.shoreZ - 1500, BI.span[0] - BI.shoreZ, l[1]) * (1 - smooth(BI.span[1] + BI.shoreZ + 4000, BI.span[1] + BI.shoreZ + 5500, l[1]))
+  return along > 0.02 && Math.abs(l[0] - biLineX(l[1])) - r < biHalf(l[1]) + biShoreW(l[1]) + 1000
+}
+/** BLACK ICE's region in GLSL (TERRAIN_GLSL): uBiFree; biLocalG(p), p in its own frame through the wrap (x = −1e9 off it,
+ *  or off). */
+const BI_FREE_FNS = `#ifndef BI_FREE_FNS
+#define BI_FREE_FNS
+uniform float uBiFree;
+vec2 biLocalG(vec2 p) {
+  vec2 o = vec2(${(BI_AT[0] + BIR_BOX[0]).toFixed(1)}, ${(BI_AT[1] + BIR_BOX[2]).toFixed(1)}), sz = vec2(${(BIR_BOX[1] - BIR_BOX[0]).toFixed(1)}, ${(BIR_BOX[3] - BIR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${BI_AT[0].toFixed(1)}, ${BI_AT[1].toFixed(1)});
+  return (uBiFree > 0.5 && q.x > ${BIR_BOX[0].toFixed(1)} && q.x < ${BIR_BOX[1].toFixed(1)} && q.y > ${BIR_BOX[2].toFixed(1)} && q.y < ${BIR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}
+#endif
+`
 function biH(x: number, z: number, h: number): number {
   const w = biLake(x, z), nk = biNarrowK(z)
   if (nk > 0) { const hw = biHalf(z), d = Math.abs(x - biLineX(z)); h += BI.banks * nk * smooth(hw + 200, hw + 800, d) }
@@ -1042,6 +1078,7 @@ export function groundH(x: number, z: number): number {
   if (GIANTS) h += giLogs(x, z)
   if (BALLOONS) h = bvH(x, z, h)
   if (BLACKI) h = biH(x, z, h)
+  if (BI_FREE && BIR.on) { const l = biLocal(x, z); if (l) h = biH(l[0], l[1], h) }
   if (CROSSING) h = crH(x, z, h)
   if (REENTRY) h = reH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
@@ -1118,6 +1155,7 @@ export const TERRAIN_GLSL = /* glsl */ `${BIOME_DEF}
 ${CF_FREE ? CF_FREE_FNS : ''}
 ${LC_FREE ? LC_FREE_FNS : ''}
 ${FF_FREE ? FF_FREE_FNS : ''}
+${BI_FREE ? BI_FREE_FNS : ''}
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
 ${CFOREST || CF_FREE ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
@@ -1195,7 +1233,7 @@ float crAddG(vec2 p, out float damp, out vec4 look, out float wall) {
 ${REENTRY ? `// RE-ENTRY: the runway (terrain.ts reRunwayX, reH — the same).
 float reRunwayXG(float z) { return ${RE_X0.toFixed(3)} + (z - ${RE_A0.toFixed(1)}) * ${RE_DX.toExponential(6)}; }
 float reRunwayW(vec2 p) { return smoothstep(${(RE.z0 - 600).toFixed(1)}, ${RE.z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${RE.z1.toFixed(1)}, ${(RE.z1 + 600).toFixed(1)}, p.y)) * (1.0 - smoothstep(${RE.half.toFixed(1)}, ${(RE.half + 250).toFixed(1)}, abs(p.x - reRunwayXG(p.y)))); }` : ''}
-${BLACKI ? `// BLACK ICE: the lake (terrain.ts biLineX, biHalf, biLake, biRidges, biH — the same).
+${BLACKI || BI_FREE ? `// BLACK ICE: the lake (terrain.ts biLineX, biHalf, biLake, biRidges, biH — the same).
 float biLineXG(float z) { return ${BI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float biHalfG(float z) { float n = smoothstep(${BI.narrow[0].toFixed(1)}, ${BI.narrow[1].toFixed(1)}, z); return (${BI.half.toFixed(1)} + 700.0 * sin(6.2831853 * z / 13000.0 + 1.1)) * (1.0 - n) + ${BI.narrow[2].toFixed(1)} * n; }
 float biLakeG(vec2 p) {
@@ -1252,6 +1290,7 @@ float riverAt(vec2 p) {
   float m = 0.5 + 0.5 * sin(KW(4.0, -3.0) + 0.7) * cos(KW(2.0, 5.0) + 0.2);
   #if defined(BIOME_ICE)
   ${BLACKI ? `{ float r = (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m); if (r > 0.0) r *= 1.0 - biLakeG(p); return r; }` : ''}
+  ${BI_FREE ? `{ float r = (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m); if (r > 0.0) { vec2 bq = biLocalG(p); if (bq.x > -1e8) r *= 1.0 - biLakeG(bq); } return r; }` : ''}
   return (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m);
   #elif defined(BIOME_LAVA)
   return (1.0 - smoothstep(0.04, 0.36, abs(c))) * smoothstep(0.25, 0.5, m)${SULPH ? ' * smoothstep(1.05, 1.25, suTG(p))' : ''};
@@ -1431,6 +1470,14 @@ float provAt(vec2 p) {
   return uProvA.x + uProvA.y * d.x + uProvA.z * d.y + uProvA.w * d.x * d.x + uProvB.x * d.y * d.y + uProvB.y * d.x * d.y;
 }
 ${CITY ? CITY_GLSL : ''}
+${BLACKI || BI_FREE ? `// BLACK ICE's lake: p in its own frame.
+float biHG(vec2 p, float h) {
+    // BLACK ICE's lake, the narrows' banks, the pressure ridges (the JS biH).
+    float w = biLakeG(p), nk = biNarrowKG(p.y);
+    if (nk > 0.0) { float hw = biHalfG(p.y); h += ${BI.banks.toFixed(1)} * nk * smoothstep(hw + 200.0, hw + 800.0, abs(p.x - biLineXG(p.y))); }
+    h = h + (${BI.level.toFixed(1)} - h) * w + biRidgesG(p);
+  return h;
+}` : ''}
 ${FLOOD || FF_FREE ? `// FLASH FLOOD's valley: p in its own frame.
 float ffHG(vec2 p, float h) {
     // FLASH FLOOD's valley (the JS groundH's floodValleyH, term for term), over its span only (floodSpan: none where the
@@ -1514,12 +1561,10 @@ ${CROSSING ? `{
     float add = crAddG(p, damp, look, wall);
     h = h * (1.0 - 0.75 * damp) + add;
   }` : ''}
-${BLACKI ? `{
-    // BLACK ICE's lake, the narrows' banks, the pressure ridges (the JS biH).
-    float w = biLakeG(p), nk = biNarrowKG(p.y);
-    if (nk > 0.0) { float hw = biHalfG(p.y); h += ${BI.banks.toFixed(1)} * nk * smoothstep(hw + 200.0, hw + 800.0, abs(p.x - biLineXG(p.y))); }
-    h = h + (${BI.level.toFixed(1)} - h) * w + biRidgesG(p);
-  }` : ''}
+${BLACKI ? `
+  h = biHG(p, h);` : ''}${BI_FREE ? `
+  // …and in POLAR SHELF's open world, in its own frame (the JS biLocal).
+  { vec2 bq = biLocalG(p); if (bq.x > -1e8) h = biHG(bq, h); }` : ''}
 ${SULPH ? `{
     // SULPHUR SPRINGS' basin and its lakes (the JS suH).
     float t = suTG(p);

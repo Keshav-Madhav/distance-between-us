@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BI, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -823,6 +823,14 @@ vec3 floodRefl(vec3 w, vec3 fallback, vec2 off) {
 }
 `
 const BI_GROUND = /* glsl */ `
+#ifndef BLACKI
+// (In POLAR SHELF's open world the lake has no storm and no cracks (docs/FREE-PLACES.md): a steady glow in the ice for its
+//  bubbles and old cracks — the polar aurora over it, stronger in the dark (at 0 the ice was a featureless dark plane).)
+const vec4 uBiStorm = vec4(0.45, 0.0, 0.0, 0.0);
+const vec3 uBiAur = vec3(0.012, 0.06, 0.035) * (1.0 - 0.7 * DAYK);
+// (The ice sets the storm's corona share round its reflection; the polar aurora here has none: unused.)
+float gCorK = 1.0;
+#endif
 uniform sampler2D tCityRefl;
 uniform mat4 uCityReflM;
 uniform float uCityReflOn;
@@ -1115,7 +1123,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       uniform vec4 uCrater;
       ${SPACE_FN}
       ${CITY ? CITY_GROUND : ''}
-      ${BLACKI ? BI_GROUND : ''}
+      ${BLACKI || BI_FREE ? BI_GROUND : ''}
       ${FLOOD ? FLOOD_GROUND : ''}
       // The coordinate along an upright face (m), from four upright planes 45 degrees apart — the one the face
       // is most nearly in mostly, each pointed the same way along it. (From two planes, on a face turned half-way
@@ -2138,20 +2146,27 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #ifdef REENTRY
         col += vec3(3.0, 2.2, 1.1) * reLights * (1.0 - smoothstep(4000.0, 12000.0, length(vW - cameraPosition)));
         #endif
+        #if defined(BLACKI) || defined(BI_FREE)
+        // (In POLAR SHELF's open world, the lake in its own frame — docs/FREE-PLACES.md.)
         #ifdef BLACKI
+        vec2 biP = p;
+        #else
+        vec2 biP = biLocalG(p);
+        #endif
+        if (biP.x > -1e8)
         {
           // BLACK ICE (docs/BLACKICE.md): the aurora's light on everything here — the snow green under it.
           col += alb * uBiAur * (0.3 + 0.7 * max(n.y, 0.0));
           // The narrows' banks: dark granite where it is steep, snow caught in streaks down it.
-          { float st = smoothstep(0.95, 0.78, n.y) * (1.0 - smoothstep(0.55, 0.72, fbmT(vec2(p.x + p.y, vH * 7.0) * 0.004 + 3.0)));
+          { float st = smoothstep(0.95, 0.78, n.y) * (1.0 - smoothstep(0.55, 0.72, fbmT(vec2(biP.x + biP.y, vH * 7.0) * 0.004 + 3.0)));
             col *= 1.0 - 0.86 * st; }
           // The lake: clear black ice — a window under you, a mirror toward the horizon (Fresnel), bubbles frozen at every
           // depth, old cracks slanting down into it, the ringing cracks running through it now, the field's scratches.
           // (The ridges are ice too — shoved up into plates; shaded as snow they read as pale causeways: the art critic.)
           // (Only near a ridge: on every pixel of the lake its exps cost LOW ~0.1 ms.)
-          float rdg = ${BI.ridges.map(([rz]) => `abs(p.y - ${rz.toFixed(1)}) < 1300.0`).join(' || ')} ? biRidgesG(p) : 0.0;
-          float latL = p.x - biLineXG(p.y);
-          float lk = biLakeG(p) * (1.0 - smoothstep(${(BI.level + 0.4).toFixed(2)}, ${(BI.level + 2.5).toFixed(2)}, vH - max(rdg, 0.0)));
+          float rdg = ${BI.ridges.map(([rz]) => `abs(biP.y - ${rz.toFixed(1)}) < 1300.0`).join(' || ')} ? biRidgesG(biP) : 0.0;
+          float latL = biP.x - biLineXG(biP.y);
+          float lk = biLakeG(biP) * (1.0 - smoothstep(${(BI.level + 0.4).toFixed(2)}, ${(BI.level + 2.5).toFixed(2)}, vH - max(rdg, 0.0)));
           if (lk > 0.002) {
             vec3 toP = vW - cameraPosition;
             float dist = length(toP);
@@ -2159,7 +2174,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float cosI = clamp(-V.y, 0.0, 1.0);
             // (Not a perfect plane: frozen as the wind left it, long low swells — the mirror wavers with them, and the
             //  aurora in it breaks into streaks; a perfect mirror read as green glass.)
-            vec2 sw = vec2(fbmT(p * 0.0045 + 1.7), fbmT(p * 0.0045 + 6.1)) - 0.5 + (vec2(fbmT(p * 0.031 + 3.3), fbmT(p * 0.031 + 8.4)) - 0.5) * 0.4;
+            vec2 sw = vec2(fbmT(biP * 0.0045 + 1.7), fbmT(biP * 0.0045 + 6.1)) - 0.5 + (vec2(fbmT(biP * 0.031 + 3.3), fbmT(biP * 0.031 + 8.4)) - 0.5) * 0.4;
             vec3 Ns = normalize(vec3(sw.x * 0.05, 1.0, sw.y * 0.05));
             // On a ridge: upended plates, each its own tilt (18 m cells), seams between them.
             float rk = smoothstep(2.0, 8.0, rdg);
@@ -2167,7 +2182,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             //  tier — the art critic, round 2.)
             vec2 pc = vec2(0.0); float seam = 0.0, seamUp = 1.0;
             if (rk > 0.0) {
-              vec2 g0 = floor(p / 24.0), f0 = fract(p / 24.0); float d1 = 9.0, d2 = 9.0; pc = g0;
+              vec2 g0 = floor(biP / 24.0), f0 = fract(biP / 24.0); float d1 = 9.0, d2 = 9.0; pc = g0;
               vec2 rv1 = vec2(0.0), rv2 = vec2(0.0);
               for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
                 vec2 o = vec2(float(i), float(j)), cc = g0 + o, rv = o + vec2(hash12(cc), hash12(cc + 5.3)) - f0;
@@ -2196,7 +2211,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             vec3 sky = biMirror(vW + vec3(Ns.x, 0.0, Ns.z) * 40.0, skyColor(R) + auR * 0.8, smoothstep(0.1, 0.3, fr));
             vec3 T = refract(V, vec3(0.0, 1.0, 0.0), 0.763);
             vec2 slope = T.xz / max(-T.y, 0.08);
-            float fp = max(length(fwidth(p)), 0.01);
+            float fp = max(length(fwidth(biP)), 0.01);
             // (Past a ridge, its lead: open black water — no bubbles, no cracks.)
             float open = smoothstep(${(BI.level - 0.6).toFixed(2)}, ${(BI.level - 3.0).toFixed(2)}, vH);
             // What lights a bubble or a crack: the aurora, and the faint cold night.
@@ -2205,13 +2220,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             vec3 lit = vec3(0.32, 0.4, 0.44) * (uBiStorm.x * (1.0 + uBiStorm.z)) * 0.5 + uBiAur * 0.6 + vec3(0.03, 0.04, 0.06);
             vec3 under = vec3(0.003, 0.009, 0.011) + uBiAur * 0.04;
             // (Near ones faded at speed: at 50–100 m a frame no disc survives from one frame to the next — sparkle.)
-            under += lit * biBubbles(p, slope, fp, full ? 4 : 1) * 0.6 * (1.0 - open) * (1.0 - rk) * mix(1.0, smoothstep(50.0, 180.0, dist), uSpeed);
+            under += lit * biBubbles(biP, slope, fp, full ? 4 : 1) * 0.6 * (1.0 - open) * (1.0 - rk) * mix(1.0, smoothstep(50.0, 180.0, dist), uSpeed);
             // The old cracks: white sheets slanting into the ice — where the view ray crosses the crack's plane between the
             // surface and 5 m down (the sign of the same field at the two depths flips), a translucent sheet as wide as the
             // parallax; its edge at the surface brighter. (Two depths drawn as lines were a faint double line.)
             // (1.5 m down, antialiased, the near ones faded at speed: 5 m, near the camera they were 30–60 px white ribbons with
             //  staircase edges — roads, plastic strips — round 2.)
-            vec2 q0 = p + slope * 0.3, q1 = p + slope * 1.5 + vec2(0.8, 0.0);
+            vec2 q0 = biP + slope * 0.3, q1 = biP + slope * 1.5 + vec2(0.8, 0.0);
             float s0 = fbmT(q0 * 0.0016 + 3.0) - 0.5, w0 = max(fwidth(s0), 1e-5);
             float cmask = smoothstep(0.42, 0.58, fbmT(q0 * 0.00045 + 9.0));
             float edge = 1.0 - smoothstep(w0 * 0.6, w0 * 1.6, abs(s0));
@@ -2238,7 +2253,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               if (b.x <= 0.0) continue;
               float age = uBiStorm.w - a.w;
               if (age < 0.0) continue;
-              vec2 dir = vec2(sin(a.z), cos(a.z)), rel = p - a.xy;
+              vec2 dir = vec2(sin(a.z), cos(a.z)), rel = biP - a.xy;
               float u = dot(rel, dir), run = age * b.y, front = min(run, b.x);
               if (u < -120.0 || u > front + 300.0) continue;
               // (Straight runs that kink every ~170 m, a little jitter — sines meandered: rivers and roads, the art critic. The
@@ -2277,11 +2292,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // (Never past 1 — past it, under bloom, a crack burned white — and dimmer far off.)
             ring = min(ring, 1.0) * (1.0 - 0.5 * smoothstep(1000.0, 3000.0, dist));
             // The worn line: the field's wash scours pale scratches along it.
-            vec2 tuvB = (p - uTrackBox.xy) / uTrackBox.zw;
+            vec2 tuvB = (biP - uTrackBox.xy) / uTrackBox.zw;
             float wrB = (uTrackOn > 0.01 && tuvB.x > 0.0 && tuvB.y > 0.0 && tuvB.x < 1.0 && tuvB.y < 1.0) ? texture2D(tTrack, tuvB).r : 0.0;
             // (Few, thin, near and dim: dozens of 2–4 m lanes out to 1.5 km made radial warp-speed bars over two-thirds of the
             //  lake frames and buried the mirror — round 2.)
-            float scr = smoothstep(0.76, 0.84, fbmT(vec2(latL * 1.2, p.y * 0.0025) + 7.0)) * smoothstep(0.3, 0.8, wrB) * (1.0 - smoothstep(100.0, 600.0, dist)) * clamp(0.6 / max(fwidth(latL * 1.2) * 3.0, 1e-3), 0.0, 1.0);
+            float scr = smoothstep(0.76, 0.84, fbmT(vec2(latL * 1.2, biP.y * 0.0025) + 7.0)) * smoothstep(0.3, 0.8, wrB) * (1.0 - smoothstep(100.0, 600.0, dist)) * clamp(0.6 / max(fwidth(latL * 1.2) * 3.0, 1e-3), 0.0, 1.0);
             vec3 ice = under * (1.0 - fr) + sky * fr + vec3(0.55, 0.95, 1.0) * ring + lit * scr * 0.12;
             // A ridge's plates: thick blue ice, its seams snow-dusted and dim.
             // (Dark glassy plates whose look is their own mirror, seams white fractures: lit flat pale blue under the storm the
@@ -2292,7 +2307,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               ice = mix(ice, mix(plate, mix(vec3(0.02, 0.04, 0.06), vec3(0.8, 0.88, 0.96) * lit * 0.55, seamUp), seam * 0.6), rk); }
             // Wind-blown snow over it in thin streaks across the wind, off the line (the field's wash has swept it): matte, lit
             // as snow. (Blobs 300–900 m across, teal in the aurora's light, filled the whole lower screen as the line crossed one.)
-            float sn = smoothstep(0.66, 0.74, fbmT(vec2(p.x * 0.0011 + p.y * 0.0004, (p.y * 0.0035 - p.x * 0.0009) * 6.0) + 4.0)) * (1.0 - open) * mix(0.3, 1.0, smoothstep(150.0, 450.0, abs(latL))) * (1.0 - rk); // (a few across the line too: on the swept ice nothing near moved past — round 5)
+            float sn = smoothstep(0.66, 0.74, fbmT(vec2(biP.x * 0.0011 + biP.y * 0.0004, (biP.y * 0.0035 - biP.x * 0.0009) * 6.0) + 4.0)) * (1.0 - open) * mix(0.3, 1.0, smoothstep(150.0, 450.0, abs(latL))) * (1.0 - rk); // (a few across the line too: on the swept ice nothing near moved past — round 5)
             ice = mix(ice, vec3(0.8, 0.85, 0.95) * (MOONFILL + skyColor(vec3(0.0, 1.0, 0.0)) * 0.5 + uBiAur * 0.7), sn * 0.6);
             col = mix(col, ice, lk);
           }

@@ -72,3 +72,15 @@ only (the races there were laid without it), landforms vetoed where it stands.
   off outside a race, so its valley there is forested with only the channel wet.
 - **Not brought:** its downpour and darker sky (the page's weather), the mirror pass, the floating debris (floodprops),
   the water's drag in FREE ROAM (LOST CITY's swamp neither).
+
+## BLACK ICE in POLAR SHELF
+- **Frame:** `BI_AT` = (−60 km, −30 km): west of the ice courses (their lines span x −15…14 km; BLUE HOLLOW's gorge near
+  them) — AVALANCHE's massif stands 60–96 km east. The box x ±11 km, z 0…72 km in its frame.
+- **Phase 1 (2026-12-11):** the lake, the narrows' banks and the pressure ridges (`biH` / `biHG`, its page's GLSL block now
+  one function) in its frame; the ice — its page's whole block, run on the lake's own coordinates (`biP`) — with no
+  storm, no cracks and no mirror pass: a steady glow in place of the storm's light (`uBiStorm`, `uBiAur` constants), so
+  its bubbles and old cracks show; nothing on the ice (scatter), no river over it, landforms vetoed to the shores' edge
+  + 1 km. FROSTLINE's FREE ROAM: a dark ice mirror under the polar aurora, the ridge's plates a band across it, the
+  narrows' snowy banks; bubbles at 3 m; no errors (a first build missed `gCorK`, the storm's corona share — declared).
+- **Not brought:** its night and storm (the page's sky), the race's cracks, the mirror pass, the slabs heaped on the
+  ridges and the islets (blackice.ts) — phase 2 if wanted.
