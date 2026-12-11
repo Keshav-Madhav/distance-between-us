@@ -308,7 +308,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           c += vec3(1.0, 0.2, 0.55) * 0.5 * exp(-max(br - R, 0.0) * 8.0) * uCityBay * step(-0.01, d.y);
         }
         #endif
-        #ifdef CFOREST
+        #if defined(CFOREST) || defined(CF_FREE)
         // CLOUD FOREST's cloud: the slab along this ray from the camera (to the sky: as far as it goes) — from under it a
         // grey overcast, the sun gone; from above it, below the horizon, the cloud sea.
         {
@@ -332,9 +332,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           // In it, looking up: the cloud's full depth and more near its top — no waves on those rays. (Through the thin parts of
           //  the moss forest's waves the sun's disc, the cirrus and blue sky showed 150–250 m under the top: the reveal spent
           //  before the break — round 2. The waves stay on the near-level rays: the walls.)
-          float kRay = cfKAt(cameraPosition.z + d.z * min(L, 60000.0));
+          float kRay = cfKAt(cfCamL().z + d.z * min(L, 60000.0));
           if (y >= ${CF.base.toFixed(1)} && y <= top && d.y > 0.05) { kRay = (1.0 + 2.5 * cfLipK()) / 340.0; L += 400.0 * (1.0 - smoothstep(top - 40.0, top, y)); }
-          c = mix(c, cc, 1.0 - exp(-L * kRay));
+          c = mix(c, cc, (1.0 - exp(-L * kRay)) * cfRegW(cameraPosition));
         }
         #endif
         // (In space mode only the sky above the horizon: below it the planet shows, not a painted ground.)
@@ -481,12 +481,12 @@ function mountains(): THREE.Mesh {
         haze = haze * 0.7 + 0.35 + (1.0 - smoothstep(0.0, 0.6, v)) * 0.3; // the range's foot lost in the mist
         #endif
         c = mix(c, sky, clamp(haze, 0.0, 0.96));
-        #ifdef CFOREST
+        #if defined(CFOREST) || defined(CF_FREE)
         // Through CLOUD FOREST's cloud too: from inside it the ranges showed round the horizon, gold-hazed, through the
         // white; from over it their feet are in the cloud sea, their summits out of it.
         {
           vec3 wp = vec3(cameraPosition.x + vDir.x, vDir.y, cameraPosition.z + vDir.z);
-          c = mix(c, cfCloudCol(cameraPosition.y, normalize(wp - cameraPosition)), 1.0 - exp(-cfDepth(wp) * cfKAt(wp.z)));
+          c = mix(c, cfCloudCol(cameraPosition.y, normalize(wp - cameraPosition)), (1.0 - exp(-cfDepth(wp) * cfKAt(cfLZ(wp)))) * cfRegW(cameraPosition));
         }
         #endif
         gl_FragColor = vec4(c, 1.0);

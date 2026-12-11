@@ -60,7 +60,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
 const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '') + (COURSE_ID === 'reentry' ? '#ifndef REENTRY\n#define REENTRY\n#endif\n' : '')
-const BIOME_DEF = NIGHT_DEF + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
+const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -435,6 +435,24 @@ export const CFOREST = COURSE_ID === 'cloudforest'
 export const CF_FREE = BIOME === 'jungle' && !CFOREST
 export const CF_AT: [number, number] = [96000, -12000]
 export const CFR = { on: false }
+/** CLOUD FOREST's region in GLSL (TERRAIN_GLSL and SKY_GLSL both, guarded): uCfFree; cfLocalG(p), p in its own frame
+ *  through the wrap (x = −1e9 off it); cfCamL(), the camera there; cfRegW(w), how much a world point is in it (soft over
+ *  its last 3 km), × uCfFree. */
+const CF_FREE_FNS = `#ifndef CF_FREE_FNS
+#define CF_FREE_FNS
+uniform float uCfFree;
+vec2 cfLocalG(vec2 p) {
+  vec2 o = vec2(${(96000 - 30000).toFixed(1)}, ${(-12000 - 20000).toFixed(1)}), sz = vec2(62000.0, 155000.0);
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(96000.0, -12000.0);
+  return (q.x > -30000.0 && q.x < 32000.0 && q.y > -20000.0 && q.y < 135000.0) ? q : vec2(-1e9);
+}
+vec3 cfCamL() { vec2 q = cfLocalG(cameraPosition.xz); return vec3(q.x, cameraPosition.y, q.y); }
+float cfRegW(vec3 w) {
+  vec2 q = cfLocalG(w.xz);
+  if (q.x < -1e8) return 0.0;
+  return uCfFree * smoothstep(-30000.0, -27000.0, q.x) * (1.0 - smoothstep(29000.0, 32000.0, q.x)) * smoothstep(-20000.0, -17000.0, q.y) * (1.0 - smoothstep(132000.0, 135000.0, q.y));
+}
+#endif`
 /** CLOUD FOREST's region: a world point in its own frame (CF_AT), or null off it. */
 const CFR_BOX = [-30000, 32000, -20000, 135000]
 function cfLocal(x: number, z: number): [number, number] | null {
@@ -999,13 +1017,7 @@ export const TERRAIN_GLSL = /* glsl */ `${BIOME_DEF}
 #ifndef TAU
 #define TAU 6.283185307
 #endif
-${CF_FREE ? `uniform float uCfFree;
-// CLOUD FOREST's region in MONSOON's open world: p in its own frame (the world repeating every REBASE), or x = -1e9 off it.
-vec2 cfLocalG(vec2 p) {
-  vec2 o = vec2(${(CF_AT[0] + CFR_BOX[0]).toFixed(1)}, ${(CF_AT[1] + CFR_BOX[2]).toFixed(1)}), sz = vec2(${(CFR_BOX[1] - CFR_BOX[0]).toFixed(1)}, ${(CFR_BOX[3] - CFR_BOX[2]).toFixed(1)});
-  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${CF_AT[0].toFixed(1)}, ${CF_AT[1].toFixed(1)});
-  return (q.x > ${CFR_BOX[0].toFixed(1)} && q.x < ${CFR_BOX[1].toFixed(1)} && q.y > ${CFR_BOX[2].toFixed(1)} && q.y < ${CFR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
-}` : ''}
+${CF_FREE ? CF_FREE_FNS : ''}
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
 ${CFOREST || CF_FREE ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
@@ -1650,6 +1662,10 @@ export const REENTRY_ORBIT_SUN: number[] = (() => { const v = [-0.42, 0.22, 0.88
 
 /** GLSL: skyColor(dir) and applyFog(col, worldPos). Needs cameraPosition. */
 export const SKY_GLSL = /* glsl */ `${BIOME_DEF}
+${CF_FREE ? CF_FREE_FNS : `#ifdef CFOREST
+vec3 cfCamL() { return cameraPosition; }
+float cfRegW(vec3 w) { return 1.0; }
+#endif`}
 const vec3 SKY_ZENITH = ${v3(SKY.zenith)};
 const vec3 SKY_HORIZON = ${v3(SKY.horizon)};
 const vec3 SKY_HAZE = ${v3(SKY.haze)};
@@ -1805,10 +1821,10 @@ vec3 skyColor(vec3 d) {
   // stand out the more (the ambient, the haze and the sky all take it).
   c = mix(c, vec3(0.15, 0.06, 0.035) * (0.75 + 0.5 * clamp(up, 0.0, 1.0)), uEjDark);
   #endif
-  #ifdef CFOREST
+  #if defined(CFOREST) || defined(CF_FREE)
   // CLOUD FOREST: under the cloud the whole sky is its grey underside — the haze, the valley mist and the ground's
   // skylight take it. (The clear dawn, gold toward the sun, was lighting the river floor's mist — the critics.)
-  c = mix(c, mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0)), 1.0 - smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.ceil - 40).toFixed(1)}, cameraPosition.y));
+  c = mix(c, mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0)), 1.0 - smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.ceil - 40).toFixed(1)}, cameraPosition.y) * cfRegW(cameraPosition));
   #endif
   return c * 1.3;
 }
@@ -1858,26 +1874,34 @@ uniform float uSunK;
 #define SUNK mix(uSunK, 1.0, uMapView)
 #endif
 #endif
-#ifdef CFOREST
+#if defined(CFOREST) || defined(CF_FREE)
 // CLOUD FOREST's cloud: a slab ${CF.base}–${CF.ceil} m. Its density (1/m) by where the camera is along the course: in the moss
 // forest (km 47–58) it thins and thickens in waves — sky, then white again.
 // THE BREAK: over the bench before the lip the cloud swells — its top ~70 m higher, three times as thick — so you are in
 // solid white until the lip and out of it into the sun as you leave it. (By the camera's place along the course: the
 // swell goes with you, and behind you the top is level again. From 30 m under a level top the sky showed through.)
-float cfLipK() { float z = cameraPosition.z; return smoothstep(54000.0, 55600.0, z) * (1.0 - smoothstep(57050.0, 57650.0, z)); }
+float cfLipK() { float z = cfCamL().z; return smoothstep(54000.0, 55600.0, z) * (1.0 - smoothstep(57050.0, 57650.0, z)); }
 // Past the lip the top drops ~60 m (over the col to the summit's foot): the field, airborne off the lip, flies out over the
 // sea 60–80 m up, not skimming a cream floor 7–18 m under it (round 2).
 float cfDropK(float z) { return smoothstep(57700.0, 58300.0, z) * (1.0 - smoothstep(61500.0, 62500.0, z)); }
-float cfCeil() { return ${CF.ceil.toFixed(1)} + 70.0 * cfLipK() - 60.0 * cfDropK(cameraPosition.z); }
+float cfCeil() { return ${CF.ceil.toFixed(1)} + 70.0 * cfLipK() - 60.0 * cfDropK(cfCamL().z); }
 // (The moss forest's waves stand along the course — the density by the sample's z, averaged along the ray from the
 //  camera: walls of white you fly into and out of, ~1 s apart. By the camera's z alone the whole screen faded in and out,
 //  every ~3 s — the art critic.)
 float cfKAt(float z1) {
-  float z = cameraPosition.z, dz = z1 - z;
+  float z = cfCamL().z, dz = z1 - z;
   float wv = abs(dz) > 1.0 ? 600.0 * (cos(z / 600.0) - cos(z1 / 600.0)) / dz : sin(z / 600.0);
   return mix(1.0, 0.35 + 0.65 * (0.5 + 0.5 * wv), smoothstep(46000.0, 48000.0, z) * (1.0 - smoothstep(55000.0, 56500.0, z))) * (1.0 + 2.5 * cfLipK()) / 340.0;
 }
-float cfK() { return cfKAt(cameraPosition.z); }
+float cfK() { return cfKAt(cfCamL().z); }
+/** A world point's z in CLOUD FOREST's frame (its own page: the point's). */
+float cfLZ(vec3 w) {
+#ifdef CF_FREE
+  return cfLocalG(w.xz).y;
+#else
+  return w.z;
+#endif
+}
 // The cloud's colour as seen from a camera at height y looking along d: its grey base from under it, white inside, its
 // sunlit top from above (gold toward the low sun).
 vec3 cfCloudCol(float y, vec3 d) {
@@ -1932,10 +1956,10 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   float mist = (1.0 - exp(-dist * 0.00042)) * (1.0 - smoothstep(10.0, 200.0, wpos.y)) * (1.0 - uMapView);
   f = max(f, mist * 0.92);
   #endif
-  #ifdef CFOREST
+  #if defined(CFOREST) || defined(CF_FREE)
   // (Over the cloud the air is clear and dry: the sea and the peaks above the top mostly out of the haze within ~15 km —
   //  round 2.)
-  f *= mix(1.0, 0.3 + 0.7 * smoothstep(15000.0, 40000.0, dist), smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, cameraPosition.y) * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil - 20).toFixed(1)}, wpos.y));
+  f *= mix(1.0, 0.3 + 0.7 * smoothstep(15000.0, 40000.0, dist), smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, cameraPosition.y) * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil - 20).toFixed(1)}, wpos.y) * cfRegW(cameraPosition));
   #endif
   vec3 res = mix(col, skyColor(d / max(dist, 1e-3)), clamp(f, 0.0, 1.0));
   #ifdef BALLOONS
@@ -1982,9 +2006,11 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     }
   }
   #endif
-  #ifdef CFOREST
+  #if defined(CFOREST) || defined(CF_FREE)
   // (Not on the minimap: from 4 km up the whole course lies under the slab.)
-  res = mix(res, cfCloudCol(cameraPosition.y, d / max(dist, 1e-3)), (1.0 - exp(-cfDepth(wpos) * cfKAt(wpos.z))) * (1.0 - uMapView));
+  // (In MONSOON's open world, only in CLOUD FOREST's region: by the point's place or the camera's — the camera in the white
+  //  sees everything white.)
+  res = mix(res, cfCloudCol(cameraPosition.y, d / max(dist, 1e-3)), (1.0 - exp(-cfDepth(wpos) * cfKAt(cfLZ(wpos)))) * (1.0 - uMapView) * max(cfRegW(wpos), cfRegW(cameraPosition)));
   #endif
   return res;
 }

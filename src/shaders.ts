@@ -128,6 +128,8 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
     //  boulders, trees, towers — under the slab's fog and MONSOON's mist, the code critic.)
     s.uniforms.uMapView = MOUND_U.uMapView
     if ('uSunK' in MOUND_U) (s.uniforms as Record<string, unknown>).uSunK = (MOUND_U as Record<string, unknown>).uSunK
+    // (CLOUD FOREST's region in MONSOON's open world: its cloud's fog on every patched thing in it.)
+    ;(s.uniforms as Record<string, unknown>).uCfFree = MOUND_U.uCfFree
     ;(s.uniforms as Record<string, unknown>).uEjDark = MOUND_U.uEjDark
     if (opts.strata) { s.uniforms.tRock = TEX.tRock; s.uniforms.tSand = TEX.tSand }
     if (opts.aur) s.uniforms.uAurT = opts.aur
