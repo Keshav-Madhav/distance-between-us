@@ -26,7 +26,8 @@ export class CityMirror {
   on = false
 
   /** planeY: the mirror's height (the street's 0; BLACK ICE's lake level; FLASH FLOOD's water under the camera, each frame). */
-  constructor(public planeY = 0) { this.cam.layers.set(CITY_LAYER); this.cam.layers.enable(0) }
+  /** samples: multisampled (BLACK ICE: the gates' posts mirrored were notched columns, the brightest thing in the ice). */
+  constructor(public planeY = 0, private readonly samples = 0) { this.cam.layers.set(CITY_LAYER); this.cam.layers.enable(0) }
 
   setOn(on: boolean): void {
     this.on = on
@@ -50,7 +51,7 @@ export class CityMirror {
     if (!this.rt || this.rt.width !== w || this.rt.height !== h) {
       this.rt?.dispose()
       // (Mipmapped: the street's roughness reads it blurred by a level — five taps alone showed stacked copies.)
-      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
+      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: this.samples })
       CITY_REFL_U.tCityRefl.value = this.rt.texture
     }
     // The camera mirrored in the plane y = planeY.

@@ -1035,7 +1035,7 @@ scene.add(course.group)
 /** RACING LINE (settings): the fastest line found for this course, on the ground ahead. */
 const raceLine = new RaceLine()
 /** YAKOU's street mirror (null on every other world). */
-const cityMirror = world.city ? new CityMirror() : BLACKI ? new CityMirror(BI.level) : FLOOD ? new CityMirror(0) : null
+const cityMirror = world.city ? new CityMirror() : BLACKI ? new CityMirror(BI.level, 4) : FLOOD ? new CityMirror(0) : null
 /** YAKOU (a proof of concept, 2026-12-06 — the player: "try blurring so that racing maybe a little easier"): the speed
  *  blur stronger and nearer the middle, the busy neon either side smeared, the road ahead sharp. ?cityblur=0: off. */
 const CITY_BLUR = BIOME === 'city' && params.get('cityblur') !== '0' ? 2.2 : 1
@@ -6013,13 +6013,14 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       // (BLACK ICE: ice dust as thin pale streaks low over the ice at the sides, drawn by their motion past the camera — soft
       //  1–5 m puffs were pale snowball bokeh on the black mirror (round 3), and made small and faint nothing moved past on
       //  the open ice at all (round 4).)
+      // (Nearer, a little wider, all of them: half as many, 8–40 m out and 0.14 m thin, the floor's flow stayed 2.5 against
+      //  the shore's 4+ — round 5.)
       if (BLACKI) {
-        if (i % 2) continue
-        const sd2 = (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 32)
-        e.x = tmp.x + p.fwd.x * ahead + p.right.x * sd2; e.z = tmp.z + p.fwd.z * ahead + p.right.z * sd2; e.y = groundH(e.x, e.z) + 0.5 + Math.random() * 2.5
-        e.life = 0.6; e.size0 = 0.14 + Math.random() * 0.08; e.size1 = e.size0
+        const ah = 25 + Math.random() * 140, sd2 = (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 26)
+        e.x = tmp.x + p.fwd.x * ah + p.right.x * sd2; e.z = tmp.z + p.fwd.z * ah + p.right.z * sd2; e.y = groundH(e.x, e.z) + 0.3 + Math.random() * 1.8
+        e.life = 0.4; e.size0 = 0.26 + Math.random() * 0.12; e.size1 = e.size0
         const kk = Math.min(1, (p.mach - 0.8) / 3)
-        e.r = 0.55 * kk; e.g = 0.75 * kk; e.b = 0.9 * kk; e.a = 0.15 + Math.random() * 0.15; e.streak = 2
+        e.r = 0.6 * kk; e.g = 0.8 * kk; e.b = 0.95 * kk; e.a = 0.3 + Math.random() * 0.15; e.streak = 2
         fx.glow.emit(e); continue
       }
       fx.smoke.emit(e)
@@ -6622,7 +6623,9 @@ function frame(now: number): void {
       if (dC > 4000 || dC < 450) continue
       const e = resetE(), sz = 8 + Math.random() * 6
       e.x = tx + (Math.random() - 0.5) * 20; e.y = BI.level + sz * 0.5; e.z = tz + (Math.random() - 0.5) * 20
-      e.vy = 40 + Math.random() * 40; e.life = 0.35 + Math.random() * 0.25; e.size0 = sz; e.size1 = sz * 0.4
+      // (Streaks along the crack, not puffs: 8–14 m dots 20 a second, the crossing crack read as a point — round 5.)
+      e.vy = 10 + Math.random() * 15; e.vx = Math.sin(c.ang) * 300; e.vz = Math.cos(c.ang) * 300; e.drag = 3; e.streak = 1
+      e.life = 0.35 + Math.random() * 0.25; e.size0 = sz; e.size1 = sz * 0.4
       e.r = 0.55; e.g = 0.9; e.b = 1.0; e.a = 0.7
       fx.glow.emit(e)
     }

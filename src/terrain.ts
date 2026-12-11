@@ -1688,19 +1688,22 @@ vec3 aurora(vec3 d) {
     if (cz > 0.2) {
       vec3 e1 = normalize(cross(mz, vec3(1.0, 0.0, 0.0))), e2 = cross(mz, e1);
       float phi = atan(dot(d, e2), dot(d, e1)), r = acos(clamp(cz, -1.0, 1.0));
-      // (Fine rays: in frame, broad ones filled it with green bars.)
-      // (Soft folds broken along their length and pulsing in toward the eye, out of a green glow, a smaller band: hard even
-      //  spokes over ~65° read as a laser starburst — round 2.)
-      float rr = pow(0.5 + 0.5 * sin(phi * 31.0 + 3.0 * sin(phi * 5.0 + t) + t * 0.6), 2.5) * (0.45 + 0.55 * sin(phi * 9.0 - t * 1.3 + 1.0) * sin(phi * 4.0 + t * 0.4));
-      rr *= 0.3 + 0.7 * smoothstep(0.2, 0.9, 0.5 + 0.5 * sin(r * 18.0 + phi * 2.0 + t * 3.0) * sin(r * 7.0 - phi * 3.0 - t * 1.7));
-      float band = smoothstep(0.05, 0.2, r) * (1.0 - smoothstep(0.35, 0.8, r));
-      // (Its rays between the curtains, not on them, at 0.4: added on the bright curtains they went white — a white firework,
-      //  mirrored into a second one: the art critic, rounds 3–4.)
-      vec3 cor = (mix(vec3(0.15, 0.9, 0.45), vec3(0.6, 0.08, 0.25), smoothstep(0.15, 0.6, r)) * max(rr, 0.0) + vec3(0.04, 0.25, 0.12) * (1.0 - smoothstep(0.05, 0.5, r))) * band * uBiStorm.y * 0.4;
+      // The curtains' own rays seen converging: ~2/3 of 56 drawn, each its own width, each starting and ending at its own
+      // radius, flickering on its own; no hub. (31 even spokes between two fixed radii round a glowing hub read as a spoked
+      // wheel — BLACK ICE's art critic, round 5; before that broad bars, a laser starburst.)
+      float nR = 56.0, ph = phi / 6.2832 * nR, kr = floor(ph);
+      float hr = fract(sin(kr * 12.9898 + 3.1) * 43758.5453), fx = fract(ph) - 0.5;
+      float ray = exp(-fx * fx / (0.015 + 0.03 * hr)) * step(0.3, hr);
+      float r0 = 0.1 + 0.3 * fract(sin(kr * 12.9898 + 7.0) * 43758.5453), r1 = r0 + 0.2 + 0.35 * fract(sin(kr * 12.9898 + 9.0) * 43758.5453);
+      ray *= smoothstep(r0, r0 + 0.08, r) * (1.0 - smoothstep(r1 - 0.12, r1, r)) * (0.55 + 0.45 * sin(t * (0.8 + 2.0 * hr) + hr * 40.0));
+      vec3 cor = mix(vec3(0.15, 0.9, 0.45), vec3(0.6, 0.08, 0.25), smoothstep(0.15, 0.6, r)) * ray * uBiStorm.y * 0.4;
       acc += cor * (1.0 - 0.7 * smoothstep(0.3, 0.9, dot(acc, vec3(0.3, 0.6, 0.1)))) * gCorK;
     }
   }
-  return min(acc * uBiStorm.x * (1.0 + uBiStorm.z), vec3(1.3)) * smoothstep(0.02, 0.1, d.y);
+  // (Its luminance capped, not each channel: clamped per channel the bright curtains went pale mint — round 5.)
+  vec3 aOut = acc * uBiStorm.x * (1.0 + uBiStorm.z);
+  float aL = dot(aOut, vec3(0.3, 0.6, 0.1));
+  return aOut * min(1.0, 0.85 / max(aL, 1e-3)) * smoothstep(0.02, 0.1, d.y);
 }
 #else
 /** Aurora curtains: a bright wavy lower edge fading upward, fine vertical rays, green into magenta. */

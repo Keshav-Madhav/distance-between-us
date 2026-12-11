@@ -6,7 +6,7 @@
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
 import { REENTRY_AIR, type AirModel } from './flight'
-import { BIOME, biLineX, reLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, crSpread, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
+import { BIOME, biLineX, BLACKI, reLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, crSpread, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
 const NEXT = BIOME === 'ice' ? [3, 1.3, 0.3] : [0.6, 3.2, 5]
 const AFTER = BIOME === 'ice' ? [1.4, 0.65, 0.18] : [0.4, 1.6, 2.4]
@@ -1834,7 +1834,15 @@ export class Course {
     const pyTip = new THREE.BoxGeometry(1.4, 1.6, 1.4)
     pyTip.translate(0, 7.6, 0)
     const pylons = new THREE.InstancedMesh(pyGeo, dark, nPy)
-    const tips = new THREE.InstancedMesh(pyTip, new THREE.MeshBasicMaterial({ color: 0xffffff }), nPy)
+    // (Dimmed as one comes within ~160 m of the camera: 4–5× white for reading the edges kilometres off, passed at 19 m a
+    //  1.4 × 1.6 m tip filled ~100 px and bloomed into a one-frame white flash across a third of the screen on afterburner
+    //  runs — BLACK ICE's art critic, round 5. Every course.)
+    const tipMat = new THREE.MeshBasicMaterial({ color: 0xffffff })
+    tipMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying float vNearK;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vNearK = smoothstep(25.0, 160.0, -mvPosition.z);')
+      sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= mix(0.12, 1.0, vNearK);')
+    }
+    const tips = new THREE.InstancedMesh(pyTip, tipMat, nPy)
     let pi = 0
     for (let i = 0; i < n; i += pylonEvery) {
       const [tx, tz] = this.tangent(i)
@@ -1848,7 +1856,7 @@ export class Course {
         pylons.setMatrixAt(pi, m)
         tips.setMatrixAt(pi, m)
         // Orange on the outside of each turn's left, white on the right: you read the edges.
-        tips.setColorAt(pi, this.col.setRGB(side < 0 ? 5 : 4, side < 0 ? 1.4 : 4, side < 0 ? 0.3 : 4.5).multiplyScalar(STORM ? 0.4 : 1))
+        tips.setColorAt(pi, this.col.setRGB(side < 0 ? 5 : 4, side < 0 ? 1.4 : 4, side < 0 ? 0.3 : 4.5).multiplyScalar(STORM ? 0.4 : BLACKI ? 0.5 : 1))
         pi++
       }
     }

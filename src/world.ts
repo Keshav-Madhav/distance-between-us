@@ -2149,8 +2149,21 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float cmask = smoothstep(0.42, 0.58, fbmT(q0 * 0.00045 + 9.0));
             float edge = 1.0 - smoothstep(w0 * 0.6, w0 * 1.6, abs(s0));
             float sheet = 0.0;
-            if (full) { float s1 = fbmT(q1 * 0.0016 + 3.0) - 0.5, ss = s0 * s1; sheet = (1.0 - smoothstep(0.0, fwidth(ss) * 1.5 + 1e-6, ss)) * mix(1.0, smoothstep(40.0, 160.0, dist), uSpeed); }
-            under += lit * (sheet * 0.35 + edge * 0.8) * cmask * (1.0 - smoothstep(1500.0, 4000.0, dist)) * (1.0 - open) * (1.0 - rk);
+            // (HIGH and MEDIUM: straight fractures — ~40% of the edges of a ~380 m Voronoi net, an open branching network —
+            //  not the fbm field's contour, which meandered and closed into loops: rivers from the air, chalk hairpins under the
+            //  craft at luma 143–188, the brightest lines on the floor — the art critic, round 5. Its sheet went with it.)
+            if (full) {
+              vec2 qv = q0 / 380.0, gv = floor(qv), fv = fract(qv); float e1 = 9.0, e2 = 9.0; vec2 c1 = gv, c2 = gv;
+              for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+                vec2 o = vec2(float(i), float(j)), cc = gv + o, rv = o + vec2(hash12(cc), hash12(cc + 5.3)) - fv; float dd = dot(rv, rv);
+                if (dd < e1) { e2 = e1; c2 = c1; e1 = dd; c1 = cc; } else if (dd < e2) { e2 = dd; c2 = cc; }
+              }
+              float ev = (sqrt(e2) - sqrt(e1)) * 380.0;
+              edge = (1.0 - smoothstep(0.0, fwidth(ev) * 1.5 + 0.05, ev)) * step(0.6, hash12((c1 + c2) * 0.5 + 17.0));
+            }
+            // (Near the camera a faint seam: 0.8 at every distance, a 1–2 px white line right under the craft.)
+            float nearO = smoothstep(80.0, 600.0, dist);
+            under += lit * (sheet * 0.35 + edge * mix(0.05, 0.3, nearO)) * cmask * (1.0 - smoothstep(1500.0, 4000.0, dist)) * (1.0 - open) * (1.0 - rk);
             // The ringing cracks (src/blackice.ts): each runs out from where it broke, its tip a point of light.
             float ring = 0.0, crDark = 0.0;
             for (int i = 0; i < 8; i++) {
@@ -2174,6 +2187,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               float fw = max(fwidth(dv), 1e-3);
               float cov = min(1.0, 0.6 / fw), ww = max(fw * 0.5, 0.15);
               float inRun = step(0.0, u) * step(u, front);
+              // (A far one's leading stretch drawn as a fine line racing across while it runs — at 0.5–1.5 km, under a pixel's
+              //  share, the race's signature was a 2–4 px dot: round 5.)
+              cov = max(cov, 0.8 * smoothstep(400.0, 900.0, dist) * exp(-max(front - u, 0.0) / 250.0) * step(run, b.x));
               float line = (1.0 - smoothstep(ww, ww + fw, dv)) * inRun * cov;
               // Near the camera a dark seam with a glint, not a white line, and no sheen round it (a white line, a grey
               // road beside it: a motorway at night — the art critic, round 4); the glow on the leading stretch only.
@@ -2184,10 +2200,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               // 50–90 m — overtaken on any afterburner run — it washed the lower half white, 56 → 132.)
               float tr = clamp(dist * 0.012, 4.0, 35.0);
               float tip = run < b.x ? exp(-((u - front) * (u - front) + dv * dv) / (tr * tr)) * smoothstep(150.0, 450.0, dist) : 0.0;
-              ring += min(line * (0.2 + 1.8 * fresh) * mix(0.3, 1.0, nearK) + halo, 1.0) + min(tip * 2.2, 1.0);
+              ring += min(line * (0.2 + 1.8 * fresh) * mix(0.08, 1.0, nearK) + halo, 1.0) + min(tip * 2.2, 1.0);
               crDark = max(crDark, line * (1.0 - nearK));
             }
             under *= 1.0 - 0.6 * crDark;
+            // (The seam breaks the reflection too: within ~150 m most of the pixel is the mirrored sky, and darkening only the
+            //  window term left near cracks pale lines, 60–110 — round 5.)
+            sky *= 1.0 - 0.7 * crDark;
             // (Never past 1 — past it, under bloom, a crack burned white — and dimmer far off.)
             ring = min(ring, 1.0) * (1.0 - 0.5 * smoothstep(1000.0, 3000.0, dist));
             // The worn line: the field's wash scours pale scratches along it.
@@ -2206,7 +2225,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               ice = mix(ice, mix(plate, mix(vec3(0.02, 0.04, 0.06), vec3(0.8, 0.88, 0.96) * lit * 0.55, seamUp), seam * 0.6), rk); }
             // Wind-blown snow over it in thin streaks across the wind, off the line (the field's wash has swept it): matte, lit
             // as snow. (Blobs 300–900 m across, teal in the aurora's light, filled the whole lower screen as the line crossed one.)
-            float sn = smoothstep(0.66, 0.74, fbmT(vec2(p.x * 0.0011 + p.y * 0.0004, (p.y * 0.0035 - p.x * 0.0009) * 6.0) + 4.0)) * (1.0 - open) * smoothstep(150.0, 450.0, abs(latL)) * (1.0 - rk);
+            float sn = smoothstep(0.66, 0.74, fbmT(vec2(p.x * 0.0011 + p.y * 0.0004, (p.y * 0.0035 - p.x * 0.0009) * 6.0) + 4.0)) * (1.0 - open) * mix(0.3, 1.0, smoothstep(150.0, 450.0, abs(latL))) * (1.0 - rk); // (a few across the line too: on the swept ice nothing near moved past — round 5)
             ice = mix(ice, vec3(0.8, 0.85, 0.95) * (MOONFILL + skyColor(vec3(0.0, 1.0, 0.0)) * 0.5 + uBiAur * 0.7), sn * 0.6);
             col = mix(col, ice, lk);
           }
