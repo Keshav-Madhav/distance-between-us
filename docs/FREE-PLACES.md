@@ -58,3 +58,17 @@ only (the races there were laid without it), landforms vetoed where it stands.
 - **Different on purpose:** between the plazas the region's forest comes up to the way's paving; on the race's page the
   corridor (±~200 m, the track texture) is cleared for the field — a racing clearance, not the city.
 
+
+## FLASH FLOOD in MONSOON
+- **Frame:** `FF_AT` = (−48 km, −10 km): between the courses (their lines span x −8.5…8.4 km) and LOST CITY (−103…−89 km);
+  the box x ±6 km, z −32…135 km in its frame (the valley's whole span, faded at both ends by `floodSpan`).
+- **Phase 1 (2026-12-11):** the valley (`ffH` / `ffHG` — the GLSL block now one function, its own page calls it) in its
+  frame; its water held at the race's 35 s (`FF_T`, the title's moment: two thirds of the floor under it) — one water
+  pass for every source on a page (the page's own, LOST CITY's swamp, this), FLASH FLOOD's silt look by place (the
+  analytic reflection: the mirror pass stays its page's); the floor open to the forest walls (±~700 m), no ferns in the
+  water, MONSOON's rivers kept off it, landforms vetoed (±1.6 km). UNDERSTORY's FREE ROAM: a broad flooded valley
+  between its forest walls; no errors.
+- **Its own page in FREE ROAM** (unchanged, noted): the race's clearing (the track texture) and its race-time water are
+  off outside a race, so its valley there is forested with only the channel wet.
+- **Not brought:** its downpour and darker sky (the page's weather), the mirror pass, the floating debris (floodprops),
+  the water's drag in FREE ROAM (LOST CITY's swamp neither).

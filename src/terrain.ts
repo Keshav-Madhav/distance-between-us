@@ -60,7 +60,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
 const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '') + (COURSE_ID === 'reentry' ? '#ifndef REENTRY\n#define REENTRY\n#endif\n' : '')
-const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
+const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -111,6 +111,7 @@ export function riverAt(x: number, z: number): number {
   // (VERDANT: rivers, a bit wider than the desert's beds — and MONSOON's.)
   if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); if (CF_FREE && CFR.on && r > 0) { const l = cfLocal(x, z); if (l) return r * cfRiverK(l[0], l[1]) }
     if (LC_FREE && LCR.on && r > 0) { const l = lcLocal(x, z); if (l) return r * (1 - lcCoreK(l[0], l[1])) }
+    if (FF_FREE && FFR.on && r > 0) { const l = ffLocal(x, z); if (l) return r * (1 - ffCoreK(l[0], l[1])) }
     return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : r }
   // (BLACK ICE: none on its lake — its ice is its own.)
   return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
@@ -128,6 +129,8 @@ export const MOUND_U = {
   uCfFree: { value: 0 },
   /** LOST CITY's region in MONSOON's open world: 1 in FREE ROAM and HUNT (LCR.on). */
   uLcFree: { value: 0 },
+  /** FLASH FLOOD's valley in MONSOON's open world: 1 in FREE ROAM and HUNT (FFR.on). */
+  uFfFree: { value: 0 },
   // VERDANT's lakes (lakeAt): the noise they are read from (set by src/shaders.ts), and how far the world's wrap has
   // shifted everything — the lakes, as the planet view, sit at the unwrapped place.
   tLakeNoise: { value: null as DataTexture | null },
@@ -399,6 +402,52 @@ const FL = { base: -3.0, rise: 3.2, t0: 6, t1: 44, down: 1.0, zDown: 90000 }
 export function floodLevel(z: number, t: number): number {
   return FL.base + FL.rise * smooth(FL.t0, FL.t1, t) + FL.down * Math.min(1, Math.max(0, z / FL.zDown))
 }
+/** FLASH FLOOD's valley on the ground's height h at (x, z) in its own frame (groundH's term). */
+function ffH(x: number, z: number, h: number): number {
+  const w = floodSpan(z)
+  if (w <= 0) return h
+  const d = x - floodValleyX(z)
+  return h + (h * floodDamp(d) + floodValleyH(d, z) - h) * w
+}
+/** FLASH FLOOD's valley in MONSOON's open world (FREE ROAM, HUNT on its other pages — docs/FREE-PLACES.md): its own frame
+ *  at FF_AT (once in each REBASE), 48 km west of the courses (between them and LOST CITY's); its water held where the race
+ *  has it at FF_T s (the title's moment — two thirds of the floor under it). */
+export const FF_FREE = BIOME === 'jungle' && !FLOOD
+export const FF_AT: [number, number] = [-48000, -10000]
+export const FFR = { on: false }
+const FF_T = 35
+const FFR_BOX = [-6000, 6000, -32000, 135000]
+function ffLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, FF_AT[0] + FFR_BOX[0], FFR_BOX[1] - FFR_BOX[0]) - FF_AT[0], pz = wrapNear(z, FF_AT[1] + FFR_BOX[2], FFR_BOX[3] - FFR_BOX[2]) - FF_AT[1]
+  return px > FFR_BOX[0] && px < FFR_BOX[1] && pz > FFR_BOX[2] && pz < FFR_BOX[3] ? [px, pz] : null
+}
+/** A world point in FLASH FLOOD's own frame while its region is on (null off it, or off). */
+export function ffLocalPt(x: number, z: number): [number, number] | null { return FF_FREE && FFR.on ? ffLocal(x, z) : null }
+/** The valley in its frame: 1 within ~1.6 km of its line over its span (its floor and walls' foot), 0 clear of it. */
+function ffCoreK(x: number, z: number): number { return (1 - smooth(1300, 1900, Math.abs(x - floodValleyX(z)))) * floodSpan(z) }
+/** FLASH FLOOD's region: no landform or boulder on the valley's floor or its walls' foot. */
+export function ffFreeVeto(x: number, z: number, r: number): boolean {
+  if (!FF_FREE || !FFR.on) return false
+  const l = ffLocal(x, z)
+  if (!l) return false
+  const d = Math.max(0, Math.abs(l[0] - floodValleyX(l[1])) - r)
+  return (1 - smooth(1300, 1900, d)) * floodSpan(l[1]) > 0.02
+}
+/** FLASH FLOOD's region in GLSL (TERRAIN_GLSL): uFfFree; ffLocalG(p), p in its own frame through the wrap (x = −1e9 off
+ *  it, or off); ffLevelG(z), its water held at FF_T. */
+const FF_FREE_FNS = `#ifndef FF_FREE_FNS
+#define FF_FREE_FNS
+uniform float uFfFree;
+vec2 ffLocalG(vec2 p) {
+  vec2 o = vec2(${(FF_AT[0] + FFR_BOX[0]).toFixed(1)}, ${(FF_AT[1] + FFR_BOX[2]).toFixed(1)}), sz = vec2(${(FFR_BOX[1] - FFR_BOX[0]).toFixed(1)}, ${(FFR_BOX[3] - FFR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${FF_AT[0].toFixed(1)}, ${FF_AT[1].toFixed(1)});
+  return (uFfFree > 0.5 && q.x > ${FFR_BOX[0].toFixed(1)} && q.x < ${FFR_BOX[1].toFixed(1)} && q.y > ${FFR_BOX[2].toFixed(1)} && q.y < ${FFR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}
+// The valley's line at z (floodValleyX; floodValleyXG is FLASH FLOOD's page's, defined after the ground's functions).
+float ffValleyXG(float z) { return ${FV.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
+float ffLevelG(float z) { if (smoothstep(-30000.0, -15000.0, z) * (1.0 - smoothstep(118000.0, 133000.0, z)) < 0.5) return -1e9; return ${floodLevel(0, FF_T).toFixed(3)} + ${FL.down.toFixed(2)} * clamp(z / ${FL.zDown.toFixed(1)}, 0.0, 1.0); }
+#endif
+`
 export function floodDepth(x: number, z: number): number {
   if (FLOOD) return floodSpan(z) < 0.5 ? 0 : Math.max(0, floodLevel(z, FLOOD_T.t) - groundH(x, z))
   // (LOST CITY: the reed swamp round its causeway — drags as floodwater does, off the causeway's top.)
@@ -982,7 +1031,8 @@ export function groundH(x: number, z: number): number {
   const c = Math.cos(k(47, -19, x, z) + 1.1)
   h += 3 * c * c * c * c * (0.55 + 0.45 * Math.sin(k(5, 3, x, z) + 0.4))
   h -= 5 * riverAt(x, z)
-  if (FLOOD) { const w = floodSpan(z); if (w > 0) { const d = x - floodValleyX(z); h += (h * floodDamp(d) + floodValleyH(d, z) - h) * w } }
+  if (FLOOD) h = ffH(x, z, h)
+  if (FF_FREE && FFR.on) { const l = ffLocal(x, z); if (l) h = ffH(l[0], l[1], h) }
   if (LOSTC) h = lcH(x, z, h)
   if (LC_FREE && LCR.on) { const l = lcLocal(x, z); if (l) h = lcH(l[0], l[1], h) }
   if (CFOREST) h = cfH(x, z, h)
@@ -1067,6 +1117,7 @@ export const TERRAIN_GLSL = /* glsl */ `${BIOME_DEF}
 #endif
 ${CF_FREE ? CF_FREE_FNS : ''}
 ${LC_FREE ? LC_FREE_FNS : ''}
+${FF_FREE ? FF_FREE_FNS : ''}
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
 ${CFOREST || CF_FREE ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
@@ -1209,6 +1260,7 @@ float riverAt(vec2 p) {
   ${CFOREST ? `if (r > 0.0) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(p) * cfSpanG(p.y));` : ''}
   ${CF_FREE ? `if (r > 0.0 && uCfFree > 0.5) { vec2 lp = cfLocalG(p); if (lp.x > -1e8) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(lp) * cfSpanG(lp.y)); }` : ''}
   ${LC_FREE ? `if (r > 0.0) { vec2 lq = lcLocalG(p); if (lq.x > -1e8) r *= 1.0 - lcCoreKG(lq); }` : ''}
+  ${FF_FREE ? `if (r > 0.0) { vec2 fq = ffLocalG(p); if (fq.x > -1e8) r *= 1.0 - (1.0 - smoothstep(1300.0, 1900.0, abs(fq.x - ffValleyXG(fq.y)))) * smoothstep(-30000.0, -15000.0, fq.y) * (1.0 - smoothstep(118000.0, 133000.0, fq.y)); }` : ''}
   ${BALLOONS ? `if (r > 0.0) { float d = abs(p.x - bvLineXG(p.y)), fw = bvFloorWG(p.y); r *= (1.0 - smoothstep(fw * 0.8, fw + 300.0, d) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d))) * (1.0 - smoothstep(-3000.0, -2000.0, p.y) * (1.0 - smoothstep(60000.0, 61000.0, p.y)) * (1.0 - smoothstep(400.0, 600.0, d))); }` : ''}
   ${GIANTS ? `if (r > 0.0) r *= 1.0 - (1.0 - smoothstep(${GI.hollow[1].toFixed(1)}, ${(GI.hollow[1] + 300).toFixed(1)}, p.y)) * smoothstep(${(GI.hollow[0] - 300).toFixed(1)}, ${GI.hollow[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(GI.hollow[2] + 60).toFixed(1)}, ${(GI.hollow[2] + 220).toFixed(1)}, abs(p.x - giLineXG(p.y))));` : ''}
   return r;
@@ -1379,6 +1431,19 @@ float provAt(vec2 p) {
   return uProvA.x + uProvA.y * d.x + uProvA.z * d.y + uProvA.w * d.x * d.x + uProvB.x * d.y * d.y + uProvB.y * d.x * d.y;
 }
 ${CITY ? CITY_GLSL : ''}
+${FLOOD || FF_FREE ? `// FLASH FLOOD's valley: p in its own frame.
+float ffHG(vec2 p, float h) {
+    // FLASH FLOOD's valley (the JS groundH's floodValleyH, term for term), over its span only (floodSpan: none where the
+    // world's shift moves you on — an endless valley jumped hundreds of metres there, the ground under you 26 m).
+    vec2 pu = p;
+    float vw = smoothstep(-30000.0, -15000.0, pu.y) * (1.0 - smoothstep(118000.0, 133000.0, pu.y));
+    float vx = ${FV.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(TAU * pu.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')};
+    float d = pu.x - vx;
+    float chx = ${FCH.map(([a, L, ph]) => `${a.toFixed(1)} * sin(TAU * pu.y / ${L.toFixed(1)} + ${ph.toFixed(3)})`).join(' + ')};
+    float s = sin(TAU * pu.y / 16000.0 + 0.8), cd = d - chx, wall = max(0.0, abs(d) - 620.0);
+    h += (h * (0.3 + 0.7 * smoothstep(300.0, 950.0, abs(d))) + 0.015 * s * d - 2.5 * exp(-(cd * cd) / 40000.0) + 26.0 * (1.0 - exp(-wall / 900.0)) - h) * vw;
+  return h;
+}` : ''}
 ${LOSTC || LC_FREE ? `// LOST CITY's causeway, swamp and plazas (the JS lcH, term for term): p in its own frame.
 float lcHG(vec2 p, float h) {
     float ax = abs(p.x);
@@ -1410,17 +1475,10 @@ float groundH(vec2 p) {
   float c = cos(KW(47.0, -19.0) + 1.1);
   h += 3.0 * c * c * c * c * (0.55 + 0.45 * sin(KW(5.0, 3.0) + 0.4));
   h -= 5.0 * riverAt(p);
-  ${FLOOD ? `{
-    // FLASH FLOOD's valley (the JS groundH's floodValleyH, term for term), over its span only (floodSpan: none where the
-    // world's shift moves you on — an endless valley jumped hundreds of metres there, the ground under you 26 m).
-    vec2 pu = p;
-    float vw = smoothstep(-30000.0, -15000.0, pu.y) * (1.0 - smoothstep(118000.0, 133000.0, pu.y));
-    float vx = ${FV.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(TAU * pu.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')};
-    float d = pu.x - vx;
-    float chx = ${FCH.map(([a, L, ph]) => `${a.toFixed(1)} * sin(TAU * pu.y / ${L.toFixed(1)} + ${ph.toFixed(3)})`).join(' + ')};
-    float s = sin(TAU * pu.y / 16000.0 + 0.8), cd = d - chx, wall = max(0.0, abs(d) - 620.0);
-    h += (h * (0.3 + 0.7 * smoothstep(300.0, 950.0, abs(d))) + 0.015 * s * d - 2.5 * exp(-(cd * cd) / 40000.0) + 26.0 * (1.0 - exp(-wall / 900.0)) - h) * vw;
-  }` : ''}
+  ${FLOOD ? `
+  h = ffHG(p, h);` : ''}${FF_FREE ? `
+  // …and in MONSOON's open world, in its own frame (the JS ffLocal).
+  { vec2 fq = ffLocalG(p); if (fq.x > -1e8) h = ffHG(fq, h); }` : ''}
 ${EJECTA ? `{
     // EJECTA's cone (the JS ejH, term for term).
     float d = length(p - vec2(${EJ.cx.toFixed(1)}, ${EJ.cz.toFixed(1)}));

@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, LC_AT, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, FF_FREE, FFR, ffFreeVeto, LC_AT, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -536,7 +536,7 @@ const world = new World(clearW, (x, z, r) => course.distance(x, z) < (course.def
 // (A tabular berg set on a mountain's flank stood on one point of a slope, afloat; in the gorge it blocked the canyon.)
 {
   const onLand = (h: (x: number, z: number) => number, x: number, z: number, r: number) => h(x, z) > 2 || h(x + r, z) > 2 || h(x - r, z) > 2 || h(x, z + r) > 2 || h(x, z - r) > 2
-  LAND_VETO.f = (x, z, r) => (!!canyon && world.canyonOn && canyon.covers(x, z, r)) || (LAND.on && onLand(landH, x, z, r)) || (LAND2.on && onLand(land2H, x, z, r)) || cfFreeVeto(x, z, r) || lcFreeVeto(x, z, r)
+  LAND_VETO.f = (x, z, r) => (!!canyon && world.canyonOn && canyon.covers(x, z, r)) || (LAND.on && onLand(landH, x, z, r)) || (LAND2.on && onLand(land2H, x, z, r)) || cfFreeVeto(x, z, r) || lcFreeVeto(x, z, r) || ffFreeVeto(x, z, r)
 }
 await world.populate(breathe)
 // THUNDERHEAD's storm trees (src/stormtrees.ts), drawn from here — before the shaders are compiled: their fire's point
@@ -6877,6 +6877,8 @@ function frame(now: number): void {
   // CLOUD FOREST in MONSOON's open world, as the massif: FREE ROAM and HUNT only (the races there were laid without it).
   if (CF_FREE) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== CFR.on) { CFR.on = on; MOUND_U.uCfFree.value = on ? 1 : 0; world.revetoAll() } }
   // LOST CITY in MONSOON's open world, the same (docs/FREE-PLACES.md).
+  // FLASH FLOOD's valley in MONSOON's open world, the same.
+  if (FF_FREE) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== FFR.on) { FFR.on = on; MOUND_U.uFfFree.value = on ? 1 : 0; world.revetoAll() } }
   if (LC_FREE) {
     const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM
     if (on !== LCR.on) {

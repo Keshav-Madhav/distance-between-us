@@ -2481,32 +2481,37 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         float ejF = min(abs(fbmT(p * 0.035) - 0.5), abs(fbmT(p * 0.11 + 7.0) - 0.5) * 1.6);
         col += vec3(1.8, 0.45, 0.08) * ejC.y * mix(0.12, 1.0, smoothstep(0.06, 0.0, ejF));
         #endif
-        #if defined(FLOOD) || defined(LOSTC) || defined(LC_FREE)
+        #if defined(FLOOD) || defined(LOSTC) || defined(LC_FREE) || defined(FF_FREE)
         // FLASH FLOOD's water (terrain.ts floodLevel): brown, darker the deeper, the sky in it at a grazing angle, a sheet
         // drawn downstream and stirred by the rain; foam at its edge, the mud soaked dark just above it. (Drawn at the
         // ground's own height: a few metres of flood at a racer's distance show no parallax.)
         {
           // (vH: the ground's own height — vW.y carries each far ring's built-in drop, metres of false water past 1.5 km:
           //  the far valley looked drowned and the shoreline jumped at the ring's edge — the FLASH FLOOD critic.)
+          // (The page's own water, and in MONSOON's open world LOST CITY's swamp and FLASH FLOOD's valley, each in its own
+          //  frame: −1e9 off them. silt: FLASH FLOOD's brown floodwater, else the swamp's still dark water.)
+          float lvl = -1e9;
+          bool silt = false;
           #ifdef FLOOD
-          float dep = floodLevelG(vW.z) - vH;
-          #elif defined(LOSTC)
-          float dep = lcSwampLevelG(vW.xz) - vH;
-          #else
-          // (LOST CITY's swamp in MONSOON's open world, in its own frame; −1e9 off it.)
-          float dep = lcSwampLevelG(lcLocalG(vW.xz)) - vH;
+          lvl = floodLevelG(vW.z); silt = true;
           #endif
+          #ifdef LOSTC
+          lvl = max(lvl, lcSwampLevelG(vW.xz));
+          #endif
+          #ifdef LC_FREE
+          lvl = max(lvl, lcSwampLevelG(lcLocalG(vW.xz)));
+          #endif
+          #ifdef FF_FREE
+          { vec2 fl = ffLocalG(vW.xz); if (fl.x > -1e8) { float fv = ffLevelG(fl.y); if (fv > lvl) { lvl = fv; silt = true; } } }
+          #endif
+          float dep = lvl - vH;
           if (dep > -0.6) {
             vec3 Vf = normalize(cameraPosition - vW);
             float dist = length(vW - cameraPosition);
             // (The fine ripples and rain rings only within ~80 m: further out they read as asphalt grain.)
             float nearK = 1.0 - smoothstep(40.0, 80.0, dist);
-            #ifdef FLOOD
             // (1:2, not 1:6: streaked along the flow, in perspective the ripples were radial lines once the reflection was strong.)
-            vec2 fq = p * vec2(0.6, 0.3) + vec2(0.0, -uTime * 7.0);
-            #else
-            vec2 fq = p * 0.5;
-            #endif
+            vec2 fq = silt ? p * vec2(0.6, 0.3) + vec2(0.0, -uTime * 7.0) : p * 0.5;
             vec2 rr = (vec2(vnoise(fq), vnoise(fq + vec2(4.1, 2.7))) - 0.5) * nearK;
             vec3 nf = normalize(vec3(rr.x * 0.1, 1.0, rr.y * 0.1));
             vec3 Rf = reflect(-Vf, nf);
@@ -2516,7 +2521,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             vec3 skyR = skyColor(vec3(Rf.x, abs(Rf.y), Rf.z));
             vec3 wallR = vec3(0.03, 0.045, 0.03) * (0.6 + 0.4 * DAYK);
             vec3 refl = mix(mix(skyR * 0.85, wallR, smoothstep(0.45, 0.85, sideR)), skyR * 0.75, smoothstep(0.02, 0.16, Rf.y));
-            #ifdef FLOOD
+            vec3 water;
+            if (silt) {
             // FLASH FLOOD: silt-laden water — ochre-brown and lighter than the soaked bank (it read as wet asphalt, the same
             // value as the floor and green-grey far off), streaked along the flow, darker only where deep; the reflection
             // tinted by the silt and capped (most of it had been the near-black wall).
@@ -2529,19 +2535,21 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             //  sky's grey sheen far off against the brown near is what says water.)
             // (The mirror where it reaches, shimmering with the ripples; and more of it at a grazing angle — the far third goes
             //  silver-grey while the near water stays brown: a flooded plain.)
+            #ifdef FLOOD
             refl = floodRefl(vW, refl, rr * 0.03);
-            vec3 water = mix(mud, refl * vec3(1.0, 0.94, 0.86), 0.08 + frf * mix(0.3, 0.75, smoothstep(40.0, 220.0, dist)));
+            #endif
+            water = mix(mud, refl * vec3(1.0, 0.94, 0.86), 0.08 + frf * mix(0.3, 0.75, smoothstep(40.0, 220.0, dist)));
             // Sheen: long slicks of the sky along the flow (water, not a mud flat: flat ochre read as sand late on).
             float sheen = smoothstep(0.55, 0.8, fbmT(vec2(p.x * 0.03, p.y * 0.0075) + vec2(0.0, -uTime * 0.04))) * farF;
             water = mix(water, skyR * 0.8, sheen * 0.32 * (0.3 + 0.7 * frf));
             // Scum streaks drawn out along the flow (1:10, tens of metres), drifting downstream.
             float scum = smoothstep(0.62, 0.72, fbmT(vec2(p.x * 0.05, p.y * 0.0125) + vec2(0.0, -uTime * 0.05))) * farF;
             water = mix(water, mud * 1.5, scum * 0.15 * smoothstep(0.15, 0.4, dep));
-            #else
+            } else {
             // LOST CITY's swamp: still, peaty and dark, the sky and the forest in it — the reflection capped and dimmed (at
             // 85% of the sky it was the fog's own grey: a flat plain, not water).
-            vec3 water = mix(vec3(0.03, 0.035, 0.025) * mix(0.3, 1.0, DAYK), refl * 0.7, 0.15 + 0.4 * frf);
-            #endif
+            water = mix(vec3(0.03, 0.035, 0.025) * mix(0.3, 1.0, DAYK), refl * 0.7, 0.15 + 0.4 * frf);
+            }
             // The mud soaked dark just above the waterline (gentler: dark mud against dark water lost the edge).
             col *= 1.0 - 0.2 * smoothstep(-0.6, 0.0, dep) * (1.0 - step(0.0, dep));
             // (Shallow, the ground shows through it.)
@@ -2565,7 +2573,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
               col = mix(col, col * 1.25 + vec3(0.04, 0.036, 0.028) * mix(0.3, 1.0, DAYK), trailK * 0.35 * wet);
               col = mix(col, vec3(0.7, 0.67, 0.58) * mix(0.3, 1.0, DAYK), wk * wl * 0.45 * wet);
             }
-            #ifdef FLOOD
+            if (silt) {
             // Foam at the edge: a lacy band ~6–10 m wide on the floor's 1.5% (≥ 2 px out to ~1.5 km: widened by the
             // pixel's own depth span), stretched along the flow; a fainter second line ~20 m out. Mixed in, not added
             // (+0.15 grey vanished in every frame).
@@ -2576,9 +2584,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float w1 = max(0.07, fwD * 1.6);
             float foam = smoothstep(0.0, 0.02, dep) * (1.0 - smoothstep(w1 * 0.6, w1, dep)) * lace * (1.0 - smoothstep(250.0, 500.0, dist));
             col = mix(col, vec3(0.6, 0.57, 0.48) * mix(0.3, 1.0, DAYK), clamp(foam * 0.45, 0.0, 1.0));
-            #else
+            } else {
             col += vec3(0.42, 0.44, 0.42) * smoothstep(0.0, 0.04, dep) * (1.0 - smoothstep(0.04, 0.3, dep)) * (0.5 + 0.5 * vnoise(p * 0.35 + uTime * 1.5)) * 0.35 * nearK;
-            #endif
+            }
           }
         }
         #endif
@@ -2846,6 +2854,10 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         #ifdef LC_FREE
         { vec2 lq = lcLocalG(o.xz); if (lq.x > -1e8) k *= lcClear(o.xz) * (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
         #endif
+        #ifdef FF_FREE
+        // (FLASH FLOOD's valley in MONSOON's open world: its floor open to the forest walls, ±~700 m — docs/FREE-PLACES.md.)
+        { vec2 fl = ffLocalG(o.xz); if (fl.x > -1e8) k *= 1.0 - (1.0 - smoothstep(640.0, 760.0, abs(fl.x - ffValleyXG(fl.y)))) * smoothstep(-30000.0, -15000.0, fl.y) * (1.0 - smoothstep(118000.0, 133000.0, fl.y)); }
+        #endif
         #ifdef CFOREST
         k *= 1.0 - cfClearG(o.xz);
         #endif
@@ -3038,6 +3050,9 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         #endif
         #ifdef LC_FREE
         if (k > 0.0) { vec2 lq = lcLocalG(o); if (lq.x > -1e8) k *= lcClear(o) * (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
+        #endif
+        #ifdef FF_FREE
+        if (k > 0.0) { vec2 fl = ffLocalG(o); if (fl.x > -1e8) k *= 1.0 - (1.0 - smoothstep(640.0, 760.0, abs(fl.x - ffValleyXG(fl.y)))) * smoothstep(-30000.0, -15000.0, fl.y) * (1.0 - smoothstep(118000.0, 133000.0, fl.y)); }
         #endif
         #ifdef CFOREST
         // (CLOUD FOREST: none on the ridge's open top — you look out over the flanks' crowns, falling away.)
