@@ -5994,9 +5994,18 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       e.vx = 0; e.vy = 0; e.vz = 0
       e.life = 0.5 + Math.random() * 0.4; e.size0 = 1 + Math.random() * 2; e.size1 = 2.5 + Math.random() * 3
       e.r = DUST[0] * 1.15; e.g = DUST[1] * 1.3; e.b = DUST[2] * 1.5; e.a = 0.35
-      // (BLACK ICE: fine ice dust, small and faint — on the black mirror the soft 1–5 m puffs were pale snowball bokeh, the
-      //  brightest near things after the craft: the art critic, round 3.)
-      if (BLACKI) { e.size0 = 0.3 + Math.random() * 0.4; e.size1 = e.size0 * 1.4; e.a = 0.16 }
+      // (BLACK ICE: ice dust as thin pale streaks low over the ice at the sides, drawn by their motion past the camera — soft
+      //  1–5 m puffs were pale snowball bokeh on the black mirror (round 3), and made small and faint nothing moved past on
+      //  the open ice at all (round 4).)
+      if (BLACKI) {
+        if (i % 2) continue
+        const sd2 = (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 32)
+        e.x = tmp.x + p.fwd.x * ahead + p.right.x * sd2; e.z = tmp.z + p.fwd.z * ahead + p.right.z * sd2; e.y = groundH(e.x, e.z) + 0.5 + Math.random() * 2.5
+        e.life = 0.6; e.size0 = 0.14 + Math.random() * 0.08; e.size1 = e.size0
+        const kk = Math.min(1, (p.mach - 0.8) / 3)
+        e.r = 0.55 * kk; e.g = 0.75 * kk; e.b = 0.9 * kk; e.a = 0.15 + Math.random() * 0.15; e.streak = 2
+        fx.glow.emit(e); continue
+      }
       fx.smoke.emit(e)
     }
   }
@@ -6583,19 +6592,22 @@ function frame(now: number): void {
     world.hemi.color.copy(hemiBase).add(iceC.setRGB(0.05 * L, 0.3 * L, 0.15 * L))
     const racing = mode === 'race' && world.courseOn
     { const fp = race.racers[0]?.p
-      latchCracks(iceCracks, racing ? race.clock : 0, racing && fp ? fp.pos.z : null, fp ? fp.speed : 0) }
+      latchCracks(iceCracks, racing ? race.clock : 0, racing && fp ? fp.pos.z : null, fp ? fp.speed : 0, fp ? fp.pos.x : 0) }
     syncCracks(iceCracks, racing ? race.clock : null, cx, cz)
     // A crack's running tip: a white-blue flare racing across the ice ahead (seen at a grazing angle from 7 m up, a tip in
     // the ice alone was 1–3 px on the horizon — the art critic).
-    if (racing && !settings.calm) for (const c of iceCracks) {
+    // (On the race clock, 20 a second, not per drawn frame; never within 450 m of the camera, and under 1: emitted 30 m off
+    //  as an afterburner run overtook a tip, 15–30 m HDR flares bloomed the screen white — the art critic, round 4.)
+    if (racing && !settings.calm && Math.floor(race.clock * 20) !== Math.floor(iceClock * 20)) for (const c of iceCracks) {
       const age = race.clock - c.t0, run = age * c.speed
       if (age < 0 || run > c.len) continue
       const tx = c.x + Math.sin(c.ang) * run, tz = c.z + Math.cos(c.ang) * run
-      if (Math.hypot(tx - cx, tz - cz) > 4000) continue
-      const e = resetE(), sz = 15 + Math.random() * 15
+      const dC = Math.hypot(tx - cx, tz - cz)
+      if (dC > 4000 || dC < 450) continue
+      const e = resetE(), sz = 8 + Math.random() * 6
       e.x = tx + (Math.random() - 0.5) * 20; e.y = BI.level + sz * 0.5; e.z = tz + (Math.random() - 0.5) * 20
       e.vy = 40 + Math.random() * 40; e.life = 0.35 + Math.random() * 0.25; e.size0 = sz; e.size1 = sz * 0.4
-      e.r = 1.6; e.g = 3.2; e.b = 4.2; e.a = 1
+      e.r = 0.55; e.g = 0.9; e.b = 1.0; e.a = 0.7
       fx.glow.emit(e)
     }
     // (Only moving forward a frame's worth: a restore or a seek rings nothing.)

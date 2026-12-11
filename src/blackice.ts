@@ -40,18 +40,24 @@ export interface IceCrack { t0: number; x: number; z: number; ang: number; len: 
  *  fast as it goes. */
 export function layoutCracks(seed: number): IceCrack[] {
   const r = rngOf(seed + 7), out: IceCrack[] = []
+  // (THE NARROWS: a third alongside, on alternate sides — 60% made two or three parallel white lanes: round 4.)
+  let lastAlong = 0
   for (let z = 9000; z < 60000; z += 900 + r() * 1300) {
-    const along = r() < (z > 50000 ? 0.6 : 0.2), side = r() < 0.5 ? -1 : 1, lx = biLineX(z), head = headAt(z)
+    const along = r() < (z > 50000 ? 0.35 : 0.2)
+    let side = r() < 0.5 ? -1 : 1
+    if (along) { if (lastAlong) side = -lastAlong; lastAlong = side }
+    const lx = biLineX(z), head = headAt(z)
     if (along) {
       // (Alongside: 150–500 m off the line, the way the field goes, about as fast — a white line keeping pace.)
       const lat = side * (150 + r() * 350)
       const t0 = pass(z) - 0.3 - r() * 0.6
       out.push({ t0, x: lx + lat * Math.cos(head), z: z - lat * Math.sin(head), ang: head + side * 0.04 * r(), len: 6000 + r() * 5000, speed: 2600 + r() * 900, seed: r() * 100, along, trig: z - 200 - 400 * ((t0 * 7.13) % 1) })
     } else {
-      // (Across: breaking just in front of the pack, 0.9–2 km ahead, and across the line out over the ice to one side.)
-      const lat = side * (100 + r() * 300)
+      // (Across: breaking 0.9–2 km ahead of you, off to one side, and shooting across the line in front of you to the far
+      //  side. Run outward from the line, none ever crossed it — the art critic, round 4.)
+      const lat = side * (250 + r() * 200)
       const t0 = pass(z) - 0.3 - r() * 0.4
-      out.push({ t0, x: lx + lat * Math.cos(head), z: z - lat * Math.sin(head), ang: head + side * (Math.PI / 2) + (r() - 0.5) * 0.9, len: 2000 + r() * 5000, speed: 1800 + r() * 1500, seed: r() * 100, along, trig: z - 900 - 1100 * ((t0 * 7.13) % 1) })
+      out.push({ t0, x: lx + lat * Math.cos(head), z: z - lat * Math.sin(head), ang: head - side * (Math.PI / 2) + (r() - 0.5) * 0.6, len: 2000 + r() * 5000, speed: 1800 + r() * 1500, seed: r() * 100, along, trig: z - 900 - 1100 * ((t0 * 7.13) % 1) })
     }
   }
   return out
@@ -62,13 +68,17 @@ export function layoutCracks(seed: number): IceCrack[] {
  *  faster than NORMAL's winner — the spectacle rang behind every medal run: both critics, round 3.) Re-derived from the
  *  same place every frame, so a restore or a seek gives the same times; null (off a race) keeps the pack's schedule. */
 const T0_BASE = new WeakMap<IceCrack, number>()
-export function latchCracks(list: IceCrack[], clock: number, z: number | null, v: number): void {
+export function latchCracks(list: IceCrack[], clock: number, z: number | null, v: number, x = 0): void {
   for (const c of list) {
     if (!T0_BASE.has(c)) T0_BASE.set(c, c.t0)
     if (z === null) { c.t0 = T0_BASE.get(c)!; continue }
-    if (z < c.trig) { c.t0 = 1e9; (c as IceCrack & { _l?: boolean })._l = false; continue }
-    const l = c as IceCrack & { _l?: boolean }
-    if (!l._l || c.t0 > clock) { c.t0 = clock - (z - c.trig) / Math.max(v, 100); l._l = true }
+    const l = c as IceCrack & { _l?: boolean; _s?: boolean }
+    if (z < c.trig) { c.t0 = 1e9; l._l = false; l._s = false; continue }
+    if (l._s || (l._l && c.t0 <= clock)) continue
+    // (An alongside one never under or beside you: placed off the race line, it broke 0–75 m from a racer off that line —
+    //  a white line under the craft: round 4. Skipped by your own place, as the trigger is.)
+    if (!l._l && c.along) { const h = headAt(c.z), lat = (c.x - x) * Math.cos(h) - (c.z - z) * Math.sin(h); if (Math.abs(lat) < 250) { c.t0 = 1e9; l._s = true; continue } }
+    c.t0 = clock - (z - c.trig) / Math.max(v, 100); l._l = true
   }
 }
 

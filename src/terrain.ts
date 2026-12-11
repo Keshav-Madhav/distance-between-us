@@ -1650,6 +1650,8 @@ uniform vec4 uBiStorm;
 uniform vec3 uBiAur;
 /** BLACK ICE's storm: the polar curtains, more of them, lower, brighter and quicker, a magenta hem on the brightest folds
  *  and red high up; at its peak (uBiStorm.y) the corona overhead — rays converging on the magnetic zenith. */
+// The corona's share: 1 in the sky; the ice sets it to 0.25 round its reflection (a glow there, not a second starburst).
+float gCorK = 1.0;
 vec3 aurora(vec3 d) {
   if (d.y < 0.02) return vec3(0.0);
   // (Whole-number azimuth frequencies only: atan wraps at ±π — see the polar aurora below.)
@@ -1688,10 +1690,13 @@ vec3 aurora(vec3 d) {
       float rr = pow(0.5 + 0.5 * sin(phi * 31.0 + 3.0 * sin(phi * 5.0 + t) + t * 0.6), 2.5) * (0.45 + 0.55 * sin(phi * 9.0 - t * 1.3 + 1.0) * sin(phi * 4.0 + t * 0.4));
       rr *= 0.3 + 0.7 * smoothstep(0.2, 0.9, 0.5 + 0.5 * sin(r * 18.0 + phi * 2.0 + t * 3.0) * sin(r * 7.0 - phi * 3.0 - t * 1.7));
       float band = smoothstep(0.05, 0.2, r) * (1.0 - smoothstep(0.35, 0.8, r));
-      acc += (mix(vec3(0.2, 1.0, 0.5), vec3(0.55, 0.06, 0.2), smoothstep(0.3, 0.8, r)) * max(rr, 0.0) + vec3(0.04, 0.25, 0.12) * (1.0 - smoothstep(0.05, 0.5, r))) * band * uBiStorm.y * 0.6;
+      // (Its rays between the curtains, not on them, at 0.4: added on the bright curtains they went white — a white firework,
+      //  mirrored into a second one: the art critic, rounds 3–4.)
+      vec3 cor = (mix(vec3(0.15, 0.9, 0.45), vec3(0.6, 0.08, 0.25), smoothstep(0.15, 0.6, r)) * max(rr, 0.0) + vec3(0.04, 0.25, 0.12) * (1.0 - smoothstep(0.05, 0.5, r))) * band * uBiStorm.y * 0.4;
+      acc += cor * (1.0 - 0.7 * smoothstep(0.3, 0.9, dot(acc, vec3(0.3, 0.6, 0.1)))) * gCorK;
     }
   }
-  return acc * uBiStorm.x * (1.0 + uBiStorm.z) * smoothstep(0.02, 0.1, d.y);
+  return min(acc * uBiStorm.x * (1.0 + uBiStorm.z), vec3(1.3)) * smoothstep(0.02, 0.1, d.y);
 }
 #else
 /** Aurora curtains: a bright wavy lower edge fading upward, fine vertical rays, green into magenta. */

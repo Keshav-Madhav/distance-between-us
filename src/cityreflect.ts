@@ -17,6 +17,7 @@ export const CITY_REFL_U = {
 const N = new THREE.Vector3(0, 1, 0)
 const view = new THREE.Vector3(), target = new THREE.Vector3(), look = new THREE.Vector3(), camPos = new THREE.Vector3()
 const rot = new THREE.Matrix4()
+const CLEAR_C = new THREE.Color()
 const HID: THREE.Object3D[] = []
 
 export class CityMirror {
@@ -73,7 +74,10 @@ export class CityMirror {
     const prevBg = scene.background
     scene.background = null
     renderer.setRenderTarget(this.rt)
-    renderer.setClearAlpha(0)
+    // (Black as well as clear: additive light — BLACK ICE's gates and flames — adds to it and leaves alpha 0, and the ice
+    //  composites the mirror as light over the sky, world.ts biMirror.)
+    renderer.getClearColor(CLEAR_C)
+    renderer.setClearColor(0x000000, 0)
     renderer.autoClear = true
     renderer.clear()
     const hid: THREE.Object3D[] = HID
@@ -83,7 +87,7 @@ export class CityMirror {
     renderer.render(scene, c)
     for (const o of hid) o.visible = true
     renderer.setRenderTarget(prevRT)
-    renderer.setClearAlpha(prevClear)
+    renderer.setClearColor(CLEAR_C, prevClear)
     renderer.autoClear = prevAuto
     scene.background = prevBg
   }
