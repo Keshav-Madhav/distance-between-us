@@ -196,3 +196,16 @@ blobs, nothing streamed past in the white, the beacons' strobe ran back at you. 
 - **Beacons:** a light running from ~240 m to ~1.4 km ahead of you every 0.8 s, by your own place.
 - **Still open:** the moor and the peaks, the far ranges' skyline, the sunrise at the break, the snags' shape, the white
   craft losing its outline over the white sea.
+
+## Round 5 (art critic, 2026-12-11)
+
+Art critic: 5.5/10 (round 4: 5) — the trench and the crowns gone, the sea soft heaps from 300 m, LOW no longer blank, no
+shimmer, the running light runs; but the landing ridge an ink blot in the white (median 67) and a slam onto it, the
+horizon still white, the side wisps a one-frame veil, the beacons popping at the edges, the sea one popcorn texture.
+
+- **The ridge:** the sea's bounce light by its own top (60 m lower over the col), and brightest at the waterline fading up
+  the slope; the ridge at 27.2 s median 95. The shore thins over 2–4 m with a lit collar.
+- **Warm cloud tops at every distance** (mid-tones), heaps within ~0.7–2 km of the line round the col; clustered heaps.
+- **Wisps** capped on screen, faded past ~250 m, near side ones with a grey core — the 60 fps gate holds.
+- **Beacons:** the running light wider, brighter, with a tail; near ones smaller and gone under ~60 m.
+- **Still open:** the ridge's moor colour (S5 carried), a one-frame dip at the lip in some framings, the peaks, the sunrise.

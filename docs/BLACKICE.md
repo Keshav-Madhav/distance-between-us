@@ -178,3 +178,17 @@ crossed in front of you, nothing moved past on the open ice. What changed:
 - **Thruster pool** halved again and narrowed. **THE CORONA** rays at 0.4 between the curtains, capped; a glow in the ice.
 - **Still open:** the old cracks' chalk lines, the islets as teal gems, no bubbles, the narrows' banks not in the mirror,
   the mirror unantialiased (stair-stepped islets).
+
+## Round 5 (art critic, 2026-12-11)
+
+Art critic: 7/10 (round 4: 6.5) — the narrows' lanes gone, the gates back in the mirror, the pool right; but the old cracks
+chalk rivers under the craft, a one-frame white bloom on afterburner runs, THE CORONA a spoked wheel, the across crack a
+dot, stair-stepped reflections, near cracks still pale.
+
+- **Old cracks** straight Voronoi fractures (HIGH/MEDIUM), faint near.
+- **The edge pylons' tips** dimmed within ~160 m on every course (the bloom flash), ×0.5 on BLACK ICE: afterburner clip's
+  biggest jump 7.2 (was 21.6).
+- **THE CORONA** uneven rays, no hub, the aurora capped by luminance.
+- **Ringing cracks:** near ones darken the mirrored sky; a far one's leading stretch a fine running line; flares streak.
+- **The mirror** ×4 multisampled on BLACK ICE. **Ice dust** nearer and wider, snow streaks across the line: flow 3.4 (4 the
+  target).
