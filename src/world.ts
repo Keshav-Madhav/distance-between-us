@@ -2033,7 +2033,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         col += alb * mix(skyColor(vec3(n.x, max(n.y, 0.1), n.z)), cfCloudCol(vW.y, vec3(0.0, 1.0, 0.0)), 0.6) * 1.2 * (1.0 - SUNK);
         // Over the cloud, the sea's light thrown back up: the low sun on a white floor to every horizon (lit by the sun
         // alone, 9° up, the moor read black).
-        col += alb * vec3(0.95, 0.86, 0.74) * 0.32 * smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 120).toFixed(1)}, vW.y) * (0.75 + 0.25 * (1.0 - n.y));
+        // (By the sea's own top there — 60 m lower over the col: by the cloud's level top the landing ridge got none, and read
+        //  as a black ink blot in the white, median 67 against the sea's 200 — the art critic, round 5.) And brightest at the
+        //  waterline, fading up the slope: a sunlit cloud sea lights the land standing in it from below.
+        { float sTop = ${CF.ceil.toFixed(1)} - 60.0 * cfDropK(vW.z);
+          col += alb * vec3(0.95, 0.86, 0.74) * 0.32 * smoothstep(sTop - 20.0, sTop + 120.0, vW.y) * (0.75 + 0.25 * (1.0 - n.y));
+          float kb = smoothstep(sTop - 30.0, sTop + 5.0, vW.y) * (1.0 - smoothstep(sTop, sTop + 450.0, vW.y));
+          col += alb * vec3(0.85, 0.82, 0.84) * (0.55 + 0.45 * (1.0 - n.y)) * kb; }
         #endif
         #ifdef BIOME_ICE
         // Snow is lit by the whole sky more than by the low sun; the ice mirrors the sky and aurora.
@@ -2962,6 +2968,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
       varying vec3 vW;
       varying vec3 vN;
       varying float vShore;
+      varying float vSh;
       // The sea's height over the slab's top (m) at q: billows ~1 km across fading out past ~12 km (the grid there too
       // coarse to hold them — they would swim), cumulus heaps ~4 km across. Near the line low billows, 15–35 m (a heap there
       // would bury the track), level only within ~150 m of it; over the col past the lip (no track to bury) billows in full.
@@ -2974,7 +2981,10 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y)) * smoothstep(300.0, 600.0, dl);
         float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
         float h = bil * mix(38.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
-        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
+        // (Round the col the heaps come within ~0.7–2 km of the line: the reveal's sea is almost all within 2.5 km, and its
+        //  horizon had no towers in it — round 5.)
+        float colH = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
+        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * mix(smoothstep(1300.0, 3200.0, dl), smoothstep(700.0, 2000.0, dl), colH);
         float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
         return h - 60.0 * drop;
       }
@@ -3001,7 +3011,10 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         // The shore: thin where the ground comes up to it (the sea laps the flanks, never a cut line).
         // (Over 6–16 m, broken by noise: over 25–55 m, on a 6% ridge, a 400–900 m grey ramp — the crater's wall: round 4.
         //  Over 110 m the sea never filled the col: round 2.)
-        vShore = smoothstep(0.0, 6.0 + 10.0 * fbmT(w.xz * 0.004 + 1.3), w.y - gh);
+        // (Over 2–4 m, and a lit collar where it meets the land (fragment): thinned over 6–16 m, on the ridge's 6% slope it was
+        //  a 100–270 m grey smudge round a dark lens — round 5.)
+        vShore = smoothstep(0.0, 2.0 + 2.0 * fbmT(w.xz * 0.004 + 1.3), w.y - gh);
+        vSh = w.y - gh;
         vW = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
@@ -3014,6 +3027,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
       varying vec3 vW;
       varying vec3 vN;
       varying float vShore;
+      varying float vSh;
       // The sea's height over the slab's top (m) at q: billows ~1 km across fading out past ~12 km (the grid there too
       // coarse to hold them — they would swim), cumulus heaps ~4 km across. Near the line low billows, 15–35 m (a heap there
       // would bury the track), level only within ~150 m of it; over the col past the lip (no track to bury) billows in full.
@@ -3026,7 +3040,10 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         float dl = abs(q.x - cfLineXG(q.y)), col = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y)) * smoothstep(300.0, 600.0, dl);
         float nearK = max(smoothstep(1300.0, 3200.0, dl), col);
         float h = bil * mix(38.0 * smoothstep(150.0, 400.0, dl), 110.0, nearK);
-        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * smoothstep(1300.0, 3200.0, dl);
+        // (Round the col the heaps come within ~0.7–2 km of the line: the reveal's sea is almost all within 2.5 km, and its
+        //  horizon had no towers in it — round 5.)
+        float colH = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
+        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * mix(smoothstep(1300.0, 3200.0, dl), smoothstep(700.0, 2000.0, dl), colH);
         float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
         return h - 60.0 * drop;
       }
@@ -3045,9 +3062,11 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         {
           float cs = uSeaQ > 0.25 ? 140.0 : 280.0;
           vec2 sgG = vec2(0.0); float sgH = 0.0, sgK = 0.0;
+          // (Clustered: heaped bands, calm lanes — one size and height everywhere read as popcorn from 300 m: round 5.)
+          float clus = smoothstep(0.3, 0.7, fbmT(m * 0.0005 + 11.0));
           for (int so = 0; so < 2; so++) {
             if (so == 1 && uSeaQ <= 0.25) break;
-            float sSc = so == 0 ? cs : cs * 0.34, sAm = so == 0 ? 0.75 : 0.35;
+            float sSc = so == 0 ? cs : cs * 0.34, sAm = (so == 0 ? 0.75 : 0.35) * mix(0.2, 1.0, clus);
             vec2 pc = m / sSc + float(so) * 19.7, ip = floor(pc);
             float sK = 1.0 - smoothstep(0.15, 0.4, length(fwidth(pc)));
             if (so == 0) sgK = sK;
@@ -3055,7 +3074,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
             for (int sj = -1; sj <= 1; sj++) for (int si = -1; si <= 1; si++) {
               vec2 c = ip + vec2(float(si), float(sj));
               vec2 d = pc - (c + 0.15 + 0.7 * vec2(hash12(c), hash12(c + 17.3)));
-              float Rr = 0.65 + 0.35 * hash12(c + 41.7), x2 = dot(d, d) / (Rr * Rr);
+              float Rr = (0.65 + 0.35 * hash12(c + 41.7)) * mix(0.8, 1.15, clus), x2 = dot(d, d) / (Rr * Rr);
               if (x2 >= 1.0) continue;
               float q = 1.0 - x2;
               sgH += sAm * sK * Rr * q * q;
@@ -3064,7 +3083,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
           }
           if (sgK > 0.0) {
             n = normalize(vN + vec3(-sgG.x, 0.0, -sgG.y) * 0.9);
-            ao = mix(1.0, 0.5 + 0.5 * smoothstep(0.05, 0.7, sgH), sgK);
+            ao = mix(1.0, 0.5 + 0.5 * smoothstep(0.05, 0.7, sgH), sgK) * mix(0.92, 1.0, clus);
           }
         }
         vec3 vd = normalize(vW - cameraPosition);
@@ -3084,12 +3103,17 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         vec3 base = min(cfCloudCol(${(CF.ceil + 100).toFixed(1)}, vd), vec3(1.0));
         // (Warm only in the far field, where the domes have gone: the gold and lilac heaps of round 3 on the horizon — white on
         //  white after round 3b; warm on the near sea it read as yellow camouflage.)
-        vec3 litC = mix(vec3(0.9, 0.9, 0.85), vec3(1.0, 0.86, 0.64), smoothstep(2500.0, 6000.0, r));
-        vec3 shC = mix(vec3(0.53, 0.56, 0.75), vec3(0.50, 0.52, 0.72), smoothstep(2500.0, 6000.0, r));
+        // (Warm at every distance, in the mid-tones — the reveal's sea is almost all within 2.5 km, and warm only past it the
+        //  horizon stayed white on white; on the smooth heaps a warm lit side reads as dawn-lit cloud tops, not the "yellow
+        //  camouflage" it was on the noise-tilted normal — the art critic, round 5, proven at run time.)
+        vec3 litC = mix(vec3(0.93, 0.83, 0.66), vec3(0.88, 0.70, 0.46), smoothstep(2000.0, 5000.0, r));
+        vec3 shC = mix(vec3(0.50, 0.52, 0.72), vec3(0.42, 0.43, 0.64), smoothstep(2000.0, 5000.0, r));
         vec3 col = base * mix(shC, litC, lit) * mix(0.72, 1.0, ao);
         col += vec3(0.55, 0.28, 0.08) * pow(max(dot(n, SUN_DIR), 0.0), 2.0) * 0.25 * lit;
         // (Fine turrets on the near sea, gold-tipped.)
         col *= 0.9 + 0.16 * fbmT(m * 0.0009 + 7.0) + (uSeaQ > 0.25 ? 0.1 * (fbmT(m * 0.011 + 4.0) - 0.5) * (1.0 - smoothstep(800.0, 4000.0, r)) : 0.0);
+        // The collar: cloud piled bright against the land.
+        col = mix(col, vec3(0.97, 0.93, 0.86), 0.3 * (1.0 - smoothstep(2.0, 25.0, vSh)));
         col = min(col, vec3(1.0));
         col = mix(col, applyFog(col, vW), 0.08 + 0.72 * smoothstep(12000.0, 40000.0, r));
         // (Only once you are out of its top: from inside or under it the slab's own fog is the cloud.)
