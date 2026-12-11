@@ -1904,27 +1904,34 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 ejC = ejCrater(p);
         alb *= 1.0 - 0.8 * ejC.x;
         #endif
-        #ifdef LOSTC
+        #if defined(LOSTC) || defined(LC_FREE)
         // LOST CITY's paving (terrain.ts lcPaveG): limestone in long courses along the way, two to each 24 m band (8–16 m),
         // their joints jogging a few metres every 40–120 m so no line runs on for kilometres; the joints moss-green, not
         // dark (thin dark lines a few metres apart, running with you, read as a wooden deck — the art critic). Along each
         // course its slabs 30–60 m long, told by tone (a tone step survives the ground's 45 m a frame; a thin line across
         // strobes) — their joints across drawn only far off; the dark from irregular wet and lichen blotches; now and
         // then a slab gone to moss. In the outskirts' verges, broken fragments of it, thickening toward the causeway.
+        // (In MONSOON's open world, in its own frame: docs/FREE-PLACES.md.)
+        #ifdef LOSTC
+        vec2 lcP = p;
+        #else
+        vec2 lcP = lcLocalG(p);
+        #endif
+        if (lcP.x > -1e8)
         {
-          float pv = lcPaveG(p);
+          float pv = lcPaveG(lcP);
           // (The outskirts: patches 20–80 m off the line's edge, from ~6 km, more toward the causeway.)
-          if (p.y > 5500.0 && p.y < ${LC.cw0.toFixed(1)} && abs(p.x) > 70.0 && abs(p.x) < 460.0) {
-            float pr = smoothstep(5500.0, ${LC.cw0.toFixed(1)}, p.y);
-            pv = max(pv, 0.95 * smoothstep(0.7 - 0.14 * pr, 0.74 - 0.14 * pr, fbmT(p * 0.012 + 41.0)));
+          if (lcP.y > 5500.0 && lcP.y < ${LC.cw0.toFixed(1)} && abs(lcP.x) > 70.0 && abs(lcP.x) < 460.0) {
+            float pr = smoothstep(5500.0, ${LC.cw0.toFixed(1)}, lcP.y);
+            pv = max(pv, 0.95 * smoothstep(0.7 - 0.14 * pr, 0.74 - 0.14 * pr, fbmT(lcP * 0.012 + 41.0)));
           }
           if (pv > 0.0) {
             float dist = length(vW - cameraPosition);
-            float fx = fwidth(p.x), fz = fwidth(p.y);
-            float bnd = floor(p.x / 24.0);
+            float fx = fwidth(lcP.x), fz = fwidth(lcP.y);
+            float bnd = floor(lcP.x / 24.0);
             // (Each course boundary jogs ±1.5 m per stretch of 40–120 m.)
-            float sL = 40.0 + 80.0 * hash12(vec2(bnd, 2.2)), sI = floor(p.y / sL);
-            float bx = p.x - bnd * 24.0 + (hash12(vec2(bnd, sI)) - 0.5) * 3.0;
+            float sL = 40.0 + 80.0 * hash12(vec2(bnd, 2.2)), sI = floor(lcP.y / sL);
+            float bx = lcP.x - bnd * 24.0 + (hash12(vec2(bnd, sI)) - 0.5) * 3.0;
             float sa = 8.0 + 8.0 * hash12(vec2(bnd, 5.7));
             float u = min(min(abs(bx), abs(24.0 - bx)), abs(bx - sa));
             float crs = bnd * 2.0 + step(sa, bx);
@@ -1933,15 +1940,15 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             //  read as lane lines and floorboards — the art critic, round 2.)
             jA *= 0.8 * mix(1.0, smoothstep(60.0, 300.0, dist), uSpeed);
             float L = 30.0 + 30.0 * hash12(vec2(crs, 7.3)), off = hash12(vec2(crs, 1.9)) * L;
-            float sl = floor((p.y + off) / L), v = fract((p.y + off) / L) * L;
+            float sl = floor((lcP.y + off) / L), v = fract((lcP.y + off) / L) * L;
             float far = mix(1.0, smoothstep(150.0, 600.0, dist), uSpeed) * (1.0 - smoothstep(0.3, 0.8, fz));
             float jX = (1.0 - smoothstep(0.2, 0.2 + fz * 1.5, min(v, L - v))) * far;
             float joint = max(jA, jX);
             vec3 stone = vec3(0.28, 0.27, 0.23) * (0.86 + 0.24 * hash12(vec2(crs, sl)));
             // Wet and lichen: irregular blotches 5–30 m, non-periodic (no strobe).
-            stone *= 1.0 - 0.32 * smoothstep(0.52, 0.74, fbmT(p * 0.05 + 4.0)) - 0.12 * smoothstep(0.5, 0.8, fbmT(p * 0.15 + 9.0));
-            float edge = smoothstep(150.0, 450.0, abs(p.x));
-            float moss = smoothstep(0.6, 0.72, fbmT(p * 0.009 + 11.0) + 0.1 * edge);
+            stone *= 1.0 - 0.32 * smoothstep(0.52, 0.74, fbmT(lcP * 0.05 + 4.0)) - 0.12 * smoothstep(0.5, 0.8, fbmT(lcP * 0.15 + 9.0));
+            float edge = smoothstep(150.0, 450.0, abs(lcP.x));
+            float moss = smoothstep(0.6, 0.72, fbmT(lcP * 0.009 + 11.0) + 0.1 * edge);
             vec3 mossC = vec3(0.09, 0.13, 0.05);
             // (A slab in twenty gone to moss.)
             moss = max(moss, step(0.95, hash12(vec2(crs, sl) + 3.3)) * 0.85);
@@ -1949,9 +1956,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // Repairs: every ~270 m a patch two or three courses across, its own tone and its outline (the long strips unbroken
             // read as planks).
             {
-              float pc = floor(p.y / 270.0);
+              float pc = floor(lcP.y / 270.0);
               float pz0 = pc * 270.0 + 40.0 + 180.0 * hash12(vec2(pc, 8.1)), pxc = (hash12(vec2(pc, 3.7)) - 0.5) * 260.0;
-              vec2 pd = abs(vec2(p.x - pxc, p.y - pz0)) - vec2(18.0 + 14.0 * hash12(vec2(pc, 6.1)), 6.0 + 5.0 * hash12(vec2(pc, 2.9)));
+              vec2 pd = abs(vec2(lcP.x - pxc, lcP.y - pz0)) - vec2(18.0 + 14.0 * hash12(vec2(pc, 6.1)), 6.0 + 5.0 * hash12(vec2(pc, 2.9)));
               float pe = max(pd.x, pd.y);
               float onW = step(0.9, pv);
               stone = mix(stone, vec3(0.31, 0.29, 0.24) * (0.78 + 0.3 * hash12(vec2(pc, 4.4))), (1.0 - smoothstep(-0.3, 0.3, pe)) * onW);
@@ -1962,8 +1969,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             stone = mix(stone * 0.7, stone, step(0.9, pv));
             // Mud and litter over it in patches — smaller, ragged, kept off the line itself (it swallowed whole courts).
             // (In the pyramids' court the mud only past ±300 m: the field runs at x ≈ 100–120 there, and brown filled the view.)
-            float crt = smoothstep(44300.0, 44700.0, p.y) * (1.0 - smoothstep(49300.0, 49700.0, p.y));
-            float mud = smoothstep(0.62, 0.72, fbmT(p * 0.0135 + 21.0) + 0.1 * fbmT(p * 0.06 + 2.0)) * smoothstep(mix(120.0, 300.0, crt), mix(220.0, 400.0, crt), abs(p.x)) * 0.6;
+            float crt = smoothstep(44300.0, 44700.0, lcP.y) * (1.0 - smoothstep(49300.0, 49700.0, lcP.y));
+            float mud = smoothstep(0.62, 0.72, fbmT(lcP * 0.0135 + 21.0) + 0.1 * fbmT(lcP * 0.06 + 2.0)) * smoothstep(mix(120.0, 300.0, crt), mix(220.0, 400.0, crt), abs(lcP.x)) * 0.6;
             alb = mix(alb, stone, pv * (1.0 - mud));
           }
         }
@@ -2474,7 +2481,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         float ejF = min(abs(fbmT(p * 0.035) - 0.5), abs(fbmT(p * 0.11 + 7.0) - 0.5) * 1.6);
         col += vec3(1.8, 0.45, 0.08) * ejC.y * mix(0.12, 1.0, smoothstep(0.06, 0.0, ejF));
         #endif
-        #if defined(FLOOD) || defined(LOSTC)
+        #if defined(FLOOD) || defined(LOSTC) || defined(LC_FREE)
         // FLASH FLOOD's water (terrain.ts floodLevel): brown, darker the deeper, the sky in it at a grazing angle, a sheet
         // drawn downstream and stirred by the rain; foam at its edge, the mud soaked dark just above it. (Drawn at the
         // ground's own height: a few metres of flood at a racer's distance show no parallax.)
@@ -2483,8 +2490,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           //  the far valley looked drowned and the shoreline jumped at the ring's edge — the FLASH FLOOD critic.)
           #ifdef FLOOD
           float dep = floodLevelG(vW.z) - vH;
-          #else
+          #elif defined(LOSTC)
           float dep = lcSwampLevelG(vW.xz) - vH;
+          #else
+          // (LOST CITY's swamp in MONSOON's open world, in its own frame; −1e9 off it.)
+          float dep = lcSwampLevelG(lcLocalG(vW.xz)) - vH;
           #endif
           if (dep > -0.6) {
             vec3 Vf = normalize(cameraPosition - vW);
@@ -2833,6 +2843,9 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         #ifdef LOSTC
         k *= lcClear(o.xz) * (lcInSwampG(o.xz) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
         #endif
+        #ifdef LC_FREE
+        { vec2 lq = lcLocalG(o.xz); if (lq.x > -1e8) k *= (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
+        #endif
         #ifdef CFOREST
         k *= 1.0 - cfClearG(o.xz);
         #endif
@@ -3022,6 +3035,9 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         #ifdef LOSTC
         // (LOST CITY: none in the ruins' clearings, nor out in the swamp — open water to the forest's edge.)
         if (k > 0.0) k *= lcClear(o) * (lcInSwampG(o) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o)));
+        #endif
+        #ifdef LC_FREE
+        if (k > 0.0) { vec2 lq = lcLocalG(o); if (lq.x > -1e8) k *= (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
         #endif
         #ifdef CFOREST
         // (CLOUD FOREST: none on the ridge's open top — you look out over the flanks' crowns, falling away.)

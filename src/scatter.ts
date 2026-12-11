@@ -459,6 +459,9 @@ vec3 scPos; float scS; float scA; float scT;`
         #ifdef LOSTC
         scS *= 1.0 - smoothstep(-0.05, 0.25, lcSwampLevelG(xz) - scPos.y);
         #endif
+        #ifdef LC_FREE
+        scS *= 1.0 - smoothstep(-0.05, 0.25, lcSwampLevelG(lcLocalG(xz)) - scPos.y);
+        #endif
         #ifdef CFOREST
         if (uK4.z > 0.5) scS *= 1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, scPos.y);
         #endif
@@ -607,6 +610,9 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             #endif
             #ifdef LOSTC
             keep *= 1.0 - smoothstep(-0.05, 0.25, lcSwampLevelG(xz) - gy); // (nor in the swamp)
+            #endif
+            #ifdef LC_FREE
+            keep *= 1.0 - smoothstep(-0.05, 0.25, lcSwampLevelG(lcLocalG(xz)) - gy);
             #endif
             #ifdef CFOREST
             if (K4.z > 0.5) keep *= 1.0 - smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, gy); // (no ferns on the moor)

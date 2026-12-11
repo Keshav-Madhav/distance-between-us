@@ -38,3 +38,16 @@ only (the races there were laid without it), landforms vetoed where it stands.
   (world.ts cfCloudSea) round it, the wisps and streamers inside it; the moor and the elfin forest's dwarfing and treeline.
 - **Then:** the other places, one at a time (LOST CITY, FLASH FLOOD's valley, THUNDERHEAD? (a storm is a page's sky), BLACK
   ICE's lake, EJECTA's volcano, SULPHUR SPRINGS, GIANTS' grove, THE CROSSING's mesas, DAWN BALLOONS' valley).
+
+## LOST CITY in MONSOON
+- **Frame:** `LC_AT` = (−96 km, −40 km) — CLOUD FOREST's mirror, 96 km west of the courses; the box x ±7 km, z −4…92 km in
+  its frame (`LCR_BOX`), its line at x ≈ 0 as on its page.
+- **Phase 1 (2026-12-11):** the ground — `lcH` (causeway over the sunk swamp, plazas, the pyramids' pads) in its frame
+  (the GLSL now one function, `lcHG`, used by its own page too); the paving, the swamp's water, no trees or ferns on
+  the stone or in the swamp (lcLocalG in the ground, canopy and scatter); rivers kept off the city's strip and landforms
+  vetoed on it (`lcCoreK`: ±2.6 km of the line, its outskirts to its root gates). UNDERSTORY's FREE ROAM against LOST
+  CITY's own page, matched views: causeway, swamp, plazas and forecourt read the same; its own page unchanged; no errors.
+- **Open:** on FLASH FLOOD's page the region's swamp shows no water (its water block is the flood's).
+- **Phase 2 (next):** the ruins (lostcity.ts layoutRuins from a stand-in of its line: outskirts, stelae, temples, the
+  pyramids, the root gates), their clearings in the canopy, their collisions; then the limestone of the ruins' material.
+
