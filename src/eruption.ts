@@ -309,7 +309,8 @@ export class EruptionView {
         void main() {
           // (Never round the camera: dissolved within ~40 m, dithered.)
           float dc = length(vW - cameraPosition);
-          if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5) > smoothstep(25.0, 60.0, dc)) discard;
+          // (Over 60–140 m: mid-throw, a 25 m block 43–60 m off filled a corner of the screen over the minimap — round 3.)
+          if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5) > smoothstep(60.0, 140.0, dc)) discard;
           vec3 n = normalize(vN);
           // Dark basalt, its fissures glowing by its heat (no glow of the body: orange blocks in a yellow net read as lanterns).
           vec3 c = vec3(0.08, 0.068, 0.062) * (SUN_COL * max(dot(n, SUN_DIR), 0.0) + skyColor(n) * 0.5 + 0.08);
@@ -339,7 +340,9 @@ export class EruptionView {
           vT = aT; vY = position.y;
           float grow = smoothstep(0.0, 6.0, aT), H = 650.0 * grow + 50.0;
           float wob = 1.0 + 0.2 * sin(vY * 8.0 - uTime * 1.3 + vS * 6.3 + atan(position.z, position.x) * 2.0);
-          float rr = (40.0 + 230.0 * pow(vY, 0.9)) * wob;
+          // (Narrower: at 40 → 270 m with a smooth skin, in lap 2 two of them stood across the screen as giant orange funnels
+          //  — EJECTA's art critic, round 3.)
+          float rr = (30.0 + 120.0 * pow(vY, 0.9)) * wob;
           vec3 w = o + vec3(position.x * rr, vY * H, position.z * rr) + vec3(0.6, 0.0, 0.3) * H * vY * vY * 0.6;
           vW = w; vN = normalize(vec3(position.x, 0.0, position.z));
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
@@ -354,15 +357,18 @@ export class EruptionView {
           vec3 V = normalize(cameraPosition - vW);
           // (Dense below its middle, only its top quarter fading; billowed by noise, not banded by a sine — dark on the dark
           //  dusk with its top 60% gone, lap 1's damage could not be read from lap 2: round 2.)
-          float bl = fbmT(vec2(atan(vW.z - vO.z, vW.x - vO.x) * 2.0 + vS * 9.0, vY * 3.0 - uTime * 0.25));
+          // (Billowed at puff scale, broken into separate puffs, capped above its foot: a low-frequency billow and a smooth rim
+          //  read as a glassy lampshade near — round 3.)
+          float bl = fbmT(vec2(atan(vW.z - vO.z, vW.x - vO.x) * 5.0 + vS * 9.0, vY * 9.0 - uTime * 0.4));
           float a = smoothstep(0.05, 0.55, abs(dot(V, vN))) * (1.0 - smoothstep(0.75, 1.0, vY)) * smoothstep(0.0, 0.05, vY);
-          a *= mix(0.9, 0.55, smoothstep(0.5, 1.0, vY)) * smoothstep(0.25, 0.55, bl + 0.2 * (1.0 - vY));
-          // (Gone as you pass close: flown by at a few hundred metres it was a grey sheet across the screen.)
-          a *= smoothstep(150.0, 650.0, length(cameraPosition.xz - vO.xz));
+          a *= mix(0.9, 0.55, smoothstep(0.5, 1.0, vY)) * smoothstep(0.35, 0.6, bl + 0.15 * (1.0 - vY));
+          a = min(a, mix(1.0, 0.55, smoothstep(0.2, 0.3, vY)));
+          // (Gone before it fills the screen: over 150–650 m at Mach 6.5 it popped in ~0.2 s.)
+          a *= smoothstep(500.0, 1600.0, length(cameraPosition.xz - vO.xz));
           // Pale ash lit by the low sun on one side, dark on the other; lit orange from the fire at its foot.
           float sl = 0.5 + 0.5 * dot(normalize(vN), normalize(vec3(SUN_DIR.x, 0.0, SUN_DIR.z)));
           vec3 c = mix(vec3(0.07, 0.06, 0.055), vec3(0.4, 0.34, 0.3) * SUN_COL * 0.35, sl * sl) * (0.8 + 0.4 * bl);
-          c += vec3(1.6, 0.45, 0.08) * exp(-vY * 9.0) * exp(-vT / 60.0);
+          c += vec3(1.6, 0.45, 0.08) * exp(-vY * 9.0) * exp(-vT / 60.0) * (1.0 - smoothstep(0.04, 0.08, vY));
           gl_FragColor = vec4(applyFog(c, vW), a);
         }`,
     })
@@ -471,7 +477,9 @@ export class EruptionColumn {
         void main() {
           float y = position.y;
           // The trunk then the spread: 550 m + 900 m a unit of height to y 0.35, then out to ~2.6 km.
-          float w = 550.0 + 900.0 * min(y, 0.35) + 2100.0 * smoothstep(0.35, 1.0, y) * smoothstep(0.35, 1.0, y);
+          // (Twice as wide: from the south half of the loop, 20–25 km off and fogged, the 550 m trunk was a thin pale wisp —
+          //  EJECTA's art critic, round 3.)
+          float w = 1100.0 + 1400.0 * min(y, 0.35) + 3000.0 * smoothstep(0.35, 1.0, y) * smoothstep(0.35, 1.0, y);
           // Billows: pushed out along the normal by up to a quarter of its width, rising with time.
           float a = atan(position.z, position.x);
           float bil = 0.13 * sin(a * 3.0 + y * 11.0 - uTime * 0.5) + 0.08 * sin(a * 7.0 - y * 23.0 - uTime * 0.9) + 0.05 * sin(a * 13.0 + y * 37.0 - uTime * 1.4);
@@ -503,7 +511,10 @@ export class EruptionColumn {
           vec3 ash = mix(vec3(0.06, 0.05, 0.045), vec3(0.14, 0.115, 0.11), b);
           ash += vec3(2.4, 0.65, 0.12) * exp(-vY * 6.0) * (0.5 + 0.5 * b) * uK;
           ash += SUN_COL * 0.12 * max(dot(n, SUN_DIR), 0.0) * smoothstep(0.3, 0.9, vY);
-          gl_FragColor = vec4(applyFog(ash, vW), a * 0.96);
+          // The trunk hot low down: its flank lit from the vent below.
+          ash += vec3(0.6, 0.18, 0.04) * exp(-vY * 3.0) * 0.6 * uK;
+          // (Fogged as if half as far: at 20–25 km the full fog took it to the sky's own pale grey.)
+          gl_FragColor = vec4(applyFog(ash, cameraPosition + (vW - cameraPosition) * 0.5), a * 0.96);
         }`,
     })
     const m = new THREE.Mesh(g, this.mat)
@@ -544,6 +555,8 @@ export class EruptionUmbrella {
           vec2 p = vW.xz - vec2(${vent.x.toFixed(1)}, ${vent.z.toFixed(1)});
           float b = fbmT(p * 0.00012 + vec2(uTime * 0.004, 0.0) + 2.0) * 0.6 + fbmT(p * 0.0005 + 5.0) * 0.4;
           float r = length(p) / uR;
+          // (Its edge torn by a finer octave too.)
+          b += 0.25 * (fbmT(p * 0.0021 + 13.0) - 0.5);
           // (Faded in with the eruption — at full size over a column a third as tall, it floated as a saucer.)
           float a = (1.0 - smoothstep(0.65 + 0.3 * b, 1.0, r)) * smoothstep(0.55, 0.9, uK);
           if (a < 0.01) discard;
@@ -553,7 +566,9 @@ export class EruptionUmbrella {
           // Lit from below only near the trunk (uniformly lit over kilometres it read as an orange lens).
           float below = step(vW.y, cameraPosition.y) < 0.5 ? 1.0 : 0.0;
           c += vec3(1.6, 0.42, 0.08) * exp(-length(p) / 900.0) * 0.5 * below;
-          gl_FragColor = vec4(applyFog(c, vW), a * 0.95);
+          // (Its underside darker and fogged as if half as far: from anywhere on the loop it frames the sky — round 3.)
+          c *= mix(1.0, 0.55, below);
+          gl_FragColor = vec4(applyFog(c, cameraPosition + (vW - cameraPosition) * 0.5), a * 0.95);
         }`,
     })
     const m = new THREE.Mesh(g, this.mat)
@@ -570,7 +585,8 @@ export class EruptionUmbrella {
   update(time: number, clock: number, k = 1): void {
     this.mat.uniforms.uTime.value = time
     this.mat.uniforms.uK.value = k
-    this.mat.uniforms.uR.value = 2600 + 33400 * THREE.MathUtils.smoothstep(clock, 6, 60)
+    // (To 30 km by 35 s: by 60 s the start/finish was not under it for lap 2.)
+    this.mat.uniforms.uR.value = 2600 + 33400 * THREE.MathUtils.smoothstep(clock, 6, 40)
     this.mesh.position.y = ventAt().y + 9000 * (0.25 + 0.75 * k) - 300
   }
 }

@@ -1446,6 +1446,19 @@ export function cpDir(c: Checkpoint, out: [number, number, number] = [0, 0, 0]):
 
 export interface Pad { x: number; z: number; tx: number; tz: number }
 
+/** A glowing basic material dimmed as it comes near the camera (to `floor` within `d0` m, full by `d1`), and with `clamp` its
+ *  colour held under the bloom's threshold near (0.5 within ~d0, 8 far). Passed close at Mach speed, 4–5× HDR glow bloomed
+ *  into a one-frame white flash across the screen. */
+function nearDim<M extends THREE.MeshBasicMaterial>(mat: M, d0: number, d1: number, floor: number, clamp = false): M {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying float vNearK;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n  vNearK = smoothstep(${d0.toFixed(1)}, ${d1.toFixed(1)}, -mvPosition.z);`)
+    sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${floor.toFixed(3)}, 1.0, vNearK);${clamp ? '\n  diffuseColor.rgb = min(diffuseColor.rgb, vec3(mix(0.5, 8.0, vNearK)));' : ''}`)
+  }
+  // (Its own program per setting: three keys a program by onBeforeCompile's source, the same text for every call.)
+  mat.customProgramCacheKey = () => `nearDim-${d0}-${d1}-${floor}-${clamp}`
+  return mat
+}
+
 export class Course {
   /** Polyline x, z (open: a run-up, the race, a run-off). */
   readonly px: Float64Array
@@ -1837,11 +1850,7 @@ export class Course {
     // (Dimmed as one comes within ~160 m of the camera: 4–5× white for reading the edges kilometres off, passed at 19 m a
     //  1.4 × 1.6 m tip filled ~100 px and bloomed into a one-frame white flash across a third of the screen on afterburner
     //  runs — BLACK ICE's art critic, round 5. Every course.)
-    const tipMat = new THREE.MeshBasicMaterial({ color: 0xffffff })
-    tipMat.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'varying float vNearK;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vNearK = smoothstep(25.0, 160.0, -mvPosition.z);')
-      sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= mix(0.12, 1.0, vNearK);')
-    }
+    const tipMat = nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff }), 25, 160, 0.12)
     const tips = new THREE.InstancedMesh(pyTip, tipMat, nPy)
     let pi = 0
     for (let i = 0; i < n; i += pylonEvery) {
@@ -1875,7 +1884,9 @@ export class Course {
     if (BIOME === 'lava') {
       const every = 2, nm = Math.ceil(n / every) * 2
       // (Posts 5 m tall: the edges are 330 m to each side — flat markers vanished into the horizon line.)
-      const mk = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 5, 2.4).translate(0, 2.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }), nm)
+      // (Dimmed near the camera and held under the bloom's threshold within ~150 m: crossed by a line off the corridor, the
+      //  edge glow washed the screen white — EJECTA's art critic, round 3.)
+      const mk = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 5, 2.4).translate(0, 2.5, 0), nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff }), 40, 400, 0.06, true), nm)
       let mi = 0
       for (let i = 0; i < n; i += every) {
         const [tx, tz] = this.tangent(i)
@@ -1909,7 +1920,9 @@ export class Course {
         const g = new THREE.BufferGeometry()
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
         g.setIndex(idx)
-        const line = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: side < 0 ? new THREE.Color(4, 1.2, 0.25) : new THREE.Color(2.6, 2.6, 3), side: THREE.DoubleSide }))
+        // (As the markers; laid over the ground with an offset, depth-write off: on LOW the coarse ground cut it into a white
+        //  staircase.)
+        const line = new THREE.Mesh(g, nearDim(new THREE.MeshBasicMaterial({ color: side < 0 ? new THREE.Color(4, 1.2, 0.25) : new THREE.Color(2.6, 2.6, 3), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false }), 40, 400, 0.06, true))
         line.frustumCulled = false
         this.group.add(line)
       }

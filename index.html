@@ -151,7 +151,11 @@
   #frost { position: absolute; inset: 0; pointer-events: none; opacity: 0; background-size: 100% 100%; mix-blend-mode: screen; -webkit-mask-image: radial-gradient(ellipse at center, transparent 38%, #000 78%); mask-image: radial-gradient(ellipse at center, transparent 38%, #000 78%); }
   #warn { position: absolute; left: 0; right: 0; top: 11vh; text-align: center; color: var(--red); font-weight: 700; opacity: 0; }
   #warn .big { font-size: 40px; letter-spacing: 0.35em; }
-  #warn .small { font-size: 14px; letter-spacing: 0.4em; margin-top: 8px; }
+  /* (The line's own width, not the screen's: as a block its dark backing was a full-width band through the minimap and the
+     standings — EJECTA's art critic, round 3.) */
+  #warn .small { font-size: 14px; letter-spacing: 0.4em; margin-top: 8px; display: inline-block; }
+  #warn.compact { top: 200px; }
+  #warn.compact .big { font-size: 24px; letter-spacing: 0.3em; }
   #pops { position: absolute; left: 2vw; top: calc(3vh + 386px); text-align: left; }
   #pops div { font-size: 16px; font-weight: 700; letter-spacing: 0.15em; color: #ffd08a; animation: pop 1.6s forwards; }
   @keyframes pop { 0% { opacity: 0; transform: translateX(30px); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }

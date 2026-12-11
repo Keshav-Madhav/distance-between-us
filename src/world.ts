@@ -2376,6 +2376,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             crust = mix(crust, crustL, lakeK);
             fl = mix(fl, fbmT(pw * 0.0011 + vec2(uTime * 0.004, 0.0)), lakeK);
           }
+          // (Near you always a dark crust with glowing seams, far off it still glows: a line leaving the worn corridor flew over
+          //  raw lava, a saturated yellow ribbon filling the lower third — EJECTA's art critic, round 3. CINDER-wide.)
+          { float nearC = 1.0 - smoothstep(150.0, 500.0, length(vW - cameraPosition));
+            crust = mix(crust, 1.0 - min(1.0, cracks) * 0.3, nearC); lane = max(lane, nearC); }
           vec3 hot = mix(vec3(3.4, 0.7, 0.09), vec3(4.6, 1.9, 0.35), fl) * (1.0 - mix(mix(0.93, 0.97, lakeK), 0.985, lane) * crust);
           col = mix(col, hot, smoothstep(0.3, 0.72, river));
           col += vec3(0.5, 0.13, 0.03) * 0.5 * smoothstep(0.12, 0.32, river) * (1.0 - smoothstep(0.32, 0.72, river)) * (1.0 - lane);

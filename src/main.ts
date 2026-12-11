@@ -1583,7 +1583,7 @@ const race = new Race(course, player, {
     // open in round 2 — the beacons alone, at 5 px, were lost among the lava's orange).
     const me = race.racers[0], B = race.bombs[k]
     // (A clock gone back: a new race or a restore — every salvo callable again.)
-    if (race.clock < bombCallT) bombCallSalvo = -1
+    if (race.clock < bombCallT) { bombCallSalvo = -1; bombCalledOnce = false }
     bombCallT = race.clock
     if (k === undefined || !B || mode !== 'race' || me.finished || me.ai || B.salvo === bombCallSalvo) return
     bombCallSalvo = B.salvo
@@ -1591,8 +1591,11 @@ const race = new Race(course, player, {
     const salvo = race.bombs.filter((b) => b.salvo === B.salvo)
     const room = (l: number) => Math.min(...salvo.map((b) => Math.abs(b.lat - l)))
     // (Lateral + is the line's left.)
-    if (room(pl) < HIT_R + 60) warn('INCOMING', room(pl + 200) > room(pl - 200) ? 'ON YOUR LINE · GO LEFT' : 'ON YOUR LINE · GO RIGHT')
-    else warn('INCOMING', 'WATCH THE BEACONS')
+    // (Only when one will land on your line — and WATCH THE BEACONS once, on the race's first salvo: called on every salvo
+    //  it blinked through 32% of the race: the art critic, round 3.)
+    if (room(pl) < HIT_R + 60) warn('INCOMING', room(pl + 200) > room(pl - 200) ? 'ON YOUR LINE · GO LEFT' : 'ON YOUR LINE · GO RIGHT', 1.2, true)
+    else if (!bombCalledOnce) warn('INCOMING', 'WATCH THE BEACONS', 1.2, true)
+    bombCalledOnce = true
   },
   bombLand(k) {
     const B = race.bombs[k], gy = groundH(B.x, B.z), d = Math.hypot(B.x - camera.position.x, B.z - camera.position.z)
@@ -3636,12 +3639,16 @@ function flash(text: string, cls = ''): void { flashEl.textContent = text; flash
  *  tip sat over the pyramids' reveal, the slipstream line on THE SPUR). */
 let sectHold = 0
 /** EJECTA: the last salvo called INCOMING, and when. */
-let bombCallSalvo = -1, bombCallT = 0
-function warn(big: string, small: string): void {
+let bombCallSalvo = -1, bombCallT = 0, bombCalledOnce = false
+/** compact: smaller, lower, under the gate label, blinking twice then steady (EJECTA's INCOMING — big and blinking for a
+ *  third of the race it ran into the top panels: the art critic, round 3). */
+function warn(big: string, small: string, t = 2, compact = false): void {
   ;(warnEl.querySelector('.big') as HTMLElement).textContent = big
   ;(warnEl.querySelector('.small') as HTMLElement).textContent = small
-  warnT = 2
+  warnT = t; warnDur = t
+  warnEl.classList.toggle('compact', compact)
 }
+let warnDur = 2
 function showCount(t: string): void { countEl.textContent = t; countT = 1 }
 function pop(text: string, cls = '', key = ''): void {
   const box = $('#pops')
@@ -7246,7 +7253,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
   flashEl.style.transform = `translate(-50%, -50%) scale(${1 + (1.1 - flashT) * 0.15})`
   warnT = Math.max(0, warnT - dt)
   document.body.classList.toggle('warning', warnT > 0 || flashT > 0)
-  warnEl.style.opacity = warnT > 0 ? String((Math.sin(warnT * 14) > -0.3 ? 1 : 0.2) * Math.min(1, warnT)) : '0'
+  warnEl.style.opacity = warnT > 0 ? String((warnEl.classList.contains('compact') && warnDur - warnT > 0.45 ? 1 : Math.sin(warnT * 14) > -0.3 ? 1 : 0.2) * Math.min(1, warnT)) : '0'
   // (The tip steps aside while a warning shows: they printed over each other — the critics.)
   document.body.classList.toggle('warning', warnT > 0)
   countT = Math.max(0, countT - dt)
