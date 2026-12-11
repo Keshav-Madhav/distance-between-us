@@ -22,7 +22,13 @@ only (the races there were laid without it), landforms vetoed where it stands.
 - **Frame:** `CF_AT` = (96 km, −12 km): its ridge runs north from there, 96 km east of every MONSOON course's line.
 - **Phase 1 (2026-12-11):** the ridge and its island peaks, rivers off it, landforms vetoed. UNDERSTORY's page: race
   ground flat, FREE ROAM ridge 1,057 m at its middle, a peak 2,234 m; CLOUD FOREST's own page unchanged.
-- **Phase 2 (next):** the cloud — the slab's fog (terrain.ts cfDepth, by height 700–1,300 m) only in the region, the sea
+- **Phase 2a/2b (2026-12-11):** the cloud — the slab's fog and sky by the camera's and the point's place in the region
+  (CF_FREE_FNS: cfLocalG, cfCamL, cfRegW; identical on CLOUD FOREST's own page), and its sea: a second cfCloudSea on
+  MONSOON's pages, in CLOUD FOREST's frame, faded at the region's edges, shown within 40 km of it once over the cloud.
+  Flying UNDERSTORY's FREE ROAM over it: the heaped sea and the island peaks, under MONSOON's overcast.
+- **Phase 3 (next):** the clear sky over the cloud in the region; the wisps and streamers in it; the moor and the elfin
+  forest's treeline; LOW cost on and off.
+- **Phase 2 (planned):** the cloud — the slab's fog (terrain.ts cfDepth, by height 700–1,300 m) only in the region, the sea
   (world.ts cfCloudSea) round it, the wisps and streamers inside it; the moor and the elfin forest's dwarfing and treeline.
 - **Then:** the other places, one at a time (LOST CITY, FLASH FLOOD's valley, THUNDERHEAD? (a storm is a page's sky), BLACK
   ICE's lake, EJECTA's volcano, SULPHUR SPRINGS, GIANTS' grove, THE CROSSING's mesas, DAWN BALLOONS' valley).

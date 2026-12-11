@@ -526,6 +526,12 @@ function cfH(x: number, z: number, h: number): number {
   const w = cfSpan(z)
   return w <= 0 ? h : h + cfAdd(x, z) * w
 }
+/** Within m metres of CLOUD FOREST's region in MONSOON's open world (its sea is drawn from there). */
+export function cfRegNear(x: number, z: number, m: number): boolean {
+  if (!CF_FREE || !CFR.on) return false
+  const px = wrapNear(x, CF_AT[0] + CFR_BOX[0] - m, CFR_BOX[1] - CFR_BOX[0] + 2 * m) - CF_AT[0], pz = wrapNear(z, CF_AT[1] + CFR_BOX[2] - m, CFR_BOX[3] - CFR_BOX[2] + 2 * m) - CF_AT[1]
+  return px > CFR_BOX[0] - m && px < CFR_BOX[1] + m && pz > CFR_BOX[2] - m && pz < CFR_BOX[3] + m
+}
 /** CLOUD FOREST's region in MONSOON's open world: nothing placed for the plain (landforms, boulders) where its ridge or a
  *  peak stands ≳ 15 m over it (they would float, or be buried, as it comes and goes with FREE ROAM). */
 export function cfFreeVeto(x: number, z: number, r: number): boolean {

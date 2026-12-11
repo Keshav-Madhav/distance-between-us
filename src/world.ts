@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BI, BLACKI, BIOME, CF, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BI, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -3028,6 +3028,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
       varying vec3 vN;
       varying float vShore;
       varying float vSh;
+      varying vec2 vL;
       // The sea's height over the slab's top (m) at q: billows ~1 km across fading out past ~12 km (the grid there too
       // coarse to hold them — they would swim), cumulus heaps ~4 km across. Near the line low billows, 15–35 m (a heap there
       // would bury the track), level only within ~150 m of it; over the col past the lip (no track to bury) billows in full.
@@ -3051,9 +3052,16 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
         float r = length(w.xz - cameraPosition.xz);
-        float h = seaH(w.xz, r);
+        // (In MONSOON's open world, in CLOUD FOREST's own frame: its ridge, its col, its line — docs/FREE-PLACES.md.)
+        #ifdef CF_FREE
+        vec2 wl = cfLocalG(w.xz);
+        #else
+        vec2 wl = w.xz;
+        #endif
+        vL = wl;
+        float h = seaH(wl, r);
         float e = 60.0 + r * 0.01;
-        vN = normalize(vec3(h - seaH(w.xz + vec2(e, 0.0), r), e, h - seaH(w.xz + vec2(0.0, e), r)));
+        vN = normalize(vec3(h - seaH(wl + vec2(e, 0.0), r), e, h - seaH(wl + vec2(0.0, e), r)));
         w.y += h;
         // (Never over the camera: kept 30 m under it within ~900 m round it, a smooth minimum so no crease shows — jumping out
         //  over the col, at ~1,320 m, its full billows reached the camera and for 3–4 frames the sky was a cream ceiling: the
@@ -3065,8 +3073,8 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         //  buried the summit ridge's foot where the field comes down — round 3b.)
         // (Not over the col: its ground is 1,190–1,240 m against a sea at 1,240, all of it "within 45 m", and the clamp dug a
         //  crater and a trench along the line at THE BREAK — the art critic, round 4.)
-        { float kl = 1.0 - smoothstep(300.0, 500.0, abs(w.x - cfLineXG(w.z)));
-          float cz = smoothstep(57300.0, 57700.0, w.z) * (1.0 - smoothstep(59300.0, 59700.0, w.z));
+        { float kl = 1.0 - smoothstep(300.0, 500.0, abs(wl.x - cfLineXG(wl.y)));
+          float cz = smoothstep(57300.0, 57700.0, wl.y) * (1.0 - smoothstep(59300.0, 59700.0, wl.y));
           w.y = mix(w.y, min(w.y, gh - 6.0), kl * (1.0 - cz) * (1.0 - smoothstep(25.0, 45.0, w.y - gh))); }
         // The shore: thin where the ground comes up to it (the sea laps the flanks, never a cut line).
         // (Over 6–16 m, broken by noise: over 25–55 m, on a 6% ridge, a 400–900 m grey ramp — the crater's wall: round 4.
@@ -3089,6 +3097,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
       varying vec3 vN;
       varying float vShore;
       varying float vSh;
+      varying vec2 vL;
       // The sea's height over the slab's top (m) at q: billows ~1 km across fading out past ~12 km (the grid there too
       // coarse to hold them — they would swim), cumulus heaps ~4 km across. Near the line low billows, 15–35 m (a heap there
       // would bury the track), level only within ~150 m of it; over the col past the lip (no track to bury) billows in full.
@@ -3159,7 +3168,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         // (Not on LOW: drawn at last, the march runs over a third of the screen.)
         if (r < 12000.0 && uSeaQ > 0.25) {
           vec2 sd = normalize(SUN_DIR.xz); float tn = SUN_DIR.y / max(length(SUN_DIR.xz), 1e-3), h0 = vW.y - ${CF.ceil.toFixed(1)};
-          for (int k = 1; k <= 4; k++) { float dd = 120.0 * float(k * k); if (seaH(vW.xz + sd * dd, r) - h0 > dd * tn + 6.0) { lit *= 0.6; break; } }
+          for (int k = 1; k <= 4; k++) { float dd = 120.0 * float(k * k); if (seaH(vL + sd * dd, r) - h0 > dd * tn + 6.0) { lit *= 0.6; break; } }
         }
         // (Under 1 before the light: toward the sun the top's colour is ~1.4, and every heap clipped to the same white.)
         vec3 base = min(cfCloudCol(${(CF.ceil + 100).toFixed(1)}, vd), vec3(1.0));
@@ -3183,6 +3192,9 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         col = mix(col, applyFog(col, vW), 0.08 + 0.72 * smoothstep(12000.0, 40000.0, r));
         // (Only once you are out of its top: from inside or under it the slab's own fog is the cloud.)
         float a = 0.96 * uDeck * vShore * (1.0 - smoothstep(30000.0, 40000.0, r)) * smoothstep(cfCeil() - 80.0, cfCeil() + 20.0, cameraPosition.y);
+        #ifdef CF_FREE
+        a *= cfRegW(vW);
+        #endif
         // (Only in the cap's window round the camera: everywhere, every heap over eye height out to the horizon was gone at
         //  the reveal, and the far ranges stood over a flat sea as a pale skyline — the art critic, round 3b.)
         a *= 1.0 - smoothstep(cameraPosition.y - 25.0, cameraPosition.y - 5.0, vW.y) * (1.0 - smoothstep(300.0, 900.0, r));
@@ -3882,6 +3894,8 @@ export class World {
     }
     this.deck = CFOREST ? cfCloudSea((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 }, this.ground.uDetail) : cloudDeck((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 })
     this.group.add(this.deck)
+    // CLOUD FOREST's sea in MONSOON's open world (its other pages: FREE ROAM, HUNT — main.ts shows it near the region).
+    if (CF_FREE) { this.cfSea = cfCloudSea((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 }, this.ground.uDetail); this.cfSea.visible = false; this.group.add(this.cfSea) }
     if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
     // YAKOU: the city stands instead of the painted ranges and the pebbles.
     if (this.cityTrain) this.group.add(this.cityTrain.group)
@@ -4110,6 +4124,8 @@ export class World {
 
   /** The real cloud layer (FREE ROAM, climbing). */
   deck!: THREE.Mesh
+  /** CLOUD FOREST's sea in MONSOON's open world (CF_FREE pages). */
+  cfSea: THREE.Mesh | null = null
   /** The sky's fill light (dims in space: src/space.ts). */
   hemi!: THREE.HemisphereLight
   hemiK = 1
@@ -4351,6 +4367,7 @@ export class World {
     }
     // (CLOUD FOREST: its cloud sea's top.)
     this.deck.position.set(cam.x, CFOREST ? CF.ceil : 2600, cam.z)
+    this.cfSea?.position.set(cam.x, CF.ceil, cam.z)
     const sm = this.sky.material as THREE.ShaderMaterial
     sm.uniforms.uTime.value = time
     sm.uniforms.uCloudOff.value.set(time * 14, time * 5)

@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, CFR, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfRegNear, CFR, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, vaultBacking, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -5028,6 +5028,11 @@ function updateSpace(realDt = 1 / 60): void {
   world.deck.visible = deckK > 0 && (!CFOREST || alt > CF.ceil - 40)
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
+  // CLOUD FOREST's sea in MONSOON's open world: near its region, once out of the cloud's top (docs/FREE-PLACES.md).
+  if (world.cfSea) {
+    world.cfSea.visible = !spaceOff && cfRegNear(camera.position.x, camera.position.z, 40000) && camera.position.y > CF.ceil - 120
+    if (world.cfSea.visible) (world.cfSea.material as THREE.ShaderMaterial).uniforms.uDeck.value = 1
+  }
   if (!system) { updateMoonSky(alt); if (BIOME !== 'forest') setProvFit(camera.position.x, camera.position.z) }
   // (RE-ENTRY: the far ranges keep sinking by height under the switch — they rose in one frame as the space pass went
   //  off at 2.5 km, a pop on the reveal.)
