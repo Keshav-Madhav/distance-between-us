@@ -159,3 +159,22 @@ still a circle (31–62 m of wall) and the profile helper wrong for their seed. 
 - **Still open:** the corona still a white starburst and mirrored as one (art SHOULD 6); the old cracks double chalk lines
   near and rivers from the air; the islets as teal gems; no bubbles; snow and motes living mostly behind the camera (L4);
   crack-tip flares per drawn frame (L5); THE CORONA flown over by the fastest runs.
+
+## Round 4 (art critic, 2026-12-11)
+
+Art critic: 6.5/10 — no boxes in the mirror, every crack now breaks ahead of you, no snowball wisps, the ridges dark glass;
+but the gates had left the ice (round 3's alpha change), near cracks were white lane lines with a grey road between
+(THE NARROWS a lit motorway), an overtaken crack tip washed the lower half white on afterburner runs, no across crack ever
+crossed in front of you, nothing moved past on the open ice. What changed:
+
+- **The mirror** as light over the sky (opaque replaces, additive adds; cleared black): the gates and flames are back in it.
+- **Cracks:** near the camera dark seams with a glint, no sheen; eased jitter; the glow on the leading stretch only; THE
+  NARROWS a third alongside, on alternate sides; no alongside crack within 250 m of you; across cracks break off to one
+  side and shoot across the line ahead.
+- **The tip** a point of light of about constant screen size, never within ~150–450 m; its flares on the race clock, not
+  within 450 m, under 1.
+- **A speed cue on the ice:** dust as thin pale streaks low at the sides.
+- **Ridges** one tone per plate, tilted harder, seams lit on the lifted edge and dark on the dipped one.
+- **Thruster pool** halved again and narrowed. **THE CORONA** rays at 0.4 between the curtains, capped; a glow in the ice.
+- **Still open:** the old cracks' chalk lines, the islets as teal gems, no bubbles, the narrows' banks not in the mirror,
+  the mirror unantialiased (stair-stepped islets).

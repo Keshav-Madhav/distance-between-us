@@ -176,3 +176,23 @@ floating in it, the beacons gold half-domes. What changed:
 - **Beacons** lifted clear of the ground, core under 1 (no bloom streak), off above the cloud's top.
 - **Still open:** the far ranges' ring sunk under the sea (S3); the moor and the peaks (S4); the break's sunrise (S5); the
   giant snags as discs on a pole (S2); the strobe not reading as a running light.
+
+## Round 4 (art critic, 2026-12-11)
+
+Art critic: 5/10 — inside the cloud the frame is clean (no shelves, no veils, round amber beacons); but round 3b's line
+clamp dug a crater and a trench in the sea along the col at THE BREAK, the newly drawn sea read as camouflage or a
+snowfield (and blank white on LOW), the horizon heaps white on white, canopy crowns and snags poked through the sea as dark
+blobs, nothing streamed past in the white, the beacons' strobe ran back at you. What changed:
+
+- **The col** exempt from the clamp; the shore thins over 6–16 m.
+- **The sea's form:** a smooth sum of soft bumps on ~140 m cells plus a third-size layer (one 280 m layer on LOW), an
+  analytic normal, dim hollows; its base capped under 1, a softer falloff, warm gold and lilac only past ~3 km, less near
+  fog. (A max of spheres gave flat facets with straight creases; a noise-tilted normal, two-tone patches.) Lower half at
+  26.6 s: median 202 (the critic's target 190 — the form reads; left there).
+- **Camera fade** of the sea over 100 m (a second flash at the lip).
+- **No crowns through the sea:** canopy trees standing in it with their crowns at its top go once you are out of the
+  cloud; no snags in the col.
+- **Wisps:** a band close at the sides, stretched across the screen; the 60 fps gate holds (its one extra jump a puddle).
+- **Beacons:** a light running from ~240 m to ~1.4 km ahead of you every 0.8 s, by your own place.
+- **Still open:** the moor and the peaks, the far ranges' skyline, the sunrise at the break, the snags' shape, the white
+  craft losing its outline over the white sea.
