@@ -44,6 +44,8 @@ export interface Racer {
   lastLap: number
   bestLap: number
   penalty: number
+  /** How far its nose is ahead of where it is (m, its model's): the finish is timed at the nose, as a photo judges it. */
+  nose: number
   place: number
   prog: number
   // AI
@@ -236,7 +238,7 @@ export class Race {
   private make(name: string, color: number, p: Player, ai: boolean, skill: number): Racer {
     return {
       name, color, p, ai, idx: 0, passed: 0, next: 0, finished: false, finishTime: 0, lapStart: 0, lastLap: 0, bestLap: 0,
-      penalty: 0, place: 0, prog: 0, skill, lane: 0, laneT: 0, stuck: 0,
+      penalty: 0, nose: 0, place: 0, prog: 0, skill, lane: 0, laneT: 0, stuck: 0,
       controls: { steer: 0, boost: false, burner: false, brake: false, strafe: 0 }, padCool: 0, respawnT: 0,
     }
   }
@@ -887,8 +889,11 @@ export class Race {
       const k = r.next + ahead
       if (k >= this.K) continue
       const c = this.course.cps[k]
-      const s0 = (p.prev.x - c.x) * c.tx + (p.prev.z - c.z) * c.tz
-      const s1 = (p.pos.x - c.x) * c.tx + (p.pos.z - c.z) * c.tz
+      // (The finish: at the nose, along the way it points — the photo finish shows noses on the line; timed at the
+      //  craft's middle, a longer-nosed loser's could be over first. The gates before it, by the middle, as ever.)
+      const nz = k === this.K - 1 ? r.nose * Math.max(0, p.fwd.x * c.tx + p.fwd.z * c.tz) : 0
+      const s0 = (p.prev.x - c.x) * c.tx + (p.prev.z - c.z) * c.tz + nz
+      const s1 = (p.pos.x - c.x) * c.tx + (p.pos.z - c.z) * c.tz + nz
       if (!(s0 < 0 && s1 >= 0)) continue
       const lat = Math.abs((p.pos.x - c.x) * c.tz - (p.pos.z - c.z) * c.tx)
       if (lat > 2500) continue

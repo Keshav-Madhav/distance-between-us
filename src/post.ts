@@ -244,6 +244,9 @@ export class Post {
    * a 194 ms stall; this changes every frame for free.)
    */
   private readonly up: ShaderPass
+  /** The photo finish's split screen: this camera's view in the frame's right half, the main camera's in the left
+   *  (null: one view). */
+  split: THREE.Camera | null = null
   private scale = 1
   private full = new THREE.Vector2(1, 1)
   /** Space (src/space.ts): drawn first, the game's scene over it without clearing. */
@@ -264,6 +267,20 @@ export class Post {
     this.composer = new EffectComposer(renderer, this.target)
     this.main = new RenderPass(scene, camera)
     this.composer.addPass(this.main)
+    // The photo finish's split screen: the scene drawn twice, each camera into its half of the frame (scissored — the
+    // clear too), the passes after it over the whole as ever.
+    const one = this.main.render.bind(this.main)
+    this.main.render = (r, wb, rb, dt, mask) => {
+      const cam2 = this.split
+      if (!cam2) { one(r, wb, rb, dt, mask); return }
+      const v = rb.viewport, x = v.x, y = v.y, w = v.z, h = v.w, hw = Math.floor(w / 2), cam = this.main.camera
+      rb.scissorTest = true
+      v.set(x, y, hw, h); rb.scissor.set(x, y, hw, h); one(r, wb, rb, dt, mask)
+      this.main.camera = cam2
+      v.set(x + hw, y, w - hw, h); rb.scissor.set(x + hw, y, w - hw, h); one(r, wb, rb, dt, mask)
+      this.main.camera = cam
+      v.set(x, y, w, h); rb.scissor.set(0, 0, rb.width, rb.height); rb.scissorTest = false
+    }
     this.up = new ShaderPass({
       uniforms: { tDiffuse: { value: null }, uScale: { value: new THREE.Vector2(1, 1) }, uMax: { value: new THREE.Vector2(1, 1) } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

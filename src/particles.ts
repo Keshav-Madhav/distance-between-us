@@ -28,6 +28,7 @@ const VERT = /* glsl */ `
   ${SKY_GLSL}
   uniform float uAdd;
   uniform vec3 uCamVel;
+  uniform float uNearFade;
   attribute vec4 aPos;   // xyz, size
   attribute vec4 aCol;   // rgba
   attribute vec4 aVel;   // velocity (for streaks), streak flag
@@ -48,6 +49,8 @@ const VERT = /* glsl */ `
     float scr = aPos.w * projectionMatrix[1][1] / depth;
     float size = aPos.w * min(1.0, 0.7 / max(scr, 1e-4));
     vCol.a *= smoothstep(0.5, 1.6, depth / max(aPos.w, 0.01));
+    // (The photo finish's cameras: nothing within a few metres of the lens — FROSTLINE's snow there filled the frame.)
+    if (uNearFade > 0.0) vCol.a *= smoothstep(uNearFade, uNearFade * 2.0, depth);
     vec2 off = position.xy * size;
     if (aVel.w > 1.5) {
       // Its velocity relative to the camera, seen at its depth: the view-plane motion of a point at
@@ -74,6 +77,8 @@ const VERT = /* glsl */ `
   }`
 
 /** The camera's velocity (m/s, world), shared by both pools: streak mode 2 stretches by motion relative to it. */
+/** Particles within this many metres of the camera faded out (0: none) — set by the photo finish. */
+export const NEAR_FADE = { value: 0 }
 const CAM_VEL = new THREE.Vector3()
 
 function material(additive: boolean): THREE.ShaderMaterial {
@@ -81,7 +86,7 @@ function material(additive: boolean): THREE.ShaderMaterial {
     transparent: true,
     depthWrite: false,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    uniforms: { uAdd: { value: additive ? 1 : 0 }, tNoise: { value: NOISE_TEX }, uCamVel: { value: CAM_VEL } },
+    uniforms: { uAdd: { value: additive ? 1 : 0 }, tNoise: { value: NOISE_TEX }, uCamVel: { value: CAM_VEL }, uNearFade: NEAR_FADE },
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
       uniform sampler2D tNoise;

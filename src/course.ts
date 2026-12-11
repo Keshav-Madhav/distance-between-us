@@ -1522,6 +1522,38 @@ export class Course {
   private readonly beamMesh!: THREE.InstancedMesh
   /** Multi-lap loops: each gate's lap, its instance sets' matrices, and the next gate they were last shown for. */
   private gateLap: Int32Array | null = null
+  /** The finish gate's posts (and their lights): their matrices as built, to put back. */
+  private postSets: { im: THREE.InstancedMesh; per: number; keep: Float32Array }[] = []
+  private postGates: number[] = []
+  /** The photo finish's bare view: 0 every gate as ever; 1 every gate's posts gone but the finish's; 2 all gone. */
+  private bare = 0
+  private bareHides(k: number): boolean { return this.bare === 2 || (this.bare === 1 && !this.postGates.includes(k)) }
+  /** The photo finish's camera on the line looks along it with a long lens: other gates' 140 m posts, kilometres off,
+   *  stood behind the crossing (CANYON: a black slab behind a rival); and a craft crossing at or beside the gate's edge
+   *  went behind the finish's own far post. Their glowing pillars too. */
+  gatesBare(mode: number): void {
+    if (this.bare === mode) return
+    this.bare = mode
+    const K = this.cps.length
+    for (const S of this.postSets) {
+      const A = S.im.instanceMatrix.array as Float32Array, n = S.per * 16
+      for (let k = 0; k < K; k++) { const o = k * n; if (this.bareHides(k)) A.fill(0, o, o + n); else A.set(S.keep.subarray(o, o + n), o) }
+      S.im.instanceMatrix.needsUpdate = true
+    }
+    // (A loop of laps shows only its lap's gates: redone at the next update.)
+    this.gateShownFor = Number.NaN
+  }
+  /** A point d metres back along the line from index i, and the line's direction there: [x, z, tx, tz]. */
+  back(i: number, d: number): [number, number, number, number] {
+    let k = Math.max(0, Math.min(this.n - 1, i)), left = d
+    while (k > 0) {
+      const dx = this.px[k] - this.px[k - 1], dz = this.pz[k] - this.pz[k - 1], l = Math.hypot(dx, dz)
+      if (l >= left) { const u = left / (l || 1); const [tx, tz] = this.tangent(k); return [this.px[k] - dx * u, this.pz[k] - dz * u, tx, tz] }
+      left -= l; k--
+    }
+    const [tx, tz] = this.tangent(0)
+    return [this.px[0], this.pz[0], tx, tz]
+  }
   private gateSets: { im: THREE.InstancedMesh; per: number; all: Float32Array }[] = []
   private gateShownFor = -2
   /** The pylons and their lit tips, every one's matrix (the meshes draw only a window of them: see cullTo). */
@@ -1800,6 +1832,13 @@ export class Course {
       s.set(1, 1, 1)
     }
     for (const im of [towers, this.towerLights, this.beamMesh]) { im.frustumCulled = false; this.group.add(im) }
+    // (A loop's start gate stands where its finish does: both.)
+    const fc = this.cps[K - 1]
+    this.postGates = this.cps.map((_, k) => k).filter((k) => Math.hypot(this.cps[k].x - fc.x, this.cps[k].z - fc.z) < 5)
+    this.postSets = [[towers, 2], [this.towerLights, 4]].map(([im, per]) => {
+      const I = im as THREE.InstancedMesh, P = per as number
+      return { im: I, per: P, keep: Float32Array.from(I.instanceMatrix.array as Float32Array) }
+    })
     // A loop of more than one lap: its gates are spaced over every lap, so lap 2's stood in lap 1's way, between your own
     // (EJECTA's art critic, round 3). Each gate's lap and its instances' matrices, kept: update() shows the lap you are on.
     if (def.loop && (def.laps ?? 1) > 1) {
@@ -2333,7 +2372,7 @@ export class Course {
       for (const S of this.gateSets) {
         const A = S.im.instanceMatrix.array as Float32Array
         for (let k = 0; k < K; k++) {
-          const show = lap < 0 || this.gateLap[k] === lap || k === next || k === next + 1 || k === 0 || k === K - 1
+          const show = !(S.per !== 1 && this.bareHides(k)) && (lap < 0 || this.gateLap[k] === lap || k === next || k === next + 1 || k === 0 || k === K - 1)
           for (let j = 0; j < S.per; j++) { const o = (k * S.per + j) * 16; if (show) A.set(S.all.subarray(o, o + 16), o); else A.fill(0, o, o + 16) }
         }
         S.im.instanceMatrix.needsUpdate = true
@@ -2378,7 +2417,7 @@ export class Course {
       const x = c2.x + c2.tz * c2.half * sd, z = c2.z - c2.tx * c2.half * sd
       this.pillars[2 + j].position.set(x, groundH(x, z), z)
     }
-    for (let j = 0; j < 4; j++) this.pillars[j].visible = j < 2 ? !!c : !!c2
+    for (let j = 0; j < 4; j++) this.pillars[j].visible = this.bare === 0 && (j < 2 ? !!c : !!c2)
     this.pillarMat.uniforms.uTime.value = time
     this.pillarMat2.uniforms.uTime.value = time
     this.curtainMat.uniforms.uTime.value = time

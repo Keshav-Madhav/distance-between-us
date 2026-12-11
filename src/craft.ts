@@ -428,6 +428,26 @@ export class Craft {
   readonly cone: THREE.Mesh
   private readonly coneMat: THREE.ShaderMaterial
 
+  private noseM = new Map<number, number>()
+  /** How far the nose is ahead of the root (m, z forward): the hull's furthest point, flames aside (per model). */
+  nose(): number {
+    const got = this.noseM.get(this.model)
+    if (got !== undefined) return got
+    this.root.updateMatrixWorld(true)
+    const inv = new THREE.Matrix4().copy(this.body.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3()
+    let z = 0
+    this.hi.traverse((o) => {
+      const me = o as THREE.Mesh
+      if (!me.isMesh || this.flames.includes(me) || !me.geometry) return
+      const g = me.geometry; if (!g.boundingBox) g.computeBoundingBox()
+      const b = g.boundingBox!; m.multiplyMatrices(inv, me.matrixWorld)
+      for (let i = 0; i < 8; i++) { v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(m); z = Math.max(z, v.z) }
+    })
+    z += this.body.position.z
+    this.noseM.set(this.model, z)
+    return z
+  }
+
   /** model: an index into MODELS. */
   constructor(env: THREE.Texture, paint: Paint = { body: 0xeef1f4, trim: 0xff5a14, number: '07' }, model = 0) {
     this.root.add(this.body)
