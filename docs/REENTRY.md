@@ -280,3 +280,23 @@ came from round 3: standings gaps, a horizon line, sand discs and a ribbon behin
     −125..30 m of the centreline. Winners, band off: −5 91.0, −2 72.3, −0.7 68.8, 0 66.8, 1 66.0, 4.5 62.8.
   - Still open: two debris wrecks at level −5 on the orbit chunk at z 38.8 km. This matters if the user's ratio needs
     levels that deep; fix the dodge then. The post-finish boot stutter is also still open.
+
+## The user's playtest (2026-12-11)
+
+The user flew it on 4417: 65.1 s, with a crash, never braking for the heat. Feedback and what changed:
+
+- **"The checkpoints always point up":** every ring stood upright, turned only to the line's heading, while rings 3–12 sit
+  on a 30–60° dive. Rings, membrane, flash and rails now face along the line in 3D (Checkpoint.climb, cpDir), and the pass
+  test is that plane.
+- **"I always burn up":** the heat ×0.7 (the even speed ~13% higher, overspeed heating a third slower). A burn-up comes
+  back hot (heat 0.7) after a 5 s repair (1.5 + 3.5, the pieces homing the whole time). Burning up and repairing had been
+  6 s faster than braking for the heat; now it is 1.1 s slower, at the autopilot's skill.
+- **The heat bar:** thicker, a dark track shading cool to hot, a white tick where the heat is heading (8 s on); its label
+  small, on a dark chip, with the key (HEAT AHEAD · HOLD S). A start tip.
+- **"The runway should be cut 50/50 by it":** the runway now runs 276.5–286.5 km, centred on the finish. Its centreline,
+  the line's approach and the rings are unchanged; the PAPI is at the glide's aiming point.
+- **Lines and pace:** IDEAL 57.13 s, ROGUE 57.13 s (airrogue HOLD=1). NORMAL 64.42 s at AI level 0 (the user picked NORMAL
+  at their time × 1.04, ~1.12× the IDEAL). Medals provisional: 62.6 / 66.4 / 71.0.
+- **Open:** at IMPOSSIBLE skill the player autopilot (which has no landing assist) leaves the last low S-bend at Mach 11,
+  swings 400 m wide and misses the 219 m finish ring. Rivals, the IDEAL and the ROGUE finish clean. If humans hit it too:
+  end the S-bends sooner (a longer straight final), or widen the finish arch.
