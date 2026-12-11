@@ -2785,6 +2785,13 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         vec2 tuv = (o.xz - uTrackBox.xy) / uTrackBox.zw;
         float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
         k *= 1.0 - smoothstep(0.16, 0.3, road);
+        #ifdef STORM
+        // (THUNDERHEAD: none in the corridor, its gates' width and 60 m each side — the trees are drawn, not solid, and from
+        //  ~200 m off the line, inside the 340 m gates, a wide line flew through their trunks: "going through trees" — the user,
+        //  2026-12-11. What stands in the corridor is solid: the storm trees.)
+        { float cor = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).b : 0.0;
+          k *= 1.0 - smoothstep(0.3, 0.6, cor); }
+        #endif
         #ifdef LOSTC
         k *= lcClear(o.xz) * (lcInSwampG(o.xz) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
         #endif
@@ -2954,6 +2961,13 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         vec2 tuv = (o - uTrackBox.xy) / uTrackBox.zw;
         float road = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).r : 0.0;
         k *= 1.0 - smoothstep(0.16, 0.3, road);
+        #ifdef STORM
+        // (THUNDERHEAD: none in the corridor, its gates' width and 60 m each side — the trees are drawn, not solid, and from
+        //  ~200 m off the line, inside the 340 m gates, a wide line flew through their trunks: "going through trees" — the user,
+        //  2026-12-11. What stands in the corridor is solid: the storm trees.)
+        { float cor = (uTrackOn > 0.01 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) ? texture2D(tTrack, tuv).b : 0.0;
+          k *= 1.0 - smoothstep(0.3, 0.6, cor); }
+        #endif
         #ifdef LOSTC
         // (LOST CITY: none in the ruins' clearings, nor out in the swamp — open water to the forest's edge.)
         if (k > 0.0) k *= lcClear(o) * (lcInSwampG(o) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o)));

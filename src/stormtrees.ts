@@ -95,10 +95,10 @@ export function fallK(age: number): number {
 /** The fallen trees' collisions (World.near's hook): the trunk as a row of circles, the crown one wide one. */
 export function stormNear(trees: StormTree[], struck: Float64Array, clock: number, groundY: (x: number, z: number) => number,
   x: number, z: number, y: number, range: number, out: Obstacle[], n: number): number {
-  const put = (ox: number, oz: number, cr: number) => {
+  const put = (ox: number, oz: number, cr: number, soft = false) => {
     let o = out[n]
     if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
-    o.x = ox; o.z = oz; o.cr = cr; o.big = false; o.wall = false; o.fixedI = -1
+    o.x = ox; o.z = oz; o.cr = cr; o.big = false; o.wall = false; o.fixedI = -1; o.soft = soft
     n++
   }
   for (let k = 0; k < trees.length; k++) {
@@ -118,7 +118,9 @@ export function stormNear(trees: StormTree[], struck: Float64Array, clock: numbe
       if ((x - ox) ** 2 + (z - oz) ** 2 < (range + TRUNK_R) ** 2) put(ox, oz, TRUNK_R)
     }
     const kx = T.x + T.dx * (len + T.r * 0.3), kz = T.z + T.dz * (len + T.r * 0.3), kr = T.r * 0.62
-    if (above < 28 && (x - kx) ** 2 + (z - kz) ** 2 < (range + kr) ** 2) put(kx, kz, kr)
+    // (The crown soft — branches and leaves glance you off, never a wreck; the trunk stays solid: "too much crashing" — the
+    //  user, 2026-12-11, flying THUNDERHEAD.)
+    if (above < 28 && (x - kx) ** 2 + (z - kz) ** 2 < (range + kr) ** 2) put(kx, kz, kr, true)
   }
   return n
 }
