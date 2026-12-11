@@ -1721,14 +1721,18 @@ const race = new Race(course, player, {
     if (r.p === player) {
       // (By who crossed before you — the step's places rank by distance to the gate's middle, and crossing a wide
       //  finish near its edge read P2 here, 1ST on the results.)
-      const pl = 1 + race.racers.filter((o) => o !== r && o.finished && o.buried === undefined && o.finishTime <= r.finishTime).length
-      flash(`P${pl} · FINISHED`)
       spectate = true
-      sound.fanfare(pl <= 3)
+      // (After the whole step: a rival crossing in the same 1/60 s, stepped after you, may have crossed first — ties
+      //  at the millisecond shared.)
+      queueMicrotask(() => {
+        const pl = placeOf(r)
+        flash(tiedOf(r) ? `P${pl} · TIE` : `P${pl} · FINISHED`)
+        sound.fanfare(pl <= 3)
+      })
       slowmoT = 1.2
       sound.slowmo(1)
       resultsSoon()
-    } else pop(`${r.name} FINISHED P${r.place}`)
+    } else queueMicrotask(() => pop(`${r.name} FINISHED P${placeOf(r)}${tiedOf(r) ? ' · TIE' : ''}`))
   },
   pad(r) {
     if (r.p !== player) return
@@ -3730,6 +3734,24 @@ const fmtTime = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60
 // (Milliseconds: a drag-race finish is decided by hundredths.)
 const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`
 const ord = (n: number) => `${n}${n === 1 ? 'ST' : n === 2 ? 'ND' : n === 3 ? 'RD' : 'TH'}`
+// Ties (the user, 2026-12-11): finish times decide at the millisecond — the same 3 decimals is a tie, a shared place; a
+// 4th decimal shows who was ahead, but the verdict stays a tie. (Times are where in the step the line was crossed:
+// race.ts crossedAt.)
+const fmtLap4 = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(4).padStart(7, '0')}`
+const msOf = (t: number) => Math.round(t * 1000)
+const ranked = (r: { finished: boolean; buried?: number }) => r.finished && r.buried === undefined
+/** A finisher's place with ties shared (1 + how many finished strictly faster, at the millisecond); else the race's. */
+function placeOf(r: (typeof race.racers)[number]): number {
+  if (!ranked(r)) return r.place
+  const t = msOf(r.finishTime)
+  return 1 + race.racers.filter((o) => o !== r && ranked(o) && msOf(o.finishTime) < t).length
+}
+/** Whether a finisher shares its millisecond with another. */
+function tiedOf(r: (typeof race.racers)[number]): boolean {
+  if (!ranked(r)) return false
+  const t = msOf(r.finishTime)
+  return race.racers.some((o) => o !== r && ranked(o) && msOf(o.finishTime) === t)
+}
 
 /** The finish table. Redrawn every HUD tick while it shows: the rest of the field is still racing
  *  (it was a snapshot — "12.4 KM TO GO" stayed frozen, and their finish times never appeared). */
@@ -3738,7 +3760,7 @@ function renderResults(): void {
   const rows = [...race.racers].sort((a, b) => a.place - b.place)
   // Everyone (the player asked why not). A big field goes in two columns side by side: 1-10 | 11-20.
   const cells = (r: (typeof rows)[number] | undefined) => !r ? '<td></td><td></td><td></td>'
-    : `<td class="${r.ai ? '' : 'me'}">${r.place}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? caughtWord() : r.finished ? fmtLap(r.finishTime) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
+    : `<td class="${r.ai ? '' : 'me'}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : fmtLap(r.finishTime)) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
   let html = ''
   if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r.ai ? '' : 'me'}">${cells(r)}</tr>` })
   else {
@@ -3777,7 +3799,7 @@ function showResults(): void {
     // Your best run is the ghost from the next race on (any mode).
     if (newBest || !loadGhost()) { saveGhost(); saveInputs() }
   }
-  $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? caughtWord() : `${ord(race.racers[0].place)} PLACE`
+  $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? caughtWord() : tiedOf(me0) ? `TIED FOR ${ord(placeOf(me0))}` : `${ord(placeOf(me0))} PLACE`
   const md = me0.finished && !buriedMe && !runIsReplay ? medalOf(course.def, me0.finishTime) : 0, [mg, ms, mb] = medals(course.def)
   const next = md === 3 ? '' : ` · NEXT: ${['BRONZE', 'SILVER', 'GOLD'][md]} ${fmtLap([mb, ms, mg][md])}`
   $('#over-stats').innerHTML = `${course.def.name} · ${lineKm(course.def)} KM IN ${fmtLap(race.racers[0].finishTime)}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ''} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>${md ? `<span class="medalbig">${medalSvg(md, 44)}<b>${['', 'BRONZE', 'SILVER', 'GOLD'][md]} TIME</b><small style="opacity:.7;margin-left:10px;letter-spacing:.12em">UNDER ${fmtLap([0, mb, ms, mg][md])}</small></span>` : 'NO MEDAL TIME'}${next}`
@@ -8334,7 +8356,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView,
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race,
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),

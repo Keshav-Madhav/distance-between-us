@@ -806,6 +806,7 @@ export class Race {
       return
     }
     this.clock += dt
+    this.tickDt = dt
     for (const r of this.racers) {
       if (r.buried !== undefined) continue
       if (r.replay) { if (!r.finished) { this.playback(r, this.clock); r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx); this.gates(r) } continue }
@@ -872,6 +873,13 @@ export class Race {
 
   private find(p: Player): Racer { return this.racers.find((r) => r.p === p)! }
 
+  /** The last step's length (s): a finish is timed where in it the line was crossed. */
+  private tickDt = 0
+  /** A crossing's moment within the last step, by how far through it the craft was (u, 0…1, from the planes' signed
+   *  distances): the step's start + u of it. (Timed by the step alone every finish was a 1/60 s tick — 26.283, 26.300,
+   *  26.317 — and two in the same tick tied and were ordered by chance: the user, 2026-12-11.) */
+  private crossedAt(u: number): number { return this.clock - (1 - Math.min(1, Math.max(0, u))) * this.tickDt }
+
   private gates(r: Racer): void {
     if (r.finished) return
     const p = r.p
@@ -900,7 +908,7 @@ export class Race {
         this.ev.gate(r, false, missed && q === 0)
         if (r.passed >= this.K) {
           r.finished = true
-          r.finishTime = this.clock + r.penalty
+          r.finishTime = this.crossedAt(s0 / (s0 - s1)) + r.penalty
           r.lastLap = r.bestLap = r.finishTime
           this.ev.finish(r)
           return
@@ -1043,6 +1051,7 @@ export class Race {
       return
     }
     this.clock += dt
+    this.tickDt = dt
     // The slipstream: in a rival's trail — behind it along its travel, near its path. Yours is far easier to find
     // and hold than theirs (a few hundred metres wide, ~0.9 s of its travel long; theirs a third as wide, half as
     // long). Orbit's catch-up, as the draft is the ground's: "there's no way for me to catch up", 2026-11-30.
@@ -1213,7 +1222,7 @@ export class Race {
         this.ev.gate(r, false, missed && q === 0)
         if (r.passed >= this.K) {
           r.finished = true
-          r.finishTime = this.clock + r.penalty
+          r.finishTime = this.crossedAt(u) + r.penalty
           r.lastLap = r.bestLap = r.finishTime
           r.parkSlot = this.racers.filter((q) => q.finished && q !== r).length
           this.ev.finish(r)
