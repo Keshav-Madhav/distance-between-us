@@ -337,6 +337,20 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           c = mix(c, cc, (1.0 - exp(-L * kRay)) * cfRegW(cameraPosition));
         }
         #endif
+        #ifdef CF_FREE
+        // Over CLOUD FOREST's cloud in MONSOON's open world, its clear dawn: above the cloud the overcast is below you —
+        // warm low, blue high, the sun's glow. (On its own page its sky is this; here the world's overcast, which over a sea
+        // of cloud read as a lid.)
+        {
+          float wSky = cfRegW(cameraPosition) * smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 150).toFixed(1)}, cameraPosition.y) * smoothstep(-0.08, 0.0, d.y);
+          if (wSky > 0.0) {
+            vec3 clear = mix(vec3(0.95, 0.82, 0.62), vec3(0.32, 0.48, 0.78), smoothstep(-0.02, 0.45, d.y));
+            float sdot = max(dot(d, normalize(SUN_DIR)), 0.0);
+            clear += vec3(1.0, 0.75, 0.45) * (pow(sdot, 8.0) * 0.5 + pow(sdot, 400.0) * 3.0);
+            c = mix(c, clear, wSky);
+          }
+        }
+        #endif
         #ifdef GIANTS
         // GIANTS: inside the grove the sky is its canopy — gold haze at eye level (the gaps between the trunks show haze,
         // not white sky strobing at Mach 7), dark canopy from ~4° up, a ragged glow where the sun comes in (the shafts'
@@ -1490,14 +1504,20 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           alb = mix(alb, basin, suIn);
         }
         #endif
-        #ifdef CFOREST
+        #if defined(CFOREST) || defined(CF_FREE)
         // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
         // moor — tawny tussock, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
         // cloud sea read as a car park.) Before the racing line's wear, so the worn line runs over it (after it, the moss
         // and moor wiped the line out from the cloud to the finish — the code critic).
         {
-          float mk = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 250).toFixed(1)}, vW.y);
-          float hk = smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y);
+          // (In MONSOON's open world, only in CLOUD FOREST's region, in its own frame.)
+          #ifdef CF_FREE
+          float cfW = cfRegW(vW); vec2 pl = cfLocalG(p);
+          #else
+          float cfW = 1.0; vec2 pl = p;
+          #endif
+          float mk = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 250).toFixed(1)}, vW.y) * cfW;
+          float hk = smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y) * cfW;
           if (mk > 0.0) {
             // (The moss cushions soft and on the flats: hard-edged ~90 m blotches read as camouflage print from above — round 6.)
             float tu = fbmT(p * 0.045 + 3.0), cu = smoothstep(0.42, 0.82, fbmT(p * 0.011 + 9.0)) * smoothstep(0.96, 0.99, n.y);
@@ -1516,7 +1536,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             alb = mix(alb, turf, hk);
             // The island peaks (kilometres off the line): grey-green rock in strata, a dark forest skirt where they meet the
             //  sea — not smooth tan pyramids.
-            float pkK = smoothstep(2500.0, 4500.0, abs(p.x - cfLineXG(p.y))) * smoothstep(${(CF.ceil - 300).toFixed(1)}, ${(CF.ceil - 100).toFixed(1)}, vW.y);
+            float pkK = smoothstep(2500.0, 4500.0, abs(pl.x - cfLineXG(pl.y))) * smoothstep(${(CF.ceil - 300).toFixed(1)}, ${(CF.ceil - 100).toFixed(1)}, vW.y) * cfW;
             if (pkK > 0.0) {
               float st = fract(vW.y / 85.0 + 0.3 * fbmT(p * 0.0008));
               vec3 rk = vec3(0.38, 0.4, 0.42) * (0.82 + 0.3 * fbmT(p * 0.01 + 6.0)) * (1.0 - 0.18 * smoothstep(0.55, 0.7, st) * (1.0 - smoothstep(0.8, 0.95, st)));
@@ -2825,7 +2845,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         float lift = 48.0 + 26.0 * hash12(instanceMatrix[3].xz + 3.7);
         float g = g0 - (1.0 - k) * (lift + h * 1.5);
         #endif
-        #ifdef CFOREST
+        #if defined(CFOREST) || defined(CF_FREE)
         // CLOUD FOREST: the forest dwarfs as the ridge climbs — an elfin forest up in the cloud (half the height by 1 km).
         // (And none past the cloud's top — the treeline: over it the flanks are bare and the cloud sea shows below; the
         //  crowns there hid everything under the horizon.)
@@ -2835,17 +2855,27 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         float cfEl = 1.0;
         vec2 cfLean = vec2(0.0);
         {
-          float el = (1.0 - 0.5 * smoothstep(250.0, ${CF.ceil.toFixed(1)}, g)) * (1.0 - smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 90).toFixed(1)}, g));
-          float inC = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 100).toFixed(1)}, g);
+          // (In MONSOON's open world, only in CLOUD FOREST's region — its own frame for the ridge's clearing and the col:
+          //  docs/FREE-PLACES.md. On its own page cfW is 1, cfO the tree's place.)
+          #ifdef CF_FREE
+          vec2 cfO = cfLocalG(o.xz);
+          float cfW = uCfFree > 0.5 && cfO.x > -1e8 ? 1.0 : 0.0;
+          k *= 1.0 - cfClearG(cfO) * cfW;
+          #else
+          vec2 cfO = o.xz;
+          float cfW = 1.0;
+          #endif
+          float el = mix(1.0, (1.0 - 0.5 * smoothstep(250.0, ${CF.ceil.toFixed(1)}, g)) * (1.0 - smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 90).toFixed(1)}, g)), cfW);
+          float inC = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 100).toFixed(1)}, g) * cfW;
           lift *= el * mix(1.0, 0.22, inC); h *= el; m *= el; m[0] *= mix(1.0, 1.35, inC); m[2] *= mix(1.0, 1.35, inC);
-          k *= step(0.3, el) * step(hash12(instanceMatrix[3].xz + 5.3), el * 1.6);
+          k *= mix(1.0, step(0.3, el) * step(hash12(instanceMatrix[3].xz + 5.3), el * 1.6), cfW);
           float la = hash12(instanceMatrix[3].xz + 2.2) * 6.2832;
           cfLean = vec2(cos(la), sin(la)) * mix(0.18, 0.45, hash12(instanceMatrix[3].xz + 8.4)) * inC;
           cfEl = el;
           // (Out of the cloud, no tree standing in the sea with its crown at the sea's top: dark crowns poked through the
           //  white as beetles, the darkest thing at THE BREAK — the art critic, round 4. On the shore over it they stay.)
-          float sTop = ${CF.ceil.toFixed(1)} - 60.0 * cfDropK(o.z), cTop = g + lift + h * 1.1;
-          k *= 1.0 - smoothstep(sTop - 25.0, sTop - 10.0, cTop) * (1.0 - smoothstep(sTop - 5.0, sTop + 10.0, g)) * smoothstep(cfCeil() - 80.0, cfCeil() + 20.0, cameraPosition.y);
+          float sTop = ${CF.ceil.toFixed(1)} - 60.0 * cfDropK(cfO.y), cTop = g + lift + h * 1.1;
+          k *= 1.0 - smoothstep(sTop - 25.0, sTop - 10.0, cTop) * (1.0 - smoothstep(sTop - 5.0, sTop + 10.0, g)) * smoothstep(cfCeil() - 80.0, cfCeil() + 20.0, cameraPosition.y) * cfW;
         }
         #endif
         o.y = g + lift + h * 0.55;
@@ -2855,7 +2885,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         if (aTrunk > 0.5) {
           // Stretched from the floor to inside the crown; a fixed girth (not the crown's scale).
           float tr = 2.4 + 1.8 * hash12(instanceMatrix[3].xz + 9.1);
-          #ifdef CFOREST
+          #if defined(CFOREST) || defined(CF_FREE)
           tr *= max(cfEl, 0.45);
           #endif
           w = vec3(o.x + lp.x * tr * k, g + lp.y * (lift + h * 0.5), o.z + lp.z * tr * k);
@@ -2864,7 +2894,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
           lp.xz += vec2(0.6, 0.3) * sin(uWind * 1.1 + o.x * 0.013 + o.z * 0.017) * 0.03 * max(lp.y + 0.6, 0.0);
           w = o + m * lp * max(k, 0.001);
         }
-        #ifdef CFOREST
+        #if defined(CFOREST) || defined(CF_FREE)
         w.xz += cfLean * (w.y - g);
         #endif
         vW = w;
@@ -2911,11 +2941,14 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
           n = vNw;
           alb = mix(vec3(0.03, 0.06, 0.025), vec3(0.075, 0.06, 0.045), smoothstep(0.0, 25.0, vW.y)) * (0.7 + 0.5 * hash12(floor(vW.xz) + floor(vW.y * 0.3)));
         }
-        #ifdef CFOREST
+        #if defined(CFOREST) || defined(CF_FREE)
         // CLOUD FOREST: in and near the cloud the crowns paler and greyer, hung with moss — beard-lichen in streaks down
         // their undersides — and the trunks wrapped in it.
         {
           float mk = smoothstep(${(CF.base - 250).toFixed(1)}, ${(CF.base + 150).toFixed(1)}, vW.y);
+          #ifdef CF_FREE
+          mk *= cfRegW(vW);
+          #endif
           if (mk > 0.0) {
             float beard = smoothstep(0.5, 0.8, hash12(floor(vW.xz * 0.7))) * smoothstep(0.25, -0.5, vUp);
             vec3 pale = alb * 1.35 + vec3(0.03, 0.04, 0.02);

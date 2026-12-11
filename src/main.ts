@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfRegNear, CFR, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -2402,7 +2402,7 @@ if (cfBeacons) scene.add(cfBeacons.pts)
 // And wisps: ~300 soft billows of cloud, 30–120 m, wrapped in a box round the camera inside the slab, thickest where the
 // moss forest's waves stand — streaming past at Mach 7 (round 2: nothing passed near in the white; the waves read as the
 // horizon dimming, not walls).
-const cfWisps = CFOREST ? (() => {
+const cfWisps = CFOREST || CF_FREE ? (() => {
   // (600 of 15–60 m, was 450 of 30–120: at Mach 7.8 a 288 m quad 60 m off crossed the near fade in a frame or two and
   //  washed the whole screen grey for one frame, ~6 a second — the art critic, round 3b.)
   const N = 600, g = new THREE.InstancedBufferGeometry()
@@ -2490,7 +2490,7 @@ if (cfWisps) scene.add(cfWisps.m)
 // And streamers: 48 thin ribbons of cloud, 25–45 m long and 3–6 m tall, laid along the course 22–60 m to either side and
 // 6–30 m up, wrapping ahead in a 320 m run round the camera — they slide past at the sides, never over the lens. (Billboard
 // wisps that grow in view either veiled the screen or, capped, were gone: nothing streamed past in the white — round 6.)
-const cfStreaks = CFOREST ? (() => {
+const cfStreaks = CFOREST || CF_FREE ? (() => {
   const N = 48, g = new THREE.InstancedBufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3))
   g.setIndex([0, 1, 2, 2, 1, 3])
@@ -6317,9 +6317,11 @@ function frame(now: number): void {
   }
   if (cfBeacons) { cfBeacons.mat.uniforms.uT.value = time; cfBeacons.pts.visible = mode === 'race' || mode === 'title' }
   if (cfWisps) {
-    const cz = camera.position.z, sm = THREE.MathUtils.smoothstep
+    // (In MONSOON's open world, only in CLOUD FOREST's region, its top by the camera's place in its own frame.)
+    const loc = CF_FREE ? cfLocalPt(camera.position.x, camera.position.z) : null
+    const cz = CF_FREE ? (loc ? loc[1] : -1e9) : camera.position.z, sm = THREE.MathUtils.smoothstep
     cfWisps.mat.uniforms.uTop.value = CF.ceil + 70 * sm(cz, 54000, 55600) * (1 - sm(cz, 57050, 57650)) - 60 * sm(cz, 57700, 58300) * (1 - sm(cz, 61500, 62500))
-    cfWisps.m.visible = camera.position.y > CF.base - 80 && camera.position.y < cfWisps.mat.uniforms.uTop.value
+    cfWisps.m.visible = (!CF_FREE || !!loc) && camera.position.y > CF.base - 80 && camera.position.y < cfWisps.mat.uniforms.uTop.value
     if (cfStreaks) { cfStreaks.mat.uniforms.uTop.value = cfWisps.mat.uniforms.uTop.value; cfStreaks.m.visible = cfWisps.m.visible }
     if (cfBeacons) { cfBeacons.mat.uniforms.uTop.value = cfWisps.mat.uniforms.uTop.value; cfBeacons.mat.uniforms.uPI.value = race.racers[0]?.idx ?? 0 }
   }

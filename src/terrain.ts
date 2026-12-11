@@ -526,6 +526,8 @@ function cfH(x: number, z: number, h: number): number {
   const w = cfSpan(z)
   return w <= 0 ? h : h + cfAdd(x, z) * w
 }
+/** A world point in CLOUD FOREST's own frame while its region is on in MONSOON's open world (null off it, or off). */
+export function cfLocalPt(x: number, z: number): [number, number] | null { return CF_FREE && CFR.on ? cfLocal(x, z) : null }
 /** Within m metres of CLOUD FOREST's region in MONSOON's open world (its sea is drawn from there). */
 export function cfRegNear(x: number, z: number, m: number): boolean {
   if (!CF_FREE || !CFR.on) return false

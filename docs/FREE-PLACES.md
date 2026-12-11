@@ -26,8 +26,12 @@ only (the races there were laid without it), landforms vetoed where it stands.
   (CF_FREE_FNS: cfLocalG, cfCamL, cfRegW; identical on CLOUD FOREST's own page), and its sea: a second cfCloudSea on
   MONSOON's pages, in CLOUD FOREST's frame, faded at the region's edges, shown within 40 km of it once over the cloud.
   Flying UNDERSTORY's FREE ROAM over it: the heaped sea and the island peaks, under MONSOON's overcast.
-- **Phase 3 (next):** the clear sky over the cloud in the region; the wisps and streamers in it; the moor and the elfin
-  forest's treeline; LOW cost on and off.
+- **Phase 3 (2026-12-11):** the forest's CLOUD FOREST rules in the region by a per-tree weight (the ridge's clearing, the
+  elfin forest dwarfed and leaning in the cloud, the treeline at its top, the crowns out of the sea culled, moss on them);
+  the ground's moss and moor and the peaks' strata (cfRegW, its own frame); a clear dawn sky over the region's cloud; the
+  wisps and streamers in it (main.ts, by cfLocalPt). CLOUD FOREST's own page unchanged.
+- **Open:** the region's sea reads warmer cream than on CLOUD FOREST's page (MONSOON's light and haze colour it); LOW cost
+  on and off; the far view of the region's cloud from the plain.
 - **Phase 2 (planned):** the cloud — the slab's fog (terrain.ts cfDepth, by height 700–1,300 m) only in the region, the sea
   (world.ts cfCloudSea) round it, the wisps and streamers inside it; the moor and the elfin forest's dwarfing and treeline.
 - **Then:** the other places, one at a time (LOST CITY, FLASH FLOOD's valley, THUNDERHEAD? (a storm is a page's sky), BLACK
