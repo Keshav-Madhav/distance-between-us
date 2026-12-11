@@ -135,6 +135,15 @@ the south.
 - **Plumes** narrower, puff-billowed, capped, gone by ~500 m. **Column** twice as wide, fogged as if half as far, its trunk
   lit; **umbrella** darker underneath, torn, over the start/finish by 35 s.
 - **Lava** crusted near the camera (CINDER-wide). **Debris** dissolved over 60–140 m.
-- **Still open:** the other lap's gates standing in your path (two-lap loops: gates spaced over both laps — needs per-lap
-  gate visibility); impacts still round fireballs, smoke trails strings of puffs; the dusk and ash fall; a one-frame bright
+- **Still open:** impacts still round fireballs, smoke trails strings of puffs; the dusk and ash fall; a one-frame bright
   lava patch under the craft at 23.05 s and 24.62 s (also on the round-2 build — a bomb landing's glow?).
+
+## 2026-12-11
+- **The other lap's gates:** every loop of more than one lap now shows only your lap's gates, the start/finish, your next
+  and the one after (course.ts update: each gate's lap kept, its instances' matrices zeroed or restored when your next
+  gate changes). On EJECTA lap 2's gates had stood between lap 1's — a dark beam across the way ahead at 14 s, gone.
+- **CINDER's edge markers** dissolve as they come near (nearDim dissolve) instead of dimming: dimmed, they read as flat
+  grey-lavender panels over the track at ~40 m (23 s).
+- **The "one-frame lava flash" (23.05 s):** a broad lava river sweeping into the frame's edge and out between frames at
+  Mach 9 (whole-frame luminance per frame, the frames looked at) — not a fault.
+

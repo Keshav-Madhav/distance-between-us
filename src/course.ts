@@ -1520,6 +1520,10 @@ export class Course {
   /** How sharply the line turns at each index (rad per metre). */
   readonly curv: Float32Array
   private readonly beamMesh!: THREE.InstancedMesh
+  /** Multi-lap loops: each gate's lap, its instance sets' matrices, and the next gate they were last shown for. */
+  private gateLap: Int32Array | null = null
+  private gateSets: { im: THREE.InstancedMesh; per: number; all: Float32Array }[] = []
+  private gateShownFor = -2
   /** The pylons and their lit tips, every one's matrix (the meshes draw only a window of them: see cullTo). */
   private pyAll: Float32Array | null = null
   private pyIdx: Int32Array | null = null
@@ -1796,6 +1800,13 @@ export class Course {
       s.set(1, 1, 1)
     }
     for (const im of [towers, this.towerLights, this.beamMesh]) { im.frustumCulled = false; this.group.add(im) }
+    // A loop of more than one lap: its gates are spaced over every lap, so lap 2's stood in lap 1's way, between your own
+    // (EJECTA's art critic, round 3). Each gate's lap and its instances' matrices, kept: update() shows the lap you are on.
+    if (def.loop && (def.laps ?? 1) > 1) {
+      const lapI = (this.finishI - this.startI) / (def.laps ?? 1)
+      this.gateLap = Int32Array.from(this.cps.map((c) => Math.min((def.laps ?? 1) - 1, Math.max(0, Math.floor((c.i - this.startI) / lapI - 1e-6)))))
+      this.gateSets = [[towers, 2], [this.towerLights, 4], [this.beamMesh, 1]].map(([im, per]) => ({ im: im as THREE.InstancedMesh, per: per as number, all: Float32Array.from((im as THREE.InstancedMesh).instanceMatrix.array as Float32Array) }))
+    }
 
     // The next gate's holographic curtain: you see that you fly through it.
     this.curtainMat = new THREE.ShaderMaterial({
@@ -2314,6 +2325,20 @@ export class Course {
   update(next: number, time: number, finalLap: boolean, cam?: THREE.Vector3): void {
     if (this.def.air) return
     const K = this.cps.length
+    // (Only your lap's gates, the start/finish, your next and the one after: the other lap's, spaced between yours, stood in
+    //  your way. All of them before the start or with no racer to follow, as before.)
+    if (this.gateLap && next !== this.gateShownFor) {
+      this.gateShownFor = next
+      const lap = next >= 0 ? this.gateLap[Math.min(K - 1, next)] : -1
+      for (const S of this.gateSets) {
+        const A = S.im.instanceMatrix.array as Float32Array
+        for (let k = 0; k < K; k++) {
+          const show = lap < 0 || this.gateLap[k] === lap || k === next || k === next + 1 || k === 0 || k === K - 1
+          for (let j = 0; j < S.per; j++) { const o = (k * S.per + j) * 16; if (show) A.set(S.all.subarray(o, o + 16), o); else A.fill(0, o, o + 16) }
+        }
+        S.im.instanceMatrix.needsUpdate = true
+      }
+    }
     for (let k = 0; k < K; k++) {
       const cp = this.cps[k], near = cam ? 0.25 + 0.75 * THREE.MathUtils.smoothstep(Math.hypot(cp.x - cam.x, cp.z - cam.z), 150, 600) : 1
       const isNext = k === next
