@@ -109,7 +109,8 @@ export function riverAt(x: number, z: number): number {
   // (SULPHUR SPRINGS: no lava in the basin or on its rim.)
   if (BIOME === 'lava') return (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m) * (SULPH ? smooth(1.05, 1.25, suT(x, z)) : 1)
   // (VERDANT: rivers, a bit wider than the desert's beds — and MONSOON's.)
-  if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : r }
+  if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); if (CF_FREE && CFR.on && r > 0) { const l = cfLocal(x, z); if (l) return r * cfRiverK(l[0], l[1]) }
+    return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : r }
   // (BLACK ICE: none on its lake — its ice is its own.)
   return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
 }
@@ -122,6 +123,8 @@ export const MAX_MOUNDS = 32
 export const MOUNDS: number[] = []
 export const MOUND_U = {
   uMounds: { value: Array.from({ length: MAX_MOUNDS }, () => new Vector4()) },
+  /** CLOUD FOREST's region in MONSOON's open world: 1 in FREE ROAM and HUNT (CFR.on). */
+  uCfFree: { value: 0 },
   // VERDANT's lakes (lakeAt): the noise they are read from (set by src/shaders.ts), and how far the world's wrap has
   // shifted everything — the lakes, as the planet view, sit at the unwrapped place.
   tLakeNoise: { value: null as DataTexture | null },
@@ -425,6 +428,19 @@ function ejH(x: number, z: number, h: number): number {
  *  wide, its flanks falling `flank` (a grade) to the plain; peaks off the line [z, lateral, height, radius] stand out of
  *  the cloud as islands. The cloud a slab `base`–`ceil` m. All over the span z −20…135 km only (FLASH FLOOD's rule). */
 export const CFOREST = COURSE_ID === 'cloudforest'
+/** CLOUD FOREST in MONSOON's open world (FREE ROAM, HUNT on its other pages — docs/FREE-PLACES.md): its ridge and island
+ *  peaks stand with their own frame at CF_AT, fixed in the world as POLAR SHELF's massif is (once in each REBASE of the
+ *  wrap), on when CFR.on (and uCfFree). The races there were laid without it. (The user, 2026-12-11: "i love cloud forest —
+ *  are these explorable in free roam, like the mountains of the polar shelf?" — all the new race places, one at a time.) */
+export const CF_FREE = BIOME === 'jungle' && !CFOREST
+export const CF_AT: [number, number] = [96000, -12000]
+export const CFR = { on: false }
+/** CLOUD FOREST's region: a world point in its own frame (CF_AT), or null off it. */
+const CFR_BOX = [-30000, 32000, -20000, 135000]
+function cfLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, CF_AT[0] + CFR_BOX[0], CFR_BOX[1] - CFR_BOX[0]) - CF_AT[0], pz = wrapNear(z, CF_AT[1] + CFR_BOX[2], CFR_BOX[3] - CFR_BOX[2]) - CF_AT[1]
+  return px > CFR_BOX[0] && px < CFR_BOX[1] && pz > CFR_BOX[2] && pz < CFR_BOX[3] ? [px, pz] : null
+}
 export const CF = {
   // Six of 209 m up to a bench ~35 m under the cloud's top (in a swell of it: terrain.ts cfLipK); THE BREAK's lip at its end (the race's first jump), a col
   // 70 m deep past it, full of cloud, and the summit ridge's foot rising out of the cloud beyond — steep where you are
@@ -491,6 +507,13 @@ function cfAdd(x: number, z: number): number {
 function cfH(x: number, z: number, h: number): number {
   const w = cfSpan(z)
   return w <= 0 ? h : h + cfAdd(x, z) * w
+}
+/** CLOUD FOREST's region in MONSOON's open world: nothing placed for the plain (landforms, boulders) where its ridge or a
+ *  peak stands ≳ 15 m over it (they would float, or be buried, as it comes and goes with FREE ROAM). */
+export function cfFreeVeto(x: number, z: number, r: number): boolean {
+  if (!CF_FREE || !CFR.on) return false
+  const l = cfLocal(x, z)
+  return !!l && cfAdd(l[0], l[1]) * cfSpan(l[1]) > 15 - r * 0.05
 }
 /** CLOUD FOREST: no rivers on the ridge or up the peaks (0 where they stand ≳ 150 m over the plain). */
 export function cfRiverK(x: number, z: number): number {
@@ -897,6 +920,7 @@ export function groundH(x: number, z: number): number {
   if (FLOOD) { const w = floodSpan(z); if (w > 0) { const d = x - floodValleyX(z); h += (h * floodDamp(d) + floodValleyH(d, z) - h) * w } }
   if (LOSTC) h = lcH(x, z, h)
   if (CFOREST) h = cfH(x, z, h)
+  if (CF_FREE && CFR.on) { const l = cfLocal(x, z); if (l) h = cfH(l[0], l[1], h) }
   if (EJECTA) h = ejH(x, z, h)
   if (SULPH) h = suH(x, z, h)
   if (GIANTS) h += giLogs(x, z)
@@ -975,9 +999,16 @@ export const TERRAIN_GLSL = /* glsl */ `${BIOME_DEF}
 #ifndef TAU
 #define TAU 6.283185307
 #endif
+${CF_FREE ? `uniform float uCfFree;
+// CLOUD FOREST's region in MONSOON's open world: p in its own frame (the world repeating every REBASE), or x = -1e9 off it.
+vec2 cfLocalG(vec2 p) {
+  vec2 o = vec2(${(CF_AT[0] + CFR_BOX[0]).toFixed(1)}, ${(CF_AT[1] + CFR_BOX[2]).toFixed(1)}), sz = vec2(${(CFR_BOX[1] - CFR_BOX[0]).toFixed(1)}, ${(CFR_BOX[3] - CFR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${CF_AT[0].toFixed(1)}, ${CF_AT[1].toFixed(1)});
+  return (q.x > ${CFR_BOX[0].toFixed(1)} && q.x < ${CFR_BOX[1].toFixed(1)} && q.y > ${CFR_BOX[2].toFixed(1)} && q.y < ${CFR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}` : ''}
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
-${CFOREST ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
+${CFOREST || CF_FREE ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
 // ridge and its island peaks over the plain (cfAdd, term for term).
 float cfLineXG(float z) { return ${CF_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float cfRiseG(float z) { return ${CF.ramps.map(([z0, L, dh]) => `${dh.toFixed(1)} * smoothstep(${z0.toFixed(1)}, ${(z0 + L).toFixed(1)}, z)`).join(' + ')}; }
@@ -1115,6 +1146,7 @@ float riverAt(vec2 p) {
   #elif defined(BIOME_FOREST)
   float r = (1.0 - smoothstep(0.05, 0.4, abs(c))) * smoothstep(0.22, 0.48, m);
   ${CFOREST ? `if (r > 0.0) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(p) * cfSpanG(p.y));` : ''}
+  ${CF_FREE ? `if (r > 0.0 && uCfFree > 0.5) { vec2 lp = cfLocalG(p); if (lp.x > -1e8) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(lp) * cfSpanG(lp.y)); }` : ''}
   ${BALLOONS ? `if (r > 0.0) { float d = abs(p.x - bvLineXG(p.y)), fw = bvFloorWG(p.y); r *= (1.0 - smoothstep(fw * 0.8, fw + 300.0, d) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d))) * (1.0 - smoothstep(-3000.0, -2000.0, p.y) * (1.0 - smoothstep(60000.0, 61000.0, p.y)) * (1.0 - smoothstep(400.0, 600.0, d))); }` : ''}
   ${GIANTS ? `if (r > 0.0) r *= 1.0 - (1.0 - smoothstep(${GI.hollow[1].toFixed(1)}, ${(GI.hollow[1] + 300).toFixed(1)}, p.y)) * smoothstep(${(GI.hollow[0] - 300).toFixed(1)}, ${GI.hollow[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(GI.hollow[2] + 60).toFixed(1)}, ${(GI.hollow[2] + 220).toFixed(1)}, abs(p.x - giLineXG(p.y))));` : ''}
   return r;
@@ -1323,6 +1355,9 @@ ${EJECTA ? `{
 ${CFOREST ? `
   // CLOUD FOREST's ridge and its island peaks (the JS cfH).
   h += cfAddG(p) * cfSpanG(p.y);` : ''}
+${CF_FREE ? `
+  // …and in MONSOON's open world, in its own frame (the JS cfLocal).
+  if (uCfFree > 0.5) { vec2 lp = cfLocalG(p); if (lp.x > -1e8) h += cfAddG(lp) * cfSpanG(lp.y); }` : ''}
 ${GIANTS ? `
   // GIANTS' fallen giants (the JS giLogs).
   h += giLogsG(p);` : ''}

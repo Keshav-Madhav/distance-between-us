@@ -1,0 +1,28 @@
+# The race places in their worlds' open maps (FREE ROAM, HUNT)
+
+The user, 2026-12-11: "i fucking love cloud forest — are these areas similar to the mountains of the polar shelf,
+explorable and existing in the actual map in free roam?" → all the new race places, one at a time, CLOUD FOREST first.
+
+Until now each new race's place (CLOUD FOREST's ridge and cloud sea, LOST CITY, FLASH FLOOD's valley, BLACK ICE's lake,
+EJECTA's volcano, …) existed only on its own page: its terrain and look are switched on by the course id (`CFOREST =
+COURSE_ID === 'cloudforest'`). From another page of the same world, that ground is plain. POLAR SHELF's AVALANCHE massif
+is the model: fixed in the world's frame (`MTN_AT`), once in each `REBASE` (288 km) of the wrap, on in FREE ROAM and HUNT
+only (the races there were laid without it), landforms vetoed where it stands.
+
+## How a place goes in
+1. **Terrain:** the place's height terms (already one function per place, e.g. `cfAdd`·`cfSpan`) evaluated in the place's
+   own frame — `<place>_AT`, through the wrap (`wrapNear` / `<place>LocalG`) — on the world's other pages, behind a
+   runtime switch (`CFR.on` / `uCfFree`) set in FREE ROAM and HUNT. Rivers kept off it; landforms vetoed (`LAND_VETO`).
+2. **Look:** the place's own materials, sky and effects, made region-local (by distance from the frame) instead of page-wide.
+3. **Life:** the place's set pieces that make sense without a race (CLOUD FOREST's cloud sea, wisps and streamers; not the
+   beacons).
+4. **Cost:** off the region, one box test per pixel; measured on LOW (SwiftShader) on and off, as the massif was.
+
+## CLOUD FOREST in MONSOON
+- **Frame:** `CF_AT` = (96 km, −12 km): its ridge runs north from there, 96 km east of every MONSOON course's line.
+- **Phase 1 (2026-12-11):** the ridge and its island peaks, rivers off it, landforms vetoed. UNDERSTORY's page: race
+  ground flat, FREE ROAM ridge 1,057 m at its middle, a peak 2,234 m; CLOUD FOREST's own page unchanged.
+- **Phase 2 (next):** the cloud — the slab's fog (terrain.ts cfDepth, by height 700–1,300 m) only in the region, the sea
+  (world.ts cfCloudSea) round it, the wisps and streamers inside it; the moor and the elfin forest's dwarfing and treeline.
+- **Then:** the other places, one at a time (LOST CITY, FLASH FLOOD's valley, THUNDERHEAD? (a storm is a page's sky), BLACK
+  ICE's lake, EJECTA's volcano, SULPHUR SPRINGS, GIANTS' grove, THE CROSSING's mesas, DAWN BALLOONS' valley).
