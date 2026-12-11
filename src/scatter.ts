@@ -477,6 +477,9 @@ vec3 scPos; float scS; float scA; float scT;`
         #ifdef CROSS
         { float d0, w0; vec4 l0; crAddG(xz, d0, l0, w0); scS *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)) * (uK3.w > 0.5 ? (1.0 - step(0.2, l0.x + l0.y)) * step(320.0, crRouteDG(xz)) : 1.0); } // (THE CROSSING: nothing on the walls, the fins or the salt; nothing tall on the routes' floors — racers flew through pillars)
         #endif
+        #ifdef CR_FREE
+        { float d0, w0; vec4 l0; vec2 rq = crLocalG(xz); crAddG(rq, d0, l0, w0); scS *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)) * (uK3.w > 0.5 ? (1.0 - step(0.2, l0.x + l0.y)) * step(320.0, crRouteDG(xz)) : 1.0); } // (THE CROSSING: nothing on the walls, the fins or the salt; nothing tall on the routes' floors — racers flew through pillars)
+        #endif
         #ifdef REENTRY
         scS *= 1.0 - step(0.05, reRunwayW(xz)); // (RE-ENTRY: nothing on the runway)
         #endif
@@ -486,6 +489,10 @@ vec3 scPos; float scS; float scA; float scT;`
         #ifdef SULPH
         // (SULPHUR SPRINGS: nothing on its lakes; in its basin only its own kinds.)
         { float t = suTG(xz); scS *= step(gSuDepth, -0.3) * (uK4.w > 0.5 ? step(1.05, t) : 1.0) * (1.0 - step(0.58, t) * step(t, 1.0) * step(xz.y, ${(SU.cz - 5000).toFixed(1)})); } // (none on the stair: rocks lay on its pools)
+        #endif
+        #ifdef SU_FREE
+        // (SULPHUR SPRINGS' basin in CINDER's open world: none of the plain's kinds in it or on its rim — docs/FREE-PLACES.md.)
+        scS *= step(1.05, suTG(suLocalG(xz)));
         #endif
         // (Not right at the lens; giants and flags further off at speed.)
         float nearD = uK2.w + uK4.y * uNearAdd;
@@ -611,6 +618,9 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             #ifdef CROSS
             { float d0, w0; vec4 l0; crAddG(xz, d0, l0, w0); keep *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)) * (K3.w > 0.5 ? (1.0 - step(0.2, l0.x + l0.y)) * step(320.0, crRouteDG(xz)) : 1.0); } // (nor on THE CROSSING's walls, fins or salt; nothing tall on its routes' floors)
             #endif
+            #ifdef CR_FREE
+            { float d0, w0; vec4 l0; vec2 rq = crLocalG(xz); crAddG(rq, d0, l0, w0); keep *= (1.0 - step(0.15, w0)) * (1.0 - step(0.3, l0.z)) * (K3.w > 0.5 ? (1.0 - step(0.2, l0.x + l0.y)) * step(320.0, crRouteDG(xz)) : 1.0); } // (nor on THE CROSSING's walls, fins or salt; nothing tall on its routes' floors)
+            #endif
             #ifdef REENTRY
             keep *= 1.0 - step(0.05, reRunwayW(xz)); // (nor on RE-ENTRY's runway)
             #endif
@@ -634,6 +644,9 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             #endif
             #ifdef SULPH
             { float t = suTG(xz); keep *= step(gSuDepth, -0.3) * (K4.w > 0.5 ? step(1.05, t) : 1.0) * (1.0 - step(0.58, t) * step(t, 1.0) * step(xz.y, ${(SU.cz - 5000).toFixed(1)})); } // (none on the lakes or the stair; the basin's own kinds)
+            #endif
+            #ifdef SU_FREE
+            keep *= step(1.05, suTG(suLocalG(xz)));
             #endif
             float scS = mix(K2.x, K2.y, fract(h1 * 13.7)) * keep * (1.0 + 0.7 * edge * (1.0 - K3.w));
             gl_FragColor = vec4(xz.x, keep > 0.0 ? gy : -1e4, xz.y, scS);

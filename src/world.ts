@@ -908,7 +908,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vH;
       varying float vRiver;
       varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
-      #ifdef SULPH
+      #if defined(SULPH) || defined(SU_FREE)
       varying float vSuD; // (SULPHUR SPRINGS: how deep its acid lake is here, m; ≤ 0 dry)
       #endif
       varying float vProv; // (the planet view's provinces, here on the ground)
@@ -928,7 +928,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       float gH(vec2 p) { return groundH(p); }
       #endif
       void main() {
-        #ifdef SULPH
+        #if defined(SULPH) || defined(SU_FREE)
         vSuD = -1000.0;
         #endif
         #if defined(LAND_MODE) && LAND_MODE >= 3
@@ -1027,7 +1027,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         float d = length(xz - cameraPosition.xz);
         float h = gH(xz);
-        #ifdef SULPH
+        #if defined(SULPH) || defined(SU_FREE)
         vSuD = gSuDepth;
         #endif
         float lakeD = gLakeDepth; // (VERDANT's lakes: how far under their water the land lies here, before the normals' samples)
@@ -1107,7 +1107,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying float vH;
       varying float vRiver;
       varying float vLakeD; // (VERDANT's lakes: how far under their water the land lies, m; −1000 off them)
-      #ifdef SULPH
+      #if defined(SULPH) || defined(SU_FREE)
       varying float vSuD; // (SULPHUR SPRINGS: how deep its acid lake is here, m; ≤ 0 dry)
       #endif
       varying float vProv; // (the planet view's provinces, here on the ground)
@@ -1415,20 +1415,27 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           }
         }
         #endif
+        #if defined(SULPH) || defined(SU_FREE)
+        // (In CINDER's open world, in its own frame — docs/FREE-PLACES.md; off it suP is far away and the basin's radius
+        //  there huge, so all of this is off.)
         #ifdef SULPH
+        vec2 suP = p;
+        #else
+        vec2 suP = suLocalG(p);
+        #endif
         // SULPHUR SPRINGS (docs/SULPHUR.md): the basin in colour — the one colourful place in a black world. On the rim, the
         // ash streaked with yellow crust; down the near wall's stair, treads crusted sulphur yellow and salt white with
         // shallow green pools, risers of rust and orange with white salt dripping down them; on the floor, salt and
         // sulphur in patches, and round every lake rings by how far over its water the ground stands — a salt-white lip,
         // sulphur yellow, iron orange, rust; the far wall ochre and orange crust under ash.
         // (Its colour from the crest itself: from the flats over the rim the basin began where it could not be seen.)
-        float suTp = suTG(p), suIn = 1.0 - smoothstep(0.995, 1.012, suTp);
+        float suTp = suTG(suP), suIn = 1.0 - smoothstep(0.995, 1.012, suTp);
         float suPool = 0.0; // (the terraces' pools: water, lit as the lakes are below)
         if (suIn > 0.0) {
           lavaCrack *= 1.0 - suIn;
-          float dzb = p.y - ${SU.cz.toFixed(1)};
+          float dzb = suP.y - ${SU.cz.toFixed(1)};
           float steep = 1.0 - smoothstep(0.88, 0.975, n.y);
-          float nA = fbmT(p * 0.0035 + 3.0), nB = fbmT(p * 0.014 + 7.0), nC = fbmT(p * 0.05 + 1.0);
+          float nA = fbmT(suP * 0.0035 + 3.0), nB = fbmT(suP * 0.014 + 7.0), nC = fbmT(suP * 0.05 + 1.0);
           vec3 sul = vec3(0.93, 0.8, 0.18), salt = vec3(0.95, 0.94, 0.9), ochre = vec3(0.74, 0.43, 0.13), rust = vec3(0.4, 0.17, 0.08), algae = vec3(0.42, 0.6, 0.2);
           // The floor's crust: salt and sulphur in patches, iron stains, grain.
           vec3 flo = mix(salt, sul, smoothstep(0.42, 0.6, nA));
@@ -1436,9 +1443,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (Kilometres of white salt flat between the yellow: one yellow wash from rim to rim read as a desert.)
           // (Its own fetches on the floor only: each zone pays for its own detail — 2 ms on HIGH paying for all.)
           if (suTp < 0.68) {
-            float saltF = smoothstep(0.5, 0.62, fbmT(p * 0.0009 + 11.0));
+            float saltF = smoothstep(0.5, 0.62, fbmT(suP * 0.0009 + 11.0));
             flo = mix(flo, salt * vec3(1.04, 1.03, 1.0), saltF * 0.85);
-            flo = mix(flo, rust * 1.2, smoothstep(0.64, 0.74, fbmT(p * 0.0011 + 23.0)) * 0.7);
+            flo = mix(flo, rust * 1.2, smoothstep(0.64, 0.74, fbmT(suP * 0.0011 + 23.0)) * 0.7);
           }
           flo *= 0.88 + 0.24 * nC;
           // Hot springs on the dry floor: pools 30–90 m across in rings of colour — deep blue at the vent, turquoise,
@@ -1446,12 +1453,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float spring = 0.0;
           vec3 springC = vec3(0.0);
           {
-            vec2 cell = floor(p / 700.0), fc = cell * 700.0;
+            vec2 cell = floor(suP / 700.0), fc = cell * 700.0;
             float hs = hash12(cell + 31.7);
             if (hs < 0.38 && suTp < 0.64) {
               vec2 cpos = fc + 120.0 + vec2(hash12(cell + 5.1), hash12(cell + 9.3)) * 460.0;
               float rad = 30.0 + 60.0 * hash12(cell + 2.9);
-              float u = length(p - cpos) / rad;
+              float u = length(suP - cpos) / rad;
               if (u < 1.25) {
                 vec3 c0 = vec3(0.06, 0.24, 0.5), c1 = vec3(0.16, 0.62, 0.72), c2 = vec3(0.42, 0.7, 0.3), c3 = sul, c4 = vec3(0.85, 0.42, 0.1), c5 = rust;
                 springC = mix(c0, c1, smoothstep(0.15, 0.4, u));
@@ -1476,8 +1483,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           floorC = mix(floorC, springC, spring * (1.0 - smoothstep(-2.0, -0.5, vSuD)));
           // The big springs by the line (terrain.ts SU.springs): the same rings, 120–350 m across.
           if (suTp < 0.66) {
-            float lxs = suLineXG(p.y);
-            ${SU.springs.map(([lat, z, r]) => `{ float u = length(p - vec2(lxs + ${lat.toFixed(1)}, ${z.toFixed(1)})) / ${r.toFixed(1)}; if (u < 1.3) { vec3 sc = mix(vec3(0.05, 0.22, 0.5), vec3(0.16, 0.62, 0.74), smoothstep(0.12, 0.38, u)); sc = mix(sc, vec3(0.42, 0.72, 0.3), smoothstep(0.42, 0.58, u)); sc = mix(sc, sul, smoothstep(0.58, 0.72, u)); sc = mix(sc, vec3(0.88, 0.44, 0.1), smoothstep(0.72, 0.9, u)); sc = mix(sc, rust, smoothstep(0.9, 1.08, u)); floorC = mix(floorC, sc, 1.0 - smoothstep(1.05, 1.3, u)); } }`).join('\n            ')}
+            float lxs = suLineXG(suP.y);
+            ${SU.springs.map(([lat, z, r]) => `{ float u = length(suP - vec2(lxs + ${lat.toFixed(1)}, ${z.toFixed(1)})) / ${r.toFixed(1)}; if (u < 1.3) { vec3 sc = mix(vec3(0.05, 0.22, 0.5), vec3(0.16, 0.62, 0.74), smoothstep(0.12, 0.38, u)); sc = mix(sc, vec3(0.42, 0.72, 0.3), smoothstep(0.42, 0.58, u)); sc = mix(sc, sul, smoothstep(0.58, 0.72, u)); sc = mix(sc, vec3(0.88, 0.44, 0.1), smoothstep(0.72, 0.9, u)); sc = mix(sc, rust, smoothstep(0.9, 1.08, u)); floorC = mix(floorC, sc, 1.0 - smoothstep(1.05, 1.3, u)); } }`).join('\n            ')}
           }
           // The stair, as rimstone: each tread holds a shallow pool behind a lip of white salt at its edge, spilling
           // over the riser below — the risers cream and white, streaked rust and orange where it runs down them.
@@ -1485,14 +1492,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float sk = sd / sp, sf = fract(sk), rf = ${(SU.riser / ((SU.stair[0] - SU.stair[1] - SU.riser) / (SU.steps - 1))).toFixed(3)};
           float onStair = step(0.0, sd) * step(sk, ${(SU.steps - 0.0).toFixed(1)});
           // (The lips scalloped, 70–90 m wide: thin and straight, from above they read as a running track.)
-          float tu = clamp((sf - rf) / (1.0 - rf) + 0.05 * sin(p.x * 0.011 + 3.0 * fbmT(p * 0.002)), 0.0, 1.0);
-          float drip = suTp > 0.56 && suTp < 1.03 ? smoothstep(0.5, 0.78, fbmT(vec2(p.x * 0.03, p.y * 0.003) + 5.0)) : 0.0;
+          float tu = clamp((sf - rf) / (1.0 - rf) + 0.05 * sin(suP.x * 0.011 + 3.0 * fbmT(suP * 0.002)), 0.0, 1.0);
+          float drip = suTp > 0.56 && suTp < 1.03 ? smoothstep(0.5, 0.78, fbmT(vec2(suP.x * 0.03, suP.y * 0.003) + 5.0)) : 0.0;
           vec3 riser = mix(mix(salt, ochre * 1.1, drip * 0.7), rust, smoothstep(0.62, 0.8, nB) * 0.5);
           // (Azure, and in lobes across the line, not whole treads: pale mint, the lower frame swapped yellow ↔ mint six
           //  times in 3 s — the art critic, round 2.)
           vec3 pool = mix(vec3(0.18, 0.62, 0.78), vec3(0.08, 0.45, 0.72), smoothstep(0.55, 0.95, tu)) * (0.9 + 0.2 * nC);
           vec3 crustT = mix(sul, salt, smoothstep(0.45, 0.6, nB));
-          float poolK = smoothstep(0.42, 0.5, tu) * (1.0 - smoothstep(0.885, 0.905, tu)) * smoothstep(0.35, 0.55, fbmT(p * 0.003 + 9.0));
+          float poolK = smoothstep(0.42, 0.5, tu) * (1.0 - smoothstep(0.885, 0.905, tu)) * smoothstep(0.35, 0.55, fbmT(suP * 0.003 + 9.0));
           vec3 tread = mix(crustT, pool, poolK);
           suPool = poolK * onStair * (1.0 - steep) * smoothstep(0.58, 0.66, suTp) * (1.0 - smoothstep(0.98, 1.02, suTp)) * (1.0 - smoothstep(-5000.0, 5000.0, dzb)) * suIn;
           tread = mix(tread, vec3(0.99, 0.97, 0.9), smoothstep(0.885, 0.905, tu));
@@ -1501,7 +1508,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // The far wall: ochre and orange crust, ash in patches.
           vec3 farW = mix(mix(ochre, sul, smoothstep(0.45, 0.65, nA)), vec3(0.3, 0.27, 0.25), smoothstep(0.55, 0.7, nB) * 0.6);
           // The rim: ash with yellow crust in streaks down its slopes.
-          float streak = suTp > 0.96 ? smoothstep(0.5, 0.72, fbmT(vec2(atan(p.y - ${SU.cz.toFixed(1)}, p.x - suLineXG(p.y)) * 40.0, suTp * 6.0) + 2.0)) : 0.0;
+          float streak = suTp > 0.96 ? smoothstep(0.5, 0.72, fbmT(vec2(atan(suP.y - ${SU.cz.toFixed(1)}, suP.x - suLineXG(suP.y)) * 40.0, suTp * 6.0) + 2.0)) : 0.0;
           vec3 rimC = mix(alb, sul * 0.8, streak * 0.75);
           float wall = smoothstep(0.58, 0.66, suTp) * (1.0 - smoothstep(0.98, 1.02, suTp));
           float far = smoothstep(-5000.0, 5000.0, dzb);
@@ -1672,7 +1679,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           reLights = max(el, al);
         }
         #endif
+        #if defined(CROSS) || defined(CR_FREE)
+        // (In RED MESA's open world, in its own frame — docs/FREE-PLACES.md; off it crP is far away and nothing of the
+        //  routes is there.)
         #ifdef CROSS
+        vec2 crP = p;
+        #else
+        vec2 crP = crLocalG(p);
+        #endif
         float crPan = 0.0;
         // THE CROSSING (docs/CROSSING.md): the routes' own ground — RED MESA's sandstone on every wall and fin (CANYON RUN's
         // and the mesas' own: banded flat colour read as ruled lines and aliased on LOW), the canyon's floor a dry wash in the
@@ -1680,26 +1694,26 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // polygons with a mirage over its far end.
         {
           float crD, crW; vec4 crL;
-          crAddG(p, crD, crL, crW);
+          crAddG(crP, crD, crL, crW);
           vec3 gn = normalize(vN);
-          float zone = smoothstep(${(CR.sectors[0][0] - 600).toFixed(1)}, ${CR.sectors[0][0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(CR.sectors[CR.sectors.length - 1][0] + CR.len).toFixed(1)}, ${(CR.sectors[CR.sectors.length - 1][0] + CR.len + 600).toFixed(1)}, p.y));
+          float zone = smoothstep(${(CR.sectors[0][0] - 600).toFixed(1)}, ${CR.sectors[0][0].toFixed(1)}, crP.y) * (1.0 - smoothstep(${(CR.sectors[CR.sectors.length - 1][0] + CR.len).toFixed(1)}, ${(CR.sectors[CR.sectors.length - 1][0] + CR.len + 600).toFixed(1)}, crP.y));
           float steep = max(max(smoothstep(0.9, 0.7, gn.y), smoothstep(0.2, 0.6, crW) * smoothstep(0.97, 0.85, gn.y)), smoothstep(0.3, 0.6, crL.w)) * zone;
           if (steep > 0.01) {
-            float fa = alongFace(p, gn);
-            float wyb = vH + 9.0 * fbmT(p * 0.0025) + 30.0 * fbmT(vec2(fa * 0.0008, 1.0));
+            float fa = alongFace(crP, gn);
+            float wyb = vH + 9.0 * fbmT(crP * 0.0025) + 30.0 * fbmT(vec2(fa * 0.0008, 1.0));
             vec3 rk = texture2D(tRock, vec2(fa / 140.0, wyb / 220.0)).rgb;
-            float band = fract(wyb / (70.0 + 40.0 * fbmT(p * 0.0004)));
+            float band = fract(wyb / (70.0 + 40.0 * fbmT(crP * 0.0004)));
             rk *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
-            rk = mix(vec3(dot(rk, vec3(0.333))), rk, 0.6) * vec3(1.05, 0.86, 0.72) * mix(vec3(1.0), vec3(1.05, 0.92, 0.85), smoothstep(0.3, 0.7, fbmT(p * 0.0006 + 4.0))) * 0.9;
+            rk = mix(vec3(dot(rk, vec3(0.333))), rk, 0.6) * vec3(1.05, 0.86, 0.72) * mix(vec3(1.0), vec3(1.05, 0.92, 0.85), smoothstep(0.3, 0.7, fbmT(crP * 0.0006 + 4.0))) * 0.9;
             alb = mix(alb, rk, steep);
           }
           float flatK = 1.0 - steep;
-          float lineD = p.x - crLineXG(p.y);
+          float lineD = crP.x - crLineXG(crP.y);
           if (crL.x > 0.01) {
             // The canyon's floor: darker red sand toward the walls, a pale dry wash meandering down its middle, and the
             // shade of its sun-side wall (the profile is known: a floor point is shaded where the wall's top hides the sun).
-            float wash = 1.0 - smoothstep(22.0, 34.0, abs(lineD - 25.0 * sin(p.y / 400.0)));
-            vec3 fl = mix(vec3(0.36, 0.14, 0.07), vec3(0.86, 0.62, 0.42), wash * 0.85) * (0.85 + 0.3 * fbmT(p * 0.02));
+            float wash = 1.0 - smoothstep(22.0, 34.0, abs(lineD - 25.0 * sin(crP.y / 400.0)));
+            vec3 fl = mix(vec3(0.36, 0.14, 0.07), vec3(0.86, 0.62, 0.42), wash * 0.85) * (0.85 + 0.3 * fbmT(crP * 0.02));
             alb = mix(alb, fl, smoothstep(0.3, 0.8, crL.x) * flatK);
           }
           if (crL.y > 0.01) {
@@ -1709,12 +1723,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // (Warm Navajo slickrock in cross-bedded swirls, its joints wavy along the way and its cracks across it sparse
             //  and irregular, faded where they'd strobe — a buff deck jointed every 33 m read as a runway and flickered at
             //  Mach 6.6: the art critic, round 2.)
-            float lw = (lineD + 8.0 * sin(p.y / 260.0)) / 31.0, colI = floor(lw);
+            float lw = (lineD + 8.0 * sin(crP.y / 260.0)) / 31.0, colI = floor(lw);
             float jLen = smoothstep(0.465, 0.49, abs(fract(lw) - 0.5)) * (1.0 - smoothstep(0.0, 0.08, fwidth(lw)));
-            float spc = 90.0 + 70.0 * hash12(vec2(colI, 4.1)), cy = (p.y + hash12(vec2(colI, 7.3)) * spc) / spc;
+            float spc = 90.0 + 70.0 * hash12(vec2(colI, 4.1)), cy = (crP.y + hash12(vec2(colI, 7.3)) * spc) / spc;
             float jCr = smoothstep(0.47, 0.495, abs(fract(cy) - 0.5)) * (1.0 - smoothstep(0.02, 0.06, fwidth(cy)));
-            vec3 slick = vec3(0.80, 0.53, 0.37) * (0.85 + 0.25 * fbmT(p * 0.012));
-            float cbd = sin((lineD * 0.8 + p.y * 0.25) / 7.0 + 5.0 * fbmT(p * 0.003));
+            vec3 slick = vec3(0.80, 0.53, 0.37) * (0.85 + 0.25 * fbmT(crP * 0.012));
+            float cbd = sin((lineD * 0.8 + crP.y * 0.25) / 7.0 + 5.0 * fbmT(crP * 0.003));
             slick = mix(slick, vec3(0.68, 0.40, 0.26), smoothstep(0.6, 0.95, cbd) * 0.5);
             slick = mix(slick, vec3(0.5, 0.28, 0.16), max(jLen, jCr) * 0.7);
             float rim = smoothstep(0.5, 0.95, 1.0 - crL.y);
@@ -1725,7 +1739,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // The pan: white salt crusted in polygons (the dry beds' cracked clay, whitened), a mirage far off at a grazing
             // angle — the sky in it, the fins' feet floating.
             float far = smoothstep(200.0, 1200.0, length(vW - cameraPosition));
-            float c1 = dot(texture2D(tClay, p / 9.0).rgb, vec3(0.333)), c2 = dot(texture2D(tClay, p / 47.0).rgb, vec3(0.333));
+            float c1 = dot(texture2D(tClay, crP / 9.0).rgb, vec3(0.333)), c2 = dot(texture2D(tClay, crP / 47.0).rgb, vec3(0.333));
             float ridge = smoothstep(0.42, 0.22, mix(c1, c2, far));
             vec3 salt = mix(vec3(0.95, 0.94, 0.91), vec3(0.72, 0.68, 0.64), ridge * 0.8);
             alb = mix(alb, salt, smoothstep(0.3, 0.8, crL.z) * flatK);
@@ -2135,7 +2149,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           col = mix(col, refl, river * (0.35 + 0.6 * fr));
         }
         #endif
-        #ifdef CROSS
+        #if defined(CROSS) || defined(CR_FREE)
         // The pan's mirage: far off at a grazing angle the salt takes the sky — water that isn't there, the fins' feet afloat.
         if (crPan > 0.0) {
           vec3 Vm = normalize(vW - cameraPosition);
@@ -2401,7 +2415,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           col += vec3(3.0, 0.8, 0.12) * lavaCrack * (1.0 - road) * (1.0 - smoothstep(600.0, 3500.0, length(vW - cameraPosition))) * (1.0 - smoothstep(1.0, 10.0, vLand));
         }
         // The lava: flowing, glowing, crusting over in plates; and its glow on the sand beside it.
-        #ifdef SULPH
+        #if defined(SULPH) || defined(SU_FREE)
         // (In the basin a little of it: the orange turned sulphur and acid green to rust.)
         col += (alb * vec3(0.16, 0.12, 0.12) + alb * vec3(0.35, 0.12, 0.04) * 0.6) * (1.0 - 0.75 * (1.0 - smoothstep(1.0, 1.16, suTp)));
         #else
@@ -2445,7 +2459,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           col += vec3(0.5, 0.13, 0.03) * 0.5 * smoothstep(0.12, 0.32, river) * (1.0 - smoothstep(0.32, 0.72, river)) * (1.0 - lane);
         }
         #endif
-        #ifdef SULPH
+        #if defined(SULPH) || defined(SU_FREE)
         // The acid lakes: milky water, green in the shallows going turquoise deep, lit through; a skin of ripples, the
         // sky in it at a grazing angle, the low sun glittering; steam-white along the shore.
         if (vSuD > -0.5 || suPool > 0.01) {
@@ -2704,7 +2718,7 @@ function pebbles(count: number, tile: number): THREE.InstancedMesh {
         //  GPU the pebbles were an eighth of the frame.)
         if (k <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vTint = 0.0; return; }
         o.y = groundH(o.xz) - 0.2 * s - (1.0 - k) * s;
-        #ifdef SULPH
+        #if defined(SULPH) || defined(SU_FREE)
         // (Not on SULPHUR SPRINGS' acid lakes: they floated on the water.)
         if (gSuDepth > -0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vTint = 0.0; return; }
         #endif

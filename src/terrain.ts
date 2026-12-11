@@ -60,7 +60,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
 const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '') + (COURSE_ID === 'reentry' ? '#ifndef REENTRY\n#define REENTRY\n#endif\n' : '')
-const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'ice' && COURSE_ID !== 'blackice' ? '#ifndef BI_FREE\n#define BI_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
+const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'ice' && COURSE_ID !== 'blackice' ? '#ifndef BI_FREE\n#define BI_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'ejecta' ? '#ifndef EJ_FREE\n#define EJ_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'sulphur' ? '#ifndef SU_FREE\n#define SU_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'forest' && COURSE_ID !== 'balloons' ? '#ifndef BV_FREE\n#define BV_FREE\n#endif\n' : '') + ((COURSE_BIOME[COURSE_ID] ?? 'desert') === 'desert' && COURSE_ID !== 'crossing' ? '#ifndef CR_FREE\n#define CR_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -107,12 +107,15 @@ export function riverAt(x: number, z: number): number {
   // (FROSTLINE: about four times as wide, and more of them — frozen lakes you are on for seconds.)
   // (CINDER: lava rivers, a little wider than the desert's dry beds.)
   // (SULPHUR SPRINGS: no lava in the basin or on its rim.)
-  if (BIOME === 'lava') return (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m) * (SULPH ? smooth(1.05, 1.25, suT(x, z)) : 1)
+  if (BIOME === 'lava') {
+    const r = (1 - smooth(0.04, 0.36, Math.abs(c))) * smooth(0.25, 0.5, m) * (SULPH ? smooth(1.05, 1.25, suT(x, z)) : SU_FREE && SUR.on ? suRiverFree(x, z) : 1)
+    return r
+  }
   // (VERDANT: rivers, a bit wider than the desert's beds — and MONSOON's.)
   if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); if (CF_FREE && CFR.on && r > 0) { const l = cfLocal(x, z); if (l) return r * cfRiverK(l[0], l[1]) }
     if (LC_FREE && LCR.on && r > 0) { const l = lcLocal(x, z); if (l) return r * (1 - lcCoreK(l[0], l[1])) }
     if (FF_FREE && FFR.on && r > 0) { const l = ffLocal(x, z); if (l) return r * (1 - ffCoreK(l[0], l[1])) }
-    return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : r }
+    return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : BV_FREE && BVR.on && r > 0 ? r * bvRiverFree(x, z) : r }
   // (BLACK ICE: none on its lake — its ice is its own.)
   return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : BI_FREE && BIR.on ? biRiverFree(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
 }
@@ -133,6 +136,14 @@ export const MOUND_U = {
   uFfFree: { value: 0 },
   /** BLACK ICE's lake in POLAR SHELF's open world: 1 in FREE ROAM and HUNT (BIR.on). */
   uBiFree: { value: 0 },
+  /** EJECTA's volcano in CINDER's open world: 1 in FREE ROAM and HUNT (EJR.on). */
+  uEjFree: { value: 0 },
+  /** SULPHUR SPRINGS' basin in CINDER's open world: 1 in FREE ROAM and HUNT (SUR.on). */
+  uSuFree: { value: 0 },
+  /** DAWN BALLOONS' valley in VERDANT's open world: 1 in FREE ROAM and HUNT (BVR.on). */
+  uBvFree: { value: 0 },
+  /** THE CROSSING's routes in RED MESA's open world: 1 in FREE ROAM and HUNT (CRR.on). */
+  uCrFree: { value: 0 },
   // VERDANT's lakes (lakeAt): the noise they are read from (set by src/shaders.ts), and how far the world's wrap has
   // shifted everything — the lakes, as the planet view, sit at the unwrapped place.
   tLakeNoise: { value: null as DataTexture | null },
@@ -476,6 +487,35 @@ function ejH(x: number, z: number, h: number): number {
   return h * smooth(0, 0.25, 1 - t) + EJ.H * Math.pow(t, EJ.k) - EJ.craterD * (1 - smooth(EJ.craterR * 0.4, EJ.craterR, d))
 }
 
+/** EJECTA's volcano in CINDER's open world (FREE ROAM, HUNT on its other pages — docs/FREE-PLACES.md): its own frame at
+ *  EJ_AT (once in each REBASE), the cone at EJ.cx, EJ.cz in it. */
+export const EJ_FREE = BIOME === 'lava' && !EJECTA
+export const EJ_AT: [number, number] = [60000, 0]
+export const EJR = { on: false }
+const EJR_BOX = [EJ.cx - EJ.R - 1500, EJ.cx + EJ.R + 1500, EJ.cz - EJ.R - 1500, EJ.cz + EJ.R + 1500]
+function ejLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, EJ_AT[0] + EJR_BOX[0], EJR_BOX[1] - EJR_BOX[0]) - EJ_AT[0], pz = wrapNear(z, EJ_AT[1] + EJR_BOX[2], EJR_BOX[3] - EJR_BOX[2]) - EJ_AT[1]
+  return px > EJR_BOX[0] && px < EJR_BOX[1] && pz > EJR_BOX[2] && pz < EJR_BOX[3] ? [px, pz] : null
+}
+/** A world point in EJECTA's own frame while its region is on (null off it, or off). */
+export function ejLocalPt(x: number, z: number): [number, number] | null { return EJ_FREE && EJR.on ? ejLocal(x, z) : null }
+/** EJECTA's region: nothing placed for the plain on the cone (a landform on a 5 km volcano's flank would float or sink). */
+export function ejFreeVeto(x: number, z: number, r: number): boolean {
+  if (!EJ_FREE || !EJR.on) return false
+  const l = ejLocal(x, z)
+  return !!l && Math.hypot(l[0] - EJ.cx, l[1] - EJ.cz) - r < EJ.R + 300
+}
+const EJ_FREE_FNS = `#ifndef EJ_FREE_FNS
+#define EJ_FREE_FNS
+uniform float uEjFree;
+vec2 ejLocalG(vec2 p) {
+  vec2 o = vec2(${(EJ_AT[0] + EJR_BOX[0]).toFixed(1)}, ${(EJ_AT[1] + EJR_BOX[2]).toFixed(1)}), sz = vec2(${(EJR_BOX[1] - EJR_BOX[0]).toFixed(1)}, ${(EJR_BOX[3] - EJR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${EJ_AT[0].toFixed(1)}, ${EJ_AT[1].toFixed(1)});
+  return (uEjFree > 0.5 && q.x > ${EJR_BOX[0].toFixed(1)} && q.x < ${EJR_BOX[1].toFixed(1)} && q.y > ${EJR_BOX[2].toFixed(1)} && q.y < ${EJR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}
+#endif
+`
+
 /** CLOUD FOREST (docs/CLOUDFOREST.md): the line climbs a ridge out of the river floor, up through the cloud to a summit
  *  over it. Ramps: [start z, length, rise] (m) — smoothsteps, ≤ 3.6% at their steepest and each crest a kilometre or
  *  more round (the hover lets go only where the grade changes ~5% inside 40 m: none here). The ridge's top ±`top`
@@ -660,6 +700,39 @@ function suH(x: number, z: number, h: number): number {
   return suT(x, z) < 0.62 ? smax(r, SU.lake, 4) : r
 }
 
+/** SULPHUR SPRINGS' basin in CINDER's open world (FREE ROAM, HUNT on its other pages — docs/FREE-PLACES.md): its own frame
+ *  at SU_AT (once in each REBASE). */
+export const SU_FREE = BIOME === 'lava' && !SULPH
+export const SU_AT: [number, number] = [-80000, -40000]
+export const SUR = { on: false }
+const SUR_BOX = [-15000, 15000, SU.cz - SU.rz * SU.outer - 2000, SU.cz + SU.rz * SU.outer + 2000]
+function suLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, SU_AT[0] + SUR_BOX[0], SUR_BOX[1] - SUR_BOX[0]) - SU_AT[0], pz = wrapNear(z, SU_AT[1] + SUR_BOX[2], SUR_BOX[3] - SUR_BOX[2]) - SU_AT[1]
+  return px > SUR_BOX[0] && px < SUR_BOX[1] && pz > SUR_BOX[2] && pz < SUR_BOX[3] ? [px, pz] : null
+}
+/** A world point in SULPHUR SPRINGS' own frame while its region is on (null off it, or off). */
+export function suLocalPt(x: number, z: number): [number, number] | null { return SU_FREE && SUR.on ? suLocal(x, z) : null }
+/** SULPHUR SPRINGS' region: no lava river in the basin or on its rim (its page's rule, in its frame). */
+function suRiverFree(x: number, z: number): number { const l = suLocal(x, z); return l ? smooth(1.05, 1.25, suT(l[0], l[1])) : 1 }
+/** SULPHUR SPRINGS' region: nothing placed for the plain in the basin or on its rim. */
+export function suFreeVeto(x: number, z: number, r: number): boolean {
+  if (!SU_FREE || !SUR.on) return false
+  const l = suLocal(x, z)
+  return !!l && suT(l[0], l[1]) < SU.outer + 0.06 + r / SU.rx
+}
+/** SULPHUR SPRINGS' region in GLSL (TERRAIN_GLSL and SKY_GLSL, guarded): uSuFree; suLocalG(p), p in its own frame through
+ *  the wrap (far off it, or off — its basin's radius there is huge: everything of the basin's is off). */
+const SU_FREE_FNS = `#ifndef SU_FREE_FNS
+#define SU_FREE_FNS
+uniform float uSuFree;
+vec2 suLocalG(vec2 p) {
+  vec2 o = vec2(${(SU_AT[0] + SUR_BOX[0]).toFixed(1)}, ${(SU_AT[1] + SUR_BOX[2]).toFixed(1)}), sz = vec2(${(SUR_BOX[1] - SUR_BOX[0]).toFixed(1)}, ${(SUR_BOX[3] - SUR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${SU_AT[0].toFixed(1)}, ${SU_AT[1].toFixed(1)});
+  return (uSuFree > 0.5 && q.x > ${SUR_BOX[0].toFixed(1)} && q.x < ${SUR_BOX[1].toFixed(1)} && q.y > ${SUR_BOX[2].toFixed(1)} && q.y < ${SUR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}
+#endif
+`
+
 /** DAWN BALLOONS (docs/BALLOONS.md): a long valley — its floor ±`floor` m round the line (narrowing to `floorHead` up the
  *  head), walls rising `wall` m beyond it over `wallW` m, and past their crest the land falling back to the plain over
  *  `out` (so the valley is a valley, not a plateau round the planet — the code critic); at its head a climb (`climb`:
@@ -701,6 +774,38 @@ export function bvRiverK(x: number, z: number): number {
 export function bvShadeH(z: number): number { return bvRise(z) + 560 - 600 * smooth(4000, 54000, z) }
 /** The sun's share at a point (1 lit … 0 in the ridge's shadow; 1 off the valley). */
 export function bvLitK(x: number, y: number, z: number): number { const sh = bvShadeH(z), k = bvInV(x, z); return 1 - k * (1 - smooth(sh - 40, sh + 40, y)) }
+/** DAWN BALLOONS' valley in VERDANT's open world (FREE ROAM, HUNT on its other pages — docs/FREE-PLACES.md): its own frame
+ *  at BV_AT (once in each REBASE). The valley only — its dawn and its balloons are its page's. */
+export const BV_FREE = BIOME === 'forest' && !BALLOONS
+export const BV_AT: [number, number] = [-70000, -20000]
+export const BVR = { on: false }
+const BVR_BOX = [-14000, 14000, -13000, 91000]
+function bvLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, BV_AT[0] + BVR_BOX[0], BVR_BOX[1] - BVR_BOX[0]) - BV_AT[0], pz = wrapNear(z, BV_AT[1] + BVR_BOX[2], BVR_BOX[3] - BVR_BOX[2]) - BV_AT[1]
+  return px > BVR_BOX[0] && px < BVR_BOX[1] && pz > BVR_BOX[2] && pz < BVR_BOX[3] ? [px, pz] : null
+}
+/** A world point in DAWN BALLOONS' own frame while its region is on (null off it, or off). */
+export function bvLocalPt(x: number, z: number): [number, number] | null { return BV_FREE && BVR.on ? bvLocal(x, z) : null }
+/** DAWN BALLOONS' region: its page's river rule in its frame. */
+function bvRiverFree(x: number, z: number): number { const l = bvLocal(x, z); return l ? bvRiverK(l[0], l[1]) : 1 }
+/** DAWN BALLOONS' region: nothing placed for the plain on its floor or up its walls (a 600 m dome stood on its meadow). */
+export function bvFreeVeto(x: number, z: number, r: number): boolean {
+  if (!BV_FREE || !BVR.on) return false
+  const l = bvLocal(x, z)
+  if (!l) return false
+  const d = Math.abs(l[0] - bvLineX(l[1])), fw = bvFloorW(l[1])
+  return bvSpan(l[1]) > 0.02 && d - r < fw + BV.wallW + BV.out[1]
+}
+const BV_FREE_FNS = `#ifndef BV_FREE_FNS
+#define BV_FREE_FNS
+uniform float uBvFree;
+vec2 bvLocalG(vec2 p) {
+  vec2 o = vec2(${(BV_AT[0] + BVR_BOX[0]).toFixed(1)}, ${(BV_AT[1] + BVR_BOX[2]).toFixed(1)}), sz = vec2(${(BVR_BOX[1] - BVR_BOX[0]).toFixed(1)}, ${(BVR_BOX[3] - BVR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${BV_AT[0].toFixed(1)}, ${BV_AT[1].toFixed(1)});
+  return (uBvFree > 0.5 && q.x > ${BVR_BOX[0].toFixed(1)} && q.x < ${BVR_BOX[1].toFixed(1)} && q.y > ${BVR_BOX[2].toFixed(1)} && q.y < ${BVR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}
+#endif
+`
 function bvH(x: number, z: number, h: number): number {
   const w = bvSpan(z)
   if (w <= 0) return h
@@ -887,6 +992,34 @@ export function crOn(x: number, z: number, r: number): boolean {
   const [a] = CR.sectors[0], b = CR.sectors[CR.sectors.length - 1][0] + CR.len
   return z > a - 500 - r && z < b + 500 + r && Math.abs(x - crLineX(z)) < CR.lat + 900 + r
 }
+/** THE CROSSING in RED MESA's open world (FREE ROAM, HUNT on its other pages — docs/FREE-PLACES.md): its routes and fins
+ *  with their own frame at CR_AT (once in each REBASE). */
+export const CR_FREE = BIOME === 'desert' && !CROSSING
+export const CR_AT: [number, number] = [-60000, -30000]
+export const CRR = { on: false }
+const CRR_BOX = [-5500, 5500, 5000, 71000]
+function crLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, CR_AT[0] + CRR_BOX[0], CRR_BOX[1] - CRR_BOX[0]) - CR_AT[0], pz = wrapNear(z, CR_AT[1] + CRR_BOX[2], CRR_BOX[3] - CRR_BOX[2]) - CR_AT[1]
+  return px > CRR_BOX[0] && px < CRR_BOX[1] && pz > CRR_BOX[2] && pz < CRR_BOX[3] ? [px, pz] : null
+}
+/** A world point in THE CROSSING's own frame while its region is on (null off it, or off). */
+export function crLocalPt(x: number, z: number): [number, number] | null { return CR_FREE && CRR.on ? crLocal(x, z) : null }
+/** THE CROSSING's region: none of the world's landforms on its routes or fins (its page's crOn, in its frame). */
+export function crFreeVeto(x: number, z: number, r: number): boolean {
+  if (!CR_FREE || !CRR.on) return false
+  const l = crLocal(x, z)
+  return !!l && crOn(l[0], l[1], r)
+}
+const CR_FREE_FNS = `#ifndef CR_FREE_FNS
+#define CR_FREE_FNS
+uniform float uCrFree;
+vec2 crLocalG(vec2 p) {
+  vec2 o = vec2(${(CR_AT[0] + CRR_BOX[0]).toFixed(1)}, ${(CR_AT[1] + CRR_BOX[2]).toFixed(1)}), sz = vec2(${(CRR_BOX[1] - CRR_BOX[0]).toFixed(1)}, ${(CRR_BOX[3] - CRR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${CR_AT[0].toFixed(1)}, ${CR_AT[1].toFixed(1)});
+  return (uCrFree > 0.5 && q.x > ${CRR_BOX[0].toFixed(1)} && q.x < ${CRR_BOX[1].toFixed(1)} && q.y > ${CRR_BOX[2].toFixed(1)} && q.y < ${CRR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}
+#endif
+`
 export function crSectorAt(z: number): number { for (const [s0] of CR.sectors) if (z > s0 && z < s0 + CR.len) return s0; return -1 }
 function crH(x: number, z: number, h: number): number {
   for (const [s0, kinds] of CR.sectors) {
@@ -1074,12 +1207,16 @@ export function groundH(x: number, z: number): number {
   if (CFOREST) h = cfH(x, z, h)
   if (CF_FREE && CFR.on) { const l = cfLocal(x, z); if (l) h = cfH(l[0], l[1], h) }
   if (EJECTA) h = ejH(x, z, h)
+  if (EJ_FREE && EJR.on) { const l = ejLocal(x, z); if (l) h = ejH(l[0], l[1], h) }
   if (SULPH) h = suH(x, z, h)
+  if (SU_FREE && SUR.on) { const l = suLocal(x, z); if (l) h = suH(l[0], l[1], h) }
   if (GIANTS) h += giLogs(x, z)
   if (BALLOONS) h = bvH(x, z, h)
+  if (BV_FREE && BVR.on) { const l = bvLocal(x, z); if (l) h = bvH(l[0], l[1], h) }
   if (BLACKI) h = biH(x, z, h)
   if (BI_FREE && BIR.on) { const l = biLocal(x, z); if (l) h = biH(l[0], l[1], h) }
   if (CROSSING) h = crH(x, z, h)
+  if (CR_FREE && CRR.on) { const l = crLocal(x, z); if (l) h = crH(l[0], l[1], h) }
   if (REENTRY) h = reH(x, z, h)
   if (LAKES) h = lakeApply(x, z, h)
   // (Added only where there is land: + 0 elsewhere, so the race on the gorge's floor is exactly what it was.)
@@ -1156,6 +1293,10 @@ ${CF_FREE ? CF_FREE_FNS : ''}
 ${LC_FREE ? LC_FREE_FNS : ''}
 ${FF_FREE ? FF_FREE_FNS : ''}
 ${BI_FREE ? BI_FREE_FNS : ''}
+${EJ_FREE ? EJ_FREE_FNS : ''}
+${SU_FREE ? SU_FREE_FNS : ''}
+${BV_FREE ? BV_FREE_FNS : ''}
+${CR_FREE ? CR_FREE_FNS : ''}
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
 ${CFOREST || CF_FREE ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
@@ -1181,11 +1322,13 @@ float cfAddG(vec2 p) {
   return add;
 }
 float cfSpanG(float z) { return smoothstep(-20000.0, -8000.0, z) * (1.0 - smoothstep(120000.0, 135000.0, z)); }` : ''}
-${BALLOONS ? `// DAWN BALLOONS: the valley (terrain.ts bvLineX, bvRise, bvH, the same).
+${BALLOONS || BV_FREE ? `// DAWN BALLOONS: the valley (terrain.ts bvLineX, bvRise, bvH, the same).
 float bvLineXG(float z) { return ${BV_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
 float bvRiseG(float z) { return ${BV.climb[2].toFixed(1)} * smoothstep(${BV.climb[0].toFixed(1)}, ${(BV.climb[0] + BV.climb[1]).toFixed(1)}, z) - ${BV.crest[2].toFixed(1)} * smoothstep(${BV.crest[0].toFixed(1)}, ${(BV.crest[0] + BV.crest[1]).toFixed(1)}, z); }
-float bvFloorWG(float z) { return ${BV.floor.toFixed(1)} - ${(BV.floor - BV.floorHead).toFixed(1)} * smoothstep(46000.0, 56000.0, z); }` : ''}
-${CROSSING ? `// THE CROSSING: the routes (terrain.ts crLineX, crSpread, crDepthK, crWob, crFloor, crFinEnv, crFinH, crH — the same).
+float bvFloorWG(float z) { return ${BV.floor.toFixed(1)} - ${(BV.floor - BV.floorHead).toFixed(1)} * smoothstep(46000.0, 56000.0, z); }
+// DAWN BALLOONS: no rivers up the walls nor on the line up the climb (terrain.ts bvRiverK).
+float bvRiverKG(vec2 p) { float d = abs(p.x - bvLineXG(p.y)), fw = bvFloorWG(p.y); return (1.0 - smoothstep(fw * 0.8, fw + 300.0, d) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d))) * (1.0 - smoothstep(-3000.0, -2000.0, p.y) * (1.0 - smoothstep(60000.0, 61000.0, p.y)) * (1.0 - smoothstep(400.0, 600.0, d))); }` : ''}
+${CROSSING || CR_FREE ? `// THE CROSSING: the routes (terrain.ts crLineX, crSpread, crDepthK, crWob, crFloor, crFinEnv, crFinH, crH — the same).
 // look: how much of a point is on a route's floor (x canyon, y mesa top, z salt pan — each pixel only its nearest route's,
 // from the junction on) and w a fin; wall: on a wall or a fin.
 float crLineXG(float z) { return ${CR_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
@@ -1257,7 +1400,7 @@ float giLogsG(vec2 p) {
   ${GI.logs.map(([lz, H, half, r]) => `{ float dz = p.y - ${lz.toFixed(1)}; if (abs(dz) < ${(r * 3).toFixed(1)}) { float u = dz / ${r.toFixed(1)}, q = (dz - 60.0) / 55.0; add += (${H.toFixed(1)} * exp(-u * u) - 26.0 * exp(-q * q)) * (1.0 - smoothstep(${(half * 0.8).toFixed(1)}, ${half.toFixed(1)}, abs(d))); } }`).join('\n  ')}
   return add;
 }` : ''}
-${SULPH ? `// SULPHUR SPRINGS: the basin (terrain.ts suLineX, suT, suS, suFloor, suRaw, the same, term for term). gSuDepth: how
+${SULPH || SU_FREE ? `// SULPHUR SPRINGS: the basin (terrain.ts suLineX, suT, suS, suFloor, suRaw, the same, term for term). gSuDepth: how
 // deep the acid lake is where groundH last looked (m; ≤ 0 dry, −1000 off the floor) — as gLakeDepth.
 float gSuDepth = -1000.0;
 float suLineXG(float z) { return ${SU_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
@@ -1293,14 +1436,16 @@ float riverAt(vec2 p) {
   ${BI_FREE ? `{ float r = (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m); if (r > 0.0) { vec2 bq = biLocalG(p); if (bq.x > -1e8) r *= 1.0 - biLakeG(bq); } return r; }` : ''}
   return (1.0 - smoothstep(0.1, 0.62, abs(c))) * smoothstep(0.15, 0.4, m);
   #elif defined(BIOME_LAVA)
-  return (1.0 - smoothstep(0.04, 0.36, abs(c))) * smoothstep(0.25, 0.5, m)${SULPH ? ' * smoothstep(1.05, 1.25, suTG(p))' : ''};
+  float rl = (1.0 - smoothstep(0.04, 0.36, abs(c))) * smoothstep(0.25, 0.5, m)${SULPH ? ' * smoothstep(1.05, 1.25, suTG(p))' : ''};
+  ${SU_FREE ? `if (rl > 0.0) { vec2 sq = suLocalG(p); if (sq.x > -1e8) rl *= smoothstep(1.05, 1.25, suTG(sq)); }` : ''}
+  return rl;
   #elif defined(BIOME_FOREST)
   float r = (1.0 - smoothstep(0.05, 0.4, abs(c))) * smoothstep(0.22, 0.48, m);
   ${CFOREST ? `if (r > 0.0) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(p) * cfSpanG(p.y));` : ''}
   ${CF_FREE ? `if (r > 0.0 && uCfFree > 0.5) { vec2 lp = cfLocalG(p); if (lp.x > -1e8) r *= 1.0 - smoothstep(30.0, 150.0, cfAddG(lp) * cfSpanG(lp.y)); }` : ''}
   ${LC_FREE ? `if (r > 0.0) { vec2 lq = lcLocalG(p); if (lq.x > -1e8) r *= 1.0 - lcCoreKG(lq); }` : ''}
   ${FF_FREE ? `if (r > 0.0) { vec2 fq = ffLocalG(p); if (fq.x > -1e8) r *= 1.0 - (1.0 - smoothstep(1300.0, 1900.0, abs(fq.x - ffValleyXG(fq.y)))) * smoothstep(-30000.0, -15000.0, fq.y) * (1.0 - smoothstep(118000.0, 133000.0, fq.y)); }` : ''}
-  ${BALLOONS ? `if (r > 0.0) { float d = abs(p.x - bvLineXG(p.y)), fw = bvFloorWG(p.y); r *= (1.0 - smoothstep(fw * 0.8, fw + 300.0, d) * (1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d))) * (1.0 - smoothstep(-3000.0, -2000.0, p.y) * (1.0 - smoothstep(60000.0, 61000.0, p.y)) * (1.0 - smoothstep(400.0, 600.0, d))); }` : ''}
+  ${BALLOONS ? `if (r > 0.0) r *= bvRiverKG(p);` : ''}${BV_FREE ? `if (r > 0.0) { vec2 vq = bvLocalG(p); if (vq.x > -1e8) r *= bvRiverKG(vq); }` : ''}
   ${GIANTS ? `if (r > 0.0) r *= 1.0 - (1.0 - smoothstep(${GI.hollow[1].toFixed(1)}, ${(GI.hollow[1] + 300).toFixed(1)}, p.y)) * smoothstep(${(GI.hollow[0] - 300).toFixed(1)}, ${GI.hollow[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(GI.hollow[2] + 60).toFixed(1)}, ${(GI.hollow[2] + 220).toFixed(1)}, abs(p.x - giLineXG(p.y))));` : ''}
   return r;
   #else
@@ -1470,6 +1615,43 @@ float provAt(vec2 p) {
   return uProvA.x + uProvA.y * d.x + uProvA.z * d.y + uProvA.w * d.x * d.x + uProvB.x * d.y * d.y + uProvB.y * d.x * d.y;
 }
 ${CITY ? CITY_GLSL : ''}
+${CROSSING || CR_FREE ? `// THE CROSSING's routes and fins: p in its own frame.
+float crHG(vec2 p, float h) {
+    // THE CROSSING's routes and fins (the JS crH).
+    float damp, wall; vec4 look;
+    float add = crAddG(p, damp, look, wall);
+    h = h * (1.0 - 0.75 * damp) + add;
+  return h;
+}` : ''}
+${BALLOONS || BV_FREE ? `// DAWN BALLOONS' valley: p in its own frame.
+float bvHG(vec2 p, float h) {
+    // DAWN BALLOONS' valley (the JS bvH).
+    float d = abs(p.x - bvLineXG(p.y)), w = smoothstep(-12000.0, -4000.0, p.y) * (1.0 - smoothstep(80000.0, 90000.0, p.y));
+    float fw = bvFloorWG(p.y), wl = smoothstep(fw, fw + ${BV.wallW.toFixed(1)}, d);
+    float xk = 1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d);
+    float wh = ${BV.wall.toFixed(1)} * (1.0 - smoothstep(${BV.open[0].toFixed(1)}, ${BV.open[1].toFixed(1)}, p.y));
+    h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * xk * (bvRiseG(p.y) + wh * wl * wl * (3.0 - 2.0 * wl));
+  return h;
+}` : ''}
+${SULPH || SU_FREE ? `// SULPHUR SPRINGS' basin and its lakes: p in its own frame (sets gSuDepth).
+float suHG(vec2 p, float h) {
+    // SULPHUR SPRINGS' basin and its lakes (the JS suH).
+    float t = suTG(p);
+    float r = suRawG(p, h, t);
+    gSuDepth = t < 0.62 ? ${SU.lake.toFixed(1)} - r : -1000.0;
+    h = t < 0.62 ? suSmax(r, ${SU.lake.toFixed(1)}, 4.0) : r;
+  return h;
+}` : ''}
+${EJECTA || EJ_FREE ? `// EJECTA's cone: p in its own frame.
+float ejHG(vec2 p, float h) {
+    // EJECTA's cone (the JS ejH, term for term).
+    float d = length(p - vec2(${EJ.cx.toFixed(1)}, ${EJ.cz.toFixed(1)}));
+    if (d < ${EJ.R.toFixed(1)}) {
+      float t = 1.0 - d / ${EJ.R.toFixed(1)};
+      h = h * smoothstep(0.0, 0.25, 1.0 - t) + ${EJ.H.toFixed(1)} * pow(t, ${EJ.k.toFixed(2)}) - ${EJ.craterD.toFixed(1)} * (1.0 - smoothstep(${(EJ.craterR * 0.4).toFixed(1)}, ${EJ.craterR.toFixed(1)}, d));
+    }
+  return h;
+}` : ''}
 ${BLACKI || BI_FREE ? `// BLACK ICE's lake: p in its own frame.
 float biHG(vec2 p, float h) {
     // BLACK ICE's lake, the narrows' banks, the pressure ridges (the JS biH).
@@ -1526,14 +1708,10 @@ float groundH(vec2 p) {
   h = ffHG(p, h);` : ''}${FF_FREE ? `
   // …and in MONSOON's open world, in its own frame (the JS ffLocal).
   { vec2 fq = ffLocalG(p); if (fq.x > -1e8) h = ffHG(fq, h); }` : ''}
-${EJECTA ? `{
-    // EJECTA's cone (the JS ejH, term for term).
-    float d = length(p - vec2(${EJ.cx.toFixed(1)}, ${EJ.cz.toFixed(1)}));
-    if (d < ${EJ.R.toFixed(1)}) {
-      float t = 1.0 - d / ${EJ.R.toFixed(1)};
-      h = h * smoothstep(0.0, 0.25, 1.0 - t) + ${EJ.H.toFixed(1)} * pow(t, ${EJ.k.toFixed(2)}) - ${EJ.craterD.toFixed(1)} * (1.0 - smoothstep(${(EJ.craterR * 0.4).toFixed(1)}, ${EJ.craterR.toFixed(1)}, d));
-    }
-  }` : ''}
+${EJECTA ? `
+  h = ejHG(p, h);` : ''}${EJ_FREE ? `
+  // …and in CINDER's open world, in its own frame (the JS ejLocal).
+  { vec2 eq = ejLocalG(p); if (eq.x > -1e8) h = ejHG(eq, h); }` : ''}
 ${CFOREST ? `
   // CLOUD FOREST's ridge and its island peaks (the JS cfH).
   h += cfAddG(p) * cfSpanG(p.y);` : ''}
@@ -1543,35 +1721,26 @@ ${CF_FREE ? `
 ${GIANTS ? `
   // GIANTS' fallen giants (the JS giLogs).
   h += giLogsG(p);` : ''}
-${BALLOONS ? `{
-    // DAWN BALLOONS' valley (the JS bvH).
-    float d = abs(p.x - bvLineXG(p.y)), w = smoothstep(-12000.0, -4000.0, p.y) * (1.0 - smoothstep(80000.0, 90000.0, p.y));
-    float fw = bvFloorWG(p.y), wl = smoothstep(fw, fw + ${BV.wallW.toFixed(1)}, d);
-    float xk = 1.0 - smoothstep(fw + ${(BV.wallW + BV.out[0]).toFixed(1)}, fw + ${(BV.wallW + BV.out[1]).toFixed(1)}, d);
-    float wh = ${BV.wall.toFixed(1)} * (1.0 - smoothstep(${BV.open[0].toFixed(1)}, ${BV.open[1].toFixed(1)}, p.y));
-    h = h * (1.0 - 0.6 * w * (1.0 - wl)) + w * xk * (bvRiseG(p.y) + wh * wl * wl * (3.0 - 2.0 * wl));
-  }` : ''}
+${BALLOONS ? `
+  h = bvHG(p, h);` : ''}${BV_FREE ? `
+  // …and in VERDANT's open world, in its own frame (the JS bvLocal).
+  { vec2 vq = bvLocalG(p); if (vq.x > -1e8) h = bvHG(vq, h); }` : ''}
 ${REENTRY ? `{
     // RE-ENTRY's runway (the JS reH).
     if (p.y > ${(RE.z0 - 600).toFixed(1)} && p.y < ${(RE.z1 + 600).toFixed(1)}) h = h + (${RE.level.toFixed(1)} - h) * reRunwayW(p);
   }` : ''}
-${CROSSING ? `{
-    // THE CROSSING's routes and fins (the JS crH).
-    float damp, wall; vec4 look;
-    float add = crAddG(p, damp, look, wall);
-    h = h * (1.0 - 0.75 * damp) + add;
-  }` : ''}
+${CROSSING ? `
+  h = crHG(p, h);` : ''}${CR_FREE ? `
+  // …and in RED MESA's open world, in its own frame (the JS crLocal).
+  { vec2 rq = crLocalG(p); if (rq.x > -1e8) h = crHG(rq, h); }` : ''}
 ${BLACKI ? `
   h = biHG(p, h);` : ''}${BI_FREE ? `
   // …and in POLAR SHELF's open world, in its own frame (the JS biLocal).
   { vec2 bq = biLocalG(p); if (bq.x > -1e8) h = biHG(bq, h); }` : ''}
-${SULPH ? `{
-    // SULPHUR SPRINGS' basin and its lakes (the JS suH).
-    float t = suTG(p);
-    float r = suRawG(p, h, t);
-    gSuDepth = t < 0.62 ? ${SU.lake.toFixed(1)} - r : -1000.0;
-    h = t < 0.62 ? suSmax(r, ${SU.lake.toFixed(1)}, 4.0) : r;
-  }` : ''}
+${SULPH ? `
+  h = suHG(p, h);` : ''}${SU_FREE ? `
+  // …and in CINDER's open world, in its own frame (the JS suLocal).
+  { vec2 sq = suLocalG(p); if (sq.x > -1e8) h = suHG(sq, h); }` : ''}
 ${LOSTC ? `
   h = lcHG(p, h);` : ''}${LC_FREE ? `
   // …and in MONSOON's open world, in its own frame (the JS lcLocal).
@@ -2009,7 +2178,8 @@ bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
 uniform float uMapView;
 ${GIANTS ? `// GIANTS: its line (terrain.ts giLineX; its own copy here, as suTS).
 float giLineXS(float z) { return ${GI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }` : ''}
-${SULPH ? `// SULPHUR SPRINGS: the basin's radius (terrain.ts suT; its own copy here: this chunk is drawn without the terrain's).
+${SU_FREE ? SU_FREE_FNS : ''}
+${SULPH || SU_FREE ? `// SULPHUR SPRINGS: the basin's radius (terrain.ts suT; its own copy here: this chunk is drawn without the terrain's).
 float suTS(vec2 p) { float lx = ${SU_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * p.y / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; float d = (p.x - lx) / ${SU.rx.toFixed(1)}, e = (p.y - ${SU.cz.toFixed(1)}) / ${SU.rz.toFixed(1)}; return sqrt(d * d + e * e); }` : ''}
 ${BALLOONS ? `// DAWN BALLOONS: the valley and the ridge's shadow (terrain.ts bvLineX, bvRise, bvFloorW, bvInV, bvShadeH, bvLitK; its own
 // copy here: this chunk is drawn without the terrain's).
@@ -2150,11 +2320,16 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     res = mix(res, vec3(0.98, 0.86, 0.6) * (0.6 + 0.35 * uSunK), hz * 0.62);
   }
   #endif
-  #ifdef SULPH
+  #if defined(SULPH) || defined(SU_FREE)
   // SULPHUR SPRINGS: steam lying on the basin's floor — thick within a few tens of metres of the lakes' level, gone by
   // ~150 m over it, in banks and gaps (never a wall: the line and the field read through it). Not on the map.
   {
+    #ifdef SULPH
     float inB = 1.0 - smoothstep(0.56, 0.7, suTS(wpos.xz));
+    #else
+    // (In CINDER's open world, in its own frame: off it suLocalG is far away, its radius huge.)
+    float inB = 1.0 - smoothstep(0.56, 0.7, suTS(suLocalG(wpos.xz)));
+    #endif
     if (inB > 0.0) {
       // (By the point's own height over the lakes: by the camera's too, from the rim the floor was clear of it.)
       float hg = wpos.y - ${SU.lake.toFixed(1)};

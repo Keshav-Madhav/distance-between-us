@@ -84,3 +84,20 @@ only (the races there were laid without it), landforms vetoed where it stands.
   narrows' snowy banks; bubbles at 3 m; no errors (a first build missed `gCorK`, the storm's corona share — declared).
 - **Not brought:** its night and storm (the page's sky), the race's cracks, the mirror pass, the slabs heaped on the
   ridges and the islets (blackice.ts) — phase 2 if wanted.
+
+## CINDER, VERDANT and RED MESA (2026-12-11, terrain and ground look)
+Every course of these worlds stays within x ±19 km (RE-ENTRY's line runs 284 km of z, at x ≈ 0); each place's frame is
+put well clear of them. Same switch as the others (FREE ROAM, HUNT), its height function shared with its own page (the
+GLSL blocks now one function each: `ejHG`, `suHG`, `bvHG`, `crHG`), landforms vetoed where it stands. Checked from a host
+page's FREE ROAM against the place's own page, matched views, no errors:
+- **EJECTA's volcano** (`EJ_AT` (60 km, 0); the cone at its frame's (0, −24 km)): the 5 km cone and its crater; the world's
+  lava rivers cross it as on its page (its flank flows). Not brought: its eruption, plume and ash dusk (race-driven).
+- **SULPHUR SPRINGS' basin** (`SU_AT` (−80 km, −40 km)): the rim, the stair, the floor, the acid lakes (`gSuDepth` from its
+  height function), the colour block run on the basin's coordinates (`suP`; off it the basin's radius is huge, so it is
+  all off with no branch), the lakes' water, steam lying on the floor (SKY's copy), no props in it. In CINDER's ember
+  light its colours run orange. Not brought: the chimneys and their steam columns (fumarole.ts).
+- **DAWN BALLOONS' valley** (`BV_AT` (−70 km, −20 km)): the floor, the walls, the climb to the ridge; its page's river rule;
+  landforms vetoed over the floor and walls (a 600 m dome stood on its meadow). Not brought: its dawn, shadow, mist and
+  balloons.
+- **THE CROSSING's routes** (`CR_AT` (−60 km, −30 km)): the canyon, mesa top and salt pan splits with their fins and
+  sandstone, the pan's mirage (`crP`). Matches its page closely.
