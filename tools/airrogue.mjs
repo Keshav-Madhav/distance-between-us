@@ -13,6 +13,9 @@ import { chromium } from 'playwright-core'
 import fs from 'node:fs'
 const port = process.argv[2] ?? '5417', course = process.argv[3] ?? 'aurora'
 const ROUNDS = +(process.env.ROUNDS ?? 8), IDEAL = process.env.MODE === 'ideal'
+// HOLD=1: a ROGUE search with IDEAL's 6-step key hold too — any inputs are the ROGUE's, and on RE-ENTRY (2026-12-11) the
+// held keys flew the same pilot 0.25 s faster: without it the ROGUE came out slower than the IDEAL.
+const HOLD = IDEAL || process.env.HOLD === '1'
 let seed = null
 if (process.env.SEED && fs.existsSync(process.env.SEED)) seed = JSON.parse(fs.readFileSync(process.env.SEED, 'utf8')).params
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle'] })
@@ -21,7 +24,7 @@ const errs = []; p.on('pageerror', (e) => errs.push(String(e).slice(0, 300)))
 await p.goto(`http://localhost:${port}/?course=${course}&fixed=1&q=low`)
 await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 })
 await p.evaluate(() => { localStorage.setItem('dbu-sub', 'trial'); document.querySelector('#submodes button[data-sub=trial]').click() })
-const res = await p.evaluate(async ([ROUNDS, seed, IDEAL]) => {
+const res = await p.evaluate(async ([ROUNDS, seed, IDEAL, HOLD]) => {
   const g = window.__g, c = g.course, A = g.airTrack, me = g.race.racers[0], f = g.flight, fc = g.fc
   const py = c.py, n = c.n, STEP = 1 / 60
   const K = 343, O = { heatK: 2.0e-12, cool: 0.16 }
@@ -122,7 +125,7 @@ const res = await p.evaluate(async ([ROUNDS, seed, IDEAL]) => {
       //  that wrecked never finished, and the search could not start.)
       if (f.lethal || me.p.dead) { wrecks++; if (rec) wreckLog.push(`${f.lethal ? f.lethal.kind : 'dead'} z${(f.pos.z / 1000).toFixed(1)} y${Math.round(f.pos.y)}`); g.race.respawnAir(me); f.lethal = null }
       control(P)
-      if (IDEAL) {
+      if (HOLD) {
         const want = [fc.throttle, fc.burner, fc.brake]
         for (let q = 0; q < 3; q++) { if (want[q] !== held[q] && since[q] >= 6) { held[q] = want[q]; since[q] = 0 } since[q]++ }
         fc.throttle = held[0]; fc.burner = held[1]; fc.brake = held[2]
@@ -167,7 +170,7 @@ const res = await p.evaluate(async ([ROUNDS, seed, IDEAL]) => {
   const fin = run(best, true)
   // (The grid's steps first, as the race records them: the throttle held.)
   return { time: fin.time, params: best, log, pose: fin.pose, line: fin.line, inputs: Array.from({ length: grid }, () => [0, 0, 1]).concat(fin.inputs), missed: g.snap().missedCount }
-}, [ROUNDS, seed, IDEAL])
+}, [ROUNDS, seed, IDEAL, HOLD])
 console.log(res.log.join('\n'))
 console.log(IDEAL ? 'IDEAL' : 'ROGUE', res.time.toFixed(3), 's', JSON.stringify(res.params), 'samples', res.pose.length / 6, 'missed', res.missed, errs.slice(0, 3).join(' | '))
 fs.mkdirSync('tools/optruns', { recursive: true })
