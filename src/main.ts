@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, CR_FREE, CRR, crFreeVeto, BV_FREE, BVR, bvFreeVeto, SU_FREE, SUR, suFreeVeto, EJ_FREE, EJR, ejFreeVeto, BI_FREE, BIR, biFreeVeto, FF_FREE, FFR, ffFreeVeto, LC_AT, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, GI_AT, GI_FREE, GIR, giFreeVeto, giLocalPt, CR_FREE, CRR, crFreeVeto, BV_FREE, BVR, bvFreeVeto, SU_FREE, SUR, suFreeVeto, EJ_FREE, EJR, ejFreeVeto, BI_FREE, BIR, biFreeVeto, FF_FREE, FFR, ffFreeVeto, LC_AT, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -536,7 +536,7 @@ const world = new World(clearW, (x, z, r) => course.distance(x, z) < (course.def
 // (A tabular berg set on a mountain's flank stood on one point of a slope, afloat; in the gorge it blocked the canyon.)
 {
   const onLand = (h: (x: number, z: number) => number, x: number, z: number, r: number) => h(x, z) > 2 || h(x + r, z) > 2 || h(x - r, z) > 2 || h(x, z + r) > 2 || h(x, z - r) > 2
-  LAND_VETO.f = (x, z, r) => (!!canyon && world.canyonOn && canyon.covers(x, z, r)) || (LAND.on && onLand(landH, x, z, r)) || (LAND2.on && onLand(land2H, x, z, r)) || cfFreeVeto(x, z, r) || lcFreeVeto(x, z, r) || ffFreeVeto(x, z, r) || biFreeVeto(x, z, r) || ejFreeVeto(x, z, r) || suFreeVeto(x, z, r) || bvFreeVeto(x, z, r) || crFreeVeto(x, z, r)
+  LAND_VETO.f = (x, z, r) => (!!canyon && world.canyonOn && canyon.covers(x, z, r)) || (LAND.on && onLand(landH, x, z, r)) || (LAND2.on && onLand(land2H, x, z, r)) || cfFreeVeto(x, z, r) || lcFreeVeto(x, z, r) || ffFreeVeto(x, z, r) || biFreeVeto(x, z, r) || ejFreeVeto(x, z, r) || suFreeVeto(x, z, r) || bvFreeVeto(x, z, r) || crFreeVeto(x, z, r) || giFreeVeto(x, z, r)
 }
 await world.populate(breathe)
 // THUNDERHEAD's storm trees (src/stormtrees.ts), drawn from here — before the shaders are compiled: their fire's point
@@ -622,102 +622,11 @@ if (course.def.mountain) {
     return [Math.max(5, r * 1.3 * Math.sqrt(v)), h < 0.5 ? H * 0.45 : H]
   })
 } else if (GIANTS) {
-  // GIANTS (src/giants.ts): the giants standing in the nave — the course's towers, 2.6× a spire's height, solid; the
-  // grove either side (decoration) and every crown, a roof high over the line; the fallen giants on their ridges; the
-  // hollow giant over the line; the shafts of sun.
-  // (Smooth bark and foliage with a fill in their shade: flat-shaded, the giants read as sandstone and cork.)
-  const mat = world.crustMat(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), sc = new THREE.Vector3()
-  // The giants in the nave: the course's towers, in course.rocks (the AI's way round them, by course index).
-  // (No giants standing in the aisle: dodging one, the rivals' lanes widened to 280 m — into the colonnade; ten wrecks a
-  //  race. The colonnade close either side is the threading.)
-  const naveG = course.rocks
-  const grove = layoutGrove(courseDef.seed, 400)
-  // The colonnade and the grove near the line: solid (World.near); the rest, decoration.
-  // (Unbreakable: a Mach 6 hit shattered a 166 m trunk like a spire and left its crown floating — the code critic.)
-  world.addFixed(grove.filter((t) => t.solid), { geo: trunkGeometry(13), prof: trunkProf, sink: 0.02, mat, unbreakable: true, noRefine: true })
-  const tm: THREE.Matrix4[] = [], ta: number[] = []
-  for (const t of grove.filter((g) => !g.solid)) {
-    const gy = groundH(t.x, t.z)
-    tm.push(new THREE.Matrix4().compose(v3.set(t.x, gy - 0.02 * t.h, t.z), q.setFromAxisAngle(up, (t.x * 0.013 + t.z * 0.007) % 6.283), sc.set(t.r, t.h, t.r)))
-    ta.push(t.x, t.z, t.r * 2 + t.h * 0.5, t.h)
-  }
-  // The crowns: a redwood's — foliage up the top 45% of each trunk to its tip, a narrow spire; the grove's roof is
-  // where they crowd.
-  // (From 0.40 of the height, 0.60 of it tall, 0.9–1.25 as wide, four variants — one with a dead spike top: one pagoda
-  //  from 0.62 h on every tree, under the roof — the art critic, round 3.)
-  const cmV: THREE.Matrix4[][] = [[], [], [], []], caV: number[][] = [[], [], [], []]
-  for (const t of [...grove, ...naveG]) {
-    const gy = groundH(t.x, t.z), ch = t.h * 0.6, cy = gy + t.h * 0.4
-    const hsh = Math.abs(Math.sin(t.x * 0.0131 + t.z * 0.0173) * 43758.5) % 1, v = Math.floor(hsh * 4), cw = ch * (0.9 + 0.35 * ((hsh * 7.3) % 1))
-    cmV[v].push(new THREE.Matrix4().compose(v3.set(t.x, cy, t.z), q.setFromAxisAngle(up, t.z * 0.011), sc.set(cw, ch, cw)))
-    caV[v].push(t.x, t.z, cw * 0.4, t.h)
-  }
-  world.addDecor(trunkGeometry(9), tm, ta, mat, true)
-  cmV.forEach((ms, v) => { if (ms.length) world.addDecor(crownGeometry(4 + v * 11, v === 3), ms, caV[v], mat, true) })
-  // The vault: boughs from each giant of the first rank reaching in over the nave at ~0.6–0.72 of its height, 280–460 m
-  // long — off the minimap (drawn by the scene, not the world's group: the map draws every one of those).
+  // GIANTS (src/giants.ts): the grove, its crowns and boughs, the fallen giants, the hollow — buildGrove, with the course
+  // (in its FREE ROAM WHITEWATER's gorge stands over its first 13 km: the grove explored is its copy at GI_AT, as on every
+  // VERDANT page — docs/FREE-PLACES.md).
+  buildGrove([0, 0], world.courseRocks, groveSky, course.rocks, courseDef.seed)
   {
-    // (In 4 km chunks, each culled whole by the view: as one mesh the grove's whole vault was drawn every frame — +1.2 ms on
-    //  HIGH.)
-    const first = grove.filter((t) => t.solid && Math.abs(t.x - giLineX(t.z)) < 520)
-    const bgeo = boughGeometry(7), CH = 4000
-    for (let z0 = GI.span[0]; z0 < GI.span[1]; z0 += CH) {
-      const these = first.filter((t) => t.z >= z0 && t.z < z0 + CH)
-      if (!these.length) continue
-      const bm = new THREE.InstancedMesh(bgeo, mat, these.length * 2)
-      let k = 0
-      for (const t of these) {
-        const side = Math.sign(giLineX(t.z) - t.x), gy = groundH(t.x, t.z)
-        // (At 0.78 and 0.9 of its height, 160–300 m: at 0.6 and 0.72, 280–460 m, they were shelves under a ceiling — the trunks
-        //  never seen to their crowns: the art critic, round 3.)
-        for (const f of [0.78, 0.9]) {
-          const len = 160 + ((t.x * 0.37 + t.z * 0.11 + f * 100) % 140 + 140) % 140
-          q.setFromAxisAngle(up, side > 0 ? 0 : Math.PI)
-          bm.setMatrixAt(k++, new THREE.Matrix4().compose(v3.set(t.x, gy + t.h * f, t.z + (f - 0.66) * 120), q, sc.set(len, len * 0.9, len)))
-        }
-      }
-      bm.count = k
-      bm.computeBoundingSphere()
-      groveSky.add(bm)
-    }
-  }
-  // The fallen giants: logs lying across the line on their ridges (terrain.ts giLogs: their tops the ground's).
-  const lm: THREE.Matrix4[] = [], la: number[] = []
-  // (Square to their ridges — along world x, as terrain.ts lays them: turned to the line they stood 24–60 m off them.)
-  for (const [lz, H, half, r] of GI.logs) {
-    const lx = giLineX(lz), base = groundH(lx, lz - r * 2.6)
-    q.identity()
-    lm.push(new THREE.Matrix4().compose(v3.set(lx, base, lz), q, sc.set(half * 0.95, H, r)))
-    la.push(lx, lz, half * 1.2, H)
-  }
-  // (Each laid on the ridge it lies in, vertex by vertex — its skin half a metre over the ground you ride, its back down
-  //  into the dip: one profile over one ground sample stood 6–30 m over the ridge, and at speed the craft and the camera
-  //  went inside the log — the code critic, round 2.)
-  lm.forEach((m, k) => {
-    const g = logGeometry().applyMatrix4(m), P = g.attributes.position
-    for (let i = 0; i < P.count; i++) P.setY(i, groundH(P.getX(i), P.getZ(i)) + 0.5)
-    g.computeVertexNormals(); g.computeBoundingSphere()
-    world.addDecor(g, [new THREE.Matrix4()], la.slice(k * 4, k * 4 + 4), world.crustMat())
-  })
-  // ...and each one's trunk beyond its ridge, out into the grove: its root plate on one side, its snapped top on the other.
-  {
-    const rootM: THREE.Matrix4[] = [], topM: THREE.Matrix4[] = [], rootA: number[] = [], topA: number[] = []
-    GI.logs.forEach(([lz, , half], k) => {
-      const lx = giLineX(lz)
-      for (const sd of [-1, 1]) {
-        const ex = lx + sd * half * 0.9, isRoot = (k % 2 === 0) === (sd > 0)
-        const m = new THREE.Matrix4().compose(v3.set(ex, groundH(ex, lz) - 6, lz), q.setFromAxisAngle(up, sd > 0 ? 0 : Math.PI), sc.set(1, 1, 1))
-        ;(isRoot ? rootM : topM).push(m); (isRoot ? rootA : topA).push(ex + sd * 250, lz, 320, 160)
-      }
-    })
-    world.addDecor(fallenEndGeometry(430, 22, true, 5), rootM, rootA, world.crustMat())
-    world.addDecor(fallenEndGeometry(430, 22, false, 9), topM, topA, world.crustMat())
-  }
-  // The hollow giant: along the line, its floor the ground, its walls solid (hollowNear).
-  {
-    const [z0, z1, R] = GI.hollow, zc = (z0 + z1) / 2, xc = giLineX(zc), dx = giLineX(z1) - giLineX(z0)
-    q.setFromAxisAngle(up, -Math.PI / 2 + Math.atan2(dx, z1 - z0))
-    world.addDecor(hollowGeometry(), [new THREE.Matrix4().compose(v3.set(xc, groundH(xc, zc), zc), q, sc.set((z1 - z0) / 2, R / 0.88, R / 0.88))], [xc, zc, (z1 - z0) * 0.6, R], world.hollowMat())
     world.ruinsNear = (x, z, y, range, out, n) => hollowNear(x, z, y, range, out, n, world.courseOn)
   }
   // (A beam on each fallen giant's crossing, on purpose: it glows as a gold bar from 2–3 km — round 2.)
@@ -798,6 +707,137 @@ if (course.def.mountain) {
   }
   world.addFixed(layoutIslets(courseDef.seed), { geo: isletGeometry(37), prof: seracProfOf(37), sink: 0.15, mat: isletMat, unbreakable: true }) // (as drawn: the circle was 31–62 m of invisible wall — round 3)
 } else world.addFixed(course.rocks)
+// GIANTS' grove in VERDANT's open world (docs/FREE-PLACES.md): built the first time its region comes on (FREE ROAM, HUNT) at
+// GI_AT, on its ground there; shown, solid and its vault culled while it is on; the hollow's walls through the near hook
+// (chained: DAWN BALLOONS has its own).
+let giFree: { own: THREE.Object3D; sky: THREE.Group } | null = null
+const giFreeBuild = (): void => {
+  if (giFree) return
+  const was = GIR.on
+  GIR.on = true
+  const own = world.placeGroup(), sky = new THREE.Group()
+  buildGrove(GI_AT, own, sky, [], COURSES.find((c) => c.id === 'giants')!.seed)
+  scene.add(sky)
+  GIR.on = was
+  giFree = { own, sky }
+}
+if (GI_FREE) {
+  const prev = world.ruinsNear
+  world.ruinsNear = (x, z, y, range, out, n) => {
+    if (prev) n = prev(x, z, y, range, out, n)
+    const l = giFree && GIR.on ? giLocalPt(x, z) : null
+    return l ? hollowNear(x, z, y, range, out, n, true, [x - l[0], z - l[1]]) : n
+  }
+}
+/** GIANTS' grove (src/giants.ts) at o (its frame in the world: its page 0, 0; VERDANT's open world GI_AT), into `own` (its
+ *  shapes: drawn and solid while it is shown) and `sky` (the vault's boughs); `naveG`: the course's giants in the nave (their
+ *  crowns go with the course). */
+function buildGrove(o: readonly [number, number], own: THREE.Object3D, sky: THREE.Group, naveG: { x: number; z: number; r: number; h: number }[], seed: number): void {
+  // GIANTS (src/giants.ts): the giants standing in the nave — the course's towers, 2.6× a spire's height, solid; the
+  // grove either side (decoration) and every crown, a roof high over the line; the fallen giants on their ridges; the
+  // hollow giant over the line; the shafts of sun.
+  // (Smooth bark and foliage with a fill in their shade: flat-shaded, the giants read as sandstone and cork.)
+  const mat = world.crustMat(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), sc = new THREE.Vector3()
+  // (The grove's frame in the world: its line and every place in it offset by o — its page 0, 0.)
+  const lineX = (z: number) => giLineX(z) + o[0], Z = (z: number) => z + o[1]
+  // The giants in the nave: the course's towers, in course.rocks (the AI's way round them, by course index).
+  // (No giants standing in the aisle: dodging one, the rivals' lanes widened to 280 m — into the colonnade; ten wrecks a
+  //  race. The colonnade close either side is the threading.)
+  const grove = layoutGrove(seed, 400).map((t) => ({ ...t, x: t.x + o[0], z: t.z + o[1] }))
+  // The colonnade and the grove near the line: solid (World.near); the rest, decoration.
+  // (Unbreakable: a Mach 6 hit shattered a 166 m trunk like a spire and left its crown floating — the code critic.)
+  world.addFixed(grove.filter((t) => t.solid), { geo: trunkGeometry(13), prof: trunkProf, sink: 0.02, mat, unbreakable: true, noRefine: true, own })
+  const tm: THREE.Matrix4[] = [], ta: number[] = []
+  for (const t of grove.filter((g) => !g.solid)) {
+    const gy = groundH(t.x, t.z)
+    tm.push(new THREE.Matrix4().compose(v3.set(t.x, gy - 0.02 * t.h, t.z), q.setFromAxisAngle(up, (t.x * 0.013 + t.z * 0.007) % 6.283), sc.set(t.r, t.h, t.r)))
+    ta.push(t.x, t.z, t.r * 2 + t.h * 0.5, t.h)
+  }
+  // The crowns: a redwood's — foliage up the top 45% of each trunk to its tip, a narrow spire; the grove's roof is
+  // where they crowd.
+  // (From 0.40 of the height, 0.60 of it tall, 0.9–1.25 as wide, four variants — one with a dead spike top: one pagoda
+  //  from 0.62 h on every tree, under the roof — the art critic, round 3.)
+  // (The grove's crowns with the grove; the nave's giants' with them — the course's, gone with it outside a race.)
+  const crowns = (list: { x: number; z: number; h: number }[], into?: THREE.Object3D) => {
+  const cmV: THREE.Matrix4[][] = [[], [], [], []], caV: number[][] = [[], [], [], []]
+  for (const t of list) {
+    const gy = groundH(t.x, t.z), ch = t.h * 0.6, cy = gy + t.h * 0.4
+    const hsh = Math.abs(Math.sin(t.x * 0.0131 + t.z * 0.0173) * 43758.5) % 1, v = Math.floor(hsh * 4), cw = ch * (0.9 + 0.35 * ((hsh * 7.3) % 1))
+    cmV[v].push(new THREE.Matrix4().compose(v3.set(t.x, cy, t.z), q.setFromAxisAngle(up, t.z * 0.011), sc.set(cw, ch, cw)))
+    caV[v].push(t.x, t.z, cw * 0.4, t.h)
+  }
+  cmV.forEach((ms, v) => { if (ms.length) world.addDecor(crownGeometry(4 + v * 11, v === 3), ms, caV[v], mat, true, into) })
+  }
+  world.addDecor(trunkGeometry(9), tm, ta, mat, true, own)
+  // (In one set when both go with the course — its page: four draws, as before.)
+  if (own === world.courseRocks) crowns([...grove, ...naveG], own)
+  else { crowns(grove, own); if (naveG.length) crowns(naveG) }
+  // The vault: boughs from each giant of the first rank reaching in over the nave at ~0.6–0.72 of its height, 280–460 m
+  // long — off the minimap (drawn by the scene, not the world's group: the map draws every one of those).
+  {
+    // (In 4 km chunks, each culled whole by the view: as one mesh the grove's whole vault was drawn every frame — +1.2 ms on
+    //  HIGH.)
+    const first = grove.filter((t) => t.solid && Math.abs(t.x - lineX(t.z - o[1])) < 520)
+    const bgeo = boughGeometry(7), CH = 4000
+    for (let z0 = Z(GI.span[0]); z0 < Z(GI.span[1]); z0 += CH) {
+      const these = first.filter((t) => t.z >= z0 && t.z < z0 + CH)
+      if (!these.length) continue
+      const bm = new THREE.InstancedMesh(bgeo, mat, these.length * 2)
+      let k = 0
+      for (const t of these) {
+        const side = Math.sign(lineX(t.z - o[1]) - t.x), gy = groundH(t.x, t.z)
+        // (At 0.78 and 0.9 of its height, 160–300 m: at 0.6 and 0.72, 280–460 m, they were shelves under a ceiling — the trunks
+        //  never seen to their crowns: the art critic, round 3.)
+        for (const f of [0.78, 0.9]) {
+          const len = 160 + ((t.x * 0.37 + t.z * 0.11 + f * 100) % 140 + 140) % 140
+          q.setFromAxisAngle(up, side > 0 ? 0 : Math.PI)
+          bm.setMatrixAt(k++, new THREE.Matrix4().compose(v3.set(t.x, gy + t.h * f, t.z + (f - 0.66) * 120), q, sc.set(len, len * 0.9, len)))
+        }
+      }
+      bm.count = k
+      bm.computeBoundingSphere()
+      sky.add(bm)
+    }
+  }
+  // The fallen giants: logs lying across the line on their ridges (terrain.ts giLogs: their tops the ground's).
+  const lm: THREE.Matrix4[] = [], la: number[] = []
+  // (Square to their ridges — along world x, as terrain.ts lays them: turned to the line they stood 24–60 m off them.)
+  for (const [lz, H, half, r] of GI.logs) {
+    const lx = lineX(lz), wz = Z(lz), base = groundH(lx, wz - r * 2.6)
+    q.identity()
+    lm.push(new THREE.Matrix4().compose(v3.set(lx, base, wz), q, sc.set(half * 0.95, H, r)))
+    la.push(lx, wz, half * 1.2, H)
+  }
+  // (Each laid on the ridge it lies in, vertex by vertex — its skin half a metre over the ground you ride, its back down
+  //  into the dip: one profile over one ground sample stood 6–30 m over the ridge, and at speed the craft and the camera
+  //  went inside the log — the code critic, round 2.)
+  lm.forEach((m, k) => {
+    const g = logGeometry().applyMatrix4(m), P = g.attributes.position
+    for (let i = 0; i < P.count; i++) P.setY(i, groundH(P.getX(i), P.getZ(i)) + 0.5)
+    g.computeVertexNormals(); g.computeBoundingSphere()
+    world.addDecor(g, [new THREE.Matrix4()], la.slice(k * 4, k * 4 + 4), world.crustMat(), false, own)
+  })
+  // ...and each one's trunk beyond its ridge, out into the grove: its root plate on one side, its snapped top on the other.
+  {
+    const rootM: THREE.Matrix4[] = [], topM: THREE.Matrix4[] = [], rootA: number[] = [], topA: number[] = []
+    GI.logs.forEach(([lz, , half], k) => {
+      const lx = lineX(lz), wz = Z(lz)
+      for (const sd of [-1, 1]) {
+        const ex = lx + sd * half * 0.9, isRoot = (k % 2 === 0) === (sd > 0)
+        const m = new THREE.Matrix4().compose(v3.set(ex, groundH(ex, wz) - 6, wz), q.setFromAxisAngle(up, sd > 0 ? 0 : Math.PI), sc.set(1, 1, 1))
+        ;(isRoot ? rootM : topM).push(m); (isRoot ? rootA : topA).push(ex + sd * 250, wz, 320, 160)
+      }
+    })
+    world.addDecor(fallenEndGeometry(430, 22, true, 5), rootM, rootA, world.crustMat(), false, own)
+    world.addDecor(fallenEndGeometry(430, 22, false, 9), topM, topA, world.crustMat(), false, own)
+  }
+  // The hollow giant: along the line, its floor the ground, its walls solid (hollowNear).
+  {
+    const [z0, z1, R] = GI.hollow, zcl = (z0 + z1) / 2, xc = lineX(zcl), zc = Z(zcl), dx = giLineX(z1) - giLineX(z0)
+    q.setFromAxisAngle(up, -Math.PI / 2 + Math.atan2(dx, z1 - z0))
+    world.addDecor(hollowGeometry(), [new THREE.Matrix4().compose(v3.set(xc, groundH(xc, zc), zc), q, sc.set((z1 - z0) / 2, R / 0.88, R / 0.88))], [xc, zc, (z1 - z0) * 0.6, R], world.hollowMat(), false, own)
+  }
+}
 // The great canyon: RED MESA's, in the world itself (CANYON RUN races down it; FREE ROAM and HUNT can fly
 // to it). Solid (World.near). Raced on another RED MESA course it is not there (THE SPRINT runs through it).
 // (The cave's roof: ice lit from within, a faint blue — the ice wall shader in the dark read as flat grey.)
@@ -6877,6 +6917,17 @@ function frame(now: number): void {
   // CLOUD FOREST in MONSOON's open world, as the massif: FREE ROAM and HUNT only (the races there were laid without it).
   if (CF_FREE) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== CFR.on) { CFR.on = on; MOUND_U.uCfFree.value = on ? 1 : 0; world.revetoAll() } }
   // LOST CITY in MONSOON's open world, the same (docs/FREE-PLACES.md).
+  // GIANTS' grove in VERDANT's open world, the same — its grove built the first time.
+  if (GI_FREE) {
+    const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM
+    if (on !== GIR.on) {
+      if (on) giFreeBuild()
+      GIR.on = on; MOUND_U.uGiFree.value = on ? 1 : 0; world.revetoAll()
+      if (giFree) giFree.own.visible = giFree.sky.visible = on
+    }
+    // (Its vault's chunks only within ~8 km, as on its page.)
+    if (giFree && on) for (const ch of giFree.sky.children) { const bs = (ch as THREE.InstancedMesh).boundingSphere; if (bs) ch.visible = camera.position.distanceTo(bs.center) < 8000 + bs.radius }
+  }
   // THE CROSSING's routes in RED MESA's open world, the same.
   if (CR_FREE) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== CRR.on) { CRR.on = on; MOUND_U.uCrFree.value = on ? 1 : 0; world.revetoAll() } }
   // DAWN BALLOONS' valley in VERDANT's open world, the same.

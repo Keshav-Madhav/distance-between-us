@@ -3783,7 +3783,7 @@ export class World {
     if (f) await f(pause)
   }
   /** Fixed rocks (the course's spires): not wrapped, always there. */
-  private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean; gone?: boolean; set?: StaticSet; si?: number; solidAlways?: boolean }[] = []
+  private readonly fixed: { x: number; z: number; r: number; h: number; yaw: number; by: number; prof: Profile; big?: boolean; gone?: boolean; set?: StaticSet; si?: number; solidAlways?: boolean; own?: THREE.Object3D }[] = []
   spikeMat: THREE.MeshStandardMaterial | null = null
   private fixedProf: Profile = () => 1
   private pebbles: THREE.InstancedMesh | null = null
@@ -4253,7 +4253,7 @@ export class World {
   get courseOn(): boolean { return this.courseRocks.visible }
   set courseOn(v: boolean) { this.courseRocks.visible = v }
   /** The course's own obstacles (its spires — `look` another shape: AVALANCHE's seracs, src/icefall.ts). */
-  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean; mat?: THREE.Material; unbreakable?: boolean; noRefine?: boolean }): void {
+  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean; mat?: THREE.Material; unbreakable?: boolean; own?: THREE.Object3D; noRefine?: boolean }): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
     // (None on a course without spires — YAKOU's: its world has no rock shapes built at all.)
     if (!list.length) return
@@ -4263,23 +4263,31 @@ export class World {
     list.forEach((o, i) => {
       const yaw = (i * 2.399) % 6.283
       const by = groundH(o.x, o.z) - (look?.sink ?? 0.06) * o.h - 3
-      this.fixed.push({ ...o, yaw, by, prof, solidAlways: !!look?.unbreakable })
+      this.fixed.push({ ...o, yaw, by, prof, solidAlways: !!look?.unbreakable, own: look?.own })
       mats.push(new THREE.Matrix4().compose(v.set(o.x, by, o.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), sc.set(o.r, o.h, o.r)))
       at.push(o.x, o.z, o.r * 1.8 + o.h * 0.5, o.h)
     })
     const set = new StaticSet(look?.geo ?? this.spireGeo!, look?.mat ?? (look?.serac ? this.seracMat() : this.mesaMat!), mats, at, !!look?.noRefine)
     for (let k = 0; k < list.length; k++) { this.fixed[f0 + k].set = set; this.fixed[f0 + k].si = k }
     this.statics.push(set)
-    this.courseRocks.add(set.node)
+    ;(look?.own ?? this.courseRocks).add(set.node)
   }
 
   /** Shapes that stand with the course and are not solid (AVALANCHE's serac fields): the landforms' material, culled
    *  and faded with distance as the course's obstacles are. */
-  addDecor(geo: THREE.BufferGeometry, mats: THREE.Matrix4[], at: number[], mat?: THREE.Material, noRefine = false): void {
+  addDecor(geo: THREE.BufferGeometry, mats: THREE.Matrix4[], at: number[], mat?: THREE.Material, noRefine = false, own?: THREE.Object3D): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
     const set = new StaticSet(geo, mat ?? this.seracMat(), mats, at, noRefine)
     this.statics.push(set)
-    this.courseRocks.add(set.node)
+    ;(own ?? this.courseRocks).add(set.node)
+  }
+
+  /** A place's own group of shapes (addFixed/addDecor `own`): drawn and solid while it is shown, whatever the course's
+   *  (GIANTS' grove: on its page in FREE ROAM too; in VERDANT's open world, with its region — docs/FREE-PLACES.md). */
+  placeGroup(): THREE.Group {
+    const g = new THREE.Group()
+    this.group.add(g)
+    return g
   }
 
   /**
@@ -4342,9 +4350,10 @@ export class World {
         if (dx * dx + dz * dz < reach * reach) top = Math.max(top, it.by + it.h * it.grow)
       }
     }
-    if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {
+    for (let fi = 0; fi < this.fixed.length; fi++) {
       const it = this.fixed[fi]
-      if (it.gone) continue
+      // (Each with its group: the course's, shown in a race; a place's own, shown with it — GIANTS' grove.)
+      if (it.gone || !(it.own ?? this.courseRocks).visible) continue
       const reach = r + it.r * 2
       const dx = it.x - x, dz = it.z - z
       if (dx * dx + dz * dz < reach * reach) top = Math.max(top, it.by + it.h)
@@ -4359,9 +4368,10 @@ export class World {
     out.length = 0
     for (let wi = 0; wi < this.wrapped.length; wi++) this.wrapped[wi].standing(cx, cz, range, out, minTop)
     if (this.city) cityStanding(cx, cz, range, out, minTop)
-    if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {
+    for (let fi = 0; fi < this.fixed.length; fi++) {
       const it = this.fixed[fi]
-      if (it.gone) continue
+      // (Each with its group: the course's, shown in a race; a place's own, shown with it — GIANTS' grove.)
+      if (it.gone || !(it.own ?? this.courseRocks).visible) continue
       if (it.by + it.h > minTop && Math.max(Math.abs(it.x - cx), Math.abs(it.z - cz)) < range + it.r * 2) out.push(it.x, it.z, it.r * 2, it.by + it.h)
     }
   }
@@ -4508,7 +4518,9 @@ export class World {
     const lv = LV
     lv.cx = cam.x; lv.cz = cam.z; lv.vx = vel?.x ?? 0; lv.vz = vel?.z ?? 0
     for (let i = 0; i < this.wrapped.length; i++) this.wrapped[i].update(lv, fx, fz, cosHalf)
-    if (this.courseRocks.visible) for (let i = 0; i < this.statics.length; i++) this.statics[i].update(lv, fx, fz, cosHalf)
+    // (Each with its group: the course's in a race, a place's while it is shown — placeGroup; checked by the course's alone,
+    //  a place's sets were never placed in FREE ROAM.)
+    for (let i = 0; i < this.statics.length; i++) { const st = this.statics[i]; if ((st.node.parent ?? this.courseRocks).visible) st.update(lv, fx, fz, cosHalf) }
     this.ground.uTime.value = time
     AUR_T.value = time
     if (this.city) {
@@ -4578,9 +4590,10 @@ export class World {
     if (this.ruinsNear) n = this.ruinsNear(x, z, y, range, out, n)
     // CANYON RUN's walls (src/canyon.ts): solid the whole way round.
     if (this.canyon && this.canyonOn) { const n0 = n; n = this.canyon.wallsNear(x, z, y, out, n); for (let k = n0; k < n; k++) out[k].fixedI = -1 }
-    if (this.courseRocks.visible) for (let fi = 0; fi < this.fixed.length; fi++) {
+    for (let fi = 0; fi < this.fixed.length; fi++) {
       const it = this.fixed[fi]
-      if (it.gone) continue
+      // (Each with its group: the course's, shown in a race; a place's own, shown with it — GIANTS' grove.)
+      if (it.gone || !(it.own ?? this.courseRocks).visible) continue
       const dx = x - it.x, dz = z - it.z
       const reach = range + it.r * 2.3
       if (dx * dx + dz * dz > reach * reach) continue

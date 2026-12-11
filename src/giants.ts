@@ -412,11 +412,13 @@ export function boughGeometry(seed: number): THREE.BufferGeometry {
  *  (1/0.88 of it). Inside it, its inner face each side; beside it, outside, its outer face — a circle just beyond the
  *  face either way, so a craft glances along it. (One wall circle covering everything past the inner face pulled in
  *  and wrecked whoever flew beside the log.) */
-export function hollowNear(x: number, z: number, y: number, range: number, out: Obstacle[], n: number, on = true): number {
+export function hollowNear(x: number, z: number, y: number, range: number, out: Obstacle[], n: number, on = true, org: readonly [number, number] = [0, 0]): number {
   const [z0, z1, R] = GI.hollow, Ro = R / 0.88, big = 400
-  // (Not with the course gone — FREE ROAM, HUNT: it was an invisible wall at any height — nor over its top.)
-  if (!on || z < z0 - 2 || z > z1 + 2 || y > groundH(x, z) + Ro) return n
-  const lx = giLineX(z), d = x - lx, ad = Math.abs(d), side = d >= 0 ? 1 : -1
+  // (org: the grove's frame in the world — its page 0, 0; VERDANT's open world GI_AT, through the wrap.)
+  const zl = z - org[1]
+  // (Not with the grove gone — nor over its top.)
+  if (!on || zl < z0 - 2 || zl > z1 + 2 || y > groundH(x, z) + Ro) return n
+  const lx = giLineX(zl) + org[0], d = x - lx, ad = Math.abs(d), side = d >= 0 ? 1 : -1
   const put = (cx: number) => {
     let o = out[n]
     if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }

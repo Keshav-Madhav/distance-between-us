@@ -60,7 +60,7 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
 const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '') + (COURSE_ID === 'reentry' ? '#ifndef REENTRY\n#define REENTRY\n#endif\n' : '')
-const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'ice' && COURSE_ID !== 'blackice' ? '#ifndef BI_FREE\n#define BI_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'ejecta' ? '#ifndef EJ_FREE\n#define EJ_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'sulphur' ? '#ifndef SU_FREE\n#define SU_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'forest' && COURSE_ID !== 'balloons' ? '#ifndef BV_FREE\n#define BV_FREE\n#endif\n' : '') + ((COURSE_BIOME[COURSE_ID] ?? 'desert') === 'desert' && COURSE_ID !== 'crossing' ? '#ifndef CR_FREE\n#define CR_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
+const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'ice' && COURSE_ID !== 'blackice' ? '#ifndef BI_FREE\n#define BI_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'ejecta' ? '#ifndef EJ_FREE\n#define EJ_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'sulphur' ? '#ifndef SU_FREE\n#define SU_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'forest' && COURSE_ID !== 'balloons' ? '#ifndef BV_FREE\n#define BV_FREE\n#endif\n' : '') + ((COURSE_BIOME[COURSE_ID] ?? 'desert') === 'desert' && COURSE_ID !== 'crossing' ? '#ifndef CR_FREE\n#define CR_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'forest' ? '#ifndef GI_FREE\n#define GI_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
 //
@@ -115,7 +115,7 @@ export function riverAt(x: number, z: number): number {
   if (GREEN) { const r = (1 - smooth(0.05, 0.4, Math.abs(c))) * smooth(0.22, 0.48, m); if (CF_FREE && CFR.on && r > 0) { const l = cfLocal(x, z); if (l) return r * cfRiverK(l[0], l[1]) }
     if (LC_FREE && LCR.on && r > 0) { const l = lcLocal(x, z); if (l) return r * (1 - lcCoreK(l[0], l[1])) }
     if (FF_FREE && FFR.on && r > 0) { const l = ffLocal(x, z); if (l) return r * (1 - ffCoreK(l[0], l[1])) }
-    return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : BV_FREE && BVR.on && r > 0 ? r * bvRiverFree(x, z) : r }
+    return CFOREST && r > 0 ? r * cfRiverK(x, z) : GIANTS && r > 0 ? r * giRiverK(x, z) : GI_FREE && GIR.on && r > 0 && giLocal(x, z) ? r * giRiverK(giLocal(x, z)![0], giLocal(x, z)![1]) : BALLOONS && r > 0 ? r * bvRiverK(x, z) : BV_FREE && BVR.on && r > 0 ? r * bvRiverFree(x, z) : r }
   // (BLACK ICE: none on its lake — its ice is its own.)
   return BIOME === 'ice' ? (1 - smooth(0.1, 0.62, Math.abs(c))) * smooth(0.15, 0.4, m) * (BLACKI ? 1 - biLake(x, z) : BI_FREE && BIR.on ? biRiverFree(x, z) : 1) : (1 - smooth(0.03, 0.3, Math.abs(c))) * smooth(0.3, 0.55, m)
 }
@@ -144,6 +144,8 @@ export const MOUND_U = {
   uBvFree: { value: 0 },
   /** THE CROSSING's routes in RED MESA's open world: 1 in FREE ROAM and HUNT (CRR.on). */
   uCrFree: { value: 0 },
+  /** GIANTS' grove in VERDANT's open world: 1 in FREE ROAM and HUNT (GIR.on). */
+  uGiFree: { value: 0 },
   // VERDANT's lakes (lakeAt): the noise they are read from (set by src/shaders.ts), and how far the world's wrap has
   // shifted everything — the lakes, as the planet view, sit at the unwrapped place.
   tLakeNoise: { value: null as DataTexture | null },
@@ -832,6 +834,35 @@ const GI_LINE: readonly [number, number, number][] = [[700, 30000, 0.4], [200, 9
 /** GIANTS' line x(z) (zero at z 0). */
 export function giLineX(z: number): number { let x = 0; for (const [a, L, ph] of GI_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
 /** GIANTS: no river under the hollow giant (its floor is the tunnel's; 0 there, 1 elsewhere). */
+/** GIANTS' grove in VERDANT's open world (FREE ROAM, HUNT on every VERDANT page, its own too — docs/FREE-PLACES.md): its
+ *  own frame at GI_AT (once in each REBASE); the fallen giants' ridges here, the grove itself built by main.ts (buildGrove).
+ *  (Its own page's grove stays with its race: in its FREE ROAM WHITEWATER's gorge stands over its first 13 km.) */
+export const GI_FREE = BIOME === 'forest'
+export const GI_AT: [number, number] = [70000, -30000]
+export const GIR = { on: false }
+const GIR_BOX = [-4500, 4500, 5000, 67000]
+function giLocal(x: number, z: number): [number, number] | null {
+  const px = wrapNear(x, GI_AT[0] + GIR_BOX[0], GIR_BOX[1] - GIR_BOX[0]) - GI_AT[0], pz = wrapNear(z, GI_AT[1] + GIR_BOX[2], GIR_BOX[3] - GIR_BOX[2]) - GI_AT[1]
+  return px > GIR_BOX[0] && px < GIR_BOX[1] && pz > GIR_BOX[2] && pz < GIR_BOX[3] ? [px, pz] : null
+}
+/** A world point in GIANTS' own frame while its region is on (null off it, or off). */
+export function giLocalPt(x: number, z: number): [number, number] | null { return GI_FREE && GIR.on ? giLocal(x, z) : null }
+/** GIANTS' region: no landform or boulder in the grove (±2.6 km of its line over its span). */
+export function giFreeVeto(x: number, z: number, r: number): boolean {
+  if (!GI_FREE || !GIR.on) return false
+  const l = giLocal(x, z)
+  return !!l && l[1] > GI.span[0] - 1500 && l[1] < GI.span[1] + 1500 && Math.abs(l[0] - giLineX(l[1])) - r < 2600
+}
+const GI_FREE_FNS = `#ifndef GI_FREE_FNS
+#define GI_FREE_FNS
+uniform float uGiFree;
+vec2 giLocalG(vec2 p) {
+  vec2 o = vec2(${(GI_AT[0] + GIR_BOX[0]).toFixed(1)}, ${(GI_AT[1] + GIR_BOX[2]).toFixed(1)}), sz = vec2(${(GIR_BOX[1] - GIR_BOX[0]).toFixed(1)}, ${(GIR_BOX[3] - GIR_BOX[2]).toFixed(1)});
+  vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${GI_AT[0].toFixed(1)}, ${GI_AT[1].toFixed(1)});
+  return (uGiFree > 0.5 && q.x > ${GIR_BOX[0].toFixed(1)} && q.x < ${GIR_BOX[1].toFixed(1)} && q.y > ${GIR_BOX[2].toFixed(1)} && q.y < ${GIR_BOX[3].toFixed(1)}) ? q : vec2(-1e9);
+}
+#endif
+`
 export function giRiverK(x: number, z: number): number {
   const [z0, z1, R] = GI.hollow
   return 1 - (1 - smooth(z1, z1 + 300, z)) * smooth(z0 - 300, z0, z) * (1 - smooth(R + 60, R + 220, Math.abs(x - giLineX(z))))
@@ -1211,6 +1242,7 @@ export function groundH(x: number, z: number): number {
   if (SULPH) h = suH(x, z, h)
   if (SU_FREE && SUR.on) { const l = suLocal(x, z); if (l) h = suH(l[0], l[1], h) }
   if (GIANTS) h += giLogs(x, z)
+  if (GI_FREE && GIR.on) { const l = giLocal(x, z); if (l) h += giLogs(l[0], l[1]) }
   if (BALLOONS) h = bvH(x, z, h)
   if (BV_FREE && BVR.on) { const l = bvLocal(x, z); if (l) h = bvH(l[0], l[1], h) }
   if (BLACKI) h = biH(x, z, h)
@@ -1297,6 +1329,7 @@ ${EJ_FREE ? EJ_FREE_FNS : ''}
 ${SU_FREE ? SU_FREE_FNS : ''}
 ${BV_FREE ? BV_FREE_FNS : ''}
 ${CR_FREE ? CR_FREE_FNS : ''}
+${GI_FREE ? GI_FREE_FNS : ''}
 #define PER ${P.toFixed(1)}
 #define KW(a, b) (TAU * ((a) * p.x + (b) * p.y) / PER)
 ${CFOREST || CF_FREE ? `// CLOUD FOREST: the ridge's line and its rise (terrain.ts cfLineX, cfRise, the same); 1 on the ridge's open top; the
@@ -1391,7 +1424,7 @@ float biRidgesG(vec2 p) {
   ${BI.ridges.map(([rz, H, half, r]) => `{ float dz = p.y - ${rz.toFixed(1)} - 140.0 * sin(d * 0.0011 + ${(rz % (2 * Math.PI)).toFixed(6)}) * smoothstep(500.0, 1500.0, d); if (dz > ${(-r * 3).toFixed(1)} && dz < ${(r * 3 + BI.lead).toFixed(1)}) { float u = dz / ${r.toFixed(1)}, q = (dz - ${BI.lead.toFixed(1)}) / 55.0; add += (${H.toFixed(1)} * exp(-u * u) - 26.0 * exp(-q * q)) * (1.0 - smoothstep(${(half * 0.8).toFixed(1)}, ${half.toFixed(1)}, d)); } }`).join('\n  ')}
   return add;
 }` : ''}
-${GIANTS ? `// GIANTS: the line and the fallen giants' ridges (terrain.ts giLineX, giLogs, the same); where the sun's shafts land.
+${GIANTS || GI_FREE ? `// GIANTS: the line and the fallen giants' ridges (terrain.ts giLineX, giLogs, the same); where the sun's shafts land.
 uniform vec4 uShaft[16];
 float giShaftG(vec2 p) { float l = 0.0; for (int i = 0; i < 16; i++) { vec4 s = uShaft[i]; if (s.w < 0.5) continue; vec2 d = (p - s.xy) / vec2(s.z, s.z * 1.8); l = max(l, 1.0 - smoothstep(0.55, 1.0, length(d))); } return l; }
 float giLineXG(float z) { return ${GI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }
@@ -1447,6 +1480,7 @@ float riverAt(vec2 p) {
   ${FF_FREE ? `if (r > 0.0) { vec2 fq = ffLocalG(p); if (fq.x > -1e8) r *= 1.0 - (1.0 - smoothstep(1300.0, 1900.0, abs(fq.x - ffValleyXG(fq.y)))) * smoothstep(-30000.0, -15000.0, fq.y) * (1.0 - smoothstep(118000.0, 133000.0, fq.y)); }` : ''}
   ${BALLOONS ? `if (r > 0.0) r *= bvRiverKG(p);` : ''}${BV_FREE ? `if (r > 0.0) { vec2 vq = bvLocalG(p); if (vq.x > -1e8) r *= bvRiverKG(vq); }` : ''}
   ${GIANTS ? `if (r > 0.0) r *= 1.0 - (1.0 - smoothstep(${GI.hollow[1].toFixed(1)}, ${(GI.hollow[1] + 300).toFixed(1)}, p.y)) * smoothstep(${(GI.hollow[0] - 300).toFixed(1)}, ${GI.hollow[0].toFixed(1)}, p.y) * (1.0 - smoothstep(${(GI.hollow[2] + 60).toFixed(1)}, ${(GI.hollow[2] + 220).toFixed(1)}, abs(p.x - giLineXG(p.y))));` : ''}
+  ${GI_FREE ? `if (r > 0.0) { vec2 gq = giLocalG(p); if (gq.x > -1e8) r *= 1.0 - (1.0 - smoothstep(${GI.hollow[1].toFixed(1)}, ${(GI.hollow[1] + 300).toFixed(1)}, gq.y)) * smoothstep(${(GI.hollow[0] - 300).toFixed(1)}, ${GI.hollow[0].toFixed(1)}, gq.y) * (1.0 - smoothstep(${(GI.hollow[2] + 60).toFixed(1)}, ${(GI.hollow[2] + 220).toFixed(1)}, abs(gq.x - giLineXG(gq.y)))); }` : ''}
   return r;
   #else
   return (1.0 - smoothstep(0.03, 0.3, abs(c))) * smoothstep(0.3, 0.55, m);
@@ -1720,7 +1754,9 @@ ${CF_FREE ? `
   if (uCfFree > 0.5) { vec2 lp = cfLocalG(p); if (lp.x > -1e8) h += cfAddG(lp) * cfSpanG(lp.y); }` : ''}
 ${GIANTS ? `
   // GIANTS' fallen giants (the JS giLogs).
-  h += giLogsG(p);` : ''}
+  h += giLogsG(p);` : ''}${GI_FREE ? `
+  // …and in VERDANT's open world, in its own frame (the JS giLocal).
+  { vec2 gq = giLocalG(p); if (gq.x > -1e8) h += giLogsG(gq); }` : ''}
 ${BALLOONS ? `
   h = bvHG(p, h);` : ''}${BV_FREE ? `
   // …and in VERDANT's open world, in its own frame (the JS bvLocal).

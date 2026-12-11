@@ -101,3 +101,18 @@ page's FREE ROAM against the place's own page, matched views, no errors:
   balloons.
 - **THE CROSSING's routes** (`CR_AT` (−60 km, −30 km)): the canyon, mesa top and salt pan splits with their fins and
   sandstone, the pan's mirage (`crP`). Matches its page closely.
+
+## GIANTS in VERDANT (2026-12-11)
+- **Frame:** `GI_AT` = (70 km, −30 km), on every VERDANT page its own included — on its own page its FREE ROAM has
+  WHITEWATER's gorge over the grove's first 13 km (the world's gorge stands in every VERDANT page's open world), so its
+  own grove stays with its race and the one you explore is this copy, one place in the world for all its pages.
+- **What:** the fallen giants' ridges (`giLogs` in its frame), and the grove itself — main.ts `buildGrove(o, own, sky,
+  naveG, seed)`, its page's whole build at a frame offset: the trunks (solid near the line), the decor trunks, the
+  crowns, the vault's boughs (culled past ~8 km), the fallen giants and their ends, the hollow (its walls through the
+  near hook, `hollowNear(…, org)`, chained after DAWN BALLOONS' own). Built the first time the region comes on.
+- **World:** shapes can belong to a place's own group (`placeGroup`, `addFixed … own`, `addDecor … own`): drawn, solid
+  and LOD-updated while that group is shown. (The static sets were updated only while the course's group was — in FREE
+  ROAM a place's sets were never placed: only the boughs, a scene child, showed at first.)
+- **Not brought:** the shafts, the canopy sky and the grove's haze (GIANTS-only shaders): under VERDANT's own sky.
+- Checked from RIVER RUN's and GIANTS' own FREE ROAM: the nave of giant trunks, the hollow's mouth, the grove from
+  above; GIANTS' race frames unchanged; no errors.
