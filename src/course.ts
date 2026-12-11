@@ -1449,13 +1449,13 @@ export interface Pad { x: number; z: number; tx: number; tz: number }
 /** A glowing basic material dimmed as it comes near the camera (to `floor` within `d0` m, full by `d1`), and with `clamp` its
  *  colour held under the bloom's threshold near (0.5 within ~d0, 8 far). Passed close at Mach speed, 4–5× HDR glow bloomed
  *  into a one-frame white flash across the screen. */
-function nearDim<M extends THREE.MeshBasicMaterial>(mat: M, d0: number, d1: number, floor: number, clamp = false): M {
+function nearDim<M extends THREE.MeshBasicMaterial>(mat: M, d0: number, d1: number, floor: number, clamp = false, dissolve = false): M {
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'varying float vNearK;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n  vNearK = smoothstep(${d0.toFixed(1)}, ${d1.toFixed(1)}, -mvPosition.z);`)
-    sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${floor.toFixed(3)}, 1.0, vNearK);${clamp ? '\n  diffuseColor.rgb = min(diffuseColor.rgb, vec3(mix(0.5, 8.0, vNearK)));' : ''}`)
+    sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${floor.toFixed(3)}, 1.0, vNearK);${clamp ? '\n  diffuseColor.rgb = min(diffuseColor.rgb, vec3(mix(0.5, 8.0, vNearK)));' : ''}${dissolve ? '\n  if (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vNearK) discard;' : ''}`)
   }
   // (Its own program per setting: three keys a program by onBeforeCompile's source, the same text for every call.)
-  mat.customProgramCacheKey = () => `nearDim-${d0}-${d1}-${floor}-${clamp}`
+  mat.customProgramCacheKey = () => `nearDim-${d0}-${d1}-${floor}-${clamp}-${dissolve}`
   return mat
 }
 
@@ -1918,7 +1918,9 @@ export class Course {
       // (Posts 5 m tall: the edges are 330 m to each side — flat markers vanished into the horizon line.)
       // (Dimmed near the camera and held under the bloom's threshold within ~150 m: crossed by a line off the corridor, the
       //  edge glow washed the screen white — EJECTA's art critic, round 3.)
-      const mk = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 5, 2.4).translate(0, 2.5, 0), nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff }), 40, 400, 0.06, true), nm)
+      // (Dissolving as they come near, not dimmed: dark and unshaded, a dimmed marker took the haze's colour — flat grey-lavender
+      //  panels floating over the track at ~40 m, EJECTA 23 s, the perf pass's frames, 2026-12-11.)
+      const mk = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 5, 2.4).translate(0, 2.5, 0), nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff }), 60, 260, 1, true, true), nm)
       let mi = 0
       for (let i = 0; i < n; i += every) {
         const [tx, tz] = this.tangent(i)
