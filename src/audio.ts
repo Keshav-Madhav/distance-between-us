@@ -92,7 +92,11 @@ export interface RivalVoice { dist: number; closing: number; pan: number; mach: 
  *  params a frame, nearly all at the value of the frame before: each was a call here and an automation
  *  event for the audio thread to insert and walk. (Only for params nothing else schedules.) */
 const aimed = new WeakMap<AudioParam, number>()
+/** (A non-finite value thrown from setTargetAtTime stopped the whole frame — the game froze: found recording the photo
+ *  finish, 2026-12-11. Skipped, and said once.) */
+let aimBad = false
 function aim(p: AudioParam, v: number, t: number, tc: number): void {
+  if (!Number.isFinite(v) || !Number.isFinite(t)) { if (!aimBad) { aimBad = true; console.warn('audio: a non-finite value skipped', new Error().stack) } return }
   const o = aimed.get(p)
   if (o !== undefined && Math.abs(v - o) <= Math.max(1e-5, Math.abs(o) * 0.002)) return
   aimed.set(p, v); p.setTargetAtTime(v, t, tc)
