@@ -209,3 +209,18 @@ horizon still white, the side wisps a one-frame veil, the beacons popping at the
 - **Wisps** capped on screen, faded past ~250 m, near side ones with a grey core — the 60 fps gate holds.
 - **Beacons:** the running light wider, brighter, with a tail; near ones smaller and gone under ~60 m.
 - **Still open:** the ridge's moor colour (S5 carried), a one-frame dip at the lip in some framings, the peaks, the sunrise.
+
+## Round 6 (art critic, 2026-12-11)
+
+Art critic: 6/10 (round 5: 5.5) — the warm sea not camouflage, the towers block nothing, the bounce no glow; but the
+landing still a slam onto a puck with no shore, LOW's ridge a dark lens, nothing streaming in the white, the moor's
+camouflage print plainer, the col's heaps sand dunes close up.
+
+- **Cloud tongues** lapping up the landing ridge's lower flank, painted on the ground per pixel (a skin of the sea's mesh
+  cut the flank in stair-steps — its triangles are 35–110 m there).
+- **The bounce and the tongues from the real waterline:** near the line the sea is held under ground within ~45 m, so the
+  land comes out ~35 m under the sea's mean top — measured from the mean they never reached it. An albedo floor: LOW's
+  ridge 50 → 87. The landing's 5-frame drop 82 → 78 (the gate's 50 still open), the ridge settling ~117.
+- **Moor** moss soft and on the flats, tussock gold on sunward slopes. **Heaps** lumped, a silver-gold rim.
+- **Streamers:** 48 thin ribbons along the course at the sides, 6–30 m up.
+- **Lesson:** cf3bfix/stepu.mjs (from the critic) defaults to port 4492 — pass PORT=5417, or it measures the frozen build.

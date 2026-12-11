@@ -120,3 +120,21 @@ the first salvo landing behind a fast start, a restart keeping the last race's c
 - **Still open:** the bombs have no stakes (none hits anyone; a design call — LEAD_S 0.7 puts every landing ahead of
   the reference); ash fall in lap 2; impacts' streaks still round; the HUD minimap ring per landing; IMPOSSIBLE's wide
   misses at the far bends; EASY's one contact pile-up.
+
+## Round 3 (art critic, 2026-12-11)
+
+Art critic: 6/10 (round 2: 5) — debris dark basalt, thrown and tumbling, never in the lens; lap 1's craters no longer flood
+lap 2; the dust wall, the gate flash and the Mach veil gone; but two white-outs a race from the edge glow, lap 1's plumes
+giant orange funnels in lap 2, INCOMING blinking through a third of the race over the HUD, the column a thin pale wisp from
+the south.
+
+- **Edge lines and markers** dimmed near the camera and held under the bloom threshold (course.ts nearDim, as the pylon
+  tips): the same live window now 51–64, was up to 173. Offset over the ground.
+- **INCOMING** only when a bomb lands on your line (WATCH THE BEACONS once), 1.2 s, compact under the gate label; every
+  warning's sub-line as wide as its text.
+- **Plumes** narrower, puff-billowed, capped, gone by ~500 m. **Column** twice as wide, fogged as if half as far, its trunk
+  lit; **umbrella** darker underneath, torn, over the start/finish by 35 s.
+- **Lava** crusted near the camera (CINDER-wide). **Debris** dissolved over 60–140 m.
+- **Still open:** the other lap's gates standing in your path (two-lap loops: gates spaced over both laps — needs per-lap
+  gate visibility); impacts still round fireballs, smoke trails strings of puffs; the dusk and ash fall; a one-frame bright
+  lava patch under the craft at 23.05 s and 24.62 s (also on the round-2 build — a bomb landing's glow?).
