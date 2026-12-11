@@ -30,8 +30,10 @@ only (the races there were laid without it), landforms vetoed where it stands.
   elfin forest dwarfed and leaning in the cloud, the treeline at its top, the crowns out of the sea culled, moss on them);
   the ground's moss and moor and the peaks' strata (cfRegW, its own frame); a clear dawn sky over the region's cloud; the
   wisps and streamers in it (main.ts, by cfLocalPt). CLOUD FOREST's own page unchanged.
-- **Open:** the region's sea reads warmer cream than on CLOUD FOREST's page (MONSOON's light and haze colour it); LOW cost
-  on and off; the far view of the region's cloud from the plain.
+- **Cost (LOW, SwiftShader, UNDERSTORY FREE ROAM, interleaved medians of 6):** at the spawn, region on 278 ms against off
+  281 (nothing); over the region's cloud 290 against 259 (+12% — its sea and fog on screen, as CLOUD FOREST's own page pays).
+- **Open:** the region's sea reads warmer cream than on CLOUD FOREST's page (MONSOON's light and haze colour it); the far
+  view of the region's cloud from the plain.
 - **Phase 2 (planned):** the cloud — the slab's fog (terrain.ts cfDepth, by height 700–1,300 m) only in the region, the sea
   (world.ts cfCloudSea) round it, the wisps and streamers inside it; the moor and the elfin forest's dwarfing and treeline.
 - **Then:** the other places, one at a time (LOST CITY, FLASH FLOOD's valley, THUNDERHEAD? (a storm is a page's sky), BLACK
