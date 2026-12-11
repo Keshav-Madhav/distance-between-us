@@ -1560,7 +1560,7 @@ const photo = {
    *  each craft's row there; then the print shown (s held) and the dip to black (s). */
   scan: [] as { t: number; px: Uint8Array }[], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1,
   /** Shot 1: split (each half its own craft), you on the left, its cameras' places; shot 2: its camera's place. */
-  split: -1, meLeft: true, c1: [0, 0, 0, 0] as number[], h1: [-1e9, -1e9], b1: [0, 0, 0, 1] as [number, number, number, number], lc: 0, mid: 0, side: 1, c2: [0, 0, 0, 0, 0, 0, 0, 0.5] as number[], baseY: 0,
+  split: -1, meLeft: true, c1: [0, 0, 0, 0] as number[], h1: [-1e9, -1e9], b1: [0, 0, 0, 1] as [number, number, number, number], lc: 0, mid: 0, side: 1, c2: [0, 0, 0, 0, 0, 0, 0, 0.5, 1] as number[], c3: [0, 0, 0, 0, 0, 0, 0, 0.5, 2] as number[], stack: false, nearIsA: true, baseY: 0, D: 110,
   /** The sun's shadow, held still for each shot: its centre and the way it reaches. */
   shC: new THREE.Vector3(), shF: new THREE.Vector3(0, 0, 1),
 }
@@ -1570,7 +1570,9 @@ const photoCam2 = new THREE.PerspectiveCamera()
 function photoEnd(): void {
   if (!photo.on) return
   photo.on = false; photo.done = true
-  document.body.classList.remove('photo'); $('#photo').classList.remove('cut', 'vcut', 'snap', 'split', 'dip', 'print'); $('#photo .g').classList.remove('on')
+  // (The dip to black stays on as the whole fades: taken off with it, the titles ghosted over the chase camera.)
+  document.body.classList.remove('photo'); $('#photo').classList.remove('cut', 'vcut', 'snap', 'split', 'stack', 'print', 'dev'); $('#photo .g').classList.remove('on')
+  post.splitDir = 'h'
   photo.scan = []; photo.scanning = false
   post.split = null; NEAR_FADE.value = 0; course.gatesBare(0); trails.cut.value.set(1e9, 2e9)
   camera.clearViewOffset()
@@ -3837,6 +3839,7 @@ function photoScale(realDt: number): number {
     if (!who && !gh) return 1
     Object.assign(photo, { on: true, tReal: 0, who, ghost: gh, myX, itsX, outT: -1, fov0: camera.fov, asp0: camera.aspect, gap: false, shot: 1, sLead: -1e9, sTrail: -1e9, dm: 1e9, f1: -1, f2: -1, split: -1, tLead: -1e9, tTrail: -1e9, scan: [], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1 })
     document.body.classList.add('photo')
+    $('#photo').classList.remove('dip')
     $('#photo .g').innerHTML = ''
     NEAR_FADE.value = 6
     trails.cut.value.set(6, 42)
@@ -3860,22 +3863,20 @@ function photoScale(realDt: number): number {
   }
   // (Where the pair are is set by photoCam from where they are DRAWN, last frame: at Mach 10 a step is 59 m, and timed
   //  by the sim's places the slow motion fell 60 m early while the picture still showed them back — empty frames.)
-  // The photo, twice (the critic, round 4: "both crossings the climax"): the leader's nose on the line — held 1 s, the
-  // shutter — then on at the same crawl until the other's nose is on it — held 0.6 s, the gap shown; then the results.
+  // The moments (the critic, rounds 4-11): the leader's nose on the line — a beat, 0.6 s, a soft flash; on at the
+  // crawl until the other's nose is on it — the freeze that tells, 1 s, the shutter, the gap shown; on again until the
+  // other is wholly over, and the print — every column the line's pixels showed, laid side by side by their moments:
+  // both craft at the line in one picture, however far apart; developed over the darkened still, held; a dip to black;
+  // the results.
   if (photo.outT < 0) {
-    if (photo.f1 < 0 && photo.shot >= 2 && photo.sLead >= 0) { photo.f1 = 0; snapPhoto() }
-    if (photo.f1 >= 0 && photo.f1 < 1) { photo.f1 += realDt; sound.slowmo(1); return 0 }
-    // On the line (shot 2): once the other is wholly over (its tail 3 m past), the print — every column the line's
-    // pixels showed, laid side by side by their moments: both craft at the line in one picture, however far apart
-    // in time (the critic, round 8: at a gap past ~15 m no frame ever held both near the line). Over the still, the
-    // gap with it; then a dip to black and the results (back to speed first, the chase camera popped in).
-    if (photo.shot === 2 && photo.pr < 0 && photo.f1 >= 1 && photo.tTrail > 8 && photo.gap) { photo.pr = 0; photo.scanning = false; showPrint() }
-    // (Overhead: the other's nose on the line, the second freeze, the gap.)
-    if (photo.shot === 3 && photo.f1 >= 1 && photo.f2 < 0 && photo.sTrail >= 0) { photo.f2 = 0; snapPhoto(); if (photo.gap) $('#photo .g').classList.add('on') }
-    const hold = photo.pr >= 0 ? (photo.pr += realDt) - 3.6 : photo.f2 >= 0 ? (photo.f2 += realDt) - 1.6 : -1
-    if (photo.f2 >= 0 && photo.gap) $('#photo .g').classList.add('on')
-    if (photo.pr >= 0 || photo.f2 >= 0) {
-      if (hold > 0 && photo.dip < 0) { photo.dip = 0; $('#photo').classList.add('dip') }
+    if (photo.f1 < 0 && photo.shot >= 2 && photo.sLead >= 0) { photo.f1 = 0; snapPhoto(true) }
+    if (photo.f1 >= 0 && photo.f1 < 0.6) { photo.f1 += realDt; sound.slowmo(1); return 0 }
+    if (photo.f1 >= 0.6 && photo.f2 < 0 && photo.sTrail >= 0) { photo.f2 = 0; snapPhoto(false) }
+    if (photo.f2 >= 0 && photo.f2 < 1) { photo.f2 += realDt; if (photo.gap) $('#photo .g').classList.add('on'); sound.slowmo(1); return 0 }
+    if (photo.pr < 0 && photo.f2 >= 1 && photo.tTrail > 8 && photo.gap) { photo.pr = 0; photo.scanning = false; showPrint() }
+    if (photo.pr >= 0) {
+      photo.pr += realDt
+      if (photo.pr > 4.2 && photo.dip < 0) { photo.dip = 0; $('#photo').classList.add('dip') }
       if (photo.dip >= 0 && (photo.dip += realDt) > 0.35) { photoEnd(); resultsGo?.(); return 1 }
       sound.slowmo(1); return 0
     }
@@ -3887,8 +3888,11 @@ function photoScale(realDt: number): number {
     photo.scanning = false
     k = THREE.MathUtils.lerp(0.05, 1, THREE.MathUtils.smoothstep(photo.outT, 0.0, 0.8))
   } else if (photo.shot === 1) {
-    // The head-on (still cameras: the ground still too — tracking at speed it strobed): ~2 s, 0.2× far out, 0.1× nearer.
+    // The head-on (still cameras: the ground still too — tracking at speed it strobed): ~2 s, 0.2× far out, 0.1× nearer;
+    // eased into from full speed over the first 0.35 s, still on the chase camera (a hard cut from full-speed play was
+    // jarring: the critic, round 11).
     k = 0.1 + 0.1 * THREE.MathUtils.smoothstep(photo.dm, 400, 900)
+    if (photo.tReal < 0.35) k = THREE.MathUtils.lerp(1, Math.min(k, 0.2), THREE.MathUtils.smoothstep(photo.tReal, 0, 0.35))
   } else {
     // On the line: by how near it is the nose that matters now (the leader's, then the other's) — the last metres at
     // ~11 m a second on screen (a craft's length in ~0.9 s, whatever its speed), 0.03× by 40 m, 0.1× by 150 m.
@@ -3911,119 +3915,172 @@ function photoScanColumn(): void {
   L.push({ t: photoDrawT, px })
 }
 /** The print: the line's columns laid side by side by their moments — the earliest at the right, so the craft face
- *  right and the first over the line is the one furthest right — cropped to the pair, a judge's line at each nose. */
+ *  right and the first over the line is the one furthest right — cropped to the pair, a judge's line and time at each
+ *  nose (drawn apart, to come in after the picture). A gap past ~45 m: broken in the middle (each craft its own
+ *  panel, the time between them marked) — whole, a long gap left the craft ~40 px in a long empty strip. */
 function showPrint(): void {
   const L = photo.scan, me = race.racers[0]
   if (L.length < 4) return
   const H = L[0].px.length / 4
   const tMe = me.finishTime - me.penalty, tIt = photo.ghost ? (bestOf(course.def.id) ?? tMe) : photo.who!.finishTime - photo.who!.penalty
   const tL = Math.min(tMe, tIt), tT = Math.max(tMe, tIt)
-  const v = Math.max(300, me.p.speed), lenT = 16
-  // Its span: from a few metres before the leader's nose to the other's tail and a little more.
-  const tR = tL - 4 / v, span = tT - tR + (lenT + 6) / v
+  const v = Math.max(300, me.p.speed), before = 5, after = 20
   // Rows: the pair's band (as they crossed), within the picture between the bars.
   const lo = 0.11 * H, hi = 0.89 * H
   const ra = photo.rowA >= 0 ? photo.rowA * H : H / 2, rb = photo.rowB >= 0 ? photo.rowB * H : H / 2
-  // (±20% of the frame round them: at ±10% the print came out a sliver, 7 times as wide as tall.)
-  const y0 = Math.max(lo, Math.min(ra, rb) - 0.2 * H) | 0, y1 = Math.min(hi, Math.max(ra, rb) + 0.2 * H) | 0
+  // (Tall enough to read as a picture: the single camera's pair, a few metres apart up and down, made a sliver.)
+  const pad = photo.stack ? 0.14 * H : Math.max(0.12 * H, (0.5 * H - Math.abs(ra - rb)) / 2)
+  const y0 = Math.max(lo, Math.min(ra, rb) - pad) | 0, y1 = Math.min(hi, Math.max(ra, rb) + pad) | 0
   const Hc = Math.max(8, y1 - y0)
-  // Across: as many pixels a metre as the near craft has up and down (undistorted), fewer for a long print.
-  const C2 = photo.c2, near = Math.min(Math.abs(photo.mid - photo.lc), 2000)
-  const pxm = Math.min(H / (2 * Math.max(20, near) * Math.tan(THREE.MathUtils.degToRad(C2[6]) / 2)), 2400 / (span * v))
-  const Wp = Math.max(16, Math.round(span * v * pxm)), pps = v * pxm
-  const cv = $('#photo .print') as HTMLCanvasElement
-  cv.width = Wp; cv.height = Hc
+  // The panels: [their earliest moment, latest]; one, or broken in two.
+  const broken = (tT - tL) * v > 45
+  const panels: [number, number][] = broken ? [[tT - before / v, tT + after / v], [tL - before / v, tL + after / v]] : [[tL - before / v, tT + after / v]]
+  // Across: as many pixels a metre as the nearer craft has up and down (undistorted), fewer for a long print.
+  const near = photo.stack ? 80 : Math.max(20, Math.abs(photo.mid - photo.lc))
+  const spanM = panels.reduce((a, [t0, t1]) => a + (t1 - t0) * v, 0)
+  const pxm = Math.min(H / (2 * near * Math.tan(THREE.MathUtils.degToRad(photo.c2[6]) / 2)) * (photo.stack ? 0.5 : 1), 2200 / spanM)
+  const pps = v * pxm, BR = broken ? Math.round(Hc * 0.18) : 0
+  const widths = panels.map(([t0, t1]) => Math.max(8, Math.round((t1 - t0) * pps)))
+  const Wp = widths.reduce((a, b) => a + b, 0) + BR
+  const cv = $('#photo .print') as HTMLCanvasElement, lab = $('#photo .plab') as HTMLCanvasElement
+  for (const k of [cv, lab]) { k.width = Wp; k.height = Hc }
   const g = cv.getContext('2d')!
   const img = g.createImageData(Wp, Hc), D = img.data
-  // (Right to left: the moments rising as the columns are walked.)
-  let j = 0
-  for (let x = Wp - 1; x >= 0; x--) {
-    const t = tR + (Wp - 1 - x) / pps
-    while (j < L.length - 2 && L[j + 1].t < t) j++
-    const a = L[j], b = L[Math.min(L.length - 1, j + 1)], u = b.t > a.t ? THREE.MathUtils.clamp((t - a.t) / (b.t - a.t), 0, 1) : 0
-    for (let y = 0; y < Hc; y++) {
-      const r = (y0 + y) * 4, o = ((Hc - 1 - y) * Wp + x) * 4
-      D[o] = a.px[r] + (b.px[r] - a.px[r]) * u; D[o + 1] = a.px[r + 1] + (b.px[r + 1] - a.px[r + 1]) * u; D[o + 2] = a.px[r + 2] + (b.px[r + 2] - a.px[r + 2]) * u; D[o + 3] = 255
+  // Each panel, right to left, the moments rising as its columns are walked.
+  let xr = Wp
+  const xOf: number[] = []
+  for (let pi = panels.length - 1; pi >= 0; pi--) {
+    const [t0] = panels[pi], w = widths[pi], x0 = xr - w
+    xOf[pi] = xr - 1
+    let j = 0
+    for (let x = xr - 1; x >= x0; x--) {
+      const t = t0 + (xr - 1 - x) / pps
+      while (j < L.length - 2 && L[j + 1].t < t) j++
+      const a = L[j], b = L[Math.min(L.length - 1, j + 1)], u = b.t > a.t ? THREE.MathUtils.clamp((t - a.t) / (b.t - a.t), 0, 1) : 0
+      for (let y = 0; y < Hc; y++) {
+        const r = (y0 + y) * 4, o = ((Hc - 1 - y) * Wp + x) * 4
+        D[o] = a.px[r] + (b.px[r] - a.px[r]) * u; D[o + 1] = a.px[r + 1] + (b.px[r + 1] - a.px[r + 1]) * u; D[o + 2] = a.px[r + 2] + (b.px[r + 2] - a.px[r + 2]) * u; D[o + 3] = 255
+      }
     }
+    xr = x0 - (pi > 0 ? BR : 0)
   }
+  for (let i = 3; i < D.length; i += 4) if (D[i] === 0) { D[i - 3] = 8; D[i - 2] = 6; D[i - 1] = 5; D[i] = 255 }
   g.putImageData(img, 0, 0)
-  // The judge's lines: at each nose, its name and time.
-  const fs = Math.max(11, Math.round(Hc * 0.06))
-  g.font = `600 ${fs}px ${getComputedStyle(document.body).fontFamily}`
-  g.textBaseline = 'top'
+  // The labels' layer: the judge's lines at each nose, name and time; the break and the time across it.
+  const q = lab.getContext('2d')!
+  q.clearRect(0, 0, Wp, Hc)
+  const fs = Math.max(12, Math.round(Hc * 0.055))
+  q.font = `600 ${fs}px ${getComputedStyle(document.body).fontFamily}`
+  q.textBaseline = 'top'
   const name = photo.ghost ? 'YOUR BEST' : photo.who!.name
+  const xAt = (t: number) => { const pi = broken ? (t === tT ? 0 : 1) : 0; return xOf[pi] - (t - panels[pi][0]) * pps }
   for (const [t, who, top] of [[tL, tMe <= tIt ? 'YOU' : name, true], [tT, tMe <= tIt ? name : 'YOU', false]] as const) {
-    const x = Wp - 1 - (t - tR) * pps
-    g.fillStyle = 'rgba(255, 176, 112, 0.9)'; g.fillRect(Math.round(x), 0, Math.max(1, Math.round(fs / 10)), Hc)
-    const label = `${who}  ${fmtLap4(t)}`, w = g.measureText(label).width
-    const lx = Math.min(Wp - w - 6, Math.max(6, x + 6)), ly = top ? 6 : Hc - fs - 6
-    g.fillStyle = 'rgba(0, 0, 0, 0.55)'; g.fillRect(lx - 4, ly - 3, w + 8, fs + 6)
-    g.fillStyle = '#fff3e6'; g.fillText(label, lx, ly)
+    const x = xAt(t)
+    q.fillStyle = 'rgba(255, 176, 112, 0.95)'; q.fillRect(Math.round(x), 0, Math.max(2, Math.round(fs / 8)), Hc)
+    const label = `${who}  ${fmtLap4(t)}`, w = q.measureText(label).width
+    const lx = Math.min(Wp - w - 8, Math.max(8, x + 8)), ly = top ? 8 : Hc - fs - 8
+    q.fillStyle = 'rgba(0, 0, 0, 0.6)'; q.fillRect(lx - 5, ly - 4, w + 10, fs + 8)
+    q.fillStyle = '#fff3e6'; q.fillText(label, lx, ly)
+  }
+  if (broken) {
+    const bx = widths[0] + BR / 2
+    q.fillStyle = 'rgba(255, 240, 220, 0.5)'
+    for (const dx of [-BR * 0.18, BR * 0.18]) { q.save(); q.translate(bx + dx, Hc / 2); q.rotate(0.35); q.fillRect(-1, -Hc * 0.42, 2, Hc * 0.84); q.restore() }
+    const txt = `${((tT - tL) * 1000).toFixed(1)} MS`, w = q.measureText(txt).width
+    q.fillStyle = 'rgba(0, 0, 0, 0.7)'; q.fillRect(bx - w / 2 - 6, Hc / 2 - fs / 2 - 4, w + 12, fs + 8)
+    q.fillStyle = '#ffb070'; q.fillText(txt, bx - w / 2, Hc / 2 - fs / 2)
   }
   $('#photo').classList.add('print')
-  $('#photo .g').classList.add('on')
+  // (In order: the picture develops right to left, then its judge's lines and times, then the gap.)
+  setTimeout(() => { if (photo.on) $('#photo').classList.add('dev') }, 950)
+  setTimeout(() => { if (photo.on) $('#photo .g').classList.add('on') }, 1400)
 }
-/** The shutter: a white flash over the still. */
-function snapPhoto(): void { const el = $('#photo'); el.classList.remove('snap'); void (el as HTMLElement).offsetWidth; el.classList.add('snap') }
-/** The camera on the line (shot 2): beyond the nearer craft on the side with room inside the gate (preferring the
- *  side that has them crossing left to right), up about a fifth of the way out — more if the ground between would hide
- *  either — its lens holding both (one higher in the frame, further), the line a little off centre toward where they
- *  go. Into photo.c2 (place, aim, fov); `now`: this is the cut — the gates bared, the sun's shadow held. */
-function planLine(c: { x: number; z: number; tx: number; tz: number; half: number }, latA: number, latB: number, now: boolean): void {
+/** The shutter: a white flash over the still (soft: the leader's beat). */
+function snapPhoto(soft: boolean): void { const el = $('#photo'); el.classList.remove('snap', 'soft'); void (el as HTMLElement).offsetWidth; el.classList.add('snap'); el.classList.toggle('soft', soft) }
+/** The camera on the line (shot 2), standing ON the finish plane and aimed straight along it — every point of the
+ *  line falls on one upright column of the frame (the hairline; the print reads it), the room on the side they come
+ *  in from made by shifting the frame (a shift lens), not by turning. Two layouts (the critic, round 11):
+ *  - a pair under ~40 m apart across: one camera ~110 m out, from the side of the one behind — its nose in front, not
+ *    hidden under the leader's hull (LOST CITY's pair nose to tail: one craft with pink fins, from above);
+ *  - farther apart: two strips stacked, each a long lens ~80 m from one lane (the nearer lane below), the line at the
+ *    same place across both — each craft big (in one frame holding both, the far one was ~45 px).
+ *  Framed for where each will be across the line when it gets there too. Into photo.c2 (the one, or the lower strip)
+ *  and photo.c3 (the upper): place, aim, fov, the line's place across, the frame's aspect × the screen's. `now`: the
+ *  cut — the gates bared, the sun's shadow held. */
+function planLine(c: { x: number; z: number; tx: number; tz: number; half: number }, latA: number, latB: number, now: boolean, track = false): void {
   const nx = c.tz, nz = -c.tx, deg = THREE.MathUtils.degToRad
   const at = (s: number, l: number, out: THREE.Vector3) => out.set(c.x + c.tx * s + nx * l, 0, c.z + c.tz * s + nz * l)
-  // Where each will be across the line when it reaches it, too (its way across now, carried on; within 60 m): framed
-  // on where they are now, a craft drifting toward the camera crossed at the frame's foot (CANYON, round 10).
   const pred = (P: THREE.Vector3, p: Player, l: number) => {
     const vt = p.vel.x * c.tx + p.vel.z * c.tz, vn = p.vel.x * nx + p.vel.z * nz, sNow = (P.x - c.x) * c.tx + (P.z - c.z) * c.tz
     return vt > 50 ? l + THREE.MathUtils.clamp((vn / vt) * -sNow, -60, 60) : l
   }
-  const pA = race.racers[0].p, pB = photo.ghost ? pA : photo.who!.p
-  const lAs = [latA, pred(_phA, pA, latA)], lBs = [latB, pred(_phB, pB, latB)]
-  const all = [...lAs, ...lBs]
-  const hi = Math.max(...all), lo = Math.min(...all), lim = c.half - 30
-  let D = 140
+  const me = race.racers[0], pA = me.p, pB = photo.ghost ? pA : photo.who!.p
+  // (Following them, once cut to: where they are now is all — the camera slides along the line after its craft.)
+  const lAs = track ? [latA, latA] : [latA, pred(_phA, pA, latA)], lBs = track ? [latB, latB] : [latB, pred(_phB, pB, latB)]
+  const mA = (lAs[0] + lAs[1]) / 2, mB = (lBs[0] + lBs[1]) / 2
+  const all = [...lAs, ...lBs], hi = Math.max(...all), lo = Math.min(...all), lim = c.half - 30
+  const stack = track ? photo.stack : Math.abs(mA - mB) >= 40
+  // The side: the one behind's (one camera), else where there's room in the gate (preferring them left to right).
+  const aBehind = photo.sA < photo.sLead
+  const want = stack ? -1 : (aBehind ? mA : mB) > (aBehind ? mB : mA) ? 1 : -1
+  let D = stack ? 80 : 110
   const fit = (sd: number) => Math.abs(sd > 0 ? hi + D : lo - D) <= lim
-  let sd = fit(-1) ? -1 : fit(1) ? 1 : 0
-  if (!sd) { sd = Math.abs(lo - 70) < Math.abs(hi + 70) ? -1 : 1; D = Math.max(70, sd > 0 ? lim - hi : lo + lim) }
-  const lc = sd > 0 ? hi + D : lo - D, mid = (latA + latB) / 2
-  at(0, lc, _phV)
-  const baseY = Math.min(_phA.y, _phB.y)
-  let cy = Math.max(groundH(_phV.x, _phV.z) + 6, baseY + 8 + D * 0.2)
-  for (const [P, ls] of [[_phA, lAs], [_phB, lBs]] as const) {
-    for (const l of ls) {
-      for (let i = 1; i < 12; i++) {
-        const f = i / 12
-        at(0, lc + (l - lc) * f, _phW)
-        const need = groundH(_phW.x, _phW.z) + 2.5, ray = cy + (P.y + 1 - cy) * f
-        if (ray < need) cy += (need - ray) / (1 - f)
-      }
+  let sd = fit(want) ? want : fit(-want) ? -want : 0
+  if (!sd) { sd = Math.abs(lo - 70) < Math.abs(hi + 70) ? -1 : 1; D = Math.max(60, sd > 0 ? lim - hi : lo + lim) }
+  if (track) { sd = photo.side; D = photo.D }
+  const pLine = sd < 0 ? 0.62 : 0.38
+  // One camera's place, height (up over any ground between it and its craft), and aim, for the lanes `ls` of the
+  // craft at P (each: [lanes, P]).
+  const shoot = (lc: number, crafts: [number[], THREE.Vector3][], vMin: number, asp: number, out: number[]) => {
+    at(0, lc, _phV)
+    const baseY = Math.min(...crafts.map(([, P]) => P.y)), dNear = Math.min(...crafts.flatMap(([ls]) => ls.map((l) => Math.abs(l - lc))))
+    let cy = Math.max(groundH(_phV.x, _phV.z) + 6, baseY + 5 + dNear * 0.12)
+    for (const [ls, P] of crafts) for (const l of ls) for (let i = 1; i < 12; i++) {
+      const f = i / 12
+      at(0, lc + (l - lc) * f, _phW)
+      const need = groundH(_phW.x, _phW.z) + 2.5, ray = cy + (P.y + 1 - cy) * f
+      if (ray < need) cy += (need - ray) / (1 - f)
     }
+    let aMin = 9, aMax = -9
+    for (const [ls, P] of crafts) for (const l of ls) for (const dy of [-0.5, 2.5]) { const a = Math.atan2(cy - P.y - dy, Math.max(15, Math.abs(l - lc))); aMin = Math.min(aMin, a); aMax = Math.max(aMax, a) }
+    const pitch = (aMin + aMax) / 2, v = Math.max(vMin, (aMax - aMin + deg(4)) / 0.78)
+    const mid = crafts.reduce((a, [ls]) => a + (ls[0] + ls[1]) / 2, 0) / crafts.length
+    at(0, mid + Math.sign(mid - lc || 1) * 100, _phW)
+    _phW.y = cy - Math.tan(pitch) * Math.hypot(_phW.x - _phV.x, _phW.z - _phV.z)
+    out.splice(0, out.length, _phV.x, cy, _phV.z, _phW.x, _phW.y, _phW.z, THREE.MathUtils.radToDeg(v), pLine, asp)
+    return baseY
   }
-  // The lens: every one of those places in (one higher in the frame, further), with room; 78% of it shows between bars.
-  let aMin = 9, aMax = -9
-  for (const [P, ls] of [[_phA, lAs], [_phB, lBs]] as const) for (const l of ls) { const a = Math.atan2(cy - P.y, Math.max(20, Math.abs(l - lc))); aMin = Math.min(aMin, a); aMax = Math.max(aMax, a) }
-  const pitch = (aMin + aMax) / 2, v = Math.max(deg(13), (aMax - aMin + deg(9)) / 0.78)
-  // The aim: straight along the line (so it stands upright in the frame, exactly — the print reads its pixels), at the
-  // pair's middle, pitched to them; the room on the side they come in from by shifting the frame (a shift lens), not
-  // by turning: from -l the run goes screen right (the line at 62% across), from +l screen left (38%).
-  at(0, mid + Math.sign(mid - lc) * 100, _phW)
-  _phW.y = cy - Math.tan(pitch) * Math.hypot(_phW.x - _phV.x, _phW.z - _phV.z)
-  photo.c2 = [_phV.x, cy, _phV.z, _phW.x, _phW.y, _phW.z, THREE.MathUtils.radToDeg(v), sd < 0 ? 0.62 : 0.38]
+  let baseY: number, lcMain: number
+  const nearIsA = track ? photo.nearIsA : sd < 0 ? mA <= mB : mA >= mB
+  const o2 = track ? _plan2 : photo.c2, o3 = track ? _plan3 : photo.c3
+  if (!stack) {
+    lcMain = sd > 0 ? hi + D : lo - D
+    baseY = shoot(lcMain, [[lAs, _phA], [lBs, _phB]], deg(9), 1, o2)
+  } else {
+    // The nearer lane below (the main camera), the farther above (the second).
+    const [nL, nP, fL, fP] = nearIsA ? [lAs, _phA, lBs, _phB] : [lBs, _phB, lAs, _phA]
+    lcMain = sd > 0 ? Math.max(...nL) + D : Math.min(...nL) - D
+    baseY = shoot(lcMain, [[nL, nP]], deg(10), 2, o2)
+    shoot(sd > 0 ? Math.max(...fL) + D : Math.min(...fL) - D, [[fL, fP]], deg(10), 2, o3)
+  }
+  if (track) return
+  photo.stack = stack; photo.nearIsA = nearIsA
   if (!now) return
-  photo.side = sd; photo.lc = lc; photo.mid = mid; photo.baseY = baseY
-  photo.shC.set(_phV.x, baseY, _phV.z); photo.shF.set(_phW.x - _phV.x, 0, _phW.z - _phV.z).normalize()
+  photo.side = sd; photo.D = D; photo.lc = lcMain; photo.mid = (latA + latB) / 2; photo.baseY = baseY
+  at(0, photo.mid, _phW); photo.shC.set(_phW.x, baseY, _phW.z); photo.shF.set(-sd * nx, 0, -sd * nz)
   // (Other gates' posts gone — kilometres off down the long lens they stood behind the crossing; the finish's own too
-  //  when a craft crosses near or beside its edge — rivals may — or the camera is out past one: then a post stood
-  //  across the crossing, and the hairline marks the line alone.)
-  course.gatesBare(Math.max(Math.abs(hi), Math.abs(lo), Math.abs(lc)) > c.half - 25 ? 2 : 1)
+  //  when a craft crosses near or beside its edge — rivals may — or a camera is out past one.)
+  course.gatesBare(Math.max(Math.abs(hi), Math.abs(lo), Math.abs(lcMain)) > c.half - 25 ? 2 : 1)
 }
-/** Shot 2's camera from photo.c2: placed, aimed, the frame shifted so the line sits off centre. */
-function lineCam(cam: THREE.PerspectiveCamera): void {
-  const C2 = photo.c2, asp0 = photo.asp0
+const _plan2: number[] = [], _plan3: number[] = []
+/** Eases a line camera's plan toward a new one (place, aim, lens; the line's place across and the aspect kept). */
+function easePlan(C: number[], T: number[], k: number): void { for (let i = 0; i < 7; i++) C[i] += (T[i] - C[i]) * k }
+/** A camera on the line from its plan (photo.c2 or c3): placed, aimed, the frame shifted so the line sits off centre. */
+function lineCam(cam: THREE.PerspectiveCamera, C2 = photo.c2): void {
+  const asp = photo.asp0 * (C2[8] || 1)
   cam.position.set(C2[0], C2[1], C2[2]); cam.up.set(0, 1, 0); cam.lookAt(C2[3], C2[4], C2[5])
-  cam.fov = C2[6]; cam.aspect = asp0
-  const W = 1000 * asp0
+  cam.fov = C2[6]; cam.aspect = asp
+  const W = 1000 * asp
   cam.setViewOffset(W, 1000, W * (0.5 - C2[7]), 0, W, 1000)
   cam.updateMatrixWorld()
 }
@@ -4058,20 +4115,21 @@ function photoCam(): void {
   // The distance that sets the slow motion: to the line for a nose short of it, nil while a craft is across it (its
   // whole length crawls over: the print draws it), the leader's alone before the first freeze.
   const near = (n: number, t: number) => (t > 0 ? 1e9 : n >= 0 ? 0 : -n)
-  photo.dm = photo.f1 >= 1 ? Math.min(near(sA, tA), near(sB, tB)) : Math.abs(photo.sLead)
+  // (From the leader's beat on: its timer stops at 0.6 s — keyed to 1 s, the slow motion followed the leader away and
+  //  the other crossed in ~3 of the print's columns, a smear.)
+  photo.dm = photo.f1 >= 0 ? Math.min(near(sA, tA), near(sB, tB)) : Math.abs(photo.sLead)
   const at = (s: number, l: number, out: THREE.Vector3) => out.set(c.x + c.tx * s + nx * l, 0, c.z + c.tz * s + nz * l)
-  const deg = THREE.MathUtils.degToRad, asp0 = photo.asp0
+  const asp0 = photo.asp0
   camera.up.set(0, 1, 0)
   // The cut to the line: as the leader comes into the frame the camera there would have (planned each frame) — at a
   // fixed 150 m out it held 0.7-4 s of empty ground first (the critic, round 8); 40 m out at the latest.
   if (photo.shot === 1 && photo.sLead >= -600) {
-    if (sep < 10) { if (photo.sLead >= -60) photo.shot = 3 }
-    else {
-      planLine(c, latA, latB, false)
-      planCam.near = camera.near; planCam.far = camera.far; lineCam(planCam)
-      _phW.copy(sA >= sB ? _phA : _phB).project(planCam)
-      if (Math.abs(_phW.x) < 1.15 || photo.sLead >= -40) photo.shot = 2
-    }
+    planLine(c, latA, latB, false)
+    // (The leader, through the camera that will hold it: the lower strip's or the upper's.)
+    const leadIsA = sA >= sB
+    planCam.near = camera.near; planCam.far = camera.far; lineCam(planCam, !photo.stack || photo.nearIsA === leadIsA ? photo.c2 : photo.c3)
+    _phW.copy(leadIsA ? _phA : _phB).project(planCam)
+    if (Math.abs(_phW.x) < 1.15 || photo.sLead >= -40) photo.shot = 2
   }
   if (photo.shot === 1) {
     if (photo.split < 0) {
@@ -4117,8 +4175,9 @@ function photoCam(): void {
         const need = groundH(x, z) + 2, ray = y + (P.y + 0.5 - y) * f
         if (ray < need) y += (need - ray) / (1 - f)
       }
+      // (Both halves from the one height — one from high above, one at craft level, they could not be compared.)
       const k = cam === photoCam2 ? 1 : 0
-      photo.h1[k] = Math.max(photo.h1[k], y); cam.position.y = photo.h1[k]
+      photo.h1[k] = Math.max(photo.h1[k], y); cam.position.y = photo.split ? Math.max(photo.h1[0], photo.h1[1]) : photo.h1[k]
       cam.up.set(0, 1, 0); cam.lookAt(P.x, P.y + 0.8, P.z)
       const d = Math.max(20, cam.position.distanceTo(P))
       // (The zoom: the pair — or its one craft — held across about two thirds of the frame.)
@@ -4133,43 +4192,54 @@ function photoCam(): void {
       head(camera, leftIsA ? photo.c1[0] : photo.c1[1], leftIsA ? _phA : _phB, 0, asp)
       head(photoCam2, leftIsA ? photo.c1[1] : photo.c1[0], leftIsA ? _phB : _phA, 0, asp)
       const dL = Math.max(0, -(leftIsA ? sA : sB)), dR = Math.max(0, -(leftIsA ? sB : sA))
-      $('#photo .sp .a i').textContent = `${dL.toFixed(0)} M`; $('#photo .sp .b i').textContent = `${dR.toFixed(0)} M`
+      // (The one ahead marked: each held the same size, nothing else said who leads — the critic, round 11.)
+      $('#photo .sp .a i').textContent = `${dL.toFixed(0)} M${dL < dR - 0.5 ? ' · AHEAD' : ''}`; $('#photo .sp .b i').textContent = `${dR.toFixed(0)} M${dR < dL - 0.5 ? ' · AHEAD' : ''}`
     } else head(camera, photo.c1[2], _phM, sep * 0.5, asp0)
     return
   }
-  if (post.split) { post.split = null; $('#photo').classList.remove('split') }
-  if (photo.shot === 3) {
-    // Overhead (a pair close across): the frame's up along the run, the line level across it, high enough for the one behind.
-    if (!$('#photo').classList.contains('cut')) {
-      $('#photo').classList.add('cut')
-      photo.mid = (latA + latB) / 2
-      photo.c1[3] = THREE.MathUtils.clamp((photo.sLead - photo.sTrail + 16) / 0.54, 60, 200)
-      at(0, photo.mid, _phW); photo.shC.set(_phW.x, Math.min(_phA.y, _phB.y), _phW.z); photo.shF.set(c.tx, 0, c.tz)
-    }
-    const E = photo.c1[3], h = E / (2 * Math.tan(deg(15)))
-    at(-E * 0.156, photo.mid, _phV); const gy = groundH(_phV.x, _phV.z)
-    camera.position.set(_phV.x - c.tx * h * 0.18, gy + h, _phV.z - c.tz * h * 0.18)
-    camera.up.set(c.tx, 0, c.tz); camera.lookAt(_phV.x, gy + 2, _phV.z)
-    camera.fov = 30; camera.aspect = asp0; camera.updateProjectionMatrix()
-    camera.updateMatrixWorld()
-    at(0, photo.mid, _phV); _phV.y = gy + 1; _phV.project(camera)
-    ;($('#photo .line') as HTMLElement).style.top = `${((1 - _phV.y) * 50).toFixed(2)}%`
-    return
-  }
+  if (post.split && !photo.stack) { post.split = null; $('#photo').classList.remove('split') }
   // Shot 2: on the line — placed and aimed once, at the cut (a still camera; planned through shot 1, below).
   if (!$('#photo').classList.contains('vcut')) {
+    $('#photo').classList.remove('split')
     $('#photo').classList.add('vcut')
     planLine(c, latA, latB, true)
+    if (photo.stack) {
+      // Two lanes, stacked: each named at its strip's left.
+      const nm = photo.ghost ? 'YOUR BEST' : photo.who!.name
+      $('#photo .lanes .a').textContent = photo.nearIsA ? 'YOU' : nm; $('#photo .lanes .b').textContent = photo.nearIsA ? nm : 'YOU'
+      $('#photo').classList.add('stack')
+      photoCam2.copy(camera, false); post.split = photoCam2; post.splitDir = 'v'
+    } else post.split = null
   }
-  lineCam(camera)
+  // Following them: each camera slides along the line (on it still — the line's column stays the line) and re-aims,
+  // eased, to hold its craft — placed once, a craft whose way across drifted after the cut crossed at the frame's foot
+  // (CANYON, round 12). Each held still once its craft is wholly over (the single camera, once both are).
+  {
+    planLine(c, latA, latB, false, true)
+    const overA = tA > 0, overB = tB > 0
+    if (!photo.stack) { if (!(overA && overB)) easePlan(photo.c2, _plan2, 0.12) }
+    else {
+      const nearOver = photo.nearIsA ? overA : overB, farOver = photo.nearIsA ? overB : overA
+      if (!nearOver) easePlan(photo.c2, _plan2, 0.12)
+      if (!farOver) easePlan(photo.c3, _plan3, 0.12)
+    }
+  }
+  lineCam(camera, photo.c2)
+  if (photo.stack) lineCam(photoCam2, photo.c3)
   at(0, photo.mid, _phW); _phW.y = photo.baseY + 1; _phW.project(camera)
   ;($('#photo .vline') as HTMLElement).style.left = `${((_phW.x + 1) * 50).toFixed(2)}%`
   // The print's column: the line's own pixels, from the leader's nose ~30 m out until the other is wholly over.
   photo.scanX = (_phW.x + 1) / 2
   photo.scanning = photo.pr < 0 && photo.sLead > -30 && photo.tTrail <= 9
-  // Each craft's row as it crosses (for the print's crop).
-  if (sA >= 0 && tA <= 0) { _phW.copy(_phA).project(camera); photo.rowA = (_phW.y + 1) / 2 }
-  if (sB >= 0 && tB <= 0) { _phW.copy(_phB).project(camera); photo.rowB = (_phW.y + 1) / 2 }
+  // Each craft's row as it crosses (for the print's crop), through the camera holding it, as a share of the frame.
+  const rowOf = (P: THREE.Vector3, isA: boolean) => {
+    if (!photo.stack) { _phW.copy(P).project(camera); return (_phW.y + 1) / 2 }
+    const near = photo.nearIsA === isA
+    _phW.copy(P).project(near ? camera : photoCam2)
+    return (near ? 0 : 0.5) + (_phW.y + 1) / 4
+  }
+  if (sA >= 0 && tA <= 0) photo.rowA = rowOf(_phA, true)
+  if (sB >= 0 && tB <= 0) photo.rowB = rowOf(_phB, false)
 }
 /** The pending results card (resultsSoon's), for the photo finish to bring on the moment it ends. */
 let resultsGo: (() => void) | null = null
@@ -6965,7 +7035,7 @@ function frame(now: number): void {
   avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
   if (avIntro) avalIntroCam()
   if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
-  if (photo.on) photoCam()
+  if (photo.on && photo.tReal >= 0.35) photoCam()
   shock.group.visible = !photo.on
   // (LAST TRAIN: its horn as it pulls out, in the intro's first shot.)
   // (By the intro's own clock: a restart's shorter grid starts the train later on, past any window on its.)
@@ -7482,7 +7552,8 @@ function frame(now: number): void {
   P.uStreak.value = play ? (cine ? 0.25 : 1) * (BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : 1) * (FLOOD ? 0.4 : 1) * CFG.post.streaks * streakK * (1 - space.vac) : 0
   P.uStreakT.value += realDt * (0.4 + player.mach * 0.45)
   // (The photo finish: a still lens, not the chase's rush — the streaks gone, the blur and fringing nearly.)
-  if (photo.on) { P.uStreak.value = 0; P.uBlur.value *= 0.12; P.uSpeed.value *= 0.2; P.uAberr.value *= 0.25 }
+  // (Still cameras: no motion blur at all — the head-on's panning ground smeared: the critic, round 11.)
+  if (photo.on) { P.uStreak.value = 0; P.uBlur.value = 0; P.uSpeed.value *= 0.2; P.uAberr.value *= 0.25 }
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
   P.uWhite.value = white * (STORM ? 0.09 : 0.45)
   // (RE-ENTRY: your sheath's heat at the frame's edges.)
@@ -7636,7 +7707,7 @@ function frame(now: number): void {
   hideEmptyPools()
   scene.updateMatrixWorld()
   // (The photo finish: about the pair, down the run — its cameras stand 100s of metres off, overhead or split.)
-  if (photo.on) sunShadow.update(renderer, scene, photo.shC, photo.shF, (frameNo & 1) === 1)
+  if (photo.on && photo.tReal >= 0.35) sunShadow.update(renderer, scene, photo.shC, photo.shF, (frameNo & 1) === 1)
   else sunShadow.update(renderer, scene, camera.position, tmp.set(camera.matrixWorld.elements[8] * -1, 0, camera.matrixWorld.elements[10] * -1), (frameNo & 1) === 1)
   pm('shadow')
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).

@@ -247,6 +247,8 @@ export class Post {
   /** The photo finish's split screen: this camera's view in the frame's right half, the main camera's in the left
    *  (null: one view). */
   split: THREE.Camera | null = null
+  /** 'h' halves side by side, 'v' stacked (the second camera's above). */
+  splitDir: 'h' | 'v' = 'h'
   private scale = 1
   private full = new THREE.Vector2(1, 1)
   /** Space (src/space.ts): drawn first, the game's scene over it without clearing. */
@@ -273,11 +275,14 @@ export class Post {
     this.main.render = (r, wb, rb, dt, mask) => {
       const cam2 = this.split
       if (!cam2) { one(r, wb, rb, dt, mask); return }
-      const v = rb.viewport, x = v.x, y = v.y, w = v.z, h = v.w, hw = Math.floor(w / 2), cam = this.main.camera
+      const v = rb.viewport, x = v.x, y = v.y, w = v.z, h = v.w, hw = Math.floor(w / 2), hh = Math.floor(h / 2), cam = this.main.camera
       rb.scissorTest = true
-      v.set(x, y, hw, h); rb.scissor.set(x, y, hw, h); one(r, wb, rb, dt, mask)
+      // (Side by side: the main camera left, the second right. Stacked: the main camera below, the second above.)
+      if (this.splitDir === 'h') { v.set(x, y, hw, h); rb.scissor.set(x, y, hw, h) } else { v.set(x, y, w, hh); rb.scissor.set(x, y, w, hh) }
+      one(r, wb, rb, dt, mask)
       this.main.camera = cam2
-      v.set(x + hw, y, w - hw, h); rb.scissor.set(x + hw, y, w - hw, h); one(r, wb, rb, dt, mask)
+      if (this.splitDir === 'h') { v.set(x + hw, y, w - hw, h); rb.scissor.set(x + hw, y, w - hw, h) } else { v.set(x, y + hh, w, h - hh); rb.scissor.set(x, y + hh, w, h - hh) }
+      one(r, wb, rb, dt, mask)
       this.main.camera = cam
       v.set(x, y, w, h); rb.scissor.set(0, 0, rb.width, rb.height); rb.scissorTest = false
     }

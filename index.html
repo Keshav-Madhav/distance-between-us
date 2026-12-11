@@ -309,10 +309,27 @@
   /* The end: a dip to black, the results card coming up out of it. */
   #photo::before { content: ''; position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 2; }
   #photo.dip::before { opacity: 1; }
-  /* The print: the line's pixels over time, developed over the still. */
-  #photo .print { position: absolute; left: 50%; top: 50%; max-width: 88vw; max-height: 56vh; width: auto; height: auto; transform: translate(-50%, -50%) scale(1.04); opacity: 0; filter: brightness(1.7) contrast(0.85); box-shadow: 0 0 0 1px rgba(255,240,220,0.35), 0 18px 60px rgba(0,0,0,0.7); image-rendering: auto; }
-  #photo.print .print { opacity: 1; filter: none; transform: translate(-50%, -50%) scale(1); transition: opacity 0.45s, filter 1.1s ease-out, transform 1.1s cubic-bezier(.2,.8,.2,1); }
-  #photo.print .vline { opacity: 0; }
+  /* The print: the line's pixels over time — the hero: over the still, darkened; developing right to left; its judge's
+     lines and times after; then the gap. */
+  #photo .shade { position: absolute; inset: 11vh 0; background: rgba(4, 3, 3, 0.78); opacity: 0; transition: opacity 0.5s; }
+  #photo.print .shade { opacity: 1; }
+  #photo .pwrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(1.03); opacity: 0; display: grid; transition: opacity 0.3s, transform 1.2s cubic-bezier(.2,.8,.2,1); }
+  #photo .pwrap canvas { grid-area: 1 / 1; display: block; max-width: 94vw; max-height: 66vh; width: auto; height: auto; }
+  #photo .print { box-shadow: 0 0 0 1px rgba(255,240,220,0.4), 0 22px 70px rgba(0,0,0,0.8); clip-path: inset(0 0 0 100%); filter: brightness(1.6) contrast(0.85); }
+  #photo .plab { opacity: 0; transition: opacity 0.5s; }
+  #photo.print .pwrap { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #photo.print .print { clip-path: inset(0 0 0 0); filter: none; transition: clip-path 0.9s cubic-bezier(.4,0,.2,1), filter 1.4s ease-out; }
+  #photo.dev .plab { opacity: 1; }
+  #photo.print .vline, #photo.print .lanes { opacity: 0; }
+  /* The leader's beat: a softer flash than the shutter. */
+  #photo.snap.soft::after { animation: phSnapSoft 0.45s ease-out; }
+  @keyframes phSnapSoft { 0% { opacity: 0.35; } 100% { opacity: 0; } }
+  /* Two lanes stacked (shot 2, a pair far apart across): a dark seam between, each lane named at its strip's left. */
+  #photo .lanes { position: absolute; inset: 11vh 0; opacity: 0; transition: opacity 0.25s; }
+  #photo.stack .lanes { opacity: 1; }
+  #photo .lanes::before { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 11vh * 0 - 2px); height: 4px; background: #000; }
+  #photo .lanes span { position: absolute; left: 4vw; font-size: 20px; font-weight: 600; letter-spacing: 0.3em; color: #fff3e6; text-shadow: 0 0 10px rgba(0,0,0,0.9); }
+  #photo .lanes .a { bottom: 18px; } #photo .lanes .b { top: 16px; }
   #photo.snap::after { animation: phSnap 0.55s ease-out; }
   @keyframes phSnap { 0% { opacity: 0.8; } 100% { opacity: 0; } }
   /* Split screen (a pair far apart across the track): a dark seam down the middle, each half's craft named. */
@@ -326,7 +343,7 @@
   #photo .vline { position: absolute; top: 11vh; bottom: 11vh; width: 1px; left: 50%; background: rgba(255,240,220,0.55); box-shadow: 0 0 8px rgba(255,176,112,0.6); opacity: 0; transition: opacity 0.2s; }
   #photo.vcut .vline { opacity: 1; }
   #photo .sp .a { left: 0; } #photo .sp .b { right: 0; }
-  #photo .g.on { opacity: 1; transform: none; } #photo .g small { display: block; margin-top: 6px; font-size: 12px; letter-spacing: 0.4em; color: #fff3e6; }
+  #photo .g.on { opacity: 1; transform: none; } #photo .g { z-index: 1; } #photo .g small { display: block; margin-top: 6px; font-size: 12px; letter-spacing: 0.4em; color: #fff3e6; }
   body:has(#over:not(.hide)) #hud, body:has(#over:not(.hide)) #mini, body:has(#over:not(.hide)) #gaps, body:has(#over:not(.hide)) #pausebtn { opacity: 0 !important; transition: opacity 0.4s; }
   #loading { background: #0b0605; z-index: 10; }
   #loading .t { font-size: 13px; letter-spacing: 0.6em; opacity: 0.7; }
@@ -665,7 +682,7 @@
 <!-- (Outside the HUD: when the camera goes cinematic the HUD fades to 0.3, and the whiteout with it.) -->
 <div id="snowveil"></div>
 <div id="sunveil"></div>
-<div id="photo"><div class="bar top"></div><div class="bar bot"></div><div class="line"></div><div class="t">PHOTO FINISH</div><div class="vline"></div><canvas class="print"></canvas><div class="sp"><span class="a"><b></b><i></i></span><span class="b"><b></b><i></i></span></div><div class="g"></div></div>
+<div id="photo"><div class="bar top"></div><div class="bar bot"></div><div class="line"></div><div class="t">PHOTO FINISH</div><div class="vline"></div><div class="shade"></div><div class="pwrap"><canvas class="print"></canvas><canvas class="plab"></canvas></div><div class="lanes"><span class="a"></span><span class="b"></span></div><div class="sp"><span class="a"><b></b><i></i></span><span class="b"><b></b><i></i></span></div><div class="g"></div></div>
 <div id="hud" class="layer">
   <div id="frost"></div>
   <div id="reticle"></div>
