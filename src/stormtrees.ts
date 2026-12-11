@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import type { Course } from './course'
 import type { Obstacle } from './world'
 import { MOUND_U } from './terrain'
+import { FIRE_U } from './shaders'
 
 export interface StormTree {
   /** Course index (lap one) of its foot, and of the same place on each later lap. */
@@ -137,8 +138,8 @@ const PER = 1 + EMBERS + 1
 export class StormTreesView {
   readonly mesh: THREE.InstancedMesh
   readonly glow: THREE.Mesh
-  /** The nearest burning tree's light on everything lit (its own crown and trunk, the trees round it, the craft). */
-  readonly light: THREE.PointLight
+  // (The nearest burning tree's light on everything lit — its own crown and trunk, the trees round it, the craft — is
+  //  FIRE_U, src/shaders.ts: a three PointLight cost every lit pixel at any range.)
   private readonly gPos: Float32Array
   private readonly gA: Float32Array
   private readonly m = new THREE.Matrix4()
@@ -205,9 +206,6 @@ export class StormTreesView {
     this.glow.frustumCulled = false
     this.glow.renderOrder = 3
     scene.add(this.glow)
-    this.light = new THREE.PointLight(new THREE.Color(1.0, 0.45, 0.15), 0, 900, 1.2)
-    this.light.layers.enableAll()
-    scene.add(this.light)
     this.update(new Float64Array(trees.length).fill(-1), 0, new THREE.Camera(), 0)
   }
 
@@ -263,8 +261,8 @@ export class StormTreesView {
       if (crownA > 0.05) { const d = cl * cl; if (d < best) { best = d; bx = ux; by = uy; bz = uz; ba = crownA } }
     }
     // (One light, at the nearest fire: six point lights in every lit material would cost a weak GPU dearly.)
-    this.light.position.set(bx, by + 25, bz)
-    this.light.intensity = ba * 450
+    FIRE_U.uFireP.value.set(bx, by + 25, bz)
+    FIRE_U.uFireC.value.set(1.0, 0.45, 0.15).multiplyScalar(ba * 450)
     this.mesh.instanceMatrix.needsUpdate = true
     ;(this.glow.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true
     ;(this.glow.geometry.attributes.aA as THREE.BufferAttribute).needsUpdate = true

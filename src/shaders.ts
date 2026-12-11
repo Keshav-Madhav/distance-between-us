@@ -1,6 +1,6 @@
 // Shared shader helpers: fog patching for three's standard materials, and small noise functions.
 import * as THREE from 'three'
-import { DAYK, MOUND_U, SKY_GLSL, TERRAIN_GLSL, WORLD_FADE } from './terrain'
+import { DAYK, MOUND_U, SKY_GLSL, STORM, TERRAIN_GLSL, WORLD_FADE } from './terrain'
 import { NOISE_DATA, NOISE_S } from './noisedata'
 /** Daylight's fills, by night a glimmer (arriving by night: src/terrain.ts DAYK; 1 on every course). */
 const NIGHT_F = (lo: number) => (lo + (1 - lo) * DAYK).toFixed(3)
@@ -43,6 +43,27 @@ export const TEX = {
   tRock: { value: null as THREE.Texture | null },
   tSand: { value: null as THREE.Texture | null },
 }
+
+/** THUNDERHEAD: the nearest burning tree's light on every patched material (src/stormtrees.ts sets it) — the point
+ *  light's own physical response (three's RE_Direct, its falloff), but only within its 900 m reach. (A three PointLight
+ *  is evaluated on every lit pixel at any range, even at intensity 0: 2.4 ms of a 7.6 ms frame at 12 s — perf pass,
+ *  2026-12-11.) Off the course nothing is added. */
+export const FIRE_U = { uFireP: { value: new THREE.Vector3() }, uFireC: { value: new THREE.Vector3() } }
+const FIRE_GLSL = /* glsl */ `
+#if defined( RE_Direct )
+if (uFireC.r > 0.0) {
+  vec3 fW = uFireP - vFogW;
+  float fd = length(fW);
+  if (fd < 900.0) {
+    IncidentLight fl;
+    fl.direction = normalize((viewMatrix * vec4(fW, 0.0)).xyz);
+    fl.color = uFireC * getDistanceAttenuation(fd, 900.0, 1.2);
+    fl.visible = true;
+    RE_Direct(fl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  }
+}
+#endif
+#include <lights_fragment_end>`
 
 export interface PatchOpts {
   /** Close-up surface detail (DETAIL_*): world shapes and scatter props only — never the ships. */
@@ -131,6 +152,10 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
     // (CLOUD FOREST's region in MONSOON's open world: its cloud's fog on every patched thing in it.)
     ;(s.uniforms as Record<string, unknown>).uCfFree = MOUND_U.uCfFree
     ;(s.uniforms as Record<string, unknown>).uEjDark = MOUND_U.uEjDark
+    if (STORM) {
+      Object.assign(s.uniforms, FIRE_U)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uFireP;\nuniform vec3 uFireC;').replace('#include <lights_fragment_end>', FIRE_GLSL)
+    }
     if (opts.strata) { s.uniforms.tRock = TEX.tRock; s.uniforms.tSand = TEX.tSand }
     if (opts.aur) s.uniforms.uAurT = opts.aur
     if (opts.shadow) {

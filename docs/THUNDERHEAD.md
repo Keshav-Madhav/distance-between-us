@@ -38,7 +38,9 @@ It is built around the place and what happens in it, not a new control. You driv
   - the clouds, lit from within, strongest toward the strike;
   - the forest floor, through `flashLight`.
 
-  A hemisphere light carries it to every lit material: trees, rocks, rivals and your craft.
+  The world's own hemisphere (fill) light carries it to every lit material: trees, rocks, rivals and your craft
+  (`Storm.setLight` adds the flash's sky and ground colours into it — exact, two hemisphere lights sum to one; a second
+  light, there at intensity 0 between strikes, cost every lit pixel).
 - **Thunder** (`audio.thunder`). Close: a crack, a tearing band and a 70→28 Hz thump. Far: a long low roll.
   It is late by the distance and panned to the strike.
 
@@ -78,7 +80,9 @@ Six giant emergents (200–240 m, crowns 46–56 m) stand just off the line on l
     is down;
   - the glows sit on the side facing you (centred, the crown hid them and the tree read as a black mass);
   - the fire lights the ground round it (`MOUND_U.uFires` → `fireLight`), seen from kilometres off;
-  - one point light at the nearest fire lights its crown, the trees round it and the craft;
+  - the nearest fire lights its crown, the trees round it and the craft (`FIRE_U`, src/shaders.ts: three's own
+    point-light response, `RE_Direct` with its falloff, on every patched material — but only within its 900 m; a three
+    PointLight is worked on every lit pixel at any range);
   - two particle fires each, with the fire pool raised to 18 on this course.
 
 ## Checks (2026-12-08)

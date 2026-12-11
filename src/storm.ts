@@ -29,7 +29,11 @@ export interface StormView {
 
 export class Storm {
   readonly bolt: THREE.Mesh
-  readonly light: THREE.HemisphereLight
+  /** The flash's sky light (intensity, as a HemisphereLight's), added into the world's fill (`fill`). */
+  lightK = 0
+  private readonly fill: THREE.HemisphereLight | null
+  private readonly fillSky = new THREE.Color()
+  private readonly fillGnd = new THREE.Color()
   private readonly geo: THREE.BufferGeometry
   private readonly pos: Float32Array
   private readonly alpha: Float32Array
@@ -42,7 +46,7 @@ export class Storm {
    *  50–140 ms apart (a 7–20 Hz flicker — past the 3-a-second guideline for photosensitive players). */
   calm = false
 
-  constructor(scene: THREE.Scene, private readonly seed: number) {
+  constructor(scene: THREE.Scene, private readonly seed: number, fill: THREE.HemisphereLight | null = null) {
     this.pos = new Float32Array(MAX_QUADS * 6 * 3 + FAN * 6 * 3)
     this.alpha = new Float32Array(MAX_QUADS * 6 + FAN * 6)
     this.geo = new THREE.BufferGeometry()
@@ -66,9 +70,10 @@ export class Storm {
     scene.add(this.bolt)
     // The flash on everything lit by three's lights: a cold sky light from above, nothing from below.
     // (Some bounce from below: with none the canopies' undersides were pure black cardboard in a flash.)
-    this.light = new THREE.HemisphereLight(new THREE.Color(0.62, 0.7, 0.95), new THREE.Color(0.12, 0.14, 0.19), 0)
-    this.light.layers.enableAll()
-    scene.add(this.light)
+    // Added into the world's own fill light: two hemisphere lights sum to one with the colours summed — exact; a second
+    // one, there at intensity 0 between strikes, cost every lit pixel ~1 ms (perf pass, 2026-12-11).
+    this.fill = fill
+    if (fill) { this.fillSky.copy(fill.color); this.fillGnd.copy(fill.groundColor) }
   }
 
   /** Back to the start of the schedule (a new race, a restart). */
@@ -132,7 +137,17 @@ export class Storm {
 
   private set(f: number): void {
     MOUND_U.uFlash.value = f
-    this.light.intensity = f * 2.6
+    this.setLight(f * 2.6)
+  }
+
+  /** The flash's light, k as a HemisphereLight's intensity (0: none — the map pass draws without it). */
+  setLight(k: number): void {
+    this.lightK = k
+    const h = this.fill
+    if (!h) return
+    const s = k / Math.max(h.intensity, 1e-4)
+    h.color.setRGB(this.fillSky.r + 0.62 * s, this.fillSky.g + 0.7 * s, this.fillSky.b + 0.95 * s)
+    h.groundColor.setRGB(this.fillGnd.r + 0.12 * s, this.fillGnd.g + 0.14 * s, this.fillGnd.b + 0.19 * s)
   }
 
   /** The channel: a jagged walk from the cloud base down to the ground, wandering less as it nears the ground, with a few

@@ -6,7 +6,7 @@ import { CityTrains, type RaceTrain } from './citytrain'
 import '@fontsource/chakra-petch/400.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
-import { DETAIL_U, patchStandard, WORLD_GLSL } from './shaders'
+import { FIRE_U, DETAIL_U, patchStandard, WORLD_GLSL } from './shaders'
 import { Canyon, WATER_T } from './canyon'
 import { startLand, startMountain } from './landjob'
 import { AVA_SHAPE } from './avashape'
@@ -1458,7 +1458,7 @@ function updateRepair(dt: number, alpha: number): void {
 }
 const sound = new Sound()
 // THUNDERHEAD's lightning (src/storm.ts): its thunder from the strike, late by the distance.
-const storm = STORM ? new Storm(scene, courseDef.seed) : null
+const storm = STORM ? new Storm(scene, courseDef.seed, world.hemi) : null
 if (storm) storm.onStrike = (d, pan, close, big) => sound.thunder(d, pan, close, big)
 // (FLASH FLOOD's too: the rains breaking — thin at first, a downpour by the end.)
 const rain = STORM || FLOOD ? new Rain(scene, 1400) : null
@@ -7849,12 +7849,12 @@ function renderMapImage(): void {
   renderer.setRenderTarget(mapRT)
   renderer.clear()
   // (THUNDERHEAD: the map drawn unlit by the lightning — in a flash its ground went pale grey and the route vanished.)
-  const fl = MOUND_U.uFlash.value, fli = storm ? storm.light.intensity : 0
-  if (storm) { MOUND_U.uFlash.value = 0; storm.light.intensity = 0 }
+  const fl = MOUND_U.uFlash.value, fli = storm ? storm.lightK : 0
+  if (storm) { MOUND_U.uFlash.value = 0; storm.setLight(0) }
   MOUND_U.uMapView.value = 1
   renderer.render(scene, mapCam)
   MOUND_U.uMapView.value = 0
-  if (storm) { MOUND_U.uFlash.value = fl; storm.light.intensity = fli }
+  if (storm) { MOUND_U.uFlash.value = fl; storm.setLight(fli) }
   renderer.setRenderTarget(null)
   blitMap()
 }
@@ -8246,7 +8246,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, stormView: () => stormView,
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView,
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),

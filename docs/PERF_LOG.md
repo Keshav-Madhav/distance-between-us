@@ -289,3 +289,19 @@ and sat for five hours. Close the browser, not just the context, and cap every w
 
 Lesson: with other work on this machine, one SwiftShader reading swings ±10–20%, and a page's order in a round (heat)
 moves it too. Attribute cost with same-page toggles of one thing; cross-build A/Bs only bound it.
+
+## 2026-12-11 — THUNDERHEAD: no lights at intensity 0
+
+A per-part breakdown of THUNDERHEAD's frame (frozen, GPU-synced, each top-level part hidden in turn) put a PointLight
+and a HemisphereLight near the top. Both were always in the scene: the burning trees' fire light (lit all race — some
+tree is always burning) and the lightning flash (intensity 0 between strikes). three works every visible light on every
+lit pixel, at any intensity and any range.
+- **The flash** is added into the world's own hemisphere light (`Storm.setLight`): two hemisphere lights sum to one with
+  the colours summed — exact.
+- **The fire** is `FIRE_U` in every patched material (src/shaders.ts): three's own `RE_Direct` with the PointLight's
+  falloff, but skipped beyond its 900 m.
+- **Same frozen frame, old lights recreated vs new:** 0.16–0.2% of pixels differ by more than 12 (noise), with a flash
+  and without, and with a fire placed 200 m ahead (which itself changes 2.2% of the frame: the craft and ground orange).
+- **Frame (HIGH, DPR 1, frozen, 4491 old vs 5417 new):** 12 s 5.04 → 4.63 ms, 33 s 4.31 → 4.43 (noise), 48 s
+  7.06 → 6.18 ms. (The hide-one-part breakdown claimed 2.4 + 1.1 ms: hiding a light also changes every program —
+  measure a replacement head to head.)
