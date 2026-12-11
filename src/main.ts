@@ -1541,6 +1541,19 @@ let impactPulse = 0
 let white = 0
 let coneA = 0
 let slowmoT = 0
+/** The photo finish (the user, 2026-12-11: "a very very cinematic finish cam, slow mo, when I am finishing and someone is
+ *  within 100 or 50 ms"): once a race, your crossing near with another's within PHOTO_W of it — a rival's, or your best
+ *  run's ghost — the race slows right down (the sim's own step, as every slow motion: nothing it decides changes), a
+ *  tracking shot beside the pair, the cut to a long lens on the line across the track, and the gap. */
+const PHOTO_W = 0.1
+const photo = { on: false, done: false, tReal: 0, cut: false, who: null as Racer | null, ghost: false, myX: 0, itsX: 0, outT: -1, side: 1, lat: 0, fov0: 0, gap: false }
+const _phA = new THREE.Vector3(), _phB = new THREE.Vector3(), _phM = new THREE.Vector3()
+function photoEnd(): void {
+  if (!photo.on) return
+  photo.on = false; photo.done = true
+  document.body.classList.remove('photo'); $('#photo').classList.remove('cut'); $('#photo .g').classList.remove('on')
+  if (photo.fov0) { camera.fov = photo.fov0; camera.updateProjectionMatrix() }
+}
 let hitstop = 0
 let autopilot = params.has('auto')
 /** Tools: scripted controls override the keyboard. */
@@ -3773,7 +3786,95 @@ function renderResults(): void {
 /** Each run's number: a results screen timed from one run never lands in the next (a restart within 3.2 s of a
  *  finish put "8TH PLACE … 0:00.000" over the new countdown). */
 let runId = 0
-function resultsSoon(): void { const id = runId; setTimeout(() => { if (id === runId) showResults() }, 3200) }
+/** When a racer crosses the finish (game clock), by where it is and how fast it closes on the line this step. */
+function lineEta(p: Player, c: { x: number; z: number; tx: number; tz: number }): number {
+  const s = (p.pos.x - c.x) * c.tx + (p.pos.z - c.z) * c.tz, v = ((p.pos.x - p.prev.x) * c.tx + (p.pos.z - p.prev.z) * c.tz) / STEP
+  return v > 30 ? race.clock - s / v : 1e9
+}
+/** The photo finish's time scale this frame (1 when off), and its trigger. */
+function photoScale(realDt: number): number {
+  if (mode !== 'race' || race.isAir || race.state === 'grid') { photoEnd(); return 1 }
+  const me = race.racers[0], c = course.cps[race.K - 1]
+  const ghostOn = !!ghostPlay && visuals.get(ghostP)!.craft.root.visible
+  if (!photo.on) {
+    if (photo.done || me.finished || me.next !== race.K - 1) return 1
+    const myX = lineEta(me.p, c)
+    if (!(myX - race.clock > 0 && myX - race.clock < 0.35)) return 1
+    let best = PHOTO_W, who: Racer | null = null, gh = false, itsX = 0
+    for (const r of race.racers) {
+      if (r === me || r.buried !== undefined) continue
+      const x = r.finished ? r.finishTime - r.penalty : r.next === race.K - 1 ? lineEta(r.p, c) : 1e9
+      if (Math.abs(x - myX) < best) { best = Math.abs(x - myX); who = r; itsX = x }
+    }
+    const gb = ghostOn ? bestOf(course.def.id) : null
+    if (gb !== null && Math.abs(gb - myX) < best) { who = null; gh = true; itsX = gb }
+    if (!who && !gh) return 1
+    Object.assign(photo, { on: true, tReal: 0, cut: false, who, ghost: gh, myX, itsX, outT: -1, fov0: camera.fov, gap: false })
+    document.body.classList.add('photo')
+    $('#photo .g').innerHTML = ''
+  }
+  photo.tReal += realDt
+  // Each crossing: when it was, or (still to come) when it will be.
+  photo.myX = me.finished ? me.finishTime - me.penalty : lineEta(me.p, c)
+  if (photo.who) photo.itsX = photo.who.finished ? photo.who.finishTime - photo.who.penalty : photo.who.buried !== undefined ? photo.myX : lineEta(photo.who.p, c)
+  const g = race.clock, x0 = Math.min(photo.myX, photo.itsX), x1 = Math.max(photo.myX, photo.itsX)
+  // (Never held: the other gone wide or down, or a long stall — out.)
+  if (photo.tReal > 9 || (g > photo.myX + 0.3 && !(photo.who?.finished ?? true))) photo.outT = Math.max(photo.outT, 0)
+  // The gap, once both are over the line.
+  if (!photo.gap && me.finished && (photo.ghost || photo.who?.finished)) {
+    photo.gap = true
+    const its = photo.ghost ? (bestOf(course.def.id) ?? me.finishTime) : photo.who!.finishTime, name = photo.ghost ? 'YOUR BEST' : photo.who!.name
+    const d = me.finishTime - its, tie = msOf(me.finishTime) === msOf(its)
+    $('#photo .g').innerHTML = tie ? `TIE<small>${name} ${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toFixed(4)} S</small>` : d < 0 ? `+${(-d).toFixed(4)} S<small>AHEAD OF ${name}</small>` : `−${d.toFixed(4)} S<small>${name} AHEAD</small>`
+    $('#photo .g').classList.add('on')
+  }
+  // (60 ms of race past the second crossing: the pair clear of the frame by then — at 0.12 s it held on an empty track.)
+  if (photo.outT < 0 && g > x1 + 0.06 && photo.gap) photo.outT = 0
+  let k: number
+  if (photo.outT >= 0) {
+    photo.outT += realDt
+    if (photo.outT > 1.6) { photoEnd(); return 1 }
+    // (The gap held a moment, then the race back up to speed.)
+    k = THREE.MathUtils.lerp(0.04, 1, THREE.MathUtils.smoothstep(photo.outT, 0.7, 1.6))
+  } else {
+    const d = g < x0 ? x0 - g : g > x1 ? g - x1 : 0
+    k = THREE.MathUtils.lerp(0.035, 0.16, THREE.MathUtils.smoothstep(d, 0.0, 0.28))
+  }
+  sound.slowmo(1 - THREE.MathUtils.smoothstep(k, 0.2, 1))
+  return k
+}
+/** The photo finish's camera: a tracking shot beside the pair, then — from ~60 ms before the first crossing — a long lens on
+ *  the line, across the track, the line down the middle of the frame. */
+function photoCam(): void {
+  const c = course.cps[race.K - 1]
+  _phA.copy(renderPos)
+  _phB.copy(photo.ghost ? visuals.get(ghostP)!.craft.root.position : visuals.get(photo.who!.p)!.craft.root.position)
+  _phM.addVectors(_phA, _phB).multiplyScalar(0.5)
+  const nx = c.tz, nz = -c.tx, lat = (_phM.x - c.x) * nx + (_phM.z - c.z) * nz
+  if (!photo.cut && race.clock < Math.min(photo.myX, photo.itsX) - 0.06) {
+    // The pair from beside, a little ahead: on your side — your craft near, the other beyond it.
+    // (From the other's side the rival filled the foreground and you were a streak 80 m off.)
+    const s = (_phA.x - _phM.x) * nx + (_phA.z - _phM.z) * nz >= 0 ? 1 : -1
+    camera.position.set(_phA.x + nx * s * 20 + c.tx * 11, 0, _phA.z + nz * s * 20 + c.tz * 11)
+    camera.position.y = Math.max(_phA.y, groundH(camera.position.x, camera.position.z)) + 3.5
+    camera.up.set(0, 1, 0)
+    camera.lookAt(_phM.x - c.tx * 6, _phM.y + 0.8, _phM.z - c.tz * 6)
+    camera.fov = 40
+  } else {
+    if (!photo.cut) { photo.cut = true; photo.lat = lat; photo.side = lat >= 0 ? 1 : -1; $('#photo').classList.add('cut') }
+    // On the line's extension, 300 m out beyond the pair, a little up, looking along the line: they cross the frame, the line
+    // its middle. (4 m up, the roadside ferns filled the lower half.)
+    const L = photo.lat + photo.side * 300, px = c.x + nx * L, pz = c.z + nz * L
+    const ty = groundH(c.x + nx * photo.lat, c.z + nz * photo.lat)
+    camera.position.set(px, Math.max(groundH(px, pz), ty) + 16, pz)
+    camera.up.set(0, 1, 0)
+    camera.lookAt(c.x + nx * photo.lat, ty + 3, c.z + nz * photo.lat)
+    // (A ~22° wide lens: the pair a frame's width of the track; at Mach 10 slowed 28× they cross it in about a second.)
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(11)) / Math.max(0.5, camera.aspect)))
+  }
+  camera.updateProjectionMatrix()
+}
+function resultsSoon(): void { const id = runId; const go = () => { if (id !== runId) return; if (photo.on) setTimeout(go, 250); else showResults() }; setTimeout(go, 3200) }
 function showResults(): void {
   if (mode !== 'race') return
   overlay = true
@@ -3995,6 +4096,7 @@ void (async () => {
 })()
 
 function startRace(): void {
+  photoEnd(); photo.done = false
   // (SKYWAY: its deck is the ground while you race it — terrain.ts DECK.)
   DECK.on = course.def.id === 'skyway'
   DECK.trunk = course.def.id === 'lasttrain'
@@ -6320,6 +6422,7 @@ function frame(now: number): void {
   if (hitstop > 0) { hitstop -= realDt; timeScale = 0.06 }
   else if (slowmoT > 0) { slowmoT -= realDt; timeScale = THREE.MathUtils.lerp(1, 0.22, Math.min(1, slowmoT / 0.6)); if (slowmoT <= 0) sound.slowmo(0) }
   if (slowmoT > 0) sound.slowmo(Math.min(1, slowmoT / 0.6))
+  timeScale = Math.min(timeScale, photoScale(realDt))
   const dt = realDt * timeScale
   time += dt
 
@@ -6554,6 +6657,7 @@ function frame(now: number): void {
   avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
   if (avIntro) avalIntroCam()
   if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
+  if (photo.on) photoCam()
   // (LAST TRAIN: its horn as it pulls out, in the intro's first shot.)
   // (By the intro's own clock: a restart's shorter grid starts the train later on, past any window on its.)
   if (avIntro && course.def.chase && !chaseHorned && race.gridLen - race.countdown > 0.4) { chaseHorned = true; sound.horn(0.7) }
@@ -7066,6 +7170,8 @@ function frame(now: number): void {
     * (flyingNow() && flight.airModel ? 1 - 0.75 * THREE.MathUtils.smoothstep(flight.agl, 400, 4000) : 1)
   P.uStreak.value = play ? (cine ? 0.25 : 1) * (BIOME === 'ice' ? 0.45 : BIOME === 'lava' ? 0.6 : 1) * (FLOOD ? 0.4 : 1) * CFG.post.streaks * streakK * (1 - space.vac) : 0
   P.uStreakT.value += realDt * (0.4 + player.mach * 0.45)
+  // (The photo finish: a still lens, not the chase's rush — the streaks gone, the blur and fringing nearly.)
+  if (photo.on) { P.uStreak.value = 0; P.uBlur.value *= 0.12; P.uSpeed.value *= 0.2; P.uAberr.value *= 0.25 }
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
   P.uWhite.value = white * (STORM ? 0.09 : 0.45)
   // (RE-ENTRY: your sheath's heat at the frame's edges.)
@@ -7919,7 +8025,7 @@ const overEl = $('#over'), pauseEl = $('#pause')
 /** The real top-down render under the map overlay: an orthographic camera straight down. */
 function renderMap(): void {
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
-  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro) return
+  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro || photo.on) return
   mapViewStep()
   // (Not in an ORBIT race: the ground at that scale, from 4 km up, is nothing.)
   if (settings.map && !race.isAir) renderMapImage()

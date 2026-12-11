@@ -288,6 +288,19 @@
   /* The race HUD steps aside behind the results and the pause screen. */
   /* AVALANCHE's intro (the grid, before the count): the picture alone. */
   body.avintro #hud, body.avintro #mini, body.avintro #gaps { opacity: 0 !important; transition: opacity 0.5s; }
+  /* The photo finish (main.ts photoCam): letterboxed, the HUD gone, a hairline where the line is in the frame, the title
+     and then the gap — 4 decimals, or TIE. */
+  body.photo #hud, body.photo #mini, body.photo #gaps { opacity: 0 !important; transition: opacity 0.35s; }
+  #photo { position: fixed; inset: 0; pointer-events: none; z-index: 40; opacity: 0; transition: opacity 0.35s; }
+  body.photo #photo { opacity: 1; }
+  #photo .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform 0.45s cubic-bezier(.2,.8,.2,1); }
+  #photo .bar.top { top: 0; transform: translateY(-100%); } #photo .bar.bot { bottom: 0; transform: translateY(100%); }
+  body.photo #photo .bar { transform: none; }
+  #photo .line { position: absolute; top: 11vh; bottom: 11vh; left: 50%; width: 1px; background: rgba(255,240,220,0.55); box-shadow: 0 0 8px rgba(255,176,112,0.6); opacity: 0; transition: opacity 0.2s; }
+  #photo.cut .line { opacity: 1; }
+  #photo .t { position: absolute; top: calc(11vh + 22px); left: 0; right: 0; text-align: center; font-size: 15px; letter-spacing: 0.6em; color: #fff3e6; text-shadow: 0 0 12px rgba(255,140,60,0.7); }
+  #photo .g { position: absolute; bottom: calc(11vh + 26px); left: 0; right: 0; text-align: center; font-size: 30px; letter-spacing: 0.2em; color: #ffb070; text-shadow: 0 0 16px rgba(255,106,26,0.8); opacity: 0; transform: translateY(8px); transition: opacity 0.3s, transform 0.3s; }
+  #photo .g.on { opacity: 1; transform: none; } #photo .g small { display: block; margin-top: 6px; font-size: 12px; letter-spacing: 0.4em; color: #fff3e6; }
   body:has(#over:not(.hide)) #hud, body:has(#over:not(.hide)) #mini, body:has(#over:not(.hide)) #gaps, body:has(#over:not(.hide)) #pausebtn { opacity: 0 !important; transition: opacity 0.4s; }
   #loading { background: #0b0605; z-index: 10; }
   #loading .t { font-size: 13px; letter-spacing: 0.6em; opacity: 0.7; }
@@ -626,6 +639,7 @@
 <!-- (Outside the HUD: when the camera goes cinematic the HUD fades to 0.3, and the whiteout with it.) -->
 <div id="snowveil"></div>
 <div id="sunveil"></div>
+<div id="photo"><div class="bar top"></div><div class="bar bot"></div><div class="line"></div><div class="t">PHOTO FINISH</div><div class="g"></div></div>
 <div id="hud" class="layer">
   <div id="frost"></div>
   <div id="reticle"></div>
