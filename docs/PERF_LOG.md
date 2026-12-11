@@ -326,3 +326,9 @@ obstacles (spires, storm trees) 41 / 20, the storm trees' fire glow and smoke 16
   not its vertices (reverted).
 Open: why THUNDERHEAD's scatter costs ~9× UNDERSTORY's at its moment (no storm rules in scatter.ts — the view, or the
 night's lift); the smoke columns' overdraw on LOW.
+- **Correction (same day, like for like):** scatter, canopy, the near ground ring and the map's ground measured alone on
+  both pages at 20, 35 and 48 s (medians of 5): THUNDERHEAD 254–310 ms frames, scatter 23–39, canopy 28–38, near ring
+  33–44, map ground 32–36; UNDERSTORY 303–472 ms, scatter 28–63, canopy ~25–28, near ring 37–97, map ground 27–58. The
+  "52 vs <6" was the top-list's sampling, the "~190" an older day's baseline: THUNDERHEAD on LOW is in line with its
+  world's old course, its own extras (smoke, rain) ~25 ms. The map image's cost here is doubled by the frozen harness
+  (drawFrame does not advance frameNo: it renders every call; the game renders it every other frame at half size).
