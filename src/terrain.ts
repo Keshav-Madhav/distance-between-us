@@ -1506,7 +1506,7 @@ vec2 ejCrater(vec2 p) {
 #endif
 // (LOST CITY's, FLASH FLOOD's and CLOUD FOREST's helpers live in the terrain chunk: the scatter includes only this one,
 //  and it keeps its ferns and litter out of the water.)
-#ifdef LOSTC
+#if defined(LOSTC) || defined(LC_FREE)
 uniform vec4 uClr[24];
 // 0 in a ruin's clearing, 1 clear of them all (a 60 m fringe).
 float lcClear(vec2 p) {
@@ -1514,8 +1514,6 @@ float lcClear(vec2 p) {
   for (int i = 0; i < 24; i++) { vec4 c = uClr[i]; if (c.z > 0.0) k *= smoothstep(c.z, c.z + 60.0, distance(p, c.xy)); }
   return k;
 }
-#endif
-#if defined(LOSTC) || defined(LC_FREE)
 // LOST CITY's stone underfoot: 1 on the causeway's top, the plazas and the ceremonial way between them (to the pyramid's
 // foot); 0.6 on the causeway's revetted sides; 0 elsewhere.
 float lcPaveG(vec2 p) {
@@ -1719,6 +1717,7 @@ export const REENTRY_ORBIT_SUN: number[] = (() => { const v = [-0.42, 0.22, 0.88
 
 /** GLSL: skyColor(dir) and applyFog(col, worldPos). Needs cameraPosition. */
 export const SKY_GLSL = /* glsl */ `${BIOME_DEF}
+${LC_FREE ? LC_FREE_FNS : ''}
 ${CF_FREE ? CF_FREE_FNS : `#ifdef CFOREST
 vec3 cfCamL() { return cameraPosition; }
 float cfRegW(vec3 w) { return 1.0; }

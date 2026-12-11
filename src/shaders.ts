@@ -151,6 +151,8 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
     if ('uSunK' in MOUND_U) (s.uniforms as Record<string, unknown>).uSunK = (MOUND_U as Record<string, unknown>).uSunK
     // (CLOUD FOREST's region in MONSOON's open world: its cloud's fog on every patched thing in it.)
     ;(s.uniforms as Record<string, unknown>).uCfFree = MOUND_U.uCfFree
+    // (LOST CITY's region in MONSOON's open world: its ruins' limestone there.)
+    ;(s.uniforms as Record<string, unknown>).uLcFree = MOUND_U.uLcFree
     ;(s.uniforms as Record<string, unknown>).uEjDark = MOUND_U.uEjDark
     if (STORM) {
       Object.assign(s.uniforms, FIRE_U)
@@ -259,8 +261,15 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           }
           #ifdef BIOME_JUNGLE
           // MONSOON: limestone streaked dark with wet and furred with moss; black-wet bark; deep greens.
+          // (LOST CITY's page: lcIn; in MONSOON's open world, its ruins in its region — docs/FREE-PLACES.md.)
+          #if defined(LOSTC)
+          bool lcIn = true;
+          #elif defined(LC_FREE)
+          bool lcIn = lcLocalG(vFogW.xz).x > -1e8;
+          #endif
           if (vCrev < 0.25) {
-            #ifdef LOSTC
+            #if defined(LOSTC) || defined(LC_FREE)
+            if (lcIn) {
             // LOST CITY's ruins: limestone laid in courses — a joint every 3.5 m up, blocks ~6 m along, each its own tone;
             // paler high up on the pyramids (their tops were the fog's value at a kilometre), treads lighter than risers, streaked dark with wet low
             // down. (7 m hashed cells read as a pixel mosaic on the pyramids — the art critic, round 2.)
@@ -275,20 +284,25 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
             c *= 0.72 + 0.28 * mix(1.0, vnoise(vec2((vFogW.x - vFogW.z) * 0.05, vFogW.y * 0.02)), 1.0 - smoothstep(20.0, 90.0, hy));
             float mossy = smoothstep(0.35, 0.75, vWN.y + 0.5 * vnoise(vFogW.xz * 0.02 + vFogW.y * 0.01)) * (1.0 - 0.6 * smoothstep(40.0, 160.0, hy));
             c = mix(c, vec3(0.08, 0.15, 0.05) * (0.8 + 0.4 * blk), mossy);
+            } else {
+            c = vec3(0.34, 0.35, 0.31) * (0.75 + 0.3 * fh) * (0.7 + 0.3 * vnoise(vec2((vFogW.x - vFogW.z) * 0.05, vFogW.y * 0.02)));
+            float mossy = smoothstep(0.25, 0.65, vWN.y + 0.5 * vnoise(vFogW.xz * 0.02 + vFogW.y * 0.01));
+            c = mix(c, vec3(0.05, 0.12, 0.04) * (0.8 + 0.4 * fh), mossy);
+            }
             #else
             c = vec3(0.34, 0.35, 0.31) * (0.75 + 0.3 * fh) * (0.7 + 0.3 * vnoise(vec2((vFogW.x - vFogW.z) * 0.05, vFogW.y * 0.02)));
             float mossy = smoothstep(0.25, 0.65, vWN.y + 0.5 * vnoise(vFogW.xz * 0.02 + vFogW.y * 0.01));
             c = mix(c, vec3(0.05, 0.12, 0.04) * (0.8 + 0.4 * fh), mossy);
             #endif
           }
-          #ifdef LOSTC
+          #if defined(LOSTC) || defined(LC_FREE)
           // (The figs' roots pale — black-wet, on grey stone they read as planks: round 2.)
-          else if (vCrev > 0.55 && vCrev < 0.75) c = vec3(0.35, 0.32, 0.27) * (0.8 + 0.3 * fh) * (0.75 + 0.25 * vnoise(vFogW.xz * 0.2 + vFogW.y * 0.1));
+          else if (lcIn && vCrev > 0.55 && vCrev < 0.75) c = vec3(0.35, 0.32, 0.27) * (0.8 + 0.3 * fh) * (0.75 + 0.25 * vnoise(vFogW.xz * 0.2 + vFogW.y * 0.1));
           #endif
           else if (vCrev < 0.75) c = vec3(0.1, 0.08, 0.06) * (0.8 + 0.3 * fh);
-          #ifdef LOSTC
+          #if defined(LOSTC) || defined(LC_FREE)
           // (Its creepers and moss mats the jungle's leaf green, not near-black windows.)
-          else if (vCrev < 0.8) c = mix(vec3(0.07, 0.15, 0.05), vec3(0.13, 0.24, 0.07), sd) * (0.8 + 0.4 * fh);
+          else if (lcIn && vCrev < 0.8) c = mix(vec3(0.07, 0.15, 0.05), vec3(0.13, 0.24, 0.07), sd) * (0.8 + 0.4 * fh);
           #endif
           else {
             vec3 g0 = mix(vec3(0.02, 0.07, 0.03), vec3(0.09, 0.19, 0.05), sd);

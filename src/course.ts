@@ -1459,6 +1459,38 @@ function nearDim<M extends THREE.MeshBasicMaterial>(mat: M, d0: number, d1: numb
   return mat
 }
 
+/** An open course's line alone — the constructor's own resampling, start and finish, tangents; no meshes, and no mounds
+ *  set (the Course constructor sets the page's): a place laid out off its own page (LOST CITY's ruins in MONSOON's open
+ *  world, docs/FREE-PLACES.md). */
+export interface CourseLine { readonly n: number; readonly px: Float64Array; readonly pz: Float64Array; readonly startI: number; readonly finishI: number; tangent(i: number): readonly [number, number] }
+export function openLine(def: CourseDef): CourseLine {
+  const RUNUP = 3000, RACE = def.km * 1000, RUNOFF = def.runoff ?? 6000
+  const raw: [number, number][] = []
+  for (let z = -RUNUP; z <= RACE + RUNOFF; z += 5) raw.push([def.xAt!(z), z])
+  const M = raw.length, seg: number[] = []
+  let total = 0
+  for (let i = 0; i < M - 1; i++) { const d = hyp(raw[i + 1][0] - raw[i][0], raw[i + 1][1] - raw[i][1]); seg.push(d); total += d }
+  const n = Math.floor(total / STEP), px = new Float64Array(n), pz = new Float64Array(n)
+  let acc = 0, j = 0
+  for (let k = 0; k < n; k++) {
+    const target = k * STEP
+    while (j < M - 2 && acc + seg[j] < target) { acc += seg[j]; j++ }
+    const u = Math.min(1, (target - acc) / seg[j]), p = raw[j], q = raw[j + 1]
+    px[k] = p[0] + (q[0] - p[0]) * u
+    pz[k] = p[1] + (q[1] - p[1]) * u
+  }
+  let startI = 0
+  while (startI < n - 1 && pz[startI] < 0) startI++
+  const finishI = Math.min(n - 1, startI + Math.round((RACE * 1.02) / STEP))
+  const tans: (readonly [number, number])[] = []
+  for (let k = 0; k < n; k++) {
+    const a = Math.max(0, Math.min(n - 1, k - 2)), b = Math.max(0, Math.min(n - 1, k + 2))
+    const dx = px[b] - px[a], dz = pz[b] - pz[a], l = Math.sqrt(dx * dx + dz * dz) || 1
+    tans.push([dx / l, dz / l])
+  }
+  return { n, px, pz, startI, finishI, tangent: (i) => tans[Math.max(0, Math.min(n - 1, i))] ?? tans[0] }
+}
+
 export class Course {
   /** Polyline x, z (open: a run-up, the race, a run-off). */
   readonly px: Float64Array

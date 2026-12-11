@@ -3,7 +3,7 @@
 // streaked with wet and furred with moss (forest.ts ROCK), fig roots (BARK), creepers (VINE). All of it stands outside the
 // racing corridor except the root gates, whose pillars the AI threads (course.rocks).
 import * as THREE from 'three'
-import type { Course } from './course'
+import type { CourseLine } from './course'
 import type { Obstacle } from './world'
 import { BARK, Mesh, ROCK, rng } from './forest'
 import { groundH, LC } from './terrain'
@@ -217,7 +217,8 @@ export const GATE_WALL = 760
 export const PILLAR_C = 255
 
 /** The city on the course: deterministic (the course's seed), every piece clear of the racing corridor but the gates. */
-export function layoutRuins(c: Course, seed: number): Ruin[] {
+export function layoutRuins(c: CourseLine, seed: number, o: readonly [number, number] = [0, 0]): Ruin[] {
+  // (o: the city's frame in the world — LOST CITY's own page 0, 0; MONSOON's open world LC_AT, terrain.ts.)
   const r = rng(seed * 977 + 13), out: Ruin[] = []
   // (Every piece in the forest's clearing or its own — ruinOff below fells the trees round it — and clear of the field's
   //  corridor as the AI flies it: ±300 m outside the causeway, the drift in a bend included.)
@@ -232,7 +233,7 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
   const circ = (x: number, z: number, cr: number, top: number, bot = -1e9): [number, number, number, number, number, number] => [x, z, cr, top, bot, groundH(x, z)]
   /** `face`: 'line' — its front to the course; 'back' — to the field coming up the course (the causeway's stelae). */
   const put = (kind: RuinKind, i: number, lat: number, s: number, yawOff = 0, face: 'line' | 'back' = 'line') => {
-    const [tx, tz] = c.tangent(i), x = c.px[i] + tz * lat, z = c.pz[i] - tx * lat
+    const [tx, tz] = c.tangent(i), x = c.px[i] + tz * lat + o[0], z = c.pz[i] - tx * lat + o[1]
     const yaw = (face === 'back' ? Math.atan2(-tx, -tz) : Math.atan2(-tz * Math.sign(lat), tx * Math.sign(lat))) + yawOff
     const cols: Ruin['cols'] = []
     let tiers: Ruin['tiers']
@@ -282,7 +283,7 @@ export function layoutRuins(c: Course, seed: number): Ruin[] {
   for (const [zW, off] of LC_GATES) {
     const i = at(zW), [tx, tz] = c.tangent(i)
     const cols: Ruin['cols'] = []
-    const P = (l: number): [number, number] => [c.px[i] + tz * l, c.pz[i] - tx * l]
+    const P = (l: number): [number, number] => [c.px[i] + tz * l + o[0], c.pz[i] - tx * l + o[1]]
     // (The pillars as the boxes they are drawn — a 45 m circle let you through 22 m of drawn stone at their corners, and
     //  blocked 8 m short of the upper tiers' faces; the wall to its drawn end — the code critic, round 2.)
     const boxes: NonNullable<Ruin['boxes']> = []

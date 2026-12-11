@@ -2844,7 +2844,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         k *= lcClear(o.xz) * (lcInSwampG(o.xz) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o.xz)));
         #endif
         #ifdef LC_FREE
-        { vec2 lq = lcLocalG(o.xz); if (lq.x > -1e8) k *= (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
+        { vec2 lq = lcLocalG(o.xz); if (lq.x > -1e8) k *= lcClear(o.xz) * (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
         #endif
         #ifdef CFOREST
         k *= 1.0 - cfClearG(o.xz);
@@ -3037,7 +3037,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         if (k > 0.0) k *= lcClear(o) * (lcInSwampG(o) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(o)));
         #endif
         #ifdef LC_FREE
-        if (k > 0.0) { vec2 lq = lcLocalG(o); if (lq.x > -1e8) k *= (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
+        if (k > 0.0) { vec2 lq = lcLocalG(o); if (lq.x > -1e8) k *= lcClear(o) * (lcInSwampG(lq) ? 0.0 : 1.0) * (1.0 - smoothstep(0.3, 0.6, lcPaveG(lq))); }
         #endif
         #ifdef CFOREST
         // (CLOUD FOREST: none on the ridge's open top — you look out over the flanks' crowns, falling away.)

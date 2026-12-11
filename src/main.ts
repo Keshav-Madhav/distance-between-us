@@ -41,7 +41,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, LC_AT, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -63,7 +63,7 @@ import { SpaceDust } from './spacedust'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
 const SHADOW_Y = Math.max(SUN_DIR[1], 0.3)
 import { loadTextures } from './textures'
-import { centerline, Course, COURSES, LAPS, lineKm, medals, mountainGateZ, type CourseDef } from './course'
+import { centerline, Course, COURSES, LAPS, lineKm, LOST_CITY, medals, mountainGateZ, openLine, type CourseDef } from './course'
 import { AVAL_GRID, AVAL_SETTLE, Race, type Racer } from './race'
 import { RaceLine } from './raceline'
 import { ChaseCam } from './camera'
@@ -546,6 +546,21 @@ await world.populate(breathe)
 if (LOSTC && world.mesaMat) new RuinsView(scene, world.mesaMat, ruins, (x, z) => groundH(x, z))
 const ruinClr = LOSTC ? new RuinClearings(ruins, MOUND_U.uClr.value) : null
 if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, x, z, y, range, out, n)
+// LOST CITY in MONSOON's open world (docs/FREE-PLACES.md): its ruins at LC_AT, laid from a stand-in of its line (openLine:
+// a second Course would set this page's mounds) on its ground there — built the first time the region comes on (FREE ROAM,
+// HUNT), so no other page's boot pays for a city it never visits (the rock material's program is shared: no compile);
+// drawn, cleared from the canopy and solid while it is on.
+let lcFree: { rs: ReturnType<typeof layoutRuins>; view: RuinsView; clr: RuinClearings } | null = null
+const lcFreeBuild = (): void => {
+  if (lcFree || !world.mesaMat) return
+  const was = LCR.on
+  LCR.on = true
+  const rs = layoutRuins(openLine(LOST_CITY), LOST_CITY.seed, LC_AT)
+  const view = new RuinsView(scene, world.mesaMat, rs, (x, z) => groundH(x, z))
+  LCR.on = was
+  lcFree = { rs, view, clr: new RuinClearings(rs, MOUND_U.uClr.value) }
+}
+if (LC_FREE) world.ruinsNear = (x, z, y, range, out, n) => (lcFree && LCR.on ? ruinsNear(lcFree.rs, x, z, y, range, out, n) : n)
 // FLASH FLOOD and LOST CITY's swamp: plumes and wakes (src/wake.ts); where each craft's droplets were last laid.
 // EJECTA: the eruption — its bombs, their rings and debris (src/eruption.ts); the race throws them (race.ts).
 const eruptView = EJECTA ? new EruptionView(scene, layoutBombs(course, courseDef.seed)) : null
@@ -6862,7 +6877,14 @@ function frame(now: number): void {
   // CLOUD FOREST in MONSOON's open world, as the massif: FREE ROAM and HUNT only (the races there were laid without it).
   if (CF_FREE) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== CFR.on) { CFR.on = on; MOUND_U.uCfFree.value = on ? 1 : 0; world.revetoAll() } }
   // LOST CITY in MONSOON's open world, the same (docs/FREE-PLACES.md).
-  if (LC_FREE) { const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM; if (on !== LCR.on) { LCR.on = on; MOUND_U.uLcFree.value = on ? 1 : 0; world.revetoAll() } }
+  if (LC_FREE) {
+    const on = (mode === 'free' || mode === 'hunt') && !IN_SYSTEM
+    if (on !== LCR.on) {
+      if (on) lcFreeBuild()
+      LCR.on = on; MOUND_U.uLcFree.value = on ? 1 : 0; world.revetoAll()
+      if (lcFree) for (const m of lcFree.view.meshes) m.visible = on
+    }
+  }
   WATER_T.value = time
   world.ground.uTrackOn.value = mode === 'hunt' || mode === 'free' ? 0 : course.def.wear ?? 1
   if (mode === 'free') shards.draw(time)
@@ -6893,6 +6915,7 @@ function frame(now: number): void {
   scatter.update(camera.position, !scatterForceOff && BIOME !== 'space' && WORLD_FADE.uWorldFade.value.y < 0.5 && camera.position.y - groundH(camera.position.x, camera.position.z) < 2500, mode === 'title' ? 0 : player.mach, ...viewCone())
   scatter.place(renderer)
   if (ruinClr) ruinClr.update(camera.position.x, camera.position.z)
+  if (lcFree && LCR.on) lcFree.clr.update(camera.position.x, camera.position.z)
   world.placeCanopy(renderer, camera.position)
   pm('world+scatter')
   updateTips(realDt)

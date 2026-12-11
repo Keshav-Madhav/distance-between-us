@@ -48,6 +48,13 @@ only (the races there were laid without it), landforms vetoed where it stands.
   vetoed on it (`lcCoreK`: ±2.6 km of the line, its outskirts to its root gates). UNDERSTORY's FREE ROAM against LOST
   CITY's own page, matched views: causeway, swamp, plazas and forecourt read the same; its own page unchanged; no errors.
 - **Open:** on FLASH FLOOD's page the region's swamp shows no water (its water block is the flood's).
-- **Phase 2 (next):** the ruins (lostcity.ts layoutRuins from a stand-in of its line: outskirts, stelae, temples, the
-  pyramids, the root gates), their clearings in the canopy, their collisions; then the limestone of the ruins' material.
+- **Phase 2 (2026-12-11):** the ruins — `layoutRuins` from `openLine(LOST_CITY)` (course.ts: the constructor's own
+  resampling without its meshes or `setMounds`; on its page identical to the course's line, 2,681 points, start, finish
+  and tangents exact) offset to `LC_AT`, on the region's ground; built the first time the region comes on (no boot cost
+  on the other pages; the rock material's program is shared, so no compile); shown, cleared from the canopy
+  (`RuinClearings` → `uClr`, `lcClear`) and solid (`world.ruinsNear`) while it is on; their limestone courses by place in
+  the patched material (`lcIn`). Matched views on UNDERSTORY's FREE ROAM against LOST CITY's page: the pyramids, the
+  stelae avenue, the head, the temples the same; a collision query at the great pyramid answers on both.
+- **Different on purpose:** between the plazas the region's forest comes up to the way's paving; on the race's page the
+  corridor (±~200 m, the track texture) is cleared for the field — a racing clearance, not the city.
 
