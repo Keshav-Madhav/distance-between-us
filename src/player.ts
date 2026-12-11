@@ -976,7 +976,8 @@ export function bump(a: Player, b: Player, onHit: (a: Player, b: Player, severit
   a.pos.x -= _n.x * pen * 0.5; a.pos.z -= _n.z * pen * 0.5
   b.pos.x += _n.x * pen * 0.5; b.pos.z += _n.z * pen * 0.5
   const rel = (b.vel.x - a.vel.x) * _n.x + (b.vel.z - a.vel.z) * _n.z
-  if (rel >= 0) return
+  // (Not closing — or not a number: a NaN here went on into both velocities, and the sound threw out of the frame.)
+  if (!(rel < 0)) return
   const j = Math.min(-rel * 0.75, 220) // e = 0.5, equal mass; capped: a bump shoves, never launches
   a.setHorizontal(a.vel.x - _n.x * j, a.vel.z - _n.z * j)
   b.setHorizontal(b.vel.x + _n.x * j, b.vel.z + _n.z * j)

@@ -27,3 +27,17 @@ whole step (a rival stepped after you in the same tick may have crossed first), 
   decimals (or TIE).
 - **Checked** (LOST CITY, a rival put alongside 12 m back): trigger, tracking, cut, "+0.0111 S AHEAD OF VEGA", then the
   results 0:29.653 / 0:29.665; no errors.
+
+## Shots, round 2 (2026-12-11, from recorded finishes looked at frame by frame; the user: "sometimes side by side is
+indiscernible, sometimes something covers the view … top down, isometric, front, multiple angles")
+- **Was:** beside you, low — the other a speck 40 m beyond, or you cut off at the edge, gates' curtains sweeping past;
+  then a camera on the line 300 m out — beside the gate's post (FROSTLINE: the post filled the middle third; the crossing
+  happened behind it), roadside ferns over the bottom third, the pair small after ~2 s of empty track; and a Mach-10
+  shock dome round your craft hanging over both shots for seconds (slowed 28×).
+- **Now:** (1) **front** — from ahead, looking back, in the corridor they are about to fly through: both craft when within
+  ~60 m across (a 70° lens, close: side by side, the leader nearer), else your craft alone, close, on your own line;
+  (2) **overhead on the line** from ~45 m before the leader reaches it — high over the pair, looking nearly straight down,
+  the frame's up along the run, the line level across the middle (the hairline): who crosses first is plain, and above
+  the track nothing comes between. No gate curtain, no Mach callouts, shock domes or vapour cone during it.
+- Recorded again: LOST CITY (+0.0022 s) and FROSTLINE (−0.0263 s, a wide pair): both shots clear.
+
