@@ -96,7 +96,8 @@ export function trunkGeometry(seed: number): THREE.BufferGeometry {
       const moss = sm(0.16, 0.02, t) * sm(-0.2, 0.6, Math.sin(a + ph))
       let c = [0.46 - 0.26 * groove, 0.22 - 0.12 * groove, 0.13 - 0.07 * groove]
       c = [c[0] + (0.16 - c[0]) * moss, c[1] + (0.26 - c[1]) * moss, c[2] + (0.1 - c[2]) * moss]
-      const g = 0.9 + 0.2 * r()
+      // (The foot dark where it meets the litter: a bright ring of bark on the ground read as a pot it stood in.)
+      const g = (0.9 + 0.2 * r()) * (1 - 0.45 * sm(0.03, 0, t))
       cr.push([c[0] * g, c[1] * g, c[2] * g])
     }
     ring.push(row); cols.push(cr)
@@ -358,7 +359,12 @@ export function layoutGrove(seed: number, nave: number): Giant[] {
     const deep = sm(38000, 44000, zz) * (1 - sm(58000, 61000, zz))
     const rad = (14 + r() * 12) * (1 + 0.45 * deep) * scale
     // (15–19 times as tall as wide: at 4–6× they were stubby conifers.)
-    out.push({ x: giLineX(zz) + ll, z: zz, r: rad, h: rad * (15 + r() * 4), crown: 0, solid: Math.abs(ll) < 650 })
+    const h = rad * (15 + r() * 4)
+    // 70% slender redwoods (26–32 times as tall as wide), the rest the stout giants: a row of identical pillars was the
+    // colonnade's look (the art critic, round 3). By a hash of the place, so the layout's random stream is unchanged.
+    const hs = Math.abs(Math.sin(zz * 0.0131 + ll * 0.0173) * 43758.5) % 1
+    const rr = hs < 0.7 ? h / (26 + ((hs * 13.7) % 1) * 6) : rad
+    out.push({ x: giLineX(zz) + ll, z: zz, r: rr, h, crown: 0, solid: Math.abs(ll) < 650 })
   }
   for (const side of [-1, 1]) {
     for (let z = GI.span[0]; z < GI.span[1]; z += 110 + r() * 60) add(z, side * (nave + 30 + r() * 70), 1)

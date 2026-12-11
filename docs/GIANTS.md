@@ -124,5 +124,8 @@ mesh of stacked plates), one rank deep with white sky strobing between the trunk
 - **The hollow:** its inner wall uneven, the char in broad patches, the ember band ragged, smooth-shaded — no spokes.
 - **GPU:** the trunks and crowns skip the refined close-up tier (16× the triangles, invisible at 400 m+): frozen HIGH frame
   2.61 → 2.36 ms at 12 s, 2.88 → 1.97 ms at 24 s, with the richer crowns.
-- **Still open:** trunk proportions, roots and bark (SHOULD 1), the logs from the line, shafts as light not searchlights,
+- **Trunks (SHOULD 1, part):** 70% slender redwoods, 26–32 times as tall as wide (the heights kept; by a hash of the place,
+  so the layout's random stream is unchanged), the rest the stout giants; the foot darkened where it meets the litter.
+  The colonnade reads as a forest of mixed girth, not a row of identical pillars.
+- **Still open:** roots, lean, trunk variants and bark (the rest of SHOULD 1), the logs from the line, shafts as light not searchlights,
   the meadow and clearing, the exit's blow-out, something of ordinary size for scale; the titans' candelabra tops.
