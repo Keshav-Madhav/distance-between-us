@@ -1431,6 +1431,17 @@ export interface Checkpoint {
   i: number
   /** Its half-width (m): the course's gateHalf, wider in a tight bend where the course asks (CourseDef.bendWide). */
   half: number
+  /** RE-ENTRY (an air course with ringAt): the line's climb there (dy per horizontal m) — its rings face along the line in
+   *  3D (normalize(tx, climb, tz)), drawn and passed. (Standing upright on a 30–60° dive they were crossed edge-on, half
+   *  their height: "the checkpoints always point up instead of the direction of track" — the user, 2026-12-11.) */
+  climb?: number
+}
+
+/** A checkpoint's facing as a unit 3D vector: along the line, climbing as it does on RE-ENTRY (Checkpoint.climb). */
+export function cpDir(c: Checkpoint, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
+  const cl = c.climb ?? 0, L = Math.hypot(1, cl)
+  out[0] = c.tx / L; out[1] = cl / L; out[2] = c.tz / L
+  return out
 }
 
 export interface Pad { x: number; z: number; tx: number; tz: number }
@@ -1609,7 +1620,8 @@ export class Course {
       const ringAt = def.air?.ringAt
       const off = def.gateOff?.find(([oz]) => Math.abs(this.pz[i] - oz) < 1500)
       if (off) { this.cps.push({ x: this.px[i] + tz * off[1], z: this.pz[i] - tx * off[1], tx, tz, i, y: this.py ? this.py[i] : 0, half: off[2] }); continue }
-      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE)), this.px[i], this.pz[i]) : Math.max(this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1), ...(def.wideGates ?? []).map(([wz, wh]) => (Math.abs(this.pz[i] - wz) < 1500 ? wh : 0))) })
+      const climb = ringAt && this.py ? (() => { const a = Math.max(0, i - 12), b = Math.min(this.py!.length - 1, i + 12); return (this.py![b] - this.py![a]) / Math.max(1, Math.hypot(this.px[b] - this.px[a], this.pz[b] - this.pz[a])) })() : undefined
+      this.cps.push({ x: this.px[i], z: this.pz[i], tx, tz, i, y: this.py ? this.py[i] : 0, climb, half: ringAt ? ringAt(Math.min(1, Math.max(0, this.pz[i] / RACE)), this.px[i], this.pz[i]) : Math.max(this.gateHalf * (bendGates.has(i) ? def.bendWide ?? 1 : 1), ...(def.wideGates ?? []).map(([wz, wh]) => (Math.abs(this.pz[i] - wz) < 1500 ? wh : 0))) })
     }
 
     // Jumps: big mounds on the line, a few beside it (a choice of line); a few runs of whoops.

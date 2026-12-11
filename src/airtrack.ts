@@ -2,7 +2,7 @@
 // boosts), the ice debris of the climb, and the plasma sheath a hot craft wears. The line itself — ground
 // track and height — is src/course.ts's; the flight is src/flight.ts's (orbitRules).
 import * as THREE from 'three'
-import type { Course } from './course'
+import { cpDir, type Course } from './course'
 import { SPACE_U } from './space'
 import { groundH } from './terrain'
 import { wreckageMeshes } from './reentry'
@@ -128,6 +128,7 @@ function streakMesh(n: number, setup: (pos: Float32Array, dir: Float32Array, ph:
 /** How much a curtain's fold throws you on (m/s), over how long (s). */
 export const FOLD_BOOST = 4 * 343, FOLD_TIME = 0.45
 
+const _Z = new THREE.Vector3(0, 0, 1), _cdv = new THREE.Vector3(), _cd: [number, number, number] = [0, 0, 0]
 export class AirTrack {
   readonly group = new THREE.Group()
   readonly curtains: Curtain[] = []
@@ -162,7 +163,8 @@ export class AirTrack {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(R, R, R), p = new THREE.Vector3()
     for (let k = 0; k < K; k++) {
       const g = c.cps[k]
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(g.tx, g.tz))
+      // (Facing along the line in 3D: RE-ENTRY's dive crosses them at 30–60°.)
+      cpDir(g, _cd); q.setFromUnitVectors(_Z, _cdv.set(_cd[0], _cd[1], _cd[2]))
       if (perRing) s.setScalar(g.half)
       this.rings.setMatrixAt(k, m.compose(p.set(g.x, g.y, g.z), q, s))
     }
@@ -193,10 +195,12 @@ export class AirTrack {
           // (Per ring: the next ring's size.)
           while (perRing && kk < K - 1 && c.cps[kk].i < i) kk++
           const Rr = perRing ? c.cps[kk].half : R
+          // (RE-ENTRY: the rails round the line square to it in 3D, as its rings now are — "up" tipped forward on the dive.)
+          const uy = perRing ? 1 / L : 1, uf = perRing ? -slope / L : 0
           for (let r = 0; r < 4; r++) {
             const o = (j * 4 + r), a = (r * Math.PI) / 2
             const lat = Math.cos(a) * Rr, up = Math.sin(a) * Rr
-            pos[o * 3] = c.px[i] - t[1] * lat; pos[o * 3 + 1] = py[i] + up; pos[o * 3 + 2] = c.pz[i] + t[0] * lat
+            pos[o * 3] = c.px[i] - t[1] * lat + t[0] * uf * up; pos[o * 3 + 1] = py[i] + up * uy; pos[o * 3 + 2] = c.pz[i] + t[0] * lat + t[1] * uf * up
             // (Under the ground — the low arches' bottom rail: none.)
             if (perRing && pos[o * 3 + 1] < groundH(pos[o * 3], pos[o * 3 + 2]) + 4) pos[o * 3 + 1] = -1e7
             dir[o * 3] = t[0] / L; dir[o * 3 + 1] = slope / L; dir[o * 3 + 2] = t[1] / L
@@ -301,7 +305,7 @@ export class AirTrack {
     if (g) {
       this.membrane.position.set(g.x, g.y, g.z)
       this.membrane.scale.setScalar(this.perRing ? g.half : c.ringR)
-      this.membrane.rotation.set(0, Math.atan2(g.tx, g.tz), 0)
+      cpDir(g, _cd); this.membrane.quaternion.setFromUnitVectors(_Z, _cdv.set(_cd[0], _cd[1], _cd[2]))
       this.membMat.uniforms.uT.value = time
       // (Faded out as the eye nears its plane: going through, the disc filled the screen for a frame — a cyan
       //  flash at every ring.)
@@ -340,7 +344,7 @@ export class AirTrack {
     const g = this.course.cps[k]
     if (!g) return
     this.flashRing.position.set(g.x, g.y, g.z)
-    this.flashRing.rotation.set(0, Math.atan2(g.tx, g.tz), 0)
+    cpDir(g, _cd); this.flashRing.quaternion.setFromUnitVectors(_Z, _cdv.set(_cd[0], _cd[1], _cd[2]))
     this.flashRing.visible = true
     this.flashR = this.perRing ? g.half : this.course.ringR
     this.flashT = 0

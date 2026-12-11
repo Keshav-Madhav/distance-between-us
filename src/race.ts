@@ -7,7 +7,8 @@
 import * as THREE from 'three'
 import { rand, seedRng } from './rng'
 import { CFG, MACH } from './config'
-import { Course } from './course'
+import { Course, cpDir } from './course'
+const _cpd: [number, number, number] = [0, 0, 0]
 import { bump, Player, type Controls } from './player'
 import type { World } from './world'
 import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
@@ -1192,13 +1193,15 @@ export class Race {
       const k = r.next + ahead
       if (k >= this.K) continue
       const c = this.course.cps[k]
-      const s0 = (p.prev.x - c.x) * c.tx + (p.prev.z - c.z) * c.tz
-      const s1 = (p.pos.x - c.x) * c.tx + (p.pos.z - c.z) * c.tz
+      // (RE-ENTRY: the ring's plane square to the line in 3D, as it is drawn — upright, on the dive it was crossed edge-on.)
+      const [dx, dy, dz] = perRing ? cpDir(c, _cpd) : (_cpd[0] = c.tx, _cpd[1] = 0, _cpd[2] = c.tz, _cpd)
+      const s0 = (p.prev.x - c.x) * dx + (p.prev.y - c.y) * dy + (p.prev.z - c.z) * dz
+      const s1 = (p.pos.x - c.x) * dx + (p.pos.y - c.y) * dy + (p.pos.z - c.z) * dz
       if (!(s0 < 0 && s1 >= 0)) continue
       // Where it crossed (between the two steps): across, and up.
       const u = -s0 / (s1 - s0)
       const x = p.prev.x + (p.pos.x - p.prev.x) * u, y = p.prev.y + (p.pos.y - p.prev.y) * u, z = p.prev.z + (p.pos.z - p.prev.z) * u
-      const off = hyp((x - c.x) * c.tz - (z - c.z) * c.tx, y - c.y)
+      const off = perRing ? Math.hypot(x - c.x, y - c.y, z - c.z) : hyp((x - c.x) * c.tz - (z - c.z) * c.tx, y - c.y)
       if (off > 40000) continue
       const wide = off > (perRing ? c.half : this.course.ringR)
       if (k === this.K - 1 && wide && !(r.ai && !r.replay)) { if (ahead === 0) this.ev.missedFinish?.(r); continue }
