@@ -1527,6 +1527,11 @@ export class Course {
   private postGates: number[] = []
   /** The photo finish's bare view: 0 every gate as ever; 1 every gate's posts gone but the finish's; 2 all gone. */
   private bare = 0
+  /** The edge pylons' lit tips (gone in the bare view: a 7 m post's tip, blooming, stood at a rival's crossing). */
+  private pylonTips: THREE.InstancedMesh | null = null
+  /** The edge pylons in the bare view: their lit tips gone (a tip, blooming, stood at a rival's crossing beside the
+   *  gate), their posts too when a craft crosses at the gate's edge (bare 2). */
+  private pyHidden(im: THREE.InstancedMesh): boolean { return this.bare === 2 || (this.bare === 1 && im === this.pylonTips) }
   private bareHides(k: number): boolean { return this.bare === 2 || (this.bare === 1 && !this.postGates.includes(k)) }
   /** The photo finish's camera on the line looks along it with a long lens: other gates' 140 m posts, kilometres off,
    *  stood behind the crossing (CANYON: a black slab behind a rival); and a craft crossing at or beside the gate's edge
@@ -1542,6 +1547,7 @@ export class Course {
     }
     // (A loop of laps shows only its lap's gates: redone at the next update.)
     this.gateShownFor = Number.NaN
+    for (const im of this.pyMeshes) im.visible = im.count > 0 && !this.pyHidden(im)
   }
   /** A point d metres back along the line from index i, and the line's direction there: [x, z, tx, tz]. */
   back(i: number, d: number): [number, number, number, number] {
@@ -1952,6 +1958,7 @@ export class Course {
       }
     }
     for (const im of [pylons, tips]) { im.frustumCulled = false; im.count = pi; this.group.add(im) }
+    this.pylonTips = tips
     // (Every pylon's matrix kept; only those near you drawn — cullTo. All 1,182 of FROSTLINE's were drawn every
     //  frame, in the view and again in the map: on a weak GPU a tenth of the frame, for posts 7 m tall that are
     //  sub-pixel past a few km.)
@@ -2355,7 +2362,7 @@ export class Course {
       im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, (b - a) * 16); im.instanceMatrix.needsUpdate = true
       if (im.instanceColor && this.pyCol) { (im.instanceColor.array as Float32Array).set(this.pyCol.subarray(a * 3, b * 3), 0); im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, (b - a) * 3); im.instanceColor.needsUpdate = true }
       im.count = b - a
-      im.visible = b > a
+      im.visible = b > a && !this.pyHidden(im)
     }
   }
 

@@ -13,6 +13,7 @@ const MAXN = 64, W = MAXN + 4
 
 const VERT = /* glsl */ `
   uniform highp sampler2D uPts;
+  uniform vec2 uCut;
   varying float vFade; varying vec4 vCol;
   vec3 at(float i, int k) { return texelFetch(uPts, ivec2(int(i), k), 0).xyz; }
   void main() {
@@ -39,6 +40,9 @@ const VERT = /* glsl */ `
     float u = i / (n - 1.0);
     float w = max(C.x * (1.0 + u * 2.5), wMin * length(a.xyz - cameraPosition));
     float f = i < len ? max(0.0, 1.0 - max(age, u)) : 0.0;
+    // Cut short, tapering out from uCut.x to uCut.y m behind the craft (the photo finish: slowed, the full ribbons hung
+    // as kilometre-long bands — a weaving one's history a loop down a long lens, a plank across the line).
+    f *= 1.0 - smoothstep(uCut.x, uCut.y, length(a.xyz - at(head, k)));
     vec3 p = a.xyz + side * (w * position.z);
     // Seen end-on from the chase camera a ribbon would cover the whole lower screen: it fades out close
     // to the eye and reads as a streak only further back. (An ORBIT race's rivals: from 300 m to 3 km — their
@@ -105,6 +109,8 @@ export class Trails {
   /** (Trail writes its points here.) */
   readonly data: Float32Array
   dirty = true
+  /** Every trail cut short: fading out between these distances behind its craft (m; far off: whole). */
+  readonly cut = { value: new THREE.Vector2(1e9, 2e9) }
   private readonly tex: THREE.DataTexture
   private readonly list: Trail[] = []
   private readonly meshes: THREE.Mesh[]
@@ -116,7 +122,7 @@ export class Trails {
     this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter
     this.tex.generateMipmaps = false
     this.tex.needsUpdate = true
-    const uniforms = { uPts: { value: this.tex } }
+    const uniforms = { uPts: { value: this.tex }, uCut: this.cut }
     this.meshes = [true, false].map((additive) => {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide,

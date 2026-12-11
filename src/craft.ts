@@ -428,24 +428,27 @@ export class Craft {
   readonly cone: THREE.Mesh
   private readonly coneMat: THREE.ShaderMaterial
 
-  private noseM = new Map<number, number>()
+  private noseM = new Map<number, [number, number]>()
   /** How far the nose is ahead of the root (m, z forward): the hull's furthest point, flames aside (per model). */
-  nose(): number {
+  nose(): number { return this.ends()[0] }
+  /** How far the tail is behind the root (m, negative): the hull's rearmost point, flames aside (per model). */
+  tail(): number { return this.ends()[1] }
+  private ends(): [number, number] {
     const got = this.noseM.get(this.model)
     if (got !== undefined) return got
     this.root.updateMatrixWorld(true)
     const inv = new THREE.Matrix4().copy(this.body.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3()
-    let z = 0
+    let z = 0, z0 = 0
     this.hi.traverse((o) => {
       const me = o as THREE.Mesh
       if (!me.isMesh || this.flames.includes(me) || !me.geometry) return
       const g = me.geometry; if (!g.boundingBox) g.computeBoundingBox()
       const b = g.boundingBox!; m.multiplyMatrices(inv, me.matrixWorld)
-      for (let i = 0; i < 8; i++) { v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(m); z = Math.max(z, v.z) }
+      for (let i = 0; i < 8; i++) { v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(m); z = Math.max(z, v.z); z0 = Math.min(z0, v.z) }
     })
-    z += this.body.position.z
-    this.noseM.set(this.model, z)
-    return z
+    const e: [number, number] = [z + this.body.position.z, z0 + this.body.position.z]
+    this.noseM.set(this.model, e)
+    return e
   }
 
   /** model: an index into MODELS. */

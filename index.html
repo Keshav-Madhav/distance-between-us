@@ -304,7 +304,15 @@
   /* (Bottom right: centred, it sat on the craft's trail in the overhead shot.) */
   #photo .g { position: absolute; bottom: calc(11vh + 26px); left: auto; right: 6vw; text-align: right; font-size: 30px; letter-spacing: 0.2em; color: #ffb070; text-shadow: 0 0 16px rgba(255,106,26,0.8); opacity: 0; transform: translateY(8px); transition: opacity 0.3s, transform 0.3s; }
   /* The photo itself: the moment the second craft is over the line the race stops — a shutter's flash over the still. */
-  #photo::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  /* (The flash in the picture only: over the bars too, they went grey — the critic, round 8.) */
+  #photo::after { content: ''; position: absolute; inset: 11vh 0; background: #fff; opacity: 0; pointer-events: none; }
+  /* The end: a dip to black, the results card coming up out of it. */
+  #photo::before { content: ''; position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 2; }
+  #photo.dip::before { opacity: 1; }
+  /* The print: the line's pixels over time, developed over the still. */
+  #photo .print { position: absolute; left: 50%; top: 50%; max-width: 88vw; max-height: 56vh; width: auto; height: auto; transform: translate(-50%, -50%) scale(1.04); opacity: 0; filter: brightness(1.7) contrast(0.85); box-shadow: 0 0 0 1px rgba(255,240,220,0.35), 0 18px 60px rgba(0,0,0,0.7); image-rendering: auto; }
+  #photo.print .print { opacity: 1; filter: none; transform: translate(-50%, -50%) scale(1); transition: opacity 0.45s, filter 1.1s ease-out, transform 1.1s cubic-bezier(.2,.8,.2,1); }
+  #photo.print .vline { opacity: 0; }
   #photo.snap::after { animation: phSnap 0.55s ease-out; }
   @keyframes phSnap { 0% { opacity: 0.8; } 100% { opacity: 0; } }
   /* Split screen (a pair far apart across the track): a dark seam down the middle, each half's craft named. */
@@ -657,7 +665,7 @@
 <!-- (Outside the HUD: when the camera goes cinematic the HUD fades to 0.3, and the whiteout with it.) -->
 <div id="snowveil"></div>
 <div id="sunveil"></div>
-<div id="photo"><div class="bar top"></div><div class="bar bot"></div><div class="line"></div><div class="t">PHOTO FINISH</div><div class="vline"></div><div class="sp"><span class="a"><b></b><i></i></span><span class="b"><b></b><i></i></span></div><div class="g"></div></div>
+<div id="photo"><div class="bar top"></div><div class="bar bot"></div><div class="line"></div><div class="t">PHOTO FINISH</div><div class="vline"></div><canvas class="print"></canvas><div class="sp"><span class="a"><b></b><i></i></span><span class="b"><b></b><i></i></span></div><div class="g"></div></div>
 <div id="hud" class="layer">
   <div id="frost"></div>
   <div id="reticle"></div>
