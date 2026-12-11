@@ -54,6 +54,16 @@
   #grip.danger, #grip.spin { animation: gblink 0.18s infinite; }
   #grip.danger span, #grip.spin span { color: #ff5a4a; }
   @keyframes gblink { 50% { opacity: 0.4; } }
+  /* An ORBIT race: the gauge is the HEAT — thicker, its track shading from cool to hot, a white tick where the heat is
+     heading (the next 8 s coasting on), blinking only in OVERHEAT (the user, 2026-12-11: "make the bar more clear for heat
+     and keep the heat cue smaller"). */
+  #grip.heat { height: 12px; background: linear-gradient(90deg, rgba(89,240,140,0.14), rgba(255,216,74,0.2) 45%, rgba(255,154,42,0.28) 72%, rgba(255,59,48,0.5)), linear-gradient(rgba(0,0,0,0.45), rgba(0,0,0,0.45)); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.3); }
+  #grip.heat b { left: 0; width: 3px; top: -5px; bottom: -5px; box-shadow: 0 0 6px #fff; transition: left 0.15s linear, opacity 0.2s; }
+  /* (On a dark chip: red on the planet's bright orange it could not be read.) */
+  #grip.heat span { top: -3px; font-size: 11px; letter-spacing: 0.22em; padding: 2px 7px; background: rgba(8,10,14,0.62); color: #fff; }
+  #grip.heat.danger span { color: #ff8a6a; }
+  #grip.heat.danger { animation: none; }
+  #grip.heat.over { animation: gblink 0.25s infinite; }
   /* (40 px over the grip gauge: on it, AFTERBURNER and RELEASE SHIFT covered the gauge and squeezed its label — the art critic.) */
   #burn { position: absolute; left: 50%; bottom: calc(23vh + 40px); transform: translateX(-50%); font-size: 13px; letter-spacing: 0.32em; font-weight: 700; color: #9fe8ff; text-shadow: 0 0 14px rgba(120,220,255,0.8); display: none; white-space: nowrap; padding: 6px 16px; border: 1px solid rgba(159,232,255,0.45); background: rgba(10,30,40,0.3); }
   #burn b { color: #fff; }

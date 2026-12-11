@@ -784,16 +784,20 @@ function crH(x: number, z: number, h: number): number {
 export const REENTRY = COURSE_ID === 'reentry'
 // (The low S-bends ±300: at ±500 a pilot looking far enough ahead to fly them steadily cut them.)
 const reBaseX = (z: number) => 900 * Math.sin((TAU * z) / 36000) + 300 * Math.sin((TAU * (z - 248000)) / 16000) * smooth(246000, 252000, z) * (1 - smooth(278000, 282000, z))
-// (10 km: the roll-out after the finish at its threshold, ~282.8 km.)
-export const RE = { z0: 282000, z1: 292000, half: 90, level: 0 }
-const RE_X0 = reBaseX(RE.z0), RE_DX = (reBaseX(RE.z1) - RE_X0) / (RE.z1 - RE.z0)
+// (10 km, centred on the finish at 281.5 km — 5 km to touch down on before it, 5 km of roll-out after: the user, 2026-12-11,
+//  "the runway should be placed so that the run is cut 50/50 by it". It began 500 m past the finish.)
+export const RE = { z0: 276500, z1: 286500, half: 90, level: 0 }
+// (Its centreline the same straight line as when it ran 282–292 km: the line's final approach onto it, its rings and the
+//  lines flown on it unchanged.)
+const RE_A0 = 282000, RE_A1 = 292000
+const RE_X0 = reBaseX(RE_A0), RE_DX = (reBaseX(RE_A1) - RE_X0) / (RE_A1 - RE_A0)
 /** The runway's centreline x at z. */
-export const reRunwayX = (z: number) => RE_X0 + (z - RE.z0) * RE_DX
+export const reRunwayX = (z: number) => RE_X0 + (z - RE_A0) * RE_DX
 /** The line: its sweeping curves, then onto the runway's centreline — straight for the last 5 km before it, a final
  *  approach to line up on (straight for 1.5 km, the field came in angled across it, up to 200 m off). */
 // (Eased onto it over ~8.5 km: blended in 3.5 km the line swung ~300 m sideways, and at Mach 10 a pilot slid 280 m wide of
 //  the finish arch.)
-export function reLineX(z: number): number { const k = smooth(RE.z0 - 13000, RE.z0 - 5000, z); return k <= 0 ? reBaseX(z) : reBaseX(z) * (1 - k) + reRunwayX(z) * k }
+export function reLineX(z: number): number { const k = smooth(RE_A0 - 13000, RE_A0 - 5000, z); return k <= 0 ? reBaseX(z) : reBaseX(z) * (1 - k) + reRunwayX(z) * k }
 function reH(x: number, z: number, h: number): number {
   if (z < RE.z0 - 600 || z > RE.z1 + 600) return h
   const w = smooth(RE.z0 - 600, RE.z0, z) * (1 - smooth(RE.z1, RE.z1 + 600, z)) * (1 - smooth(RE.half, RE.half + 250, Math.abs(x - reRunwayX(z))))
@@ -1046,7 +1050,7 @@ float crAddG(vec2 p, out float damp, out vec4 look, out float wall) {
   return add;
 }` : ''}
 ${REENTRY ? `// RE-ENTRY: the runway (terrain.ts reRunwayX, reH — the same).
-float reRunwayXG(float z) { return ${RE_X0.toFixed(3)} + (z - ${RE.z0.toFixed(1)}) * ${RE_DX.toExponential(6)}; }
+float reRunwayXG(float z) { return ${RE_X0.toFixed(3)} + (z - ${RE_A0.toFixed(1)}) * ${RE_DX.toExponential(6)}; }
 float reRunwayW(vec2 p) { return smoothstep(${(RE.z0 - 600).toFixed(1)}, ${RE.z0.toFixed(1)}, p.y) * (1.0 - smoothstep(${RE.z1.toFixed(1)}, ${(RE.z1 + 600).toFixed(1)}, p.y)) * (1.0 - smoothstep(${RE.half.toFixed(1)}, ${(RE.half + 250).toFixed(1)}, abs(p.x - reRunwayXG(p.y)))); }` : ''}
 ${BLACKI ? `// BLACK ICE: the lake (terrain.ts biLineX, biHalf, biLake, biRidges, biH — the same).
 float biLineXG(float z) { return ${BI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }

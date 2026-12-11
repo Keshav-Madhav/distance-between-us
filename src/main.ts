@@ -1341,6 +1341,10 @@ const REPAIR_LOOK = 1.5, REPAIR_BUILD = 1.5, HOME_N = 26
 /** Left alone, the repair comes by itself this long after the crash, in simulation time: ~3 s as you see it (the
  *  crash's slow-mo runs its first real second at about half a simulation second). The user's pick, 2026-11-28. */
 const REPAIR_AUTO = 2.3
+/** This repair's reassembly and when it starts by itself: RE-ENTRY's burn-up 1.5 s + 3.5 s, the pieces flying home the
+ *  whole way and you away the moment they land — 5 s, not 3 (burning up and repairing beat braking for the heat by 6 s:
+ *  the user, 2026-12-11, "respawn takes 5 seconds… animation supports so that user isn't repaired sitting waiting"). */
+let repairBuild = REPAIR_BUILD, repairAuto = REPAIR_AUTO
 // (Two clocks. The look before R works, and its hint, are real time: the crash's slow-mo must not stretch them.
 // Everything that moves the race — R taken, the repair by itself, the reassembly hold — is the simulation's, step
 // by step, with R a recorded input: a run with a crash replays exactly, and the sim-speed tests finish.)
@@ -1368,7 +1372,7 @@ function startRepair(): void {
   const me = race.racers[0]
   const mv = visuals.get(player)!, mc = mv.craft
   // The ship flies from the wreck as it was last drawn to the line.
-  mv.rep = { t: 0, dur: REPAIR_BUILD, pos: mc.root.position.clone(), rootQ: mc.root.quaternion.clone(), bodyQ: mc.body.quaternion.clone() }
+  mv.rep = { t: 0, dur: repairBuild, pos: mc.root.position.clone(), rootQ: mc.root.quaternion.clone(), bodyQ: mc.body.quaternion.clone() }
   const repFromPos = mv.rep.pos
   camBlendStart()
   repairDmg = Math.min(0.95, 0.4 + player.crashSev * 0.12 + (player.dead || player.hull <= 0 ? 0.15 : 0))
@@ -1414,12 +1418,12 @@ function stopRepair(): void {
 function repairStep(r: boolean): void {
   if (reassembleT >= 0) {
     reassembleT += STEP
-    if (reassembleT >= REPAIR_BUILD) { stopRepair(); sound.boostKick() }
+    if (reassembleT >= repairBuild) { stopRepair(); sound.boostKick() }
     return
   }
   if (!player.crashing && !race.racers[0].waitRepair) return
   repairSince += STEP
-  if (r || repairSince >= REPAIR_AUTO) startRepair()
+  if (r || repairSince >= repairAuto) startRepair()
 }
 /** The repair as seen, every frame: the look before R works (real time), its hint, the pieces flying home
  *  (between simulation steps, by `alpha`). */
@@ -1431,7 +1435,7 @@ function updateRepair(dt: number, alpha: number): void {
     if (repairLock <= 0 && !repairHinted) { repairHinted = true; flash(`${input.usingPad ? 'Y' : 'R'} · REPAIR`) }
     return
   }
-  const t = Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)
+  const t = Math.min(1, (reassembleT + alpha * STEP) / repairBuild)
   const mc = visuals.get(player)!.craft
   craterSink(1 - easeIO(t))
   for (let i = 0; i < HOME_N; i++) {
@@ -1485,6 +1489,8 @@ const NO_CONTROL: import('./player').Controls = { steer: 0, strafe: 0, boost: fa
 let wrongT = 0
 let offT = 0
 let heatAhead = false
+/** RE-ENTRY: the heat you would peak at coasting on for 8 s (race.heatPeak) — the gauge's white tick. */
+let heatPk = 0
 let wetOn = false, wetInT = 0, wetOutT = 0
 let fovMax = CFG.camera.fovMax
 let lcFovK = 0
@@ -1534,6 +1540,7 @@ const race = new Race(course, player, {
     }
     if (!mine) return
     repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
+    repairBuild = kind === 'heat' ? 3.5 : REPAIR_BUILD; repairAuto = kind === 'heat' ? REPAIR_LOOK : REPAIR_AUTO
     flash(kind === 'heat' ? 'BURNT UP' : 'WRECKED')
     hitstop = 0.09; slowmoT = 1.1; sound.slowmo(1)
     shake(1); damageFlash = 1; impactPulse = 1
@@ -1850,6 +1857,7 @@ race.racers.forEach((r, i) => {
     shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)
     sound.wreck(Math.min(1.5, sev), mine ? 0 : dist)
     if (!mine) return
+    repairBuild = REPAIR_BUILD; repairAuto = REPAIR_AUTO
     repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
     flash(destroyed ? 'DESTROYED' : 'WRECKED')
     hitstop = 0.09
@@ -5707,7 +5715,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   let rt = -1
   if (v.rep) {
     if (!isMe) { v.rep.t += dt; rt = Math.min(1, v.rep.t / v.rep.dur) }
-    else if (reassembleT >= 0) rt = Math.min(1, (reassembleT + alpha * STEP) / REPAIR_BUILD)
+    else if (reassembleT >= 0) rt = Math.min(1, (reassembleT + alpha * STEP) / repairBuild)
   }
   const repairing = rt >= 0
   const mend = repairing ? 1 - easeIO(rt) : 0
@@ -7130,8 +7138,13 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     const ht = player.dead ? 0 : flight.heat
     gg.style.opacity = '1'
     ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, ht).toFixed(3)})`
-    setCls(gg, flight.overheat || ht > 0.8 || heatAhead ? 'danger' : ht > 0.55 ? 'slide' : ht > 0.3 ? 'edge' : '')
-    setText(gg.querySelector('span')!, flight.overheat ? 'OVERHEAT' : heatAhead ? 'BRAKE · HEAT AHEAD' : ht > 0.8 ? 'HOT' : 'HEAT')
+    setCls(gg, 'heat ' + (flight.overheat ? 'danger over' : ht > 0.8 || heatAhead ? 'danger' : ht > 0.55 ? 'slide' : ht > 0.3 ? 'edge' : ''))
+    // (Where it is heading: a tick ahead of the fill, while it would climb.)
+    { const tk = gg.querySelector('b') as HTMLElement, show = course.def.air?.model && !player.dead && heatPk > ht + 0.03
+      tk.style.left = `${(Math.min(1, heatPk) * 100).toFixed(1)}%`; tk.style.opacity = show ? '1' : '0' }
+    // (Small, with the key: a banner and a bare "BRAKE" left the player burning up — the user, 2026-12-11.)
+    const bk = input.usingPad ? 'LT' : 'S'
+    setText(gg.querySelector('span')!, flight.overheat ? `OVERHEAT · HOLD ${bk}` : heatAhead ? (fc.brake ? 'KEEP BRAKING' : `HEAT AHEAD · HOLD ${bk}`) : ht > 0.8 ? 'HOT' : 'HEAT')
   } else if (IN_SYSTEM && sunHeat > 0.005) {
     // THE SYSTEM, near the star: the gauge is its HEAT — full, you burn up.
     gg.style.opacity = '1'
@@ -7296,6 +7309,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // air it's the heat you have: the autopilot never sees it.)
     if (course.def.air?.model) {
       const pk = race.state === 'racing' && !me.finished && !player.crashing ? race.heatPeak(me, 8) : 0
+      heatPk = pk
       const was = heatAhead
       heatAhead = heatAhead ? pk > 0.75 : pk > 0.9 && !fc.brake
       if (heatAhead && !was && warnT < 0.5) warn('HEAT AHEAD', 'BRAKE NOW · COASTING ON, YOU OVERHEAT')

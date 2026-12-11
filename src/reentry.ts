@@ -286,8 +286,11 @@ export class Airfield {
     // PAPI: four abreast left of the runway (x is the pilot's left) at the aiming point.
     this.papi0 = P.length / 3
     kind = 0
-    for (let k = 0; k < 4; k++) at(hw + 30 + k * 12, 470, 1, 1, 1)
-    this.papiAt.set(reRunwayX(z0 + 470) + hw + 48, RE.level + 1.5, z0 + 470)
+    // (At the glide's aiming point — course.ts: 2.5° onto 25 m over 282 km, so the ground at ~281.43 km, by the finish — not
+    //  470 m past the threshold: the runway now starts 5 km before the finish, and from there the glide read all white.)
+    const aimZ = 282000 - 25 / Math.tan((2.5 * Math.PI) / 180)
+    for (let k = 0; k < 4; k++) at(hw + 30 + k * 12, aimZ - z0, 1, 1, 1)
+    this.papiAt.set(reRunwayX(aimZ) + hw + 48, RE.level + 1.5, aimZ)
     this.pos = new Float32Array(P); this.col = new Float32Array(C)
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3))
     this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3))

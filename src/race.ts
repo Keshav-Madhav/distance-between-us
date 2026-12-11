@@ -1239,10 +1239,14 @@ export class Race {
     // (RE-ENTRY: at the speed of the air there — Mach 20 a few hundred metres over the mesas would hit the next one; and
     //  under the speed its heat holds even at, in the burn — at Mach 20 a repair at ring 8 overheated at once: the code critic.)
     const am = this.course.def.air?.model ?? null
+    // (Burnt up: back with the hull still hot, 0.7 — with nothing stored, a repair was a free reset of the heat, and burning up
+    //  beat braking for it by 6 s: the user, 2026-12-11.)
+    const burnt = !!am && f.lethal?.kind === 'heat'
     f.reset(c.x + c.tx * 600 + c.tz * off * (am ? Math.min(1, c.half / 2500) : 1), c.z + c.tz * 600 - c.tx * off * (am ? Math.min(1, c.half / 2500) : 1), Math.atan2(c.tx, c.tz), 0, am ? Math.min(20, am.throttle(c.y), 0.95 * Math.cbrt(ORBIT_F.cool / (ORBIT_F.heatK * Math.max(1e-9, am.heat(c.y)))) / MACH) : 20)
     f.pos.y = c.y; f.prev.copy(f.pos)
     f.orbitRules = true; f.airModel = am; f.hardHits = !!am
     f.ghost = 2.5
+    if (burnt) f.heat = 0.7
     f.syncTo(r.p)
     r.p.dead = false; r.p.hull = 100
     r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, c.i)

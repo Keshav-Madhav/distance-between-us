@@ -79,6 +79,7 @@ const TIPS: Tip[] = [
   { id: 'fault-crossing', where: 'faultline', text: 'The crossing: long lava flats. Hold it straight and flat out.', when: (c) => c.km > 43 && c.km < 47 },
   { id: 'flood-dry', where: 'flashflood', text: 'Water drags you. The high bank is dry — and it changes side every few km.', when: (c) => c.water > 0.1 && c.t > 3 },
   { id: 'lc-swamp', where: 'lostcity', text: 'Off the causeway is swamp, and it drags. Stay on the stone.', when: (c) => c.water > 0.1 },
+  { id: 'reentry-heat', where: 'reentry', text: 'The burn is ~80 km down. The HEAT bar\'s white tick is where your heat is heading: when it says HEAT AHEAD, hold S to brake.', when: (c) => c.t > 3 },
   { id: 'mist-in', where: 'mistriver', text: 'The mist hides the trees until they are close: the gate ribbons are the line, trust them.', when: (c) => c.t > 5 },
   { id: 'mist-towers', where: 'mistriver', text: 'Karst towers ahead: sheer rock walls on both sides of the linked bends.', when: (c) => c.km > 40 && c.km < 43 },
   { id: 'under-in', where: 'understory', text: 'Under the canopy the trunks are solid: hold the middle of the track.', when: (c) => c.t > 5 },

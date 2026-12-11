@@ -155,7 +155,9 @@ export const REENTRY_AIR: AirModel = {
   // (A gentler scale height than the drag's: the speed that holds even falls from Mach 25 at 100 km through 20 at 90 and 15 at
   //  80 to ~12 at 70 — at the orbit's own air it fell from 25 to 12 in 15 km and the whole field overheated for 7 s; held at
   //  1.3, gone by 35 km.)
-  heat: (y) => (y > 140000 ? 0 : Math.min(1.3, 1.15 * Math.exp(-(y - 70000) / 14800))) * sm01(35000, 60000, y),
+  // (×0.7: the speed that holds even ~13% higher, and over it the heat builds a third slower — going fast is fine for a
+  //  while, the field keeps more speed through the burn; burning up comes with real overspeed only: the user, 2026-12-11.)
+  heat: (y) => 0.7 * (y > 140000 ? 0 : Math.min(1.3, 1.15 * Math.exp(-(y - 70000) / 14800))) * sm01(35000, 60000, y),
   throttle: (y) => 9 + 21 * sm01(5000, 90000, y),
   burner: (y) => 12 + 30 * sm01(5000, 90000, y),
   groundBelow: 30000,
