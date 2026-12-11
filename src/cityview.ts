@@ -745,6 +745,9 @@ export class CityView {
   private readonly trees: Set
   /** Torii (the shrine hills' tunnels, the old town's great ones) and stone lanterns, drawn whole. */
   private readonly gates = new ModelSet(14000, toriiGeometry(), TORII_FS)
+  /** The photo finish's camera on the line: the torii and lanterns gone — orange pillars down a long lens, the finish's
+   *  hairline was lost among them (RAINLINE, BULLET: the critic). */
+  bare(on: boolean): void { this.gates.mesh.visible = !on; this.toros.mesh.visible = !on }
   private readonly toros = new ModelSet(9000, toroGeometry(), TORO_FS)
   private readonly wires = new WireSet(40000)
   private readonly uT = { value: 0 }

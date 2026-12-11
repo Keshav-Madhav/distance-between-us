@@ -292,11 +292,15 @@
      and then the gap — 4 decimals, or TIE. */
   /* (Gone at once: fading, the race HUD sat over the first shot for 0.3 s — the critic, round 4.) */
   body.photo #hud, body.photo #mini, body.photo #gaps, body.photo #pausebtn, body.photo #aval, body.photo #snowveil { opacity: 0 !important; transition: none !important; }
+  /* Black over everything as the photo finish hands over to the results: their camera's cut under it, then it lifts. */
+  #phblack { position: fixed; inset: 0; background: #000; z-index: 60; pointer-events: none; opacity: 0; transition: opacity 0.7s; }
+  #phblack.on { opacity: 1; transition: none; }
   /* The still behind the print (the freeze that tells, kept). */
   #photo .still { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
   #photo.still .still { opacity: 1; }
-  #photo { position: fixed; inset: 0; pointer-events: none; z-index: 40; opacity: 0; transition: opacity 0.35s; }
-  body.photo #photo { opacity: 1; }
+  /* (Out slowly: fading fast, the bright scene showed through before the results card came up — a pop.) */
+  #photo { position: fixed; inset: 0; pointer-events: none; z-index: 40; opacity: 0; transition: opacity 0.8s; }
+  body.photo #photo { opacity: 1; transition: opacity 0.35s; }
   #photo .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform 0.45s cubic-bezier(.2,.8,.2,1); }
   #photo .bar.top { top: 0; transform: translateY(-100%); } #photo .bar.bot { bottom: 0; transform: translateY(100%); }
   body.photo #photo .bar { transform: none; }
@@ -305,7 +309,8 @@
   #photo.cut .line { opacity: 1; }
   #photo .t { position: absolute; top: calc(5.5vh - 9px); left: 0; right: 0; text-align: center; font-size: 15px; letter-spacing: 0.6em; color: #fff3e6; text-shadow: 0 0 12px rgba(255,140,60,0.7); }
   /* (Bottom right: centred, it sat on the craft's trail in the overhead shot.) */
-  #photo .g { position: absolute; bottom: calc(11vh + 26px); left: auto; right: 6vw; text-align: right; font-size: 30px; letter-spacing: 0.2em; color: #ffb070; text-shadow: 0 0 16px rgba(255,106,26,0.8); opacity: 0; transform: translateY(8px); transition: opacity 0.3s, transform 0.3s; }
+  /* (In the bottom bar, off the picture: over it, it sat on the winner at the freeze — the critic.) */
+  #photo .g { position: absolute; bottom: calc(5.5vh - 22px); left: auto; right: 6vw; text-align: right; font-size: 30px; letter-spacing: 0.2em; color: #ffb070; text-shadow: 0 0 16px rgba(255,106,26,0.8); opacity: 0; transform: translateY(8px); transition: opacity 0.3s, transform 0.3s; }
   /* The photo itself: the moment the second craft is over the line the race stops — a shutter's flash over the still. */
   /* (The flash in the picture only: over the bars too, they went grey — the critic, round 8.) */
   #photo::after { content: ''; position: absolute; inset: 11vh 0; background: #fff; opacity: 0; pointer-events: none; }
@@ -319,7 +324,7 @@
   #photo .pwrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(1.03); opacity: 0; display: grid; transition: opacity 0.3s, transform 1.2s cubic-bezier(.2,.8,.2,1); }
   #photo .pwrap canvas { grid-area: 1 / 1; display: block; max-width: 94vw; max-height: 58vh; width: auto; height: auto; }
   /* (The gap under the print, not over its corner.) */
-  #photo.print .g { bottom: calc(11vh + 6px); }
+
   #photo .print { box-shadow: 0 0 0 1px rgba(255,240,220,0.4), 0 22px 70px rgba(0,0,0,0.8); clip-path: inset(0 0 0 100%); filter: brightness(1.6) contrast(0.85); }
   /* (Above the picture: under its clip-path's own layer they showed for half a second — the critic.) */
   #photo .plab { opacity: 0; transition: opacity 0.5s; position: relative; z-index: 2; }
@@ -347,7 +352,7 @@
   #photo .sp b { display: block; font-size: 24px; font-weight: 600; letter-spacing: 0.3em; }
   #photo .sp i { display: block; margin-top: 4px; font-style: normal; font-size: 15px; letter-spacing: 0.25em; color: #ffb070; font-variant-numeric: tabular-nums; }
   /* The line seen from its side (shot 2): upright. */
-  #photo .vline { position: absolute; top: 11vh; bottom: 11vh; width: 2px; margin-left: -1px; left: 50%; background: rgba(255,226,190,0.9); box-shadow: 0 0 0 1px rgba(0,0,0,0.45), 0 0 10px rgba(255,150,70,0.75); opacity: 0; transition: opacity 0.2s; }
+  #photo .vline { position: absolute; top: 11vh; bottom: 11vh; width: 2px; margin-left: -1px; left: 50%; background: rgba(255,250,240,0.95); box-shadow: 0 0 0 1px rgba(0,0,0,0.6), 0 0 12px rgba(255,120,40,0.85); opacity: 0; transition: opacity 0.2s; }
   #photo.vcut .vline { opacity: 1; }
   #photo .sp .a { left: 0; } #photo .sp .b { right: 0; }
   #photo .g.on { opacity: 1; transform: none; } #photo .g { z-index: 1; } #photo .g small { display: block; margin-top: 6px; font-size: 12px; letter-spacing: 0.4em; color: #fff3e6; }
@@ -689,7 +694,7 @@
 <!-- (Outside the HUD: when the camera goes cinematic the HUD fades to 0.3, and the whiteout with it.) -->
 <div id="snowveil"></div>
 <div id="sunveil"></div>
-<div id="photo"><canvas class="still"></canvas><div class="bar top"></div><div class="bar bot"></div><div class="line"></div><div class="t">PHOTO FINISH</div><div class="vline"></div><div class="shade"></div><div class="pwrap"><canvas class="print"></canvas><canvas class="plab"></canvas></div><div class="lanes"><span class="a"></span><span class="b"></span></div><div class="sp"><span class="a"><b></b><i></i></span><span class="b"><b></b><i></i></span></div><div class="g"></div></div>
+<div id="phblack"></div><div id="photo"><canvas class="still"></canvas><div class="bar top"></div><div class="bar bot"></div><div class="line"></div><div class="t">PHOTO FINISH</div><div class="vline"></div><div class="shade"></div><div class="pwrap"><canvas class="print"></canvas><canvas class="plab"></canvas></div><div class="lanes"><span class="a"></span><span class="b"></span></div><div class="sp"><span class="a"><b></b><i></i></span><span class="b"><b></b><i></i></span></div><div class="g"></div></div>
 <div id="hud" class="layer">
   <div id="frost"></div>
   <div id="reticle"></div>

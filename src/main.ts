@@ -1600,6 +1600,9 @@ function photoEnd(): void {
   photo.scan = []; photo.scanning = false
   post.split = null; NEAR_FADE.value = 0; course.gatesBare(0); trails.cut.value.set(1e9, 2e9)
   photoLayers(false); PHOTO_CLEAR.r.set(0, 0, 0, 0)
+  trails.group.visible = true
+  if (rain) camera.layers.enable(7)
+  world.city?.bare(false)
   camera.clearViewOffset()
   if (photo.fov0) { camera.fov = photo.fov0; camera.aspect = photo.asp0; camera.updateProjectionMatrix() }
   camera.up.set(0, 1, 0)
@@ -3905,7 +3908,9 @@ function photoScale(realDt: number): number {
     if (photo.pr >= 0) {
       photo.pr += realDt
       if (photo.pr > 3.1 && photo.dip < 0) { photo.dip = 0; $('#photo').classList.add('dip') }
-      if (photo.dip >= 0 && (photo.dip += realDt) > 0.35) { photoEnd(); resultsGo?.(); return 1 }
+      // (The results card and its camera come up under the black, held a moment, then it lifts — lifted at once, the
+      //  card faded in over the finish shot and cut to its own camera half-way: the critic.)
+      if (photo.dip >= 0 && (photo.dip += realDt) > 0.35) { holdBlack(0.4); photoEnd(); resultsGo?.(); return 1 }
       sound.slowmo(1); return 0
     }
   }
@@ -4008,7 +4013,9 @@ function showPrint(): void {
   // The labels' layer: the judge's lines at each nose, name and time; the break and the time across it.
   const q = lab.getContext('2d')!
   q.clearRect(0, 0, Wp, Hc)
-  const fs = Math.max(12, Math.round(Hc * 0.055))
+  // (A steady size on screen whatever the print's scale — the single camera's prints had them ~8 px tall.)
+  const shown = Math.min((0.94 * innerWidth) / Wp, (0.58 * innerHeight) / Hc) * devicePixelRatio
+  const fs = Math.max(10, Math.round(15 / Math.max(0.05, shown)))
   q.font = `600 ${fs}px ${getComputedStyle(document.body).fontFamily}`
   q.textBaseline = 'top'
   const name = photo.ghost ? 'YOUR BEST' : photo.who!.name
@@ -4021,27 +4028,38 @@ function showPrint(): void {
   // them whenever the leader's strip was the lower — the critic).
   const rowY = (r: number) => Hc - 1 - (r * H - y0)
   const yMe = rowY(photo.rowA >= 0 ? photo.rowA : 0.5), yIt = rowY(photo.rowB >= 0 ? photo.rowB : 0.5)
+  const placed: [number, number, number][] = []
   for (const [t, who, yc] of [[tL, tMe <= tIt ? 'YOU' : name, tMe <= tIt ? yMe : yIt], [tT, tMe <= tIt ? name : 'YOU', tMe <= tIt ? yIt : yMe]] as const) {
     const x = xAt(t)
     q.fillStyle = 'rgba(255, 176, 112, 0.95)'; q.fillRect(Math.round(x), 0, Math.max(2, Math.round(fs / 8)), Hc)
     const label = `${who}  ${fmtLap4(t)}`, w = q.measureText(label).width
     const lx = flip ? Math.max(8, Math.min(Wp - w - 8, x - w - 8)) : Math.min(Wp - w - 8, Math.max(8, x + 8))
-    const ly = THREE.MathUtils.clamp(yc - fs * 2.6, 6, Hc - fs - 8)
+    let ly = THREE.MathUtils.clamp(yc - fs * 2.6, 6, Hc - fs - 8)
+    // (Apart from the first's: at a near tie the second sat on it, a judge's line through it.)
+    if (placed.some(([px, py, pw]) => lx < px + pw + 10 && px < lx + w + 10 && Math.abs(py - ly) < fs * 1.6)) ly = ly > Hc / 2 ? ly - fs * 2.2 : ly + fs * 2.2
+    placed.push([lx, ly, w])
     q.fillStyle = 'rgba(0, 0, 0, 0.6)'; q.fillRect(lx - 5, ly - 4, w + 10, fs + 8)
     q.fillStyle = '#fff3e6'; q.fillText(label, lx, ly)
   }
   if (broken) {
     const bx = flip ? Wp - (widths[0] + BR / 2) : widths[0] + BR / 2
+    // (The break's marks short, its figure in the clear above them: across the middle, the strips' seam struck it through.)
     q.fillStyle = 'rgba(255, 240, 220, 0.5)'
-    for (const dx of [-BR * 0.18, BR * 0.18]) { q.save(); q.translate(bx + dx, Hc / 2); q.rotate(0.35); q.fillRect(-1, -Hc * 0.42, 2, Hc * 0.84); q.restore() }
+    for (const dx of [-BR * 0.18, BR * 0.18]) { q.save(); q.translate(bx + dx, Hc * 0.62); q.rotate(0.35); q.fillRect(-1, -Hc * 0.16, 2, Hc * 0.32); q.restore() }
     const txt = `${((tT - tL) * 1000).toFixed(1)} MS`, w = q.measureText(txt).width
-    q.fillStyle = 'rgba(0, 0, 0, 0.7)'; q.fillRect(bx - w / 2 - 6, Hc / 2 - fs / 2 - 4, w + 12, fs + 8)
-    q.fillStyle = '#ffb070'; q.fillText(txt, bx - w / 2, Hc / 2 - fs / 2)
+    q.fillStyle = 'rgba(0, 0, 0, 0.78)'; q.fillRect(bx - w / 2 - 6, Hc * 0.22 - 4, w + 12, fs + 8)
+    q.fillStyle = '#ffb070'; q.fillText(txt, bx - w / 2, Hc * 0.22)
   }
   $('#photo').classList.add('print')
   // (In order: the picture develops right to left, then its judge's lines and times, then the gap.)
   setTimeout(() => { if (photo.on) $('#photo').classList.add('dev') }, 950)
   setTimeout(() => { if (photo.on) $('#photo .g').classList.add('on') }, 1400)
+}
+/** A black over everything (the results card too) for `s` seconds, then lifting: the cut to the results' camera under it. */
+function holdBlack(s: number): void {
+  const el = $('#phblack')
+  el.classList.add('on')
+  setTimeout(() => el.classList.remove('on'), s * 1000)
 }
 /** One of the photo finish's clear segments (lod.ts PHOTO_CLEAR): props within r m of (ax, az)-(bx, bz) not drawn. */
 function photoClear(i: number, ax: number, az: number, bx: number, bz: number, r: number): void {
@@ -4122,7 +4140,13 @@ function planLine(c: { x: number; z: number; tx: number; tz: number; half: numbe
   at(0, photo.mid, _phW); photo.shC.set(_phW.x, baseY, _phW.z); photo.shF.set(-sd * nx, 0, -sd * nz)
   // (Other gates' posts gone — kilometres off down the long lens they stood behind the crossing; the finish's own too
   //  when a craft crosses near or beside its edge — rivals may — or a camera is out past one.)
-  course.gatesBare(Math.max(Math.abs(hi), Math.abs(lo), Math.abs(lcMain)) > c.half - 25 ? 2 : 1)
+  // (All of them: DRAG's finish post stood on the line in front, blacking out most of the print.)
+  course.gatesBare(2)
+  // (Stacked: the trails off — drawn together, one craft's plume flew through the other's strip, printed as a headless
+  //  flame bar; rain off — its near streaks were grey slabs in the print, FLASH FLOOD.)
+  if (stack) trails.group.visible = false
+  camera.layers.disable(7)
+  world.city?.bare(true)
 }
 const _plan2: number[] = [], _plan3: number[] = []
 /** Eases a line camera's plan toward a new one (place, aim, lens; the line's place across and the aspect kept). */
@@ -4191,7 +4215,12 @@ function photoCam(): void {
       const offOf = (P: THREE.Vector3, i: number) => { const [tx, tz] = course.tangent(i); return (P.x - course.px[i]) * tz - (P.z - course.pz[i]) * tx }
       const iA = me.idx, iB = photo.ghost ? me.idx : photo.who!.idx
       const oA = offOf(_phA, iA), oB = offOf(_phB, iB)
-      photo.split = Math.abs(oA - oB) > 44 ? 1 : 0
+      // (Up and down counts too: DRAG's pair, one high, one low, in one frame lost both off its edges. And where they
+      //  will be at the line, their ways across carried on: LANTERN's pair, together at the start, far apart there.)
+      const across = (P: THREE.Vector3, p: Player) => { const vt = p.vel.x * c.tx + p.vel.z * c.tz, vn = p.vel.x * nx + p.vel.z * nz, sNow = (P.x - c.x) * c.tx + (P.z - c.z) * c.tz; return vt > 50 ? THREE.MathUtils.clamp((vn / vt) * -sNow, -80, 80) : 0 }
+      const pB = photo.ghost ? me.p : photo.who!.p
+      const sepLine = Math.abs(oA + across(_phA, me.p) - (oB + across(_phB, pB)))
+      photo.split = Math.max(Math.hypot(oA - oB, _phA.y - _phB.y), sepLine) > 44 ? 1 : 0
       photo.h1 = [-1e9, -1e9]
       // (Which half is whose, once: decided each frame, a pair crossing over swapped halves mid-shot.)
       photo.meLeft = oA < oB
@@ -4233,9 +4262,10 @@ function photoCam(): void {
       photo.h1[k] = Math.max(photo.h1[k], y); cam.position.y = photo.split ? Math.max(photo.h1[0], photo.h1[1]) : photo.h1[k]
       cam.up.set(0, 1, 0); cam.lookAt(P.x, P.y + 0.8, P.z)
       const d = Math.max(20, cam.position.distanceTo(P))
-      // (The zoom: the pair — or its one craft — held across about two thirds of the frame.)
-      const hf = 2 * Math.atan((half + 9) / d)
-      cam.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / asp)), 3, 58)
+      // (The zoom: the pair — or its one craft — held across about two thirds of the frame; and up and down, DRAG's
+      //  pair one high, one low: framed across alone, the high one left the frame.)
+      const hf = 2 * Math.atan((half + 9) / d), vh = half > 0 ? Math.abs(_phA.y - _phB.y) / 2 + 6 : 0
+      cam.fov = THREE.MathUtils.clamp(Math.max(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / asp)), THREE.MathUtils.radToDeg(2 * Math.atan(vh / 0.78 / d))), 3, 58)
       cam.aspect = asp; cam.updateProjectionMatrix()
     }
     // Its sightlines clear: no prop within ~16 m of the way from each camera 160 m toward its craft (trees, stumps and
@@ -4254,7 +4284,14 @@ function photoCam(): void {
       const dL = Math.max(0, -(leftIsA ? sA : sB)), dR = Math.max(0, -(leftIsA ? sB : sA))
       // (The one ahead marked: each held the same size, nothing else said who leads — the critic, round 11.)
       $('#photo .sp .a i').textContent = `${dL.toFixed(0)} M${dL < dR - 0.5 ? ' · AHEAD' : ''}`; $('#photo .sp .b i').textContent = `${dR.toFixed(0)} M${dR < dL - 0.5 ? ' · AHEAD' : ''}`
-    } else { head(camera, photo.c1[2], _phM, sep * 0.5, asp0); clearTo(0, camera, _phA); clearTo(1, camera, _phB) }
+    } else {
+      // (A pair in one lane, one behind the other: from off to the side, so the one behind shows — from between them
+      //  UNDERSTORY's rival sat hidden behind you the whole shot.)
+      const lane = Math.abs(photo.c1[0] - photo.c1[1]) < 12
+      head(camera, photo.c1[2] + (lane ? (photo.c1[0] >= photo.c1[1] ? 1 : -1) * 22 : 0), _phM, sep * 0.5 + (lane ? 10 : 0), asp0)
+      if (lane) { camera.position.y += 8; camera.lookAt(_phM.x, _phM.y + 0.8, _phM.z) }
+      clearTo(0, camera, _phA); clearTo(1, camera, _phB)
+    }
     return
   }
   if (post.split && !photo.stack) { post.split = null; $('#photo').classList.remove('split') }
