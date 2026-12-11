@@ -1481,14 +1481,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float mk = smoothstep(${(CF.base - 150).toFixed(1)}, ${(CF.base + 250).toFixed(1)}, vW.y);
           float hk = smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 140).toFixed(1)}, vW.y);
           if (mk > 0.0) {
-            float tu = fbmT(p * 0.045 + 3.0), cu = smoothstep(0.52, 0.68, fbmT(p * 0.011 + 9.0));
+            // (The moss cushions soft and on the flats: hard-edged ~90 m blotches read as camouflage print from above — round 6.)
+            float tu = fbmT(p * 0.045 + 3.0), cu = smoothstep(0.42, 0.82, fbmT(p * 0.011 + 9.0)) * smoothstep(0.96, 0.99, n.y);
             // (Lit cushions, brighter than round 1's: under the cloud's grey the moss read as asphalt — the art critic.)
             vec3 moss = mix(vec3(0.1, 0.17, 0.06), vec3(0.17, 0.26, 0.08), tu);
             // (Olive moor and tawny tussock in patches, lichen-grey tors breaking through: tan and sand-rippled, the ridge over the
             //  cloud read as a desert dune — round 2.)
             float pt = smoothstep(0.38, 0.62, fbmT(p * 0.0025 + 2.0));
             vec3 turf = mix(mix(vec3(0.45, 0.38, 0.18), vec3(0.3, 0.34, 0.16), pt), mix(vec3(0.34, 0.3, 0.14), vec3(0.22, 0.27, 0.12), pt), tu);
-            turf = mix(turf, vec3(0.14, 0.22, 0.08), cu * 0.6);
+            turf = mix(turf, vec3(0.14, 0.22, 0.08), cu * 0.35);
+            // Tussock gold on the slopes facing the sun: tone that follows the land's form.
+            turf = mix(turf, vec3(0.50, 0.42, 0.20), 0.35 * smoothstep(0.0, 0.25, dot(n, SUN_DIR)));
             float tor = smoothstep(0.66, 0.74, fbmT(p * 0.006 + 11.0)) * smoothstep(0.995, 0.93, n.y);
             turf = mix(turf, vec3(0.5, 0.52, 0.5) * (0.8 + 0.3 * tu), max(smoothstep(0.78, 0.6, n.y), tor));
             alb = mix(alb, moss, mk * (1.0 - hk) * 0.75);
@@ -2037,9 +2040,28 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         //  as a black ink blot in the white, median 67 against the sea's 200 — the art critic, round 5.) And brightest at the
         //  waterline, fading up the slope: a sunlit cloud sea lights the land standing in it from below.
         { float sTop = ${CF.ceil.toFixed(1)} - 60.0 * cfDropK(vW.z);
-          col += alb * vec3(0.95, 0.86, 0.74) * 0.32 * smoothstep(sTop - 20.0, sTop + 120.0, vW.y) * (0.75 + 0.25 * (1.0 - n.y));
-          float kb = smoothstep(sTop - 30.0, sTop + 5.0, vW.y) * (1.0 - smoothstep(sTop, sTop + 450.0, vW.y));
-          col += alb * vec3(0.85, 0.82, 0.84) * (0.55 + 0.45 * (1.0 - n.y)) * kb; }
+          // (An albedo floor: LOW skips the albedo's brightening, and the same light lifted its darker ground half as much —
+          //  the ridge a dark lens there still, median 50 against HIGH's 97: round 6.)
+          vec3 albB = max(alb, vec3(0.17, 0.18, 0.10));
+          col += albB * vec3(0.95, 0.86, 0.74) * 0.32 * smoothstep(sTop - 20.0, sTop + 120.0, vW.y) * (0.75 + 0.25 * (1.0 - n.y));
+          // (From the real waterline: within ~500 m of the line, outside the col, the sea is held under any ground within ~45 m
+          //  of it (cfCloudSea), so there the land comes out ~35 m under the sea's mean top — measured from the mean, neither
+          //  this light nor the tongues reached the landing ridge at all.)
+          float klW = (1.0 - smoothstep(300.0, 500.0, abs(vW.x - cfLineXG(vW.z)))) * (1.0 - smoothstep(57300.0, 57700.0, vW.z) * (1.0 - smoothstep(59300.0, 59700.0, vW.z)));
+          float wl = sTop - 35.0 * klW;
+          float kb = smoothstep(wl - 30.0, wl + 5.0, vW.y) * (1.0 - smoothstep(wl, wl + 450.0, vW.y));
+          col += albB * vec3(0.95, 0.91, 0.93) * (0.55 + 0.45 * (1.0 - n.y)) * kb;
+          // Round the landing ridge, cloud lapping up its lower flank in tongues, painted on the land per pixel: most of the
+          // waterline covered, only the noise's peaks reaching ~45 m up, thinner over the racing line. (A clean-cut shore was a
+          // dark puck on a bright sea and, at 2.6 km/s, a slam; draped as a skin of the sea's own mesh, its 35–110 m triangles
+          // cut through the flank in a stair-stepped pale ring — round 6.)
+          float ovr = vW.y - wl, zKt = smoothstep(58600.0, 58900.0, vW.z) * (1.0 - smoothstep(60500.0, 61000.0, vW.z));
+          if (zKt > 0.0 && ovr > -15.0 && ovr < 45.0) {
+            float tq = fbmT(vW.xz * 0.0055 + 2.1) * 0.7 + fbmT(vW.xz * 0.021 + 5.3) * 0.3;
+            float thr = mix(0.78, 0.30, 1.0 - smoothstep(0.0, 45.0, ovr));
+            float tg = smoothstep(thr - 0.05, thr + 0.05, tq) * zKt * mix(0.7, 1.0, smoothstep(10.0, 25.0, abs(vW.x - cfLineXG(vW.z))));
+            col = mix(col, vec3(0.92, 0.87, 0.78), tg);
+          } }
         #endif
         #ifdef BIOME_ICE
         // Snow is lit by the whole sky more than by the low sun; the ice mirrors the sky and aurora.
@@ -3003,7 +3025,8 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         // (Round the col the heaps come within ~0.7–2 km of the line: the reveal's sea is almost all within 2.5 km, and its
         //  horizon had no towers in it — round 5.)
         float colH = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
-        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * mix(smoothstep(1300.0, 3200.0, dl), smoothstep(700.0, 2000.0, dl), colH);
+        // (Lumped by heap-sized domes: one smooth swell, close up the col's heaps read as sand dunes — round 6.)
+        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * mix(smoothstep(1300.0, 3200.0, dl), smoothstep(700.0, 2000.0, dl), colH) * (0.8 + 0.4 * fbmT(q * 0.0018 + 9.0));
         float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
         return h - 60.0 * drop;
       }
@@ -3034,6 +3057,7 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         //  a 100–270 m grey smudge round a dark lens — round 5.)
         vShore = smoothstep(0.0, 2.0 + 2.0 * fbmT(w.xz * 0.004 + 1.3), w.y - gh);
         vSh = w.y - gh;
+
         vW = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
@@ -3062,7 +3086,8 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         // (Round the col the heaps come within ~0.7–2 km of the line: the reveal's sea is almost all within 2.5 km, and its
         //  horizon had no towers in it — round 5.)
         float colH = smoothstep(57500.0, 57800.0, q.y) * (1.0 - smoothstep(59600.0, 60000.0, q.y));
-        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * mix(smoothstep(1300.0, 3200.0, dl), smoothstep(700.0, 2000.0, dl), colH);
+        // (Lumped by heap-sized domes: one smooth swell, close up the col's heaps read as sand dunes — round 6.)
+        h += 380.0 * smoothstep(0.52, 0.7, fbmT(q * 0.00021 + 5.0)) * mix(smoothstep(1300.0, 3200.0, dl), smoothstep(700.0, 2000.0, dl), colH) * (0.8 + 0.4 * fbmT(q * 0.0018 + 9.0));
         float drop = smoothstep(57700.0, 58300.0, q.y) * (1.0 - smoothstep(61500.0, 62500.0, q.y));
         return h - 60.0 * drop;
       }
@@ -3131,8 +3156,11 @@ function cfCloudSea(cloudOff: { value: THREE.Vector2 }, detail?: { value: number
         col += vec3(0.55, 0.28, 0.08) * pow(max(dot(n, SUN_DIR), 0.0), 2.0) * 0.25 * lit;
         // (Fine turrets on the near sea, gold-tipped.)
         col *= 0.9 + 0.16 * fbmT(m * 0.0009 + 7.0) + (uSeaQ > 0.25 ? 0.1 * (fbmT(m * 0.011 + 4.0) - 0.5) * (1.0 - smoothstep(800.0, 4000.0, r)) : 0.0);
+        // A silver-gold rim on the faces grazing toward the sun: a heap's outline is what sells it as cloud.
+        col += vec3(0.20, 0.15, 0.08) * pow(1.0 - max(dot(n, -vd), 0.0), 3.0) * smoothstep(0.0, 0.5, dot(vd, SUN_DIR)) * lit;
         // The collar: cloud piled bright against the land.
         col = mix(col, vec3(0.97, 0.93, 0.86), 0.3 * (1.0 - smoothstep(2.0, 25.0, vSh)));
+
         col = min(col, vec3(1.0));
         col = mix(col, applyFog(col, vW), 0.08 + 0.72 * smoothstep(12000.0, 40000.0, r));
         // (Only once you are out of its top: from inside or under it the slab's own fog is the cloud.)

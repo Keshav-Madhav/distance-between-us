@@ -2476,6 +2476,52 @@ const cfWisps = CFOREST ? (() => {
   return { m, mat }
 })() : null
 if (cfWisps) scene.add(cfWisps.m)
+// And streamers: 48 thin ribbons of cloud, 25–45 m long and 3–6 m tall, laid along the course 22–60 m to either side and
+// 6–30 m up, wrapping ahead in a 320 m run round the camera — they slide past at the sides, never over the lens. (Billboard
+// wisps that grow in view either veiled the screen or, capped, were gone: nothing streamed past in the white — round 6.)
+const cfStreaks = CFOREST ? (() => {
+  const N = 48, g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3))
+  g.setIndex([0, 1, 2, 2, 1, 3])
+  let sd = 5521
+  const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
+  const a = new Float32Array(N * 4)
+  for (let k = 0; k < N; k++) { a[k * 4] = (k % 2) + 0.5 * rnd() * 0.999; a[k * 4 + 1] = rnd(); a[k * 4 + 2] = rnd(); a[k * 4 + 3] = rnd() }
+  g.setAttribute('aS', new THREE.InstancedBufferAttribute(a, 4))
+  g.instanceCount = N
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTop: { value: CF.ceil }, ...WORLD_FADE, ...MOUND_U },
+    vertexShader: /* glsl */ `
+      ${WORLD_GLSL}
+      attribute vec4 aS; uniform float uTop; varying vec2 vQ; varying float vA; varying float vY;
+      void main() {
+        // (By world z, wrapping in a 320 m run from 20 m behind to 300 m ahead; across, by the camera.)
+        float side = aS.x < 1.0 ? -1.0 : 1.0, lat = side * (22.0 + 38.0 * fract(aS.x));
+        float dz = fract(aS.z - cameraPosition.z / 320.0) * 320.0 - 20.0;
+        vec3 c = vec3(cameraPosition.x + lat, 0.0, cameraPosition.z + dz);
+        c.y = groundH(c.xz) + 6.0 + 24.0 * aS.y;
+        float L = 25.0 + 20.0 * aS.w, H = 3.0 + 3.0 * fract(aS.w * 7.3);
+        vec3 w = c + vec3(0.0, 0.0, 1.0) * position.x * L * 0.5 + vec3(0.0, 1.0, 0.0) * position.y * H * 0.5;
+        float inS = smoothstep(${CF.base.toFixed(1)}, ${(CF.base + 60).toFixed(1)}, c.y) * (1.0 - smoothstep(uTop - 120.0, uTop, c.y)) * (1.0 - smoothstep(uTop - 60.0, uTop - 5.0, cameraPosition.y));
+        float d = length(c - cameraPosition);
+        vA = inS * (1.0 - smoothstep(220.0, 300.0, dz)) * smoothstep(-15.0, 20.0, dz) * (0.22 + 0.1 * fract(aS.w * 3.1));
+        vQ = position.xy; vY = smoothstep(${CF.base.toFixed(1)}, ${CF.ceil.toFixed(1)}, c.y);
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vQ; varying float vA; varying float vY;
+      void main() {
+        float a = vA * exp(-4.0 * abs(vQ.x) * abs(vQ.x)) * exp(-3.0 * vQ.y * vQ.y) * (1.0 - smoothstep(0.85, 1.0, abs(vQ.x))) * (1.0 - smoothstep(0.7, 1.0, abs(vQ.y)));
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(mix(vec3(0.52, 0.54, 0.56), vec3(0.9, 0.9, 0.88), vY), a);
+      }`,
+  })
+  const m = new THREE.Mesh(g, mat)
+  m.frustumCulled = false; m.renderOrder = 4
+  return { m, mat }
+})() : null
+if (cfStreaks) scene.add(cfStreaks.m)
 // (And its snags leaning in over the corridor in the cloud — src/cfsnags.ts.)
 const cfSnagMesh = CFOREST ? cfSnags(course) : null
 if (cfSnagMesh) scene.add(cfSnagMesh)
@@ -6254,6 +6300,7 @@ function frame(now: number): void {
     const cz = camera.position.z, sm = THREE.MathUtils.smoothstep
     cfWisps.mat.uniforms.uTop.value = CF.ceil + 70 * sm(cz, 54000, 55600) * (1 - sm(cz, 57050, 57650)) - 60 * sm(cz, 57700, 58300) * (1 - sm(cz, 61500, 62500))
     cfWisps.m.visible = camera.position.y > CF.base - 80 && camera.position.y < cfWisps.mat.uniforms.uTop.value
+    if (cfStreaks) { cfStreaks.mat.uniforms.uTop.value = cfWisps.mat.uniforms.uTop.value; cfStreaks.m.visible = cfWisps.m.visible }
     if (cfBeacons) { cfBeacons.mat.uniforms.uTop.value = cfWisps.mat.uniforms.uTop.value; cfBeacons.mat.uniforms.uPI.value = race.racers[0]?.idx ?? 0 }
   }
   if (cfGlow) {
