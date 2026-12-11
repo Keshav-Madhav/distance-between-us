@@ -8,7 +8,7 @@
 // and it is one draw call per kind. Props grow in at the edge of the grid (no popping) and stay out of
 // rivers and lava.
 import * as THREE from 'three'
-import { refined, swapLater } from './lod'
+import { refined, swapLater, PHOTO_CLEAR } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
 import { BIOME, CF, CFOREST, CRATER_U, DAYK, GI, GIANTS, MOUND_U, MOUNTAIN_PAGE, SU, SULPH, TERRAIN_GLSL } from './terrain'
@@ -395,6 +395,7 @@ export class Scatter {
       s.uniforms.uNearR = this.nearR
       s.uniforms.tTrack = this.track.tTrack; s.uniforms.uTrackBox = this.track.uTrackBox; s.uniforms.uTrackOn = this.track.uTrackOn; s.uniforms.uNearAdd = this.nearAdd
       s.uniforms.uScatOn = this.on
+      s.uniforms.uPhClr = { value: PHOTO_CLEAR.seg }; s.uniforms.uPhClrR = { value: PHOTO_CLEAR.r }
       Object.assign(s.uniforms, kU)
       Object.assign(s.uniforms, MOUND_U)
       s.uniforms.uCrater = CRATER_U.uCrater
@@ -416,7 +417,21 @@ uniform vec4 uCrater;
 ${this.tex ? 'uniform highp sampler2D tScatP;' : ''}
 float scHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y); }
-vec3 scPos; float scS; float scA; float scT;`
+vec3 scPos; float scS; float scA; float scT;
+uniform vec4 uPhClr[4]; uniform vec4 uPhClrR;
+// (The photo finish's clear ground: lod.ts PHOTO_CLEAR.)
+float scClear(vec2 p) {
+  if (max(max(uPhClrR.x, uPhClrR.y), max(uPhClrR.z, uPhClrR.w)) <= 0.0) return 1.0;
+  float k = 1.0;
+  for (int i = 0; i < 4; i++) {
+    float r = uPhClrR[i];
+    if (r <= 0.0) continue;
+    vec2 a = uPhClr[i].xy, ab = uPhClr[i].zw - a;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    k *= step(r, length(p - a - ab * t));
+  }
+  return k;
+}`
       const place = `{
         float cellM = uK1.x, sd = uK1.y;
         vec2 c0 = floor(uScatC / cellM);
@@ -497,6 +512,7 @@ vec3 scPos; float scS; float scA; float scT;`
         // (Not right at the lens; giants and flags further off at speed.)
         float nearD = uK2.w + uK4.y * uNearAdd;
         scS *= smoothstep(nearD, nearD + 16.0, distance(scPos, cameraPosition));
+        scS *= scClear(scPos.xz);
       }`
       // The placement pass's result for this cell (place): where, and how big before the field's edge, the near
       // ring and the lens are applied — those are this mesh's own.
@@ -513,6 +529,7 @@ vec3 scPos; float scS; float scA; float scT;`
         scPos = P.xyz;
         float nearD = uK2.w + uK4.y * uNearAdd;
         scS *= smoothstep(nearD, nearD + 16.0, distance(scPos, cameraPosition));
+        scS *= scClear(scPos.xz);
       }`
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\n${head}`)

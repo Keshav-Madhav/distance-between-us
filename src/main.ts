@@ -16,6 +16,7 @@ import { LAND_VETO, PROP_REACH, World, prebuildLand } from './world'
 import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE, NEAR_FADE } from './particles'
+import { PHOTO_CLEAR } from './lod'
 import { Trail, Trails } from './trails'
 import { LAUNCH, Player } from './player'
 import { Combat } from './combat'
@@ -1558,23 +1559,47 @@ const photo = {
   tLead: -1e9, tTrail: -1e9,
   /** The print (shot 2): the column of pixels on the line, every frame drawn, with its moment; where on screen it is;
    *  each craft's row there; then the print shown (s held) and the dip to black (s). */
-  scan: [] as { t: number; px: Uint8Array }[], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1,
+  scan: [] as { t: number; px: Uint8Array }[], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1, wantStill: false,
   /** Shot 1: split (each half its own craft), you on the left, its cameras' places; shot 2: its camera's place. */
   split: -1, meLeft: true, c1: [0, 0, 0, 0] as number[], h1: [-1e9, -1e9], b1: [0, 0, 0, 1] as [number, number, number, number], lc: 0, mid: 0, side: 1, c2: [0, 0, 0, 0, 0, 0, 0, 0.5, 1] as number[], c3: [0, 0, 0, 0, 0, 0, 0, 0.5, 2] as number[], stack: false, nearIsA: true, baseY: 0, D: 110,
   /** The sun's shadow, held still for each shot: its centre and the way it reaches. */
   shC: new THREE.Vector3(), shF: new THREE.Vector3(0, 0, 1),
 }
 const _phA = new THREE.Vector3(), _phB = new THREE.Vector3(), _phM = new THREE.Vector3(), _phV = new THREE.Vector3(), _phW = new THREE.Vector3()
-/** The photo finish's second camera (shot 1's split screen, its right half). */
+/** The photo finish's second camera (shot 1's split screen, its right half; shot 2's upper strip). */
 const photoCam2 = new THREE.PerspectiveCamera()
+/** Stacked strips: each craft on a layer of its own, each strip's camera seeing only its own — from the line, a strip
+ *  looking past its craft saw the other beyond it (and the print printed it under the wrong name: the critic). */
+const PH_LAYER_A = 24, PH_LAYER_B = 25, PH_LAYER_X = 26
+let phSaved: { o: THREE.Object3D; m: number }[] = [], phCamMask = -1
+function photoLayers(on: boolean): void {
+  for (const { o, m } of phSaved) o.layers.mask = m
+  phSaved = []
+  if (phCamMask >= 0) { camera.layers.mask = phCamMask; phCamMask = -1 }
+  if (!on) return
+  const vA = visuals.get(race.racers[0].p)!.craft.root, vB = (photo.ghost ? visuals.get(ghostP)! : visuals.get(photo.who!.p)!).craft.root
+  for (const [root, L] of [[vA, PH_LAYER_A], [vB, PH_LAYER_B]] as const) root.traverse((o) => { phSaved.push({ o, m: o.layers.mask }); if (o.layers.isEnabled(0)) { o.layers.disable(0); o.layers.enable(L) } })
+  // (The rest of the field in neither: a third craft crossing under the pair's names — the critic, SKYWAY.)
+  for (const [p, v] of visuals) {
+    const root = v.craft.root
+    if (root === vA || root === vB) continue
+    root.traverse((o) => { phSaved.push({ o, m: o.layers.mask }); if (o.layers.isEnabled(0)) { o.layers.disable(0); o.layers.enable(PH_LAYER_X) } })
+    void p
+  }
+  phCamMask = camera.layers.mask
+  const near = photo.nearIsA ? PH_LAYER_A : PH_LAYER_B, far = photo.nearIsA ? PH_LAYER_B : PH_LAYER_A
+  camera.layers.enable(near)
+  photoCam2.layers.mask = phCamMask; photoCam2.layers.enable(far)
+}
 function photoEnd(): void {
   if (!photo.on) return
   photo.on = false; photo.done = true
   // (The dip to black stays on as the whole fades: taken off with it, the titles ghosted over the chase camera.)
-  document.body.classList.remove('photo'); $('#photo').classList.remove('cut', 'vcut', 'snap', 'split', 'stack', 'print', 'dev'); $('#photo .g').classList.remove('on')
+  document.body.classList.remove('photo'); $('#photo').classList.remove('cut', 'vcut', 'snap', 'split', 'stack', 'print', 'dev', 'shade', 'flip', 'still'); $('#photo .g').classList.remove('on')
   post.splitDir = 'h'
   photo.scan = []; photo.scanning = false
   post.split = null; NEAR_FADE.value = 0; course.gatesBare(0); trails.cut.value.set(1e9, 2e9)
+  photoLayers(false); PHOTO_CLEAR.r.set(0, 0, 0, 0)
   camera.clearViewOffset()
   if (photo.fov0) { camera.fov = photo.fov0; camera.aspect = photo.asp0; camera.updateProjectionMatrix() }
   camera.up.set(0, 1, 0)
@@ -3837,12 +3862,12 @@ function photoScale(realDt: number): number {
     const gb = ghostOn ? bestOf(course.def.id) : null
     if (gb !== null && Math.abs(gb - myX) < best) { who = null; gh = true; itsX = gb }
     if (!who && !gh) return 1
-    Object.assign(photo, { on: true, tReal: 0, who, ghost: gh, myX, itsX, outT: -1, fov0: camera.fov, asp0: camera.aspect, gap: false, shot: 1, sLead: -1e9, sTrail: -1e9, dm: 1e9, f1: -1, f2: -1, split: -1, tLead: -1e9, tTrail: -1e9, scan: [], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1 })
+    Object.assign(photo, { on: true, tReal: 0, who, ghost: gh, myX, itsX, outT: -1, fov0: camera.fov, asp0: camera.aspect, gap: false, shot: 1, sLead: -1e9, sTrail: -1e9, dm: 1e9, f1: -1, f2: -1, split: -1, tLead: -1e9, tTrail: -1e9, scan: [], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1, wantStill: false })
     document.body.classList.add('photo')
     $('#photo').classList.remove('dip')
     $('#photo .g').innerHTML = ''
     NEAR_FADE.value = 6
-    trails.cut.value.set(6, 42)
+    trails.cut.value.set(4, 28)
     // (The pylons' lit tips and other gates' posts out of it from the first shot: a tip glared behind a rival head-on.)
     course.gatesBare(1)
     // (The cut to the first shot: the air cleared — the speed cues hung before its lens as big soft discs, FROSTLINE's
@@ -3871,12 +3896,15 @@ function photoScale(realDt: number): number {
   if (photo.outT < 0) {
     if (photo.f1 < 0 && photo.shot >= 2 && photo.sLead >= 0) { photo.f1 = 0; snapPhoto(true) }
     if (photo.f1 >= 0 && photo.f1 < 0.6) { photo.f1 += realDt; sound.slowmo(1); return 0 }
-    if (photo.f1 >= 0.6 && photo.f2 < 0 && photo.sTrail >= 0) { photo.f2 = 0; snapPhoto(false) }
-    if (photo.f2 >= 0 && photo.f2 < 1) { photo.f2 += realDt; if (photo.gap) $('#photo .g').classList.add('on'); sound.slowmo(1); return 0 }
-    if (photo.pr < 0 && photo.f2 >= 1 && photo.tTrail > 8 && photo.gap) { photo.pr = 0; photo.scanning = false; showPrint() }
+    if (photo.f1 >= 0.6 && photo.f2 < 0 && photo.sTrail >= 0) { photo.f2 = 0; snapPhoto(false); photo.wantStill = photo.shot === 2 }
+    if (photo.f2 >= 0 && photo.f2 < 0.8) { photo.f2 += realDt; if (photo.gap) $('#photo .g').classList.add('on'); sound.slowmo(1); return 0 }
+    // (Then the picture darkened while the other finishes crossing for the print — let go bright, it sped off on its
+    //  own past the line before the print came: the critic.)
+    if (photo.f2 >= 0.8) $('#photo').classList.add('shade')
+    if (photo.pr < 0 && photo.f2 >= 0.8 && photo.tTrail > 8 && photo.gap) { photo.pr = 0; photo.scanning = false; showPrint() }
     if (photo.pr >= 0) {
       photo.pr += realDt
-      if (photo.pr > 4.2 && photo.dip < 0) { photo.dip = 0; $('#photo').classList.add('dip') }
+      if (photo.pr > 3.1 && photo.dip < 0) { photo.dip = 0; $('#photo').classList.add('dip') }
       if (photo.dip >= 0 && (photo.dip += realDt) > 0.35) { photoEnd(); resultsGo?.(); return 1 }
       sound.slowmo(1); return 0
     }
@@ -3891,16 +3919,27 @@ function photoScale(realDt: number): number {
     // The head-on (still cameras: the ground still too — tracking at speed it strobed): ~2 s, 0.2× far out, 0.1× nearer;
     // eased into from full speed over the first 0.35 s, still on the chase camera (a hard cut from full-speed play was
     // jarring: the critic, round 11).
-    k = 0.1 + 0.1 * THREE.MathUtils.smoothstep(photo.dm, 400, 900)
+    k = 0.13 + 0.12 * THREE.MathUtils.smoothstep(photo.dm, 400, 900)
     if (photo.tReal < 0.35) k = THREE.MathUtils.lerp(1, Math.min(k, 0.2), THREE.MathUtils.smoothstep(photo.tReal, 0, 0.35))
   } else {
     // On the line: by how near it is the nose that matters now (the leader's, then the other's) — the last metres at
     // ~11 m a second on screen (a craft's length in ~0.9 s, whatever its speed), 0.03× by 40 m, 0.1× by 150 m.
     const v = Math.max(300, Math.max(me.p.speed, photo.ghost ? me.p.speed : photo.who!.p.speed))
-    k = THREE.MathUtils.lerp(11 / v, 0.03, THREE.MathUtils.smoothstep(photo.dm, 6, 40)) + 0.07 * THREE.MathUtils.smoothstep(photo.dm, 40, 150)
+    // (A little brisker than first set — 11 m/s, 0.03×, 0.07×: a long gap ran past 14 s, the results card unseen.)
+    k = THREE.MathUtils.lerp(14 / v, 0.04, THREE.MathUtils.smoothstep(photo.dm, 6, 40)) + 0.1 * THREE.MathUtils.smoothstep(photo.dm, 40, 150)
   }
   sound.slowmo(1 - THREE.MathUtils.smoothstep(k, 0.2, 1))
   return k
+}
+/** The still behind the print: this frame, as drawn, kept (the freeze that tells) — under the darkening and the print,
+ *  while the race goes on beneath it for the other's last metres (let go, the craft drove off out of the frame: the
+ *  critics, all courses). */
+function photoStill(): void {
+  photo.wantStill = false
+  const st = $('#photo .still') as HTMLCanvasElement, src = renderer.domElement
+  st.width = src.width; st.height = src.height
+  st.getContext('2d')!.drawImage(src, 0, 0)
+  $('#photo').classList.add('still')
 }
 /** The race time of what is drawn this frame (the sim's state, interpolated). */
 let photoDrawT = 0
@@ -3973,17 +4012,26 @@ function showPrint(): void {
   q.font = `600 ${fs}px ${getComputedStyle(document.body).fontFamily}`
   q.textBaseline = 'top'
   const name = photo.ghost ? 'YOUR BEST' : photo.who!.name
-  const xAt = (t: number) => { const pi = broken ? (t === tT ? 0 : 1) : 0; return xOf[pi] - (t - panels[pi][0]) * pps }
-  for (const [t, who, top] of [[tL, tMe <= tIt ? 'YOU' : name, true], [tT, tMe <= tIt ? name : 'YOU', false]] as const) {
+  // (Mirrored when the line was seen from the other side: there they flew right to left, and the print, turned round
+  //  at the cut, had them flying the other way — the critic, UNDERSTORY.)
+  const flip = photo.side > 0
+  if (flip) { const tmpC = document.createElement('canvas'); tmpC.width = Wp; tmpC.height = Hc; tmpC.getContext('2d')!.putImageData(img, 0, 0); g.clearRect(0, 0, Wp, Hc); g.save(); g.setTransform(-1, 0, 0, 1, Wp, 0); g.drawImage(tmpC, 0, 0); g.restore() }
+  const xAt = (t: number) => { const pi = broken ? (t === tT ? 0 : 1) : 0; const x = xOf[pi] - (t - panels[pi][0]) * pps; return flip ? Wp - 1 - x : x }
+  // Each label by its own craft — above it in its band (stacked, in its strip: the leader's always on top crossed
+  // them whenever the leader's strip was the lower — the critic).
+  const rowY = (r: number) => Hc - 1 - (r * H - y0)
+  const yMe = rowY(photo.rowA >= 0 ? photo.rowA : 0.5), yIt = rowY(photo.rowB >= 0 ? photo.rowB : 0.5)
+  for (const [t, who, yc] of [[tL, tMe <= tIt ? 'YOU' : name, tMe <= tIt ? yMe : yIt], [tT, tMe <= tIt ? name : 'YOU', tMe <= tIt ? yIt : yMe]] as const) {
     const x = xAt(t)
     q.fillStyle = 'rgba(255, 176, 112, 0.95)'; q.fillRect(Math.round(x), 0, Math.max(2, Math.round(fs / 8)), Hc)
     const label = `${who}  ${fmtLap4(t)}`, w = q.measureText(label).width
-    const lx = Math.min(Wp - w - 8, Math.max(8, x + 8)), ly = top ? 8 : Hc - fs - 8
+    const lx = flip ? Math.max(8, Math.min(Wp - w - 8, x - w - 8)) : Math.min(Wp - w - 8, Math.max(8, x + 8))
+    const ly = THREE.MathUtils.clamp(yc - fs * 2.6, 6, Hc - fs - 8)
     q.fillStyle = 'rgba(0, 0, 0, 0.6)'; q.fillRect(lx - 5, ly - 4, w + 10, fs + 8)
     q.fillStyle = '#fff3e6'; q.fillText(label, lx, ly)
   }
   if (broken) {
-    const bx = widths[0] + BR / 2
+    const bx = flip ? Wp - (widths[0] + BR / 2) : widths[0] + BR / 2
     q.fillStyle = 'rgba(255, 240, 220, 0.5)'
     for (const dx of [-BR * 0.18, BR * 0.18]) { q.save(); q.translate(bx + dx, Hc / 2); q.rotate(0.35); q.fillRect(-1, -Hc * 0.42, 2, Hc * 0.84); q.restore() }
     const txt = `${((tT - tL) * 1000).toFixed(1)} MS`, w = q.measureText(txt).width
@@ -3994,6 +4042,10 @@ function showPrint(): void {
   // (In order: the picture develops right to left, then its judge's lines and times, then the gap.)
   setTimeout(() => { if (photo.on) $('#photo').classList.add('dev') }, 950)
   setTimeout(() => { if (photo.on) $('#photo .g').classList.add('on') }, 1400)
+}
+/** One of the photo finish's clear segments (lod.ts PHOTO_CLEAR): props within r m of (ax, az)-(bx, bz) not drawn. */
+function photoClear(i: number, ax: number, az: number, bx: number, bz: number, r: number): void {
+  PHOTO_CLEAR.seg[i].set(ax, az, bx, bz); PHOTO_CLEAR.r.setComponent(i, r)
 }
 /** The shutter: a white flash over the still (soft: the leader's beat). */
 function snapPhoto(soft: boolean): void { const el = $('#photo'); el.classList.remove('snap', 'soft'); void (el as HTMLElement).offsetWidth; el.classList.add('snap'); el.classList.toggle('soft', soft) }
@@ -4166,7 +4218,8 @@ function photoCam(): void {
     }
     const head = (cam: THREE.PerspectiveCamera, l0: number, P: THREE.Vector3, half: number, asp: number) => {
       // (A little off its craft's way — outward of the pair, split — so nothing flies at the lens.)
-      const B = photo.b1, l = l0 + (half > 0 ? 0 : l0 >= photo.c1[2] ? 8 : -8)
+      // (Inside the gate: out past its edge, a canyon's camera stood in the rock.)
+      const B = photo.b1, l = THREE.MathUtils.clamp(l0 + (half > 0 ? 0 : l0 >= photo.c1[2] ? 8 : -8), -(c.half - 30), c.half - 30)
       cam.position.set(B[0] + B[3] * l, 0, B[1] - B[2] * l)
       // Up over any ground between it and its craft (FROSTLINE: an ice ridge hid the craft whole), never back down.
       let y = Math.max(P.y - 4, groundH(cam.position.x, cam.position.z)) + 6
@@ -4185,16 +4238,23 @@ function photoCam(): void {
       cam.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / asp)), 3, 58)
       cam.aspect = asp; cam.updateProjectionMatrix()
     }
+    // Its sightlines clear: no prop within ~16 m of the way from each camera 160 m toward its craft (trees, stumps and
+    // plants filled whole halves of the head-on — the critic, all courses).
+    const clearTo = (i: number, cam: THREE.PerspectiveCamera, P: THREE.Vector3) => {
+      const dx = P.x - cam.position.x, dz = P.z - cam.position.z, d = Math.max(1, Math.hypot(dx, dz)), k = Math.min(1, 160 / d)
+      photoClear(i, cam.position.x, cam.position.z, cam.position.x + dx * k, cam.position.z + dz * k, 16)
+    }
     if (photo.split) {
       const asp = asp0 * 0.5
       // Screen left: the craft on the track's right (smaller offset) — looking back, the track's right is on screen left.
       const leftIsA = photo.meLeft
       head(camera, leftIsA ? photo.c1[0] : photo.c1[1], leftIsA ? _phA : _phB, 0, asp)
       head(photoCam2, leftIsA ? photo.c1[1] : photo.c1[0], leftIsA ? _phB : _phA, 0, asp)
+      clearTo(0, camera, leftIsA ? _phA : _phB); clearTo(1, photoCam2, leftIsA ? _phB : _phA)
       const dL = Math.max(0, -(leftIsA ? sA : sB)), dR = Math.max(0, -(leftIsA ? sB : sA))
       // (The one ahead marked: each held the same size, nothing else said who leads — the critic, round 11.)
       $('#photo .sp .a i').textContent = `${dL.toFixed(0)} M${dL < dR - 0.5 ? ' · AHEAD' : ''}`; $('#photo .sp .b i').textContent = `${dR.toFixed(0)} M${dR < dL - 0.5 ? ' · AHEAD' : ''}`
-    } else head(camera, photo.c1[2], _phM, sep * 0.5, asp0)
+    } else { head(camera, photo.c1[2], _phM, sep * 0.5, asp0); clearTo(0, camera, _phA); clearTo(1, camera, _phB) }
     return
   }
   if (post.split && !photo.stack) { post.split = null; $('#photo').classList.remove('split') }
@@ -4209,6 +4269,7 @@ function photoCam(): void {
       $('#photo .lanes .a').textContent = photo.nearIsA ? 'YOU' : nm; $('#photo .lanes .b').textContent = photo.nearIsA ? nm : 'YOU'
       $('#photo').classList.add('stack')
       photoCam2.copy(camera, false); post.split = photoCam2; post.splitDir = 'v'
+      photoLayers(true)
     } else post.split = null
   }
   // Following them: each camera slides along the line (on it still — the line's column stays the line) and re-aims,
@@ -4226,6 +4287,17 @@ function photoCam(): void {
   }
   lineCam(camera, photo.c2)
   if (photo.stack) lineCam(photoCam2, photo.c3)
+  // The line clear between each camera and its craft (and a little past it): a pillar, a bush, leaves there stood across
+  // a craft at the moment it crossed — CANYON's printed rock, not the rival (the critic, all courses).
+  {
+    const lineTo = (i: number, cam: THREE.PerspectiveCamera, l: number) => {
+      const lc = (cam.position.x - c.x) * nx + (cam.position.z - c.z) * nz, e = l + Math.sign(l - lc) * 10
+      photoClear(i, cam.position.x, cam.position.z, c.x + nx * e, c.z + nz * e, 26)
+    }
+    PHOTO_CLEAR.r.set(0, 0, 0, 0)
+    if (photo.stack) { lineTo(0, camera, photo.nearIsA ? latA : latB); lineTo(1, photoCam2, photo.nearIsA ? latB : latA) }
+    else { const far = Math.abs(latA - photo.lc) > Math.abs(latB - photo.lc) ? latA : latB; lineTo(0, camera, far) }
+  }
   at(0, photo.mid, _phW); _phW.y = photo.baseY + 1; _phW.project(camera)
   ;($('#photo .vline') as HTMLElement).style.left = `${((_phW.x + 1) * 50).toFixed(2)}%`
   // The print's column: the line's own pixels, from the leader's nose ~30 m out until the other is wholly over.
@@ -6448,8 +6520,9 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       fx.smoke.emit(e)
     }
   }
-  // Rivals far away: a hot engine glow sized to stay a few pixels wide at any range.
-  if (!isMe && p !== ghostP) {
+  // Rivals far away: a hot engine glow sized to stay a few pixels wide at any range. (Not in the photo finish: sized by
+  // the distance to its cameras, a km off down a long lens, it was a 12 m pink ball over the rival — the critic.)
+  if (!isMe && p !== ghostP && !photo.on) {
     const d = Math.sqrt(camera.position.distanceToSquared(tmp))
     if (d > 120) {
       nozzleW.copy(craft.nozzles[1]).applyMatrix4(craft.body.matrixWorld)
@@ -7347,7 +7420,8 @@ function frame(now: number): void {
     const on = mode === 'race' && !!race.aval
     camera.updateMatrixWorld()
     const grow = THREE.MathUtils.smoothstep(race.aval?.t ?? 0, 0, 3.5)
-    avalCloud?.update(race.aval?.s ?? -1e9, camera, time, on, grow)
+    // (Not in the photo finish: drawn to the camera, it hung over the head-on and the strips — the critic, AVALANCHE.)
+    avalCloud?.update(race.aval?.s ?? -1e9, camera, time, on && !photo.on, grow)
     const me = race.racers[0], av = $('#aval'), veil = $('#snowveil')
     // (Its bar from the count: in the intro the picture says it.)
     const gap = on && me.buried === undefined && !me.finished && !avIntro ? race.arcOf(me) - race.aval!.s : Infinity
@@ -7716,6 +7790,7 @@ function frame(now: number): void {
   cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD || BLACKI ? mirrorOnly() : undefined)
   post.render(realDt)
   if (photo.on && photo.scanning) photoScanColumn()
+  if (photo.on && photo.wantStill) photoStill()
   pm('render')
   if (freezeWanted) {
     freezeWanted = false

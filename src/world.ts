@@ -53,7 +53,7 @@ export async function prebuildLand(pause: () => Promise<void>): Promise<void> {
 }
 import { FBMT_GLSL, NOISE_TEX, patchStandard, TEX, WORLD_GLSL } from './shaders'
 import { SHADOW_GLSL, SHADOW_U } from './shadow'
-import { LodPair, lodFade, patchLodDither, type LodView } from './lod'
+import { LodPair, lodFade, patchLodDither, photoClears, PHOTO_CLEAR, type LodView } from './lod'
 import { PlacePass, placeSupported } from './placepass'
 import type { Canyon } from './canyon'
 
@@ -2831,7 +2831,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   }
   const geo = crown(false)
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTile: { value: tile }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, uWind: wind, uLeaf: { value: 1 }, ...MOUND_U, ...WORLD_FADE },
+    uniforms: { uPhClr: { value: PHOTO_CLEAR.seg }, uPhClrR: { value: PHOTO_CLEAR.r }, uTile: { value: tile }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, uWind: wind, uLeaf: { value: 1 }, ...MOUND_U, ...WORLD_FADE },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform float uTile;
@@ -2839,6 +2839,20 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
       uniform vec4 uTrackBox;
       uniform float uTrackOn;
       uniform float uWind;
+      uniform vec4 uPhClr[4]; uniform vec4 uPhClrR;
+      // (The photo finish's clear ground — lod.ts PHOTO_CLEAR: WHITEWATER's trees filled a head-on half.)
+      float canClear(vec2 p) {
+        if (max(max(uPhClrR.x, uPhClrR.y), max(uPhClrR.z, uPhClrR.w)) <= 0.0) return 1.0;
+        float k = 1.0;
+        for (int i = 0; i < 4; i++) {
+          float r = uPhClrR[i];
+          if (r <= 0.0) continue;
+          vec2 a = uPhClr[i].xy, ab = uPhClr[i].zw - a;
+          float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+          k *= step(r + 12.0, length(p - a - ab * t));
+        }
+        return k;
+      }
       attribute float aTrunk;
       varying vec3 vW;
       varying vec3 vNw;
@@ -2853,7 +2867,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         // Placed once this frame (World.placeCanopy): where the crown stands, the ground under it (already sunk
         // when it is being dropped out), how much of it is kept. Out of reach: nothing at all.
         vec4 P = texelFetch(tCanP, ivec2(gl_InstanceID % 64, gl_InstanceID / 64), 0);
-        float k = P.w;
+        float k = P.w * canClear(P.xz);
         if (k <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vNw = vec3(0.0, 1.0, 0.0); vTint = 0.0; vUp = 0.0; vTrunk = 0.0; return; }
         vec3 o = vec3(P.x, 0.0, P.z);
         mat3 m = mat3(instanceMatrix);
@@ -2864,7 +2878,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         vec3 o = instanceMatrix[3].xyz;
         o.xz += uTile * floor((cameraPosition.xz - o.xz) / uTile + 0.5);
         mat3 m = mat3(instanceMatrix);
-        float k = 1.0 - smoothstep(uTile * 0.36, uTile * 0.48, length(o.xz - cameraPosition.xz));
+        float k = (1.0 - smoothstep(uTile * 0.36, uTile * 0.48, length(o.xz - cameraPosition.xz))) * canClear(o.xz);
         // Off the racing line (the wear's second band, ~±200 m: the trees crowd the gates) and out of
         // the rivers.
         vec2 tuv = (o.xz - uTrackBox.xy) / uTrackBox.zw;
@@ -3559,6 +3573,7 @@ class StaticSet {
       const d = Math.sqrt(dx * dx + dz * dz)
       // (Close enough that its shadow may fall into view: kept, seen or not.)
       if (d > Math.min(1000, 150 + A[i * 4 + 3] * 5) + reach && (dx * fx + dz * fz) / d < cosHalf - reach / d) continue
+      if (photoClears(A[i * 4], A[i * 4 + 1], reach)) continue
       this.pair.put(this.mats, i * 16, lodFade(dx, dz, reach, v))
     }
     this.pair.end()
@@ -3673,6 +3688,7 @@ class Wrapped {
       }
       it.grow = it.vetoed ? 0 : grow
       if (it.grow < 0.03) continue
+      if (photoClears(x, z, it.r)) continue
       // (Cached until it wraps: thousands of clutter items, one terrain lookup each per frame, added up.)
       if (it.bx !== x || it.bz !== z) { it.bx = x; it.bz = z; it.by = groundH(x, z) - (this.bury + (it.sink ?? 0)) * it.h - 3; it.wet = LAKES && lakeDepth > -2 && it.r < 150 }
       if (it.wet) continue // (small things not in VERDANT's lakes; a hill standing in one is an island)

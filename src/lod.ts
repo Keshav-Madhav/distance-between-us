@@ -6,6 +6,26 @@ import * as THREE from 'three'
 import { fromArrays, refinedRaw, simplifiedRaw, toArrays, type GeoArrays } from './geomath'
 import { CASTER_LAYER } from './shadow'
 
+/** The photo finish's clear ground: props within r[i] m of segment i — (x0, z0) to (x1, z1) — not drawn while it runs
+ *  (scatter in its shader, the placed props here): its cameras look along the finish line and down the course, and a
+ *  pillar, a bush, a tree there stood across a craft at its crossing (the critics, all courses). r ≤ 0: that one off. */
+export const PHOTO_CLEAR = { seg: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()], r: new THREE.Vector4() }
+/** Whether a prop at (x, z), `rad` m across, stands in the photo finish's clear ground (only things up to ~25 m: a
+ *  mesa or a hill is the land itself, not something standing in the way — a course's pillars are within it). */
+export function photoClears(x: number, z: number, rad: number): boolean {
+  const R = PHOTO_CLEAR.r
+  if (rad > 45 || (R.x <= 0 && R.y <= 0 && R.z <= 0 && R.w <= 0)) return false
+  for (let i = 0; i < 4; i++) {
+    const r = R.getComponent(i)
+    if (r <= 0) continue
+    const S = PHOTO_CLEAR.seg[i], abx = S.z - S.x, abz = S.w - S.y, l2 = abx * abx + abz * abz
+    const t = l2 > 1e-3 ? Math.max(0, Math.min(1, ((x - S.x) * abx + (z - S.y) * abz) / l2)) : 0
+    const dx = x - S.x - abx * t, dz = z - S.y - abz * t
+    if (dx * dx + dz * dz < (r + rad) * (r + rad)) return true
+  }
+  return false
+}
+
 /**
  * Motion-aware LOD. The usual choice is by projected size (reach / distance, how big it looks). At
  * Mach 7 that is not the whole story: what matters is how long the eye can hold it. A thing dead ahead
