@@ -42,7 +42,7 @@ import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
 import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfRegNear, CFR, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
-import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, vaultBacking, fallenEndGeometry } from './giants'
+import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
 import { Storm } from './storm'
@@ -619,8 +619,8 @@ if (course.def.mountain) {
   const grove = layoutGrove(courseDef.seed, 400)
   // The colonnade and the grove near the line: solid (World.near); the rest, decoration.
   // (Unbreakable: a Mach 6 hit shattered a 166 m trunk like a spire and left its crown floating — the code critic.)
-  world.addFixed(grove.filter((t) => t.solid), { geo: trunkGeometry(13), prof: trunkProf, sink: 0.02, mat, unbreakable: true })
-  const tm: THREE.Matrix4[] = [], ta: number[] = [], cm: THREE.Matrix4[] = [], ca: number[] = []
+  world.addFixed(grove.filter((t) => t.solid), { geo: trunkGeometry(13), prof: trunkProf, sink: 0.02, mat, unbreakable: true, noRefine: true })
+  const tm: THREE.Matrix4[] = [], ta: number[] = []
   for (const t of grove.filter((g) => !g.solid)) {
     const gy = groundH(t.x, t.z)
     tm.push(new THREE.Matrix4().compose(v3.set(t.x, gy - 0.02 * t.h, t.z), q.setFromAxisAngle(up, (t.x * 0.013 + t.z * 0.007) % 6.283), sc.set(t.r, t.h, t.r)))
@@ -628,13 +628,17 @@ if (course.def.mountain) {
   }
   // The crowns: a redwood's — foliage up the top 45% of each trunk to its tip, a narrow spire; the grove's roof is
   // where they crowd.
+  // (From 0.40 of the height, 0.60 of it tall, 0.9–1.25 as wide, four variants — one with a dead spike top: one pagoda
+  //  from 0.62 h on every tree, under the roof — the art critic, round 3.)
+  const cmV: THREE.Matrix4[][] = [[], [], [], []], caV: number[][] = [[], [], [], []]
   for (const t of [...grove, ...naveG]) {
-    const gy = groundH(t.x, t.z), ch = t.h * 0.42, cy = gy + t.h * 0.62
-    cm.push(new THREE.Matrix4().compose(v3.set(t.x, cy, t.z), q.setFromAxisAngle(up, t.z * 0.011), sc.set(ch, ch, ch)))
-    ca.push(t.x, t.z, ch * 0.6, t.h)
+    const gy = groundH(t.x, t.z), ch = t.h * 0.6, cy = gy + t.h * 0.4
+    const hsh = Math.abs(Math.sin(t.x * 0.0131 + t.z * 0.0173) * 43758.5) % 1, v = Math.floor(hsh * 4), cw = ch * (0.9 + 0.35 * ((hsh * 7.3) % 1))
+    cmV[v].push(new THREE.Matrix4().compose(v3.set(t.x, cy, t.z), q.setFromAxisAngle(up, t.z * 0.011), sc.set(cw, ch, cw)))
+    caV[v].push(t.x, t.z, cw * 0.4, t.h)
   }
-  world.addDecor(trunkGeometry(9), tm, ta, mat)
-  world.addDecor(crownGeometry(4), cm, ca, mat)
+  world.addDecor(trunkGeometry(9), tm, ta, mat, true)
+  cmV.forEach((ms, v) => { if (ms.length) world.addDecor(crownGeometry(4 + v * 11, v === 3), ms, caV[v], mat, true) })
   // The vault: boughs from each giant of the first rank reaching in over the nave at ~0.6–0.72 of its height, 280–460 m
   // long — off the minimap (drawn by the scene, not the world's group: the map draws every one of those).
   {
@@ -649,8 +653,10 @@ if (course.def.mountain) {
       let k = 0
       for (const t of these) {
         const side = Math.sign(giLineX(t.z) - t.x), gy = groundH(t.x, t.z)
-        for (const f of [0.6, 0.72]) {
-          const len = 280 + ((t.x * 0.37 + t.z * 0.11 + f * 100) % 180 + 180) % 180
+        // (At 0.78 and 0.9 of its height, 160–300 m: at 0.6 and 0.72, 280–460 m, they were shelves under a ceiling — the trunks
+        //  never seen to their crowns: the art critic, round 3.)
+        for (const f of [0.78, 0.9]) {
+          const len = 160 + ((t.x * 0.37 + t.z * 0.11 + f * 100) % 140 + 140) % 140
           q.setFromAxisAngle(up, side > 0 ? 0 : Math.PI)
           bm.setMatrixAt(k++, new THREE.Matrix4().compose(v3.set(t.x, gy + t.h * f, t.z + (f - 0.66) * 120), q, sc.set(len, len * 0.9, len)))
         }
@@ -704,7 +710,9 @@ if (course.def.mountain) {
   scene.add(groveSky)
   // (A pool of light on the floor just inside each of the hollow's mouths: inside it read as pure black — round 2.)
   for (const hz of [GI.hollow[0] + 70, GI.hollow[1] - 70]) groveShafts.spots.push([giLineX(hz), hz, 70])
-  vaultBacking(groveSky, grove.filter((t) => t.solid && Math.abs(t.x - giLineX(t.z)) < 520), groveShafts.spots)
+  // (No backing plane under the vault: 205–240 m up, below the crowns, it made the grove a low dark ceiling on stumpy
+  //  columns — "very very weird", the user; the art critic, round 3. The sky inside the grove is canopy instead —
+  //  world.ts sky, GIANTS.)
 } else if (BALLOONS) {
   // DAWN BALLOONS (src/balloons.ts): the balloons by the race clock; the ones standing near the line solid till they lift
   // (racing only).

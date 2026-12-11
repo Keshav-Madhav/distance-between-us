@@ -109,3 +109,20 @@ What changed:
 - **Still open:** the crowns as stacked pancakes and the titans as cairns, never seen from the line; the start and the
   clearing still GREENWAY's meadow; log 1's flight overflies log 2 at IDEAL pace and above; IMPOSSIBLE's weave and gate
   7; the remaining grove flicker (the colonnade at Mach 7); LOW's clump counts.
+
+## Round 3 (art critic, 2026-12-11)
+
+The user: "the giants looks very very very very weird". Art critic: 4/10 (round 2: 5) — the reason: round 2's dark backing
+plane under the vault, 205–240 m up, below where the crowns start: from the line not one crown was seen, the trunks stumpy
+columns holding up a flat slab, the boughs shelves, the openings over the logs skylights. Also toy-lollipop trees (one crown
+mesh of stacked plates), one rank deep with white sky strobing between the trunks, the hollow a radial warp tunnel.
+
+- **No ceiling:** the backing plane gone; inside the grove the sky is its canopy (world.ts sky, GIANTS) — gold haze at eye
+  level, dark canopy from ~4° up, a ragged glow on the sun's side; the boughs at 0.78 and 0.9 of the height, 160–300 m.
+- **Redwood crowns:** 18–21 lumps in whorls, smooth normals, per-lump shade and hue, four variants (one a dead spike top),
+  from 0.40 of the height, 0.6 of it tall, 0.9–1.25 wide.
+- **The hollow:** its inner wall uneven, the char in broad patches, the ember band ragged, smooth-shaded — no spokes.
+- **GPU:** the trunks and crowns skip the refined close-up tier (16× the triangles, invisible at 400 m+): frozen HIGH frame
+  2.61 → 2.36 ms at 12 s, 2.88 → 1.97 ms at 24 s, with the richer crowns.
+- **Still open:** trunk proportions, roots and bark (SHOULD 1), the logs from the line, shafts as light not searchlights,
+  the meadow and clearing, the exit's blow-out, something of ordinary size for scale; the titans' candelabra tops.

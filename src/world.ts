@@ -337,6 +337,24 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           c = mix(c, cc, (1.0 - exp(-L * kRay)) * cfRegW(cameraPosition));
         }
         #endif
+        #ifdef GIANTS
+        // GIANTS: inside the grove the sky is its canopy — gold haze at eye level (the gaps between the trunks show haze,
+        // not white sky strobing at Mach 7), dark canopy from ~4° up, a ragged glow where the sun comes in (the shafts'
+        // source). (A flat dark plane 205–240 m up stood in for it, below the crowns: a low ceiling on stumpy columns —
+        // "very very weird", the user; the art critic, round 3.) By the camera's place, as the grove's haze.
+        {
+          float gcz = cameraPosition.z, gcx = cameraPosition.x - giLineXS(gcz);
+          float cin = smoothstep(${(GI.span[0] - 800).toFixed(1)}, ${(GI.span[0] + 800).toFixed(1)}, gcz) * (1.0 - smoothstep(${(GI.span[1] - 800).toFixed(1)}, ${(GI.span[1] + 800).toFixed(1)}, gcz)) * (1.0 - smoothstep(2000.0, 2800.0, abs(gcx))) * (1.0 - smoothstep(300.0, 520.0, cameraPosition.y));
+          if (cin > 0.0) {
+            vec3 gh = vec3(0.98, 0.86, 0.6) * (0.6 + 0.35 * uSunK) * 0.75;
+            vec3 inG = mix(gh, vec3(0.030, 0.052, 0.034), smoothstep(0.06, 0.32, d.y));
+            float az = atan(d.x, d.z), sd = max(0.0, dot(d, normalize(SUN_DIR)));
+            float rag = 0.6 + 0.4 * (0.5 + 0.5 * sin(az * 23.0 + 7.0 * sin(az * 5.0)));
+            inG = mix(inG, gh * 1.25, smoothstep(0.80, 0.97, sd) * rag);
+            c = mix(c, inG, cin);
+          }
+        }
+        #endif
         // (In space mode only the sky above the horizon: below it the planet shows, not a painted ground.)
         gl_FragColor = vec4(c, uAir < 0.999 ? uAir * smoothstep(-0.04, 0.01, dh.y) : 1.0);
       }`,
@@ -3429,13 +3447,13 @@ class StaticSet {
   private readonly at: Float32Array
   /** 1 = not drawn (a spire broken by a crash, until the race restarts). */
   readonly hidden: Uint8Array
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], at: number[]) {
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], at: number[], noRefine = false) {
     const n = mats.length
     this.hidden = new Uint8Array(n)
     this.mats = new Float32Array(n * 16)
     mats.forEach((m, i) => this.mats.set(m.elements, i * 16))
     this.at = Float32Array.from(at)
-    this.pair = new LodPair(geo, mat, n)
+    this.pair = new LodPair(geo, mat, n, noRefine)
     this.node = this.pair.node
   }
   update(v: LodView, fx: number, fz: number, cosHalf: number): void {
@@ -3748,7 +3766,7 @@ export class World {
    *  band) — inside, out of the sun and under the roof, any colour read as pure black (the art critic, round 2). */
   hollowMat(): THREE.MeshStandardMaterial {
     if (!this.hollowM) {
-      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: true, side: THREE.DoubleSide })
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: false, side: THREE.DoubleSide })
       patchStandard(m, { shadow: true, detail: true })
       patchLodDither(m)
       const prev = m.onBeforeCompile
@@ -4142,7 +4160,7 @@ export class World {
   get courseOn(): boolean { return this.courseRocks.visible }
   set courseOn(v: boolean) { this.courseRocks.visible = v }
   /** The course's own obstacles (its spires — `look` another shape: AVALANCHE's seracs, src/icefall.ts). */
-  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean; mat?: THREE.Material; unbreakable?: boolean }): void {
+  addFixed(list: { x: number; z: number; r: number; h: number }[], look?: { geo: THREE.BufferGeometry; prof: Profile; sink?: number; serac?: boolean; mat?: THREE.Material; unbreakable?: boolean; noRefine?: boolean }): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
     // (None on a course without spires — YAKOU's: its world has no rock shapes built at all.)
     if (!list.length) return
@@ -4156,7 +4174,7 @@ export class World {
       mats.push(new THREE.Matrix4().compose(v.set(o.x, by, o.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), sc.set(o.r, o.h, o.r)))
       at.push(o.x, o.z, o.r * 1.8 + o.h * 0.5, o.h)
     })
-    const set = new StaticSet(look?.geo ?? this.spireGeo!, look?.mat ?? (look?.serac ? this.seracMat() : this.mesaMat!), mats, at)
+    const set = new StaticSet(look?.geo ?? this.spireGeo!, look?.mat ?? (look?.serac ? this.seracMat() : this.mesaMat!), mats, at, !!look?.noRefine)
     for (let k = 0; k < list.length; k++) { this.fixed[f0 + k].set = set; this.fixed[f0 + k].si = k }
     this.statics.push(set)
     this.courseRocks.add(set.node)
@@ -4164,9 +4182,9 @@ export class World {
 
   /** Shapes that stand with the course and are not solid (AVALANCHE's serac fields): the landforms' material, culled
    *  and faded with distance as the course's obstacles are. */
-  addDecor(geo: THREE.BufferGeometry, mats: THREE.Matrix4[], at: number[], mat?: THREE.Material): void {
+  addDecor(geo: THREE.BufferGeometry, mats: THREE.Matrix4[], at: number[], mat?: THREE.Material, noRefine = false): void {
     if (!this.courseRocks.parent) this.group.add(this.courseRocks)
-    const set = new StaticSet(geo, mat ?? this.seracMat(), mats, at)
+    const set = new StaticSet(geo, mat ?? this.seracMat(), mats, at, noRefine)
     this.statics.push(set)
     this.courseRocks.add(set.node)
   }

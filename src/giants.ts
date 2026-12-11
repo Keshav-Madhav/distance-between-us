@@ -121,28 +121,60 @@ export const trunkProf = (_th: number, t: number): number => (1 - 0.3 * Math.pow
 /** A crown, a redwood's: foliage in clumps up the top of the trunk, a narrow spire (unit height, the trunk's axis at
  *  x = z = 0, y 0 the crown's foot, 1 its tip): wider below, a few masses off to each side on short limbs, dark
  *  blue-green, lighter on their tops. (Broad flat masses read as umbrella acacias — savanna, not a redwood grove.) */
-export function crownGeometry(seed: number): THREE.BufferGeometry {
-  const r = rngOf(seed + 7), pos: number[] = [], col: number[] = []
-  const N = 9
-  for (let i = 0; i < N; i++) {
-    const t = i / (N - 1), y = 0.05 + 0.85 * t
-    const w = 0.32 * (1 - 0.75 * t) + 0.05
-    const a = r() * 6.283, off = w * (0.35 + 0.5 * r())
-    // (Twenty faces a clump: at eighty, crowns were most of the grove's ~4× GREENWAY triangles.)
-    const b = new THREE.IcosahedronGeometry(1, 0).toNonIndexed()
-    const P = b.attributes.position as THREE.BufferAttribute
-    for (let v = 0; v < P.count; v++) {
-      const k = 0.85 + 0.25 * Math.sin(P.getX(v) * 6 + P.getZ(v) * 5 + i * 1.3)
-      const lx = P.getX(v) * w * k, ly = P.getY(v) * w * 0.55 * k, lz = P.getZ(v) * w * k
-      pos.push(lx + Math.cos(a) * off, y + ly, lz + Math.sin(a) * off)
-      const top = sm(-0.3, 0.5, P.getY(v))
-      col.push(0.04 + 0.06 * top, 0.1 + 0.09 * top, 0.07 + 0.05 * top)
+/** A redwood's crown, unit height (0 its base, 1 its tip), radius ~0.34 at its base: 18–21 lumps in whorls of three, each
+ *  whorl turned ~2.4 rad, packed so it reads as one ragged mass; smooth normals (each lump's own centre, 70%), dark
+ *  undersides and lit tops, each lump its own shade and hue. `spike`: a bare dead top. (Nine flattened clumps stacked up a
+ *  pole read as a pagoda, a stack of plates — the art critic, round 3.) */
+export function crownGeometry(seed: number, spike = false): THREE.BufferGeometry {
+  const r = rngOf(seed + 7), pos: number[] = [], col: number[] = [], nrm: number[] = []
+  const W = 6 + Math.floor(r() * 2)
+  const Rad = (y: number) => 0.3 * Math.pow(1 - y, 0.8) + 0.04
+  let rot = r() * 6.283
+  const b = new THREE.IcosahedronGeometry(1, 0).toNonIndexed(), P = b.attributes.position as THREE.BufferAttribute
+  const lump = (cx: number, cy: number, cz: number, sx: number, sy: number, shade: number, hue: number) => {
+    for (let v = 0; v < P.count; v += 3) {
+      // the face normal, for the 30% share
+      const ax = P.getX(v), ay = P.getY(v), az = P.getZ(v), bx = P.getX(v + 1), by = P.getY(v + 1), bz = P.getZ(v + 1), qx = P.getX(v + 2), qy = P.getY(v + 2), qz = P.getZ(v + 2)
+      let fx = (by - ay) * (qz - az) - (bz - az) * (qy - ay), fy = (bz - az) * (qx - ax) - (bx - ax) * (qz - az), fz = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax)
+      const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl
+      for (let k = 0; k < 3; k++) {
+        const px = P.getX(v + k), py = P.getY(v + k), pz = P.getZ(v + k)
+        const jit = 0.85 + 0.25 * Math.sin(px * 6 + pz * 5 + cy * 13)
+        pos.push(cx + px * sx * jit, cy + py * sy * jit, cz + pz * sx * jit)
+        let nx = px * 0.7 + fx * 0.3, ny = py * 0.7 + fy * 0.3, nz = pz * 0.7 + fz * 0.3
+        const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl
+        nrm.push(nx, ny, nz)
+        const top = sm(-0.4, 0.6, ny)
+        col.push((0.035 + 0.065 * top) * shade * (1 + hue), (0.075 + 0.095 * top) * shade, (0.05 + 0.03 * top) * shade * (1 - hue))
+      }
     }
   }
+  const top = spike ? 0.88 : 0.97
+  for (let w = 0; w < W; w++) {
+    const y = 0.06 + (top - 0.12) * (w / (W - 1))
+    const R = Rad(y)
+    rot += 2.4 + (r() - 0.5) * 0.8
+    for (let k = 0; k < 3; k++) {
+      const a = rot + (k * 6.283) / 3 + (r() - 0.5) * 0.5, out = R * (0.6 + 0.4 * r())
+      const sx = R * (0.55 + 0.25 * r()), sy = sx * (0.75 + 0.15 * r())
+      // (The lower two whorls drooping.)
+      const droop = w < 2 ? -sx * 0.25 : 0
+      lump(Math.cos(a) * out, y + droop, Math.sin(a) * out, sx, sy, 0.88 + 0.24 * r(), (r() - 0.5) * 0.2)
+    }
+  }
+  // The leader at the top, or a bare dead spike.
+  if (spike) {
+    const H0 = 0.82, H1 = 1.0, rr = 0.025
+    for (let k = 0; k < 4; k++) {
+      const a0 = (k / 4) * 6.283, a1 = ((k + 1) / 4) * 6.283
+      const v = [[Math.cos(a0) * rr, H0, Math.sin(a0) * rr], [Math.cos(a1) * rr, H0, Math.sin(a1) * rr], [0, H1, 0]]
+      for (const p of v) { pos.push(p[0], p[1], p[2]); nrm.push(Math.cos((a0 + a1) / 2), 0.3, Math.sin((a0 + a1) / 2)); col.push(0.45, 0.38, 0.3) }
+    }
+  } else lump(0, top - 0.04, 0, 0.06, 0.07, 1.05, 0)
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-  g.computeVertexNormals()
   g.computeBoundingSphere()
   return g
 }
@@ -257,14 +289,19 @@ export function hollowGeometry(): THREE.BufferGeometry {
       // Inside: charred, ember-dark wood (a fire hollowed it), in streaks along it — but unburnt heartwood for its first
       // ~150 m from each mouth, an ember band where the burn begins, char by ~300 m: dark, then glowing, then black (charred
       // from the rim, the mouth read as a solid dome with a mouse-hole — the art critic, round 2).
-      const w = [pt(b0, u0, 0.88), pt(b0, u1, 0.88), pt(b1, u0, 0.88), pt(b1, u1, 0.88)]
-      const ch = 0.5 + 0.5 * Math.sin(k * 1.9 + i * 0.3)
-      const char = [0.07 + 0.1 * ch, 0.05 + 0.05 * ch, 0.04 + 0.03 * ch]
+      // (A burned-out log, not a machined pipe: the inner wall's radius uneven by ±6%; its char in broad, low-contrast
+      //  patches — a step every segment, 0.07–0.17 across 40 faces, was a radial warp tunnel: the art critic, round 3.)
+      const rIn = (b: number, u: number) => 0.88 * (1 + 0.06 * Math.sin(b * 3 + 2 * Math.sin(u * 4 + b)) * Math.sin(u * 4.3 + 1.1))
+      const w = [pt(b0, u0, rIn(b0, u0)), pt(b0, u1, rIn(b0, u1)), pt(b1, u0, rIn(b1, u0)), pt(b1, u1, rIn(b1, u1))]
+      const ch = 0.5 + 0.5 * Math.sin(k * 0.45 + 1.3 * Math.sin(i * 0.23))
+      const char = [0.08 + 0.04 * ch, 0.055 + 0.025 * ch, 0.045 + 0.015 * ch]
+      // (The ember band ragged, ±40 m by angle — a ring read as a portal.)
+      const eo = 40 * Math.sin(k * 1.7 + Math.sin(k * 0.6) * 2)
       const cIn = (u: number) => {
         const dEnd = (1 - Math.abs(u)) * HL / 2
         const heart = [0.45 * (0.85 + 0.15 * ch), 0.28 * (0.85 + 0.15 * ch), 0.16]
         const ember = [0.55, 0.2, 0.06]
-        return dEnd < 150 ? mixC(heart, ember, sm(100, 150, dEnd)) : mixC(ember, char, sm(150, 300, dEnd))
+        return dEnd < 150 + eo ? mixC(heart, ember, sm(100 + eo, 150 + eo, dEnd)) : mixC(ember, char, sm(150 + eo, 300 + eo, dEnd))
       }
       const c0 = cIn(u0), c1 = cIn(u1)
       const cw = [c0, c1, c0, c1]
@@ -284,7 +321,23 @@ export function hollowGeometry(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-  g.computeVertexNormals()
+  // Smooth: each vertex's normal radial (out on the bark, in on the inner wall), the cut faces flat — faceted, every one of
+  // the 40-gon's faces caught the glow its own way: more spokes.
+  {
+    const n = new Float32Array(pos.length)
+    for (let t = 0; t < pos.length; t += 9) {
+      const ax = pos[t], ay = pos[t + 1], az = pos[t + 2], bx = pos[t + 3], by = pos[t + 4], bz = pos[t + 5], cx = pos[t + 6], cy = pos[t + 7], cz = pos[t + 8]
+      let fx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), fy = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), fz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+      const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl
+      for (let v = 0; v < 3; v++) {
+        const o = t + v * 3, y = pos[o + 1], z = pos[o + 2], rl = Math.hypot(y, z) || 1
+        if (Math.abs(fx) > 0.9) { n[o] = fx; n[o + 1] = fy; n[o + 2] = fz; continue }
+        const sgn = fy * y + fz * z >= 0 ? 1 : -1
+        n[o] = 0; n[o + 1] = (y / rl) * sgn; n[o + 2] = (z / rl) * sgn
+      }
+    }
+    g.setAttribute('normal', new THREE.BufferAttribute(n, 3))
+  }
   g.computeBoundingSphere()
   return g
 }

@@ -194,7 +194,9 @@ export class LodPair {
     }
     this.hi.geometry = LOD.mid && this.hiMid ? this.hiMid : this.hiFull
   }
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number) {
+  /** noRefine: the close-up slot draws the plain form (GIANTS' trunks and crowns: 16× the triangles, 1.17 M of a 3.88 M
+   *  frame, for no visible difference at the 400 m+ they stand at — the art critic, round 3). */
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number, noRefine = false) {
     this.src = geo
     pairs.push(this)
     const n = Math.max(1, capacity)
@@ -215,7 +217,7 @@ export class LodPair {
     if (LOD.mid) this.applyMid()
     // The close-up form, built off the boot path (until then it draws the full shape).
     this.up = make(view(geo), this.keepUp)
-    void refined(geo).then((g) => swapLater(() => { const r = view(g); r.setAttribute('aKeep', this.keepUp); this.up.geometry = r }))
+    if (!noRefine) void refined(geo).then((g) => swapLater(() => { const r = view(g); r.setAttribute('aKeep', this.keepUp); this.up.geometry = r }))
     // (Until the twin is ready the far ones draw the full shape: same look, just not cheaper yet.)
     this.lo = make(view(geo), this.keepLo)
     // Shadows from the light twin: the close-up and full forms cast as the simplified shape (the same
