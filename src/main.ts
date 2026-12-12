@@ -17,6 +17,7 @@ import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVE
 import { HullPieces } from './hullbreak'
 import { Fx, resetE, NEAR_FADE } from './particles'
 import { PHOTO_CLEAR } from './lod'
+import { CHANGELOG, CHANGELOG_LATEST } from './changelog'
 import { Trail, Trails } from './trails'
 import { LAUNCH, Player } from './player'
 import { Combat } from './combat'
@@ -475,6 +476,27 @@ function medalSvg(k: number, size = 16): string {
     `<ellipse cx="8.6" cy="13.8" rx="3.2" ry="1.6" fill="#fff" opacity="0.35" transform="rotate(-30 8.6 13.8)"/></svg>`
 }
 const MEDAL_HTML = ['', medalSvg(1), medalSvg(2), medalSvg(3)]
+/** The courses added lately (and when): NEW on them in the menu until raced, for a month. */
+const NEW_COURSES: Record<string, string> = {
+  neon: '2026-12-06', scramble: '2026-12-06', lantern: '2026-12-06', mirror: '2026-12-06', rainline: '2026-12-06', skyway: '2026-12-06',
+  bullet: '2026-12-06', senbon: '2026-12-06', lasttrain: '2026-12-06', lostcity: '2026-12-08', cloudforest: '2026-12-08', flashflood: '2026-12-08',
+  ejecta: '2026-12-08', sulphur: '2026-12-08', giants: '2026-12-08', balloons: '2026-12-08', blackice: '2026-12-08', crossing: '2026-12-08',
+  reentry: '2026-12-08', avalanche: '2026-11-30', aurora: '2026-11-29',
+}
+const isNewCourse = (id: string): boolean => { const d = NEW_COURSES[id]; return !!d && Date.now() - Date.parse(d) < 30 * 864e5 }
+/** The course raced last (finished or not): NEXT marks the one after it, as the results card's NEXT COURSE goes. */
+const lastRaced = (): string | null => { try { return localStorage.getItem('dbu-lastraced') } catch { return null } }
+function nextCourseId(): string {
+  const last = lastRaced(), i = last ? COURSES.findIndex((c) => c.id === last) : -1
+  return COURSES[(i + 1) % COURSES.length].id
+}
+/** A course row's marker, one at most: NEXT (the one after the last raced), else NEW (added lately, not raced yet),
+ *  else NOT TRIED. (Two side by side ran into the row's distance.) */
+function courseTags(id: string, best: number | null): string {
+  if (id === nextCourseId()) return '<i class="cmark next">NEXT</i>'
+  if (best === null) return isNewCourse(id) ? '<i class="cmark new">NEW</i>' : '<i class="cmark nt">NOT TRIED</i>'
+  return ''
+}
 const bestOf = (id: string): number | null => { try { const v = localStorage.getItem(bestKey(id)); return v ? +v : null } catch { return null } }
 // Mesas clear of the course corridor — tested at every wrapped copy of each one that falls along the
 // 140 km line (the world repeats every 72 km).
@@ -3065,8 +3087,9 @@ const ctlHintEl = $('#ctlhint')
 // "controls unknown to even me, new user won't know", 2026-11-28), and H — Back on a pad — pins it open or shut.
 const rows = (a: string[]): string => a.map((h) => `<div>${h}</div>`).join('')
 const HINTS = {
-  race: rows(['<b>W</b>THROTTLE (OFF IT, YOU COAST)', '<b>SHIFT</b>AFTERBURNER: NO TOP SPEED · STEERING LOCKS', '<b>A D</b>STEER', '<b>Q E</b>STRAFE', '<b>S + STEER</b>BREAK TRACTION: DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP GAUGE</b>PAST THE LINE YOU SLIDE · RED: COUNTERSTEER', '<b>COUNTERSTEER</b>CATCH A SLIDE · STEER IN THE AIR TO LAND STRAIGHT', '<b>S IN THE AIR</b>DIVE', '<b>R</b>BACK TO THE LAST GATE · AFTER A CRASH, THE REPAIR']),
-  racePad: rows(['<b>RT</b>THROTTLE (OFF IT, YOU COAST)', '<b>X</b>AFTERBURNER: NO TOP SPEED · STEERING LOCKS', '<b>LEFT STICK</b>STEER', '<b>RIGHT STICK</b>STRAFE', '<b>LT + STEER</b>BREAK TRACTION: DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP GAUGE</b>PAST THE LINE YOU SLIDE · RED: COUNTERSTEER', '<b>LT IN THE AIR</b>DIVE', '<b>Y</b>BACK TO THE LAST GATE · AFTER A CRASH, THE REPAIR']),
+  // (Each a line: worded long, they wrapped in two and three — "STEERING / LOCKS".)
+  race: rows(['<b>W</b>THROTTLE · OFF IT, YOU COAST', '<b>SHIFT</b>AFTERBURNER · STEERING LOCKS', '<b>A D · Q E</b>STEER · STRAFE', '<b>S + STEER</b>DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP</b>PAST THE LINE YOU SLIDE · RED: STEER BACK', '<b>IN THE AIR</b>S DIVES · STEER TO LAND STRAIGHT', '<b>R</b>BACK TO THE LAST GATE · REPAIRS']),
+  racePad: rows(['<b>RT</b>THROTTLE · OFF IT, YOU COAST', '<b>X</b>AFTERBURNER · STEERING LOCKS', '<b>STICKS</b>STEER · STRAFE', '<b>LT + STEER</b>DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP</b>PAST THE LINE YOU SLIDE · RED: STEER BACK', '<b>IN THE AIR</b>LT DIVES · STEER TO LAND STRAIGHT', '<b>Y</b>BACK TO THE LAST GATE · REPAIRS']),
   hunt: rows(['<b>MOUSE · J</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>F (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>A D</b>TURN (THE CRAFT BANKS ITSELF)', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>W · S</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>SHIFT</b>BURNER (SPENDS THE ENERGY BAR)', '<b>R</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   free: '', system: '',
@@ -3200,7 +3223,7 @@ function showCourse(): void {
     const words = d.blurb.split(' · ').map((t) => t.toLowerCase())
     const line = words.join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach') + '.'
     const laps = d.laps && d.laps > 1 ? ` · ${d.laps} laps` : ''
-    el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}</b><span class="best">${b !== null ? 'best ' + fmtLap(b) : lineKm(d) + ' km' + laps}</span><small>${line}</small>`
+    el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}${courseTags(d.id, b)}</b><span class="best">${b !== null ? 'best ' + fmtLap(b) : lineKm(d) + ' km' + laps}</span><small>${line}</small>`
   })
   // (The picked course scrolled into the list's view: YAKOU's list runs past its fold, and LAST TRAIN, picked, sat
   //  under it — the UI critic.)
@@ -3760,6 +3783,21 @@ $('#paint-btn').onclick = () => {
 }
 $('#start').onclick = () => { sound.start(); menuStart() }
 $('#open-settings').onclick = () => { $('#pause').classList.remove('hide'); $('#pause').classList.add('from-title') }
+// WHAT'S NEW: the changelog (src/changelog.ts), a dot on its button until the newest entry has been opened.
+{
+  const seen = (): string | null => { try { return localStorage.getItem('dbu-news-seen') } catch { return null } }
+  const btn = $('#open-news'), panel = $('#news')
+  btn.classList.toggle('fresh', seen() !== CHANGELOG_LATEST)
+  const fmt = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }).toUpperCase()
+  $('#news .list').innerHTML = CHANGELOG.map((e) => `<article><time>${fmt(e.date)}</time><h3>${e.title}</h3><ul>${e.items.map((i) => `<li>${i}</li>`).join('')}</ul></article>`).join('')
+  btn.onclick = () => {
+    panel.classList.remove('hide')
+    btn.classList.remove('fresh')
+    try { localStorage.setItem('dbu-news-seen', CHANGELOG_LATEST) } catch { /* blocked */ }
+  }
+  $('#news-close').onclick = () => panel.classList.add('hide')
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.classList.contains('hide')) { panel.classList.add('hide'); e.stopPropagation() } }, true)
+}
 $('#p-close').onclick = () => { $('#pause').classList.add('hide'); setTimeout(() => { if ($('#pause').classList.contains('hide')) $('#pause').classList.remove('from-title') }, 320) }
 $('#p-resume').onclick = () => setPaused(false)
 $('#p-restart').onclick = () => { setPaused(false); if (mode === 'hunt') startHunt(); else if (mode === 'free') { if (IN_SYSTEM) startSystem(); else startFree() } else startRace() }
@@ -4362,6 +4400,8 @@ function resultsSoon(): void {
 function showResults(): void {
   if (mode !== 'race') return
   overlay = true
+  // (For the menu's NEXT: the course after this one.)
+  try { localStorage.setItem('dbu-lastraced', course.def.id) } catch { /* blocked */ }
   // NEXT COURSE boots now, behind the results: pressing it is a cross-fade, not a load.
   // (RE-ENTRY: once your roll-out has stopped — booting it mid-landing stuttered the roll-out, frame gaps to ~220 ms: the
   //  code critic.)

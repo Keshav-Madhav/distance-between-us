@@ -1,0 +1,70 @@
+// WHAT'S NEW: the game's changes as a player would want to hear them, newest first (the menu's changelog panel).
+// Add an entry at the top for each change worth telling; `date` (YYYY-MM-DD) is also what "seen" is keyed on — the
+// menu's button wears a dot until the newest entry has been opened.
+
+export interface ChangeEntry { date: string; title: string; items: string[] }
+
+export const CHANGELOG: ChangeEntry[] = [
+  {
+    date: '2026-12-12',
+    title: 'Photo finish',
+    items: [
+      'Finish within a tenth of a second of another racer and the race slows down: a head-on shot as you come in, then a camera standing on the finish line itself.',
+      'A real photo-finish print: the line’s own pixels laid out over time, both noses at the line, each with its time.',
+      'Finish times are now taken at your craft’s nose.',
+    ],
+  },
+  {
+    date: '2026-12-11',
+    title: 'Ties, and the new places to explore',
+    items: [
+      'Ties: finishers in the same millisecond share the place; a fourth decimal shows who was really ahead.',
+      'Every new race’s place is now in its world’s FREE ROAM and HUNT: LOST CITY, CLOUD FOREST, FLASH FLOOD, BLACK ICE, EJECTA, SULPHUR SPRINGS, DAWN BALLOONS, THE CROSSING and GIANTS.',
+      'Multi-lap courses show only the gates of the lap you are on.',
+    ],
+  },
+  {
+    date: '2026-12-10',
+    title: 'Speed, and RE-ENTRY',
+    items: [
+      'More feel of speed: the camera pulls back as you go faster, quicker speed lines, streaks on the ground.',
+      'RE-ENTRY (ORBIT): from 160 km up, through a derelict station’s wreckage and the burn, down to a runway.',
+    ],
+  },
+  {
+    date: '2026-12-08',
+    title: 'Nine new races',
+    items: [
+      'MONSOON: LOST CITY, CLOUD FOREST and FLASH FLOOD.',
+      'CINDER: EJECTA and SULPHUR SPRINGS. VERDANT: GIANTS and DAWN BALLOONS.',
+      'POLAR SHELF: BLACK ICE. RED MESA: THE CROSSING.',
+    ],
+  },
+  {
+    date: '2026-12-06',
+    title: 'YAKOU',
+    items: [
+      'A sixth world: one neon Japanese city, always night — the old town, the bay, the rain quarter and the shrine hills.',
+      'Its races: SKYWAY, BULLET LINE, LAST TRAIN, MIRROR BAY, SENBON through a thousand torii, and more.',
+      'Each world has its own menu music.',
+    ],
+  },
+  {
+    date: '2026-12-05',
+    title: 'Space',
+    items: ['A star you can see the face of, seven moons, a comet and an asteroid belt to fly through.'],
+  },
+  {
+    date: '2026-11-30',
+    title: 'AVALANCHE',
+    items: ['A POLAR SHELF downhill: outrun the avalanche loosed behind the grid.'],
+  },
+  {
+    date: '2026-11-29',
+    title: 'AURORA',
+    items: ['The first ORBIT race: one lap of POLAR SHELF’s auroral oval, flown in low orbit.'],
+  },
+]
+
+/** The newest entry's date: the menu's dot shows until it has been opened. */
+export const CHANGELOG_LATEST = CHANGELOG[0].date

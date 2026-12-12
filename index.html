@@ -510,7 +510,10 @@
   #pause { justify-content: safe center; padding: 40px 0; box-sizing: border-box; }
   #pause.from-title { left: auto; width: min(440px, 100vw); align-items: stretch; justify-content: flex-start; padding: 72px 28px 28px; text-align: left; background: rgba(8,5,4,0.94); border-left: 1px solid rgba(255,255,255,0.12); transition: opacity 0.25s, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
   #pause.from-title.hide { transform: translateX(48px); }
-  #pause.from-title { overflow-y: auto; -webkit-mask-image: linear-gradient(#000 88%, transparent); mask-image: linear-gradient(#000 88%, transparent); padding-bottom: 80px; }
+  /* (The scroll's fade without a mask: masked, the drawer's foot went see-through and the START button glowed orange
+     behind the settings — a sticky fade in the drawer's own colour instead.) */
+  #pause.from-title { overflow-y: auto; padding-bottom: 80px; }
+  #pause.from-title::after { content: ''; position: sticky; bottom: -80px; display: block; width: 100%; min-height: 90px; margin-top: -90px; background: linear-gradient(rgba(11,8,6,0), #0b0806); pointer-events: none; flex-shrink: 0; }
   body:has(#pause.from-title:not(.hide)) #title { filter: brightness(0.55) blur(2px); transition: filter 0.25s; }
   #pause.from-title h2 { position: absolute; top: 24px; left: 28px; margin: 0; font-size: 18px; letter-spacing: 0.24em; }
   #pause.from-title #p-close { position: absolute; top: 16px; right: 20px; margin: 0; padding: 8px 14px; font-size: 12px; font-weight: 400; letter-spacing: 0.2em; color: var(--ink); background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.25); }
@@ -541,7 +544,36 @@
   #title .paints i { width: 26px; height: 26px; }
   #title .paints span { gap: 10px; }
   #title .paints { width: 336px; }
-  #pause.from-title { background: rgba(8,5,4,0.98); }
+  /* (Solid, no backdrop blur: through the blur the START button glowed orange behind the settings.) */
+  #pause.from-title { background: #0b0806; backdrop-filter: none; }
+  /* ── Menu: course markers, the changelog, world tiles (UI cleanup, 2026-12-12) ── */
+  #courses .c b { display: flex; align-items: center; gap: 0; min-width: 0; }
+  #courses .cmark { font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: 0.16em; padding: 2px 6px 1px; margin-left: 9px; border-radius: 2px; line-height: 1.4; white-space: nowrap; }
+  #courses .cmark.new { background: var(--hot); color: #160a04; }
+  #courses .cmark.next { border: 1px solid var(--ice); color: var(--ice); padding: 1px 5px 0; }
+  #courses .cmark.next::before { content: '▸ '; }
+  #courses .cmark.nt { border: 1px solid rgba(255,255,255,0.28); color: rgba(255,244,234,0.62); padding: 1px 5px 0; font-weight: 600; }
+  /* (The picked world's tile wide enough for its name and a two-line blurb: MONSOON's were cut off.) */
+  #worlds .w.on { flex-grow: 4.6; }
+  #worlds .w.on b { font-size: 15px; letter-spacing: 0.12em; }
+  #worlds .w.on small { font-size: 10.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #title .topbtns { display: flex; gap: 10px; }
+  #open-news { position: relative; background: rgba(8,5,4,0.72); backdrop-filter: blur(8px); }
+  #open-news .dot { display: none; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--hot); box-shadow: 0 0 8px rgba(255,106,26,0.9); }
+  #open-news.fresh .dot { display: block; }
+  #news { position: fixed; right: 0; top: 0; bottom: 0; width: min(460px, 92vw); background: rgba(8,5,4,0.97); border-left: 1px solid rgba(255,255,255,0.12); z-index: 12; padding: 26px 28px; overflow-y: auto; pointer-events: auto; transition: transform 0.3s cubic-bezier(.2,.8,.2,1); }
+  #news.hide { display: block; transform: translateX(102%); }
+  #news header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  #news h2 { margin: 0; font-size: 16px; letter-spacing: 0.4em; }
+  #news article { border-top: 1px solid rgba(255,255,255,0.12); padding: 14px 0 6px; }
+  #news time { font-size: 10px; letter-spacing: 0.3em; color: var(--hot); }
+  #news h3 { margin: 4px 0 8px; font-size: 14px; letter-spacing: 0.16em; }
+  #news ul { margin: 0; padding-left: 16px; }
+  #news li { font-size: 13px; letter-spacing: 0.02em; line-height: 1.5; color: rgba(255,244,234,0.82); margin: 0 0 6px; text-transform: none; }
+  /* (Controls card: one line a row.) */
+  #hints { width: 372px; letter-spacing: 0.08em; }
+  #hints > div { grid-template-columns: 86px 1fr; white-space: nowrap; }
+
   #pause.from-title #p-close { border-color: rgba(255,255,255,0.25); }
   #pause.from-title #p-close:hover { border-color: var(--hot); background: rgba(255,106,26,0.15); }
   #pause.from-title select { width: 160px; }
@@ -740,8 +772,9 @@
   <header class="topbar">
     <h1>THE DISTANCE BETWEEN <span>US</span></h1>
     <div class="tabs" role="tablist"><button data-mode="race" class="on">RACE</button><button data-mode="hunt">HUNT</button><button data-mode="free">FREE ROAM</button></div>
-    <button id="open-settings" aria-label="Settings">SETTINGS</button>
+    <div class="topbtns"><button id="open-news" aria-label="What's new">WHAT'S NEW<i class="dot"></i></button><button id="open-settings" aria-label="Settings">SETTINGS</button></div>
   </header>
+  <aside id="news" class="hide" aria-label="What's new"><header><h2>WHAT'S NEW</h2><button id="news-close" aria-label="Close">✕ CLOSE</button></header><div class="list"></div></aside>
   <div class="menu">
     <div class="sec">World</div>
     <div id="worlds"></div>
