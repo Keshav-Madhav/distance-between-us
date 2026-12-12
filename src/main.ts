@@ -1150,7 +1150,11 @@ const _mirrorOnly: THREE.Object3D[] = []
 function mirrorOnly(): THREE.Object3D[] {
   _mirrorOnly.length = 0
   _mirrorOnly.push(course.group)
-  for (const v of visuals.values()) _mirrorOnly.push(v.craft.root)
+  // (Only a craft riding over the water: the mirror has no clip plane, and one down in the flood had its submerged half
+  //  mirrored up over the surface — its engines' blue glow ahead of it, its fins two tall pillars: the user, FLASH FLOOD.)
+  // (FLASH FLOOD only: BLACK ICE's crafts ride just over its mirror — its reflections are the user's 'perfect'.)
+  const wy = FLOOD ? cityMirror?.planeY ?? -1e9 : -1e9
+  for (const v of visuals.values()) if (v.craft.root.position.y > wy + 1.2) _mirrorOnly.push(v.craft.root)
   return _mirrorOnly
 }
 const MIRROR_KEEP: THREE.Object3D[] = [world.city?.group, world.cityTrain?.group, ...(BLACKI ? [world.courseRocks, world.hemi, world.sunLight, world.sunLight.target] : []), ...(FLOOD ? [world.canopy, world.hemi, world.sunLight, world.sunLight.target] : [])].filter((o): o is THREE.Object3D => !!o)

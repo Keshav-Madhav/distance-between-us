@@ -7,6 +7,7 @@ import type { Course } from './course'
 import type { Obstacle } from './world'
 import { MOUND_U } from './terrain'
 import { FIRE_U } from './shaders'
+import { view } from './lod'
 
 export interface StormTree {
   /** Course index (lap one) of its foot, and of the same place on each later lap. */
@@ -150,9 +151,15 @@ export class StormTreesView {
   private readonly v = new THREE.Vector3()
   private readonly right = new THREE.Vector3()
   private readonly up = new THREE.Vector3()
+  private readonly keep: THREE.InstancedBufferAttribute
 
   constructor(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, private readonly trees: StormTree[], private readonly groundY: (x: number, z: number) => number) {
-    this.mesh = new THREE.InstancedMesh(geo, mat, trees.length)
+    // (Its own view of the geometry, for a per-tree aKeep — the landform material's dither (lod.ts): faded out round the
+    //  camera, below.)
+    const g0 = view(geo)
+    this.keep = new THREE.InstancedBufferAttribute(new Float32Array(trees.length).fill(1), 1).setUsage(THREE.DynamicDrawUsage)
+    g0.setAttribute('aKeep', this.keep)
+    this.mesh = new THREE.InstancedMesh(g0, mat, trees.length)
     this.mesh.frustumCulled = false
     this.mesh.castShadow = true
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -244,14 +251,24 @@ export class StormTreesView {
       const cdx = cam.position.x - ux, cdy = cam.position.y - uy, cdz = cam.position.z - uz, cl = Math.hypot(cdx, cdy, cdz) || 1
       const push = Math.min(cl * 0.5, T.r * 0.85)
       const crownA = age < 0 ? 0 : Math.min(1, age / 0.5) * fl(0)
-      this.put(base, ux + (cdx / cl) * push, uy + (cdy / cl) * push, uz + (cdz / cl) * push, T.r * 1.5, T.r * 1.5, this.up.x, this.up.y, this.up.z, crownA)
+      // Never in the lens (THUNDERHEAD 'nearly impossible: trees in the camera, can't see anything ahead' — the user,
+      // 2026-12-12): the crown is soft to fly through (only 0.62 R of it pushes you) and the camera followed you into its
+      // leaves, and its fire — an 80 m glow pulled toward you, flames 30 m tall down the trunk — filled the screen. All of it
+      // dissolves as the camera comes within ~1.6 crowns of its middle, or 40 m of the trunk, and is gone inside.
+      const ex = this.v.x - this.p.x, ey = this.v.y - this.p.y, ez = this.v.z - this.p.z, el = ex * ex + ey * ey + ez * ez || 1
+      const tq = Math.max(0, Math.min(1, ((cam.position.x - this.p.x) * ex + (cam.position.y - this.p.y) * ey + (cam.position.z - this.p.z) * ez) / el))
+      const dTrunk = Math.hypot(cam.position.x - this.p.x - ex * tq, cam.position.y - this.p.y - ey * tq, cam.position.z - this.p.z - ez * tq)
+      const near = Math.min(THREE.MathUtils.smoothstep(cl, T.r * 0.8, T.r * 1.6), THREE.MathUtils.smoothstep(dTrunk, 14, 40))
+      this.keep.setX(k, near >= 0.999 ? 1 : Math.max(0.002, near))
+      this.put(base, ux + (cdx / cl) * push, uy + (cdy / cl) * push, uz + (cdz / cl) * push, T.r * 1.5, T.r * 1.5, this.up.x, this.up.y, this.up.z, crownA * near)
       // Flames down the trunk once it's down, rising (world up) from it: its outline across the lane.
       for (let j = 0; j < EMBERS; j++) {
         this.v.set(0, 0.06 + (0.6 * j) / (EMBERS - 1), 0).applyMatrix4(this.m)
         const a = down ? Math.min(1, (age - FALL) / (0.4 + j * 0.12)) * fl(j + 1) * 0.85 : 0
         // (10–14 m wide, 2.5× as tall: at 7 they were specks a few hundred metres off.)
         const rw = 12 + 2.5 * Math.sin(k * 3.1 + j * 1.9), rh = rw * 2.5
-        this.put(base + 1 + j, this.v.x, this.v.y + rh * 0.8, this.v.z, rw, rh, 0, 1, 0, a)
+        const fd = Math.hypot(cam.position.x - this.v.x, cam.position.y - this.v.y - rh * 0.8, cam.position.z - this.v.z)
+        this.put(base + 1 + j, this.v.x, this.v.y + rh * 0.8, this.v.z, rw, rh, 0, 1, 0, a * THREE.MathUtils.smoothstep(fd, rh * 0.8, rh * 2))
       }
       // Smoke over the crown, lit from below — 380 m of it, from the strike on.
       const smokeA = age < 0 ? 0 : Math.min(1, age / 2.5)
@@ -264,6 +281,7 @@ export class StormTreesView {
     FIRE_U.uFireP.value.set(bx, by + 25, bz)
     FIRE_U.uFireC.value.set(1.0, 0.45, 0.15).multiplyScalar(ba * 450)
     this.mesh.instanceMatrix.needsUpdate = true
+    this.keep.needsUpdate = true
     ;(this.glow.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true
     ;(this.glow.geometry.attributes.aA as THREE.BufferAttribute).needsUpdate = true
   }
