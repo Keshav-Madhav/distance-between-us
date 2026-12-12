@@ -616,7 +616,7 @@ const clearAt = (x: number, z: number, r: number) => {
   const B = course.box, m = 3000
   for (let ix = Math.ceil((B.x0 - m - x) / TILE); ix <= Math.floor((B.x1 + m - x) / TILE); ix++)
     for (let iz = Math.ceil((B.z0 - m - z) / TILE); iz <= Math.floor((B.z1 + m - z) / TILE); iz++)
-      if (course.distance(x + ix * TILE, z + iz * TILE) < (course.def.clearance ?? 850) + r) return false
+      if (course.within(x + ix * TILE, z + iz * TILE, (course.def.clearance ?? 850) + r)) return false
   return true
 }
 // (Clutter starts just past the gates: 90 m past them it covered ~1% of the screen, all at the horizon.)

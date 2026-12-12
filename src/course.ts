@@ -2256,31 +2256,80 @@ export class Course {
     return best
   }
 
-  private grid: Map<number, number[]> | null = null
+  /** The line's points (every other one) by 1 km cell, in runs of up to 32 consecutive points with their bounding box
+   *  (x0, x1, z0, z1, first index, last index): a query skips every run whose box is already too far. */
+  private grid: Map<number, Float64Array> | null = null
+  private gridOf(): Map<number, Float64Array> {
+    if (this.grid) return this.grid
+    const G = 1000, runs = new Map<number, number[]>()
+    let key = NaN, run: number[] | null = null, n = 0
+    for (let i = 0; i < this.n; i += 2) {
+      const k = Math.floor(this.px[i] / G) * 100003 + Math.floor(this.pz[i] / G)
+      if (k !== key || n >= 32 || !run) {
+        let a = runs.get(k)
+        if (!a) runs.set(k, (a = []))
+        run = a; a.push(Infinity, -Infinity, Infinity, -Infinity, i, i); key = k; n = 0
+      }
+      const o = run.length - 6, x = this.px[i], z = this.pz[i]
+      if (x < run[o]) run[o] = x; if (x > run[o + 1]) run[o + 1] = x
+      if (z < run[o + 2]) run[o + 2] = z; if (z > run[o + 3]) run[o + 3] = z
+      run[o + 5] = i; n++
+    }
+    this.grid = new Map([...runs].map(([k, a]) => [k, Float64Array.from(a)]))
+    return this.grid
+  }
+  /** The cells within R cells of a cell the line crosses (R = 1…3), for within()'s quick no. */
+  private near: (Set<number> | null)[] = [null, null, null, null]
+  private nearOf(R: number): Set<number> {
+    let s = this.near[R]
+    if (s) return s
+    s = new Set()
+    for (const k of this.gridOf().keys()) {
+      const cx = Math.round(k / 100003), cz = k - cx * 100003
+      for (let ix = -R; ix <= R; ix++) for (let iz = -R; iz <= R; iz++) s.add((cx + ix) * 100003 + cz + iz)
+    }
+    return (this.near[R] = s)
+  }
   /** How far (m) the course is from (x, z), up to ~3 km (beyond that: Infinity). A 1 km grid of the
    *  line's points keeps the tens of thousands of startup queries (mesa placement) cheap. */
   distance(x: number, z: number): number {
-    const G = 1000
-    if (!this.grid) {
-      this.grid = new Map()
-      for (let i = 0; i < this.n; i += 2) {
-        const key = Math.floor(this.px[i] / G) * 100003 + Math.floor(this.pz[i] / G)
-        let a = this.grid.get(key)
-        if (!a) this.grid.set(key, (a = []))
-        a.push(i)
-      }
-    }
+    const G = 1000, grid = this.gridOf()
     const cx = Math.floor(x / G), cz = Math.floor(z / G)
     let bd = Infinity
     for (let ix = -3; ix <= 3; ix++) for (let iz = -3; iz <= 3; iz++) {
-      const a = this.grid.get((cx + ix) * 100003 + cz + iz)
+      const a = grid.get((cx + ix) * 100003 + cz + iz)
       if (!a) continue
-      for (const i of a) {
-        const d = (this.px[i] - x) ** 2 + (this.pz[i] - z) ** 2
-        if (d < bd) bd = d
+      for (let o = 0; o < a.length; o += 6) {
+        const ex = Math.max(a[o] - x, 0, x - a[o + 1]), ez = Math.max(a[o + 2] - z, 0, z - a[o + 3])
+        if (ex * ex + ez * ez >= bd) continue
+        for (let i = a[o + 4]; i <= a[o + 5]; i += 2) {
+          const d = (this.px[i] - x) ** 2 + (this.pz[i] - z) ** 2
+          if (d < bd) bd = d
+        }
       }
     }
     return Math.sqrt(bd)
+  }
+
+  /** Whether the course passes within `lim` m of (x, z) — distance(x, z) < lim, the same points, but only the grid cells
+   *  that can hold one, runs whose box is near enough, and stopping at the first: startup placement asks this tens of
+   *  thousands of times (clearAt), over every copy of the repeating world in the course's box. (An ORBIT race's box is
+   *  hundreds of km and its line dense: its world's placement was 1.1 s of distance().) */
+  within(x: number, z: number, lim: number): boolean {
+    const G = 1000, grid = this.gridOf()
+    const R = Math.min(3, Math.floor(lim / G) + 1), cx = Math.floor(x / G), cz = Math.floor(z / G), l2 = lim * lim
+    // (Far from the line — most queries, most copies of the world — in one lookup: no cell of it within R.)
+    if (!this.nearOf(R).has(cx * 100003 + cz)) return false
+    for (let ix = -R; ix <= R; ix++) for (let iz = -R; iz <= R; iz++) {
+      const a = grid.get((cx + ix) * 100003 + cz + iz)
+      if (!a) continue
+      for (let o = 0; o < a.length; o += 6) {
+        const ex = Math.max(a[o] - x, 0, x - a[o + 1]), ez = Math.max(a[o + 2] - z, 0, z - a[o + 3])
+        if (ex * ex + ez * ez >= l2) continue
+        for (let i = a[o + 4]; i <= a[o + 5]; i += 2) { const dx = this.px[i] - x, dz = this.pz[i] - z; if (dx * dx + dz * dz < l2) return true }
+      }
+    }
+    return false
   }
 
   /** Light the gates: `next` bright (pulsing), the finish orange, the rest dim. */
