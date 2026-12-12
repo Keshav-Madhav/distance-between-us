@@ -202,7 +202,21 @@ let pendingWarm: { id: string; sunel?: number } | null = null
 /** Two arrival lights close enough to share a booted world (a slanting descent crosses a 4° step between the boot
  *  at 20,000 km and the handover at 3,000: re-booting there stalls the arrival). */
 function sunelNear(a?: number, b?: number): boolean { return a === b || (a !== undefined && b !== undefined && Math.abs(a - b) <= 12) }
+/** Whether a world may boot behind the one on screen (menu hovers, a picked course, the results' NEXT COURSE). Not in Firefox
+ *  (Zen) nor where shaders don't compile in parallel: a same-origin frame shares the page's main thread and there its program
+ *  links block it — the menu dropped frames and hitched for seconds after picking a course (the user, 2026-12-12). There a
+ *  switch freezes the picture and loads instead. (Live handovers — flying into ORBIT — still boot ahead: they must.) */
+let bgBoot: boolean | null = null
+function bgBootOk(): boolean {
+  if (bgBoot !== null) return bgBoot
+  try {
+    const firefox = /firefox|gecko\//i.test(navigator.userAgent) && !/like gecko/i.test(navigator.userAgent)
+    bgBoot = !firefox && !params.has('nobg') && !!renderer.getContext().getExtension('KHR_parallel_shader_compile')
+  } catch { bgBoot = false }
+  return bgBoot
+}
 function prewarm(id: string, go: false | string = false, sunel?: number): void {
+  if (!go && !bgBootOk()) return
   if (window.parent !== window) {
     // (Asked every frame while flying in: only a change goes to the host.)
     const key = id + '|' + go + '|' + sunel
