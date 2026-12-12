@@ -717,6 +717,39 @@ export class Canyon {
     if (this.arches.length) { g.add(this.archMesh(extra.archMat ?? mat)); if (this.style === 'forest') g.add(this.archTrees()) }
     return g
   }
+  /** build(), with a pause between its steps (a world booting behind the one being flown: one go was a ~100 ms stall). */
+  async buildAsync(pause: () => Promise<void>, mat: THREE.Material, extra: { roofMat?: THREE.Material; topMat?: THREE.Material; roofTopMat?: THREE.Material; cliffMat?: THREE.Material; archMat?: THREE.Material } = {}): Promise<THREE.Group> {
+    const g = new THREE.Group()
+    // A few chunks round the loop, both sides in each, each culled on its own: smaller ones culled better,
+    // but every chunk is a draw call in every pass (at ~4 km chunks the frame's calls rose by half).
+    const topMat = this.st.topY ? extra.topMat ?? null : null, cliffMat = topMat ? extra.cliffMat ?? null : null
+    // (Drawn before the ground: from the air the land covers much of the screen, and the ground's costly
+    // shading under it is then rejected by depth instead of shaded and painted over.)
+    const add = (m: THREE.Mesh) => { m.renderOrder = -1; g.add(m) }
+    for (const B of this.walls?.blocks ?? []) {
+      if (B.pos.length) add(this.mesh(B.pos, B.crev, mat, B.posN))
+      if (B.cliff.length) add(this.mesh(B.cliff, B.cliffC, cliffMat ?? mat, B.cliffN))
+      if (B.top.length) add(this.mesh(B.top, B.topC, topMat ?? mat, B.topN))
+      await pause()
+    }
+    if (this.st.roof) {
+      // (The cave's mouths in the glacier's own cliff ice: in the cave's lit blue they were flat blue boards.)
+      this.roofMeshes(extra.roofMat ?? mat, extra.roofTopMat ?? extra.topMat ?? mat, extra.cliffMat ?? mat, g)
+      await pause()
+      g.add(this.lamps())
+      g.add(this.icicles())
+      await pause()
+      g.add(this.crevasses())
+      await pause()
+    }
+    if (this.style === 'forest') { g.add(this.water()); await pause(); g.add(this.treeLine()); await pause() }
+    // Down the two big valleys, what made the gorge: the river coming in and going out, a lava flow, a frozen
+    // meltwater stream, a dry wash.
+    g.add(this.valleyStreams())
+    await pause()
+    if (this.arches.length) { g.add(this.archMesh(extra.archMat ?? mat)); if (this.style === 'forest') g.add(this.archTrees()) }
+    return g
+  }
 
   /** A mesh from a flat triangle list (its own normals if given, else each face's; culled by its bounds). */
   private mesh(pos: Float32Array, crev: Float32Array, mat: THREE.Material, nrm?: Float32Array): THREE.Mesh {

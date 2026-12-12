@@ -999,14 +999,14 @@ let canyonMesh: THREE.Group | null = null
 //  dark crust and basalt its land is drawn in (see world.ts), lit from within as the ground's sky fill lights
 //  it (unlit, its faces turned from the low sun were black slabs) — as the ground, its wide flats cost a fifth
 //  of the frame from the air.)
-const buildCanyonMesh = (cv: Canyon): THREE.Group => {
+const buildCanyonMesh = async (cv: Canyon): Promise<THREE.Group> => {
   // (The arches drawn as the land is — each world's own rock, its cap on their tops: see World.archLook.)
   const archMat = world.archLook()
-  if (cv.style === 'desert') return cv.build(wallMat!, { topMat: smoothTop(), archMat })
-  if (cv.style === 'lava') return cv.build(wallMat!, { archMat, topMat: hazed(new THREE.MeshStandardMaterial({ color: 0x8a6650, emissive: 0x5a3c2a, roughness: 0.95 }), true), cliffMat: gorgeWall(0x6a4c3c, [4.5, 1.4, 0.25], 0x6a4430) })
-  if (cv.style !== 'ice') return cv.build(wallMat!, { archMat })
+  if (cv.style === 'desert') return cv.buildAsync(breathe, wallMat!, { topMat: smoothTop(), archMat })
+  if (cv.style === 'lava') return cv.buildAsync(breathe, wallMat!, { archMat, topMat: hazed(new THREE.MeshStandardMaterial({ color: 0x8a6650, emissive: 0x5a3c2a, roughness: 0.95 }), true), cliffMat: gorgeWall(0x6a4c3c, [4.5, 1.4, 0.25], 0x6a4430) })
+  if (cv.style !== 'ice') return cv.buildAsync(breathe, wallMat!, { archMat })
   const look = world.groundLook()
-  return cv.build(wallMat!, { roofMat: caveRoof, topMat: look, roofTopMat: look, cliffMat: look, archMat })
+  return cv.buildAsync(breathe, wallMat!, { roofMat: caveRoof, topMat: look, roofTopMat: look, cliffMat: look, archMat })
 }
 // The polar world's set pieces: glaciers, seracs and spike fields placed close beside the line
 // (150–400 m off its edge), so the race threads past the ice instead of seeing it on the horizon.
@@ -5943,7 +5943,7 @@ if (canyon && landJob) {
   //  booted behind it — POLAR SHELF's switch.)
   canyon.attachLand(lw.tile, lw.walls)
   await breathe()
-  canyonMesh = buildCanyonMesh(canyon)
+  canyonMesh = await buildCanyonMesh(canyon)
   await breathe()
   world.canyon = canyon
   world.group.add(canyonMesh)
