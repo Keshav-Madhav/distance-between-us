@@ -3827,7 +3827,7 @@ function offMountain(): boolean {
 }
 function menuStart(): void {
   if (offMountain()) return
-  $('#news').classList.add('hide')
+  $('#news').classList.add('hide'); $('#title').classList.remove('newsopen')
   if (menuMode === 'hunt') { if (!swapPending) startHunt(); return }
   if (menuMode === 'free') { if (!swapPending) { if (IN_SYSTEM) startSystem(); else startFree() } return }
   try { localStorage.setItem('dbu-course-' + biomeOf(COURSES[pickedCourse].id), COURSES[pickedCourse].id) } catch { /* blocked */ }
@@ -3935,12 +3935,12 @@ sliderVals()
   const fmt = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }).toUpperCase()
   $('#news .list').innerHTML = CHANGELOG.map((e) => `<article><time>${fmt(e.date)}</time><h3>${e.title}</h3><ul>${e.items.map((i) => `<li>${i}</li>`).join('')}</ul></article>`).join('')
   btn.onclick = () => {
-    panel.classList.remove('hide')
+    panel.classList.remove('hide'); $('#title').classList.add('newsopen')
     btn.classList.remove('fresh')
     try { localStorage.setItem('dbu-news-seen', CHANGELOG_LATEST) } catch { /* blocked */ }
   }
-  $('#news-close').onclick = () => panel.classList.add('hide')
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode === 'title' && !panel.classList.contains('hide')) { panel.classList.add('hide'); e.stopPropagation() } }, true)
+  $('#news-close').onclick = () => { panel.classList.add('hide'); $('#title').classList.remove('newsopen') }
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode === 'title' && !panel.classList.contains('hide')) { panel.classList.add('hide'); $('#title').classList.remove('newsopen'); e.stopPropagation() } }, true)
 }
 $('#p-close').onclick = () => { $('#pause').classList.add('hide'); setTimeout(() => { if ($('#pause').classList.contains('hide')) $('#pause').classList.remove('from-title') }, 320) }
 $('#p-resume').onclick = () => setPaused(false)

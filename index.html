@@ -900,7 +900,9 @@
   #news time { font-weight: 700; letter-spacing: 0.24em; }
   #news h3 { font-size: 15px; letter-spacing: 0.04em; }
   #news-close, #pause.from-title #p-close { height: 36px; padding: 0 14px; font-size: 11px; letter-spacing: 0.2em; }
-  #title:has(#news:not(.hide)) > :not(#news) { filter: brightness(0.55) blur(2px); transition: filter 0.25s; }
+  /* (A class, not #title:has(#news:not(.hide)): that :has made every style recalc on the page ~4× dearer, mid-race too —
+     0.60 ms a frame against 0.15.) */
+  #title.newsopen > :not(#news) { filter: brightness(0.55) blur(2px); transition: filter 0.25s; }
   #pause.from-title { padding-top: 0; padding-bottom: 0; }
   #pause.from-title h2 { position: sticky; top: 0; left: auto; z-index: 2; opacity: 1; flex-shrink: 0; height: 72px; margin: 0 -28px; padding: 0 28px; line-height: 72px; background: var(--sheet); border-bottom: 1px solid var(--line); }
   #pause.from-title #p-close { position: fixed; top: 18px; right: 28px; z-index: 3; }
