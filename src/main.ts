@@ -9069,9 +9069,12 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
     if (EMBED) {
       const parts: THREE.Object3D[] = []
       for (const o of root.children) { if (o.children.length > 12) parts.push(...o.children); else parts.push(o) }
+      // (Each slice's programs started, the main thread handed back, the next slice started — without waiting for the GPU to
+      //  finish one slice before the next: awaited slice by slice, ~90 programs compiled a few at a time, most of a world
+      //  switch's 2.3 s. All of them are waited for together below.)
       for (let i = 0; i < parts.length; i += 3) {
         const grp = parts.slice(i, i + 3)
-        for (const o of grp) { renderer.setRenderTarget(target); await renderer.compileAsync(o, camera, root as THREE.Scene) }
+        for (const o of grp) { renderer.setRenderTarget(target); renderer.compile(o, camera, root as THREE.Scene) }
         await breathe()
       }
     }
@@ -9127,13 +9130,9 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
 // The post passes' shaders too, both ways they are drawn (into a target, to the screen): compiled on
 // their first use they stalled a world switch ~200 ms.
 {
-  const ps = new THREE.Scene(), plane = new THREE.PlaneGeometry(1, 1)
-  for (const m of post.materials()) ps.add(new THREE.Mesh(plane, m))
-  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType })
-  // (Into a target only, in parallel: the one pass drawn to the screen — the last — is compiled for it
-  // by drawing the real chain once, below.)
-  renderer.setRenderTarget(rt); await renderer.compileAsync(ps, camera); renderer.setRenderTarget(null)
-  rt.dispose()
+  // (Not on a stand-in plane: a plane has a position attribute and the chain's full-screen pass draws without one, so all
+  //  ~13 programs it built were variants no frame ever uses — compiled at every world switch for nothing. The real chain,
+  //  drawn below, builds the ones it uses.)
 }
 // …and the real chain once, scaled below 1 and at 1: the upscale pass first runs when dynamic resolution
 // kicks in (from Mach 1.5), and the variants the stand-in scene above compiled were not the ones the
