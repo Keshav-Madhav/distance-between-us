@@ -193,7 +193,8 @@ const FINAL = {
       if (uBloomK > 0.0) c += texture2D(tBloom, uv).rgb;
 
       // Speed streaks: pale spokes flowing outward at the edges of the view.
-      if (uStreak > 0.004) {
+      // (Not inside the radius where their edge mask starts: zero there — the middle of the frame skips the work.)
+      if (uStreak > 0.004 && r > mix(0.6, 0.47, uStreak)) {
         float sa = atan(da.y, da.x);
         // (More of them, thinner, ~3× as fast as they were: trials 2026-12-10, the user — faster, more speed cues.)
         float lanes = 260.0;
