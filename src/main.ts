@@ -89,7 +89,11 @@ const bootMark = (name: string) => {
 /** Booting behind a running world (a swap, in a frame): hand the main thread back between heavy steps
  *  so the world you are looking at keeps drawing. A no-op on a normal load. */
 const EMBED = window.parent !== window
-const breathe = () => (EMBED ? new Promise<void>((r) => setTimeout(r, 0)) : Promise.resolve())
+// (A message-channel hop, not setTimeout(0): nested timeouts are clamped to 4 ms after the fifth, and a boot breathes ~100 times
+//  — up to ~0.4 s of a world switch spent waiting on nothing.)
+const hop = new MessageChannel(), hopQ: (() => void)[] = []
+hop.port1.onmessage = () => hopQ.shift()?.()
+const breathe = () => (EMBED ? new Promise<void>((r) => { hopQ.push(r); hop.port2.postMessage(0) }) : Promise.resolve())
 ;(window as unknown as { __boot: typeof BOOT }).__boot = BOOT
 
 // ───────────────────────── seamless world / course swaps ─────────────────────────
@@ -9055,7 +9059,7 @@ bootMark('pre-compile')
  * layer, the vapour cone, the ghost… then compiled on first sight — a 218 ms frame two seconds into a
  * climb), into the kind of target it is really drawn into.
  */
-async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget | null): Promise<void> {
+async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget | null, label = ''): Promise<void> {
   const hidden: THREE.Object3D[] = []
   root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true } })
   const culled: THREE.Object3D[] = []
@@ -9078,7 +9082,9 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
         await breathe()
       }
     }
+    if (label) bootMark(label + '-issued')
     await renderer.compileAsync(root, camera)
+    if (label) bootMark(label + '-ready')
     // …and drawn once (into a 4×4 target, culling off): the browser's GL layer finishes a program on its
     // first real draw — compiled ahead or not — and three reads its log then: 203 ms the first time the
     // space layer drew, two seconds into a climb.
@@ -9100,6 +9106,7 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
         root.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of m ? (Array.isArray(m) ? m : [m]) : []) { for (const v of Object.values(x)) scan(v); const u = (x as THREE.ShaderMaterial).uniforms; if (u) for (const k in u) scan(u[k]?.value) } })
         for (const t of texs) { if (t.image || (t as THREE.DataTexture).isDataTexture) { renderer.initTexture(t); await breathe() } }
       }
+      if (label) bootMark(label + '-tex')
       autoWas = renderer.autoClear
       renderer.autoClear = false
       for (let i = 0; i < units.length; i += 2) {
@@ -9123,8 +9130,10 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
 {
   // The scene and the space layer are drawn into the post chain's target (half float), not the screen.
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType })
-  await compileAll(scene, rt)
+  await compileAll(scene, rt, 'c-scene')
+  bootMark('c-scene')
   await compileAll(space.scene, rt)
+  bootMark('c-space')
   rt.dispose()
 }
 // The post passes' shaders too, both ways they are drawn (into a target, to the screen): compiled on
