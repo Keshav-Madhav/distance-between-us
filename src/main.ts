@@ -495,8 +495,15 @@ function nextCourseId(): string {
  *  else NOT TRIED. (Two side by side ran into the row's distance.) */
 function courseTags(id: string, best: number | null): string {
   if (id === nextCourseId()) return '<i class="cmark next">NEXT</i>'
-  if (best === null) return isNewCourse(id) ? '<i class="cmark new">NEW</i>' : '<i class="cmark nt">NOT TRIED</i>'
+  // (A world all new: its tile says so, not each of its rows — YAKOU's nine rows all read NEW.)
+  const d = COURSES.find((c) => c.id === id)
+  if (best === null) return isNewCourse(id) ? (d && worldAllNew(menuWorldOf(d)) ? '' : '<i class="cmark new">NEW</i>') : '<i class="cmark nt">NOT TRIED</i>'
   return ''
+}
+/** A world whose every race is new and not yet raced. */
+function worldAllNew(w: string): boolean {
+  const cs = COURSES.filter((c) => menuWorldOf(c) === w)
+  return cs.length > 0 && cs.every((c) => isNewCourse(c.id) && bestOf(c.id) === null)
 }
 const bestOf = (id: string): number | null => { try { const v = localStorage.getItem(bestKey(id)); return v ? +v : null } catch { return null } }
 // Mesas clear of the course corridor — tested at every wrapped copy of each one that falls along the
@@ -3200,13 +3207,18 @@ function showCourse(): void {
     const n = COURSES.filter((c) => menuWorldOf(c) === w.id).length
     el.tabIndex = 0
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click() } }
-    el.innerHTML = `<i class="sun"></i><i class="hz"></i><b>${w.name}</b><small>${w.blurb}</small>`
+    el.innerHTML = `<i class="sun"></i><i class="hz"></i><b>${w.name}</b><small>${w.blurb}</small><em class="wc"></em>`
     void n
     worlds.append(el)
   }
   for (const el of worlds.children) {
     const e = el as HTMLElement
     e.classList.toggle('on', e.dataset.w === pickedWorld)
+    // How many of the world's races you have run: a world still to explore reads at a glance.
+    const cs = COURSES.filter((c) => menuWorldOf(c) === e.dataset.w), done = cs.filter((c) => bestOf(c.id) !== null).length
+    const wc = e.querySelector('.wc') as HTMLElement | null, t = cs.length ? `${done}/${cs.length}` : ''
+    if (wc && wc.textContent !== t) { wc.textContent = t; wc.classList.toggle('all', done === cs.length) }
+    e.classList.toggle('fresh', worldAllNew(e.dataset.w!))
   }
   const cards = $('#courses')
   if (!cards.childElementCount) COURSES.forEach((_d, i) => {
@@ -3790,6 +3802,16 @@ $('#paint-btn').onclick = () => {
 }
 $('#start').onclick = () => { sound.start(); menuStart() }
 $('#open-settings').onclick = () => { $('#pause').classList.remove('hide'); $('#pause').classList.add('from-title'); sliderVals() }
+// The menu column says when there is more of it below (a long course list at laptop heights).
+{
+  const menuEl = document.querySelector('#title .menu') as HTMLElement | null
+  if (menuEl) {
+    const more = () => menuEl.classList.toggle('more', menuEl.scrollHeight - menuEl.scrollTop - menuEl.clientHeight > 6)
+    menuEl.addEventListener('scroll', more, { passive: true })
+    addEventListener('resize', more)
+    new ResizeObserver(more).observe($('#courses'))
+  }
+}
 /** Each slider's value beside it (98°, 80%): set from saved settings without an input event, so refreshed on open too. */
 const SLIDER_FMT: Record<string, (v: number) => string> = { vm: (v) => `${Math.round(v * 100)}%`, vmu: (v) => `${Math.round(v * 100)}%`, vs: (v) => `${Math.round(v * 100)}%`, fov: (v) => `${v}°`, 'g-scale': (v) => `${v}%`, 'g-blur': (v) => `${v}%`, 'g-sharp': (v) => `${v}%` }
 function sliderVals(): void {
@@ -7162,7 +7184,8 @@ function frame(now: number): void {
     // RE-ENTRY at rest: the camera eases out into a slow orbit round your craft on the runway — the results' backdrop. (It
     // stayed low behind the craft, the field a row of dots ~1 km on — the art critic; framed wide from 200 m, the craft was
     // a speck.)
-    if (mode === 'race' && flight.airModel && race.racers[0].finished) {
+    // (Only behind the results: after Esc the orbit held on, your craft a speck far off — the finish audit.)
+    if (mode === 'race' && flight.airModel && race.racers[0].finished && overlay) {
       restT = flight.speed < 300 ? restT + realDt : 0
       const k = THREE.MathUtils.smoothstep(restT, 0.3, 3.5)
       if (k > 0) {

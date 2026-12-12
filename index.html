@@ -932,6 +932,40 @@
   #over .kc { display: inline-block; padding: 0 5px; margin: 0 5px 0 14px; border: 1px solid var(--line-2); border-radius: var(--r); font-size: 10px; letter-spacing: 0.08em; line-height: 1.5; }
   #over .kc:first-child { margin-left: 0; }
   #res .gp { color: var(--ink-2); }
+  /* ── The map selector, wider (the user, 2026-12-12: 'can be wider or better') ── */
+  #title .menu { width: clamp(340px, 25vw, 480px); }
+  #title .shipbar { left: calc(32px + clamp(340px, 25vw, 480px) + 32px); }
+  /* Worlds: a 4-wide grid, every name level and legible; the picked one spans two cells with its blurb. */
+  #worlds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: clamp(56px, 6.4vh, 70px); grid-auto-flow: row dense; gap: 6px; height: auto; }
+  #worlds .w, #worlds .w.on { flex: none; transition: filter 0.2s, border-color 0.2s; border-radius: var(--r); }
+  #worlds .w.on { grid-column: span 2; box-shadow: inset 0 0 0 1px var(--hot), 0 0 0 1px var(--hot); }
+  #worlds .w:not(.on) b { left: 8px; right: 6px; bottom: 7px; top: auto; transform: none; font-size: 10.5px; letter-spacing: 0.12em; opacity: 1; overflow: hidden; text-overflow: ellipsis; }
+  #worlds .w.on b { top: auto; bottom: 24px; left: 10px; font-size: 14px; letter-spacing: 0.14em; }
+  #worlds .w.on small { top: auto; bottom: 7px; left: 10px; right: 46px; font-size: 10.5px; -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; display: block; }
+  #worlds .w .wc { position: absolute; right: 6px; top: 5px; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; padding: 0 4px; border-radius: 2px; background: rgba(8,5,4,0.6); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  #worlds .w .wc.all { color: #ffd27a; }
+  #worlds .w:hover:not(.on) { border-color: rgba(255,247,238,0.42); }
+  /* Names legible on any art (POLAR SHELF's white ice): a dark foot under them. */
+  #worlds .w::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 62%; background: linear-gradient(rgba(8,5,4,0), rgba(8,5,4,0.78)); pointer-events: none; }
+  #worlds .w b, #worlds .w small, #worlds .w .wc { z-index: 1; }
+  #worlds .w.on b { bottom: 27px; }
+  #worlds .w small { background: none; padding: 0; }
+  /* A world all new: NEW on its tile. */
+  #worlds .w.fresh .wc::before { content: 'NEW'; margin-right: 5px; padding: 0 4px; border-radius: 2px; background: var(--hot); color: var(--you-ink); }
+  #worlds .w.fresh .wc { background: none; padding: 0; }
+  /* (Laptop widths: a long name wraps to two lines instead of 'POLAR SH…'.) */
+  #worlds .w:not(.on) b { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; }
+  /* A long list scrolls, and says so: a thin bar in the menu's colours (it was hidden — YAKOU's last three rows sat out of
+     sight at 900 px tall). */
+  #title .menu { scrollbar-width: thin; scrollbar-color: rgba(255,247,238,0.28) transparent; padding-right: 6px; }
+  @media (max-height: 960px) { #title #courses .c { padding-top: 7px; padding-bottom: 7px; font-size: 14px; } #title .menu .sec { margin: 16px 0 6px; } }
+  #title .menu.more::after { content: '▾  MORE'; position: sticky; bottom: 0; flex-shrink: 0; display: block; margin-top: -44px; padding: 22px 0 6px; text-align: center; font-size: 10px; font-weight: 700; letter-spacing: 0.24em; color: var(--ink-2); background: linear-gradient(rgba(8,5,4,0), rgba(8,5,4,0.94) 58%); pointer-events: none; }
+  /* START's label wraps when it is long ('LOADING NEON CANYON' ran past the button). */
+  #title .plan #start { white-space: normal; text-wrap: balance; line-height: 1.35; }
+  /* Course rows: a touch larger now there is room. */
+  #courses .c { font-size: 15px; padding-top: 10px; padding-bottom: 10px; }
+  #courses .c .best { font-size: 12.5px; }
+  #title .paints { left: calc(64px + clamp(340px, 25vw, 480px) + (100% - 96px - clamp(340px, 25vw, 480px)) / 2 - 150px); }
   body.cine #mini, body.cine #hints, body.cine #ctlhint { opacity: 0; transition: opacity 0.4s; }
   /* Designer's review of the build (round 2). */
   #pause output.sv { margin-right: -12px; }
