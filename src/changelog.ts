@@ -7,14 +7,6 @@ export interface ChangeEntry { date: string; title: string; items: string[] }
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-12',
-    title: 'A map to pick your race, and faster switching',
-    items: [
-      'The menu now shows a map of the world’s courses: every track in its own shape, with its length and your best. Point at one to light it, click to pick it.',
-      'Switching worlds and courses is much quicker, and the menu no longer stutters while the next one loads.',
-    ],
-  },
-  {
-    date: '2026-12-12',
     title: 'Playtest fixes',
     items: [
       'No more top speed: held flat out, the afterburner keeps climbing, slower and slower, past Mach 12 and on.',

@@ -1021,25 +1021,6 @@
   #title .paints .opts button { flex: 1 1 auto; }
   #pause output.sv { margin-left: auto; margin-right: 12px; min-width: 44px; text-align: right; font-size: 12px; letter-spacing: 0.08em; color: var(--ink-2); font-variant-numeric: tabular-nums; }
   #res .me .gp { color: inherit; }
-  /* The map-first course select (the user's pick, 2026-12-12): the picked world's courses drawn on a chart in the centre,
-     hover to light one, click to pick; the ship flies beside it, under MODE / RIVALS. Wide screens only: narrower ones keep
-     the ship centred and the list. */
-  #mapbox { display: none; }
-  @media (min-width: 1100px) and (min-height: 620px) {
-    #title:not(.hunt):not(.free) #mapbox { display: block; position: absolute; left: calc(32px + clamp(340px, 25vw, 480px) + 28px); right: calc(32px + 384px + 28px); top: 80px; bottom: 204px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 12px 40px rgba(0,0,0,0.45); }
-    #mapsel { display: block; width: 100%; height: 100%; }
-    #title:not(.hunt):not(.free) .shipbar { left: auto; right: 32px; width: 384px; gap: 8px; }
-    #title:not(.hunt):not(.free) .shipbar .sn { flex: 1; min-width: 0; padding: 6px 4px; }
-    #title:not(.hunt):not(.free) .shipbar .sn b { font-size: 19px; letter-spacing: 0.26em; }
-    #title:not(.hunt):not(.free) .paints, #title:not(.hunt):not(.free) .paints.open { right: calc(32px + 384px + 28px); bottom: 204px; }
-    #title:not(.hunt):not(.free) #courses .c { padding-top: 8px; padding-bottom: 8px; }
-    #courses .c.hov { background: rgba(127,216,255,0.08); }
-  }
-  @media (min-width: 1100px) and (min-height: 620px) and (max-height: 800px) {
-    #title:not(.hunt):not(.free) #mapbox { top: 72px; bottom: 178px; }
-    #title:not(.hunt):not(.free) .paints, #title:not(.hunt):not(.free) .paints.open { bottom: 178px; }
-    #title:not(.hunt):not(.free) #courses .c { padding-top: 6px; padding-bottom: 6px; }
-  }
 </style>
 </head>
 <body>
@@ -1114,7 +1095,6 @@
     <div class="sec race-only course-only rivals-only">Rivals</div>
     <div id="rivalpick" class="race-only course-only rivals-only" role="radiogroup" aria-label="Rivals"><button data-v="-0.7">EASY</button><button data-v="0" class="on">NORMAL</button><button data-v="1">HARD</button><button data-v="2.2">ELITE</button><button data-v="4.5">IMPOSSIBLE</button></div>
   </div>
-  <div id="mapbox" class="race-only course-only"><canvas id="mapsel" role="img" aria-label="Map of this world's courses"></canvas></div>
   <div class="shipbar">
     <button id="ship-prev" aria-label="previous ship">◀</button>
     <div class="sn"><b id="ship-name"></b><small id="ship-desc"></small></div>
