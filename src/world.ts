@@ -748,7 +748,9 @@ vec3 cityGround(vec3 w) {
       vec3 acc = vec3(0.0);
       // (LOW: one sample, its pattern's contrast eased with speed instead — five were a weak GPU's ground cost ×5.)
       #ifdef CITY_LOW
-      acc = mix(cityRoad(p * 2.0, across * 2.0, along * 2.0), vec3(1.0, 0.2, 0.05), min(0.8, bl / 30.0));
+      // (Toward the road's own average at speed — a little paint, a little glow: 0.2 of paint turned the street flat light brown at
+      //  race speed on LOW — the bug hunt, round 2.)
+      acc = mix(cityRoad(p * 2.0, across * 2.0, along * 2.0), vec3(1.0, 0.03, 0.01), min(0.8, bl / 30.0));
       #else
       for (int k = 0; k < 5; k++) {
         vec2 off = sdir * bl * (float(k) * 0.25 - 0.5);

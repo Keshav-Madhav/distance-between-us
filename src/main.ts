@@ -1623,7 +1623,7 @@ let slowmoT = 0
  *  tracking shot beside the pair, the cut to a long lens on the line across the track, and the gap. */
 const PHOTO_W = 0.1
 const photo = {
-  on: false, done: false, tReal: 0, who: null as Racer | null, ghost: false, myX: 0, itsX: 0, outT: -1, fov0: 0, asp0: 0, gap: false,
+  on: false, done: false, tReal: 0, who: null as Racer | null, ghost: false, myX: 0, myX0: 0, itsX: 0, outT: -1, fov0: 0, asp0: 0, gap: false,
   /** 1 head-on, 2 on the line (or, a pair within ~10 m across, overhead: 3). */
   shot: 0,
   /** Noses, m along the run from the line (negative before it): the one ahead, the one behind; the one that matters now's |distance|. */
@@ -1681,7 +1681,8 @@ function photoEnd(): void {
   if (rain) camera.layers.enable(7)
   world.city?.bare(false)
   camera.clearViewOffset()
-  if (photo.fov0) { camera.fov = photo.fov0; camera.aspect = photo.asp0; camera.updateProjectionMatrix() }
+  // (The window's aspect now: resized during it, the view stayed squeezed to the old one through the card and the next race.)
+  if (photo.fov0) { camera.fov = photo.fov0; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
   camera.up.set(0, 1, 0)
 }
 let hitstop = 0
@@ -3093,6 +3094,7 @@ function huntNext(): void {
 /** Kept flying past the results (Esc on the card): R races again from there (it did nothing, nothing said so — the bug hunt). */
 let keptFlying = false
 function pressR(): void {
+  if (photo.on) return
   if (mode === 'hunt') { if (huntLost && huntLook <= 0) huntNextReq = true; return }
   if (mode === 'race' && keptFlying && race.racers[0].finished) { startRace(); return }
   if (mode !== 'race' || race.state !== 'racing') return
@@ -4028,7 +4030,7 @@ function photoScale(realDt: number): number {
     const gb = ghostOn ? bestOf(course.def.id) : null
     if (gb !== null && Math.abs(gb - myX) < best) { who = null; gh = true; itsX = gb }
     if (!who && !gh) return 1
-    Object.assign(photo, { on: true, tReal: 0, who, ghost: gh, myX, itsX, outT: -1, fov0: camera.fov, asp0: camera.aspect, gap: false, shot: 1, sLead: -1e9, sTrail: -1e9, dm: 1e9, f1: -1, f2: -1, split: -1, tLead: -1e9, tTrail: -1e9, scan: [], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1, wantStill: false })
+    Object.assign(photo, { on: true, tReal: 0, who, ghost: gh, myX, myX0: myX, itsX, outT: -1, fov0: camera.fov, asp0: camera.aspect, gap: false, shot: 1, sLead: -1e9, sTrail: -1e9, dm: 1e9, f1: -1, f2: -1, split: -1, tLead: -1e9, tTrail: -1e9, scan: [], scanX: -1, scanning: false, rowA: -1, rowB: -1, pr: -1, dip: -1, wantStill: false })
     document.body.classList.add('photo')
     $('#photo').classList.remove('dip')
     $('#photo .g').innerHTML = ''
@@ -4045,7 +4047,9 @@ function photoScale(realDt: number): number {
   photo.myX = me.finished ? me.finishTime - me.penalty : lineEta(me.p, c)
   if (photo.who) photo.itsX = photo.who.finished ? photo.who.finishTime - photo.who.penalty : photo.who.buried !== undefined ? photo.myX : lineEta(photo.who.p, c)
   // (Never held: the other gone wide or down, or a long stall — out.)
-  if (photo.tReal > 18 || (race.clock > photo.myX + 0.3 && !(photo.who?.finished ?? true))) photo.outT = Math.max(photo.outT, 0)
+  // (And you never crossing at all — wide of the gate, or R: your estimate kept moving on, and against the ghost (no `who`)
+  //  nothing ended it but the 18 s timeout, slowed 0.13× and muffled — the bug hunt, round 2.)
+  if (photo.tReal > 18 || (race.clock > photo.myX + 0.3 && !(photo.who?.finished ?? true)) || (!me.finished && race.clock > photo.myX0 + 0.4)) photo.outT = Math.max(photo.outT, 0)
   // The gap, known once both have crossed — shown at the second freeze (photoCam's sTrail is the drawn nose).
   if (!photo.gap && me.finished && (photo.ghost || photo.who?.finished)) {
     photo.gap = true
@@ -8642,6 +8646,12 @@ function arrowTo(p: THREE.Vector3, label: string, kind = ''): void {
   for (const el of [mini, standEl]) {
     const r = rectOf(el)
     if (r.width && lx < r.right + 8 && lx + lw > r.left - 8 && ly < r.bottom + 8 && ly + lh > r.top - 8) ly = r.bottom + 12
+  }
+  // (Nor on the speed readout or the controls card down below: placed back toward the middle from a clamped arrow, it clipped
+  //  the MACH number's last digit — the bug hunt, round 2. Lifted over them.)
+  for (const el of [machNum.parentElement!, hintsEl]) {
+    const r = rectOf(el)
+    if (r.width && lx < r.right + 8 && lx + lw > r.left - 8 && ly < r.bottom + 8 && ly + lh > r.top - 8) ly = r.top - lh - 12
   }
   moveTo(arrowLbl, lx, ly)
 }
