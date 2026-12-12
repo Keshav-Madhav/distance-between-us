@@ -4,6 +4,7 @@ import { TurnArrows } from './cityarrows'
 import { CELL, DECK_Y, TRAIN_LINES, TRAIN_TRACK, TRAIN_Y, TRUNK_I, TRUNK_Y, uvOf, xzOf } from './citylayout'
 import { CityTrains, type RaceTrain } from './citytrain'
 import '@fontsource/chakra-petch/400.css'
+import '@fontsource/chakra-petch/600.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
 import { FIRE_U, DETAIL_U, patchStandard, WORLD_GLSL } from './shaders'
@@ -2851,7 +2852,8 @@ player.onMach = (m) => {
   //  28×, hung over both of its shots for seconds — the recorded finishes, 2026-12-11.)
   if (photo.on) return
   // (Not in THUNDERHEAD's dark: the callouts printed into the gate's curtain, over the storm.)
-  if (!STORM) flash(`MACH ${m}`)
+  // (Not over GO: the launch crosses Mach 5 within the count's last beat, and the two printed together.)
+  if (!STORM && countT < 0.3) flash(`MACH ${m}`)
   coneA = m === 1 ? 1.2 : 0.7
   shock.air(player.pos, player.fwd, player.vel, m === 1 ? 1.3 : 0.8 + m * 0.1, m === 1 ? 1.4 : 0.9)
   if (m === 1) {
@@ -3122,7 +3124,7 @@ let ctlHintShown = ''
 function updateHints(dt: number): void {
   const play = mode !== 'title' && !overlay
   // (Written only when it changes: a DOM write a frame restyles the page every frame — audit, 2026-11-28.)
-  const want = play ? `<b>${input.usingPad ? 'BACK' : 'H'}</b> · CONTROLS` : ''
+  const want = play ? `<b>${input.usingPad ? 'BACK' : 'H'}</b> CONTROLS` : ''
   if (want !== ctlHintShown) { ctlHintShown = want; ctlHintEl.style.display = play ? 'block' : 'none'; if (play) ctlHintEl.innerHTML = want }
   if (input.takeHelp() && play) toggleHints()
   const on = hintsPinned || hintsT > 0
@@ -3223,7 +3225,7 @@ function showCourse(): void {
     const words = d.blurb.split(' · ').map((t) => t.toLowerCase())
     const line = words.join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach') + '.'
     const laps = d.laps && d.laps > 1 ? ` · ${d.laps} laps` : ''
-    el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}${courseTags(d.id, b)}</b><span class="best">${b !== null ? 'best ' + fmtLap(b) : lineKm(d) + ' km' + laps}</span><small>${line}</small>`
+    el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}${courseTags(d.id, b)}</b><span class="best${b === null ? ' km' : ''}">${b !== null ? fmtLap(b) : lineKm(d) + ' km' + laps}</span><small>${line}</small>`
   })
   // (The picked course scrolled into the list's view: YAKOU's list runs past its fold, and LAST TRAIN, picked, sat
   //  under it — the UI critic.)
@@ -3265,7 +3267,7 @@ function showCourse(): void {
     $('#tp-name').textContent = 'HUNT'
     $('#tp-blurb').textContent = 'Six waves in the sky: darts, lancers, interceptors. Kills score more the faster you fly.'
     const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
-    $('#tp-stats').innerHTML = cell(WORLDS.find((w) => w.id === BIOME)?.name ?? '', 'World') + cell('× Mach', 'Score multiplier') + cell('6 waves', 'Then it ends') + cell((() => { try { return localStorage.getItem('dbu-hunt-best') ?? 'No run yet' } catch { return 'No run yet' } })(), 'Your best')
+    $('#tp-stats').innerHTML = cell(WORLDS.find((w) => w.id === BIOME)?.name ?? '', 'World') + cell('× Mach', 'Score multiplier') + cell('6 waves', 'Then it ends') + cell((() => { try { return localStorage.getItem('dbu-hunt-best') ?? '—' } catch { return '—' } })(), 'Your best')
     $('#tp-info').textContent = '' // (the keys are in the footer: they showed twice)
   } else if (menuMode === 'free' && IN_SYSTEM) {
     $('#title .free-only.huntinfo').innerHTML = '<b>HOW IT PLAYS</b><p>You start in orbit beside RED MESA. Every world is marked with its name and distance: point the nose at one and hold Shift to cruise — you slow down by yourself as you arrive.</p><p>Fly within 3,000 km of a world and you are there, coming down to its ground. Climb back out past 1,500 km to return here and pick another.</p>'
@@ -3428,7 +3430,7 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
   const gates = d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
   $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((turning / L) * 100)}%`, 'Turning') + cell(rmin > 20000 ? 'Straight' : `${(rmin / 1000).toFixed(1)} km`, 'Tightest') +
-    (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
+    (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   const best = bestOf(d.id)
   $('#tp-info').innerHTML = ''
   void best
@@ -3551,7 +3553,7 @@ function drawAirPreview(d: CourseDef, xs: number[], zs: number[], arc: number[],
   const toGround = !!air.model
   $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, toGround ? 'Sprint, orbit to ground' : 'Orbit, 1 lap') + cell(String(rings), 'Rings') + cell(String(d.racers ?? 10), 'Racers') +
     cell(toGround ? `${Math.round(hMax / 1000)} km → 0` : `${Math.round(hMin / 1000)}–${Math.round(hMax / 1000)} km`, 'Height') + (toGround ? cell('~100–35 km', 'The burn') : cell(String((air.curtainU ?? []).reduce((n, [a, b]) => n + Math.round(((b - a) * L) / d.gateEvery), 0)), 'Curtains')) +
-    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
+    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
   animTrackPreview(performance.now())
 }
@@ -3665,7 +3667,7 @@ function drawMountainPreview(d: CourseDef, xs: number[], zs: number[], arc: numb
   const towers = d === course.def ? cell(String(course.rocks.length), 'Ice towers') : ''
   $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, 'Downhill') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((M.top(0) - M.top(L)) / 100) * 100} m`, 'Descent') + cell(String((M.lips ?? []).length), 'Serac jumps') + towers +
-    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : 'No run yet', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
+    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
   animTrackPreview(performance.now())
 }
@@ -3723,6 +3725,8 @@ function setPaused(on: boolean): void {
   if (!on) { const a = document.activeElement as HTMLElement | null; if (a && $('#pause').contains(a)) a.blur() }
   $('#pause').classList.toggle('hide', !on)
   $('#pause').classList.remove('from-title')
+  // (From the top: it opened wherever the settings drawer was last scrolled to.)
+  if (on) { $('#pause').scrollTop = 0; sliderVals() }
   sound.suspend(on)
   last = performance.now()
 }
@@ -3782,7 +3786,20 @@ $('#paint-btn').onclick = () => {
   $('#paint-btn').setAttribute('aria-expanded', String(open))
 }
 $('#start').onclick = () => { sound.start(); menuStart() }
-$('#open-settings').onclick = () => { $('#pause').classList.remove('hide'); $('#pause').classList.add('from-title') }
+$('#open-settings').onclick = () => { $('#pause').classList.remove('hide'); $('#pause').classList.add('from-title'); sliderVals() }
+/** Each slider's value beside it (98°, 80%): set from saved settings without an input event, so refreshed on open too. */
+const SLIDER_FMT: Record<string, (v: number) => string> = { vm: (v) => `${Math.round(v * 100)}%`, vmu: (v) => `${Math.round(v * 100)}%`, vs: (v) => `${Math.round(v * 100)}%`, fov: (v) => `${v}°`, 'g-scale': (v) => `${v}%`, 'g-blur': (v) => `${v}%`, 'g-sharp': (v) => `${v}%` }
+function sliderVals(): void {
+  for (const id in SLIDER_FMT) {
+    const inp = document.getElementById(id) as HTMLInputElement | null
+    if (!inp) continue
+    let o = inp.previousElementSibling as HTMLOutputElement | null
+    if (!o || o.tagName !== 'OUTPUT') { o = document.createElement('output'); o.className = 'sv'; inp.before(o); inp.addEventListener('input', sliderVals) }
+    const t = SLIDER_FMT[id](+inp.value)
+    if (o.textContent !== t) o.textContent = t
+  }
+}
+sliderVals()
 // WHAT'S NEW: the changelog (src/changelog.ts), a dot on its button until the newest entry has been opened.
 {
   const seen = (): string | null => { try { return localStorage.getItem('dbu-news-seen') } catch { return null } }
@@ -3865,9 +3882,12 @@ function tiedOf(r: (typeof race.racers)[number]): boolean {
 let resultsOpen = false, resHtml = ''
 function renderResults(): void {
   const rows = [...race.racers].sort((a, b) => a.place - b.place)
+  // (The winner's time, and everyone else's gap to it: who was close reads at a glance — the designer's pass. Your own
+  //  time is in the strip above.)
+  const win = rows[0]
   // Everyone (the player asked why not). A big field goes in two columns side by side: 1-10 | 11-20.
   const cells = (r: (typeof rows)[number] | undefined) => !r ? '<td></td><td></td><td></td>'
-    : `<td class="${r.ai ? '' : 'me'}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : fmtLap(r.finishTime)) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
+    : `<td class="${r.ai ? '' : 'me'}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : r === win || !win?.finished ? fmtLap(r.finishTime) : `<span class="gp">+${(r.finishTime - win.finishTime).toFixed(3)}</span>`) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
   let html = ''
   if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r.ai ? '' : 'me'}">${cells(r)}</tr>` })
   else {
@@ -4429,8 +4449,12 @@ function showResults(): void {
   }
   $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? caughtWord() : tiedOf(me0) ? `TIED FOR ${ord(placeOf(me0))}` : `${ord(placeOf(me0))} PLACE`
   const md = me0.finished && !buriedMe && !runIsReplay ? medalOf(course.def, me0.finishTime) : 0, [mg, ms, mb] = medals(course.def)
-  const next = md === 3 ? '' : ` · NEXT: ${['BRONZE', 'SILVER', 'GOLD'][md]} ${fmtLap([mb, ms, mg][md])}`
-  $('#over-stats').innerHTML = `${course.def.name} · ${lineKm(course.def)} KM IN ${fmtLap(race.racers[0].finishTime)}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ''} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>${md ? `<span class="medalbig">${medalSvg(md, 44)}<b>${['', 'BRONZE', 'SILVER', 'GOLD'][md]} TIME</b><small style="opacity:.7;margin-left:10px;letter-spacing:.12em">UNDER ${fmtLap([0, mb, ms, mg][md])}</small></span>` : 'NO MEDAL TIME'}${next}`
+  // (A stat strip, the designer's pass: TIME · TOP SPEED · MEDAL · the next medal and how far short of it — the old
+  //  one-line sentence read as a paragraph.)
+  const rsCell = (l: string, v: string) => `<div><small>${l}</small><b>${v}</b></div>`
+  const nextT = md === 3 ? 0 : [mb, ms, mg][md], short = me0.finished ? me0.finishTime - nextT : 0
+  const next = md === 3 ? '' : rsCell(`NEXT · ${['BRONZE', 'SILVER', 'GOLD'][md]}`, `${fmtLap(nextT)}${short > 0 ? `<i>${short.toFixed(3)} S SHORT</i>` : ''}`)
+  $('#over-stats').innerHTML = `<div class="crs">${course.def.name} · ${lineKm(course.def)} KM</div><div class="rs">${rsCell('TIME', fmtLap(race.racers[0].finishTime) + (newBest ? '<em class="nb">NEW BEST</em>' : ''))}${rsCell('TOP SPEED', `MACH ${Math.max(runTop, player.topMach).toFixed(2)}`)}${rsCell('MEDAL', md ? medalSvg(md, 20) + ['', 'BRONZE', 'SILVER', 'GOLD'][md] : 'NONE')}${next}</div>`
   // A replay is watched, not raced: no medal line, just that it doesn't count.
   if (runIsReplay) $('#over-stats').innerHTML = `${course.def.name} · ${lineKm(course.def)} KM IN ${fmtLap(race.racers[0].finishTime)} · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>REPLAY · NOT COUNTED`
   else if (buriedMe && course.def.chase) $('#over-stats').innerHTML = `${course.def.name} · CAUGHT AT ${fmtLap(me0.buried!)} · ${(race.toGo(me0) / 1000).toFixed(1)} KM TO GO · TOP SPEED MACH ${Math.max(runTop, player.topMach).toFixed(2)}<br/>OUTRUN THE TRAIN TO THE TERMINUS`
@@ -4439,13 +4463,13 @@ function showResults(): void {
   else if (me0.finished && race.pacer && course.def.train) {
     const P = race.pacer, fin = (course.finishI - course.startI) * 40, name = course.def.train.pace ? 'MAGLEV' : 'EXPRESS'
     const its = race.pacerDone ?? race.clock + (fin - P.s) / Math.max(1, P.v), d = its - me0.finishTime
-    $('#over-stats').innerHTML += `<br/>${d >= 0 ? `YOU BEAT THE ${name} BY ${d.toFixed(1)} S` : `THE ${name} BEAT YOU BY ${(-d).toFixed(1)} S`}`
+    $('#over-stats').innerHTML += `<div class="crs" style="margin-top:14px">${d >= 0 ? `YOU BEAT THE ${name} BY ${d.toFixed(1)} S` : `THE ${name} BEAT YOU BY ${(-d).toFixed(1)} S`}</div>`
   }
   ;($('#over-h') as HTMLElement).style.color = buriedMe && course.def.chase ? '#ff5a46' : ''
   resultsOpen = true
   renderResults()
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || buriedMe || inputRec.length < 3
-  $('#over .go').textContent = buriedMe ? 'R TO RACE AGAIN · H FOR HUNT · ESC TO WATCH' : 'R TO RACE AGAIN · H FOR HUNT · ESC TO KEEP FLYING'
+  $('#over .go').innerHTML = `<span class="kc">R</span>RACE AGAIN <span class="kc">H</span>HUNT <span class="kc">ESC</span>${buriedMe ? 'WATCH' : 'KEEP FLYING'}`
   // (RE-ENTRY: the card docked right — the rest camera's slow arc round your craft on the runway is the payoff, and the
   //  centred card hid it completely — the art critic, round 3b.)
   $('#over').classList.toggle('side', !!course.def.air?.model)
@@ -4792,7 +4816,7 @@ const freeEvent = (k: string, v: number, g?: number) => { freeEvents.push({ t: +
 let camBlend = 0, landBlend = 0
 const camFromOff = new THREE.Vector3(), camFromQ = new THREE.Quaternion()
 const landQ = new THREE.Quaternion(), landTmpQ = new THREE.Quaternion()
-const FREE_HINTS = ['<b>W · SHIFT</b>THROTTLE · BURNER (GROUND AND AIR)', '<b>A D · S</b>STEER · BRAKE', '<b>SPACE · C</b>NOSE UP · NOSE DOWN (IT STAYS WHERE YOU POINT IT)', '<b>A D · Q E</b>TURN (BANKS ITSELF; A PURE YAW IN DEEP SPACE) · ROLL', '<b>TO SPACE</b>NOSE UP, HOLD SHIFT · CLIMB OUT TO THE STAR SYSTEM', '<b>HULL</b>DRIVE UP ANY ROCK · LANDINGS AND GRAZES ARE SAFE, A STEEP DIVE OR A ROCK HEAD-ON AT SPEED IS NOT', '<b>BEAMS</b>CRYSTAL TRAILS · TAKE ALL FIVE'].map((h) => `<div>${h}</div>`).join('')
+const FREE_HINTS = ['<b>W · SHIFT</b>THROTTLE · BURNER (GROUND AND AIR)', '<b>A D · S</b>STEER · BRAKE', '<b>SPACE · C</b>NOSE UP · NOSE DOWN (IT HOLDS WHERE YOU POINT IT)', '<b>A D · Q E</b>TURN · ROLL (THE CRAFT BANKS ITSELF)', '<b>TO SPACE</b>NOSE UP, HOLD SHIFT · CLIMB OUT TO THE STAR SYSTEM', '<b>HULL</b>ROCKS AND SOFT LANDINGS ARE SAFE · HEAD-ON AT SPEED WRECKS', '<b>BEAMS</b>CRYSTAL TRAILS · TAKE ALL FIVE'].map((h) => `<div>${h}</div>`).join('')
 function camBlendStart(): void { camFromOff.subVectors(camera.position, renderPos); camFromQ.copy(camera.quaternion); camBlend = 1 }
 /** AVALANCHE's intro is on (the grid, before the count): its shot, then the swing round behind you. */
 let avIntro = false
@@ -8092,7 +8116,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         let gs = ''
         if (!(r.buried !== undefined || r.finished || top.finished || r === top)) { prevGap = Math.max(prevGap, (lead - race.progress(r)) / Math.max(800, player.speed)); gs = `+${prevGap.toFixed(2)}` }
         const gap = r.buried !== undefined ? caughtWord() : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : gs
-        const name = `${k + 1}\u00a0\u00a0${r.name}`
+        // (A figure space before 1-9: the names line up with rank 10's.)
+        const name = `${String(k + 1).padStart(2, '\u2007')}\u00a0\u00a0${r.name}`
         if (row.who !== r) { row.who = r; row.el.className = r.ai ? '' : 'me'; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
         if (row.gap.textContent !== gap) row.gap.textContent = gap
@@ -8103,7 +8128,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (The standings' own divisor: below ~Mach 2.3 the two read the same gap up to 2.7× apart.)
       const sec = (a: Racer, b: Racer) => ((race.progress(a) - race.progress(b)) / Math.max(800, player.speed)).toFixed(2)
       // (A rival already finished: its progress is a finisher's sort key, not a distance — "+105578565.55".)
-      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} ${ahead.finished ? 'FINISHED' : '+' + sec(ahead, me)}</span>` : '')
+      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} ${ahead.finished ? 'FINISHED' : '+' + Math.abs(+sec(ahead, me)).toFixed(2)}</span>` : '')
       // (AVALANCHE: a buried rival behind you is out — its sort key is no distance either.)
       setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">▼ ${behind.name} −${sec(me, behind)}</span>` : '')
     }
@@ -8266,8 +8291,9 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       scoreNum.textContent = String(shards.taken)
       const alt = Math.max(0, Math.round(player.pos.y - groundH(player.pos.x, player.pos.z)))
       const altTxt = alt < 10000 ? `${alt} M` : `${(alt / 1000).toFixed(alt < 100000 ? 1 : 0)} KM`
-      const zone = alt > 80000 ? '<b style="color:#9fd2ff">IN SPACE</b>' : alt > 25000 ? '<b style="color:#9fd2ff">EDGE OF SPACE</b>' : freeAir ? '<b>FLYING</b> · SPACE UP · C DOWN' : 'HOLD SPACE AT SPEED TO LIFT OFF'
-      scoreSub.innerHTML = `${shards.total} FOUND IN ALL<br/>${zone}<br/>ALT ${altTxt}${freeAir ? iceTxt() : ''} · ${fmtTime(runTime)}`
+      const zone = alt > 80000 ? '<b style="color:#9fd2ff">IN SPACE</b>' : alt > 25000 ? '<b style="color:#9fd2ff">EDGE OF SPACE</b>' : freeAir ? '<b>FLYING</b>' : ''
+      // (How to lift off is the controls card's and a tip's, not a readout line — the designer's pass.)
+      scoreSub.innerHTML = `ALL TIME ${shards.total}<br/>${zone ? zone + '<br/>' : ''}ALT ${altTxt}${freeAir ? iceTxt() : ''} · ${fmtTime(runTime)}`
     }
     // PULL UP from the time to impact (under 2 s at this sink rate), not the height — and only for a
     // descent that would hurt (sinking faster than ~150 m/s): a glide down at Mach 6 is a landing, a dive

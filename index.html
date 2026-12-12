@@ -716,6 +716,224 @@
   .etag { color: #fff; }
   #title .keys .kc { margin-left: 14px; }
   #pause.from-title { z-index: 30; padding-bottom: 60px; overflow-y: auto; }
+  /* ══ Design pass (2026-12-12): one panel, one button, one label, one edge frame.
+     Append verbatim at the END of index.html's <style> (it overrides by source order; nothing above needs deleting).
+     Numbers in brackets refer to SPEC.md. ══ */
+
+  /* [A1] Tokens */
+  :root {
+    --ink-2: rgba(255,247,238,0.74);  /* secondary text, labels */
+    --ink-3: rgba(255,247,238,0.48);  /* tertiary, dim values */
+    --line: rgba(255,247,238,0.12);   /* dividers */
+    --line-2: rgba(255,247,238,0.26); /* control borders */
+    --glass: rgba(14,9,7,0.74);       /* anything floating over the 3D world: HUD plates, menu panels */
+    --panel: rgba(12,8,6,0.9);        /* modal card: results */
+    --sheet: #0d0907;                 /* drawers: settings, what's new */
+    --track: rgba(10,6,4,0.42);       /* empty part of every bar */
+    --hot-tint: rgba(255,106,26,0.18);
+    --you-ink: #1a0b04;               /* dark text on a hot fill */
+    --r: 2px;
+    --edge-x: clamp(20px, 2vw, 44px);
+    --edge-y: clamp(18px, 3vh, 36px);
+  }
+
+  /* [A2] One label style */
+  #title .sec, #pause .sub, #title .paints small, #title .huntinfo > b,
+  #race .lab, #hull .lab, #score .lab, #hhud .lab {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-2); opacity: 1;
+  }
+  #hhud .lab { font-size: 10px; letter-spacing: 0.18em; text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
+  #hull .lab { text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+
+  /* [A3] One edge frame */
+  #mini { left: var(--edge-x); top: var(--edge-y); }
+  #pops, #hull, #craftlives { left: var(--edge-x); }
+  @media (min-height: 821px) { #hints, #ctlhint { left: var(--edge-x); } }
+  #stand, #score { right: var(--edge-x); top: var(--edge-y); }
+  #gaps { right: var(--edge-x); top: calc(var(--edge-y) + 222px); }
+  #race { top: var(--edge-y); }
+  #pausebtn { right: var(--edge-x); bottom: var(--edge-y); }
+  #inpview { right: var(--edge-x); bottom: calc(var(--edge-y) + 46px); }
+  body.flying #tip, body.avalbar #tip, body.avalbar.mirror-on #tip { left: var(--edge-x); }
+
+  /* [A4] One plate */
+  #stand div, #gaps div, #pops div, #tip, #hints, #arrowlbl, #align, #warn .small { background: var(--glass); }
+
+  /* [A5] Buttons: one radius, one border */
+  button { border-radius: var(--r); border-color: var(--line-2); }
+  #pause button:focus-visible, #pause select:focus-visible, #pause input:focus-visible, #over button:focus-visible, #news button:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+
+  /* [B1] Race readouts: one strip */
+  #race { gap: 0; padding: 0; background: var(--glass); border-top: 2px solid var(--hot); border-radius: var(--r); text-shadow: none; }
+  #race > div { position: relative; background: none; border: 0; border-radius: 0; padding: 6px 20px 7px; }
+  #race > div + div { border-left: 1px solid var(--line); }
+  #race .lab { font-size: 10px; letter-spacing: 0.3em; text-indent: 0.3em; }
+  #race .v { line-height: 1; margin-top: 4px; }
+  #r-pos { color: var(--hot); }
+  #r-pos small { color: var(--ink-2); opacity: 1; }
+  #race .pen { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); min-height: 0; white-space: nowrap; }
+  #race .pen:not(:empty) { padding: 2px 8px; background: var(--glass); }
+  @keyframes posgain { 0% { background: rgba(90,230,140,0.75); } 100% { background: rgba(90,230,140,0); } }
+  @keyframes poslose { 0% { background: rgba(255,80,60,0.7); } 100% { background: rgba(255,80,60,0); } }
+  /* On the grid: a dash, not a hole in the strip (places are 0 until the first tick). */
+  body.counting #race > div:first-child { visibility: visible; }
+  body.counting #r-pos { position: relative; color: transparent; }
+  body.counting #r-pos small { color: transparent; }
+  body.counting #r-pos::after { content: '–'; position: absolute; inset: 0; color: var(--ink-3); text-align: center; }
+
+  /* [B2] Standings: you are the hot row */
+  #stand { min-width: 220px; }
+  #stand div { padding: 2px 10px 2px 8px; }
+  #stand div.me { background: var(--hot); color: var(--you-ink); font-weight: 700; }
+  #stand div.me span.g { opacity: 0.75; }
+
+  /* [B3] Speed cluster: dark edge first, glow second */
+  #mach { text-shadow: 0 1px 2px rgba(0,0,0,0.6), 0 0 18px rgba(255,120,40,0.35); }
+  #mach .lab { font-size: 11px; font-weight: 700; letter-spacing: 0.34em; text-indent: 0.34em; opacity: 0.85; }
+  #mach .kms { font-size: 12px; letter-spacing: 0.2em; text-indent: 0.2em; opacity: 0.85; }
+  #grip span { font-size: 10px; font-weight: 700; letter-spacing: 0.24em; text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+  /* [B4] One bar track */
+  #grip, #hull .track, #hhud .bar { background: var(--track); box-shadow: inset 0 0 0 1px rgba(255,247,238,0.16); }
+  #bar i { background: var(--track); box-shadow: inset 0 0 0 1px rgba(255,247,238,0.18); }
+
+  /* [B5] Controls card: readable, sized to its rows */
+  #hints { width: auto; min-width: 340px; max-width: min(560px, 44vw); padding: 10px 16px 10px 12px; font-size: 12px; letter-spacing: 0.04em; line-height: 1.55; border-radius: 0 var(--r) var(--r) 0; }
+  #hints > div { grid-template-columns: 100px 1fr; gap: 12px; white-space: normal; }
+  #hints b { letter-spacing: 0.12em; }
+  body:not(.flying) #hints { bottom: calc(5.5vh + 70px); }
+  body:not(.flying) #ctlhint { bottom: calc(5.5vh + 42px); }
+  #ctlhint { font-size: 11px; letter-spacing: 0.18em; color: var(--ink-2); }
+  #ctlhint b { display: inline-block; padding: 0 6px; margin-right: 4px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--glass); color: var(--ink); line-height: 1.5; }
+  @media (max-height: 820px) {
+    #hints, body:not(.flying) #hints { width: auto; max-width: 420px; font-size: 10.5px; line-height: 1.5; bottom: calc(5vh + 44px); }
+    #hints > div { grid-template-columns: 84px 1fr; }
+  }
+
+  /* [B6] Gate split, tip */
+  #pops div { font-size: 14px; letter-spacing: 0.14em; padding: 3px 10px; border-left: 2px solid #ffd08a; }
+  #tip { font-size: 14px; padding: 8px 14px; border-radius: 0 var(--r) var(--r) 0; }
+
+  /* [B7] Count below the banners (GO sat on MACH 5); centred tracked titles */
+  #count { top: 42%; font-size: 120px; line-height: 1; text-shadow: 0 3px 8px rgba(0,0,0,0.45), 0 0 40px rgba(255,120,40,0.75); }
+  #flash { text-indent: 0.3em; } #flash.sect { text-indent: 0.34em; } #flash.sect.long { text-indent: 0.18em; }
+  #warn .big { text-indent: 0.35em; }
+
+  /* [C1] HUNT / FREE ROAM / SYSTEM readout: the same plate as the race strip */
+  #score { min-width: 200px; padding: 8px 14px 10px; background: var(--glass); border-top: 2px solid var(--hot); border-radius: var(--r); }
+  #score .num { line-height: 1.05; }
+  #hud #score .sub { background: none; padding: 0; margin-top: 4px; font-size: 12px; letter-spacing: 0.14em; line-height: 1.6; color: var(--ink-2); opacity: 1; text-shadow: none; }
+
+  /* [D1] Menu top bar: utilities to the right edge */
+  #title .topbtns { margin-left: auto; gap: 8px; }
+
+  /* [D2] Secondary pickers: tint + underline (only the top tabs are solid orange) */
+  #submodes, #rivalpick { margin-bottom: 0; border-radius: var(--r); background: var(--glass); }
+  #submodes button.on, #rivalpick button.on { background: var(--hot-tint); color: #fff; box-shadow: inset 0 -2px 0 var(--hot); font-weight: 700; }
+
+  /* [D3] Left column rhythm: 24 between sections, 8 label→control */
+  #title .menu { gap: 0; }
+  #title .sec { margin: 22px 0 8px; }
+  #title .sec:first-child { margin-top: 0; }
+  #title .huntinfo { margin-top: 22px; }
+
+  /* [D4] Course rows: names flush left, medal beside the time, one selected treatment */
+  #courses .c.on { border-color: transparent; border-bottom-color: rgba(255,255,255,0.1); }
+  #courses .c .best { padding-right: 20px; }
+  #courses .c b > .medal { position: absolute; right: 12px; top: 50%; margin: 0; transform: translateY(-50%); }
+  #courses .c .best.km { opacity: 0.5; }
+  #courses .cmark.nt { border-color: transparent; padding-left: 0; padding-right: 0; color: var(--ink-3); }
+
+  /* [D5] Flight-plan bar */
+  #title .plan { background: var(--glass); border-color: var(--line); border-radius: var(--r); }
+  #title .plan #tp-stats { grid-auto-columns: minmax(0, 168px); gap: 0 10px; }
+  #title .plan #tp-stats small { font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); opacity: 1; }
+  #title .plan #tp-stats b { font-size: 17px; }
+  #title:not(.hunt):not(.free) .plan #tp-stats div:nth-last-child(-n+2) { border-left-color: var(--hot); }
+  #title .plan #start { font-size: 18px; letter-spacing: 0.24em; text-indent: 0.24em; }
+
+  /* [D6] Ship picker: breathing room over the plan bar; square arrows */
+  #title .shipbar { bottom: 204px; }
+  #ship-prev, #ship-next { width: 40px; height: 40px; padding: 0; }
+  #paint-btn { height: 40px; margin-left: 16px; padding: 0 16px; }
+  @media (max-height: 800px) { #title .shipbar { bottom: 178px; } }
+
+  /* [D7] HOW IT PLAYS: a definition list, not paragraphs */
+  #title .huntinfo { padding: 16px 18px; background: var(--glass); border-color: var(--line); font-size: 13px; line-height: 1.5; }
+  #title .huntinfo > b { margin-bottom: 12px; }
+  #title .huntinfo dl { display: grid; grid-template-columns: 76px 1fr; gap: 10px 12px; margin: 0; }
+  #title .huntinfo dt { font-size: 11px; font-weight: 700; letter-spacing: 0.18em; color: #ffc48e; padding-top: 2px; }
+  #title .huntinfo dd { margin: 0; }
+
+  /* [D8] Paint drawer */
+  #title .paints { background: var(--glass); border-color: var(--line); border-radius: var(--r); padding: 16px 18px 18px; gap: 14px; }
+  #title .paints > div { align-items: stretch; }
+
+  /* [E1] Drawers: one sheet (settings, what's new), header pinned, close always reachable */
+  #news, #pause.from-title { width: min(440px, 100vw); background: var(--sheet); border-left: 1px solid var(--line-2); box-shadow: -30px 0 60px rgba(0,0,0,0.4); }
+  #news { padding: 0 28px 28px; }
+  #news header { position: sticky; top: 0; z-index: 2; height: 72px; margin: 0 -28px 4px; padding: 0 28px; background: var(--sheet); border-bottom: 1px solid var(--line); }
+  #news h2, #pause.from-title h2 { font-size: 16px; letter-spacing: 0.28em; }
+  #news article { border-top: 0; border-bottom: 1px solid var(--line); padding: 16px 0 10px; }
+  #news time { font-weight: 700; letter-spacing: 0.24em; }
+  #news h3 { font-size: 15px; letter-spacing: 0.04em; }
+  #news-close, #pause.from-title #p-close { height: 36px; padding: 0 14px; font-size: 11px; letter-spacing: 0.2em; }
+  #title:has(#news:not(.hide)) > :not(#news) { filter: brightness(0.55) blur(2px); transition: filter 0.25s; }
+  #pause.from-title { padding-top: 0; padding-bottom: 0; }
+  #pause.from-title h2 { position: sticky; top: 0; left: auto; z-index: 2; opacity: 1; flex-shrink: 0; height: 72px; margin: 0 -28px; padding: 0 28px; line-height: 72px; background: var(--sheet); border-bottom: 1px solid var(--line); }
+  #pause.from-title #p-close { position: fixed; top: 18px; right: 28px; z-index: 3; }
+  #pause.from-title h2 + .sub { border-top: 0; }
+  /* (The fade no longer sits on the last row at the end of the scroll: MINIMAP was stuck under it.) */
+  #pause.from-title::after { bottom: 0; margin-top: 16px; min-height: 48px; }
+
+  /* [E2] Settings rows and controls (both the drawer and pause) */
+  #pause label, #pause.from-title label { min-height: 40px; margin: 0; padding: 4px 0; border-bottom: 1px solid rgba(255,247,238,0.06); }
+  #pause .sub { margin: 22px 0 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+  #pause .sub::before { content: ''; display: inline-block; width: 10px; height: 2px; margin-right: 10px; vertical-align: 3px; background: var(--hot); }
+  #pause input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 34px; height: 18px; margin: 0; border-radius: var(--r); background: rgba(255,247,238,0.1); box-shadow: inset 0 0 0 1px var(--line-2); cursor: pointer; transition: background 0.15s; }
+  #pause input[type=checkbox]::before { content: ''; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 1px; background: rgba(255,247,238,0.7); transition: transform 0.15s, background 0.15s; }
+  #pause input[type=checkbox]:checked { background: var(--hot); box-shadow: none; }
+  #pause input[type=checkbox]:checked::before { transform: translateX(16px); background: var(--you-ink); }
+  #pause select { -webkit-appearance: none; appearance: none; height: 30px; padding: 0 28px 0 10px; border-radius: var(--r); border-color: var(--line-2); background: rgba(255,247,238,0.05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23fff7ee' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; cursor: pointer; }
+  #pause select:hover { border-color: rgba(255,247,238,0.5); }
+  #pause select option { background: #17100c; }
+  #pause label button { height: 30px; padding: 0 14px; font-size: 11px; letter-spacing: 0.2em; }
+  #pause input[type=range] { height: 18px; cursor: pointer; }
+
+  /* [F1] Pause: warm, centred title, equal buttons, one column width */
+  #pause:not(.from-title) { background: rgba(10,6,4,0.8); }
+  #pause h1.paused { font-size: 40px; letter-spacing: 0.4em; text-indent: 0.4em; }
+  #pause:not(.from-title) .btns { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; width: 400px; margin: 0 0 28px; }
+  #pause:not(.from-title) label, #pause:not(.from-title) .sub { width: 400px; text-align: left; }
+  #pause:not(.from-title) h2 { margin: 0 0 4px; font-size: 12px; letter-spacing: 0.3em; text-indent: 0.3em; opacity: 1; color: var(--ink-3); }
+
+  /* [G1] Results: the menu's panel, a stat strip, a real table, equal buttons */
+  #over { background: linear-gradient(180deg, rgba(10,6,4,0.3), rgba(10,6,4,0.65)); }
+  #over .card { min-width: 560px; padding: 28px 44px 24px; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--hot); border-radius: var(--r); }
+  #over h2 { font-size: 46px; letter-spacing: 0.26em; text-indent: 0.26em; }
+  #over .stats { margin-top: 10px; font-size: 13px; letter-spacing: 0.16em; color: var(--ink-2); }
+  #over .crs { font-size: 12px; letter-spacing: 0.24em; color: var(--ink-2); }
+  #over .rs { display: flex; justify-content: center; margin-top: 16px; }
+  #over .rs > div { padding: 0 22px; text-align: left; border-left: 1px solid var(--line); }
+  #over .rs > div:first-child { border-left: 0; padding-left: 0; }
+  #over .rs > div:last-child { padding-right: 0; }
+  #over .rs small { display: block; font-size: 10px; font-weight: 700; letter-spacing: 0.2em; color: var(--ink-3); }
+  #over .rs b { display: block; margin-top: 3px; font-size: 22px; letter-spacing: 0.04em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #over .rs b .medal { width: auto; height: 20px; vertical-align: -3px; margin-right: 6px; }
+  #over .rs i { font-style: normal; font-size: 12px; letter-spacing: 0.08em; color: #ffb070; margin-left: 8px; }
+  #over .rs .nb { display: inline-block; font-style: normal; margin-left: 8px; padding: 1px 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; vertical-align: 5px; background: var(--hot); color: var(--you-ink); }
+  #res { margin-top: 20px; min-width: 420px; font-size: 15px; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
+  #res td { padding: 5px 14px; border-bottom: 1px solid rgba(255,247,238,0.06); }
+  #res td:first-child, #res td:nth-child(5) { width: 44px; text-align: right; color: var(--ink-3); }
+  #res td:nth-child(3), #res td:nth-child(7) { text-align: right; }
+  #res tr.me td, #res td.me { background: var(--hot); color: var(--you-ink); text-shadow: none; font-weight: 700; }
+  #over .btns { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; width: 100%; max-width: 520px; margin-top: 24px; }
+  #over .btns button { white-space: nowrap; padding-left: 12px; padding-right: 12px; }
+  #over .go { animation: none; margin-top: 16px; font-size: 11px; letter-spacing: 0.2em; opacity: 0.75; }
+  #over .kc { display: inline-block; padding: 0 5px; margin: 0 5px 0 14px; border: 1px solid var(--line-2); border-radius: var(--r); font-size: 10px; letter-spacing: 0.08em; line-height: 1.5; }
+  #over .kc:first-child { margin-left: 0; }
+  #res .gp { color: var(--ink-2); }
+  #pause output.sv { margin-left: auto; margin-right: 12px; min-width: 44px; text-align: right; font-size: 12px; letter-spacing: 0.08em; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  #res .me .gp { color: inherit; }
 </style>
 </head>
 <body>
@@ -785,8 +1003,8 @@
     <div id="rivalpick" class="race-only course-only rivals-only" role="radiogroup" aria-label="Rivals"><button data-v="-0.7">EASY</button><button data-v="0" class="on">NORMAL</button><button data-v="1">HARD</button><button data-v="2.2">ELITE</button><button data-v="4.5">IMPOSSIBLE</button></div>
     <div class="sec race-only course-only">Course</div>
     <div id="courses" class="race-only course-only"></div>
-    <div class="free-only huntinfo"><b>HOW IT PLAYS</b><p>The whole world and nothing to win. Space at speed and you fly; a crest only hops you, a real drop glides you down by itself. Touch down anywhere and drive on — the same keys on the ground and in the air.</p><p>The hull is big and heals: grazes and soft landings cost nothing, a hard landing or rock struck in flight costs hull, a steep dive or rock head-on at Mach 7 is a wreck — and a fresh craft two seconds later, where you last flew clear.</p><p class="soon">Beams mark trails of five crystals: on the ground, on the summits, up in the sky.</p><p>Keep climbing and you leave the air: point the nose up and hold Shift. Climb out past 1,500 km (Shift cruises up there) and you are back among the worlds.</p></div>
-    <div class="hunt-only huntinfo"><b>HOW IT PLAYS</b><p>Take off and hunt in the open sky. Six waves: darts in V-flights, lancers that fire down their nose, interceptors that lock you from behind.</p><p class="soon">Lead your shots on the gold ring. Kills score more the faster you fly.</p></div>
+    <div class="free-only huntinfo"><b>HOW IT PLAYS</b><dl><dt>FLY</dt><dd>Space at speed lifts you off. A real drop glides you down by itself.</dd><dt>LAND</dt><dd>Touch down anywhere and drive on. Same keys, ground or air.</dd><dt>HULL</dt><dd>Grazes and soft landings are free. Hard landings cost hull; head-on at speed is a wreck, and a fresh craft in two seconds.</dd><dt>CRYSTALS</dt><dd>Beams mark trails of five: on the ground, on summits, in the sky.</dd><dt>SPACE</dt><dd>Nose up, hold Shift. Past 1,500 km you are among the worlds.</dd></dl></div>
+    <div class="hunt-only huntinfo"><b>HOW IT PLAYS</b><dl><dt>WAVES</dt><dd>Six of them: darts in V-flights, lancers that fire down their nose, interceptors that lock you from behind.</dd><dt>AIM</dt><dd>Lead your shots on the gold ring.</dd><dt>SCORE</dt><dd>Kills score more the faster you fly.</dd></dl></div>
   </div>
   <div class="shipbar">
     <button id="ship-prev" aria-label="previous ship">◀</button>
@@ -830,11 +1048,14 @@
   <label>GHOST OF YOUR BEST <input id="ghoston" type="checkbox" checked /></label>
   <label>RACING LINE <input id="lineon" type="checkbox" /></label>
   <label>REPLAY A RUN <button id="replayload" type="button">LOAD FILE</button><input id="replayfile" type="file" accept=".json,application/json" hidden /></label>
-  <label>SHOW FPS <input id="fpson" type="checkbox" /></label>
-  <div class="sub">COMFORT &amp; TIPS</div>
-  <label>REDUCE SHAKE <input id="rs" type="checkbox" /></label>
+  <div class="sub">HUD</div>
+  <label>MINIMAP <input id="g-map" type="checkbox" checked /></label>
   <label>SHOW TIPS <input id="tipson" type="checkbox" checked /></label>
   <label>TIPS SEEN <button id="tipsreset" type="button">RESET</button></label>
+  <label>SHOW FPS <input id="fpson" type="checkbox" /></label>
+  <div class="sub">COMFORT</div>
+  <label>REDUCE SHAKE <input id="rs" type="checkbox" /></label>
+  <label title="Lightning as one soft swell instead of rapid flashes">REDUCE FLASHING <input id="g-calm" type="checkbox" /></label>
   <div class="sub">GRAPHICS</div>
   <label>QUALITY <select id="q"><option value="auto">AUTO</option><option value="low">LOW</option><option value="medium">MEDIUM</option><option value="balanced">BALANCED</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select></label>
   <label>SHADOWS <input id="shadows" type="checkbox" checked /></label>
@@ -846,9 +1067,7 @@
   <label>MOTION BLUR <input id="g-blur" type="range" min="0" max="150" step="10" value="100" /></label>
   <label>SHARPEN <input id="g-sharp" type="range" min="0" max="100" step="10" value="40" /></label>
   <label>FILM GRAIN <input id="g-grain" type="checkbox" checked /></label>
-  <label title="Lightning as one soft swell instead of rapid flashes">REDUCE FLASHING <input id="g-calm" type="checkbox" /></label>
   <label>CLOUD SHADOWS <input id="g-cloud" type="checkbox" checked /></label>
-  <label>MINIMAP <input id="g-map" type="checkbox" checked /></label>
   <div class="go">ESC TO RESUME</div>
 </div>
 <button id="pausebtn" aria-label="pause">❚❚</button>
