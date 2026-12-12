@@ -14,6 +14,7 @@ export const CHANGELOG: ChangeEntry[] = [
       'YAKOU’s shrine paths: the stone lanterns line the path instead of standing in it.',
       'DAWN BALLOONS: fewer balloons, and much bigger.',
       'Medals redrawn: a ribbon, a rim and a star, big enough to read.',
+      'Faster everywhere: picking a course starts loading it at once, so START is near instant; worlds and courses load quicker; Safari on a Mac no longer starts at LOW; smoother at 120 Hz on high quality.',
     ],
   },
   {
