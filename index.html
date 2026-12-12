@@ -283,6 +283,8 @@
   /* (The stat strip inside the docked card: it spilled out both sides — TIME off the left, '2.673 S SHO' cut.) */
   #over.side .card { min-width: 0; }
   #over .btns [hidden] { display: none; }
+  /* A world being switched away from: only its picture fades (its UI blended with the next world's through the fade). */
+  body.fadeout > :not(iframe):not(#game):not(#freeze):not(script) { visibility: hidden !important; }
   /* (The input display off the photo finish's strips in a replay.) */
   body.photo #inpview { opacity: 0 !important; }
   #over.huntover .btns { grid-template-columns: 1.3fr 1fr; max-width: 360px; }

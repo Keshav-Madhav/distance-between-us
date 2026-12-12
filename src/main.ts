@@ -257,6 +257,9 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
     // The one being replaced fades its sound out under the fade.
     // The world left behind sleeps (kept loaded, no frames, no sound): going back to it is a fade, not a load.
     // One kept at a time; the top page's own instance retires (it cannot be put back in front).
+    // (Its menu and HUD off at once, only its picture fading out: the two UIs blended through the fade — the old menu over the new
+    //  race's HUD.)
+    if (!live) { if (prev) prev.contentWindow?.postMessage({ type: 'dbu-fadeout' }, location.origin); else document.body.classList.add('fadeout') }
     if (prev && !live) { prev.contentWindow?.postMessage({ type: 'dbu-sleep' }, location.origin) }
     else if (prev) prev.contentWindow?.postMessage({ type: 'dbu-retire' }, location.origin)
     else retire()
@@ -369,8 +372,10 @@ addEventListener('message', (e) => {
     // Back to its menu, so waking it lands where a world switch would.
     if (mode !== 'title') toTitle()
   }
+  if (e.data?.type === 'dbu-fadeout') document.body.classList.add('fadeout')
   if (e.data?.type === 'dbu-swapdone') { swapPending = null; freezeWanted = false; if (frozen) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) } showCourse() }
   if (e.data?.type === 'dbu-wake' && (dormant || sleeping)) {
+    document.body.classList.remove('fadeout')
     sleeping = false; clearTimeout(sleepT)
     // (Woken after it had asked to switch away: that request is done — clear it, unfreeze, back to drawing.)
     swapPending = null; freezeWanted = false
@@ -2986,6 +2991,9 @@ player.onBarrier = (ph) => {
 // (almost no kick left) nothing — feathering the burner through a bend fired a bubble every flick.
 player.onBoostStart = (k) => {
   if (k < 0.35) return
+  // (Not on the menu: hovering START spools the ship's burner, and its kick threw a sonic bubble round it — frozen into the
+  //  still as a course switch began, a glass dome over the menu: 'weird', the user.)
+  if (mode === 'title') { sound.boostKick(); return }
   shock.air(player.pos, player.fwd, player.vel, 0.7 * k, 1.1 * k); sound.boostKick(); shake(0.15 * k); cam.punch += 2 * k; input.rumble(0.6 * k, 0.3, 160)
 }
 player.onLaunch = (vy) => { sound.launch(Math.min(1, vy / 70)); cam.punch += 2 }
