@@ -3331,8 +3331,15 @@ function showCourse(): void {
     el.tabIndex = 0
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click() } }
     el.innerHTML = `<i class="sun"></i><i class="hz"></i><b>${w.name}</b><small>${w.blurb}</small><em class="wc"></em>`
+    // (Each world's own view: the thumbnail, and the banner over it when picked.)
+    el.style.backgroundImage = `url(./worlds/${w.id}.jpg)`
     void n
     worlds.append(el)
+  }
+  // The banner's ◀ ▶: the world before / after the picked one, round the row.
+  if (!$('#wb-prev').onclick) for (const [id, d] of [['#wb-prev', -1], ['#wb-next', 1]] as const) $(id).onclick = () => {
+    const ws = [...worlds.children] as HTMLElement[], k = ws.findIndex((e) => e.dataset.w === pickedWorld)
+    ws[(k + d + ws.length) % ws.length]?.click()
   }
   for (const el of worlds.children) {
     const e = el as HTMLElement
@@ -3342,6 +3349,17 @@ function showCourse(): void {
     const wc = e.querySelector('.wc') as HTMLElement | null, t = cs.length ? `${done}/${cs.length}` : ''
     if (wc && wc.textContent !== t) { wc.textContent = t; wc.classList.toggle('all', done === cs.length) }
     e.classList.toggle('fresh', worldAllNew(e.dataset.w!))
+    // The picked world's banner: its view, its name, its line — and in a race, how much of it you have raced.
+    if (e.dataset.w === pickedWorld) {
+      const w = WORLDS.find((x) => x.id === pickedWorld)!, bn = $('#wbanner'), img = `url("./worlds/${w.id}.jpg")`
+      if (bn.style.backgroundImage !== img) bn.style.backgroundImage = img
+      $('#wb-name').textContent = w.name
+      const raced = menuMode === 'race' && cs.length > 0
+      $('#wb-line').innerHTML = `${worldAllNew(w.id) ? '<i class="nw">NEW</i>' : ''}${w.blurb}`
+      const tk = $('#wb-ticks')
+      tk.innerHTML = raced ? cs.map((_c, k) => `<i class="${k < done ? 'f' : ''}"></i>`).join('') + `<em>${done} / ${cs.length} RACED</em>` : ''
+      tk.classList.toggle('all', raced && done === cs.length)
+    }
   }
   const cards = $('#courses')
   if (!cards.childElementCount) COURSES.forEach((_d, i) => {

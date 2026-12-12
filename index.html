@@ -1021,6 +1021,37 @@
   #title .paints .opts button { flex: 1 1 auto; }
   #pause output.sv { margin-left: auto; margin-right: 12px; min-width: 44px; text-align: right; font-size: 12px; letter-spacing: 0.08em; color: var(--ink-2); font-variant-numeric: tabular-nums; }
   #res .me .gp { color: inherit; }
+  /* The world picker (the user's pick of four mockups, 2026-12-12: "destination banner"): the picked world as a banner — its
+     own view, its name large, its line, how much of it you have raced — and the seven as a row of thumbnails under it. */
+  #title #wbanner { position: relative; height: clamp(100px, 14vh, 132px); flex-shrink: 0; overflow: hidden; border: 1px solid var(--hot); border-radius: var(--r); background: #140c08 center 35% / cover no-repeat; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+  #title #wbanner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,4,2,0.82), rgba(8,4,2,0.22) 72%); pointer-events: none; }
+  #title .wb-in { position: absolute; left: 16px; right: 96px; bottom: 12px; z-index: 1; }
+  #title #wb-name { display: block; font-size: clamp(20px, 2.1vw, 28px); font-weight: 700; letter-spacing: 0.24em; line-height: 1.05; white-space: nowrap; text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
+  #title #wb-line { display: block; font-size: 12px; letter-spacing: 0.04em; color: rgba(255,247,238,0.82); margin: 4px 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title #wb-line .nw { font-size: 9px; font-weight: 700; letter-spacing: 0.16em; color: #1a0d06; background: var(--hot); padding: 1px 5px; margin-right: 7px; border-radius: 2px; }
+  #title #wb-ticks { display: flex; gap: 3px; }
+  #title #wb-ticks i { width: 14px; height: 4px; background: rgba(255,255,255,0.42); box-shadow: 0 0 0 1px rgba(0,0,0,0.35); }
+  #title #wb-ticks i.f { background: var(--hot); }
+  #title #wb-ticks { align-items: center; } #title #wb-ticks em { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.18em; color: rgba(255,247,238,0.72); margin-left: 8px; white-space: nowrap; }
+  #title #wb-ticks.all i.f { background: #ffd27a; }
+  #title #wbanner button { position: absolute; top: 50%; z-index: 1; transform: translateY(-50%); padding: 7px 10px; font-size: 12px; letter-spacing: 0; background: rgba(8,4,2,0.78); border-color: rgba(255,255,255,0.3); box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+  #title #wb-prev { right: 50px; } #title #wb-next { right: 10px; }
+  #title #wbanner button:hover { background: rgba(255,106,26,0.3); border-color: var(--hot); }
+  #title #worlds { display: flex; gap: 5px; height: clamp(34px, 4.6vh, 44px); margin: 6px 0 4px; grid-template-columns: none; grid-auto-rows: auto; }
+  #title #worlds .w, #title #worlds .w.on { position: relative; flex: 1 1 0; min-width: 0; height: 100%; padding: 0; overflow: visible; border: 1px solid rgba(255,255,255,0.14); border-radius: var(--r); background: #140c08 center 40% / cover no-repeat; filter: saturate(0.6) brightness(0.62); box-shadow: none; transition: filter 0.15s, border-color 0.15s; }
+  #title #worlds .w::after { display: none; }
+  #title #worlds .w .sun, #title #worlds .w .hz, #title #worlds .w small { display: none !important; }
+  #title #worlds .w:hover, #title #worlds .w:focus-visible { filter: none; border-color: rgba(255,247,238,0.5); }
+  #title #worlds .w.on { filter: none; border-color: var(--hot); }
+  #title #worlds .w.on::before { content: ''; position: absolute; left: -1px; right: -1px; bottom: -6px; height: 2px; background: var(--hot); }
+  /* Its name and count on a thumbnail only when pointed at (the banner names the picked one); NEW always. */
+  #title #worlds .w b { position: absolute; left: 50%; right: auto; top: auto; bottom: calc(100% + 6px); transform: translateX(-50%); z-index: 3; padding: 4px 7px; font-size: 10px; letter-spacing: 0.16em; line-height: 1; white-space: nowrap; color: var(--ink); background: rgba(8,4,2,0.92); border: 1px solid rgba(255,255,255,0.2); border-radius: 2px; opacity: 0; pointer-events: none; transition: opacity 0.12s; text-shadow: none; }
+  #title #worlds .w:hover b, #title #worlds .w:focus-visible b { opacity: 1; }
+  #title #worlds .w:first-child b { left: 0; transform: none; } #title #worlds .w:last-child b { left: auto; right: 0; transform: none; }
+  #title #worlds .w .wc { display: none; }
+  /* (Short windows: the banner and the row a little lower, so a world's whole list still fits without scrolling.) */
+  @media (max-height: 800px) { #title #wbanner { height: 86px; } #title #wb-name { font-size: 21px; } #title #wb-line { margin: 3px 0 6px; } #title #worlds { height: 32px; margin: 5px 0 2px; } }
+  #title #worlds .w.fresh::after { display: block; content: 'NEW'; position: absolute; left: 3px; top: 3px; right: auto; bottom: auto; height: auto; padding: 0 3px; font-size: 8px; font-weight: 700; letter-spacing: 0.1em; line-height: 12px; color: #1a0d06; background: var(--hot); border-radius: 2px; }
 </style>
 </head>
 <body>
@@ -1083,6 +1114,7 @@
   <aside id="news" class="hide" aria-label="What's new"><header><h2>WHAT'S NEW</h2><button id="news-close" aria-label="Close">✕ CLOSE</button></header><div class="list"></div></aside>
   <div class="menu">
     <div class="sec">World</div>
+    <div id="wbanner"><div class="wb-in"><b id="wb-name"></b><span id="wb-line"></span><div id="wb-ticks"></div></div><button id="wb-prev" type="button" aria-label="Previous world">◀</button><button id="wb-next" type="button" aria-label="Next world">▶</button></div>
     <div id="worlds"></div>
     <div class="sec race-only course-only">Course</div>
     <div id="courses" class="race-only course-only"></div>
