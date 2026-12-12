@@ -57,14 +57,20 @@ export function layoutBalloons(seed: number): Balloon[] {
   const r = rngOf(seed), out: Balloon[] = []
   const pick = (): [number, number, number] => (r() < 0.06 ? WHITE : DYES[Math.floor(r() * DYES.length)])
   const look = () => { const col = pick(); let col2 = pick(); if (col2 === col) col2 = r() < 0.5 ? WHITE : DYES[(DYES.indexOf(col) + 3) % DYES.length]; return { col, col2, pat: Math.floor(r() * 4) } }
-  const size = () => { const h = 80 + r() * 70; return { h, r: h * 0.5 } }
+  // (Fewer and bigger — the user, 2026-12-12: "too many and too small balloons": ~510 of 80–150 m read as confetti.
+  //  The flights' at twice the size and a third the number, their spacing grown with them; the ones standing by the
+  //  line a third bigger, set out by what they grew, so the gaps the field weaves through stay as they were.)
+  const size = (k = 1) => { const h = (80 + r() * 70) * k; return { h, r: h * 0.5 } }
+  const NEAR_K = 1.35, FAR_K = 2.4, SP = 2
+  // Out by the radius it grew (a standing one's near edge stays where it was).
+  const out_ = (lat: number, sz: { r: number }) => lat + Math.sign(lat) * (sz.r - sz.r / NEAR_K)
   // (The leader passes z at about z / 2.8 km/s + 2 s.)
   const pass = (z: number) => 2 + z / 2800
   const riseFor = (want: number, rise: number) => (-rise + Math.sqrt(rise * rise + 4 * 0.22 * Math.max(0, want))) / (2 * 0.22)
   // The grid's launch field.
   for (let i = 0; i < 8; i++) {
-    const z = 600 + i * 700 + r() * 400, lat = (i % 2 ? -1 : 1) * (450 + r() * 1050)
-    out.push({ x: bvLineX(z) + lat, z, ...size(), t0: i % 3 === 0 ? -4 + r() * 6 : 8 + r() * 30, rise: 1.5 + r() * 1.5, vx: 0.5, vz: 0.3, ...look(), near: Math.abs(lat) < 700 })
+    const z = 600 + i * 700 + r() * 400, lat0 = (i % 2 ? -1 : 1) * (450 + r() * 1050), sz = size(NEAR_K), lat = out_(lat0, sz)
+    out.push({ x: bvLineX(z) + lat, z, ...sz, t0: i % 3 === 0 ? -4 + r() * 6 : 8 + r() * 30, rise: 1.5 + r() * 1.5, vx: 0.5, vz: 0.3, ...look(), near: Math.abs(lat0) < 700 })
   }
   // The launch field's pairs.
   // (Every other pair in to 230–300 m, inside reach of the field's lanes: at 420–650 m there was nothing to weave — the
@@ -73,49 +79,49 @@ export function layoutBalloons(seed: number): Balloon[] {
   for (let z = 12500; z < 30000; z += 2000 + r() * 800) {
     const close = pi++ % 2 === 1
     for (const side of [-1, 1]) {
-      const zz = z + (r() - 0.5) * 300, lat = side * (close ? 230 + r() * 70 : 420 + r() * 230)
-      out.push({ x: bvLineX(zz) + lat, z: zz, ...size(), t0: pass(zz) - 0.6 + r() * 2.4, rise: 3 + r() * 2, vx: 0, vz: 0, ...look(), near: true })
+      const zz = z + (r() - 0.5) * 300, sz0 = side * (close ? 230 + r() * 70 : 420 + r() * 230), sz = size(NEAR_K), lat = out_(sz0, sz)
+      out.push({ x: bvLineX(zz) + lat, z: zz, ...sz, t0: pass(zz) - 0.6 + r() * 2.4, rise: 3 + r() * 2, vx: 0, vz: 0, ...look(), near: true })
     }
   }
   // The flights.
   let count = 0
-  while (count < 360) {
+  while (count < 120) {
     const zc = 3000 + r() * 58000, wide = r(), side = r() < 0.5 ? -1 : 1
     const latc = side * (wide < 0.5 ? r() * 450 : 700 + r() * 2400)
-    const n = 6 + Math.floor(r() * 9), vx = 2 + r() * 3, vz = 1 + r() * 2, diag = r() < 0.5 ? -1 : 1, stepH = 25 + r() * 35
-    const base = 10 + r() * 120
+    const n = 6 + Math.floor(r() * 9), vx = 2 + r() * 3, vz = 1 + r() * 2, diag = r() < 0.5 ? -1 : 1, stepH = (25 + r() * 35) * SP
+    const base = (10 + r() * 120) * 1.5
     for (let k = 0; k < n; k++) {
-      const z = zc + (k - n / 2) * (90 + r() * 70), lat = latc + diag * (k - n / 2) * (60 + r() * 80)
+      const z = zc + (k - n / 2) * (90 + r() * 70) * SP, lat = latc + diag * (k - n / 2) * (60 + r() * 80) * SP
       const over = Math.abs(lat) < 400
       // How high its basket is (over the ground) when the leader passes.
       let want = base + k * stepH + r() * 20
       if (z > 44000) want = (over ? 0 : -bvRise(z)) + 150 + r() * 370 // (up the climb: by the plain, so you climb past them)
-      want = Math.max(want, over ? 90 : 30)
+      want = Math.max(want, over ? 150 : 40)
       const rise = 2.5 + r() * 3
-      out.push({ x: bvLineX(z) + lat, z, ...size(), t0: pass(z) - riseFor(want, rise), rise, vx, vz, ...look(), near: false })
+      out.push({ x: bvLineX(z) + lat, z, ...size(FAR_K), t0: pass(z) - riseFor(want, rise), rise, vx, vz, ...look(), near: false })
     }
     count += n
   }
   // The payoff past the crest: in the light, level with the crest and below it.
   // (Below the crest's eye line — baskets 20–110 m over the plain beyond, ~150 m under the crest — and more of them:
   //  level with it, the payoff was a thin row on the horizon — the art critic, round 2.)
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 18; i++) {
     const z = 61000 + r() * 11000, lat = (r() < 0.5 ? -1 : 1) * (500 + r() * 3500), x = bvLineX(z) + lat
     const want = 20 + r() * 90, rise = 1.5 + r() * 1.5
-    out.push({ x, z, ...size(), t0: pass(z) - riseFor(want, rise), rise, vx: 2, vz: 1.5, ...look(), near: false })
+    out.push({ x, z, ...size(FAR_K), t0: pass(z) - riseFor(want, rise), rise, vx: 2, vz: 1.5, ...look(), near: false })
   }
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 10; i++) {
     const z = 61000 + r() * 9000, lat = (r() < 0.5 ? -1 : 1) * (300 + r() * 2700), x = bvLineX(z) + lat
     const want = 20 + r() * 90, rise = 1.5 + r() * 1.5
-    out.push({ x, z, ...size(), t0: pass(z) - riseFor(want, rise), rise, vx: 2, vz: 1.5, ...look(), near: false })
+    out.push({ x, z, ...size(FAR_K), t0: pass(z) - riseFor(want, rise), rise, vx: 2, vz: 1.5, ...look(), near: false })
   }
   // Up the climb a flight beside you (52–60 km, 250–900 m out — in the race's view, outside the field's lanes), baskets
   // 20–160 m over the slope as you pass: you rise past them, level with you and then below by the crest (ahead and above
   // the whole climb, they were only seen by turning 60°).
-  for (let i = 0; i < 50; i++) {
-    const z = 52000 + r() * 8000, lat = (r() < 0.5 ? -1 : 1) * (250 + r() * 650), x = bvLineX(z) + lat
+  for (let i = 0; i < 20; i++) {
+    const z = 52000 + r() * 8000, lat = (r() < 0.5 ? -1 : 1) * (330 + r() * 650), x = bvLineX(z) + lat
     const want = 20 + r() * 140, rise = 1.5 + r() * 2
-    out.push({ x, z, ...size(), t0: pass(z) - riseFor(want, rise), rise, vx: 1.5, vz: 1, ...look(), near: false })
+    out.push({ x, z, ...size(1.6), t0: pass(z) - riseFor(want, rise), rise, vx: 1.5, vz: 1, ...look(), near: false })
   }
   return out
 }

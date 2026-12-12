@@ -12,6 +12,8 @@ export const CHANGELOG: ChangeEntry[] = [
       'The menu shows the world you picked as a banner, its own view, its name and how much of it you have raced, with every world as a thumbnail under it.',
       'Trees collide where they stand: no more invisible walls between trunks in VERDANT and MONSOON, or round YAKOU’s cedars, and FREE ROAM no longer drives you up hidden ramps into the forest.',
       'YAKOU’s shrine paths: the stone lanterns line the path instead of standing in it.',
+      'DAWN BALLOONS: fewer balloons, and much bigger.',
+      'Medals redrawn: a ribbon, a rim and a star, big enough to read.',
     ],
   },
   {

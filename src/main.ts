@@ -532,26 +532,28 @@ const IN_SYSTEM = BIOME === 'space'
 const bestKey = (id: string) => `dbu-best-${id}`
 /** The medal a time earns on a course: 3 gold, 2 silver, 1 bronze, 0 none. */
 const medalOf = (d: (typeof COURSES)[number], t: number | null) => { if (t === null) return 0; const [g, sv, b] = medals(d); return t <= g ? 3 : t <= sv ? 2 : t <= b ? 1 : 0 }
-/** A medal, drawn: a two-tone ribbon, a metal disc (light from the top left), a rim, an inner ring,
- *  an embossed star. k: 1 bronze, 2 silver, 3 gold. */
-function medalSvg(k: number, size = 16): string {
+/** A medal, drawn: a V of ribbon, a disc with a bevelled rim (lit from the top left), an inner ring, an embossed star.
+ *  k: 1 bronze, 2 silver, 3 gold. (Plain fills, no gradients: each copy's gradient was found by an id shared with the
+ *  copies in the course list's hidden rows — Firefox paints nothing through one in a hidden row — and at 13×16 px the old
+ *  thin ribbon and small star read as a pin: "not like medals", the user. Bigger, bolder.) */
+function medalSvg(k: number, size = 20): string {
   const M = [
     null,
-    { hi: '#ffd9b0', mid: '#c27a3e', lo: '#6e3a17', rim: '#4a250e', rib: ['#7a2c1e', '#c4462a'] },
-    { hi: '#ffffff', mid: '#b9c2cc', lo: '#5f6873', rim: '#3d444d', rib: ['#1f3c6e', '#3b6fc4'] },
-    { hi: '#fff6c2', mid: '#f0b62a', lo: '#8a5a06', rim: '#5c3b02', rib: ['#7a1220', '#d0283d'] },
+    { hi: '#ffd2a1', mid: '#cd7f3e', lo: '#7a4019', rim: '#4d260c', rib: ['#8c2f1f', '#c9482c'] },
+    { hi: '#ffffff', mid: '#c3cbd4', lo: '#6c7681', rim: '#3a4048', rib: ['#1d3a6c', '#3a6fc8'] },
+    { hi: '#fff4b8', mid: '#f2b52a', lo: '#9a6508', rim: '#5a3a02', rib: ['#7d1222', '#d42a40'] },
   ][k]
   if (!M) return ''
-  const id = 'm' + k
-  const star = 'M12 13.2l1.18 2.4 2.65.38-1.92 1.87.45 2.64L12 19.25l-2.37 1.25.45-2.64-1.92-1.87 2.65-.38z'
-  return `<svg class="medal" width="${size * 0.8}" height="${size}" viewBox="0 0 24 30" aria-label="${['', 'bronze', 'silver', 'gold'][k]} medal"><defs>` +
-    `<linearGradient id="${id}g" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="${M.hi}"/><stop offset="0.45" stop-color="${M.mid}"/><stop offset="1" stop-color="${M.lo}"/></linearGradient>` +
-    `<linearGradient id="${id}r" x1="0.8" y1="0" x2="0.2" y2="1"><stop offset="0" stop-color="${M.lo}"/><stop offset="1" stop-color="${M.hi}"/></linearGradient></defs>` +
-    `<path d="M5 0h6l3 9H8z" fill="${M.rib[0]}"/><path d="M13 0h6l-3 9h-6z" fill="${M.rib[1]}"/>` +
-    `<circle cx="12" cy="18" r="10" fill="${M.rim}"/><circle cx="12" cy="18" r="9" fill="url(#${id}g)"/>` +
-    `<circle cx="12" cy="18" r="6.6" fill="none" stroke="url(#${id}r)" stroke-width="1.1"/>` +
-    `<path d="${star}" fill="${M.hi}" opacity="0.95"/><path d="${star}" fill="none" stroke="${M.lo}" stroke-width="0.5" opacity="0.6"/>` +
-    `<ellipse cx="8.6" cy="13.8" rx="3.2" ry="1.6" fill="#fff" opacity="0.35" transform="rotate(-30 8.6 13.8)"/></svg>`
+  const star = 'M12 15.6l1.6 3.25 3.58.52-2.59 2.52.61 3.57L12 23.77l-3.2 1.69.61-3.57-2.59-2.52 3.58-.52z'
+  return `<svg class="medal" width="${Math.round(size * 0.78)}" height="${size}" viewBox="0 0 25 32" aria-label="${['', 'bronze', 'silver', 'gold'][k]} medal">` +
+    // The ribbon: two straps crossing into a V, each with a fold shade.
+    `<path d="M3.5 0h7l4.5 11.5h-7z" fill="${M.rib[0]}"/><path d="M14.5 0h7L17 11.5h-7z" fill="${M.rib[1]}"/>` +
+    `<path d="M3.5 0h2.2l4.5 11.5H8z" fill="#000" opacity="0.22"/><path d="M19.3 0h2.2L17 11.5h-2.2z" fill="#fff" opacity="0.16"/>` +
+    // The disc: a dark rim, a lit bevel (top left), the face, a ring, the star.
+    `<circle cx="12.5" cy="20.5" r="11" fill="${M.rim}"/><circle cx="12" cy="20" r="9.9" fill="${M.hi}"/><circle cx="12.9" cy="20.9" r="9.6" fill="${M.lo}"/>` +
+    `<circle cx="12.5" cy="20.5" r="8.4" fill="${M.mid}"/><circle cx="12.5" cy="20.5" r="6.9" fill="none" stroke="${M.lo}" stroke-width="0.9" opacity="0.55"/>` +
+    `<g transform="translate(0.5 0.5)"><path d="${star}" fill="${M.lo}" transform="translate(0.5 0.6)" opacity="0.7"/><path d="${star}" fill="${M.hi}"/></g>` +
+    `<path d="M6.2 16.4a7.6 7.6 0 0 1 5-4" stroke="#fff" stroke-width="1.4" stroke-linecap="round" fill="none" opacity="0.55"/></svg>`
 }
 const MEDAL_HTML = ['', medalSvg(1), medalSvg(2), medalSvg(3)]
 /** The courses added lately (and when): NEW on them in the menu until raced, for a month. */
