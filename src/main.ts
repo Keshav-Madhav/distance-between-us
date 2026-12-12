@@ -5380,9 +5380,11 @@ let BROWSER_INFO = ''
 let dynScale = 1, dynPerf = 1
 bootMark('mid')
 const post = new Post(renderer, scene, camera, TIERS[tier].samples)
+await breathe()
 // Space (src/space.ts): behind everything, only once you climb in FREE ROAM.
 const space = new Space()
 space.addSky(world.sky)
+await breathe()
 // ORBIT (src/system.ts): the star system, drawn where the planet view would be; nothing of the
 // flat world shows (only its lights are kept, to light the ship).
 const system = IN_SYSTEM ? new StarSystem() : null
@@ -5923,19 +5925,26 @@ function updateSpace(realDt = 1 / 60): void {
 }
 // Sun shadows (src/shadow.ts): mesas, trees, towers and ships cast them; off on the low tier.
 const sunShadow = new SunShadow()
+await breathe()
 // The gorge's land, from its workers: the walls shaped on it, and it made the world's ground (on while the
 // gorge stands — see the frame).
 if (canyon && landJob) {
   const lw = await landJob
+  // (A breath between the steps: in one go they were a 160 ms stall of the world being flown while a gorge course
+  //  booted behind it — POLAR SHELF's switch.)
   canyon.attachLand(lw.tile, lw.walls)
+  await breathe()
   canyonMesh = buildCanyonMesh(canyon)
+  await breathe()
   world.canyon = canyon
   world.group.add(canyonMesh)
   setLand(canyon.tile)
+  await breathe()
   world.revetoAll()
 }
 const markAllCasters = () => { markCasters(world.group); markCasters(course.group); for (const v of visuals.values()) markCasters(v.craft.root); markCasters(darts.mesh) }
 markAllCasters()
+await breathe()
 /**
  * Detail the governor can take away mid-race for free (no target reallocated, unlike the tier): 1 the
  * refined close-up forms, 2 also the sun's shadows and a lighter LOD and shorter clutter, 3 lighter still.
@@ -5988,6 +5997,7 @@ function resize(): void {
 addEventListener('resize', resize)
 addEventListener('resize', () => { if (mode === 'title') drawTrackPreview(COURSES[pickedCourse]) })
 applyTier()
+await breathe()
 
 // Refreshes per frame AUTO has settled on (1 = every refresh; see frame pacing below), remembered: a slower
 // machine should not re-learn it every race. (Declared up here: boot code runs before the pacing code.)

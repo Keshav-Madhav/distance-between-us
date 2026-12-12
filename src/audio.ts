@@ -224,9 +224,11 @@ export class Sound {
    *  context made only to read it), ready before the sound starts. */
   prepare(): void {
     try {
-      const probe = new AudioContext()
-      const sr = probe.sampleRate
-      void probe.close()
+      // (The device's rate from the last start when known: a context made just to read it cost ~90 ms of every world switch,
+      //  on the thread the world being flown shares.)
+      let sr = 0
+      try { sr = +(localStorage.getItem('dbu-sr') ?? 0) } catch { /* blocked */ }
+      if (!(sr > 8000 && sr < 400000)) { const probe = new AudioContext(); sr = probe.sampleRate; void probe.close() }
       const w = new Worker(new URL('./audioworker.ts', import.meta.url), { type: 'module' })
       w.onmessage = (e: MessageEvent<AudioData>) => { if (!this.ctx) this.pre = e.data; w.terminate() }
       w.onerror = () => w.terminate()
@@ -237,6 +239,7 @@ export class Sound {
     if (this.ctx) { void this.ctx.resume(); return }
     const ctx = new AudioContext({ latencyHint: 'interactive' })
     this.ctx = ctx
+    try { localStorage.setItem('dbu-sr', String(ctx.sampleRate)) } catch { /* blocked */ }
     this.started = true
     const comp = ctx.createDynamicsCompressor()
     comp.threshold.value = -12; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.22

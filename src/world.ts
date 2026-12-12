@@ -4094,7 +4094,7 @@ export class World {
         while (placed < count && tries++ < count * 80) {
           // (A pause every 2,048 tries: a gorge's land covers much of its world, most tries there fail fast, and
           //  pausing every 512 was most of the world's boot.)
-          if ((tries & 2047) === 0) await pause()
+          if ((tries & 511) === 0) await pause()
           const ox = r() * TILE
           const oz = r() * TILE
           const sx = ((ox + TILE / 2) % TILE) - TILE / 2
