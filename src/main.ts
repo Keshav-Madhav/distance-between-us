@@ -73,6 +73,7 @@ import { ChaseCam } from './camera'
 import { Debris } from './debris'
 import { Shock } from './shock'
 import { CityMirror } from './cityreflect'
+import { MapSel, type MapCourse } from './mapsel'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -577,12 +578,16 @@ function nextCourseId(): string {
 }
 /** A course row's marker, one at most: NEXT (the one after the last raced), else NEW (added lately, not raced yet),
  *  else NOT TRIED. (Two side by side ran into the row's distance.) */
-function courseTags(id: string, best: number | null): string {
-  if (id === nextCourseId()) return '<i class="cmark next">NEXT</i>'
+function courseTagKind(id: string, best: number | null): MapCourse['tag'] {
+  if (id === nextCourseId()) return 'next'
   // (A world all new: its tile says so, not each of its rows — YAKOU's nine rows all read NEW.)
   const d = COURSES.find((c) => c.id === id)
-  if (best === null) return isNewCourse(id) ? (d && worldAllNew(menuWorldOf(d)) ? '' : '<i class="cmark new">NEW</i>') : '<i class="cmark nt">NOT TRIED</i>'
+  if (best === null) return isNewCourse(id) ? (d && worldAllNew(menuWorldOf(d)) ? '' : 'new') : 'nt'
   return ''
+}
+function courseTags(id: string, best: number | null): string {
+  const k = courseTagKind(id, best)
+  return k === 'next' ? '<i class="cmark next">NEXT</i>' : k === 'new' ? '<i class="cmark new">NEW</i>' : k === 'nt' ? '<i class="cmark nt">NOT TRIED</i>' : ''
 }
 /** A world whose every race is new and not yet raced. */
 function worldAllNew(w: string): boolean {
@@ -3290,6 +3295,10 @@ let countT = 0
 // (Kept across a world switch — a page swap: picking a world used to drop you back to RACE.)
 let menuMode: 'race' | 'hunt' | 'free' = (() => { try { const m = sessionStorage.getItem('dbu-mode'); return m === 'hunt' || m === 'free' ? m : 'race' } catch { return 'race' } })()
 const SHIP_DESC = ['Classic hull, balanced lines', 'Classic hull, heavy, side pods', 'Classic hull, needle nose and canards', 'Lofted hull, twin-fin arrow', 'Lofted hull, wide and heavy', 'Lofted hull, long, one tall fin']
+let mapSel: MapSel | null = null
+// (Up here, before the menu is first drawn: showCourse marks it.)
+const stage = { x: innerWidth / 2, y: innerHeight / 2, k: 1, on: false }
+let stageT = { x: innerWidth / 2, y: innerHeight / 2, k: 1 }, stageDirty = true
 function showCourse(): void {
   const title = $('#title')
   title.classList.toggle('hunt', menuMode === 'hunt')
@@ -3351,8 +3360,8 @@ function showCourse(): void {
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); el.click() } }
     el.onclick = () => { pickedCourse = i; showCourse(); if (COURSES[i] !== course.def) prewarm(COURSES[i].id) }
     // (Pointing at another course boots it behind the menu: START is then a cross-fade, not a load.)
-    el.onpointerenter = () => { if (COURSES[i] !== course.def) prewarmSoon(COURSES[i].id) }
-    el.onpointerleave = () => clearTimeout(warmT)
+    el.onpointerenter = () => { mapSel?.setHover(i, false); if (COURSES[i] !== course.def) prewarmSoon(COURSES[i].id) }
+    el.onpointerleave = () => { mapSel?.setHover(-1, false); clearTimeout(warmT) }
     cards.append(el)
   })
   COURSES.forEach((d, i) => {
@@ -3368,6 +3377,17 @@ function showCourse(): void {
   // (The picked course scrolled into the list's view: YAKOU's list runs past its fold, and LAST TRAIN, picked, sat
   //  under it — the UI critic.)
   ;(cards.children[pickedCourse] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
+  // The map of the world's courses (the map-first menu): built once, redrawn on a pick.
+  if (!mapSel) mapSel = new MapSel($<HTMLCanvasElement>('#mapsel'), (i) => {
+    for (const [k, el] of [...cards.children].entries()) el.classList.toggle('hov', k === i)
+    if (i >= 0 && COURSES[i] !== course.def) prewarmSoon(COURSES[i].id); else clearTimeout(warmT)
+  }, (i) => (cards.children[i] as HTMLElement | undefined)?.click())
+  mapSel.set(pickedWorld, COURSES.flatMap((d, i): MapCourse[] => {
+    if (!inMenuWorld(d, pickedWorld, 'race')) return []
+    const b = bestOf(d.id), { xs, zs } = centerline(d), tag = courseTagKind(d.id, b)
+    return [{ i, id: d.id, name: d.name, km: `${lineKm(d)} KM${d.laps && d.laps > 1 ? ` · ${d.laps} LAPS` : ''}`, xs, zs, loop: !!d.loop, medal: medalOf(d, b), best: b !== null ? fmtLap(b) : null, tag: tag === 'nt' ? '' : tag }]
+  }), pickedCourse)
+  stageDirty = true
   // Paint swatches (built once; the picked ones ringed).
   for (const [id, list, key] of [['#sw-body', BODY_COLORS, 'body'], ['#sw-trim', TRIM_COLORS, 'trim']] as const) {
     const box = $(id)
@@ -6035,6 +6055,22 @@ function resize(): void {
 }
 addEventListener('resize', resize)
 addEventListener('resize', () => { if (mode === 'title') drawTrackPreview(COURSES[pickedCourse]) })
+/** The menu ship's place on screen (centre, and its size against the ship centred): under MODE / RIVALS when the course map
+ *  is up, else the middle. Measured on a change, not per frame. */
+function stageTarget(): { x: number; y: number; k: number } {
+  const map = document.getElementById('mapbox')
+  if (map && map.offsetParent) {
+    const hp = $('#title .howpanel').getBoundingClientRect(), sb = $('#title .shipbar').getBoundingClientRect()
+    // (Sized and placed by the window's height: the ship, centred, is ~0.75 of it long, and sits 0.18 right of the middle and
+    //  0.055 below — its plume trails right. Here ~0.8 of the panel long, its hull on the panel's middle.)
+    if (hp.width > 0 && sb.top > hp.bottom) {
+      const k = Math.min(1, (hp.width * 0.8) / (0.75 * innerHeight), ((sb.top - hp.bottom) * 1.6) / (0.75 * innerHeight))
+      return { x: hp.left + hp.width / 2 - 0.18 * innerHeight * k, y: (hp.bottom + sb.top) / 2 - 0.055 * innerHeight * k, k }
+    }
+  }
+  return { x: innerWidth / 2, y: innerHeight / 2, k: 1 }
+}
+addEventListener('resize', () => (stageDirty = true))
 applyTier()
 await breathe()
 
@@ -6262,7 +6298,7 @@ let orbitYaw = -0.65, orbitPitch = 0.12, orbitKey = 0, orbitKeyP = 0
   // Drag on the menu background to turn the view.
   let drag = false, lx = 0, ly = 0
   // (The menu overlay covers the canvas: catch the drag on it, outside its panels.)
-  $('#title').addEventListener('pointerdown', (e) => { if (mode === 'title' && !(e.target as HTMLElement).closest('.menu, .preview')) { drag = true; lx = e.clientX; ly = e.clientY } })
+  $('#title').addEventListener('pointerdown', (e) => { if (mode === 'title' && !(e.target as HTMLElement).closest('.menu, .preview, #mapbox')) { drag = true; lx = e.clientX; ly = e.clientY } })
   addEventListener('pointerup', () => (drag = false))
   addEventListener('pointermove', (e) => {
     if (!drag || mode !== 'title') return
@@ -7328,6 +7364,7 @@ function frame(now: number): void {
   // (No shock cone where there is no air.)
   myCraft.setCone(mode === 'title' || photo.on || (mode === 'race' && spectate && race.racers[0].finished) ? 0 : Math.max(coneA, nearMach1) * (1 - space.vac), time)
 
+  if (mode !== 'title' && stage.on) { stage.on = false; camera.clearViewOffset() }
   if (mode === 'title') {
     if (!$('#title').classList.contains('hunt') && !$('#title').classList.contains('free')) animTrackPreview(now)
     // A fixed orbit round the ship as it flies (← → and ↑ ↓, or drag, turn it): locked to the ship,
@@ -7342,8 +7379,16 @@ function frame(now: number): void {
     tmp.set(-Math.cos(a), 0, Math.sin(a))
     // (Centred between the menu on the left and the course map on the right.)
     camera.lookAt(renderPos.x - tmp.x * 0.4, renderPos.y + 1.6, renderPos.z - tmp.z * 0.4)
-    camera.fov = 42
-    camera.updateProjectionMatrix()
+    // (Beside the course map, the map-first menu: the view shifted and widened so the ship sits under MODE / RIVALS —
+    //  eased, so switching to HUNT or FREE ROAM glides it back to the middle.)
+    if (stageDirty) { stageDirty = false; stageT = stageTarget() }
+    const e = stage.on ? 1 - Math.exp(-realDt * 7) : 1
+    stage.on = true
+    stage.x += (stageT.x - stage.x) * e; stage.y += (stageT.y - stage.y) * e; stage.k += (stageT.k - stage.k) * e
+    camera.fov = (2 * Math.atan(Math.tan((21 * Math.PI) / 180) / stage.k) * 180) / Math.PI
+    const ox = innerWidth / 2 - stage.x, oy = innerHeight / 2 - stage.y
+    if (Math.abs(ox) > 0.5 || Math.abs(oy) > 0.5) camera.setViewOffset(innerWidth, innerHeight, ox, oy, innerWidth, innerHeight)
+    else { if (camera.view?.enabled) camera.clearViewOffset(); camera.updateProjectionMatrix() }
   } else if (mode === 'race' && spectate && race.racers[0].finished && !race.isAir && !course.def.chase && !race.aval) {
     // (Not on a chase: LAST TRAIN and AVALANCHE run on at full speed past the line, and the fixed shots lost the craft or
     //  sat inside the snow — the chase camera stays on.)
