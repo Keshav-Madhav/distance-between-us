@@ -5451,6 +5451,8 @@ let BROWSER_INFO = ''
 let dynScale = 1, dynPerf = 1
 bootMark('mid')
 const post = new Post(renderer, scene, camera, TIERS[tier].samples)
+// (Trial: ?r11 — the HDR image packed, src/post.ts setPacked.)
+if (params.has('r11')) post.setPacked(true)
 await breathe()
 // Space (src/space.ts): behind everything, only once you climb in FREE ROAM.
 const space = new Space()

@@ -332,3 +332,19 @@ night's lift); the smoke columns' overdraw on LOW.
   "52 vs <6" was the top-list's sampling, the "~190" an older day's baseline: THUNDERHEAD on LOW is in line with its
   world's old course, its own extras (smoke, rain) ~25 ms. The map image's cost here is doubled by the frozen harness
   (drawFrame does not advance frameNo: it renders every call; the game renders it every other frame at half size).
+
+## 2026-12-12 — HIGH at 120 Hz on Retina: the stretch pass and bloom's blend folded into the final pass
+
+At a MacBook's density (1512×900 @2 = 3024×1800 drawn), UNDERSTORY on HIGH: 10.6 ms at the start, 8.5 ms at speed
+(scene at 0.6, stretched) — over a 120 Hz screen's 8.3 ms. Per part (frozen, same page, alternating): the final pass
+~4 ms of it (sharpen 1.1, edge blur 0.5, streaks 0.6, engine heat 0.2 at speed), the stretch pass 0.55, bloom 0.68.
+- **The stretch pass gone**: the final pass and bloom's bright pass read the scene's corner of its target through
+  min(uv·uScl, uMaxS) — the same samples the stretch pass took (identical at pixel centres).
+- **Bloom's blend gone**: bloom stops at its composite (half resolution); the final pass adds it once, after the blur
+  and sharpen (it is smooth: they leave it as it was).
+- **Same page, same frame (Post.legacy toggles the old chain)**: at speed 8.57 → 7.74 ms (PSNR 54 dB), at the start
+  10.80 → 10.35 ms (71 dB); MEDIUM and LOW at 1× unchanged on the M5 (47 / 52 dB) — one full-screen pass fewer whenever
+  a weak GPU draws the scene below full size.
+Also measured, kept off: the HDR image packed as R11F_G11F_B10F (post.setPacked, ?r11) — 9.07 vs 9.03 ms on the M5
+(not bandwidth-bound), 51.8 dB; may help bandwidth-bound phone GPUs, unproven. Safari (WebKit) draws the same frames
+within ±8% of Chrome.

@@ -56,6 +56,13 @@ const FINAL = {
     uJetDir: { value: new THREE.Vector2(0, -1) },
     uJetK: { value: 0 },
     tNoise: { value: NOISE_TEX },
+    // The scene drawn into the lower-left uScl of its target at speed (dynamic resolution): read through
+    // min(uv · uScl, uMaxS) — the stretch the old full-screen pass did, done in every read here.
+    uScl: { value: new THREE.Vector2(1, 1) },
+    uMaxS: { value: new THREE.Vector2(1, 1) },
+    // The bloom (half resolution), added here — its own full-screen blend over the scene saved.
+    tBloom: { value: null as THREE.Texture | null },
+    uBloomK: { value: 0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: /* glsl */ `
@@ -67,7 +74,11 @@ const FINAL = {
     uniform vec2 uJetDir;
     uniform float uJetK;
     uniform sampler2D tNoise;
+    uniform vec2 uScl, uMaxS;
+    uniform sampler2D tBloom;
+    uniform float uBloomK;
     varying vec2 vUv;
+    vec4 tex(vec2 x) { return texture2D(tDiffuse, min(x * uScl, uMaxS)); }
     float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     vec3 aces(vec3 x) {
       const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
@@ -78,9 +89,9 @@ const FINAL = {
     float fxL(vec3 c) { return dot(c / (1.0 + c), vec3(0.299, 0.587, 0.114)); }
     vec3 fxaa(vec2 uv) {
       vec2 t = uTexel;
-      vec3 cM = texture2D(tDiffuse, uv).rgb;
-      float lNW = fxL(texture2D(tDiffuse, uv + vec2(-t.x, -t.y)).rgb), lNE = fxL(texture2D(tDiffuse, uv + vec2(t.x, -t.y)).rgb);
-      float lSW = fxL(texture2D(tDiffuse, uv + vec2(-t.x, t.y)).rgb), lSE = fxL(texture2D(tDiffuse, uv + vec2(t.x, t.y)).rgb);
+      vec3 cM = tex(uv).rgb;
+      float lNW = fxL(tex(uv + vec2(-t.x, -t.y)).rgb), lNE = fxL(tex(uv + vec2(t.x, -t.y)).rgb);
+      float lSW = fxL(tex(uv + vec2(-t.x, t.y)).rgb), lSE = fxL(tex(uv + vec2(t.x, t.y)).rgb);
       float lM = fxL(cM);
       float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
       // (Flat: no edge to smooth — one read.)
@@ -88,8 +99,8 @@ const FINAL = {
       vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
       float red = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
       dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * t;
-      vec3 a = 0.5 * (texture2D(tDiffuse, uv - dir * 0.1667).rgb + texture2D(tDiffuse, uv + dir * 0.1667).rgb);
-      vec3 b = 0.5 * a + 0.25 * (texture2D(tDiffuse, uv - dir * 0.5).rgb + texture2D(tDiffuse, uv + dir * 0.5).rgb);
+      vec3 a = 0.5 * (tex(uv - dir * 0.1667).rgb + tex(uv + dir * 0.1667).rgb);
+      vec3 b = 0.5 * a + 0.25 * (tex(uv - dir * 0.5).rgb + tex(uv + dir * 0.5).rgb);
       float lB = fxL(b);
       return lB < lMin || lB > lMax ? a : b;
     }
@@ -134,8 +145,8 @@ const FINAL = {
         // (MEDIUM: the edges smoothed here, its MSAA off — on a weak GPU MSAA was 29% of MEDIUM's frame. Where the
         //  motion blur works the edges need nothing.)
         if (uFxaa > 0.5) c = fxaa(uv);
-        else if (dot(ca, ca) < dot(uTexel, uTexel) * 0.03) c = texture2D(tDiffuse, uv).rgb;
-        else c = vec3(texture2D(tDiffuse, uv + ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - ca).b);
+        else if (dot(ca, ca) < dot(uTexel, uTexel) * 0.03) c = tex(uv).rgb;
+        else c = vec3(tex(uv + ca).r, tex(uv).g, tex(uv - ca).b);
       } else {
         c = vec3(0.0);
         float wsum = 0.0;
@@ -146,12 +157,12 @@ const FINAL = {
         for (int i = 0; i < 6; i++) {
           float t = (float(i) + j) / 6.0;
           float w = 1.0 - t * 0.5;
-          c += texture2D(tDiffuse, uv - d * amt * t).rgb * w;
+          c += tex(uv - d * amt * t).rgb * w;
           wsum += w;
         }
         c /= max(wsum, 1e-4);
         // The fringe: red and blue pulled apart once, on top of the blur.
-        vec2 rb = vec2(texture2D(tDiffuse, uv - d * amt * 0.5 + ca).r, texture2D(tDiffuse, uv - d * amt * 0.5 - ca).b);
+        vec2 rb = vec2(tex(uv - d * amt * 0.5 + ca).r, tex(uv - d * amt * 0.5 - ca).b);
         if (!(any(isnan(rb)) || any(isinf(rb)))) { c.r = mix(c.r, rb.x, 0.6); c.b = mix(c.b, rb.y, 0.6); }
       }
       // Sharpen (contrast-adaptive, in a reversible tone curve so HDR highlights don't ring), weakest
@@ -160,10 +171,10 @@ const FINAL = {
       float shW = uSharpen * (1.0 - smoothstep(0.0, 0.03, amt));
       if (shW > 0.001) {
         vec3 e = c / (1.0 + c);
-        vec3 nb = texture2D(tDiffuse, uv + vec2(0.0, -uTexel.y)).rgb; nb /= 1.0 + nb;
-        vec3 nd = texture2D(tDiffuse, uv + vec2(-uTexel.x, 0.0)).rgb; nd /= 1.0 + nd;
-        vec3 nf = texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb; nf /= 1.0 + nf;
-        vec3 nh = texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb; nh /= 1.0 + nh;
+        vec3 nb = tex(uv + vec2(0.0, -uTexel.y)).rgb; nb /= 1.0 + nb;
+        vec3 nd = tex(uv + vec2(-uTexel.x, 0.0)).rgb; nd /= 1.0 + nd;
+        vec3 nf = tex(uv + vec2(uTexel.x, 0.0)).rgb; nf /= 1.0 + nf;
+        vec3 nh = tex(uv + vec2(0.0, uTexel.y)).rgb; nh /= 1.0 + nh;
         vec3 mn = min(min(nb, nd), min(nf, nh)), mx = max(max(nb, nd), max(nf, nh));
         vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0);
         float w = -0.2 * shW * dot(sqrt(amp), vec3(0.333));
@@ -172,10 +183,14 @@ const FINAL = {
       }
       // (A NaN anywhere upstream must never show as black: take an unblurred neighbour instead.)
       if (any(isnan(c)) || any(isinf(c))) {
-        c = texture2D(tDiffuse, vUv + uTexel * 3.0).rgb;
-        if (any(isnan(c)) || any(isinf(c))) c = texture2D(tDiffuse, vUv - uTexel * 3.0).rgb;
+        c = tex(vUv + uTexel * 3.0).rgb;
+        if (any(isnan(c)) || any(isinf(c))) c = tex(vUv - uTexel * 3.0).rgb;
         if (any(isnan(c)) || any(isinf(c))) c = vec3(0.4, 0.3, 0.25);
       }
+
+      // The bloom, over the scene (it was blended into the image every read above took: added once here instead —
+      // it is smooth, so the blur and sharpen above leave it as it was).
+      if (uBloomK > 0.0) c += texture2D(tBloom, uv).rgb;
 
       // Speed streaks: pale spokes flowing outward at the edges of the view.
       if (uStreak > 0.004) {
@@ -230,6 +245,18 @@ const FINAL = {
     }`,
 }
 
+/** UnrealBloomPass's insides, as Post.render drives them (three r187). */
+interface BloomInternals {
+  render: (r: THREE.WebGLRenderer, w: THREE.WebGLRenderTarget, rb: THREE.WebGLRenderTarget) => void
+  _oldClearColor: THREE.Color; _oldClearAlpha: number; clearColor: THREE.Color
+  highPassUniforms: Record<string, THREE.IUniform>; threshold: number; strength: number; radius: number; nMips: number
+  _fsQuad: { material: THREE.Material; render(r: THREE.WebGLRenderer): void }
+  materialHighPassFilter: THREE.ShaderMaterial; compositeMaterial: THREE.ShaderMaterial; separableBlurMaterials: THREE.ShaderMaterial[]
+  renderTargetBright: THREE.WebGLRenderTarget; renderTargetsHorizontal: THREE.WebGLRenderTarget[]; renderTargetsVertical: THREE.WebGLRenderTarget[]
+  bloomTintColors: THREE.Vector3[]
+}
+const BLUR_X = new THREE.Vector2(1, 0), BLUR_Y = new THREE.Vector2(0, 1)
+
 export class Post {
   readonly composer: EffectComposer
   readonly bloom: UnrealBloomPass
@@ -251,6 +278,12 @@ export class Post {
   splitDir: 'h' | 'v' = 'h'
   private scale = 1
   private full = new THREE.Vector2(1, 1)
+  /** Tests: the old chain (the stretch pass, bloom blending over the scene) for same-frame A/Bs. */
+  legacy = false
+  private bloomRender0: BloomInternals['render'] | null = null
+  private bloomRender1: BloomInternals['render'] | null = null
+  /** The scene's scale in its target, shared by the bloom's bright pass and the final pass. */
+  private readonly final0 = { uScl: { value: new THREE.Vector2(1, 1) }, uMaxS: { value: new THREE.Vector2(1, 1) } }
   /** Space (src/space.ts): drawn first, the game's scene over it without clearing. */
   attachSpace(scene: THREE.Scene, camera: THREE.Camera): void {
     this.space = new RenderPass(scene, camera)
@@ -303,9 +336,45 @@ export class Post {
       'vec4 texel = texture2D( tDiffuse, vUv );',
       'vec4 texel = texture2D( tDiffuse, vUv ); if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0); texel.rgb = min(texel.rgb, vec3(40.0));',
     )
+    // (And through the scene's own scale — see FINAL's uScl.)
+    hp.uniforms.uScl = this.final0.uScl; hp.uniforms.uMaxS = this.final0.uMaxS
+    hp.fragmentShader = hp.fragmentShader.replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; uniform vec2 uScl, uMaxS;').replace('texture2D( tDiffuse, vUv )', 'texture2D( tDiffuse, min( vUv * uScl, uMaxS ) )')
     hp.needsUpdate = true
+    // Bloom without its last step: its blend over the scene (a full-screen read and write, at full Retina size ~0.3 ms) is
+    // the final pass's single read of the result.
+    const bl = this.bloom as unknown as BloomInternals
+    this.bloomRender0 = bl.render.bind(bl)
+    bl.render = function (renderer: THREE.WebGLRenderer, _w: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+      renderer.getClearColor(bl._oldClearColor); bl._oldClearAlpha = renderer.getClearAlpha()
+      const auto = renderer.autoClear
+      renderer.autoClear = false
+      renderer.setClearColor(bl.clearColor, 0)
+      bl.highPassUniforms.tDiffuse.value = readBuffer.texture
+      bl.highPassUniforms.luminosityThreshold.value = bl.threshold
+      bl._fsQuad.material = bl.materialHighPassFilter
+      renderer.setRenderTarget(bl.renderTargetBright); renderer.clear(); bl._fsQuad.render(renderer)
+      let input = bl.renderTargetBright
+      for (let i = 0; i < bl.nMips; i++) {
+        const m = bl.separableBlurMaterials[i]
+        bl._fsQuad.material = m
+        m.uniforms.colorTexture.value = input.texture; m.uniforms.direction.value = BLUR_X
+        renderer.setRenderTarget(bl.renderTargetsHorizontal[i]); renderer.clear(); bl._fsQuad.render(renderer)
+        m.uniforms.colorTexture.value = bl.renderTargetsHorizontal[i].texture; m.uniforms.direction.value = BLUR_Y
+        renderer.setRenderTarget(bl.renderTargetsVertical[i]); renderer.clear(); bl._fsQuad.render(renderer)
+        input = bl.renderTargetsVertical[i]
+      }
+      bl._fsQuad.material = bl.compositeMaterial
+      bl.compositeMaterial.uniforms.bloomStrength.value = bl.strength
+      bl.compositeMaterial.uniforms.bloomRadius.value = bl.radius
+      bl.compositeMaterial.uniforms.bloomTintColors.value = bl.bloomTintColors
+      renderer.setRenderTarget(bl.renderTargetsHorizontal[0]); renderer.clear(); bl._fsQuad.render(renderer)
+      renderer.setClearColor(bl._oldClearColor, bl._oldClearAlpha)
+      renderer.autoClear = auto
+    }
+    this.bloomRender1 = bl.render
     this.composer.addPass(this.bloom)
     this.final = new ShaderPass(FINAL)
+    this.final.uniforms.uScl.value = this.final0.uScl.value; this.final.uniforms.uMaxS.value = this.final0.uMaxS.value
     this.composer.addPass(this.final)
   }
 
@@ -334,6 +403,17 @@ export class Post {
   //  with a resize, which rebuilds it anyway — MEDIUM (0, now) to BALANCED (2) at the same size on a 1× screen did not,
   //  and every frame after threw.)
   setSamples(n: number): void { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose() } }
+  /** The scene's HDR image as packed floats (R11F_G11F_B10F, 4 bytes a pixel) instead of RGBA16F (8): half the memory
+   *  traffic of every pass that writes or reads it — the scene and its MSAA, the resolve, bloom's first read, the final
+   *  pass. No alpha (nothing reads it). Needs float render targets (EXT_color_buffer_float). */
+  setPacked(on: boolean): void {
+    if (on && !this.renderer.extensions.has('EXT_color_buffer_float')) on = false
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      const t = rt.texture, f = on ? THREE.RGBFormat : THREE.RGBAFormat, i = on ? 'R11F_G11F_B10F' : null
+      if (t.format === f && t.internalFormat === i) continue
+      t.format = f; t.internalFormat = i as THREE.PixelFormatGPU | null; rt.dispose()
+    }
+  }
   /** Edge smoothing in the final pass (MEDIUM's, instead of MSAA). */
   setFxaa(on: boolean): void { this.final.uniforms.uFxaa.value = on ? 1 : 0 }
 
@@ -342,14 +422,19 @@ export class Post {
     // (Whole pixels: a fractional viewport smeared the stretch by a texel.)
     const w = Math.max(1, Math.round(W * this.scale)), h = Math.max(1, Math.round(H * this.scale))
     const on = w < W - 1 || h < H - 1
-    this.up.enabled = on
-    // The pass swaps the buffers, so which one is read alternates per frame: both set every frame.
+    // (No stretch pass: the bloom's bright pass and the final pass read the scene's corner through uScl / uMaxS —
+    //  a full-screen pass saved, ~0.55 ms at Retina size at speed.)
+    const L = this.legacy
+    this.up.enabled = L && on
+    ;(this.bloom as unknown as BloomInternals).render = (L ? this.bloomRender0 : this.bloomRender1)!
     c.readBuffer.viewport.set(0, 0, on ? w : W, on ? h : H)
     c.writeBuffer.viewport.set(0, 0, W, H)
-    if (on) {
-      this.up.uniforms.uScale.value.set(w / W, h / H)
-      this.up.uniforms.uMax.value.set((w - 0.5) / W, (h - 0.5) / H)
-    }
+    if (on && !L) { this.final0.uScl.value.set(w / W, h / H); this.final0.uMaxS.value.set((w - 0.5) / W, (h - 0.5) / H) }
+    else { this.final0.uScl.value.set(1, 1); this.final0.uMaxS.value.set(1, 1) }
+    if (L && on) { this.up.uniforms.uScale.value.set(w / W, h / H); this.up.uniforms.uMax.value.set((w - 0.5) / W, (h - 0.5) / H) }
+    const fu = this.final.uniforms
+    fu.uBloomK.value = this.bloom.enabled && !L ? 1 : 0
+    fu.tBloom.value = this.bloom.enabled ? (this.bloom as unknown as BloomInternals).renderTargetsHorizontal[0].texture : null
     c.render(dt)
     // (Leave both full-size: anything else drawing into them between frames expects the whole target.)
     c.readBuffer.viewport.set(0, 0, W, H)
