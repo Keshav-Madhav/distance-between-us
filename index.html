@@ -962,6 +962,13 @@
   #title .menu.more::after { content: '▾  MORE'; position: sticky; bottom: 0; flex-shrink: 0; display: block; margin-top: -44px; padding: 22px 0 6px; text-align: center; font-size: 10px; font-weight: 700; letter-spacing: 0.24em; color: var(--ink-2); background: linear-gradient(rgba(8,5,4,0), rgba(8,5,4,0.94) 58%); pointer-events: none; }
   /* START's label wraps when it is long ('LOADING NEON CANYON' ran past the button). */
   #title .plan #start { white-space: normal; text-wrap: balance; line-height: 1.35; }
+  /* MODE and RIVALS top right, out of the column (the user: 'too much vertical space being taken by type and hardness' —
+     the course list had to scroll): the column is where (world, course), this panel how, the bar below the plan. */
+  #title .howpanel { position: absolute; top: 80px; right: 32px; width: 384px; padding: 14px 16px 16px; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); display: flex; flex-direction: column; }
+  #title .howpanel .sec { margin: 12px 0 7px; }
+  #title .howpanel .sec:first-child { margin-top: 0; }
+  #title .howpanel #submodes, #title .howpanel #rivalpick { background: rgba(8,5,4,0.5); }
+  @media (max-height: 800px) { #title .howpanel { top: 72px; } }
   /* Course rows: a touch larger now there is room. */
   #courses .c { font-size: 15px; padding-top: 10px; padding-bottom: 10px; }
   #courses .c .best { font-size: 12.5px; }
@@ -1043,14 +1050,16 @@
   <div class="menu">
     <div class="sec">World</div>
     <div id="worlds"></div>
-    <div class="sec race-only course-only">Mode</div>
-    <div id="submodes" class="race-only course-only" role="tablist"><button data-sub="race" class="on">RACE</button><button data-sub="trial">TIME TRIAL</button><button data-sub="duel">DUEL</button></div>
-    <div class="sec race-only course-only rivals-only">Rivals</div>
-    <div id="rivalpick" class="race-only course-only rivals-only" role="radiogroup" aria-label="Rivals"><button data-v="-0.7">EASY</button><button data-v="0" class="on">NORMAL</button><button data-v="1">HARD</button><button data-v="2.2">ELITE</button><button data-v="4.5">IMPOSSIBLE</button></div>
     <div class="sec race-only course-only">Course</div>
     <div id="courses" class="race-only course-only"></div>
     <div class="free-only huntinfo"><b>HOW IT PLAYS</b><dl><dt>FLY</dt><dd>Space at speed lifts you off. A real drop glides you down by itself.</dd><dt>LAND</dt><dd>Touch down anywhere and drive on. Same keys, ground or air.</dd><dt>HULL</dt><dd>Grazes and soft landings are free. Hard landings cost hull; head-on at speed is a wreck, and a fresh craft in two seconds.</dd><dt>CRYSTALS</dt><dd>Beams mark trails of five: on the ground, on summits, in the sky.</dd><dt>SPACE</dt><dd>Nose up, hold Shift. Past 1,500 km you are among the worlds.</dd></dl></div>
     <div class="hunt-only huntinfo"><b>HOW IT PLAYS</b><dl><dt>WAVES</dt><dd>Six of them: darts in V-flights, lancers that fire down their nose, interceptors that lock you from behind.</dd><dt>AIM</dt><dd>Lead your shots on the gold ring.</dd><dt>SCORE</dt><dd>Kills score more the faster you fly.</dd></dl></div>
+  </div>
+  <div class="howpanel race-only course-only">
+    <div class="sec race-only course-only">Mode</div>
+    <div id="submodes" class="race-only course-only" role="tablist"><button data-sub="race" class="on">RACE</button><button data-sub="trial">TIME TRIAL</button><button data-sub="duel">DUEL</button></div>
+    <div class="sec race-only course-only rivals-only">Rivals</div>
+    <div id="rivalpick" class="race-only course-only rivals-only" role="radiogroup" aria-label="Rivals"><button data-v="-0.7">EASY</button><button data-v="0" class="on">NORMAL</button><button data-v="1">HARD</button><button data-v="2.2">ELITE</button><button data-v="4.5">IMPOSSIBLE</button></div>
   </div>
   <div class="shipbar">
     <button id="ship-prev" aria-label="previous ship">◀</button>
