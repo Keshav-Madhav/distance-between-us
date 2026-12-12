@@ -79,6 +79,13 @@ function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new 
 
 const STEP = 1 / 60
 const params = new URLSearchParams(location.search)
+/** An iPhone or iPad (iPadOS calls itself a Mac, with touch). */
+const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))
+/** A device short of memory — a phone, a tablet, or ≤ 4 GB: one world loaded at a time. Each world is a whole WebGL context
+ *  (~150–350 MB of GPU memory); keeping the one left asleep for a quick way back, or booting the next behind the menu, put
+ *  two in memory — enough for a phone's browser to kill the tab. (?lite forces it.) */
+const LITE_MEM = params.has('lite') || IOS || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
+  (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches)
 // Boot timing (tools read window.__boot): where the load spends its main-thread time.
 const BOOT: [string, number][] = [['start', performance.now()]]
 const bootMark = (name: string) => {
@@ -211,7 +218,7 @@ function bgBootOk(): boolean {
   if (bgBoot !== null) return bgBoot
   try {
     const firefox = /firefox|gecko\//i.test(navigator.userAgent) && !/like gecko/i.test(navigator.userAgent)
-    bgBoot = !firefox && !params.has('nobg') && !!renderer.getContext().getExtension('KHR_parallel_shader_compile')
+    bgBoot = !firefox && !LITE_MEM && !params.has('nobg') && !!renderer.getContext().getExtension('KHR_parallel_shader_compile')
   } catch { bgBoot = false }
   return bgBoot
 }
@@ -282,7 +289,8 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
     f.style.pointerEvents = 'auto'
     f.contentWindow?.focus()
     setTimeout(() => {
-      if (prev && !live) {
+      // (Short of memory: the world left is freed, not kept asleep — LITE_MEM.)
+      if (prev && !live && !LITE_MEM) {
         // Into the warm slot (replacing whatever was there): the id it is running is what it was loaded as.
         if (warmSlot && warmSlot.f !== f) warmSlot.f.remove()
         prev.style.opacity = '0'; prev.style.pointerEvents = 'none'
@@ -5417,8 +5425,12 @@ function guessTier(): Tier {
     const mem = nav.deviceMemory ?? 8, cores = navigator.hardwareConcurrency || 8
     if (/swiftshader|llvmpipe|software|basic render|microsoft basic/.test(name)) return 'low'
     if (mem <= 2 || cores <= 2) return 'low'
+    // (Safari names every GPU "Apple GPU": on an iPhone or iPad, LOW; on a Mac — Apple silicon, or a late Intel Mac — it
+    //  sent every one to LOW, an M5 Pro with the phones. BALANCED there (MEDIUM under 8 cores): the governor steps a Mac
+    //  down if it can't hold it.)
+    if (/apple gpu/.test(name)) return IOS ? 'low' : cores >= 8 ? 'balanced' : 'medium'
     // Phone and tablet GPUs; older integrated ones (Intel HD / UHD, not Iris Xe or Arc).
-    if (/mali|adreno|powervr|apple gpu|videocore/.test(name)) return 'low'
+    if (/mali|adreno|powervr|videocore/.test(name)) return 'low'
     if (/intel/.test(name) && !/iris\(r\) xe|iris xe|arc/.test(name)) return mem <= 4 || cores <= 4 ? 'low' : 'medium'
     if (/iris|radeon\(tm\) graphics|radeon graphics|vega \d|apple m1(?! (pro|max|ultra))/.test(name)) return 'medium'
     if (mem <= 4 || cores <= 4) return 'medium'
