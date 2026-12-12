@@ -23,8 +23,8 @@ export const CFG = {
     boostMach: 6.3,
     /** Afterburner (Shift): constant shove (m/s²) with no target and no cap; it fades past burnSoft (burnShape). */
     burnAccel: 230,
-    /** The burner's push fades around this (Mach, alone in clean air): accel × (1 − (M/soft)²), then a tail.
-     *  A slipstream raises it ~22% — drafting is how you catch up. */
+    /** The burner's push fades around this (Mach, alone in clean air): accel × (1 − (M/soft)²), then a slow tail that never
+     *  ends (burnShape). A slipstream raises it ~22% — drafting is how you catch up. */
     burnSoft: 12,
     /** Air drag (per metre: decel = dragK·v²) when only the engine pushes above its level — after the burner,
      *  holding W. Real air, for the speeds the game's engine and burner settle at (W ~6.3, burner ~12), would be
@@ -119,11 +119,14 @@ export const CFG = {
 /** How far a held throttle's level has crept (m/s) after `t` s at it: +0.35 Mach at 30 s, +0.9 at 5 min, +2.7 at
  *  an hour — unbounded (t^0.42). */
 export function creep(t: number): number { return 0.085 * MACH * Math.max(0, t) ** 0.42 }
-/** The afterburner's push by Mach, as a share of its full shove: 1 − (m/soft)² as before, but from 97% of
- *  `soft` a long positive tail instead of zero (the same slope at the joint; ≈ 6 m/s² of 230 at `soft`). */
+/** The afterburner's push by Mach, as a share of its full shove: 1 − (m/soft)² up to 90% of `soft`, then a slow tail —
+ *  b0 / (1 + (m − m0)/w), the same value and slope at the joint — that never reaches zero: held flat out, speed climbs on
+ *  for as long as you hold it, ever more slowly (from Mach 9: 12.4 at 30 s, 13.8 at 60 s, 14.8 at 90 s, 16.4 at 150 s).
+ *  (It was a tail from 97% falling as a steep power: ≈ 6 m/s² at `soft`, 0.8 at Mach 14 — 'locked at 12.57', the user,
+ *  2026-12-12: 'it should allow a smooth climb up to infinite… in a drag it adds the feel of no limit'.) */
 export function burnShape(m: number, soft: number): number {
-  const m1 = 0.97 * soft
-  if (m <= m1) return 1 - (m / soft) ** 2
-  const b1 = 1 - 0.97 ** 2, w = 0.06 * soft, p = ((2 * 0.97) / soft) * w / b1
-  return b1 * (1 + (m - m1) / w) ** -p
+  const m0 = 0.9 * soft
+  if (m <= m0) return 1 - (m / soft) ** 2
+  const b0 = 1 - 0.81, w = b0 / (1.8 / soft)
+  return b0 / (1 + (m - m0) / w)
 }

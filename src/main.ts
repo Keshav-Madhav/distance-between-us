@@ -2560,6 +2560,26 @@ const cfBeacons = CFOREST ? (() => {
   return { pts, mat }
 })() : null
 if (cfBeacons) scene.add(cfBeacons.pts)
+// CLOUD FOREST: where the next gate is, from anywhere — a faint column of light over it, through the cloud and over the
+// moor ('a checkpoint finder… something very very subtle', the user, 2026-12-12). Unfogged, thin, soft at its edges and
+// fading up; it dims as you close on the gate and is gone inside ~350 m (the gate's own lights take over there).
+const cfPillar = CFOREST ? (() => {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    uniforms: { uA: { value: 0 } },
+    vertexShader: /* glsl */ `varying vec2 vQ; void main() { vQ = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `uniform float uA; varying vec2 vQ;
+      void main() {
+        float x = abs(vQ.x), y = vQ.y * 0.5 + 0.5;
+        float a = exp(-x * x * 9.0) * (1.0 - smoothstep(0.15, 1.0, y)) * smoothstep(0.0, 0.04, y) * uA;
+        gl_FragColor = vec4(vec3(0.55, 0.9, 1.0) * a, 1.0);
+      }`,
+  })
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat)
+  m.frustumCulled = false; m.renderOrder = 6; m.visible = false
+  scene.add(m)
+  return { m, mat }
+})() : null
 // And wisps: ~300 soft billows of cloud, 30–120 m, wrapped in a box round the camera inside the slab, thickest where the
 // moss forest's waves stand — streaming past at Mach 7 (round 2: nothing passed near in the white; the waves read as the
 // horizon dimming, not walls).
@@ -7267,6 +7287,18 @@ function frame(now: number): void {
   // (The pylons near you only — the camera is never far from your ship on a course.)
   course.cullTo(me.idx)
   course.update(mode === 'race' ? me.next : -1, time, false, camera.position)
+  if (cfPillar) {
+    const c = mode === 'race' && race.state !== 'done' && !me.finished ? course.cps[me.next] : undefined
+    cfPillar.m.visible = !!c && !photo.on
+    if (c) {
+      const d = Math.hypot(c.x - camera.position.x, c.z - camera.position.z)
+      // (40 m wide, 900 m tall; a faint 0.16 far off, gone inside 350 m.)
+      cfPillar.mat.uniforms.uA.value = 0.16 * THREE.MathUtils.smoothstep(d, 350, 900)
+      cfPillar.m.position.set(c.x, groundH(c.x, c.z) + 450, c.z)
+      cfPillar.m.scale.set(20, 450, 1)
+      cfPillar.m.rotation.set(0, Math.atan2(camera.position.x - c.x, camera.position.z - c.z), 0)
+    }
+  }
   // An ORBIT race: its rings, corridor and dust (src/airtrack.ts).
   // (RE-ENTRY: the dust tinted by the heat, not the air's drag — held at 3 under 72 km, it was burn-orange over the desert.)
   if (airTrack && mode === 'race') airTrack.update(Math.max(0, race.racers[0].next), time, flight.vel, flight.airModel ? flight.airModel.heat(flight.pos.y) * 0.17 : flight.rho, realDt, camera.position)

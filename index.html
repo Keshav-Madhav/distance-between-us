@@ -914,7 +914,9 @@
 
   /* [G1] Results: the menu's panel, a stat strip, a real table, equal buttons */
   #over { background: linear-gradient(180deg, rgba(10,6,4,0.3), rgba(10,6,4,0.65)); }
-  #over .card { min-width: 560px; padding: 28px 44px 24px; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--hot); border-radius: var(--r); }
+  #over .card { min-width: 560px; padding: 28px 44px 24px; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--hot); border-radius: var(--r);  backdrop-filter: none; }
+  /* (No blur behind the results: at 90% opaque it barely showed, and recomputed every frame over the live world on a Retina
+     screen it was the dearest thing on it as the card came up.) */
   #over h2 { font-size: 46px; letter-spacing: 0.26em; text-indent: 0.26em; }
   #over .stats { margin-top: 10px; font-size: 13px; letter-spacing: 0.16em; color: var(--ink-2); }
   #over .crs { font-size: 12px; letter-spacing: 0.24em; color: var(--ink-2); }
