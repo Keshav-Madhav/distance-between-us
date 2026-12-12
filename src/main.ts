@@ -118,10 +118,10 @@ function swapTo(id: string, go: boolean | string, sunel?: number): void {
   // boots, and hands over its state the moment that one is ready.
   if (!(typeof go === 'string' && go.startsWith('live'))) freezeWanted = true
   swapPending = COURSES.find((c) => c.id === id)?.name ?? id
-  showCourse()
   const msg = { type: 'dbu-swap', id, go, sunel }
   if (window.parent !== window) window.parent.postMessage(msg, location.origin)
   else hostSwap(id, go, sunel)
+  showCourse()
 }
 let hosting: { frame: HTMLIFrameElement | null; busy: boolean } = { frame: null, busy: false }
 /** The course the visible instance is running (the top page's own at first). */
@@ -401,6 +401,20 @@ const canvas = $<HTMLCanvasElement>('#game')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true })
 // (Placement passes — src/placepass.ts — where float targets can be drawn to: before the world builds its shaders.)
 setFloatTargets(renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float'))
+// (The quality isn't settled yet here: the tier asked for, last settled on, or guessed from the GPU's name.)
+const bootTier: string = (() => {
+  const q = params.get('q')
+  if (q && q !== 'auto') return q
+  try { const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null'); return v ? String(v.tier) : guessTier() } catch { return guessTier() }
+})()
+// Ground filtering: 16× on BALANCED and up — the course is a plane seen edge-on in every frame (a little crisper past
+// ~150 m: +1–3% detail there, measured); LOW and MEDIUM as they were (8× the textures, 4× the wear).
+const bigGpu = bootTier !== 'low' && bootTier !== 'medium'
+const bootAniso = bigGpu ? 16 : 8
+// (Started now, awaited where they're needed: the ground's textures fetched and decoded, the ships built in their worker, while
+//  the course and the world are laid — awaited in turn they were ~110 ms of a world switch spent waiting.)
+const texP = loadTextures(renderer, bootAniso)
+const shipsP = primeModels([0, 1, 2, 3, 4, 5])
 renderer.info.autoReset = false
 // (Shader error checks off in a release build: on a program's first use they read its log, which forces
 // the driver to finish it there and then — a stall mid-race. Development builds keep them.)
@@ -1217,16 +1231,7 @@ bootMark('heroes+env')
 await breathe()
 loadBar.style.width = '30%'
 // (The quality isn't settled yet here: the tier asked for, last settled on, or guessed from the GPU's name.)
-const bootTier: string = (() => {
-  const q = params.get('q')
-  if (q && q !== 'auto') return q
-  try { const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null'); return v ? String(v.tier) : guessTier() } catch { return guessTier() }
-})()
-// Ground filtering: 16× on BALANCED and up — the course is a plane seen edge-on in every frame (a little crisper past
-// ~150 m: +1–3% detail there, measured); LOW and MEDIUM as they were (8× the textures, 4× the wear).
-const bigGpu = bootTier !== 'low' && bootTier !== 'medium'
-const bootAniso = bigGpu ? 16 : 8
-const tex = await loadTextures(renderer, bootAniso)
+const tex = await texP
 world.applyTextures(tex)
 bootMark('textures')
 await breathe()
@@ -1987,7 +1992,7 @@ interface Visual { plasma?: ReturnType<typeof makePlasma>; trailBase?: THREE.Col
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
-await primeModels([0, 1, 2, 3, 4, 5])
+await shipsP
 bootMark('models')
 for (const [i, r] of race.racers.entries()) {
   await breathe()
@@ -3293,7 +3298,8 @@ function showCourse(): void {
       pickedCourse = i >= 0 ? i : COURSES.findIndex((c) => inMenuWorld(c, w.id, menuMode))
       // A world is built at load (its sky, ground and landforms compile in): the next one boots
       // behind this menu and cross-fades in (swapTo).
-      showCourse()
+      // (The next world asked for first, the menu redrawn after: the other way round the frame came ~70 ms later — two menu
+      //  redraws before the boot could begin.)
       swapTo(COURSES[pickedCourse].id, false)
       return
     }
