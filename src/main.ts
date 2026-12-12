@@ -3840,7 +3840,7 @@ function warn(big: string, small: string, t = 2, compact = false): void {
   warnEl.classList.toggle('compact', compact)
 }
 let warnDur = 2
-function showCount(t: string): void { countEl.textContent = t; countT = 1 }
+function showCount(t: string): void { countEl.textContent = t; countT = 1; countEl.classList.toggle('go', t === 'GO') }
 function pop(text: string, cls = '', key = ''): void {
   const box = $('#pops')
   // (A keyed line replaces its last one — at Mach 10 a gate every ~1.3 s, and GATE 6/17 stacked half over a fading
@@ -8130,7 +8130,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (A rival already finished: its progress is a finisher's sort key, not a distance — "+105578565.55".)
       setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} ${ahead.finished ? 'FINISHED' : '+' + Math.abs(+sec(ahead, me)).toFixed(2)}</span>` : '')
       // (AVALANCHE: a buried rival behind you is out — its sort key is no distance either.)
-      setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">▼ ${behind.name} −${sec(me, behind)}</span>` : '')
+      setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">▼ ${behind.name} −${Math.abs(+sec(me, behind)).toFixed(2)}</span>` : '')
     }
     // Section banners as you enter each (course 2), and a warning ~3 s before a hairpin.
     const kmIn = course.pz[me.idx] / 1000
@@ -8267,7 +8267,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (!system && space.vac < 0.5) {
       const nc = shards.nearest(player.pos.x, player.pos.y, player.pos.z, tmp2)
       const nd = nc ? nc.distanceTo(player.pos) : 0
-      if (nc && nd > 250) { project(proj.copy(nc)); arrowTo(proj, `CRYSTAL · ${nd < 1000 ? Math.round(nd) + ' M' : (nd / 1000).toFixed(1) + ' KM'}`) }
+      if (nc && nd > 250) { project(proj.copy(nc)); arrowTo(proj, `CRYSTAL · ${nd < 1000 ? Math.round(nd) + ' M' : (nd / 1000).toFixed(1) + ' KM'}`, 'crystal') }
       else (arrowEl.style.display = arrowLbl.style.display = 'none')
     } else (arrowEl.style.display = arrowLbl.style.display = 'none')
     if (slow && system) {
@@ -8430,7 +8430,9 @@ function iceTxt(): string {
   return ` · <b style="color:${col}">${flight.frozen ? (flight.frozen === 1 ? 'PITCH' : 'TURN') + ' FROZEN' : 'ICE ' + Math.round(flight.ice * 100) + '%'}</b>`
 }
 /** The edge arrow toward a projected point when it is off screen. */
-function arrowTo(p: THREE.Vector3, label: string): void {
+function arrowTo(p: THREE.Vector3, label: string, kind = ''): void {
+  // (A kind for its colour: FREE ROAM's crystal pointer was red, which means enemy everywhere else.)
+  if (arrowEl.dataset.k !== kind) { arrowEl.dataset.k = kind; arrowLbl.dataset.k = kind }
   const behind = p.z > 1
   let x = p.x, y = p.y
   if (behind) { x = -x; y = -y }
