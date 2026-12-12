@@ -1492,6 +1492,18 @@ export function openLine(def: CourseDef): CourseLine {
   return { n, px, pz, startI, finishI, tangent: (i) => tans[Math.max(0, Math.min(n - 1, i))] ?? tans[0] }
 }
 
+/** The wear images kept between boots (Cache Storage; same origin, every frame of the game). */
+const WEAR_CACHE = 'dbu-wear'
+/** A wear image's key: its size, its box and a fingerprint of the line and of the drawing code — any change, a new image. */
+function wearKey(d: WearIn): string {
+  let h = 2166136261
+  const mix = (v: number) => { h = Math.imul(h ^ (Math.round(v * 16) | 0), 16777619) >>> 0 }
+  for (let i = 0; i < d.n; i += 7) { mix(d.px[i]); mix(d.pz[i]) }
+  const src = drawWear.toString()
+  for (let i = 0; i < src.length; i += 3) h = Math.imul(h ^ src.charCodeAt(i), 16777619) >>> 0
+  return `/__wear/${d.W}x${d.H}/${Math.round(d.x0)}/${Math.round(d.z0)}/${d.n}/${d.gateHalf}/${src.length}/${h.toString(36)}.png`
+}
+
 export class Course {
   /** Polyline x, z (open: a run-up, the race, a run-off). */
   readonly px: Float64Array
@@ -2187,11 +2199,24 @@ export class Course {
     if (this.def.air || this.def.wear === 0) return this.wearNone()
     if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return this.wearTexture(size)
     const d = this.wearIn(size)
+    // Kept from an earlier boot (the same line, size and drawing): its PNG decoded off the main thread instead of drawn —
+    // the worker's strokes kept Zen's boot waiting ~260 ms on every load of a course.
+    const key = wearKey(d)
+    try {
+      const hit = typeof caches !== 'undefined' ? await (await caches.open(WEAR_CACHE)).match(key) : undefined
+      if (hit) return this.wearOut(await createImageBitmap(await hit.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), d)
+    } catch { /* drawn below */ }
     try {
       const bmp = await new Promise<ImageBitmap>((ok, no) => {
         const w = new Worker(new URL('./wearworker.ts', import.meta.url), { type: 'module' })
-        w.onmessage = (e: MessageEvent<ImageBitmap>) => { w.terminate(); ok(e.data) }
-        w.onerror = (e) => { w.terminate(); no(e) }
+        let got = false
+        w.onmessage = (e: MessageEvent<ImageBitmap | Blob | null>) => {
+          if (!got) { got = true; ok(e.data as ImageBitmap); return }
+          w.terminate()
+          const png = e.data as Blob | null
+          if (png && typeof caches !== 'undefined') void caches.open(WEAR_CACHE).then((c) => c.put(key, new Response(png, { headers: { 'Content-Type': 'image/png' } }))).catch(() => {})
+        }
+        w.onerror = (e) => { w.terminate(); if (!got) no(e) }
         w.postMessage(d, [d.px.buffer, d.pz.buffer, d.tx.buffer, d.tz.buffer])
       })
       return this.wearOut(bmp, d)

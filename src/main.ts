@@ -537,6 +537,9 @@ if (FREE_MTN) {
   void startMountain(AVA_SHAPE, 'region').then((t) => { t.x0 += MTN_AT[0]; t.z0 += MTN_AT[1]; freeRegion = t })
 }
 const course = new Course(courseDef)
+// The track's wear, drawn by a worker from the line alone — started now, collected after the world is built (asked for
+// there, the boot sat waiting on the worker: 86 ms in Chrome, ~350 ms in Zen). LOW: half size.
+const wearP = course.wearTextureAsync(bootTier === 'low' ? 4096 : 8192)
 // (CLOUD FOREST's sure launches — player.ts LAUNCH; per page, so a replay and the solver see the same rule.)
 LAUNCH.sure = !!courseDef.sureLaunch
 LAUNCH.barrierOnce = courseDef.id === 'flashflood' || courseDef.id === 'lostcity'
@@ -1285,20 +1288,17 @@ if (turnArrows) scene.add(turnArrows.mesh)
 const env = world.makeEnv(renderer)
 // (CLOUD FOREST: the sky seen from over the cloud — the reflections swap as the camera crosses its top.)
 const envHigh = CFOREST ? world.makeEnv(renderer, CF.ceil + 600) : null
+bootMark('env')
 let envNow = env
 bootMark('heroes+env')
 await breathe()
 loadBar.style.width = '30%'
 // (The quality isn't settled yet here: the tier asked for, last settled on, or guessed from the GPU's name.)
-const tex = await texP
-world.applyTextures(tex)
-bootMark('textures')
 await breathe()
 {
-  // (LOW: the wear half size.)
-  const bootLow = bootTier === 'low'
   // (Drawn by a worker: on the main thread its strokes and its big canvas's upload stalled the world being flown — src/wear.ts.)
-  const w = await course.wearTextureAsync(bootLow ? 4096 : 8192)
+  const w = await wearP
+  bootMark('wear')
   if (bigGpu) w.tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy())
   world.ground.tTrack.value = w.tex
   world.ground.uTrackBox.value.copy(w.box)
@@ -1664,6 +1664,7 @@ function updateRepair(dt: number, alpha: number): void {
   }
   homeMesh.instanceMatrix.needsUpdate = true
 }
+bootMark('fx')
 const sound = new Sound()
 // (Short of memory: one decoded music track at a time — each is ~40 MB of samples.)
 if (LITE_MEM) sound.musicKeep = 1
@@ -1680,6 +1681,7 @@ const STORM_NONE = new Float64Array(6).fill(-1), stormLanded: boolean[] = []
 const stormSee = { clock: 0, cam: camera.position, px: 0, pz: 0, tx: 0, tz: 1 }
 const camPrev = new THREE.Vector3(), camVel = new THREE.Vector3()
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
+bootMark('sound')
 const input = new Input()
 const player = new Player()
 const cam = new ChaseCam(camera)
@@ -9242,6 +9244,11 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
     renderer.setRenderTarget(null)
   }
 }
+// The ground's textures, collected here — just before they're uploaded — not before the race setup: decoded off the main
+// thread since the renderer was made, asked for early the boot sat waiting on them (~90 ms in Chrome, ~130 in Zen).
+// (Their uniforms only: no program depends on them.)
+world.applyTextures(await texP)
+bootMark('textures')
 // (Not for the screen: the scene is only ever drawn into the chain's target or the map's — compiling
 // it for the screen too built ~40 programs no frame used, in every world's boot.)
 {
