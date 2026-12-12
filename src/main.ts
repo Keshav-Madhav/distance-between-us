@@ -2851,6 +2851,9 @@ player.onMach = (m) => {
   // (Not in the photo finish: easing down through Mach 10 at the line threw a shock dome round your craft that, slowed
   //  28×, hung over both of its shots for seconds — the recorded finishes, 2026-12-11.)
   if (photo.on) return
+  // (Nor in the finish shots: easing down through Mach 1 past the line, the cone seen side-on was a hard-edged sheet across
+  //  half the frame — the finish audit.)
+  if (mode === 'race' && spectate && race.racers[0].finished) return
   // (Not in THUNDERHEAD's dark: the callouts printed into the gate's curtain, over the storm.)
   // (Not over GO: the launch crosses Mach 5 within the count's last beat, and the two printed together.)
   if (!STORM && countT < 0.3) flash(`MACH ${m}`)
@@ -7105,7 +7108,7 @@ function frame(now: number): void {
   coneA = Math.max(0, coneA - realDt * 2.2)
   const nearMach1 = Math.max(0, 1 - Math.abs(player.mach - 1) / 0.06) * 0.4
   // (No shock cone where there is no air.)
-  myCraft.setCone(mode === 'title' || photo.on ? 0 : Math.max(coneA, nearMach1) * (1 - space.vac), time)
+  myCraft.setCone(mode === 'title' || photo.on || (mode === 'race' && spectate && race.racers[0].finished) ? 0 : Math.max(coneA, nearMach1) * (1 - space.vac), time)
 
   if (mode === 'title') {
     if (!$('#title').classList.contains('hunt') && !$('#title').classList.contains('free')) animTrackPreview(now)
@@ -7123,8 +7126,10 @@ function frame(now: number): void {
     camera.lookAt(renderPos.x - tmp.x * 0.4, renderPos.y + 1.6, renderPos.z - tmp.z * 0.4)
     camera.fov = 42
     camera.updateProjectionMatrix()
-  } else if (mode === 'race' && spectate && race.racers[0].finished && !race.isAir) {
-    cam.cinematic(realDt, time, player, renderPos, heading)
+  } else if (mode === 'race' && spectate && race.racers[0].finished && !race.isAir && !course.def.chase && !race.aval) {
+    // (Not on a chase: LAST TRAIN and AVALANCHE run on at full speed past the line, and the fixed shots lost the craft or
+    //  sat inside the snow — the chase camera stays on.)
+    cam.cinematic(realDt, time, player, renderPos, heading, world)
   } else if (mode === 'hunt' && huntWreck && (huntLost || player.dead)) {
     // HUNT, a craft lost: the crash camera on its core, going down.
     cam.holdCrash = true
@@ -7708,6 +7713,8 @@ function frame(now: number): void {
   const cine = mode === 'race' && spectate && race.racers[0].finished
   // (Not while caught: the word on the flash faded with it to a third — the critics.)
   hud.style.opacity = cine && !document.body.classList.contains('buried') ? '0.3' : ''
+  // (The map and the controls card out of the finish shots: the side-on tracking shot put the craft's tail under the map.)
+  document.body.classList.toggle('cine', cine)
   damageFlash = Math.max(0, damageFlash - realDt * 1.8)
   frostFrame(play)
   impactPulse = Math.max(0, impactPulse - realDt * 3)
@@ -8117,7 +8124,9 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         if (!(r.buried !== undefined || r.finished || top.finished || r === top)) { prevGap = Math.max(prevGap, (lead - race.progress(r)) / Math.max(800, player.speed)); gs = `+${prevGap.toFixed(2)}` }
         const gap = r.buried !== undefined ? caughtWord() : r.finished ? (r === top ? 'WINNER ' : '') + fmtLap(r.finishTime) : top.finished ? `${(race.toGo(r) / 1000).toFixed(1)} KM` : r === top ? 'LEADER' : gs
         // (A figure space before 1-9: the names line up with rank 10's.)
-        const name = `${String(k + 1).padStart(2, '\u2007')}\u00a0\u00a0${r.name}`
+        // (A finisher's own place, shared on a tie: the card said 7= / 7= while this list ranked the pair 7 and 8.)
+        const pl = r.finished && r.buried === undefined && !race.isAir ? `${placeOf(r)}${tiedOf(r) ? '=' : ''}` : String(k + 1)
+        const name = `${pl.padStart(2, '\u2007')}\u00a0\u00a0${r.name}`
         if (row.who !== r) { row.who = r; row.el.className = r.ai ? '' : 'me'; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
         if (row.gap.textContent !== gap) row.gap.textContent = gap
@@ -8785,7 +8794,7 @@ addEventListener('keydown', (e) => {
   // (The tuning panel only with the debug overlay up or ?dev — G is beside F, the missile, and opened it mid-hunt.)
   if (e.code === 'KeyG' && (params.has('dev') || debugEl.style.display === 'block')) void import('./gui').then((g) => g.toggleGui())
   if (e.code === 'Escape' && mode !== 'title') {
-    if (overlay) { overlay = false; spectate = false; $('#over').classList.add('hide'); cam.snap(player.heading); return }
+    if (overlay) { overlay = false; spectate = false; player.cooling = false; $('#over').classList.add('hide'); cam.snap(player.heading); return }
     setPaused(!paused)
   }
   if (mode === 'title') {

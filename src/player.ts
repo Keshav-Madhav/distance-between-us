@@ -118,6 +118,9 @@ export class Player {
   /** Drift boost charge (0 … 2.6; level 1 at 0.9, level 2 at 2). */
   drift = 0
   drifting = false
+  /** Past the line, cooling down: the brake keeps its grip, no drift charges and nothing spins out (braking at full lock
+   *  into SCRAMBLE's hairpin after the line slid, spun out and fired a drift boost into the buildings — the finish audit). */
+  cooling = false
   /** Wind clock and phase (each craft its own), and the wake it is in (0 … 1, set by the race). */
   windT = 0
   /** Each craft's wind phase (seeded per race: see Race.reset). */
@@ -211,6 +214,7 @@ export class Player {
     this.agl = 0; this.boost = 0; this.brake = 0; this.accel = 0; this.sinceHurt = 10; this.steerIn = 0
     this.gripLoad = 0; this.wake = 0; this.turnMax = 1; this.steerWant = 0
     this.drift = 0
+    this.cooling = false
     this.wasBurn = false; this.burnOff = 9; this.atLevelT = 0; this.crashSev = 0; this.crashThrough = false; this.hitFixed = -1
     this.bankV = this.pitchV = 0
     this.bank = this.pitch = this.prevBank = this.prevPitch = 0
@@ -450,7 +454,7 @@ export class Player {
       const beta = Math.atan2(this.lateral, Math.max(this.speed, 1))
       const ab = Math.abs(beta)
       curve = this.spin > 0 ? Math.min(curveOf(ab), 0.3) : curveOf(ab)
-      const brakeGrip = c.brake && !this.airborne ? H.driftBrakeGrip : 1
+      const brakeGrip = c.brake && !this.airborne && !this.cooling ? H.driftBrakeGrip : 1
       // Ground effect grows with speed like downforce: the turn rate grip can hold is gripK + gripQ·v,
       // so a slow start is loose and twitchy, and flat-out is planted.
       const gripAcc = (this.airborne ? H.airControl : 1) * ((H.gripK * (1 + A * 0.2) + H.gripQ * hs0) * hs0 + H.gripLow) * curve * brakeGrip * WORLD_GRIP
@@ -467,11 +471,12 @@ export class Player {
       this.spinRisk = this.airborne ? 0 : THREE.MathUtils.clamp((ab - peak) / (H.spinSlip + A * 0.35 - peak), 0, 1)
 
       // Spin-out: past the spin angle at speed, control is gone. Fast enough: it flips too.
-      if (!this.airborne && ab > H.spinSlip + A * 0.35 && hs0 > 300) this.startSpin(hs0 > 1150 && ab > H.spinSlip + 0.2)
+      if (!this.cooling && !this.airborne && ab > H.spinSlip + A * 0.35 && hs0 > 300) this.startSpin(hs0 > 1150 && ab > H.spinSlip + 0.2)
       if (this.tumble > 0) this.tumble = Math.max(0, this.tumble - dt / 1.25)
 
       // Drift boost: charge while sliding under control; straighten out to release it.
-      const drifting = !this.airborne && this.spin <= 0 && ab > 0.17 && ab < H.spinSlip && hs0 > 400
+      const drifting = !this.cooling && !this.airborne && this.spin <= 0 && ab > 0.17 && ab < H.spinSlip && hs0 > 400
+      if (this.cooling) this.drift = 0
       this.drifting = drifting
       if (drifting) this.drift = Math.min(2.6, this.drift + dt * (0.7 + ab * 2))
       else if (this.drift > 0) {

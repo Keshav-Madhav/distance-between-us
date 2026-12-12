@@ -133,7 +133,7 @@ export class ChaseCam {
   private cineT = 0
   private cineShot = 0
   private readonly cineAnchor = new THREE.Vector3()
-  cinematic(dt: number, time: number, p: Player, at: THREE.Vector3, heading: number): void {
+  cinematic(dt: number, time: number, p: Player, at: THREE.Vector3, heading: number, world?: World): void {
     const cam = this.camera
     this.cineT += dt
     const shots = 4
@@ -171,6 +171,16 @@ export class ChaseCam {
       cam.position.set(at.x + Math.sin(a) * 40, at.y + 26, at.z + Math.cos(a) * 40).addScaledVector(fwd, 20)
       cam.lookAt(at.x, at.y, at.z)
       fov = 55
+    }
+    // (Never inside rock: in toward the craft until clear, as the chase camera does — LONG DRAG's flyby sat in a tower.)
+    if (world) {
+      const n = world.near(cam.position.x, cam.position.z, cam.position.y, 6, this.obs)
+      let moved = false
+      for (let i = 0; i < n; i++) {
+        const o = this.obs[i]
+        for (let k = 0; k < 8 && hyp(cam.position.x - o.x, cam.position.z - o.z) < o.cr + 3; k++) { cam.position.lerp(at, 0.25); moved = true }
+      }
+      if (moved) { cam.position.y = Math.max(cam.position.y, groundH(cam.position.x, cam.position.z) + 1.4); cam.lookAt(at.x, at.y + 1, at.z) }
     }
     cam.fov = this.fov.step(fov, dt)
     cam.updateProjectionMatrix()

@@ -949,7 +949,8 @@ export class Race {
 
   private pads(r: Racer, dt: number): void {
     r.padCool -= dt
-    if (r.padCool > 0 || r.p.airborne) return
+    // (Not while cooling down past the line: a pad kicked a finished craft back through Mach 1 — banner, vapour and all.)
+    if (r.padCool > 0 || r.p.airborne || r.p.cooling) return
     for (const pad of this.course.pads) {
       const dx = r.p.pos.x - pad.x, dz = r.p.pos.z - pad.z
       const along = dx * pad.tx + dz * pad.tz
@@ -1823,6 +1824,7 @@ export class Race {
     // contacts, the wakes and the lane swings (braked, they were obstacles past the line — round 1); not on a chase
     // (LAST TRAIN's train, AVALANCHE's snow run on behind them).
     if (r.finished && !c.def.chase && !this.aval) { ctl.boost = false; ctl.burner = false; ctl.brake = p.mach > 1.5 }
+    p.cooling = r.finished && !c.def.chase && !this.aval
     // (…and a finished rival eases off sideways from any finisher within ~14 m: out of the contacts, braked rivals drifted
     //  together and parked 0.7–2.7 m apart, two crafts drawn through each other — the code critic, BLACK ICE round 3.)
     if (r.ai && r.finished && !c.def.chase && !this.aval) {
