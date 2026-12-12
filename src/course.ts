@@ -5,6 +5,7 @@
 //   boost pads — glowing chevron strips on the line: run over one for a shove
 //   mounds     — jumps on and beside the line (terrain.ts): their crests launch you
 import * as THREE from 'three'
+import { drawWear, type WearIn } from './wear'
 import { REENTRY_AIR, type AirModel } from './flight'
 import { BIOME, biLineX, BLACKI, reLineX, bvLineX, cfLineX, CR, crLineX, crRouteLat, crSectorAt, crSpread, floodValleyX, GI, giLineX, groundH, setMounds, STORM, suLineX } from './terrain'
 /** The next-gate light: cyan in the desert, amber on the ice (cyan vanished against a cold sky). */
@@ -2145,10 +2146,8 @@ export class Course {
    * Where races have worn the ground: R = packed, darker sand along the line (soft falloff over
    * ~250 m), G = scorch lanes (broken streaks from a thousand exhausts). Box = (minX, minZ, w, h).
    */
-  wearTexture(size = 8192): { tex: THREE.Texture; box: THREE.Vector4 } {
-    // (An ORBIT race wears no ground; nor do YAKOU's (wear 0): their streets never read it, and its 8192² canvas was
-    //  ~256 MB of texture for nothing — enough for a software renderer to lose its context.)
-    if (this.def.air || this.def.wear === 0) { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return { tex: t, box: new THREE.Vector4(0, 0, 1, 1) } }
+  /** The wear's frame: the course's box (margin 700 m), the texture's size and scale, and the line's arrays for drawWear. */
+  private wearIn(size: number): WearIn {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
     for (let i = 0; i < this.n; i++) { x0 = Math.min(x0, this.px[i]); x1 = Math.max(x1, this.px[i]); z0 = Math.min(z0, this.pz[i]); z1 = Math.max(z1, this.pz[i]) }
     const m = 700
@@ -2159,100 +2158,45 @@ export class Course {
     //  but never wider than a quarter of the height: a loop's near-square box at 8192² would be ~256 MB.)
     const H = size, W = Math.max(64, Math.ceil(Math.min(((x1 - x0) / (z1 - z0)) * H, H / 4) / 4) * 4)
     const kx = W / (x1 - x0), kz = H / (z1 - z0)
-    const cv = document.createElement('canvas')
-    cv.width = W; cv.height = H
-    const g = cv.getContext('2d')!
-    g.fillStyle = '#000'
-    g.fillRect(0, 0, W, H)
-    g.globalCompositeOperation = 'lighter'
-    g.lineJoin = 'round'
-    g.lineCap = 'round'
-    const path = (off: number) => {
-      g.beginPath()
-      for (let i = 0; i < this.n; i++) {
-        const k = i
-        const [tx, tz] = this.tangent(k)
-        const x = this.px[k] - tz * off, z = this.pz[k] + tx * off
-        if (i === 0) g.moveTo((x - x0) * kx, (z - z0) * kz); else g.lineTo((x - x0) * kx, (z - z0) * kz)
-      }
-    }
-    for (const [w, a] of [[520, 0.05], [300, 0.05]] as const) {
-      g.strokeStyle = `rgba(255,0,0,${a})`
-      g.lineWidth = w * kx
-      path(0)
-      g.stroke()
-    }
-    // Blue: the whole corridor, edge to edge (shaders that need "is this the course", e.g. CINDER's
-    // lava crusting over where the course crosses it).
-    g.strokeStyle = 'rgba(0,0,255,1)'
-    g.lineWidth = (this.gateHalf * 2 + 120) * kx
-    path(0)
-    g.stroke()
-    // ── The wear of thousands of races (the AI's lines, simulated) ──
-    // Each line: the racing line (out-in-out — it cuts the inside of every bend, by how tight the
-    // bend is) followed with that racer's own skill, a lateral bias and a slow wander. Stacked, the
-    // packed ground darkens where most lines run (red), and the freshest grooves (green) braid
-    // through it — worn by racing, not paved.
-    let seed = 7
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    const n = this.n
-    // Curvature (signed) per point, smoothed: the racing line's offset toward the inside.
-    const curv = new Float32Array(n)
-    for (let i = 2; i < n - 2; i++) {
-      const [ax, az] = this.tangent(i - 2), [bx, bz] = this.tangent(i + 2)
-      curv[i] = (ax * bz - az * bx) / (4 * STEP)
-    }
-    const ideal = new Float32Array(n)
-    const R = 18 // smoothing half-window (points): the line anticipates the apex
-    for (let i = 0; i < n; i++) {
-      let s2 = 0, w2 = 0
-      for (let j = Math.max(0, i - R); j <= Math.min(n - 1, i + R); j++) { const w = 1 - Math.abs(j - i) / (R + 1); s2 += curv[j] * w; w2 += w }
-      const c = s2 / w2
-      ideal[i] = THREE.MathUtils.clamp(-Math.sign(c) * Math.min(1, Math.abs(c) * 900), -1, 1) * (this.gateHalf * 0.62)
-    }
-    const offs = new Float32Array(n)
-    const line = (skill: number, bias: number, wander: number, ph: number) => {
-      let w = 0, v = 0
-      for (let i = 0; i < n; i++) {
-        // A slow random wander (velocity-damped), so lines drift and cross rather than stay parallel.
-        v = v * 0.96 + (rnd() - 0.5) * wander; w = w * 0.985 + v
-        offs[i] = ideal[i] * skill + bias + w + Math.sin(i * 0.013 + ph) * 18
-      }
-    }
-    const pathO = () => {
-      g.beginPath()
-      for (let i = 0; i < n; i++) {
-        const [tx, tz] = this.tangent(i)
-        const x = this.px[i] - tz * offs[i], z = this.pz[i] + tx * offs[i]
-        if (i === 0) g.moveTo((x - x0) * kx, (z - z0) * kz); else g.lineTo((x - x0) * kx, (z - z0) * kz)
-      }
-    }
-    // Packing: many soft wide wakes.
-    const LINES = Math.round(THREE.MathUtils.clamp(140000 / n, 120, 900))
-    for (let l = 0; l < LINES; l++) {
-      const skill = 0.55 + rnd() * 0.5
-      line(skill, (rnd() + rnd() + rnd() - 1.5) * 90, 1.2 + rnd() * 2.5, rnd() * 6.28)
-      g.strokeStyle = `rgba(255,0,0,${(1.3 / Math.sqrt(LINES)) * (0.6 + rnd() * 0.6)})`
-      g.lineWidth = (26 + rnd() * 40) * kx
-      pathO(); g.stroke()
-    }
-    // Fresh grooves: thin, sharper, broken (lifted where a craft skipped a crest).
-    for (let l = 0; l < 150; l++) {
-      line(0.6 + rnd() * 0.45, (rnd() + rnd() - 1) * 80, 0.8 + rnd() * 2.0, rnd() * 6.28)
-      g.strokeStyle = `rgba(0,255,0,${0.14 + rnd() * 0.3})`
-      g.lineWidth = Math.max(1, (2 + rnd() * 5) * kx)
-      g.setLineDash([(300 + rnd() * 2500) * kx, (60 + rnd() * 500) * kx])
-      g.lineDashOffset = rnd() * 3000
-      pathO(); g.stroke()
-    }
-    g.setLineDash([])
-    const tex = new THREE.CanvasTexture(cv)
+    const tx = new Float32Array(this.n), tz = new Float32Array(this.n)
+    for (let i = 0; i < this.n; i++) { const [a, b] = this.tangent(i); tx[i] = a; tz[i] = b }
+    return { px: Float32Array.from(this.px), pz: Float32Array.from(this.pz), tx, tz, n: this.n, gateHalf: this.gateHalf, W, H, x0, z0, kx, kz }
+  }
+  private wearOut(img: HTMLCanvasElement | ImageBitmap, d: WearIn): { tex: THREE.Texture; box: THREE.Vector4 } {
+    const tex = img instanceof HTMLCanvasElement ? new THREE.CanvasTexture(img) : new THREE.Texture(img)
     tex.flipY = false
     tex.colorSpace = THREE.NoColorSpace
     tex.anisotropy = 4
-    return { tex, box: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) }
+    tex.needsUpdate = true
+    return { tex, box: new THREE.Vector4(d.x0, d.z0, d.W / d.kx, d.H / d.kz) }
   }
-
+  private wearNone(): { tex: THREE.Texture; box: THREE.Vector4 } { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return { tex: t, box: new THREE.Vector4(0, 0, 1, 1) } }
+  wearTexture(size = 8192): { tex: THREE.Texture; box: THREE.Vector4 } {
+    // (An ORBIT race wears no ground; nor do YAKOU's (wear 0): their streets never read it, and its 8192² canvas was
+    //  ~256 MB of texture for nothing — enough for a software renderer to lose its context.)
+    if (this.def.air || this.def.wear === 0) return this.wearNone()
+    const d = this.wearIn(size)
+    const cv = document.createElement('canvas')
+    cv.width = d.W; cv.height = d.H
+    drawWear(cv.getContext('2d')!, d)
+    return this.wearOut(cv, d)
+  }
+  /** The same, drawn by a worker on an OffscreenCanvas (src/wearworker.ts) — the main thread free meanwhile; on the main thread
+   *  where a worker or OffscreenCanvas can't. */
+  async wearTextureAsync(size = 8192): Promise<{ tex: THREE.Texture; box: THREE.Vector4 }> {
+    if (this.def.air || this.def.wear === 0) return this.wearNone()
+    if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return this.wearTexture(size)
+    const d = this.wearIn(size)
+    try {
+      const bmp = await new Promise<ImageBitmap>((ok, no) => {
+        const w = new Worker(new URL('./wearworker.ts', import.meta.url), { type: 'module' })
+        w.onmessage = (e: MessageEvent<ImageBitmap>) => { w.terminate(); ok(e.data) }
+        w.onerror = (e) => { w.terminate(); no(e) }
+        w.postMessage(d, [d.px.buffer, d.pz.buffer, d.tx.buffer, d.tz.buffer])
+      })
+      return this.wearOut(bmp, d)
+    } catch { return this.wearTexture(size) }
+  }
   /** A strip 60 × 140 m draped on the terrain. */
   private padGeo(p: Pad): THREE.BufferGeometry {
     const g = new THREE.PlaneGeometry(60, 140, 6, 14)

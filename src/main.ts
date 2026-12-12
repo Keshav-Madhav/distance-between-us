@@ -1233,7 +1233,8 @@ await breathe()
 {
   // (LOW: the wear half size.)
   const bootLow = bootTier === 'low'
-  const w = course.wearTexture(bootLow ? 4096 : 8192)
+  // (Drawn by a worker: on the main thread its strokes and its big canvas's upload stalled the world being flown — src/wear.ts.)
+  const w = await course.wearTextureAsync(bootLow ? 4096 : 8192)
   if (bigGpu) w.tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy())
   world.ground.tTrack.value = w.tex
   world.ground.uTrackBox.value.copy(w.box)
