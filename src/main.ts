@@ -9108,6 +9108,19 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
       }
     }
     if (label) bootMark(label + '-issued')
+    // (The textures uploaded while the GPU compiles what was issued — the main thread was idle in the wait, then busy ~80 ms
+    //  with the uploads after it.)
+    if (target) {
+      // Every texture uploaded on its own first, the main thread handed back between: drawn with the ground,
+      // its four big textures went up in one 100 ms slice.
+      {
+        const texs = new Set<THREE.Texture>()
+        const scan = (v: unknown) => { if (v && (v as THREE.Texture).isTexture) texs.add(v as THREE.Texture) }
+        root.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of m ? (Array.isArray(m) ? m : [m]) : []) { for (const v of Object.values(x)) scan(v); const u = (x as THREE.ShaderMaterial).uniforms; if (u) for (const k in u) scan(u[k]?.value) } })
+        for (const t of texs) { if (t.image || (t as THREE.DataTexture).isDataTexture) { renderer.initTexture(t); await breathe() } }
+      }
+      if (label) bootMark(label + '-tex')
+    }
     await renderer.compileAsync(root, camera)
     if (label) bootMark(label + '-ready')
     // …and drawn once (into a 4×4 target, culling off): the browser's GL layer finishes a program on its
@@ -9123,15 +9136,6 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
       for (const o of root.children) { if (o.children.length > 12) units.push(...o.children); else units.push(o) }
       root.traverse((o) => { if (o !== root) all.push(o) })
       const lights = all.filter((o) => (o as THREE.Light).isLight)
-      // Every texture uploaded on its own first, the main thread handed back between: drawn with the ground,
-      // its four big textures went up in one 100 ms slice.
-      {
-        const texs = new Set<THREE.Texture>()
-        const scan = (v: unknown) => { if (v && (v as THREE.Texture).isTexture) texs.add(v as THREE.Texture) }
-        root.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of m ? (Array.isArray(m) ? m : [m]) : []) { for (const v of Object.values(x)) scan(v); const u = (x as THREE.ShaderMaterial).uniforms; if (u) for (const k in u) scan(u[k]?.value) } })
-        for (const t of texs) { if (t.image || (t as THREE.DataTexture).isDataTexture) { renderer.initTexture(t); await breathe() } }
-      }
-      if (label) bootMark(label + '-tex')
       autoWas = renderer.autoClear
       renderer.autoClear = false
       for (let i = 0; i < units.length; i += 2) {
