@@ -291,7 +291,7 @@
   /* The photo finish (main.ts photoCam): letterboxed, the HUD gone, a hairline where the line is in the frame, the title
      and then the gap — 4 decimals, or TIE. */
   /* (Gone at once: fading, the race HUD sat over the first shot for 0.3 s — the critic, round 4.) */
-  body.photo #hud, body.photo #mini, body.photo #gaps, body.photo #pausebtn, body.photo #aval, body.photo #snowveil { opacity: 0 !important; transition: none !important; }
+  body.photo #hud, body.photo #mini, body.photo #gaps, body.photo #pausebtn, body.photo #aval, body.photo #snowveil, body.photo #mirror { opacity: 0 !important; transition: none !important; }
   /* Black over everything as the photo finish hands over to the results: their camera's cut under it, then it lifts. */
   #phblack { position: fixed; inset: 0; background: #000; z-index: 60; pointer-events: none; opacity: 0; transition: opacity 0.7s; }
   #phblack.on { opacity: 1; transition: none; }
@@ -353,7 +353,8 @@
   #photo .sp i { display: block; margin-top: 4px; font-style: normal; font-size: 15px; letter-spacing: 0.25em; color: #ffb070; font-variant-numeric: tabular-nums; }
   /* The line seen from its side (shot 2): upright. */
   #photo .vline { position: absolute; top: 11vh; bottom: 11vh; width: 2px; margin-left: -1px; left: 50%; background: rgba(255,250,240,0.95); box-shadow: 0 0 0 1px rgba(0,0,0,0.6), 0 0 12px rgba(255,120,40,0.85); opacity: 0; transition: opacity 0.2s; }
-  #photo.vcut .vline { opacity: 1; }
+  /* (At once with the cut: faded in, the line shot's first frames were bare.) */
+  #photo.vcut .vline { opacity: 1; transition: none; }
   #photo .sp .a { left: 0; } #photo .sp .b { right: 0; }
   #photo .g.on { opacity: 1; transform: none; } #photo .g { z-index: 1; } #photo .g small { display: block; margin-top: 6px; font-size: 12px; letter-spacing: 0.4em; color: #fff3e6; }
   body:has(#over:not(.hide)) #hud, body:has(#over:not(.hide)) #mini, body:has(#over:not(.hide)) #gaps, body:has(#over:not(.hide)) #pausebtn { opacity: 0 !important; transition: opacity 0.4s; }

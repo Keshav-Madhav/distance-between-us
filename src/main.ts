@@ -3909,8 +3909,9 @@ function photoScale(realDt: number): number {
     $('#photo .g').innerHTML = ''
     NEAR_FADE.value = 6
     trails.cut.value.set(4, 28)
-    // (The pylons' lit tips and other gates' posts out of it from the first shot: a tip glared behind a rival head-on.)
-    course.gatesBare(1)
+    // (Every gate's posts out of it from the first shot: a tip glared behind a rival head-on; CIRCUIT's head-on camera
+    //  stood inside the finish's own post.)
+    course.gatesBare(2)
     // (The cut to the first shot: the air cleared — the speed cues hung before its lens as big soft discs, FROSTLINE's
     //  dust puffs 1-5 m across; none made while it runs.)
     fx.clear()
@@ -4072,7 +4073,8 @@ function showPrint(): void {
     q.fillStyle = 'rgba(255, 176, 112, 0.95)'; q.fillRect(Math.round(x), 0, Math.max(2, Math.round(fs / 8)), Hc)
     const label = `${who}  ${fmtLap4(t)}`, w = q.measureText(label).width
     const lx = flip ? Math.max(8, Math.min(Wp - w - 8, x - w - 8)) : Math.min(Wp - w - 8, Math.max(8, x + 8))
-    let ly = THREE.MathUtils.clamp(yc - fs * 2.6, 6, Hc - fs - 8)
+    // (Well above it: at nose height a long flat nose ran under its own tag — SABLE.)
+    let ly = THREE.MathUtils.clamp(yc - fs * 3.6, 6, Hc - fs - 8)
     // (Apart from the first's: at a near tie the second sat on it, a judge's line through it.)
     if (placed.some(([px, py, pw]) => lx < px + pw + 10 && px < lx + w + 10 && Math.abs(py - ly) < fs * 1.6)) ly = ly > Hc / 2 ? ly - fs * 2.2 : ly + fs * 2.2
     placed.push([lx, ly, w])
@@ -4309,8 +4311,9 @@ function photoCam(): void {
     // Its sightlines clear: no prop within ~16 m of the way from each camera 160 m toward its craft (trees, stumps and
     // plants filled whole halves of the head-on — the critic, all courses).
     const clearTo = (i: number, cam: THREE.PerspectiveCamera, P: THREE.Vector3) => {
-      const dx = P.x - cam.position.x, dz = P.z - cam.position.z, d = Math.max(1, Math.hypot(dx, dz)), k = Math.min(1, 160 / d)
-      photoClear(i, cam.position.x, cam.position.z, cam.position.x + dx * k, cam.position.z + dz * k, 16)
+      // (Wider and further: WHITEWATER's bank rocks, CANYON's sign and pillar still stood across a craft at 16 m.)
+      const dx = P.x - cam.position.x, dz = P.z - cam.position.z, d = Math.max(1, Math.hypot(dx, dz)), k = Math.min(1, 320 / d)
+      photoClear(i, cam.position.x, cam.position.z, cam.position.x + dx * k, cam.position.z + dz * k, 24)
     }
     if (photo.split) {
       const asp = asp0 * 0.5
@@ -8516,8 +8519,9 @@ let mirForce = false
 /** The mirror this frame (after the view is drawn). (Mirrored left-right, as a mirror is.) */
 function renderMirror(force = false): void {
   const el = $('#mirror')
-  el.classList.toggle('on', mirOn)
-  if (!mirOn || !avalCloud) { mirShown = false; return }
+  // (Not in the photo finish: drawn into the frame, AVALANCHE's rear view sat over its head-on and strips.)
+  el.classList.toggle('on', mirOn && !photo.on)
+  if (!mirOn || !avalCloud || photo.on) { mirShown = false; return }
   if (!mirLayersSet) {
     mirLayersSet = true
     scene.traverse((o) => { if (o.layers.isEnabled(1)) o.layers.enable(3) })
