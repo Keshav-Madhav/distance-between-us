@@ -7,6 +7,19 @@ export interface ChangeEntry { date: string; title: string; items: string[] }
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-12',
+    title: 'Playtest fixes',
+    items: [
+      'No more top speed: held flat out, the afterburner keeps climbing, slower and slower, past Mach 12 and on.',
+      'ELITE and IMPOSSIBLE rivals race honestly — no catching up, no easing off — and THE CROSSING’s best rivals know the fast way.',
+      'Your ghost runs smooth and on time, and on past the line; a photo finish against it no longer crawls.',
+      'THUNDERHEAD: the fallen giants and their fire no longer fill the screen as you pass them.',
+      'CLOUD FOREST: a faint column of light over the next gate.',
+      'The floors no longer show a checkerboard: from the air, at speed and in the slow motion.',
+      'And many smaller fixes: the menu, the results card, settings that now follow you between worlds.',
+    ],
+  },
+  {
+    date: '2026-12-12',
     title: 'Photo finish',
     items: [
       'Finish within a tenth of a second of another racer and the race slows down: a head-on shot as you come in, then a camera standing on the finish line itself.',
@@ -67,4 +80,5 @@ export const CHANGELOG: ChangeEntry[] = [
 ]
 
 /** The newest entry's date: the menu's dot shows until it has been opened. */
-export const CHANGELOG_LATEST = CHANGELOG[0].date
+// (Date and title: two entries on one day — the dot came back only for a new date.)
+export const CHANGELOG_LATEST = CHANGELOG[0].date + ' ' + CHANGELOG[0].title

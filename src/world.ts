@@ -1225,7 +1225,18 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // the "flashing". The mip level is pushed up with speed: the ground blurs like the motion does.)
         float bias = uSpeed * 0.5;
         mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
-        vec3 s1 = texture2D(tSand, p / 26.0, bias).rgb;
+        // (The floors' checkerboards — the tile hunt, 2026-12-12: the 26 m sand, the 9 m gravel, the 13 m clay and the 170 m
+        //  far sand each repeated on a lattice you could count, ACF 0.5–0.7, 'at race speed, from the air, in the slow-mo'.)
+        // Metres a pixel here: a tile under ~10 px on screen goes to its own mean colour (its blotches were the lattice).
+        float mpp = max(length(dFdx(p)), length(dFdy(p)));
+        // The near sand without its 26 m repeat: two offset reads of it, which one by a slow noise, blended where they
+        // meet (Quilez's technique 3), the gradients shared so no mip seam marks the borders.
+        vec2 sUv = p / 26.0, sDx = dFdx(sUv) * exp2(bias), sDy = dFdy(sUv) * exp2(bias);
+        float sL = fbmT(sUv * 0.37) * 8.0, sF = fract(sL), sI = floor(sL);
+        vec2 sOa = sin(vec2(3.0, 7.0) * sI), sOb = sin(vec2(3.0, 7.0) * (sI + 1.0));
+        vec3 s1a = textureGrad(tSand, sUv + sOa, sDx, sDy).rgb, s1b = textureGrad(tSand, sUv + sOb, sDx, sDy).rgb;
+        float sW = smoothstep(0.2, 0.8, sF - 0.1 * dot(s1a - s1b, vec3(1.0)));
+        vec3 s1 = mix(s1a, s1b, sW);
         // Up close, bump the light from the sand texture itself (ripples and grains catch the sun).
         float nearB = 1.0 - smoothstep(60.0, 260.0, length(vW - cameraPosition));
         #ifdef REENTRY
@@ -1238,15 +1249,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         if (nearB > 0.0 && uDetail > 0.75) {
           float l0 = dot(s1, vec3(0.33));
-          float lx = dot(texture2D(tSand, (p + vec2(0.35, 0.0)) / 26.0, bias).rgb, vec3(0.33));
-          float lz = dot(texture2D(tSand, (p + vec2(0.0, 0.35)) / 26.0, bias).rgb, vec3(0.33));
+          // (The bump from the same pair of reads as the colour: from the plain tile it kept the 26 m repeat in the light.)
+          vec2 eX = vec2(0.35, 0.0) / 26.0, eZ = vec2(0.0, 0.35) / 26.0;
+          float lx = dot(mix(textureGrad(tSand, sUv + eX + sOa, sDx, sDy).rgb, textureGrad(tSand, sUv + eX + sOb, sDx, sDy).rgb, sW), vec3(0.33));
+          float lz = dot(mix(textureGrad(tSand, sUv + eZ + sOa, sDx, sDy).rgb, textureGrad(tSand, sUv + eZ + sOb, sDx, sDy).rgb, sW), vec3(0.33));
           #ifdef BIOME_ICE
           n = normalize(n + vec3(l0 - lx, 0.0, l0 - lz) * 0.3 * nearB * (1.0 - uSpeed * 0.7));
           #else
           n = normalize(n + vec3(l0 - lx, 0.0, l0 - lz) * 0.8 * nearB * (1.0 - uSpeed * 0.7));
           #endif
         }
-        vec3 s2 = texture2D(tSand, rot * p / 170.0 + 0.37, bias * 0.5).rgb;
+        vec3 s2 = mix(texture2D(tSand, rot * p / 170.0 + 0.37, bias * 0.5).rgb, texture2D(tSand, vec2(0.5), 20.0).rgb, smoothstep(170.0 / 40.0, 170.0 / 12.0, mpp));
         // (The fine tiling fades out with distance: from the air it made a moire grid.)
         // A third, much larger rotated scale mixed in by noise, and slow light/dark drifts: from the air
         // the 170 m tile still lined up into a diagonal grid to the horizon.
@@ -1259,12 +1272,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 grav;
         if (uDetail > 0.75) {
           vec3 s3 = texture2D(tSand, vec2(p.y, -p.x) / 1130.0 + 0.71, bias * 0.3).rgb;
-          sFar = mix(s2, s3, smoothstep(0.32, 0.68, fbmT(p * 0.00045 + 1.7)));
+          // (Never under 35% of it: where the noise left the 170 m tile bare — half the land — it was a lattice from the air.)
+          sFar = mix(s2, s3, max(0.35, smoothstep(0.32, 0.68, fbmT(p * 0.00045 + 1.7))));
           sFar *= 0.86 + 0.28 * fbmT(p * 0.00062 + 8.3);
         }
         if (uDetail > 0.25) {
           gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + fbmT(p * 0.03) * 0.32);
-          grav = texture2D(tGravel, rot * p / 9.0, bias).rgb;
+          grav = mix(texture2D(tGravel, rot * p / 9.0, bias).rgb, texture2D(tGravel, vec2(0.5), 20.0).rgb, smoothstep(9.0 / 40.0, 9.0 / 10.0, mpp));
         } else {
           gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + 0.16);
           grav = s2 * vec3(0.62, 0.6, 0.58);
@@ -1277,7 +1291,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         alb *= (0.84 + 0.32 * fbmT(p * 0.0065 + 2.9)) * (0.93 + 0.14 * fbmT(p * 0.033 + 6.1));
         #endif
         // (The clay only where a riverbed is: a texture read every pixel for the few that are.)
-        if (river > 0.004) alb = mix(alb, texture2D(tClay, p / 13.0, bias).rgb * vec3(1.0, 0.92, 0.85), river);
+        if (river > 0.004) alb = mix(alb, mix(texture2D(tClay, p / 13.0, bias).rgb, texture2D(tClay, vec2(0.5), 20.0).rgb, smoothstep(13.0 / 40.0, 13.0 / 10.0, mpp)) * vec3(1.0, 0.92, 0.85), river);
         #if !(defined(BIOME_FOREST) && !defined(BIOME_JUNGLE))
         // The planet view's darker provinces, here on the ground too (its tone, the ground's own texture kept): from
         // orbit a region read dark, and flying down into it the land was the same as anywhere. Hundreds of km across,
@@ -1578,7 +1592,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (SULPHUR SPRINGS: in its basin the trodden crust is pale — the black road ran through all its colour.)
           // (A pale packed crust, and lighter: the trodden crust at 75% was a brown road 200 m wide down the basin — the art critic.)
           float suB = 1.0 - smoothstep(1.0, 1.12, suTp);
-          alb = mix(alb, mix(vec3(0.09, 0.075, 0.07), vec3(0.86, 0.82, 0.7) * (0.9 + 0.2 * hash12(floor(p * 0.1))), suB), pack * mix(0.75, 0.35, suB));
+          alb = mix(alb, mix(vec3(0.09, 0.075, 0.07), vec3(0.86, 0.82, 0.7) * (0.9 + 0.2 * fbmT(p * 0.1 + 5.0)), suB), pack * mix(0.75, 0.35, suB));
           #else
           alb = mix(alb, vec3(0.09, 0.075, 0.07), pack * 0.75);
           #endif
@@ -1966,7 +1980,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float far = mix(1.0, smoothstep(150.0, 600.0, dist), uSpeed) * (1.0 - smoothstep(0.3, 0.8, fz));
             float jX = (1.0 - smoothstep(0.2, 0.2 + fz * 1.5, min(v, L - v))) * far;
             float joint = max(jA, jX);
-            vec3 stone = vec3(0.28, 0.27, 0.23) * (0.86 + 0.24 * hash12(vec2(crs, sl)));
+            // (Each slab's tone, easing off from ~250 m: from the air the world-aligned bands read as a patchwork.)
+            vec3 stone = vec3(0.28, 0.27, 0.23) * (0.86 + 0.24 * (0.5 + (hash12(vec2(crs, sl)) - 0.5) * (1.0 - 0.7 * smoothstep(250.0, 900.0, dist))));
             // Wet and lichen: irregular blotches 5–30 m, non-periodic (no strobe).
             stone *= 1.0 - 0.32 * smoothstep(0.52, 0.74, fbmT(lcP * 0.05 + 4.0)) - 0.12 * smoothstep(0.5, 0.8, fbmT(lcP * 0.15 + 9.0));
             float edge = smoothstep(150.0, 450.0, abs(lcP.x));
