@@ -117,6 +117,8 @@ let dormant = false
 let sleeping = false, sleepT = 0
 /** Freeze the view (next frame is copied to #freeze, then rendering stops): see the #freeze CSS. */
 let freezeWanted = false, frozen = false
+/** The course being booted while the menu is held (prewarm's pick): START reads LOADING it. */
+let pickLoading: string | null = null
 let swapPending: string | null = null
 function swapTo(id: string, go: boolean | string, sunel?: number): void {
   if (swapPending) return
@@ -222,18 +224,33 @@ function bgBootOk(): boolean {
   } catch { bgBoot = false }
   return bgBoot
 }
-function prewarm(id: string, go: false | string = false, sunel?: number): void {
-  if (!go && !bgBootOk()) return
+/** A course picked from the list where worlds can't boot behind the menu (bgBootOk): it boots now all the same, the menu's
+ *  picture held still meanwhile — a still frame can't stutter, and nothing is drawn while the boot has the main thread —
+ *  and START reads LOADING until it is ready. (Without it, START was the whole load: ~1.3 s in Zen with its shader cache
+ *  warm, seconds cold — "when i click start race, even that load time is too high", the user.) */
+let pickHold = false, pickHoldT = 0
+function holdMenu(on: boolean, name = ''): void {
+  pickHold = on
+  // (Never held for good: a boot that never reports ready lets the menu go after 20 s — START still waits for it.)
+  clearTimeout(pickHoldT)
+  if (on) pickHoldT = window.setTimeout(() => { if (pickHold) holdMenu(false) }, 20000)
+  const w = hosting.frame?.contentWindow ?? window
+  w.postMessage({ type: 'dbu-pickhold', on, name }, location.origin)
+}
+function prewarm(id: string, go: false | string = false, sunel?: number, pick = false): void {
+  if (!go && !bgBootOk() && !(pick && !LITE_MEM)) return
   if (window.parent !== window) {
     // (Asked every frame while flying in: only a change goes to the host.)
-    const key = id + '|' + go + '|' + sunel
-    if (key !== lastWarmAsk) { lastWarmAsk = key; window.parent.postMessage({ type: 'dbu-prewarm', id, go, sunel }, location.origin) }
+    const key = id + '|' + go + '|' + sunel + '|' + pick
+    if (key !== lastWarmAsk) { lastWarmAsk = key; window.parent.postMessage({ type: 'dbu-prewarm', id, go, sunel, pick }, location.origin) }
     return
   }
+  const held = pick && !bgBootOk()
   // (A live boot — flying in or out — is never pushed aside by a menu hover; and nothing re-boots per frame.)
   if (hosting.busy || (warmSlot?.id === id && warmSlot.go === go && sunelNear(warmSlot.sunel, sunel)) || (!go && warmSlot?.go) || (!go && id === (hostCourse || course.def.id))) return
-  if (!go && warmSlot && !warmSlot.ready) { pendingWarm = { id, sunel }; return }
+  if (!go && warmSlot && !warmSlot.ready) { pendingWarm = { id, sunel }; if (held) holdMenu(true, COURSES.find((c) => c.id === id)?.name ?? id); return }
   warmSlot?.off?.(); warmSlot?.f.remove()
+  if (held) holdMenu(true, COURSES.find((c) => c.id === id)?.name ?? id)
   const slot: NonNullable<typeof warmSlot> = { id, go, sunel, f: makeFrame(id, false, true, sunel), ready: false }
   warmSlot = slot
   const onMsg = (e: MessageEvent) => {
@@ -242,7 +259,9 @@ function prewarm(id: string, go: false | string = false, sunel?: number): void {
     slot.ready = true
     slot.onReady?.()
     // (The latest menu pre-boot asked for meanwhile — unless a switch is waking this one.)
-    if (pendingWarm && warmSlot === slot && !slot.onReady) { const q = pendingWarm; pendingWarm = null; if (q.id !== slot.id) setTimeout(() => prewarm(q.id, false, q.sunel), 400) }
+    if (pendingWarm && warmSlot === slot && !slot.onReady) { const q = pendingWarm; pendingWarm = null; if (q.id !== slot.id) { setTimeout(() => prewarm(q.id, false, q.sunel, pickHold), 400); return } }
+    // (A held menu let go: the picked course is ready.)
+    if (pickHold && !slot.onReady) holdMenu(false)
   }
   addEventListener('message', onMsg)
   slot.off = () => removeEventListener('message', onMsg)
@@ -254,6 +273,7 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
   if (hosting.busy) { queuedSwap = { id, go, sunel }; return }
   hosting.busy = true
   pendingWarm = null
+  pickHold = false
   const live = typeof go === 'string' && go.startsWith('live')
   const warm = warmSlot?.id === id && (!live || (warmSlot.go === go && sunelNear(warmSlot.sunel, sunel))) ? warmSlot : null
   if (!warm && warmSlot) { warmSlot.f.remove(); warmSlot = null }
@@ -397,6 +417,7 @@ addEventListener('message', (e) => {
   if (e.data?.type === 'dbu-fadeout') document.body.classList.add('fadeout')
   if (e.data?.type === 'dbu-swapdone') { swapPending = null; freezeWanted = false; if (frozen) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) } showCourse() }
   if (e.data?.type === 'dbu-wake' && (dormant || sleeping)) {
+    pickLoading = null
     document.body.classList.remove('fadeout')
     sleeping = false; clearTimeout(sleepT)
     // (Woken after it had asked to switch away: that request is done — clear it, unfreeze, back to drawing.)
@@ -418,7 +439,14 @@ addEventListener('message', (e) => {
     // Flying in or out: a stand-in state until the real one arrives (dbu-arrive) with the cross-fade.
     else if (e.data.go === 'live-arrive' || e.data.go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
   }
-  if (e.data?.type === 'dbu-prewarm' && window.parent === window) prewarm(e.data.id, e.data.go ?? false, e.data.sunel)
+  if (e.data?.type === 'dbu-prewarm' && window.parent === window) prewarm(e.data.id, e.data.go ?? false, e.data.sunel, !!e.data.pick)
+  // The menu held still while a picked course boots (prewarm's pick): its picture frozen, START reading LOADING.
+  if (e.data?.type === 'dbu-pickhold') {
+    pickLoading = e.data.on ? String(e.data.name) : null
+    if (e.data.on) { if (!frozen) freezeWanted = true }
+    else if (frozen && !swapPending) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) }
+    if (mode === 'title') showCourse()
+  }
   if (e.data?.type === 'dbu-progress' && window.parent === window) loader.progress(e.source, e.data.mark)
 })
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
@@ -3379,7 +3407,7 @@ function showCourse(): void {
     el.className = 'c'
     el.tabIndex = 0
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); el.click() } }
-    el.onclick = () => { pickedCourse = i; showCourse(); if (COURSES[i] !== course.def) prewarm(COURSES[i].id) }
+    el.onclick = () => { pickedCourse = i; showCourse(); if (COURSES[i] !== course.def) prewarm(COURSES[i].id, false, undefined, true) }
     // (Pointing at another course boots it behind the menu: START is then a cross-fade, not a load.)
     el.onpointerenter = () => { if (COURSES[i] !== course.def) prewarmSoon(COURSES[i].id) }
     el.onpointerleave = () => clearTimeout(warmT)
@@ -3426,7 +3454,7 @@ function showCourse(): void {
     })
     names.forEach((_n, i) => (box.children[i] as HTMLElement).classList.toggle('on', i === (myPaint[key] ?? 0)))
   }
-  $('#start').textContent = swapPending ? `LOADING ${swapPending}…` : menuMode === 'hunt' ? 'START HUNT' : menuMode === 'free' ? (IN_SYSTEM ? 'LAUNCH INTO ORBIT' : 'START FREE ROAM') : 'START RACE'
+  $('#start').textContent = swapPending ? `LOADING ${swapPending}…` : pickLoading ? `LOADING ${pickLoading}…` : menuMode === 'hunt' ? 'START HUNT' : menuMode === 'free' ? (IN_SYSTEM ? 'LAUNCH INTO ORBIT' : 'START FREE ROAM') : 'START RACE'
   $('#ship-name').textContent = MODELS[shipPick]
   $('#ship-desc').textContent = SHIP_DESC[shipPick]
   $('#ship-desc').title = 'Every craft handles the same: the choice is looks.'
