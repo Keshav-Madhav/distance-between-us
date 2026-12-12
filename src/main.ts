@@ -212,8 +212,11 @@ function prewarm(id: string, go: false | string = false, sunel?: number): void {
   }
   addEventListener('message', onMsg)
 }
+/** A switch asked for while one is still fading in: run once it is done (dropped, the world that asked waited forever on
+ *  'LOADING …' — its swapPending never cleared: the bug hunt, tiles clicked ~0.4 s apart). The latest ask wins. */
+let queuedSwap: { id: string; go: boolean | string; sunel?: number } | null = null
 function hostSwap(id: string, go: boolean | string, sunel?: number): void {
-  if (hosting.busy) return
+  if (hosting.busy) { queuedSwap = { id, go, sunel }; return }
   hosting.busy = true
   const live = typeof go === 'string' && go.startsWith('live')
   const warm = warmSlot?.id === id && (!live || (warmSlot.go === go && sunelNear(warmSlot.sunel, sunel))) ? warmSlot : null
@@ -253,6 +256,7 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
       f.style.pointerEvents = 'auto'
       f.contentWindow?.focus()
       hosting = { frame: f, busy: false }
+      if (queuedSwap) { const q = queuedSwap; queuedSwap = null; if (q.id !== hostCourse) setTimeout(() => hostSwap(q.id, q.go, q.sunel), 0); else f.contentWindow?.postMessage({ type: 'dbu-swapdone' }, location.origin) }
       const top = new URL(location.href); top.searchParams.set('course', id); top.searchParams.delete('embed'); top.searchParams.delete('go')
       void go
       history.replaceState(null, '', top.toString())
@@ -335,12 +339,16 @@ addEventListener('message', (e) => {
     // Back to its menu, so waking it lands where a world switch would.
     if (mode !== 'title') toTitle()
   }
+  if (e.data?.type === 'dbu-swapdone') { swapPending = null; freezeWanted = false; if (frozen) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) } showCourse() }
   if (e.data?.type === 'dbu-wake' && dormant) {
     // (Woken after it had asked to switch away: that request is done — clear it, unfreeze, back to drawing.)
     swapPending = null; freezeWanted = false
     if (frozen) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) }
     // (Its menu picks back to its own course: it had picked the world it left for, so picking that again did nothing.)
     pickedCourse = COURSES.indexOf(course.def); pickedWorld = menuWorldOf(course.def)
+    // (Every choice made in another world since this one booted or slept: each world reads them only at boot — a
+    //  pre-booted course ran RACE after TIME TRIAL was picked, a woken one its old ship, rivals and settings: the bug hunt.)
+    resyncChoices()
     showCourse()
     dormant = false; sound.fadeIn(0.3)
     if (e.data.go === true || e.data.go === '1') startRace()
@@ -487,9 +495,16 @@ const NEW_COURSES: Record<string, string> = {
 const isNewCourse = (id: string): boolean => { const d = NEW_COURSES[id]; return !!d && Date.now() - Date.parse(d) < 30 * 864e5 }
 /** The course raced last (finished or not): NEXT marks the one after it, as the results card's NEXT COURSE goes. */
 const lastRaced = (): string | null => { try { return localStorage.getItem('dbu-lastraced') } catch { return null } }
+/** The race after `d` in the list — past THE SYSTEM (ORBIT's free-roam page, not a race: NEXT COURSE from LAST TRAIN
+ *  started a 'race' in deep space — the bug hunt). */
+function nextRaceIdx(d: CourseDef): number {
+  let i = COURSES.indexOf(d)
+  for (let k = 0; k < COURSES.length; k++) { i = (i + 1) % COURSES.length; if (COURSES[i].id !== 'orbit') return i }
+  return i
+}
 function nextCourseId(): string {
-  const last = lastRaced(), i = last ? COURSES.findIndex((c) => c.id === last) : -1
-  return COURSES[(i + 1) % COURSES.length].id
+  const last = lastRaced(), d = last ? COURSES.find((c) => c.id === last) : undefined
+  return d ? COURSES[nextRaceIdx(d)].id : COURSES[0].id
 }
 /** A course row's marker, one at most: NEXT (the one after the last raced), else NEW (added lately, not raced yet),
  *  else NOT TRIED. (Two side by side ran into the row's distance.) */
@@ -3049,8 +3064,11 @@ function huntNext(): void {
 }
 /** R — or Y on a pad: in a race, back to the last gate, or after a crash the repair (not before you have seen it,
  *  1.5 s, never mid-reassembly); in HUNT, the next craft once one is lost. */
+/** Kept flying past the results (Esc on the card): R races again from there (it did nothing, nothing said so — the bug hunt). */
+let keptFlying = false
 function pressR(): void {
   if (mode === 'hunt') { if (huntLost && huntLook <= 0) huntNextReq = true; return }
+  if (mode === 'race' && keptFlying && race.racers[0].finished) { startRace(); return }
   if (mode !== 'race' || race.state !== 'racing') return
   const me = race.racers[0]
   if (me.finished) return
@@ -3754,7 +3772,7 @@ function offMountain(): boolean {
 function menuStart(): void {
   if (offMountain()) return
   $('#news').classList.add('hide')
-  if (menuMode === 'hunt') { startHunt(); return }
+  if (menuMode === 'hunt') { if (!swapPending) startHunt(); return }
   if (menuMode === 'free') { if (!swapPending) { if (IN_SYSTEM) startSystem(); else startFree() } return }
   try { localStorage.setItem('dbu-course-' + biomeOf(COURSES[pickedCourse].id), COURSES[pickedCourse].id) } catch { /* blocked */ }
   if (swapPending) return
@@ -3873,7 +3891,7 @@ $('#p-restart').onclick = () => { setPaused(false); if (mode === 'hunt') startHu
 $('#p-menu').onclick = () => toTitle()
 $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!paused) }
 $('#b-again').onclick = () => { if (mode === 'hunt') startHunt(); else startRace() }
-$('#b-next').onclick = () => { pickedCourse = (COURSES.indexOf(course.def) + 1) % COURSES.length; menuMode = 'race'; menuStart() }
+$('#b-next').onclick = () => { pickedCourse = nextRaceIdx(course.def); menuMode = 'race'; menuStart() }
 $('#b-menu').onclick = () => toTitle()
 // (A section's title clears any tip already up: only new ones were held back, and THE GREAT PYRAMID was drawn across a
 //  slipstream tip on the race's hero moment — LOST CITY's art critic, round 2.)
@@ -4468,7 +4486,9 @@ let resultsGo: (() => void) | null = null
 function resultsSoon(): void {
   const id = runId
   let done = false
-  const go = () => { if (id !== runId || done) return; if (photo.on) { setTimeout(go, 250); return } done = true; resultsGo = null; showResults() }
+  // (Not while paused: Esc just past the line paused, the card then opened under the pause and the next Esc threw it away
+  //  — the bug hunt. It waits for the resume.)
+  const go = () => { if (id !== runId || done) return; if (photo.on || paused) { setTimeout(go, 250); return } done = true; resultsGo = null; showResults() }
   resultsGo = go
   setTimeout(go, 3200)
 }
@@ -4480,7 +4500,7 @@ function showResults(): void {
   // NEXT COURSE boots now, behind the results: pressing it is a cross-fade, not a load.
   // (RE-ENTRY: once your roll-out has stopped — booting it mid-landing stuttered the roll-out, frame gaps to ~220 ms: the
   //  code critic.)
-  { const nx = COURSES[(COURSES.indexOf(course.def) + 1) % COURSES.length]
+  { const nx = COURSES[nextRaceIdx(course.def)]
     if (nx && nx !== course.def) {
       // (Once the card has settled, ~1.5 s: booted as it came up, its first frames hitched — the code critic, BLACK ICE round 3.)
       if (!course.def.air?.model) { const id = runId; setTimeout(() => { if (id === runId && mode === 'race') prewarm(nx.id) }, 1500) }
@@ -4521,7 +4541,9 @@ function showResults(): void {
   resultsOpen = true
   renderResults()
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || buriedMe || inputRec.length < 3
-  $('#over .go').innerHTML = `<span class="kc">R</span>RACE AGAIN <span class="kc">H</span>HUNT <span class="kc">ESC</span>${buriedMe ? 'WATCH' : 'KEEP FLYING'}`
+  $('#b-again').textContent = 'RACE AGAIN'; ($('#b-next') as HTMLElement).hidden = false; $('#over').classList.remove('huntover')
+  // (H goes to the menu where this page can't hold a hunt — a mountain's, ORBIT's, an air race's: said so.)
+  $('#over .go').innerHTML = `<span class="kc">R</span>RACE AGAIN <span class="kc">H</span>${course.def.mountain || IN_SYSTEM || race.isAir ? 'MENU' : 'HUNT'} <span class="kc">ESC</span>${buriedMe ? 'WATCH' : 'KEEP FLYING'}`
   // (RE-ENTRY: the card docked right — the rest camera's slow arc round your craft on the runway is the payoff, and the
   //  centred card hid it completely — the art critic, round 3b.)
   $('#over').classList.toggle('side', !!course.def.air?.model)
@@ -4538,7 +4560,9 @@ function showHuntOver(won = false): void {
   $('#over-stats').innerHTML = `SCORE ${score}${newBest ? ' · <b style="color:#ffb070">NEW BEST</b>' : ` · BEST ${Math.max(best, score)}`}<br/>WAVE ${Math.min(huntWave, HUNT_WAVES.length)} / ${HUNT_WAVES.length} · ${kills} DOWN<br/>TOP SPEED MACH ${Math.max(runTop, flight.topMach).toFixed(2)} · TIME ${fmtTime(runTime)}`
   $('#res').innerHTML = ''; resHtml = ''; resultsOpen = false
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = true
-  $('#over .go').textContent = 'R TO RUN IT AGAIN · ENTER FOR A RACE'
+  $('#over .go').innerHTML = '<span class="kc">R</span>HUNT AGAIN <span class="kc">ENTER</span>RACE'
+  // (Its own buttons: RACE AGAIN restarted the hunt and NEXT COURSE left it for a race elsewhere — the bug hunt.)
+  $('#b-again').textContent = 'HUNT AGAIN'; ($('#b-next') as HTMLElement).hidden = true; $('#over').classList.add('huntover')
   $('#over').classList.remove('hide')
 }
 
@@ -4699,7 +4723,7 @@ void (async () => {
 })()
 
 function startRace(): void {
-  photoEnd(); photo.done = false
+  photoEnd(); photo.done = false; keptFlying = false
   // (Each racer's nose, from its model: the finish is timed there — race.ts.)
   for (const r of race.racers) { const v = visuals.get(r.p); r.nose = v ? v.craft.nose() : 0 }
   // (SKYWAY: its deck is the ground while you race it — terrain.ts DECK.)
@@ -6083,6 +6107,31 @@ try {
     }
   } catch { /* fresh */ }
   for (const e of ctrls) { e.addEventListener('change', save); e.addEventListener('input', save) }
+}
+/** Back in step with what was chosen in another world (each world is its own page, reading these only at boot). */
+function resyncChoices(): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem('dbu-settings') || 'null') as Record<string, string | boolean> | null
+    if (saved) for (const e of document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#pause input, #pause select')) {
+      if (!e.id || !(e.id in saved) || (e.id === 'q' && params.has('q')) || (e instanceof HTMLInputElement && e.type === 'file')) continue
+      const box = e instanceof HTMLInputElement && e.type === 'checkbox', want = saved[e.id]
+      if (box ? (e as HTMLInputElement).checked === !!want : e.value === String(want)) continue
+      if (box) (e as HTMLInputElement).checked = !!want; else e.value = String(want)
+      e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change'))
+    }
+    const sub = localStorage.getItem('dbu-sub') ?? 'race'
+    if (sub !== subMode) (document.querySelector(`#submodes button[data-sub="${sub}"]`) as HTMLButtonElement | null)?.click()
+    const riv = localStorage.getItem('dbu-rivals')
+    if (riv !== null && +riv !== race.aiBoost) (document.querySelector(`#rivalpick button[data-v="${riv}"]`) as HTMLButtonElement | null)?.click()
+    const ship = Math.min(MODELS.length - 1, Math.max(0, +(localStorage.getItem('dbu-ship') ?? 0) || 0))
+    if (ship !== shipPick) pickShip(ship - shipPick)
+    const pv = JSON.parse(localStorage.getItem('dbu-paint') || 'null')
+    if (pv && typeof pv.body === 'number' && (pv.body !== myPaint.body || pv.trim !== myPaint.trim || pv.livery !== myPaint.livery || pv.finish !== myPaint.finish || pv.flame !== myPaint.flame)) {
+      Object.assign(myPaint, { body: pv.body, trim: pv.trim, livery: pv.livery ?? myPaint.livery, finish: pv.finish ?? myPaint.finish, flame: pv.flame ?? myPaint.flame })
+      myCraft.setPaint(myPaint)
+    }
+    $('#open-news').classList.toggle('fresh', localStorage.getItem('dbu-news-seen') !== CHANGELOG_LATEST)
+  } catch { /* storage blocked */ }
 }
 
 // ───────────────────────── loop ─────────────────────────
@@ -8517,7 +8566,11 @@ function arrowTo(p: THREE.Vector3, label: string, kind = ''): void {
   if (behind) { x = -x; y = -y }
   const on = !behind && Math.abs(x) < 0.9 && Math.abs(y) < 0.9
   if (on || !label) { arrowEl.style.display = 'none'; arrowLbl.style.display = 'none'; return }
-  const a = Math.atan2(y, x)
+  let a = Math.atan2(y, x)
+  // (Never down on the speed readout: a target below and behind clamped it to the bottom centre, over the MACH number —
+  //  FREE ROAM climbing, 36 of 40 samples: the bug hunt. Pointing that way it moves out to the lower corners.)
+  const lowMid = 0.32
+  if (Math.sin(a) < -0.5 && Math.abs(Math.cos(a)) < lowMid) a = Math.atan2(Math.sin(a), Math.cos(a) >= 0 ? lowMid : -lowMid)
   const ex = Math.cos(a) * 0.86, ey = Math.sin(a) * 0.8
   arrowEl.style.display = 'block'
   moveTo(arrowEl, (ex * 0.5 + 0.5) * innerWidth - 14, (-ey * 0.5 + 0.5) * innerHeight - 13, ` rotate(${(Math.PI / 2 - a).toFixed(3)}rad)`)
@@ -8864,13 +8917,16 @@ addEventListener('keydown', (e) => {
   // (The tuning panel only with the debug overlay up or ?dev — G is beside F, the missile, and opened it mid-hunt.)
   if (e.code === 'KeyG' && (params.has('dev') || debugEl.style.display === 'block')) void import('./gui').then((g) => g.toggleGui())
   if (e.code === 'Escape' && mode !== 'title') {
-    if (overlay) { overlay = false; spectate = false; player.cooling = false; $('#over').classList.add('hide'); cam.snap(player.heading); return }
+    // (A lost hunt's card stays: Esc left a dead craft under a frozen HUD, and the R / Enter it offered did nothing — the bug hunt.)
+    if (overlay && mode === 'hunt') return
+    if (overlay) { overlay = false; spectate = false; player.cooling = false; $('#over').classList.add('hide'); cam.snap(player.heading); if (mode === 'race') { keptFlying = true; pop('R  RACE AGAIN  ·  ESC  PAUSE') } return }
     setPaused(!paused)
   }
   if (mode === 'title') {
     // Course select: ← / → on the title; a different course loads on Enter (a reload, straight into
     // the race).
     if (!$('#pause').classList.contains('hide')) { if (e.code === 'Escape') $('#p-close').click(); return }
+    if (e.code === 'Escape' && $('#paint-drawer').classList.contains('open')) { $('#paint-btn').click(); return }
     // Arrows turn the view round the ship (the menu is for the mouse).
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { orbitKey = e.code === 'ArrowLeft' ? 1 : -1; e.preventDefault(); return }
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { orbitKeyP = e.code === 'ArrowUp' ? 1 : -1; e.preventDefault(); return }

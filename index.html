@@ -282,6 +282,18 @@
   #over.side .card { max-width: min(600px, 46vw); }
   /* (The stat strip inside the docked card: it spilled out both sides — TIME off the left, '2.673 S SHO' cut.) */
   #over.side .card { min-width: 0; }
+  #over .btns [hidden] { display: none; }
+  #over.huntover .btns { grid-template-columns: 1.3fr 1fr; max-width: 360px; }
+  /* (Short screens: the card in 92vh — RE-ENTRY's at 1280×720 hung its buttons below its border and cut its key line: the
+     bug hunt.) */
+  @media (max-height: 820px) {
+    #over .card { padding: 18px 30px 16px; }
+    #over h2 { font-size: 34px; }
+    #over .rs { margin-top: 10px; } #over .rs b { font-size: 18px; }
+    #res { margin-top: 12px; font-size: 13px; } #res td { padding: 3px 12px; }
+    #over .btns { margin-top: 14px; } #over .btns button { padding-top: 10px; padding-bottom: 10px; }
+    #over .go { margin-top: 10px; }
+  }
   #over.side .rs { flex-wrap: wrap; row-gap: 12px; }
   #over.side .rs > div { padding: 0 14px; }
   #over.side .rs > div:nth-child(3) { padding-right: 0; }
@@ -987,7 +999,8 @@
   /* (Bottom right over the plan bar, under MODE / RIVALS: centred it overlapped them — the user.) */
   #title .paints, #title .paints.open { left: auto; right: 32px; width: 384px; top: auto; bottom: 272px; max-height: calc(100vh - 272px - 260px); }
   @media (max-height: 800px) { #title .paints, #title .paints.open { top: auto; bottom: 240px; max-height: calc(100vh - 240px - 240px); } }
-  body.cine #mini, body.cine #hints, body.cine #ctlhint { opacity: 0; transition: opacity 0.4s; }
+  /* (!important: the controls card's opacity is set inline.) */
+  body.cine #mini, body.cine #hints, body.cine #ctlhint { opacity: 0 !important; transition: opacity 0.4s; }
   /* Designer's review of the build (round 2). */
   #pause output.sv { margin-right: -12px; }
   #pause.from-title h2, #news header { box-shadow: 0 10px 14px -10px rgba(0,0,0,0.8); }
