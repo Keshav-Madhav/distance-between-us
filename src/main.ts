@@ -194,7 +194,11 @@ let warmSlot: { id: string; go: false | string; sunel?: number; f: HTMLIFrameEle
 /** A pointer resting ~250 ms on a world or course pre-boots it (sweeping across the tiles boots nothing). */
 let warmT = 0
 let lastWarmAsk = ''
-function prewarmSoon(id: string): void { clearTimeout(warmT); warmT = window.setTimeout(() => prewarm(id), 250) }
+// (600 ms, not 250: resting ~0.4 s on each tile or row booted world after world behind the menu, each killed half-built by the
+//  next — 13 stalls of 50–213 ms in a few seconds of browsing, 'laggy as hell' — the user, 2026-12-12.)
+function prewarmSoon(id: string): void { clearTimeout(warmT); warmT = window.setTimeout(() => prewarm(id), 600) }
+/** A menu pre-boot asked for while another is still booting: the latest, run when that one is ready (never killed half-built). */
+let pendingWarm: { id: string; sunel?: number } | null = null
 /** Two arrival lights close enough to share a booted world (a slanting descent crosses a 4° step between the boot
  *  at 20,000 km and the handover at 3,000: re-booting there stalls the arrival). */
 function sunelNear(a?: number, b?: number): boolean { return a === b || (a !== undefined && b !== undefined && Math.abs(a - b) <= 12) }
@@ -207,6 +211,7 @@ function prewarm(id: string, go: false | string = false, sunel?: number): void {
   }
   // (A live boot — flying in or out — is never pushed aside by a menu hover; and nothing re-boots per frame.)
   if (hosting.busy || (warmSlot?.id === id && warmSlot.go === go && sunelNear(warmSlot.sunel, sunel)) || (!go && warmSlot?.go) || (!go && id === (hostCourse || course.def.id))) return
+  if (!go && warmSlot && !warmSlot.ready) { pendingWarm = { id, sunel }; return }
   warmSlot?.off?.(); warmSlot?.f.remove()
   const slot: NonNullable<typeof warmSlot> = { id, go, sunel, f: makeFrame(id, false, true, sunel), ready: false }
   warmSlot = slot
@@ -215,6 +220,8 @@ function prewarm(id: string, go: false | string = false, sunel?: number): void {
     removeEventListener('message', onMsg); slot.off = undefined
     slot.ready = true
     slot.onReady?.()
+    // (The latest menu pre-boot asked for meanwhile — unless a switch is waking this one.)
+    if (pendingWarm && warmSlot === slot && !slot.onReady) { const q = pendingWarm; pendingWarm = null; if (q.id !== slot.id) setTimeout(() => prewarm(q.id, false, q.sunel), 400) }
   }
   addEventListener('message', onMsg)
   slot.off = () => removeEventListener('message', onMsg)
@@ -225,6 +232,7 @@ let queuedSwap: { id: string; go: boolean | string; sunel?: number } | null = nu
 function hostSwap(id: string, go: boolean | string, sunel?: number): void {
   if (hosting.busy) { queuedSwap = { id, go, sunel }; return }
   hosting.busy = true
+  pendingWarm = null
   const live = typeof go === 'string' && go.startsWith('live')
   const warm = warmSlot?.id === id && (!live || (warmSlot.go === go && sunelNear(warmSlot.sunel, sunel))) ? warmSlot : null
   if (!warm && warmSlot) { warmSlot.f.remove(); warmSlot = null }
