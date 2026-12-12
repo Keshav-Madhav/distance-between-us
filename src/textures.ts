@@ -21,6 +21,8 @@ export async function loadTextures(renderer: THREE.WebGLRenderer, maxAniso = 8):
     } catch { t = await loader.loadAsync(`./tex/${name}.jpg`) }
     const wrapT = mirrorV ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping
     try { return srgbOnGpu(renderer, t, wrapT, aniso) } catch { /* below: as before */ }
+    t.magFilter = THREE.LinearFilter
+    t.needsUpdate = true
     t.colorSpace = THREE.SRGBColorSpace
     t.wrapS = THREE.RepeatWrapping
     t.wrapT = wrapT
@@ -47,7 +49,7 @@ function srgbOnGpu(renderer: THREE.WebGLRenderer, src: THREE.Texture, wrapT: THR
   src.minFilter = THREE.NearestFilter; src.magFilter = THREE.NearestFilter
   if (!copy) {
     const mat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3,
+      // (three's own GLSL 3 prelude, gl_FragColor and all: with glslVersion GLSL3 the shader declares its output itself.)
       uniforms: { t: { value: null } },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `precision highp float;
@@ -76,6 +78,9 @@ void main() {
   renderer.setRenderTarget(prev)
   renderer.autoClear = auto
   copy.mat.uniforms.t.value = null
+  // (Its shader failed: the plain texture as it was — kept, not disposed.)
+  const prog = (renderer.properties.get(copy.mat) as { currentProgram?: { diagnostics?: { runnable: boolean } } }).currentProgram
+  if (!prog || (prog.diagnostics && !prog.diagnostics.runnable)) { rt.dispose(); throw new Error('sRGB copy failed') }
   src.dispose()
   if (src.image && typeof (src.image as ImageBitmap).close === 'function') (src.image as ImageBitmap).close()
   return rt.texture
