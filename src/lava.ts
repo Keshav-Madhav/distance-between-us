@@ -5,6 +5,7 @@
 //
 // The `aCrev` attribute is the glow: 1 where the rock is molten (a crater's throat, a column's split).
 import * as THREE from 'three'
+import { withParts, type PartAt } from './forest'
 
 export type LavaKind = 'mesa' | 'butte' | 'spire'
 type Profile = (th: number, t: number) => number
@@ -151,7 +152,8 @@ function stacks(seed: number, v: number) {
     }
     return far
   }
-  return { geo: finish(pos, glow), prof }
+  // (Each column its own circle for collision: the ring as one profile was solid across its middle.)
+  return { geo: finish(pos, glow), prof: withParts(prof, list.map((s) => (t: number, o: PartAt) => { o.x = s.cx + s.lx * t; o.z = s.cz + s.lz * t; o.r = t >= s.h ? 0 : s.r })) }
 }
 
 export function lavaGeometry(kind: LavaKind, seed: number, v: number): { geo: THREE.BufferGeometry; prof: Profile } {

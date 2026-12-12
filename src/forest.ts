@@ -83,21 +83,33 @@ export function tree(M: Mesh, t: Tree, y0: number, rnd: () => number): void {
 
 /** The tallest point of a tree list's canopy at height y, along a ray from the centre (collision). */
 export function treeProfile(trees: Tree[], y0: number): Profile {
-  return (th, t) => {
+  // Trunk thin below the crown, the crown a cone above it.
+  const radius = (tr: Tree, t: number) => { const u = (t - y0) / tr.h; return u > 1 || u < -0.2 ? 0 : u < 0.3 ? tr.r * 0.12 : tr.r * Math.max(0.15, 1 - (u - 0.3) / 0.7) }
+  const prof: Profile = (th, t) => {
     const ct = Math.cos(th), st = Math.sin(th)
     let far = 0
     for (const tr of trees) {
-      const u = (t - y0) / tr.h
-      if (u > 1 || u < -0.2) continue
-      // Trunk thin below the crown, the crown a cone above it.
-      const rr = u < 0.3 ? tr.r * 0.12 : tr.r * Math.max(0.15, 1 - (u - 0.3) / 0.7)
+      const rr = radius(tr, t)
+      if (rr <= 0) continue
       const p = tr.x * ct + tr.z * st, q = -tr.x * st + tr.z * ct
       if (Math.abs(q) >= rr) continue
       far = Math.max(far, p + Math.sqrt(rr * rr - q * q))
     }
     return far
   }
+  // (Each tree its own circle for collision (World.near): as one profile a grove was solid out to its farthest tree in every
+  //  direction — the gaps between its trunks walls, under the crowns walls: "ALOT of collision issues in the forest".)
+  return withParts(prof, trees.map((tr) => (t: number, o: PartAt) => { o.x = tr.x; o.z = tr.z; o.r = radius(tr, t) }), true)
 }
+
+/** A piece of a cluster (a tree, a shard, a column) at the profile's height t: its centre and radius in the item's unit
+ *  frame (r ≤ 0 where it isn't there). */
+export interface PartAt { x: number; z: number; r: number }
+export type Part = (t: number, out: PartAt) => void
+/** A cluster's profile with its pieces: World.near collides each piece on its own (the gaps between them open); `tree`:
+ *  not a landform FREE ROAM rides up (World.surfaceAt). */
+export type PartsProfile = Profile & { parts?: Part[]; tree?: boolean }
+export function withParts(prof: Profile, parts: Part[], tree = false): PartsProfile { return Object.assign(prof, { parts, tree }) }
 
 /** Granite domes (a lathe), crowned with a few trees; v1 a long ridge; v2 a half dome (one sheer face). */
 function dome(seed: number, v: number) {

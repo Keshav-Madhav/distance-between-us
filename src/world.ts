@@ -13,7 +13,7 @@ import { CITY_REFL_U } from './cityreflect'
 const BACK_MASK = { value: new THREE.Vector4(0, 0, 1, 0) }
 import { ICE_VARIANTS, iceGeometry } from './ice'
 import { LAVA_VARIANTS, lavaGeometry } from './lava'
-import { FOREST_VARIANTS, forestGeometry } from './forest'
+import { FOREST_VARIANTS, forestGeometry, type Part, type PartAt, type PartsProfile } from './forest'
 import { JUNGLE_VARIANTS, jungleGeometry } from './jungle'
 import { cloudGlsl, LOOK, PLANET_R, SPACE_FN, SPACE_U } from './space'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
@@ -3429,6 +3429,7 @@ export function cloudDeck(cloudOff: { value: THREE.Vector2 }): THREE.Mesh {
 
 type Kind = 'mesa' | 'butte' | 'spire'
 type Profile = (th: number, t: number) => number
+const PART: PartAt = { x: 0, z: 0, r: 0 }
 
 /** Shape archetypes per kind, so no two neighbours read as the same rock. */
 export const MESA_VARIANTS: Record<Kind, number> = { mesa: 6, butte: 4, spire: 3 }
@@ -4323,6 +4324,24 @@ export class World {
     return g
   }
 
+  /** A cluster's pieces near (x, z) as obstacles, each a circle at its own place (the item at (ix, iz), radius ir, turned by
+   *  yaw — c, s its cosine and sine, as near() turns into its frame). */
+  private partsNear(parts: Part[], ix: number, iz: number, ir: number, c: number, s: number, x: number, z: number, range: number, t: number, big: boolean, fi: number, out: { x: number; z: number; cr: number; big: boolean; wall?: boolean; soft?: boolean; fixedI?: number }[], n: number): number {
+    for (const part of parts) {
+      part(t, PART)
+      if (PART.r <= 0) continue
+      const px = PART.x * ir, pz = PART.z * ir
+      const ox = ix + px * c + pz * s, oz = iz - px * s + pz * c
+      const cr = ir * PART.r * 0.97, reach = range + cr
+      if ((x - ox) * (x - ox) + (z - oz) * (z - oz) > reach * reach) continue
+      let o = out[n]
+      if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }
+      o.x = ox; o.z = oz; o.cr = cr; o.big = big; o.wall = false; o.soft = false; o.fixedI = fi
+      n++
+    }
+    return n
+  }
+
   /**
    * FREE ROAM rides over the landforms: the height of whatever is under (x, z) — the ground, or the
    * rock there at its true profile, with a skirt at the foot (wide at the bottom, gone at the top) so
@@ -4341,6 +4360,9 @@ export class World {
       for (let ii = 0; ii < items.length; ii++) {
         const it = items[ii]
         if (it.grow < 0.5) continue
+        // (Not up a tree: a grove's skirt was a ramp up to 320 m out — FREE ROAM drove up the forest's crowns. Trees are
+        //  trunks to steer round, World.near's.)
+        if ((w.prof as PartsProfile).tree) break
         const hh = it.h * it.grow
         // (Linear, ~1:1.1: a curved skirt was gentle at the foot and a wall at the lip — 90 m in one step.)
         const sk = Math.min(320, hh * 0.9)
@@ -4604,6 +4626,9 @@ export class World {
         if (t > (w.big ? 0.98 : 0.8)) continue
         // Into the instance's own frame (rotation about Y by yaw).
         const c = Math.cos(it.yaw), s = Math.sin(it.yaw)
+        // A cluster (a grove, a stand, shards, columns): each piece its own circle — the gaps between them open.
+        const parts = (w.prof as PartsProfile).parts
+        if (parts) { n = this.partsNear(parts, it.x, it.z, it.r, c, s, x, z, range, Math.max(0, t), w.big, -1, out, n); continue }
         const lx = dx * c - dz * s
         const lz = dx * s + dz * c
         const cr = it.r * w.prof(Math.atan2(lz, lx), Math.max(0, t)) * 0.97
@@ -4633,6 +4658,8 @@ export class World {
       const t = (y - it.by) / it.h
       if (t > 0.98) continue
       const c = Math.cos(it.yaw), s = Math.sin(it.yaw)
+      const parts = (it.prof as PartsProfile).parts
+      if (parts) { n = this.partsNear(parts, it.x, it.z, it.r, c, s, x, z, range, Math.max(0, t), it.big ?? true, fi, out, n); continue }
       const cr = it.r * it.prof(Math.atan2(dx * s + dz * c, dx * c - dz * s), Math.max(0, t)) * 0.97
       let o = out[n]
       if (!o) out[n] = o = { x: 0, z: 0, cr: 0, big: false }

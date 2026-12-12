@@ -2,6 +2,7 @@
 // seracs and clusters of ice spikes. Same slots, same placement and collision (a radial profile per
 // shape: radius multiplier at angle th and height fraction t), different geometry.
 import * as THREE from 'three'
+import { withParts, type PartAt } from './forest'
 
 export type IceKind = 'mesa' | 'butte' | 'spire'
 type Profile = (th: number, t: number) => number
@@ -207,7 +208,8 @@ function spikes(seed: number, v: number) {
     }
     return far
   }
-  return { geo: g, prof }
+  // (Each shard its own circle for collision: the cluster as one profile was solid between them.)
+  return { geo: g, prof: withParts(prof, shards.map((s) => (t: number, o: PartAt) => { o.x = s.cx + s.lx * t; o.z = s.cz + s.lz * t; o.r = t >= FOOT + (s.h - FOOT) * s.top ? 0 : shardR(s, t) })) }
 }
 
 export function iceGeometry(kind: IceKind, seed: number, v: number): { geo: THREE.BufferGeometry; prof: Profile } {

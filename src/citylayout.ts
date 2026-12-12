@@ -116,6 +116,13 @@ function hillCells(cu: number, cv: number): number {
   }
   return best
 }
+/** A street's half-width (m) as the ground paints it at street point (u, v) (CITY_GLSL's cityGround): on a shrine hill a
+ *  street narrows to a 24 m footpath, an avenue to its 180 m tunnel — eased in across ±0.7 cells of the hill's edge. */
+export function shrinePathHalf(u: number, v: number, half: number, ave: boolean): number {
+  const dh = hillCells(u / CELL, v / CELL)
+  const w = 1 - sm01((dh - (HILL_R - 2.4)) / 4.8), sK = sm01((w - 0.35) / 0.3)
+  return half + ((ave ? 90 : 12) - half) * sK
+}
 const UVH = { u: 0, v: 0 }
 /** The hills' height at (x, z): a broad rounded hill, ridged, falling to nothing at its district's edge. */
 export function hillH(x: number, z: number): number {
@@ -288,6 +295,14 @@ function makeBlock(i: number, j: number): Block {
   //  into the world at K.)
   const toWorld = (cu: number, cv: number) => ({ x: cu, z: cv, yaw: 0 })
   const flagsOf = (screen: boolean) => (screen ? 1 : 0) + 2 * D
+  // A cedar, drawn whole (Style.Cedar: not solid itself — its box was the whole crown's, 26–44 m square, from the ground:
+  // a wall round every thin trunk, and on SENBON one 5 m into the tunnel's road — "ALOT of collision issues in the
+  // forest", the user). Solid by Hidden parts: its trunk the whole way up, its crown's core from the lowest tier.
+  const cedarPart = (x: number, z: number, hx: number, hz: number, yaw: number, h: number, seed: number) => {
+    out.push(x, z, hx, hz, yaw, 0, h, seed, Style.Cedar, flagsOf(false))
+    out.push(x, z, hx * 0.17, hz * 0.17, yaw, 0, h, seed, Style.Hidden, flagsOf(false))
+    out.push(x, z, hx * 0.3, hz * 0.3, yaw, h * 0.18, h * 0.7, seed, Style.Hidden, flagsOf(false))
+  }
   const add = (cu: number, cv: number, hu: number, hv: number, kind: number, side = -1, ave = false) => {
     placed.push(cu, cv, hu, hv)
     const { x, z, yaw } = toWorld(cu, cv)
@@ -383,18 +398,23 @@ function makeBlock(i: number, j: number): Block {
       const rot = along === 'u' ? 0 : Math.PI / 2
       // (The woods come right up to the paths — the critics: "a colonnade on a parking lot". A street here is a 24 m
       //  footpath between stone lanterns; an avenue, its tunnel with cedars crowding its pillars.)
-      const cedar = (a: number, b: number) => { const p = at(a, b); out.push(p.x, p.z, 26 + r() * 18, 26 + r() * 18, r() * 6, 0, 200 + r() * 140, r(), Style.Cedar, flagsOf(false)) }
+      const cedar = (a: number, b: number) => { const p = at(a, b); const w = 26 + r() * 18, d = 26 + r() * 18, yw = r() * 6, h = 200 + r() * 140; cedarPart(p.x, p.z, w, d, yw, h, r()) }
+      // The path as the ground paints it here (CITY_GLSL's cityGround), in design metres: a footpath only well inside the
+      // hill — near its edge still most of a street. The lanterns stand at its edge and the cedars past it, wherever that
+      // is (placed for a footpath everywhere, at the hill's edge they stood in a 60 m street: "misaligned", the user).
+      const lineW = (along === 'u' ? hL : hB) * K
+      const pathHalf = (b: number) => shrinePathHalf(along === 'u' ? i * CELL : i * CELL + b * K, along === 'u' ? j * CELL + b * K : j * CELL, lineW, ave) / K
       // (Not in the junctions: along v they stood in the tunnel along u — SENBON's — and along u in the crossing.)
       const jA = along === 'u' ? hB + WK : hL + 200, jB = along === 'u' ? CD - hT - WK : CD - hR - 200
-      if (ave) for (const sd of [-1, 1]) for (let b = jA + 20 + r() * 40; b < jB - 15; b += 55 + r() * 30) { const a0 = 215 + r() * 40; for (let a = a0; a < AH + WK + 40; a += 100 + r() * 30) cedar(sd * a, Math.min(jB - 15, b + (r() - 0.5) * 30)) }
+      if (ave) for (const sd of [-1, 1]) for (let b = jA + 20 + r() * 40; b < jB - 15; b += 55 + r() * 30) { const a0 = Math.max(pathHalf(b) + 35, 215 + r() * 40); for (let a = a0; a < AH + WK + 40; a += 100 + r() * 30) cedar(sd * a, Math.min(jB - 15, b + (r() - 0.5) * 30)) }
       if (!ave) {
         for (const sd of [-1, 1]) for (let b = lo + 40; b < hi; b += 120) {
-          const p = at(sd * 36, b)
+          const p = at(sd * (pathHalf(b) + 12), b)
           toro.push(p.x, 0, p.z, rot, 1, r(), 1)
           out.push(p.x, p.z, 7, 7, 0, 0, 33, r(), Style.Hidden, flagsOf(false))
           lamp.push(p.x, 21, p.z, 7, 1, r())
         }
-        for (const sd of [-1, 1]) for (let b = lo; b < hi; b += 70 + r() * 30) cedar(sd * (75 + r() * 80), b)
+        for (const sd of [-1, 1]) for (let b = lo; b < hi; b += 70 + r() * 30) cedar(sd * (75 + r() * 80 + pathHalf(b) - 24), b)
       }
       if (ave) {
         // (The tunnels along v stop short of each junction, its crossing open: run through, their gates stood across
@@ -584,7 +604,7 @@ function makeBlock(i: number, j: number): Block {
       arr[o] = P.x; arr[o + 1] = arr[o + 1] * K + (SHRINE ? hillH(P.x, P.z) : 0); arr[o + 2] = P.z; arr[o + 3] += w; arr[o + 4] *= K
     }
     const hs: number[] = []
-    for (let o = 0; o < out.length; o += B) if (out[o + 5] < 1) hs.push(out[o + 6])
+    for (let o = 0; o < out.length; o += B) if (out[o + 5] < 1 && out[o + 8] !== Style.Hidden) hs.push(out[o + 6])
     hs.sort((a, b) => b - a)
     const F = 125
     return { b: new Float32Array(out), s: new Float32Array(sg), roof: new Float32Array(roof), lamp: new Float32Array(lamp), holo: new Float32Array(holo), wire: new Float32Array(wire), gate: new Float32Array(gate), toro: new Float32Array(toro), d: D, farMin: Math.max(F, hs[Math.min(hs.length - 1, 5)] ?? F), farMinLow: Math.max(F, hs[Math.min(hs.length - 1, 2)] ?? F) }
@@ -601,7 +621,8 @@ function makeBlock(i: number, j: number): Block {
       for (const [cx, cz, rc] of corners) if ((cu - cx) ** 2 + (cv - cz) ** 2 < rc * rc) { bad = true; break }
       if (bad) continue
       const R = 26 + r() * 20
-      out.push(cu, cv, R, R, r() * 6, 0, 200 + r() * 140, r(), Style.Cedar, flagsOf(false))
+      const yw = r() * 6, h = 200 + r() * 140
+      cedarPart(cu, cv, R, R, yw, h, r())
     }
     if (HILLS.some(([hx, hz]) => mod(i, NC) === hx && mod(j, NC) === hz)) {
       // (Up on the knoll beside the junction, above the tunnels: seen from them, lit, high on its slope.)
@@ -828,7 +849,7 @@ export function partsNear(b: Float32Array, len: number, x: number, z: number, y:
   for (let o = 0; o < len; o += B) {
     // (A part's underside solid from 12 m under it: at the half scale the gantries hang 20 m up, and the old 30 m had
     //  every racer at hover height striking them.)
-    if (y > b[o + 6] - 1 || y < b[o + 5] - 12 || !mayReach(b, o, x, z, range)) continue
+    if (y > b[o + 6] - 1 || y < b[o + 5] - 12 || b[o + 8] === Style.Cedar || !mayReach(b, o, x, z, range)) continue
     boxLocal(b, o, x, z, LOC)
     const hx = b[o + 2], hz = b[o + 3]
     let nx: number, nz: number, d: number
@@ -873,7 +894,7 @@ export function citySurface(x: number, z: number, y: number): number {
     const b = NB[k]
     for (let o = 0; o < b.length; o += B) {
       const t = b[o + 6]
-      if (t > top && t <= y + 4 && mayReach(b, o, x, z, 1) && boxDist(b, o, x, z) <= 0) top = t
+      if (t > top && t <= y + 4 && b[o + 8] !== Style.Cedar && mayReach(b, o, x, z, 1) && boxDist(b, o, x, z) <= 0) top = t
     }
   }
   return top
