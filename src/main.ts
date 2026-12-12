@@ -4048,8 +4048,9 @@ function photoScale(realDt: number): number {
   if (photo.who) photo.itsX = photo.who.finished ? photo.who.finishTime - photo.who.penalty : photo.who.buried !== undefined ? photo.myX : lineEta(photo.who.p, c)
   // (Never held: the other gone wide or down, or a long stall — out.)
   // (And you never crossing at all — wide of the gate, or R: your estimate kept moving on, and against the ghost (no `who`)
-  //  nothing ended it but the 18 s timeout, slowed 0.13× and muffled — the bug hunt, round 2.)
-  if (photo.tReal > 18 || (race.clock > photo.myX + 0.3 && !(photo.who?.finished ?? true)) || (!me.finished && race.clock > photo.myX0 + 0.4)) photo.outT = Math.max(photo.outT, 0)
+  //  nothing ended it but the 18 s timeout, slowed 0.13× and muffled — the bug hunt, round 2. By where your nose is drawn
+  //  too: on the line camera the clock crawls at ~0.4%, and 0.4 s of it was minutes.)
+  if (photo.tReal > 18 || (race.clock > photo.myX + 0.3 && !(photo.who?.finished ?? true)) || (!me.finished && (race.clock > photo.myX0 + 0.4 || (photo.tReal > 0.25 && photo.sA > -1e8 && (photo.sA > 30 || photo.sA < -1500))))) photo.outT = Math.max(photo.outT, 0)
   // The gap, known once both have crossed — shown at the second freeze (photoCam's sTrail is the drawn nose).
   if (!photo.gap && me.finished && (photo.ghost || photo.who?.finished)) {
     photo.gap = true
