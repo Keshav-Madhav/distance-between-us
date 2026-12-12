@@ -765,6 +765,8 @@ export class Race {
    *  course's seeded rng is reseeded every race). In the state: a savestate carries it. */
   routeRot: number[] = [0, 0, 0]
   private raceCount = 0
+  private rankFor = -1
+  private readonly skillRank = new Map<Racer, number>()
   /** Whose route (routeLane's `who`): its grid slot; DUEL's rival straight on (with three side routes it ran 6.4 s
    *  behind your autopilot; straight on it wins by 0.02 s — the code critic, round 2). */
   routeWho(r: Racer): number {
@@ -773,8 +775,13 @@ export class Race {
     //  three ways as before, THE CROSSING's ELITE winner sat at ~30 s whatever its level while you ran 26 — 'a little easy',
     //  the user, 2026-12-12.)
     if (r.ai && this.aiBoost >= 2) {
-      const better = this.racers.filter((o) => o.ai && o !== r && o.skill > r.skill).length
-      if (this.aiBoost >= 4 || better < 4) return -1
+      if (this.aiBoost >= 4) return -1
+      // (Each rival's place by skill, once a race: counted per rival per step it was an array a call — the code critic.)
+      if (this.rankFor !== this.raceCount) {
+        this.rankFor = this.raceCount; this.skillRank.clear()
+        for (const a of this.racers) if (a.ai) this.skillRank.set(a, this.racers.filter((o) => o.ai && o !== a && o.skill > a.skill).length)
+      }
+      if ((this.skillRank.get(r) ?? 99) < 4) return -1
     }
     return this.racers.indexOf(r)
   }

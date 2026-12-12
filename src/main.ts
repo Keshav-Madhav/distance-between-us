@@ -3753,6 +3753,7 @@ function offMountain(): boolean {
 }
 function menuStart(): void {
   if (offMountain()) return
+  $('#news').classList.add('hide')
   if (menuMode === 'hunt') { startHunt(); return }
   if (menuMode === 'free') { if (!swapPending) { if (IN_SYSTEM) startSystem(); else startFree() } return }
   try { localStorage.setItem('dbu-course-' + biomeOf(COURSES[pickedCourse].id), COURSES[pickedCourse].id) } catch { /* blocked */ }
@@ -3864,7 +3865,7 @@ sliderVals()
     try { localStorage.setItem('dbu-news-seen', CHANGELOG_LATEST) } catch { /* blocked */ }
   }
   $('#news-close').onclick = () => panel.classList.add('hide')
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.classList.contains('hide')) { panel.classList.add('hide'); e.stopPropagation() } }, true)
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode === 'title' && !panel.classList.contains('hide')) { panel.classList.add('hide'); e.stopPropagation() } }, true)
 }
 $('#p-close').onclick = () => { $('#pause').classList.add('hide'); setTimeout(() => { if ($('#pause').classList.contains('hide')) $('#pause').classList.remove('from-title') }, 320) }
 $('#p-resume').onclick = () => setPaused(false)
@@ -4475,7 +4476,7 @@ function showResults(): void {
   if (mode !== 'race') return
   overlay = true
   // (For the menu's NEXT: the course after this one.)
-  try { localStorage.setItem('dbu-lastraced', course.def.id) } catch { /* blocked */ }
+  if (!runIsReplay) try { localStorage.setItem('dbu-lastraced', course.def.id) } catch { /* blocked */ }
   // NEXT COURSE boots now, behind the results: pressing it is a cross-fade, not a load.
   // (RE-ENTRY: once your roll-out has stopped — booting it mid-landing stuttered the roll-out, frame gaps to ~220 ms: the
   //  code critic.)
@@ -7054,11 +7055,12 @@ function frame(now: number): void {
     const v = visuals.get(ghostP)!, gp = ghostP
     const on = mode === 'race' && !!ghostPlay && race.state !== 'grid'
     if (on) {
-      // At the DRAWN race time, between two samples (sample k was taken at (2k + 1) steps): it moved once a sim step, and
+      // At the DRAWN race time, between two samples (sample k was taken at race time 2k steps: the step the light goes green
+      // records sample 0 before the clock moves — the code critic; at (2k + 1) it drew your best 57 m back at Mach 10): it moved once a sim step, and
       // at 120 Hz your interpolated craft beside it made it jerk to and fro — 'rubber banding', the user. And on the race
       // clock, not a step count that stopped when you finished: it froze short of the line the moment you crossed, and a
       // photo finish with it behind crawled in slow motion till its 18 s timeout ('1–2 fps for a while', the user).
-      const n = ghostPlay!.length / GHOST_N, fd = Math.max(0, (photoDrawT / STEP - 1) / 2)
+      const n = ghostPlay!.length / GHOST_N, fd = Math.max(0, photoDrawT / (2 * STEP))
       // Past its last sample (its finish) it runs on along its last heading for 3 s — over the line, out of the way.
       const f = Math.min(n - 1, fd), over = Math.max(0, fd - (n - 1)), i0 = Math.floor(f), i1 = Math.min(n - 1, i0 + 1)
       const G = ghostPlay!, a = i0 * GHOST_N, b2 = i1 * GHOST_N, t = f - i0
@@ -8872,7 +8874,8 @@ addEventListener('keydown', (e) => {
     // Arrows turn the view round the ship (the menu is for the mouse).
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { orbitKey = e.code === 'ArrowLeft' ? 1 : -1; e.preventDefault(); return }
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { orbitKeyP = e.code === 'ArrowUp' ? 1 : -1; e.preventDefault(); return }
-    if (e.code === 'Enter') menuStart()
+    // (Not Enter on a button or in the changelog: on WHAT'S NEW or its ✕ it started the race, the panel left open behind it.)
+    if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement) && !(e.target as HTMLElement | null)?.closest?.('#news')) menuStart()
     // (Through the tab, with its guards — set directly, HUNT was picked where there is none: ORBIT.)
     if (e.code === 'KeyH') (document.querySelector('.tabs button[data-mode=hunt]') as HTMLElement | null)?.click()
     return

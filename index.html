@@ -281,6 +281,7 @@
   #over.side { align-items: flex-end; padding-right: 4vw; background: linear-gradient(90deg, rgba(8,3,2,0) 35%, rgba(8,3,2,0.55)); }
   #over.side .card { max-width: min(600px, 46vw); }
   /* (The stat strip inside the docked card: it spilled out both sides — TIME off the left, '2.673 S SHO' cut.) */
+  #over.side .card { min-width: 0; }
   #over.side .rs { flex-wrap: wrap; row-gap: 12px; }
   #over.side .rs > div { padding: 0 14px; }
   #over.side .rs > div:nth-child(3) { padding-right: 0; }
@@ -569,7 +570,9 @@
   #open-news .dot { display: none; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--hot); box-shadow: 0 0 8px rgba(255,106,26,0.9); }
   #open-news.fresh .dot { display: block; }
   #news { position: fixed; right: 0; top: 0; bottom: 0; width: min(460px, 92vw); background: rgba(8,5,4,0.97); border-left: 1px solid rgba(255,255,255,0.12); z-index: 12; padding: 26px 28px; overflow-y: auto; pointer-events: auto; transition: transform 0.3s cubic-bezier(.2,.8,.2,1); }
-  #news.hide { display: block; transform: translateX(102%); }
+  /* (Closed: out of the tab order and the screen reader too — slid off-screen only, its ✕ was still reachable.) */
+  #news { visibility: visible; transition: transform 0.3s, visibility 0s 0s; }
+  #news.hide { display: block; transform: translateX(102%); visibility: hidden; transition: transform 0.3s, visibility 0s 0.3s; }
   #news header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
   #news h2 { margin: 0; font-size: 16px; letter-spacing: 0.4em; }
   #news article { border-top: 1px solid rgba(255,255,255,0.12); padding: 14px 0 6px; }
@@ -982,7 +985,8 @@
   #courses .c { font-size: 15px; padding-top: 10px; padding-bottom: 10px; }
   #courses .c .best { font-size: 12.5px; }
   /* (Bottom right over the plan bar, under MODE / RIVALS: centred it overlapped them — the user.) */
-  #title .paints { left: auto; right: 32px; width: 384px; }
+  #title .paints, #title .paints.open { left: auto; right: 32px; width: 384px; top: auto; bottom: 272px; max-height: calc(100vh - 272px - 260px); }
+  @media (max-height: 800px) { #title .paints, #title .paints.open { top: auto; bottom: 240px; max-height: calc(100vh - 240px - 240px); } }
   body.cine #mini, body.cine #hints, body.cine #ctlhint { opacity: 0; transition: opacity 0.4s; }
   /* Designer's review of the build (round 2). */
   #pause output.sv { margin-right: -12px; }
