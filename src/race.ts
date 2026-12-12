@@ -58,6 +58,11 @@ export interface Racer {
   /** FLASH FLOOD: how wide the dry band it rides is (m) — its weave scaled to it. */
   dryW?: number
   stuck: number
+  /** Stall watch (rivals): its course index a few seconds ago and when; how many stalled respawns from one gate. */
+  stallI?: number
+  stallT?: number
+  stallGate?: number
+  stallN?: number
   controls: Controls
   padCool: number
   respawnT: number
@@ -378,7 +383,7 @@ export class Race {
       // side. lane = +side had every racer cross the whole pack off the line.)
       r.lane = -side * 1.4
       r.laneT = 0
-      r.stuck = 0
+      r.stuck = 0; r.stallN = 0; r.stallGate = undefined; r.stallT = undefined
       r.respawnT = 0
       r.waitRepair = false
       this.holdMe = false
@@ -1021,7 +1026,8 @@ export class Race {
   }
 
   /** Back on the line at the last gate passed (crashed out, or the R key). */
-  respawn(r: Racer): void {
+  /** `ahead`: course points past the gate (a rival stalled there again and again). */
+  respawn(r: Racer, ahead = 0): void {
     if (this.isAir) { this.respawnAir(r); return }
     const c = this.course.cps[Math.max(0, Math.min(this.K - 1, r.next - 1))]
     let x = c.x, z = c.z, tx = c.tx, tz = c.tz, at = c.i
@@ -1031,6 +1037,13 @@ export class Race {
       const need = Math.min(this.course.n - 1, this.course.startI + Math.ceil((this.aval.s + 2500) / 40))
       if (c.i < need) { const t = this.course.tangent(need); x = this.course.px[need]; z = this.course.pz[need]; tx = t[0]; tz = t[1]; at = need }
     }
+    // (A rival stalled again and again from the same gate: each time ~600 m further on, past whatever held it — back to the
+    //  gate every time, a trouble spot past it repeated for good.)
+    if (ahead > 0) {
+      const j = Math.min(this.course.n - 1, at + ahead)
+      const t = this.course.tangent(j); x = this.course.px[j]; z = this.course.pz[j]; tx = t[0]; tz = t[1]; at = j
+    }
+    r.stallT = undefined
     const heading = Math.atan2(tx, tz)
     let off = r.ai ? (rand() - 0.5) * 80 : 0
     if (this.course.def.flood) off = THREE.MathUtils.clamp(-this.driestLat(at, this.clock) + off * 0.5, -250, 250)
@@ -1859,9 +1872,22 @@ export class Race {
     }
     // Stuck on something: back on the line. (Rivals only: flying you, the autopilot must not move your craft
     // by anything but its inputs — a replay could not reproduce the teleport.)
-    if (r.ai && this.state === 'racing' && !r.finished) {
+    // (Also once you have finished — the state is 'done' and a rival stalled then showed 'N KM TO GO' on the card for good — and
+    //  by progress too: SKYWAY's two rivals sat ~50 km out all race, sliding along a barrier too fast for 'speed < 120'.)
+    if (r.ai && this.state !== 'grid' && !r.finished && r.buried === undefined && r.respawnT <= 0 && !p.crashing) {
       r.stuck = p.speed < 120 ? r.stuck + dt : 0
-      if (r.stuck > 2.5) this.respawn(r)
+      if (r.stallT === undefined || r.stallI === undefined || this.clock < r.stallT) { r.stallT = this.clock; r.stallI = r.idx }
+      else if (this.clock - r.stallT > 5) {
+        // (Under ~25 course points — 1 km — in 5 s: not racing, whatever its speed.)
+        if (r.idx - r.stallI < 25) r.stuck = 99
+        r.stallT = this.clock; r.stallI = r.idx
+      }
+      if (r.stuck > 2.5) {
+        // (Only stalls count: the second from one gate goes ~600 m on, then more — past whatever held it.)
+        r.stallN = r.stallGate === r.next ? (r.stallN ?? 0) + 1 : 0
+        r.stallGate = r.next
+        this.respawn(r, !this.aval && r.stallN >= 1 ? Math.min(3, r.stallN) * 15 : 0)
+      }
       // THE CROSSING: a rival knocked ~450 m off its route (onto a fin, another route) is put back on it — steering across
       // it flew over fins and mesas for 10–12 s, 900 m off and 214 m up a wall (the code critic, round 2).
       else if (rl && !p.airborne && Math.abs(myLat - rl[0]) > 450) this.respawnNear(r)

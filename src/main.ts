@@ -102,6 +102,8 @@ let retired = false
  *  host wakes it (dbu-wake), so picking it is a cross-fade, not a load. */
 const WARM = new URLSearchParams(location.search).has('warm')
 let dormant = false
+/** Told to sleep, not yet dormant (its sound fading): a wake now still counts. */
+let sleeping = false, sleepT = 0
 /** Freeze the view (next frame is copied to #freeze, then rendering stops): see the #freeze CSS. */
 let freezeWanted = false, frozen = false
 let swapPending: string | null = null
@@ -184,7 +186,7 @@ const loader = {
   },
 }
 /** One world booted ahead (the one you are pointing at on the menu), dormant until picked. */
-let warmSlot: { id: string; go: false | string; sunel?: number; f: HTMLIFrameElement; ready: boolean; onReady?: () => void } | null = null
+let warmSlot: { id: string; go: false | string; sunel?: number; f: HTMLIFrameElement; ready: boolean; onReady?: () => void; off?: () => void } | null = null
 /** A pointer resting ~250 ms on a world or course pre-boots it (sweeping across the tiles boots nothing). */
 let warmT = 0
 let lastWarmAsk = ''
@@ -201,16 +203,17 @@ function prewarm(id: string, go: false | string = false, sunel?: number): void {
   }
   // (A live boot — flying in or out — is never pushed aside by a menu hover; and nothing re-boots per frame.)
   if (hosting.busy || (warmSlot?.id === id && warmSlot.go === go && sunelNear(warmSlot.sunel, sunel)) || (!go && warmSlot?.go) || (!go && id === (hostCourse || course.def.id))) return
-  warmSlot?.f.remove()
+  warmSlot?.off?.(); warmSlot?.f.remove()
   const slot: NonNullable<typeof warmSlot> = { id, go, sunel, f: makeFrame(id, false, true, sunel), ready: false }
   warmSlot = slot
   const onMsg = (e: MessageEvent) => {
     if (e.origin !== location.origin || e.source !== slot.f.contentWindow || e.data?.type !== 'dbu-ready') return
-    removeEventListener('message', onMsg)
+    removeEventListener('message', onMsg); slot.off = undefined
     slot.ready = true
     slot.onReady?.()
   }
   addEventListener('message', onMsg)
+  slot.off = () => removeEventListener('message', onMsg)
 }
 /** A switch asked for while one is still fading in: run once it is done (dropped, the world that asked waited forever on
  *  'LOADING …' — its swapPending never cleared: the bug hunt, tiles clicked ~0.4 s apart). The latest ask wins. */
@@ -231,7 +234,9 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
   const fadeMs = live ? 1400 : 300
   // The loading card: a cold boot, or a pre-boot still under way (not a live handover — that keeps flying).
   if (!live && !(warm && warm.ready)) loader.begin(id, f)
+  let faded = false, dog = 0
   const fadeIn = () => {
+    faded = true; clearTimeout(dog)
     loader.end()
     f.style.zIndex = String(++frameZ) // (above a sleeping one: moving an iframe in the DOM reloads it)
     f.style.transition = `opacity ${fadeMs}ms ease`
@@ -296,6 +301,14 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
     }
   }
   addEventListener('message', onMsg)
+  // (A world that never boots — an error, a lost context — would hold the host busy for good, every later switch queued behind
+  //  it and the world that asked on 'LOADING …': after 90 s it's given up and that world told so — the code critic.)
+  if (!live) dog = window.setTimeout(() => {
+    if (faded) return
+    removeEventListener('message', onMsg); loader.end(); f.remove()
+    hostCourse = prevId; hosting.busy = false; queuedSwap = null
+    prev?.contentWindow?.postMessage({ type: 'dbu-swapdone' }, location.origin)
+  }, 90000)
 }
 /** Stop this instance: music faded, loop stopped, GPU memory released, its screen hidden. */
 function retire(): void {
@@ -335,12 +348,17 @@ addEventListener('message', (e) => {
   if (e.data?.type === 'dbu-arrive') applyHandoff(e.data.state)
   if (e.data?.type === 'dbu-sleep') {
     sound.fadeOut(0.3)
-    setTimeout(() => { dormant = true; sound.suspend(true) }, 320)
+    // (Asleep at once as far as a wake is concerned: woken within the 320 ms the wake was dropped — it wasn't dormant yet — and
+    //  the world stayed frozen with its switch pending: the code critic.)
+    sleeping = true; orbitKey = 0; orbitKeyP = 0
+    clearTimeout(sleepT)
+    sleepT = window.setTimeout(() => { if (sleeping) { dormant = true; sound.suspend(true) } }, 320)
     // Back to its menu, so waking it lands where a world switch would.
     if (mode !== 'title') toTitle()
   }
   if (e.data?.type === 'dbu-swapdone') { swapPending = null; freezeWanted = false; if (frozen) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) } showCourse() }
-  if (e.data?.type === 'dbu-wake' && dormant) {
+  if (e.data?.type === 'dbu-wake' && (dormant || sleeping)) {
+    sleeping = false; clearTimeout(sleepT)
     // (Woken after it had asked to switch away: that request is done — clear it, unfreeze, back to drawing.)
     swapPending = null; freezeWanted = false
     if (frozen) { frozen = false; $('#freeze').classList.remove('on'); last = performance.now(); requestAnimationFrame(frame) }
@@ -351,7 +369,11 @@ addEventListener('message', (e) => {
     resyncChoices()
     showCourse()
     dormant = false; sound.fadeIn(0.3)
-    if (e.data.go === true || e.data.go === '1') startRace()
+    // (A replay carried here for this course: a woken world never read it — it played much later, on a cold boot of it.)
+    const pend = (() => { try { return sessionStorage.getItem('dbu-replay') } catch { return null } })()
+    const pr = pend ? readReplay(JSON.parse(pend)) : null
+    if (pr && pr.course === course.def.id) { try { sessionStorage.removeItem('dbu-replay') } catch { /* blocked */ } startReplay(pr) }
+    else if (e.data.go === true || e.data.go === '1') startRace()
     // Flying in or out: a stand-in state until the real one arrives (dbu-arrive) with the cross-fade.
     else if (e.data.go === 'live-arrive' || e.data.go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
   }
@@ -1529,6 +1551,9 @@ function stopRepair(): void {
  *  crash (REPAIR_AUTO — mid-tumble if it is still rolling); then the 1.5 s reassembly, your ship held, and the
  *  controls back — whatever you are already holding applies on that step. */
 function repairStep(r: boolean): void {
+  // (Caught by the snow or the train mid-crash: out of the race, no repair — it respawned the hidden craft 2.5 km ahead of the
+  //  front, the card's camera on empty track and 'TOOK YOU X KM DOWN' read from there: the code critic.)
+  if (race.racers[0].buried !== undefined) return
   if (reassembleT >= 0) {
     reassembleT += STEP
     if (reassembleT >= repairBuild) { stopRepair(); sound.boostKick() }
@@ -1542,6 +1567,7 @@ function repairStep(r: boolean): void {
  *  (between simulation steps, by `alpha`). */
 function updateRepair(dt: number, alpha: number): void {
   if (mode !== 'race') { if (reassembleT >= 0 || race.holdMe) stopRepair(); return }
+  if (race.racers[0].buried !== undefined) return
   if (reassembleT < 0) {
     if (!player.crashing && !race.racers[0].waitRepair) return
     repairLock = Math.max(0, repairLock - dt)
@@ -3074,6 +3100,14 @@ function pressR(): void {
   if (me.finished) return
   if (player.crashing || me.waitRepair) { if (repairLock <= 0) repairReq = true; return }
   if (reassembleT >= 0) return
+  // (In the next sim step, and recorded (bit 64): done here, between steps, a saved run with an R in it replayed
+  //  differently from there on — the code critic.)
+  backReq = true
+}
+/** R, back to the last gate: asked by the key, done in the sim step (backStep). */
+let backReq = false
+function backStep(me: import('./race').Racer, rb: boolean): void {
+  if (!rb || race.state !== 'racing' || me.finished || player.crashing || me.waitRepair || reassembleT >= 0) return
   race.respawn(me)
   const v = visuals.get(player)!
   v.lastDust.copy(player.pos)
@@ -3792,6 +3826,7 @@ function setPaused(on: boolean): void {
 }
 /** Back to the menu: everything off, the ship idling on the grid. */
 function toTitle(): void {
+  restoreAfterReplay()
   runId++
   setPaused(false)
   if (mode === 'free') shards.saveTotal()
@@ -4652,13 +4687,20 @@ function readReplay(j: unknown): ReplayFile | null {
   if (!r.steps.every((q) => Array.isArray(q) && q.length === 3 && q.every(Number.isFinite))) return null
   return r
 }
+let replayRestore: { sub: typeof subMode; boost: number } | null = null, replayStarting = false
+function restoreAfterReplay(): void { if (!replayRestore || replayStarting) return; subMode = replayRestore.sub; race.aiBoost = replayRestore.boost; replayRestore = null }
 function startReplay(r: ReplayFile): void {
   if (paused) setPaused(false)
   // As it was recorded: the same mode and rivals (other racers change the race), from the grid — or, for an
   // optimiser's file (no countdown), from the start straight away.
+  // (Yours back with your next race or the menu: kept, RACE AGAIN after a DUEL / IMPOSSIBLE replay ran DUEL / IMPOSSIBLE
+  //  while the menu said RACE / NORMAL — the code critic.)
+  replayRestore ??= { sub: subMode, boost: race.aiBoost }
   subMode = r.sub === 'race' || r.sub === 'duel' ? r.sub : 'trial'
   if (r.rivals !== undefined && Number.isFinite(+r.rivals)) race.aiBoost = +r.rivals
+  replayStarting = true
   startRace()
+  replayStarting = false
   // Its steering assist (it changes the physics); your own comes back with your next race.
   if (typeof r.assist === 'number' && Number.isFinite(r.assist)) { player.assist = r.assist; if ([...assistSel.options].some((o) => +o.value === r.assist)) assistSel.value = String(r.assist) }
   // (Loaded from SETTINGS: the panel closes so the replay can be watched.)
@@ -4723,7 +4765,8 @@ void (async () => {
 })()
 
 function startRace(): void {
-  photoEnd(); photo.done = false; keptFlying = false
+  restoreAfterReplay()
+  photoEnd(); photo.done = false; keptFlying = false; backReq = false
   // (Each racer's nose, from its model: the finish is timed there — race.ts.)
   for (const r of race.racers) { const v = visuals.get(r.p); r.nose = v ? v.craft.nose() : 0 }
   // (SKYWAY: its deck is the ground while you race it — terrain.ts DECK.)
@@ -6131,6 +6174,13 @@ function resyncChoices(): void {
       myCraft.setPaint(myPaint)
     }
     $('#open-news').classList.toggle('fresh', localStorage.getItem('dbu-news-seen') !== CHANGELOG_LATEST)
+    // The tab too (RACE / HUNT / FREE ROAM — it woke on FREE ROAM after RACE was picked elsewhere), set, not clicked: from ORBIT
+    // a click would swap worlds.
+    const mm = sessionStorage.getItem('dbu-mode')
+    if ((mm === 'race' || mm === 'hunt' || mm === 'free') && mm !== menuMode && !(mm === 'hunt' && pickedWorld === 'space')) {
+      menuMode = mm
+      for (const b of $('#title').querySelectorAll<HTMLButtonElement>('.tabs button')) b.classList.toggle('on', b.dataset.mode === mm)
+    }
   } catch { /* storage blocked */ }
 }
 
@@ -6276,13 +6326,13 @@ const titleCtl = { steer: 0, boost: true, burner: false, brake: false, strafe: 0
 /** An ORBIT race's step: your flight controls (the keys, a recording's, or the pilot's on autopilot) — recorded
  *  as turn, pitch and the buttons (W 1, Shift 2, S 4, R 8, E 16, Q 32) — then the race, the repair. */
 function airSimStep(me: import('./race').Racer, auto: boolean): void {
-  let rq = !replayIn && repairReq
-  repairReq = false
+  let rq = !replayIn && repairReq, rb = !replayIn && backReq
+  repairReq = false; backReq = false
   if (replayIn && replayAt < replayIn.length / 3) {
     const o = replayAt++ * 3, f = replayIn[o + 2]
     fc.turn = replayIn[o]; fc.pitch = replayIn[o + 1]
     fc.throttle = !!(f & 1); fc.burner = !!(f & 2); fc.brake = !!(f & 4); fc.roll = (f & 16 ? 1 : 0) - (f & 32 ? 1 : 0); fc.aim = null
-    rq = !!(f & 8)
+    rq = !!(f & 8); rb = !!(f & 64)
   } else {
     if (replayIn) { replayIn = null; forced = null }
     if (!flyForced) readFlight()
@@ -6292,7 +6342,8 @@ function airSimStep(me: import('./race').Racer, auto: boolean): void {
   const mc = auto ? race.pilot(me) : fc
   race.meFc = mc
   if (race.state === 'grid') gridRec++
-  if (race.state !== 'done' && !me.finished) inputRec.push(mc.turn, mc.pitch, (mc.throttle ? 1 : 0) | (mc.burner ? 2 : 0) | (mc.brake ? 4 : 0) | (rq ? 8 : 0) | (mc.roll > 0 ? 16 : 0) | (mc.roll < 0 ? 32 : 0))
+  if (race.state !== 'done' && !me.finished) inputRec.push(mc.turn, mc.pitch, (mc.throttle ? 1 : 0) | (mc.burner ? 2 : 0) | (mc.brake ? 4 : 0) | (rq ? 8 : 0) | (mc.roll > 0 ? 16 : 0) | (mc.roll < 0 ? 32 : 0) | (rb ? 64 : 0))
+  backStep(me, rb)
   race.step(STEP, stepCtl, world)
   repairStep(rq)
   if (race.state === 'racing' && !me.finished) {
@@ -6309,13 +6360,13 @@ function simStep(): void {
     if (race.isAir) { airSimStep(me, auto); return }
     if (auto) race.drive(me, STEP)
     // R after a crash (the repair): the keyboard's, or the recording's (bit 8) when replaying.
-    let rq = !replayIn && repairReq
-    repairReq = false
+    let rq = !replayIn && repairReq, rb = !replayIn && backReq
+    repairReq = false; backReq = false
     // Replaying a recorded run: its inputs, step by step (see recordInputs).
     if (replayIn && replayAt < replayIn.length / 3) {
       const o = replayAt++ * 3, f = replayIn[o + 2]
       forced = { steer: replayIn[o], strafe: replayIn[o + 1], boost: !!(f & 1), burner: !!(f & 2), brake: !!(f & 4) }
-      rq = !!(f & 8)
+      rq = !!(f & 8); rb = !!(f & 64)
     } else if (replayIn) { replayIn = null; forced = null }
     // The controls this step, as the physics gets them: steer and strafe at float32 precision — exactly
     // what the recording stores, so a replay feeds the physics the very same numbers (a float64 steer
@@ -6326,7 +6377,8 @@ function simStep(): void {
     stepCtl.boost = c0.boost; stepCtl.burner = c0.burner || (auto && autoBurn && c0.boost && Math.abs(c0.strafe) < 0.3); stepCtl.brake = c0.brake
     // Every input of the run, every step from the grid on: steer, strafe, buttons.
     if (race.state === 'grid') gridRec++
-    if (race.state !== 'done' && !me.finished) inputRec.push(stepCtl.steer, stepCtl.strafe, (stepCtl.boost ? 1 : 0) | (stepCtl.burner ? 2 : 0) | (stepCtl.brake ? 4 : 0) | (rq ? 8 : 0))
+    if (race.state !== 'done' && !me.finished) inputRec.push(stepCtl.steer, stepCtl.strafe, (stepCtl.boost ? 1 : 0) | (stepCtl.burner ? 2 : 0) | (stepCtl.brake ? 4 : 0) | (rq ? 8 : 0) | (rb ? 64 : 0))
+    backStep(me, rb)
     race.step(STEP, stepCtl, world)
     repairStep(rq)
     if (race.state === 'racing' && !me.finished) {
@@ -8955,7 +9007,7 @@ addEventListener('keydown', (e) => {
 // too — the menu stayed silent for anyone who never clicked.
 for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) addEventListener(ev, () => sound.start(), { passive: true })
 // (Back from another tab while paused: still paused, still quiet.)
-document.addEventListener('visibilitychange', () => { sound.suspend(document.hidden || paused); last = performance.now() })
+document.addEventListener('visibilitychange', () => { sound.suspend(document.hidden || paused || dormant || sleeping || retired); last = performance.now() })
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true })
 canvas.addEventListener('webglcontextrestored', () => { paused = false; last = performance.now() })
 
