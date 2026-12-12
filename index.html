@@ -280,6 +280,12 @@
   /* (RE-ENTRY: the results docked right, the runway and your craft left — the rest camera's payoff shot.) */
   #over.side { align-items: flex-end; padding-right: 4vw; background: linear-gradient(90deg, rgba(8,3,2,0) 35%, rgba(8,3,2,0.55)); }
   #over.side .card { max-width: min(600px, 46vw); }
+  /* (The stat strip inside the docked card: it spilled out both sides — TIME off the left, '2.673 S SHO' cut.) */
+  #over.side .rs { flex-wrap: wrap; row-gap: 12px; }
+  #over.side .rs > div { padding: 0 14px; }
+  #over.side .rs > div:nth-child(3) { padding-right: 0; }
+  #over.side .rs > div:nth-child(4) { border-left: 0; padding-left: 0; flex-basis: 100%; }
+  #over.side .rs b { font-size: 19px; }
   #dl-inputs { position: absolute; right: 12px; bottom: 9px; font-size: 9px; letter-spacing: 0.16em; color: var(--ink); opacity: 0.38; text-decoration: none; cursor: pointer; }
   #dl-inputs:hover, #dl-inputs:focus-visible { opacity: 0.9; text-decoration: underline; }
   #dl-inputs[hidden] { display: none; }
@@ -938,9 +944,11 @@
   /* Worlds: a 4-wide grid, every name level and legible; the picked one spans two cells with its blurb. */
   #worlds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: clamp(56px, 6.4vh, 70px); grid-auto-flow: row dense; gap: 6px; height: auto; }
   #worlds .w, #worlds .w.on { flex: none; transition: filter 0.2s, border-color 0.2s; border-radius: var(--r); }
-  #worlds .w.on { grid-column: span 2; box-shadow: inset 0 0 0 1px var(--hot), 0 0 0 1px var(--hot); }
+  /* (Every tile stays where it is: the picked one spanning two cells reflowed the grid — 'confusing', the user.) */
+  #worlds .w.on { box-shadow: inset 0 0 0 1px var(--hot), 0 0 0 1px var(--hot); }
+  #worlds .w.on small { display: none !important; }
   #worlds .w:not(.on) b { left: 8px; right: 6px; bottom: 7px; top: auto; transform: none; font-size: 10.5px; letter-spacing: 0.12em; opacity: 1; overflow: hidden; text-overflow: ellipsis; }
-  #worlds .w.on b { top: auto; bottom: 24px; left: 10px; font-size: 14px; letter-spacing: 0.14em; }
+  #worlds .w.on b { top: auto; bottom: 7px; left: 8px; right: 6px; font-size: 10.5px; letter-spacing: 0.12em; white-space: normal; line-height: 1.15; }
   #worlds .w.on small { top: auto; bottom: 7px; left: 10px; right: 46px; font-size: 10.5px; -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; display: block; }
   #worlds .w .wc { position: absolute; right: 6px; top: 5px; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; padding: 0 4px; border-radius: 2px; background: rgba(8,5,4,0.6); color: var(--ink-2); font-variant-numeric: tabular-nums; }
   #worlds .w .wc.all { color: #ffd27a; }
@@ -948,7 +956,6 @@
   /* Names legible on any art (POLAR SHELF's white ice): a dark foot under them. */
   #worlds .w::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 62%; background: linear-gradient(rgba(8,5,4,0), rgba(8,5,4,0.78)); pointer-events: none; }
   #worlds .w b, #worlds .w small, #worlds .w .wc { z-index: 1; }
-  #worlds .w.on b { bottom: 27px; }
   #worlds .w small { background: none; padding: 0; }
   /* A world all new: NEW on its tile. */
   #worlds .w.fresh .wc::before { content: 'NEW'; margin-right: 5px; padding: 0 4px; border-radius: 2px; background: var(--hot); color: var(--you-ink); }
@@ -972,7 +979,8 @@
   /* Course rows: a touch larger now there is room. */
   #courses .c { font-size: 15px; padding-top: 10px; padding-bottom: 10px; }
   #courses .c .best { font-size: 12.5px; }
-  #title .paints { left: calc(64px + clamp(340px, 25vw, 480px) + (100% - 96px - clamp(340px, 25vw, 480px)) / 2 - 150px); }
+  /* (Bottom right over the plan bar, under MODE / RIVALS: centred it overlapped them — the user.) */
+  #title .paints { left: auto; right: 32px; width: 384px; }
   body.cine #mini, body.cine #hints, body.cine #ctlhint { opacity: 0; transition: opacity 0.4s; }
   /* Designer's review of the build (round 2). */
   #pause output.sv { margin-right: -12px; }

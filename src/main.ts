@@ -1624,6 +1624,8 @@ function photoLayers(on: boolean): void {
 function photoEnd(): void {
   if (!photo.on) return
   photo.on = false; photo.done = true
+  // (The slow-mo's muffle off with it: RACE AGAIN mid-finish left the low-pass on all the next race — the user.)
+  sound.slowmo(0)
   // (The dip to black stays on as the whole fades: taken off with it, the titles ghosted over the chase camera.)
   document.body.classList.remove('photo'); $('#photo').classList.remove('cut', 'vcut', 'snap', 'split', 'stack', 'print', 'dev', 'shade', 'flip', 'still'); $('#photo .g').classList.remove('on')
   post.splitDir = 'h'
@@ -3215,7 +3217,7 @@ function showCourse(): void {
     const e = el as HTMLElement
     e.classList.toggle('on', e.dataset.w === pickedWorld)
     // How many of the world's races you have run: a world still to explore reads at a glance.
-    const cs = COURSES.filter((c) => menuWorldOf(c) === e.dataset.w), done = cs.filter((c) => bestOf(c.id) !== null).length
+    const cs = COURSES.filter((c) => inMenuWorld(c, e.dataset.w as Biome, 'race')), done = cs.filter((c) => bestOf(c.id) !== null).length
     const wc = e.querySelector('.wc') as HTMLElement | null, t = cs.length ? `${done}/${cs.length}` : ''
     if (wc && wc.textContent !== t) { wc.textContent = t; wc.classList.toggle('all', done === cs.length) }
     e.classList.toggle('fresh', worldAllNew(e.dataset.w!))
@@ -4732,7 +4734,7 @@ function startRace(): void {
   document.body.classList.toggle('orbitrace', race.isAir)
   runTime = 0
   damageFlash = 0
-  slowmoT = 0
+  slowmoT = 0; sound.slowmo(0)
   wrongT = offT = 0; heatAhead = false
   if (machDim) { machDim = false; $('#mach').classList.remove('under') }
   $('#title').classList.add('hide')
@@ -4793,7 +4795,7 @@ function startHunt(): void {
   runTime = 0
   score = 0
   damageFlash = 0
-  slowmoT = 0
+  slowmoT = 0; sound.slowmo(0)
   $('#title').classList.add('hide')
   $('#over').classList.add('hide')
   document.body.classList.add('playing'); document.body.classList.remove('racing')
@@ -5000,7 +5002,7 @@ function startFree(): void {
   cam.snap(player.heading)
   runTime = 0
   damageFlash = 0
-  slowmoT = 0
+  slowmoT = 0; sound.slowmo(0)
   $('#title').classList.add('hide')
   $('#over').classList.add('hide')
   document.body.classList.toggle('world-lava', BIOME === 'lava')
@@ -7028,13 +7030,20 @@ function frame(now: number): void {
     const v = visuals.get(ghostP)!, gp = ghostP
     const on = mode === 'race' && !!ghostPlay && race.state !== 'grid'
     if (on) {
-      const n = ghostPlay!.length / GHOST_N, f = Math.min(n - 1, ghostStep / 2), i0 = Math.floor(f), i1 = Math.min(n - 1, i0 + 1)
+      // At the DRAWN race time, between two samples (sample k was taken at (2k + 1) steps): it moved once a sim step, and
+      // at 120 Hz your interpolated craft beside it made it jerk to and fro — 'rubber banding', the user. And on the race
+      // clock, not a step count that stopped when you finished: it froze short of the line the moment you crossed, and a
+      // photo finish with it behind crawled in slow motion till its 18 s timeout ('1–2 fps for a while', the user).
+      const n = ghostPlay!.length / GHOST_N, fd = Math.max(0, (photoDrawT / STEP - 1) / 2)
+      // Past its last sample (its finish) it runs on along its last heading for 3 s — over the line, out of the way.
+      const f = Math.min(n - 1, fd), over = Math.max(0, fd - (n - 1)), i0 = Math.floor(f), i1 = Math.min(n - 1, i0 + 1)
       const G = ghostPlay!, a = i0 * GHOST_N, b2 = i1 * GHOST_N, t = f - i0
       const L = (k: number) => G[a + k] + (G[b2 + k] - G[a + k]) * t
       gp.prev.copy(gp.pos); gp.pos.set(L(0), L(1), L(2))
+      if (over > 0 && n > 1) { const z = (n - 1) * GHOST_N, y = (n - 2) * GHOST_N; gp.pos.x += (G[z] - G[y]) * over; gp.pos.y += (G[z + 1] - G[y + 1]) * over; gp.pos.z += (G[z + 2] - G[y + 2]) * over }
       gp.prevHeading = gp.heading; gp.heading = L(3); gp.prevBank = gp.bank; gp.bank = L(4); gp.prevPitch = gp.pitch; gp.pitch = L(5)
       const was = v.craft.root.visible
-      v.craft.root.visible = f < n - 1
+      v.craft.root.visible = n > 1 && over < 90
       // (Appearing: its trail and dust start where it is, not from wherever it was last — the world's origin.)
       if (v.craft.root.visible && !was) { v.lastDust.copy(gp.pos); for (const t of v.trail) t.reset() }
       if (v.craft.root.visible) drawRacer(gp, 1, dt, false)

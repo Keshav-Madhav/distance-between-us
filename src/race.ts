@@ -767,7 +767,17 @@ export class Race {
   private raceCount = 0
   /** Whose route (routeLane's `who`): its grid slot; DUEL's rival straight on (with three side routes it ran 6.4 s
    *  behind your autopilot; straight on it wins by 0.02 s — the code critic, round 2). */
-  routeWho(r: Racer): number { return this.racers.length <= 2 ? -1 : this.racers.indexOf(r) }
+  routeWho(r: Racer): number {
+    if (this.racers.length <= 2) return -1
+    // (ELITE: the field's four best know the fast way and take it every split; IMPOSSIBLE: all of them. Spread over the
+    //  three ways as before, THE CROSSING's ELITE winner sat at ~30 s whatever its level while you ran 26 — 'a little easy',
+    //  the user, 2026-12-12.)
+    if (r.ai && this.aiBoost >= 2) {
+      const better = this.racers.filter((o) => o.ai && o !== r && o.skill > r.skill).length
+      if (this.aiBoost >= 4 || better < 4) return -1
+    }
+    return this.racers.indexOf(r)
+  }
   /** Each gate's distance along the course from the start (only a course that places its own gates: gatesAt). */
   private gateDist: number[] | null = null
 
@@ -1728,7 +1738,10 @@ export class Race {
     //  on the burner was buried whole, "the rivals on elite all got burried". Its pull toward you goes on growing to 1
     //  at 2.5 km behind, and it lights the burner on a shorter clear look ahead: below.)
     const chase = !!this.aval && !this.noBand && r.ai && gap < -600
-    const band = this.noBand ? 0 : THREE.MathUtils.clamp(-gap / 2500, -0.2, chase ? 1 : 0.3)
+    // (ELITE and up race honestly: no easing ahead of you, no surge from behind — 'they feel like they're rubber banding',
+    //  the user, 2026-12-12; below it, softer ahead than it was: -0.12, not -0.2.)
+    const honest = this.aiBoost >= 2 && !chase
+    const band = this.noBand || honest ? 0 : THREE.MathUtils.clamp(-gap / 2500, -0.12, chase ? 1 : 0.3)
     r.band = band
     // Throttle commitment by level (and more when behind you): how close to full cruise they hold. The
     // burner on top has no ceiling — a bold or trailing rival goes past any speed you reach.
