@@ -1637,6 +1637,8 @@ function updateRepair(dt: number, alpha: number): void {
   homeMesh.instanceMatrix.needsUpdate = true
 }
 const sound = new Sound()
+// (Short of memory: one decoded music track at a time — each is ~40 MB of samples.)
+if (LITE_MEM) sound.musicKeep = 1
 // THUNDERHEAD's lightning (src/storm.ts): its thunder from the strike, late by the distance.
 const storm = STORM ? new Storm(scene, courseDef.seed, world.hemi) : null
 if (storm) storm.onStrike = (d, pan, close, big) => sound.thunder(d, pan, close, big)

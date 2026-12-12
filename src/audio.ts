@@ -765,6 +765,9 @@ export class Sound {
   }
 
   private wantFile: string | null = null
+  /** Decoded music tracks kept at once (each ~40 MB of samples): all of them by default, the one playing on a device short
+   *  of memory (main.ts LITE_MEM) — the others decoded again when wanted, under the fade in. */
+  musicKeep = Infinity
   private async playFile(file: string | null): Promise<void> {
     this.wantFile = file
     if (file === (this.playing?.id ?? null)) return
@@ -775,6 +778,12 @@ export class Sound {
     if (this.wantFile !== file || this.playing?.id === file) return
     this.fadeTrack({ id: file, ...this.loopSrc(b, this.trackBus, 0) })
     this.trackT = 0
+    if (Number.isFinite(this.musicKeep)) {
+      // (Insertion order is recency here: the one just played is moved to the end.)
+      const key = 'music/' + file; this.bufs.delete(key); this.bufs.set(key, b)
+      const ms = [...this.bufs.keys()].filter((k) => k.startsWith('music/'))
+      for (const k of ms.slice(0, Math.max(0, ms.length - this.musicKeep))) this.bufs.delete(k)
+    }
     noteRecent(file.replace(/-climax$/, ''))
   }
 
