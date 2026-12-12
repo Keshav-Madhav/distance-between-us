@@ -391,7 +391,8 @@ addEventListener('message', (e) => {
     const pend = (() => { try { return sessionStorage.getItem('dbu-replay') } catch { return null } })()
     const pr = pend ? readReplay(JSON.parse(pend)) : null
     if (pr && pr.course === course.def.id) { try { sessionStorage.removeItem('dbu-replay') } catch { /* blocked */ } startReplay(pr) }
-    else if (e.data.go === true || e.data.go === '1') startRace()
+    // (Woken straight into a race: its menu gone at once, not faded over 0.7 s — through the cross-fade it read as a second UI.)
+    else if (e.data.go === true || e.data.go === '1') { $('#title').classList.add('instant'); startRace(); requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant'))) }
     // Flying in or out: a stand-in state until the real one arrives (dbu-arrive) with the cross-fade.
     else if (e.data.go === 'live-arrive' || e.data.go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
   }
@@ -9236,7 +9237,7 @@ if (window.parent !== window) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const go = params.get('go')
     if (WARM) { dormant = true; window.parent.postMessage({ type: 'dbu-ready' }, location.origin); return }
-    if (go === '1') startRace()
+    if (go === '1') { $('#title').classList.add('instant'); startRace(); requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant'))) }
     // A live handover: already flying (shaders warm) at a stand-in state; the real one arrives with the
     // cross-fade (dbu-arrive).
     else if (go === 'live-arrive' || go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
