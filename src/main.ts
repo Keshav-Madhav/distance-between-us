@@ -243,7 +243,8 @@ function hostSwap(id: string, go: boolean | string, sunel?: number): void {
   const prev = hosting.frame
   // (A flying handover morphs slower: the two pictures of the planet blend rather than cut.)
   // (Menu switches 0.3 s: the world is already loaded by then — the fade was most of the wait.)
-  const fadeMs = live ? 1400 : 300
+  // (Menu switches 0.22 s: with the world loaded by then the fade was most of the wait — 0.3 s before the boot got faster.)
+  const fadeMs = live ? 1400 : 220
   // The loading card: a cold boot, or a pre-boot still under way (not a live handover — that keeps flying).
   if (!live && !(warm && warm.ready)) loader.begin(id, f)
   let faded = false, dog = 0
