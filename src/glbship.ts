@@ -14,7 +14,7 @@ interface Gltf {
   nodes: GltfNode[]; scenes: { nodes: number[] }[]; scene?: number
   meshes: { primitives: { attributes: Record<string, number>; indices?: number; material?: number }[] }[]
   materials?: { name?: string }[]
-  accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }[]
+  accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; type: string; normalized?: boolean }[]
   bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[]
 }
 
@@ -35,6 +35,17 @@ export function parseShipGlb(model: number, buf: ArrayBuffer): ModelArrays {
   const read = (i: number): ArrayLike<number> => {
     const a = g.accessors[i], v = g.bufferViews[a.bufferView], n = a.count * SIZE[a.type]
     const start = (v.byteOffset ?? 0) + (a.byteOffset ?? 0)
+    // (Quantized — KHR_mesh_quantization, art/ships/sculta/quantize.mjs: int16 positions, int8 normals, normalized, in a
+    //  padded stride; the node's translation and uniform scale put the positions back.)
+    if (a.componentType === 5122 || a.componentType === 5120) {
+      const c = SIZE[a.type], size = a.componentType === 5122 ? 2 : 1, stride = v.byteStride ?? size * c, k = a.componentType === 5122 ? 32767 : 127
+      const d = new DataView(bin!), out = new Float32Array(n)
+      for (let e = 0; e < a.count; e++) for (let j = 0; j < c; j++) {
+        const o = start + e * stride + j * size
+        out[e * c + j] = Math.max(-1, (size === 2 ? d.getInt16(o, true) : d.getInt8(o)) / k)
+      }
+      return out
+    }
     if (a.componentType === 5126) return new Float32Array(bin!, start, n)
     if (a.componentType === 5125) return new Uint32Array(bin!, start, n)
     if (a.componentType === 5123) return new Uint16Array(bin!, start, n)
