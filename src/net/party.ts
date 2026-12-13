@@ -90,6 +90,47 @@ export class Party {
   private pingSent = 0
   /** When each link was last heard from (ms): 6 s of silence is a link gone — a closed tab took WebRTC 18 s to notice. */
   private heard = new Map<string, number>()
+  /** Host: each craft's newest state (by grid slot), for the batched relay. */
+  private latest = new Map<number, { b: Uint8Array; x: number; z: number; at: number }>()
+  private relayT = 0
+  private relayN = 0
+  private keep(d: ArrayBuffer | Uint8Array): void {
+    const u = d instanceof Uint8Array ? d : new Uint8Array(d), dv = new DataView(u.buffer, u.byteOffset, u.byteLength)
+    for (let o = 0; o + 64 <= u.byteLength; o += 64) {
+      const slot = u[o + 1], e = this.latest.get(slot)
+      const b = e?.b ?? new Uint8Array(64)
+      b.set(u.subarray(o, o + 64))
+      const rec = e ?? { b, x: 0, z: 0, at: 0 }
+      rec.x = dv.getFloat32(o + 8, true); rec.z = dv.getFloat32(o + 16, true); rec.at = performance.now()
+      if (!e) this.latest.set(slot, rec)
+    }
+  }
+  /** Host: every 33 ms, each guest one packet of everyone else's newest state — near craft every tick, far ones less
+   *  often (≤ 3 km every tick, ≤ 15 km every 3rd, past that every 8th). Forwarding each state to each guest as it came
+   *  was 63 × 30 messages a second per guest at 64 players: ~60 Mbit/s up from the host. */
+  private relay(): void {
+    const L = this.lobby
+    if (!L) return
+    const n = ++this.relayN, now = performance.now()
+    for (const [slot, e] of this.latest) if (now - e.at > 2000) this.latest.delete(slot)
+    for (const [id, p] of this.peers) {
+      if (!p.open) continue
+      const mine = L.grid.indexOf(id), me = this.latest.get(mine)
+      let out: Uint8Array | null = null, k = 0
+      const flush = () => { if (out && k) p.sendState(out.subarray(0, k * 64)); k = 0 }
+      for (const [slot, e] of this.latest) {
+        if (slot === mine || now - e.at > 1000) continue
+        const d = me ? Math.hypot(e.x - me.x, e.z - me.z) : 0
+        const every = d < 3000 ? 1 : d < 15000 ? 3 : 8
+        if ((n + slot) % every) continue
+        out ??= new Uint8Array(17 * 64)
+        out.set(e.b, k * 64)
+        // (17 states, 1088 bytes: one datagram — WebRTC splits bigger messages.)
+        if (++k === 17) { flush(); out = new Uint8Array(17 * 64) }
+      }
+      flush()
+    }
+  }
   private watchT = 0
   private watch(): void {
     clearInterval(this.watchT)
@@ -145,6 +186,8 @@ export class Party {
     this.role = 'host'
     this.lobby = { ...base, members: [this.member(this.id, 0, true)], state: 'lobby', race: 0, goAt: 0, grid: [] }
     this.watch()
+    clearInterval(this.relayT)
+    this.relayT = window.setInterval(() => this.relay(), 33)
     this.publishNote()
     this.changed.emit()
     void f
@@ -213,10 +256,10 @@ export class Party {
         if (m.race === L.race) { this.loaded.add(p.id); this.changed.emit() }
       }
     }
-    // Relay: a guest's craft state goes to every other guest (and to the host's own game).
+    // Relay: a guest's craft state is kept for the batched relay (relay()) and goes to the host's own game at once.
     p.onState = (d) => {
       this.heard.set(p.id, now())
-      for (const [id, q] of this.peers) if (id !== p.id) q.sendState(d)
+      this.keep(d)
       this.states.emit(d)
     }
     p.onClose = () => {
@@ -290,7 +333,7 @@ export class Party {
   }
   /** My craft state (binary) to everyone: a guest sends it to the host, who relays it. */
   sendState(d: ArrayBuffer | Uint8Array): void {
-    if (this.role === 'host') for (const p of this.peers.values()) p.sendState(d)
+    if (this.role === 'host') this.keep(d)
     else this.host?.sendState(d)
   }
   sendEvent(ev: unknown): void {
@@ -315,6 +358,8 @@ export class Party {
   leave(): void {
     clearInterval(this.pingT)
     clearInterval(this.watchT)
+    clearInterval(this.relayT)
+    this.latest.clear()
     this.heard.clear()
     for (const p of this.peers.values()) p.close()
     this.peers.clear()
