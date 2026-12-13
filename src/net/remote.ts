@@ -6,6 +6,8 @@ import type { Player } from '../player'
 export const SNAP_BYTES = 64
 /** Packet kinds (byte 0). */
 export const PK_CRAFT = 1
+/** The star system (FREE ROAM in space): positions are 10¹⁰ m from the star — float32 lost ~2 km there; float64. */
+export const PK_SYS = 2
 
 const F_BURN = 1, F_DRIFT = 2, F_AIR = 4, F_DEAD = 8, F_CRASH = 16, F_GHOST = 32, F_FIN = 64, F_WAIT = 128
 
@@ -65,6 +67,31 @@ export function readCraft(dv: DataView, off: number): CraftWire {
   }
 }
 
+/** A craft in the star system: its place from the star in float64 (the rest as PK_CRAFT, fewer fields). */
+export function packSys(dv: DataView, off: number, slot: number, race: number, t: number, x: number, y: number, z: number, p: Player): void {
+  dv.setUint8(off, PK_SYS); dv.setUint8(off + 1, slot); dv.setUint16(off + 2, race & 0xffff, true); dv.setFloat32(off + 4, t, true)
+  dv.setFloat64(off + 8, x, true); dv.setFloat64(off + 16, y, true); dv.setFloat64(off + 24, z, true)
+  dv.setFloat32(off + 32, p.vel.x, true); dv.setFloat32(off + 36, p.vel.y, true); dv.setFloat32(off + 40, p.vel.z, true)
+  dv.setFloat32(off + 44, p.heading, true)
+  dv.setInt16(off + 48, Math.round(Math.max(-3.2, Math.min(3.2, p.bank)) * 10000), true)
+  dv.setInt16(off + 50, Math.round(Math.max(-3.2, Math.min(3.2, p.pitch)) * 10000), true)
+  dv.setFloat32(off + 52, p.speed, true)
+  dv.setUint8(off + 56, (p.burning ? F_BURN : 0) | (p.dead ? F_DEAD : 0) | (p.crashing ? F_CRASH : 0))
+  dv.setUint8(off + 57, Math.round(Math.max(0, Math.min(1, p.throttle)) * 255))
+  dv.setUint8(off + 58, Math.round(Math.max(0, Math.min(1, p.boost)) * 255))
+}
+export function readSys(dv: DataView, off: number): CraftWire {
+  return {
+    slot: dv.getUint8(off + 1), race: dv.getUint16(off + 2, true), t: dv.getFloat32(off + 4, true),
+    x: dv.getFloat64(off + 8, true), y: dv.getFloat64(off + 16, true), z: dv.getFloat64(off + 24, true),
+    vx: dv.getFloat32(off + 32, true), vy: dv.getFloat32(off + 36, true), vz: dv.getFloat32(off + 40, true),
+    heading: dv.getFloat32(off + 44, true), bank: dv.getInt16(off + 48, true) / 10000, pitch: dv.getInt16(off + 50, true) / 10000,
+    speed: dv.getFloat32(off + 52, true), flags: dv.getUint8(off + 56), hull: 100,
+    throttle: dv.getUint8(off + 57) / 255, boost: dv.getUint8(off + 58) / 255, drift: 0,
+    passed: 0, next: 0, idx: 0, finishTime: 0,
+  }
+}
+
 const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a }
 
 /** A remote craft's latest state, and the eased correction its puppet still carries. */
@@ -75,6 +102,7 @@ export class NetTrack {
   /** The puppet's offset from where the state says it is (m / rad), easing to zero. */
   private ox = 0; private oy = 0; private oz = 0; private oh = 0
   private placed = false
+  private fx = NaN; private fy = NaN; private fz = NaN
 
   feed(w: CraftWire): void {
     if (this.last && w.race === this.last.race && w.t < this.last.t) return // (out of order: older than what we have)
@@ -85,12 +113,19 @@ export class NetTrack {
 
   /** Drive the puppet to this machine's race time `t` (s, same scale as the sender's). (`sx`, `sz`: this machine's
    *  FREE ROAM world shift, added to the absolute place.) */
-  apply(p: Player, t: number, dt: number, sx = 0, sz = 0): void {
+  apply(p: Player, t: number, dt: number, sx = 0, sz = 0, sy = 0): void {
     const w = this.last
     if (!w) return
+    // (This machine's frame moved — FREE ROAM's world shift, the star system's anchor riding with you: the puppet moves
+    //  with it first, so the easing below sees only the puppet's own motion, not ours.)
+    if (this.placed && !Number.isNaN(this.fx)) {
+      const dx = sx - this.fx, dy = sy - this.fy, dz = sz - this.fz
+      if (dx || dy || dz) { p.pos.x += dx; p.pos.y += dy; p.pos.z += dz; p.prev.x += dx; p.prev.y += dy; p.prev.z += dz }
+    }
+    this.fx = sx; this.fy = sy; this.fz = sz
     // Carried forward along its motion — at most 0.25 s (a longer gap is a stall, not latency).
     const ahead = Math.max(-0.05, Math.min(0.25, t - w.t))
-    const tx = w.x + sx + w.vx * ahead, ty = w.y + w.vy * ahead, tz = w.z + sz + w.vz * ahead
+    const tx = w.x + sx + w.vx * ahead, ty = w.y + sy + w.vy * ahead, tz = w.z + sz + w.vz * ahead
     p.prev.copy(p.pos); p.prevHeading = p.heading; p.prevBank = p.bank; p.prevPitch = p.pitch
     if (!this.placed) { this.placed = true; this.ox = this.oy = this.oz = this.oh = 0; p.prev.set(tx, ty, tz) }
     else {
@@ -114,7 +149,7 @@ export class NetTrack {
     p.dead = !!(w.flags & F_DEAD); p.crashing = !!(w.flags & F_CRASH); p.ghost = w.flags & F_GHOST ? 1 : 0
     p.hull = w.hull; p.throttle = w.throttle; p.boost = w.boost; p.drift = w.drift
   }
-  reset(): void { this.last = null; this.placed = false }
+  reset(): void { this.last = null; this.placed = false; this.fx = this.fy = this.fz = NaN }
   finished(): boolean { return !!this.last && !!(this.last.flags & F_FIN) }
   waiting(): boolean { return !!this.last && !!(this.last.flags & F_WAIT) }
 }

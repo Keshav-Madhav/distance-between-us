@@ -103,7 +103,9 @@ export class Party {
       const b = e?.b ?? new Uint8Array(64)
       b.set(u.subarray(o, o + 64))
       const rec = e ?? { b, x: 0, z: 0, at: 0 }
-      rec.x = dv.getFloat32(o + 8, true); rec.z = dv.getFloat32(o + 16, true); rec.at = performance.now()
+      // (A star-system state carries float64 places from the star — kilometres apart there are all 'near'.)
+      if (u[o] === 1) { rec.x = dv.getFloat32(o + 8, true); rec.z = dv.getFloat32(o + 16, true) } else { rec.x = 0; rec.z = 0 }
+      rec.at = performance.now()
       if (!e) this.latest.set(slot, rec)
     }
   }

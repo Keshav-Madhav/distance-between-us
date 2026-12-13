@@ -74,7 +74,7 @@ import { Debris } from './debris'
 import { Shock } from './shock'
 import { CityMirror } from './cityreflect'
 import { DEFAULT_RULES, getParty, type Lobby, type Party } from './net/party'
-import { NetTrack, packCraft, PK_CRAFT, readCraft, SNAP_BYTES } from './net/remote'
+import { NetTrack, packCraft, packSys, PK_CRAFT, PK_SYS, readCraft, readSys, SNAP_BYTES } from './net/remote'
 import { partyColor, PartyUI } from './partyui'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
@@ -6584,6 +6584,7 @@ function simStep(): void {
 
   } else if (mode === 'free' && system) {
     systemStep()
+    if (net) { netSysPuppets(); netSend() }
   } else if (mode === 'free') {
     if (freeWreckT > 0) {
       // Wrecked: nothing flies until the respawn — only the wreck, tumbling on (src/player.ts crashStep).
@@ -9482,6 +9483,10 @@ function netStartFree(L: Lobby): void {
   $('#over').classList.add('hide')
   if (IN_SYSTEM) startSystem(); else startFree()
   netApply(L)
+  // Side by side, not inside each other (everyone starts at the same spot): 60 m apart on the ground, 500 m in space.
+  const off = (net!.mySlot - (L.grid.length - 1) / 2)
+  if (IN_SYSTEM && system) sysPos.addScaledVector(flight.right, off * 500)
+  else { player.pos.addScaledVector(player.right, off * 60); player.prev.copy(player.pos); if (freeAir) { flight.pos.addScaledVector(flight.right, off * 60); flight.prev.copy(flight.pos) } }
 }
 function netStartRace(L: Lobby): void {
   if (L.mode === 'free') { netStartFree(L); return }
@@ -9575,6 +9580,12 @@ function netSend(): void {
   if (net.host) for (const r of race.racers) if (r.ai && r.gridSlot !== undefined) crafts.push(r)
   const buf = new ArrayBuffer(crafts.length * SNAP_BYTES), dv = new DataView(buf)
   const free = mode !== 'race'
+  if (mode === 'free' && system) {
+    const buf = new ArrayBuffer(SNAP_BYTES)
+    packSys(new DataView(buf), 0, net.mySlot, net.race, netTime(), sysPos.x, sysPos.y, sysPos.z, player)
+    party.sendState(buf)
+    return
+  }
   const t = free ? netTime() : race.state === 'grid' ? -race.countdown : race.clock
   crafts.forEach((r, i) => packCraft(dv, i * SNAP_BYTES, r.gridSlot ?? net!.mySlot, net!.race, t, r.p, r, free ? worldShift.x : 0, free ? worldShift.y : 0))
   party.sendState(buf)
@@ -9586,12 +9597,19 @@ function netPuppets(): void {
   const t = netTime()
   for (const r of race.racers) if (r.net) { r.net.apply(r.p, t, STEP, worldShift.x, worldShift.y); if (r.net.stale()) r.p.pos.y = -1e5 }
 }
+/** The star system together: each friend at the anchor plus their place from yours (the system moves, not the craft). */
+function netSysPuppets(): void {
+  const t = netTime()
+  const ox = ANCHOR.x - sysPos.x, oy = ANCHOR.y - sysPos.y, oz = ANCHOR.z - sysPos.z
+  for (const r of race.racers) if (r.net) { r.net.apply(r.p, t, STEP, ox, oz, oy); if (r.net.stale()) r.p.pos.y = -1e9 }
+}
 function netRecv(buf: ArrayBuffer): void {
   if (!net || dormant || retired) return
   const dv = new DataView(buf)
   for (let o = 0; o + SNAP_BYTES <= buf.byteLength; o += SNAP_BYTES) {
-    if (dv.getUint8(o) !== PK_CRAFT) continue
-    const w = readCraft(dv, o)
+    const kind = dv.getUint8(o)
+    if (kind !== PK_CRAFT && kind !== PK_SYS) continue
+    const w = kind === PK_SYS ? readSys(dv, o) : readCraft(dv, o)
     if (w.race !== (net.race & 0xffff)) continue
     const r = net.bySlot.get(w.slot)
     if (r && r.net) r.net.feed(w)
