@@ -8012,6 +8012,7 @@ function frame(now: number): void {
   scatter.place(renderer)
   if (ruinClr) ruinClr.update(camera.position.x, camera.position.z)
   if (lcFree && LCR.on) lcFree.clr.update(camera.position.x, camera.position.z)
+  { const vc = viewCone(); world.cullCanopy(camera.position, vc[0], vc[1], camera.position.y - groundH(camera.position.x, camera.position.z) > 150 ? -2 : vc[2]) }
   world.placeCanopy(renderer, camera.position)
   pm('world+scatter')
   updateTips(realDt)

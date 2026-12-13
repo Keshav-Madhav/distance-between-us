@@ -474,3 +474,18 @@ by more than 12 (chase slow and fast, two views beside the line).
 | HIGH, M5 (7) | 3.52 ms | 3.45 ms |
 | triangles, LOW / HIGH | 682k / 1,723k | 547k / 1,353k |
 | draws | 120 / 166 | same |
+
+**MONSOON's canopy** (the coordinator's profile: 2,000 crowns × 204 vertices drawn every frame on LOW, the ~70% behind
+and beside the camera too). World.cullCanopy packs the crowns the camera can see — wrapped place within the field's reach
+and inside the view cone, all within 300 m; distance only over 150 m up — to the front each frame, with their placement
+texels (an instanced index, aCanI, instead of gl_InstanceID). Not a shadow caster. Same frozen frame, culled vs all drawn:
+0 pixels differ by more than 12 on MIST RIVER, THUNDERHEAD, FLASH FLOOD (its water mirror) and LOST CITY (chase slow and
+fast, views beside the line).
+
+| at 8 s, same page | all drawn | culled |
+|---|---|---|
+| THUNDERHEAD, LOW SwiftShader (7) | 233.3 ms | 215.6 ms (every pair lower) |
+| FLASH FLOOD, LOW SwiftShader (7) | 347.7 ms | 335.4 ms |
+| THUNDERHEAD, HIGH M5 (7) | 5.28 ms | 4.93 ms |
+| triangles, THUNDERHEAD LOW / HIGH | 1,027k / 4,229k | 941k / 4,051k |
+| draws | equal | equal |

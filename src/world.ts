@@ -2881,11 +2881,14 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
       #ifdef CAN_TEX
       uniform highp sampler2D tCanP;
       #endif
+      attribute float aCanI;
       void main() {
         #ifdef CAN_TEX
         // Placed once this frame (World.placeCanopy): where the crown stands, the ground under it (already sunk
         // when it is being dropped out), how much of it is kept. Out of reach: nothing at all.
-        vec4 P = texelFetch(tCanP, ivec2(gl_InstanceID % 64, gl_InstanceID / 64), 0);
+        // (Its own texel: aCanI, the crown's index — the frame draws only the crowns in view, packed: World.cullCanopy.)
+        int ci = int(aCanI + 0.5);
+        vec4 P = texelFetch(tCanP, ivec2(ci % 64, ci / 64), 0);
         float k = P.w * canClear(P.xz);
         if (k <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vNw = vec3(0.0, 1.0, 0.0); vTint = 0.0; vUp = 0.0; vTrunk = 0.0; return; }
         vec3 o = vec3(P.x, 0.0, P.z);
@@ -3075,6 +3078,11 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   mesh.frustumCulled = false
   mesh.userData.full = geo
   mesh.userData.low = crown(true)
+  // Each crown's index (its placement texel), on both shapes: World.cullCanopy packs the crowns in view to the front.
+  const ci = new THREE.InstancedBufferAttribute(Float32Array.from({ length: count }, (_, j) => j), 1).setUsage(THREE.DynamicDrawUsage)
+  geo.setAttribute('aCanI', ci); (mesh.userData.low as THREE.BufferGeometry).setAttribute('aCanI', ci)
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  mesh.userData.cull = { all: (mesh.instanceMatrix.array as Float32Array).slice(0, i * 16), n: i, tile, ci }
   if (placeSupported()) {
     // The crowns' own places (unwrapped) and heights, for the placement pass.
     const H = Math.ceil(i / 64), d = new Float32Array(64 * H * 4)
@@ -3843,6 +3851,33 @@ export class World {
   cityShrine = 0
   private cityT = -1
   private cityVt: number | undefined
+  /**
+   * MONSOON's canopy: only the crowns the camera can see drawn — each crown's wrapped place within the field's reach and
+   * inside the view cone (`fx, fz, cosHalf`: main.ts viewCone; −2, no cone), all within 300 m, packed to the front with
+   * their placement texels (aCanI). All 2,000 were drawn every frame, the ~70% behind and beside the camera too: on the
+   * weak-GPU stand-in 408k vertices a frame on LOW (the coordinator's profile). (Not a shadow caster: no shadow pass to keep.)
+   */
+  cullCanopy(cam: THREE.Vector3, fx: number, fz: number, cosHalf: number): void {
+    const c = this.canopy, C = c?.userData.cull as { all: Float32Array; n: number; tile: number; ci: THREE.InstancedBufferAttribute } | undefined
+    if (!c || !C || !c.visible) return
+    const M = c.instanceMatrix.array as Float32Array, I = C.ci.array as Float32Array, all = C.all, T = C.tile, R = T * 0.48
+    let k = 0
+    for (let i = 0; i < C.n; i++) {
+      const o = i * 16, ox = all[o + 12], oz = all[o + 14]
+      const x = ox + T * Math.floor((cam.x - ox) / T + 0.5), z = oz + T * Math.floor((cam.z - oz) / T + 0.5)
+      const dx = x - cam.x, dz = z - cam.z, d2 = dx * dx + dz * dz
+      // (Its reach: the crown's lumps spread ~1.3 × its radius.)
+      const r = Math.sqrt(all[o] * all[o] + all[o + 2] * all[o + 2]) * 1.3
+      if (d2 > (R + r) * (R + r)) continue
+      const d = Math.sqrt(d2)
+      if (d > 300 + r && dx * fx + dz * fz < cosHalf * d - r) continue
+      if (k !== i) M.set(all.subarray(o, o + 16), k * 16)
+      I[k++] = i
+    }
+    c.count = k
+    c.instanceMatrix.clearUpdateRanges(); c.instanceMatrix.addUpdateRange(0, k * 16); c.instanceMatrix.needsUpdate = true
+    C.ci.clearUpdateRanges(); C.ci.addUpdateRange(0, k); C.ci.needsUpdate = true
+  }
   /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
   placeCanopy(renderer: THREE.WebGLRenderer, cam: THREE.Vector3): void {
     const c = this.canopy, pass = c?.userData.place as PlacePass | undefined
