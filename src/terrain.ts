@@ -452,7 +452,11 @@ export function ffFreeVeto(x: number, z: number, r: number): boolean {
  *  it, or off); ffLevelG(z), its water held at FF_T. */
 const FF_FREE_FNS = `#ifndef FF_FREE_FNS
 #define FF_FREE_FNS
+#ifdef FREE_OFF
+const float uFfFree = 0.0;
+#else
 uniform float uFfFree;
+#endif
 vec2 ffLocalG(vec2 p) {
   vec2 o = vec2(${(FF_AT[0] + FFR_BOX[0]).toFixed(1)}, ${(FF_AT[1] + FFR_BOX[2]).toFixed(1)}), sz = vec2(${(FFR_BOX[1] - FFR_BOX[0]).toFixed(1)}, ${(FFR_BOX[3] - FFR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${FF_AT[0].toFixed(1)}, ${FF_AT[1].toFixed(1)});
@@ -509,7 +513,11 @@ export function ejFreeVeto(x: number, z: number, r: number): boolean {
 }
 const EJ_FREE_FNS = `#ifndef EJ_FREE_FNS
 #define EJ_FREE_FNS
+#ifdef FREE_OFF
+const float uEjFree = 0.0;
+#else
 uniform float uEjFree;
+#endif
 vec2 ejLocalG(vec2 p) {
   vec2 o = vec2(${(EJ_AT[0] + EJR_BOX[0]).toFixed(1)}, ${(EJ_AT[1] + EJR_BOX[2]).toFixed(1)}), sz = vec2(${(EJR_BOX[1] - EJR_BOX[0]).toFixed(1)}, ${(EJR_BOX[3] - EJR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${EJ_AT[0].toFixed(1)}, ${EJ_AT[1].toFixed(1)});
@@ -731,7 +739,11 @@ export function suFreeVeto(x: number, z: number, r: number): boolean {
  *  the wrap (far off it, or off — its basin's radius there is huge: everything of the basin's is off). */
 const SU_FREE_FNS = `#ifndef SU_FREE_FNS
 #define SU_FREE_FNS
+#ifdef FREE_OFF
+const float uSuFree = 0.0;
+#else
 uniform float uSuFree;
+#endif
 vec2 suLocalG(vec2 p) {
   vec2 o = vec2(${(SU_AT[0] + SUR_BOX[0]).toFixed(1)}, ${(SU_AT[1] + SUR_BOX[2]).toFixed(1)}), sz = vec2(${(SUR_BOX[1] - SUR_BOX[0]).toFixed(1)}, ${(SUR_BOX[3] - SUR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${SU_AT[0].toFixed(1)}, ${SU_AT[1].toFixed(1)});
@@ -805,7 +817,11 @@ export function bvFreeVeto(x: number, z: number, r: number): boolean {
 }
 const BV_FREE_FNS = `#ifndef BV_FREE_FNS
 #define BV_FREE_FNS
+#ifdef FREE_OFF
+const float uBvFree = 0.0;
+#else
 uniform float uBvFree;
+#endif
 vec2 bvLocalG(vec2 p) {
   vec2 o = vec2(${(BV_AT[0] + BVR_BOX[0]).toFixed(1)}, ${(BV_AT[1] + BVR_BOX[2]).toFixed(1)}), sz = vec2(${(BVR_BOX[1] - BVR_BOX[0]).toFixed(1)}, ${(BVR_BOX[3] - BVR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${BV_AT[0].toFixed(1)}, ${BV_AT[1].toFixed(1)});
@@ -860,7 +876,11 @@ export function giFreeVeto(x: number, z: number, r: number): boolean {
 }
 const GI_FREE_FNS = `#ifndef GI_FREE_FNS
 #define GI_FREE_FNS
+#ifdef FREE_OFF
+const float uGiFree = 0.0;
+#else
 uniform float uGiFree;
+#endif
 vec2 giLocalG(vec2 p) {
   vec2 o = vec2(${(GI_AT[0] + GIR_BOX[0]).toFixed(1)}, ${(GI_AT[1] + GIR_BOX[2]).toFixed(1)}), sz = vec2(${(GIR_BOX[1] - GIR_BOX[0]).toFixed(1)}, ${(GIR_BOX[3] - GIR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${GI_AT[0].toFixed(1)}, ${GI_AT[1].toFixed(1)});
@@ -956,7 +976,11 @@ export function biFreeVeto(x: number, z: number, r: number): boolean {
  *  or off). */
 const BI_FREE_FNS = `#ifndef BI_FREE_FNS
 #define BI_FREE_FNS
+#ifdef FREE_OFF
+const float uBiFree = 0.0;
+#else
 uniform float uBiFree;
+#endif
 vec2 biLocalG(vec2 p) {
   vec2 o = vec2(${(BI_AT[0] + BIR_BOX[0]).toFixed(1)}, ${(BI_AT[1] + BIR_BOX[2]).toFixed(1)}), sz = vec2(${(BIR_BOX[1] - BIR_BOX[0]).toFixed(1)}, ${(BIR_BOX[3] - BIR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${BI_AT[0].toFixed(1)}, ${BI_AT[1].toFixed(1)});
@@ -1048,7 +1072,11 @@ export function crFreeVeto(x: number, z: number, r: number): boolean {
 }
 const CR_FREE_FNS = `#ifndef CR_FREE_FNS
 #define CR_FREE_FNS
+#ifdef FREE_OFF
+const float uCrFree = 0.0;
+#else
 uniform float uCrFree;
+#endif
 vec2 crLocalG(vec2 p) {
   vec2 o = vec2(${(CR_AT[0] + CRR_BOX[0]).toFixed(1)}, ${(CR_AT[1] + CRR_BOX[2]).toFixed(1)}), sz = vec2(${(CRR_BOX[1] - CRR_BOX[0]).toFixed(1)}, ${(CRR_BOX[3] - CRR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${CR_AT[0].toFixed(1)}, ${CR_AT[1].toFixed(1)});
@@ -1185,6 +1213,10 @@ function lcH(x: number, z: number, h: number): number {
  *  sunk swamp, the plazas, the pyramids' courts, with their own frame at LC_AT (once in each REBASE of the wrap), on when
  *  LCR.on (and uLcFree) — as CLOUD FOREST's ridge is (CF_AT, 96 km east), this 96 km west. */
 export const LC_FREE = BIOME === 'jungle' && !LOSTC
+/** Any of this page's open-world places (each on in FREE ROAM and HUNT only). */
+export const ANY_FREE = FF_FREE || EJ_FREE || CF_FREE || SU_FREE || BV_FREE || GI_FREE || BI_FREE || CR_FREE || LC_FREE
+/** Every open-world place off (all their uniforms 0): the ground may compile their code out (World.setFreeOff). */
+export const freeAllOff = (): boolean => !(MOUND_U.uCfFree.value || MOUND_U.uLcFree.value || MOUND_U.uFfFree.value || MOUND_U.uBiFree.value || MOUND_U.uEjFree.value || MOUND_U.uSuFree.value || MOUND_U.uBvFree.value || MOUND_U.uCrFree.value || MOUND_U.uGiFree.value)
 export const LC_AT: [number, number] = [-96000, -40000]
 export const LCR = { on: false }
 const LCR_BOX = [-7000, 7000, -4000, 92000]

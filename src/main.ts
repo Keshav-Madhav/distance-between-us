@@ -45,7 +45,7 @@ import { Scatter, SCATTER_SLICES } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
-import { BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, GI_AT, GI_FREE, GIR, giFreeVeto, giLocalPt, CR_FREE, CRR, crFreeVeto, BV_FREE, BVR, bvFreeVeto, SU_FREE, SUR, suFreeVeto, EJ_FREE, EJR, ejFreeVeto, BI_FREE, BIR, biFreeVeto, FF_FREE, FFR, ffFreeVeto, LC_AT, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
+import { ANY_FREE, freeAllOff, BALLOONS, BI, biHalf, biLineX, BLACKI, bvLitK, CF, CF_FREE, cfFreeVeto, cfLocalPt, cfRegNear, CFR, GI_AT, GI_FREE, GIR, giFreeVeto, giLocalPt, CR_FREE, CRR, crFreeVeto, BV_FREE, BVR, bvFreeVeto, SU_FREE, SUR, suFreeVeto, EJ_FREE, EJR, ejFreeVeto, BI_FREE, BIR, biFreeVeto, FF_FREE, FFR, ffFreeVeto, LC_AT, LC_FREE, LCR, lcFreeVeto, crOn, CROSSING, CFOREST, cfTop, EJECTA, FLOOD, FLOOD_T, floodDepth, floodLevel, GI, GIANTS, giLineX, LOSTC, lcCourt, lcInSwamp, MOUND_U, RE, reRunwayX, STORM, SU, SULPH, suLineX, suT } from './terrain'
 import { boughGeometry, crownGeometry, hollowGeometry, hollowNear, layoutGrove, logGeometry, Shafts, trunkGeometry, trunkProf, fallenEndGeometry } from './giants'
 import { BalloonsView, balloonsNear, layoutBalloons } from './balloons'
 import { chimneyField, chimneyGeometry, chimneyProf, SteamColumns } from './fumarole'
@@ -8441,8 +8441,8 @@ function frame(now: number): void {
       if (lcFree) for (const m of lcFree.view.meshes) m.visible = on
     }
   }
-  // (Neither of MONSOON's open-world places on: the ground's code for them compiled out — World.setFreeOff.)
-  if (CF_FREE || LC_FREE) world.setFreeOff(!(CF_FREE && CFR.on) && !(LC_FREE && LCR.on))
+  // (No open-world place on: the ground's code for them compiled out — World.setFreeOff.)
+  if (ANY_FREE) world.setFreeOff(freeAllOff())
   WATER_T.value = time
   world.ground.uTrackOn.value = mode === 'hunt' || mode === 'free' ? 0 : course.def.wear ?? 1
   if (mode === 'free') shards.draw(time)
