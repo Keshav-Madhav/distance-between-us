@@ -77,5 +77,6 @@ if (process.env.FINISH) {
   await A.click('#b-again')
   await Promise.all([A, B].map((p) => p.waitForFunction(`(() => { const g = ${G()}, n = g.netObj(); return n && n.race === 2 && g.raceObj().state === 'racing' })()`, null, { timeout: 60000 })))
   console.log(T(), 'race 2 under way on both:', await B.evaluate(`${G()}.raceObj().racers.map((r) => r.name + '@' + r.gridSlot).join(' ')`))
+  console.log(T(), 'the evening so far (guest sees):', await B.evaluate("JSON.stringify(Object.fromEntries(window.__dbuParty.lobby.members.map((m) => [m.name, window.__dbuParty.lobby.points?.[m.id] ?? 0])))"))
 }
 await Promise.all([ba.close(), bb.close()])

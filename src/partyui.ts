@@ -74,6 +74,8 @@ const CSS = `
 body.party-guest-run #b-again, body.party-guest-run #b-next, body.party-guest-run #p-restart { display: none; }
 body.party-guest-run #over .btns::before { content: 'THE HOST STARTS THE NEXT RACE'; align-self: center; margin-right: 14px; font-size: 11px; letter-spacing: 0.22em; opacity: 0.75; }
 #stand > div.pilot span:first-child { color: var(--c); font-weight: 700; }
+.pt-session { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -2px 0 7px; font-size: 9.5px; letter-spacing: 0.16em; font-weight: 700; }
+.pt-session::before { content: 'TONIGHT'; opacity: 0.55; font-weight: 400; }
 #start small.pt { display: block; font-size: 10px; letter-spacing: 0.2em; font-weight: 400; margin-top: 6px; opacity: 0.85; }
 `
 
@@ -239,7 +241,8 @@ export class PartyUI {
     L.members.forEach((m, i) => {
       const mine = m.id === v.me
       const st = L.state === 'racing' && L.grid.includes(m.id) ? '<i class="tg race">IN PLAY</i>' : m.host ? '' : m.ready ? '<i class="tg">READY</i>' : '<i class="tg no">NOT READY</i>'
-      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">P${i + 1}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}${mine ? ' · YOU' : ''}</small>${st}</div>`)
+      const pts = L.points?.[m.id]
+      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">${pts ? pts + ' PTS' : 'P' + (i + 1)}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}${mine ? ' · YOU' : ''}</small>${st}</div>`)
     })
     const racing = L.mode === 'race'
     for (let i = 0; i < (racing ? aiN : 0); i++) slots.push(`<div class="pt-slot ai"><span class="k">P${slots.length + 1}</span><b>AI · ${esc(v.aiNames[i] ?? 'RIVAL')}</b><small>${['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]}</small></div>`)
@@ -250,6 +253,7 @@ export class PartyUI {
     this.box.classList.toggle('rules', this.rulesOpen && L.members.length + aiN > 6)
     const head = L.mode === 'race' || L.mode === 'duel' ? 'Starting grid' : L.mode === 'hunt' ? 'Pilots' : 'Party'
     this.box.innerHTML = `<div class="pt-head"><span class="sec">${head} · ${L.members.length} / ${R.max}</span><button data-leave="1">${v.role === 'host' ? 'END PARTY' : 'LEAVE'}</button></div>
+      ${L.points && Object.keys(L.points).length ? `<div class="pt-session">${L.members.filter((m) => L.points![m.id]).sort((a, b) => (L.points![b.id] ?? 0) - (L.points![a.id] ?? 0)).slice(0, 4).map((m, i) => `<span style="color:${partyColor(m.slot)}">${i + 1}. ${esc(m.name)} ${L.points![m.id]}</span>`).join('')}</div>` : ''}
       <div class="pt-grid">${slots.join('')}</div>
       <div class="pt-sum"><span>${L.mode === 'hunt' ? `DOGFIGHT · FIRST TO ${R.frags} · MAX ${R.max}` : L.mode === 'free' ? `FREE ROAM · MAX ${R.max}` : `${R.contact === 'bump' ? 'BUMP' : 'GHOSTS'} · ${R.ai === 0 ? 'NO AI' : R.ai < 0 ? 'AI FILL' : R.ai + ' AI'}${R.ai !== 0 ? ' · ' + lv : ''} · MAX ${R.max}`}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
       <div class="pt-rules${this.rulesOpen ? ' on' : ''}">

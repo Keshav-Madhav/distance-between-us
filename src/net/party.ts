@@ -45,6 +45,8 @@ export interface Lobby {
   goAt: number
   /** Grid order (member ids, then AI) for this race. */
   grid: string[]
+  /** The evening's points (member id → points), the host's: 25-18-15-12-10-8-6-4-2-1 among the players each race. */
+  points?: Record<string, number>
 }
 export type Ctl =
   | { t: 'hello'; name: string; ship: number; paint: unknown; ver: number }

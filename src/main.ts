@@ -3992,7 +3992,7 @@ function setPaused(on: boolean): void {
 /** Back to the menu: everything off, the ship idling on the grid. */
 function toTitle(): void {
   // (The host leaving a race for the menu takes the party back to its lobby.)
-  if (party?.role === 'host' && party.lobby && party.lobby.state !== 'lobby') party.set({ state: 'lobby' })
+  if (party?.role === 'host' && party.lobby && party.lobby.state !== 'lobby') { netAward(); party.set({ state: 'lobby' }) }
   if (net) netEnd()
   restoreAfterReplay()
   runId++
@@ -9856,8 +9856,21 @@ function netMenuStart(): void {
   else P.setMe({ ready: !L.members.find((m) => m.id === P.id)?.ready })
 }
 /** Host: line everyone up for a race on this course. */
+const NET_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+let netAwarded = -1
+/** Host: the race just run scores the evening (once): players only, by finishing order (finished first, then by place). */
+function netAward(): void {
+  const P = party, L = P?.lobby
+  if (!P || !L || P.role !== 'host' || !net || mode !== 'race' || netAwarded === net.race || L.mode !== 'race') return
+  netAwarded = net.race
+  const order = [...race.racers].filter((r) => r === race.racers[0] || r.pilot).sort((a, b) => (a.finished !== b.finished ? (a.finished ? -1 : 1) : a.finished ? a.finishTime - b.finishTime : a.place - b.place))
+  const pts = { ...(L.points ?? {}) }
+  order.forEach((r, i) => { const id = r === race.racers[0] ? P.id : r.pilot!; pts[id] = (pts[id] ?? 0) + (NET_POINTS[i] ?? 0) })
+  P.set({ points: pts })
+}
 function netHostStart(courseId: string): void {
   const P = party!, L = P.lobby!
+  netAward()
   // (FREE ROAM and HUNT ride the world's open wrap — a mountain's, ORBIT's or the gorge's page can't hold them: the
   //  world's first open course instead, as offMountain does for a solo start.)
   const def0 = COURSES.find((c) => c.id === courseId)
