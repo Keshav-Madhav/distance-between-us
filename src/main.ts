@@ -134,6 +134,8 @@ let net: { race: number; goAt: number; mySlot: number; bySlot: Map<number, Racer
 let netLobby: Lobby | null = null
 /** Quick chat lines on friends' tags (declared here: the tag loops run before the party block below is reached). */
 const chatTag = new Map<Racer, { text: string; until: number }>()
+/** The dogfight: a friend shot down, till they're back (their marker greys and says DOWN — it read as a live target). */
+const pvpDown = new Map<Racer, number>()
 function swapTo(id: string, go: boolean | string, sunel?: number): void {
   if (swapPending) return
   try { localStorage.setItem('dbu-course', id) } catch { /* blocked */ }
@@ -2236,7 +2238,7 @@ function addTag(r: Racer): void {
   const d = document.createElement('div')
   d.className = 'tag'
   d.style.setProperty('--c', hex(r.color))
-  d.innerHTML = `<span>${r.name}</span><i></i>`
+  d.innerHTML = `<em></em><span>${r.name}</span><i></i>`
   $('#tags').appendChild(d)
   tagEls.push({ r, d })
 }
@@ -4119,7 +4121,11 @@ function warn(big: string, small: string, t = 2, compact = false): void {
   warnEl.classList.toggle('compact', compact)
 }
 let warnDur = 2
-function showCount(t: string): void { countEl.textContent = t; countT = 1; countEl.classList.toggle('go', t === 'GO'); countEl.classList.toggle('word', t.length > 3) }
+function showCount(t: string, sub = ''): void {
+  countEl.textContent = t
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; countEl.appendChild(s) }
+  countT = 1; countEl.classList.toggle('go', t === 'GO'); countEl.classList.toggle('word', t.length > 3)
+}
 function pop(text: string, cls = '', key = ''): void {
   const box = $('#pops')
   // (A keyed line replaces its last one — at Mach 10 a gate every ~1.3 s, and GATE 6/17 stacked half over a fading
@@ -4161,18 +4167,22 @@ function tiedOf(r: (typeof race.racers)[number]): boolean {
 let resultsOpen = false, resHtml = ''
 function renderResults(): void {
   const rows = [...race.racers].sort((a, b) => a.place - b.place)
+  // (A party race: what each player earned, and the evening's totals under the table — the UI critic: 4th behind two
+  //  rivals quietly scored 2nd-place points, and nothing said so.)
+  const pts = net && party?.lobby?.mode === 'race' ? netRacePoints() : null
   // (The winner's time, and everyone else's gap to it: who was close reads at a glance — the designer's pass. Your own
   //  time is in the strip above.)
   const win = rows[0]
   // Everyone (the player asked why not). A big field goes in two columns side by side: 1-10 | 11-20.
   const cells = (r: (typeof rows)[number] | undefined) => !r ? '<td></td><td></td><td></td>'
-    : `<td class="${r === race.racers[0] ? 'me' : ''}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}"${r.pilot ? ` style="color:${hex(r.color)};font-weight:700"` : ''}>${r.name}</td><td class="${r === race.racers[0] ? 'me' : ''}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : r === win || !win?.finished ? fmtLap(r.finishTime) : `<span class="gp">+${(r.finishTime - win.finishTime).toFixed(3)}</span>`) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
+    : `<td class="${r === race.racers[0] ? 'me' : ''}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}"${r.pilot ? ` style="color:${hex(r.color)};font-weight:700"` : ''}>${r.name}${pts?.has(r) ? `<b class="pts">+${pts.get(r)}</b>` : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : r === win || !win?.finished ? fmtLap(r.finishTime) : `<span class="gp">+${(r.finishTime - win.finishTime).toFixed(3)}</span>`) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
   let html = ''
   if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r === race.racers[0] ? 'me' : ''}">${cells(r)}</tr>` })
   else {
     const half = Math.ceil(rows.length / 2)
     for (let i = 0; i < half; i++) html += `<tr>${cells(rows[i])}<td class="sep"></td>${cells(rows[i + half])}</tr>`
   }
+  if (pts) html += netTonightRow(rows.length <= 10 ? 3 : 7, pts)
   $('#res').classList.toggle('two', rows.length > 10)
   if (html !== resHtml) { resHtml = html; $('#res').innerHTML = html }
 }
@@ -4756,6 +4766,7 @@ function showResults(): void {
   renderResults()
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || buriedMe || inputRec.length < 3
   $('#b-again').textContent = 'RACE AGAIN'; ($('#b-next') as HTMLElement).hidden = false; $('#over').classList.remove('huntover')
+  $('#b-menu').textContent = 'MENU'; delete ($('#over .btns') as HTMLElement).dataset.pt
   // (H goes to the menu where this page can't hold a hunt — a mountain's, ORBIT's, an air race's: said so.)
   $('#over .go').innerHTML = `<span class="kc">R</span>RACE AGAIN <span class="kc">H</span>${course.def.mountain || IN_SYSTEM || race.isAir ? 'MENU' : 'HUNT'} <span class="kc">ESC</span>${buriedMe ? 'WATCH' : 'KEEP FLYING'}`
   // (RE-ENTRY: the card docked right — the rest camera's slow arc round your craft on the runway is the payoff, and the
@@ -4777,6 +4788,7 @@ function showHuntOver(won = false): void {
   $('#over .go').innerHTML = '<span class="kc">R</span>HUNT AGAIN <span class="kc">ENTER</span>RACE'
   // (Its own buttons: RACE AGAIN restarted the hunt and NEXT COURSE left it for a race elsewhere — the bug hunt.)
   $('#b-again').textContent = 'HUNT AGAIN'; ($('#b-next') as HTMLElement).hidden = true; $('#over').classList.add('huntover')
+  $('#b-menu').textContent = 'MENU'; delete ($('#over .btns') as HTMLElement).dataset.pt
   $('#over').classList.remove('hide')
 }
 
@@ -8678,9 +8690,12 @@ function friendTags(): void {
     if (!r.net || !race.racers.includes(r) || r.net.stale()) { d.style.display = 'none'; continue }
     if (d.dataset.n !== r.name) { d.dataset.n = r.name; d.style.setProperty('--c', hex(r.color)); d.classList.add('pilot') }
     const dist = r.p.pos.distanceTo(camera.position)
-    const label = `${tagName(r)} · ${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
+    const down = (pvpDown.get(r) ?? 0) > performance.now()
+    const label = down ? `${tagName(r)} · DOWN` : `${tagName(r)} · ${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
+    d.classList.toggle('down', down)
     const sp = d.querySelector('span')!
     if (sp.textContent !== label) sp.textContent = label
+    setTagChat(d, tagChat(r))
     project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
     let x = proj.x, y = proj.y
     // (Behind the camera: projected through it, so mirrored — flipped and pushed to the edge.)
@@ -8872,7 +8887,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         // (One at a time: the last one goes, or P8 → P7 and P7 → P8 stacked as half-faded ghosts.)
         document.querySelectorAll('#pops .posmsg').forEach((e) => e.remove())
         // (Said as where you are now — "P2 → P1" read backwards at a glance beside the POS box: the UI critic.)
-        pop(myShown < lastPlace ? `▲ UP TO P${myShown}` : `▼ DOWN TO P${myShown}`, `posmsg ${myShown < lastPlace ? 'up' : 'down'}`); if (myShown < lastPlace) sound.chime(1, false)
+        // (With a subject: under a friend's chat line "▲ UP TO P1" read as theirs — the UI critic, round 2.)
+        pop(myShown < lastPlace ? `▲ YOU'RE UP TO P${myShown}` : `▼ YOU'RE DOWN TO P${myShown}`, `posmsg ${myShown < lastPlace ? 'up' : 'down'}`); if (myShown < lastPlace) sound.chime(1, false)
         const box = $('#r-pos').parentElement!
         box.classList.remove('gain', 'lose'); void box.offsetWidth; box.classList.add(myShown < lastPlace ? 'gain' : 'lose')
         lastPlace = myShown; posHold = 0
@@ -8913,9 +8929,11 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (The standings' own divisor: below ~Mach 2.3 the two read the same gap up to 2.7× apart.)
       const sec = (a: Racer, b: Racer) => ((race.progress(a) - race.progress(b)) / Math.max(800, player.speed)).toFixed(2)
       // (A rival already finished: its progress is a finisher's sort key, not a distance — "+105578565.55".)
-      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">▲ ${ahead.name} ${ahead.finished ? 'FINISHED' : '+' + Math.abs(+sec(ahead, me)).toFixed(2)}</span>` : '')
+      // (In words, no signs: "▼ KESHAV −0.01" beside the board's "KESHAV +0.01" was one gap with two signs, and ▲ ▼ in
+      //  salmon also mean a place won or lost — the UI critic, round 2.)
+      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">${ahead.name} ${ahead.finished ? 'FINISHED' : Math.abs(+sec(ahead, me)).toFixed(2) + ' AHEAD'}</span>` : '')
       // (AVALANCHE: a buried rival behind you is out — its sort key is no distance either.)
-      setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">▼ ${behind.name} −${Math.abs(+sec(me, behind)).toFixed(2)}</span>` : '')
+      setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">${behind.name} ${Math.abs(+sec(me, behind)).toFixed(2)} BEHIND</span>` : '')
     }
     // Section banners as you enter each (course 2), and a warning ~3 s before a hairpin.
     const kmIn = course.pz[me.idx] / 1000
@@ -8980,6 +8998,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (A party borrows racers: the tag follows whoever flies it — a friend's name, bolder, and seen from further.)
       const nm = r.pilot ? tagName(r) : r.name
       if (d.dataset.n !== nm) { d.dataset.n = nm; d.querySelector('span')!.textContent = nm; d.style.setProperty('--c', hex(r.color)); d.classList.toggle('pilot', !!r.pilot) }
+      setTagChat(d, r.pilot ? tagChat(r) : '')
       const dist = r.p.pos.distanceTo(camera.position)
       project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
       const on = !r.p.dead && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < (r.pilot ? 12000 : 4000)
@@ -9854,8 +9873,8 @@ function netStartLabel(): boolean {
   const go = L.mode === 'free' ? 'FLY TOGETHER' : L.mode === 'duel' ? 'START DUEL' : L.mode === 'hunt' ? 'START DOGFIGHT' : 'START RACE'
   const waiting = L.members.filter((m) => !m.host && !m.ready).map((m) => m.name)
   const hostName = L.members.find((m) => m.host)?.name ?? 'THE HOST'
-  if (party!.role === 'host') $('#start').innerHTML = busy || (L.members.length < 2 ? `${go}<small class="pt">WAITING FOR PLAYERS TO JOIN</small>` : waiting.length ? `${go}<small class="pt">${waiting.length > 2 ? waiting.length + ' NOT READY' : 'WAITING FOR ' + waiting.join(', ')} · START ANYWAY</small>` : `${go}<small class="pt">EVERYONE READY</small>`)
-  else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR ${hostName}</small>` : `READY UP<small class="pt">${hostName} STARTS WHEN READY</small>`)
+  if (party!.role === 'host') $('#start').innerHTML = busy || (L.members.length < 2 ? `${go}<small class="pt">WAITING FOR PLAYERS TO JOIN</small>` : waiting.length ? `${go}<small class="pt">${waiting.length > 1 ? waiting.length + ' NOT READY' : 'WAITING FOR ' + waiting[0]}<br>PRESS TO START ANYWAY</small>` : `${go}<small class="pt">EVERYONE READY</small>`)
+  else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR ${hostName}</small>` : `READY UP<small class="pt">${hostName} STARTS THE RACE</small>`)
   return true
 }
 function netMenuStart(): void {
@@ -9873,10 +9892,23 @@ function netAward(): void {
   const P = party, L = P?.lobby
   if (!P || !L || P.role !== 'host' || !net || mode !== 'race' || netAwarded === net.race || L.mode !== 'race') return
   netAwarded = net.race
-  const order = [...race.racers].filter((r) => r === race.racers[0] || r.pilot).sort((a, b) => (a.finished !== b.finished ? (a.finished ? -1 : 1) : a.finished ? a.finishTime - b.finishTime : a.place - b.place))
   const pts = { ...(L.points ?? {}) }
-  order.forEach((r, i) => { const id = r === race.racers[0] ? P.id : r.pilot!; pts[id] = (pts[id] ?? 0) + (NET_POINTS[i] ?? 0) })
-  P.set({ points: pts })
+  for (const [r, k] of netRacePoints()) { const id = r === race.racers[0] ? P.id : r.pilot!; pts[id] = (pts[id] ?? 0) + k }
+  P.set({ points: pts, raced: (L.raced ?? 0) + 1, scored: net.race })
+}
+/** This party race's points, players only: the finishers by time, then the rest by place (provisional till all are in). */
+function netRacePoints(): Map<(typeof race.racers)[number], number> {
+  const order = [...race.racers].filter((r) => r === race.racers[0] || r.pilot).sort((a, b) => (a.finished !== b.finished ? (a.finished ? -1 : 1) : a.finished ? a.finishTime - b.finishTime : a.place - b.place))
+  return new Map(order.map((r, i) => [r, NET_POINTS[i] ?? 0]))
+}
+/** The results' TONIGHT line: everyone's total with this race in (if the host hasn't banked it yet). */
+function netTonightRow(cols: number, pts: Map<(typeof race.racers)[number], number>): string {
+  const L = party?.lobby
+  if (!L || !net) return ''
+  const banked = L.scored === net.race
+  const tot = L.members.map((m) => { const rr = m.id === party!.id ? race.racers[0] : race.racers.find((x) => x.pilot === m.id); return { m, t: (L.points?.[m.id] ?? 0) + (!banked && rr ? pts.get(rr) ?? 0 : 0) } }).sort((a, b) => b.t - a.t)
+  const n = (L.raced ?? 0) + (banked ? 0 : 1)
+  return `<tr class="tonight"><td colspan="${cols}">TONIGHT · AFTER ${n} RACE${n === 1 ? '' : 'S'} — ${tot.slice(0, 6).map((x, i) => `${i + 1} <b style="color:${partyColor(x.m.slot)}">${x.m.name}</b> ${x.t}`).join(' · ')}</td></tr>`
 }
 function netHostStart(courseId: string): void {
   const P = party!, L = P.lobby!
@@ -9934,7 +9966,9 @@ function netStartRace(L: Lobby): void {
   requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant')))
   race.countdown = Math.max(0.3, (L.goAt - party!.now()) / 1000)
   // (A party's countdown runs ~4.6 s from the start: its first second and a half said nothing before 3 — the UI critic.)
-  if (race.countdown > 3.4) showCount(`${race.racers.length} ON THE GRID · GET READY`)
+  // (Who's on it, players and rivals apart: "4 ON THE GRID" in a race set to no AI read as a bug — the UI critic.)
+  const nP = race.racers.filter((r) => r === race.racers[0] || r.pilot).length, nA = race.racers.length - nP
+  if (race.countdown > 3.4) showCount('GET READY', `${nP} PLAYER${nP === 1 ? '' : 'S'}${nA ? ` + ${nA} RIVAL${nA === 1 ? '' : 'S'}` : ''}`)
 }
 /** Line the field up from the lobby: me, the other players as puppets, the AI (puppets too on a guest). */
 function netApply(L: Lobby): void {
@@ -10053,7 +10087,7 @@ function netSync(): void {
   if (!party || dormant || retired) return
   const P = party, L = P.lobby
   partyUI?.update({
-    role: P.role, me: P.id, lobby: L, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
+    role: P.role, me: P.id, name: P.me.name, lobby: L, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
     field: fieldOf(L?.course ?? course.def.id), aiNames: (race.all.length ? race.all : race.racers).slice(1).map((r) => netOrig.get(r)?.name ?? r.name),
     shipName: (n) => MODELS[n] ?? '?',
     courseName: (id) => COURSES.find((c) => c.id === id)?.name ?? id.toUpperCase(),
@@ -10108,11 +10142,17 @@ function netSync(): void {
   if (L.state === 'lobby' && net && mode !== 'title' && P.role === 'guest') toTitle()
   // Results in a party: the buttons say they take everyone.
   if (overlay && !$('#over').classList.contains('hide')) {
-    const again = L.mode === 'hunt' ? 'REMATCH · ALL' : 'RACE AGAIN · ALL'
-    if ($('#b-again').textContent !== again) {
-      $('#b-again').textContent = again; $('#b-next').textContent = 'NEXT COURSE · ALL'; $('#b-menu').textContent = P.role === 'host' ? 'BACK TO LOBBY' : 'LOBBY'
-      // (A guest's keys start nothing: only ESC is theirs.)
-      $('#over .go').innerHTML = P.role === 'host' ? `<span class="kc">R</span>${again} <span class="kc">ESC</span>KEEP FLYING` : '<span class="kc">ESC</span>KEEP FLYING'
+    // (Plain names — "· ALL" was cryptic; the line under them says everyone comes. A guest's footer names the host,
+    //  centred — "THE HOST STARTS…" sat off to the left: the UI critic, round 2. And GG is a key away.)
+    const again = L.mode === 'hunt' ? 'REMATCH' : 'RACE AGAIN'
+    const hostName = L.members.find((m) => m.host)?.name ?? 'THE HOST'
+    const btns = $('#over .btns') as HTMLElement
+    if (btns.dataset.host !== hostName) btns.dataset.host = hostName
+    // (Keyed on its own mark: the party's RACE AGAIN is the solo label too, so the text can't tell them apart.)
+    if (btns.dataset.pt !== again) {
+      btns.dataset.pt = again
+      $('#b-again').textContent = again; $('#b-next').textContent = 'NEXT COURSE'; $('#b-menu').textContent = 'BACK TO LOBBY'
+      $('#over .go').innerHTML = P.role === 'host' ? `<span class="kc">R</span>${again} · EVERYONE COMES <span class="kc">1</span>GG <span class="kc">ESC</span>KEEP FLYING` : '<span class="kc">1</span>GG <span class="kc">ESC</span>KEEP FLYING'
     }
   }
   // Mid-race: a player who left — their craft goes (no frozen puppet on the line).
@@ -10176,6 +10216,7 @@ function pvpDied(): void {
 }
 function pvpKill(killer: number, victim: number): void {
   pvpDeaths.set(victim, (pvpDeaths.get(victim) ?? 0) + 1)
+  { const vr = net!.bySlot.get(victim); if (vr && victim !== net!.mySlot) pvpDown.set(vr, performance.now() + 3200) }
   if (killer >= 0 && killer !== victim) pvpKills.set(killer, (pvpKills.get(killer) ?? 0) + 1)
   const me = net!.mySlot
   const nm = (s: number) => (s === me ? 'YOU' : pvpName(s))
@@ -10256,7 +10297,7 @@ function pvpEnd(winner: number): void {
   $('#res').innerHTML = rows.map((x, i) => `<tr${x.s === net!.mySlot ? ' class="me"' : ''}><td>${i + 1}</td><td style="color:${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)};font-weight:700">${pvpName(x.s)}</td><td>${x.k} KILLS · ${x.d} DEATHS</td></tr>`).join('')
   resultsOpen = false
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = true
-  $('#b-again').textContent = 'REMATCH'; ($('#b-next') as HTMLElement).hidden = true
+  $('#b-again').textContent = 'REMATCH'; ($('#b-next') as HTMLElement).hidden = true; delete ($('#over .btns') as HTMLElement).dataset.pt
   $('#over').classList.add('huntover'); $('#over').classList.remove('hide')
   sound.fanfare(won)
 }
@@ -10291,8 +10332,18 @@ function netStartHunt(L: Lobby): void {
 const CHAT = ['GG', 'NICE ONE', 'WAIT UP', 'CATCH ME']
 /** A racer's tag text: its name, and a quick-chat line for 3 s. */
 function tagName(r: Racer): string {
-  if (r.net?.stale()) return `${r.name} · LOST SIGNAL`
-  const c = chatTag.get(r); return c && performance.now() < c.until ? `${r.name} · ${c.text}` : r.name
+  return r.net?.stale() ? `${r.name} · LOST SIGNAL` : r.name
+}
+/** A friend's quick-chat line, 3 s: its own bubble over their tag ("· GG" after the name read as a stat — the UI critic). */
+function tagChat(r: Racer): string {
+  const c = chatTag.get(r); return c && performance.now() < c.until ? c.text : ''
+}
+/** A tag's chat bubble, written only when it changes. */
+function setTagChat(d: HTMLElement, t: string): void {
+  if (d.dataset.ch === t) return
+  d.dataset.ch = t
+  d.querySelector('em')!.textContent = t
+  d.classList.toggle('chat', !!t)
 }
 let chatAt = 0
 function netChat(i: number): void {
@@ -10307,7 +10358,7 @@ function chatShow(id: string, i: number): void {
   if (!m || !CHAT[i]) return
   const who = id === party!.id ? 'YOU' : m.name
   if (mode === 'title') partyUI?.notice(`${who}: ${CHAT[i]}`)
-  else pop(`${who}  ·  ${CHAT[i]}`, 'chatmsg')
+  else { pop(`${who}: ${CHAT[i]}`, 'chatmsg'); const d = $('#pops').firstElementChild as HTMLElement | null; if (d) d.style.setProperty('--c', partyColor(m.slot)) }
   // On their ship's tag, 3 s (racers borrowed for the party carry the pilot's id).
   const r = race.racers.find((x) => x.pilot === id)
   if (r) chatTag.set(r, { text: CHAT[i], until: performance.now() + 3000 })

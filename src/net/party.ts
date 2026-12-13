@@ -47,6 +47,10 @@ export interface Lobby {
   grid: string[]
   /** The evening's points (member id → points), the host's: 25-18-15-12-10-8-6-4-2-1 among the players each race. */
   points?: Record<string, number>
+  /** How many races have scored tonight. */
+  raced?: number
+  /** The race (Net.race) last banked into `points` — the results add the current one only if it isn't yet. */
+  scored?: number
 }
 export type Ctl =
   | { t: 'hello'; name: string; ship: number; paint: unknown; ver: number }

@@ -4,8 +4,21 @@
 import type { Note } from './net/finder'
 import type { Lobby, Rules } from './net/party'
 
-export const PARTY_COLS = ['#ff6a1a', '#3fd0ff', '#b6ff3a', '#c77dff', '#ffd23f', '#ff4d8d', '#4dffd2', '#f4ece4', '#ff9d5c', '#7aa8ff', '#e6ff6b', '#ff7ad9', '#62f0a8', '#ffb3a1', '#a0ffe9', '#d9b3ff']
+// (No orange: it is the interface's accent and "you" — a host in it read as the accent: the UI critic, round 2.)
+export const PARTY_COLS = ['#3fd0ff', '#b6ff3a', '#c77dff', '#ffd23f', '#ff4d8d', '#4dffd2', '#7aa8ff', '#f4ece4', '#e6ff6b', '#ff7ad9', '#62f0a8', '#a0ffe9', '#d9b3ff', '#ffe9a0', '#9df2ff', '#ff9ec4']
 export const partyColor = (slot: number) => PARTY_COLS[slot % PARTY_COLS.length]
+
+/** The evening so far, one line that fits any party size: "TONIGHT · 2 RACES · MAYA LEADS" (or "… · MAYA AND KESHAV TIED"). */
+export function tonight(L: Lobby): string {
+  const P = L.points
+  if (!P || !L.raced) return ''
+  const ms = L.members.filter((m) => P[m.id]).sort((a, b) => (P[b.id] ?? 0) - (P[a.id] ?? 0))
+  if (!ms.length) return ''
+  const top = P[ms[0].id], tied = ms.filter((m) => P[m.id] === top)
+  const nm = (m: { name: string; slot: number }) => `<b style="color:${partyColor(m.slot)}">${esc(m.name)}</b>`
+  const who = tied.length === 1 ? `${nm(ms[0])} LEADS` : tied.length === 2 ? `${nm(tied[0])} AND ${nm(tied[1])} TIED` : `${tied.length} TIED`
+  return `<span>TONIGHT · ${L.raced} RACE${L.raced === 1 ? '' : 'S'} ·</span> ${who}`
+}
 
 const CSS = `
 #pt-btn { position: relative; }
@@ -35,9 +48,9 @@ const CSS = `
 .pt-dog { display: none !important; }
 #title.inparty.hunt .pt-dog { display: block !important; }
 #pt-btn.near i { min-width: 8px; width: 8px; height: 8px; padding: 0; border-radius: 50%; font-size: 0; vertical-align: middle; animation: ptpulse 1.6s ease-in-out infinite; }
-.pt-slot .tg { position: absolute; right: 7px; bottom: 5px; font-size: 8.5px; letter-spacing: 0.16em; font-weight: 700; color: #7dff9a; }
-.pt-slot .tg.no { color: #f2e6dc; opacity: 0.45; font-weight: 400; }
-.pt-slot .tg.race { color: #ffb070; }
+.pt-slot .tg { position: absolute; right: 6px; bottom: 5px; font-size: 8.5px; letter-spacing: 0.16em; font-weight: 700; font-style: normal; color: #7dff9a; background: rgba(125,255,154,0.13); padding: 1px 5px; }
+.pt-slot .tg.no { color: #ffc24a; background: rgba(255,194,74,0.14); }
+.pt-slot .tg.race { color: #ffb070; background: rgba(255,176,112,0.12); }
 .pt-slot .hst { margin-left: 6px; font-size: 8.5px; letter-spacing: 0.18em; color: var(--hot); font-weight: 700; vertical-align: 1px; }
 .pt-rule.off { opacity: 0.35; pointer-events: none; }
 .pt-rule.hint { display: block; font-size: 9.5px; letter-spacing: 0.12em; opacity: 0.6; line-height: 1.5; margin-top: 2px; }
@@ -53,7 +66,8 @@ const CSS = `
 .pt-slot:nth-child(even) { transform: translateY(22px); }
 .pt-slot .k { position: absolute; right: 7px; top: 5px; font-size: 9px; opacity: 0.5; letter-spacing: 0.1em; }
 .pt-slot b { display: block; font-size: 12px; letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
-.pt-slot small { font-size: 9px; letter-spacing: 0.16em; opacity: 0.65; }
+.pt-slot small { display: block; max-width: calc(100% - 76px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; letter-spacing: 0.16em; opacity: 0.65; }
+.pt-slot.open small, .pt-slot.ai small { max-width: none; }
 .pt-slot .lt { position: absolute; right: 8px; bottom: 7px; width: 8px; height: 8px; border-radius: 50%; background: #7dff9a; box-shadow: 0 0 8px #7dff9a; }
 .pt-slot .lt.no { background: #555; box-shadow: none; }
 .pt-slot.open { border-style: dashed; border-top-width: 1px; opacity: 0.45; }
@@ -69,13 +83,26 @@ const CSS = `
 .pt-seg button { flex: 1; height: 26px !important; padding: 0 2px !important; border: 0 !important; background: transparent; font-size: 10.5px !important; letter-spacing: 0.12em !important; }
 .pt-seg button.on { background: var(--hot); color: #1b0f08; font-weight: 700; }
 #title.party-guest .pt-seg { pointer-events: none; }
-#tags .tag.pilot span { font-weight: 700; color: #fff; text-shadow: 0 0 10px var(--c), 0 1px 2px #000; }
-.pt-rules.on ~ .pt-grid, #pt-grid-box.rules .pt-grid { display: none; }
+/* A friend's tag: their own colour on a plate (white with a glow, it vanished on a white hull, and the rivals were the
+   coloured ones — the UI critic, round 2); chat a bubble above it. */
+#tags .tag.pilot span { font-weight: 700; font-size: 10px; color: var(--c); background: rgba(8,5,4,0.72); padding: 2px 7px; text-shadow: none; }
+#tags .tag em { display: none; }
+#tags .tag.down span { color: #9a918a; } #tags .tag.down i { border-top-color: #6d6560; filter: none; }
+#tags .tag.chat em { display: table; margin: 0 auto 4px; padding: 3px 9px; font-style: normal; font-size: 15px; font-weight: 800; letter-spacing: 0.14em; color: #0b0d10; background: var(--c); animation: ptchat 0.25s ease-out; }
+@keyframes ptchat { from { transform: scale(0.6); opacity: 0; } }
+.pt-rules.on ~ .pt-grid, #pt-grid-box.rules .pt-grid, #pt-grid-box.rules .pt-session { display: none; }
+.pt-roster { display: none; padding: 8px 10px; background: rgba(8,5,4,0.5); font-size: 10px; letter-spacing: 0.18em; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pt-grid-box.rules .pt-roster { display: block; }
 body.party-guest-run #b-again, body.party-guest-run #b-next, body.party-guest-run #p-restart { display: none; }
-body.party-guest-run #over .btns::before { content: 'THE HOST STARTS THE NEXT RACE'; align-self: center; margin-right: 14px; font-size: 11px; letter-spacing: 0.22em; opacity: 0.75; }
+body.party-guest-run #over .btns { display: flex; justify-content: center; align-items: center; gap: 16px; }
+body.party-guest-run #over .btns::before { content: attr(data-host) ' PICKS WHAT’S NEXT'; font-size: 11px; letter-spacing: 0.22em; opacity: 0.75; }
 #stand > div.pilot span:first-child { color: var(--c); font-weight: 700; }
 .pt-session { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -2px 0 7px; font-size: 9.5px; letter-spacing: 0.16em; font-weight: 700; }
-.pt-session::before { content: 'TONIGHT'; opacity: 0.55; font-weight: 400; }
+.pt-showas { display: flex; align-items: center; gap: 8px; }
+.pt-showas b { color: var(--hot); letter-spacing: 0.14em; }
+.pt-showas button { height: 22px !important; padding: 0 8px !important; font-size: 9px !important; margin-left: auto !important; }
+.pt-showas input { width: 110px; background: rgba(0,0,0,0.5); border: 1px solid var(--hot); color: var(--ink); font: inherit; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; padding: 1px 4px; }
+.pt-session span { opacity: 0.55; font-weight: 400; }
 #start small.pt { display: block; font-size: 10px; letter-spacing: 0.2em; font-weight: 400; margin-top: 6px; opacity: 0.85; }
 `
 
@@ -86,6 +113,8 @@ export const MAXES = [4, 8, 16, 32, 64] as const
 export interface PartyView {
   role: 'none' | 'host' | 'guest'
   me: string
+  /** The name friends see. */
+  name: string
   lobby: Lobby | null
   notes: Note[]
   links: number
@@ -147,6 +176,7 @@ export class PartyUI {
       if (b.dataset.j) { a.join(b.dataset.j); this.drawer.classList.remove('on') }
       else if (b.dataset.h) { a.host(); this.drawer.classList.remove('on') }
       else if (b.dataset.close) this.drawer.classList.remove('on')
+      else if (b.dataset.rename) { const sp = this.drawer.querySelector('.pt-myname'); if (sp && !this.editing) this.editName(sp as HTMLElement) }
     }
     this.box.onclick = (e) => {
       const t = e.target as HTMLElement
@@ -221,12 +251,14 @@ export class PartyUI {
       }
     } else if (this.cardFor !== '!notice') this.card.classList.remove('on')
     // The drawer: parties here, or host one.
-    if (this.drawer.classList.contains('on')) {
+    if (this.drawer.classList.contains('on') && !this.editing) {
       let h = `<div class="pt-head" style="margin-top:0"><span class="sec">Parties on your network</span><button data-close="1">✕</button></div>`
       if (L) h += `<div class="msg">You're in ${esc(L.members.find((m) => m.host)?.name ?? '')}'s party — ${L.members.length} player${L.members.length === 1 ? '' : 's'}. It's on the right.<br/>Quick chat any time: 1 GG · 2 NICE ONE · 3 WAIT UP · 4 CATCH ME.</div>`
       else {
         for (const x of v.notes) h += `<div class="row"><div>${esc(x.name)}<small>${esc(modeName(x.mode))} · ${esc(v.courseName(x.course))} · ${x.players}/${x.max}${x.state === 'racing' ? ' · IN PLAY' : ''}</small></div><button class="pt-go" data-j="${esc(x.id)}">JOIN</button></div>`
         if (!v.notes.length) h += `<div class="msg${v.looking || !v.links ? ' pt-searching' : ''}">${v.looking || !v.links ? 'Searching your Wi-Fi for parties…' : 'No one is hosting on this Wi-Fi yet. Host one and anyone on the same network sees it here, and joins with one click.'}</div>`
+        // (Who you'll be to the others, before you host or join — the UI critic, round 2.)
+        h += `<div class="msg pt-showas">Friends see you as <span class="pt-myname"><b>${esc(v.name)}</b></span><button data-rename="1">CHANGE</button></div>`
         h += `<div class="bt" style="grid-column:auto"><button class="pt-go" data-h="1">HOST A PARTY</button></div>`
       }
       if (v.error) h += `<div class="msg err">${esc(v.error)}</div>`
@@ -238,29 +270,33 @@ export class PartyUI {
     const R = L.rules
     const aiN = L.grid.length ? L.grid.filter((g) => g.startsWith('ai:')).length : Math.max(0, Math.min(R.ai < 0 ? v.field - L.members.length : R.ai, v.field - L.members.length))
     const slots: string[] = []
+    // (Grid positions only mean something on a grid: free roam and the dogfight have none — the UI critic.)
+    const gridded = L.mode === 'race' || L.mode === 'duel'
     L.members.forEach((m, i) => {
       const mine = m.id === v.me
       const st = L.state === 'racing' && L.grid.includes(m.id) ? '<i class="tg race">IN PLAY</i>' : m.host ? '' : m.ready ? '<i class="tg">READY</i>' : '<i class="tg no">NOT READY</i>'
       const pts = L.points?.[m.id]
-      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">${pts ? pts + ' PTS' : 'P' + (i + 1)}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}${mine ? ' · YOU' : ''}</small>${st}</div>`)
+      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">${pts ? pts + ' PTS' : gridded ? 'P' + (i + 1) : ''}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}${mine ? ' · YOU' : ''}</small>${st}</div>`)
     })
     const racing = L.mode === 'race'
     for (let i = 0; i < (racing ? aiN : 0); i++) slots.push(`<div class="pt-slot ai"><span class="k">P${slots.length + 1}</span><b>AI · ${esc(v.aiNames[i] ?? 'RIVAL')}</b><small>${['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]}</small></div>`)
     const open = Math.max(0, Math.min(v.field, R.max) - slots.length)
-    for (let i = 0; i < Math.min(open, slots.length % 2 ? 3 : 2); i++) slots.push(`<div class="pt-slot open"><span class="k">P${slots.length + 1}</span><b>OPEN</b></div>`)
+    for (let i = 0; i < Math.min(open, slots.length % 2 ? 3 : 2); i++) slots.push(`<div class="pt-slot open"><span class="k">${gridded ? 'P' + (slots.length + 1) : ''}</span><b>OPEN</b></div>`)
     const seg = (k: keyof Rules, opts: readonly (string | number)[], labels: string[]) => `<div class="pt-seg">${opts.map((o, i) => `<button data-k="${k}" data-v="${o}" class="${R[k] === o ? 'on' : ''}">${labels[i]}</button>`).join('')}</div>`
     const lv = ['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]
-    this.box.classList.toggle('rules', this.rulesOpen && L.members.length + aiN > 6)
-    const head = L.mode === 'race' || L.mode === 'duel' ? 'Starting grid' : L.mode === 'hunt' ? 'Pilots' : 'Party'
+    // (Open, the rules fold the grid to a line: under it the panel ran into the ship picker's ▶ and PAINT — the UI critic.)
+    this.box.classList.toggle('rules', this.rulesOpen)
+    const head = L.mode === 'race' || L.mode === 'duel' ? 'Starting grid' : L.mode === 'hunt' ? 'Dogfight pilots' : 'Flying together'
     this.box.innerHTML = `<div class="pt-head"><span class="sec">${head} · ${L.members.length} / ${R.max}</span><button data-leave="1">${v.role === 'host' ? 'END PARTY' : 'LEAVE'}</button></div>
-      ${L.points && Object.keys(L.points).length ? `<div class="pt-session">${L.members.filter((m) => L.points![m.id]).sort((a, b) => (L.points![b.id] ?? 0) - (L.points![a.id] ?? 0)).slice(0, 4).map((m, i) => `<span style="color:${partyColor(m.slot)}">${i + 1}. ${esc(m.name)} ${L.points![m.id]}</span>`).join('')}</div>` : ''}
+      ${tonight(L) ? `<div class="pt-session">${tonight(L)}</div>` : ''}
       <div class="pt-grid">${slots.join('')}</div>
-      <div class="pt-sum"><span>${L.mode === 'hunt' ? `DOGFIGHT · FIRST TO ${R.frags} · MAX ${R.max}` : L.mode === 'free' ? `FREE ROAM · MAX ${R.max}` : `${R.contact === 'bump' ? 'BUMP' : 'GHOSTS'} · ${R.ai === 0 ? 'NO AI' : R.ai < 0 ? 'AI FILL' : R.ai + ' AI'}${R.ai !== 0 ? ' · ' + lv : ''} · MAX ${R.max}`}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
+      <div class="pt-roster">${L.members.map((m) => `<span style="color:${partyColor(m.slot)}">${esc(m.name)}</span>`).join(' · ')}${racing && aiN ? ` · ${aiN} RIVAL${aiN === 1 ? '' : 'S'}` : ''}</div>
+      <div class="pt-sum"><span>${this.rulesOpen ? (v.role === 'host' ? 'YOUR RULES' : 'THE HOST’S RULES') : L.mode === 'hunt' ? `DOGFIGHT · FIRST TO ${R.frags}` : L.mode === 'free' ? `FREE ROAM` : `${R.contact === 'bump' ? 'CONTACT ON' : 'NO CONTACT'} · ${R.ai === 0 ? 'NO RIVALS' : R.ai < 0 ? 'RIVALS FILL' : R.ai + ' RIVALS'}${R.ai !== 0 ? ' · ' + lv : ''}`}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
       <div class="pt-rules${this.rulesOpen ? ' on' : ''}">
         ${racing || L.mode === 'duel' ? `<div class="pt-rule"><span>CONTACT</span>${seg('contact', ['bump', 'ghost'], ['BUMP', 'GHOST'])}</div>
         <div class="pt-rule hint">${R.contact === 'bump' ? 'Players shove each other like the AI does — and can wreck.' : 'Players pass through each other; the AI still shoves.'}</div>` : ''}
-        ${racing ? `<div class="pt-rule"><span>AI RIVALS</span>${seg('ai', AI_COUNTS, ['NONE', '2', '4', 'FILL GRID'])}</div>
-        <div class="pt-rule${R.ai === 0 ? ' off' : ''}"><span>AI LEVEL</span>${seg('aiLevel', AI_LEVELS, ['EASY', 'NORMAL', 'HARD', 'ELITE'])}</div>` : ''}
+        ${racing ? `<div class="pt-rule"><span>RIVALS</span>${seg('ai', AI_COUNTS, ['NONE', '2', '4', 'FILL GRID'])}</div>
+        <div class="pt-rule${R.ai === 0 ? ' off' : ''}"><span>RIVAL LEVEL</span>${seg('aiLevel', AI_LEVELS, ['EASY', 'NORMAL', 'HARD', 'ELITE'])}</div>` : ''}
         ${L.mode === 'hunt' ? `<div class="pt-rule"><span>FIRST TO</span>${seg('frags', [5, 10, 20], ['5 KILLS', '10', '20'])}</div>` : ''}
         <div class="pt-rule"><span>MAX PLAYERS</span>${seg('max', MAXES, MAXES.map(String))}</div>
       </div>`

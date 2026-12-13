@@ -161,7 +161,8 @@
   #pops { position: absolute; left: 2vw; top: calc(3vh + 386px); text-align: left; }
   #pops div { font-size: 16px; font-weight: 700; letter-spacing: 0.15em; color: #ffd08a; animation: pop 1.6s forwards; }
   #pops div.posmsg.up { color: #8dffb0; } #pops div.posmsg.down { color: #ff9a7a; }
-  #pops div.chatmsg { color: #9fe8ff; }
+  /* (Chat in the sender's colour, on a bar: told apart from the race's own lines at a glance — the UI critic.) */
+  #pops div.chatmsg { color: var(--c, #9fe8ff); border-left: 3px solid var(--c, #9fe8ff); padding-left: 10px; }
   @keyframes pop { 0% { opacity: 0; transform: translateX(30px); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
   /* (A compact card in the corner under the map: the old list sat over the craft.) */
   #hints { position: absolute; left: 2vw; bottom: 22vh; width: 360px; padding: 8px 12px; font-size: 9.5px; letter-spacing: 0.12em; line-height: 1.75; background: rgba(8,10,14,0.66); border-left: 2px solid var(--hot); border-radius: 3px; opacity: 0; transition: opacity 1s; pointer-events: none; }
@@ -174,6 +175,9 @@
      minimap's foot and the progress bar. (The tips are at the top there.) */
   body:not(.flying) #hints { bottom: calc(5vh + 64px); }
   body:not(.flying) #ctlhint { bottom: calc(5vh + 44px); }
+  /* (Flying, or under the avalanche bar, a tip sits bottom-left over the H chip: the chip steps aside while it shows —
+     the UI critic, round 2: "H" over the tip's first letter.) */
+  body.flying:has(#tip.on) #ctlhint, body.avalbar:has(#tip.on) #ctlhint { opacity: 0; }
   .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: opacity 0.7s; }
   .screen.hide, #pause.hide { opacity: 0; pointer-events: none; }
   /* (A hidden screen is only faded out: its animations — the title's and results' blinking prompt — went on
@@ -294,7 +298,7 @@
   #gaps { position: absolute; right: 3vw; top: calc(4vh + 228px); font-size: 12px; letter-spacing: 0.16em; text-align: right; line-height: 1.7; text-shadow: 0 1px 8px rgba(0,0,0,0.6); display: none; }
   body.playing.racing #gaps { display: block; }
   body.counting #gaps, body.counting #stand, body.counting #tags, body.counting #race > div:first-child { visibility: hidden; }
-  #gaps .up { color: #9fe8ff; } #gaps .dn { color: #ffb08a; }
+  #gaps .up { color: #9fe8ff; } #gaps .dn { color: #e8ddd2; }
   #over { background: linear-gradient(180deg, rgba(8,3,2,0.25), rgba(8,3,2,0.6)); }
   /* (One panel: the results floated on the sky, ran off the bottom of the screen and hid their buttons.) */
   #over .card { display: flex; flex-direction: column; align-items: center; max-height: 92vh; padding: 26px 40px 22px; background: rgba(8,10,14,0.82); border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; backdrop-filter: blur(6px); }
@@ -460,6 +464,8 @@
   #res td.me { color: #ffb070; font-weight: 700; background: rgba(255,106,26,0.22); text-shadow: 0 0 10px rgba(255,106,26,0.6); }
   #res.two { font-size: 14px; } #res.two td { padding: 4px 12px; } #res td.sep { width: 28px; padding: 0; }
   /* A tie at the millisecond: the shared place's tag, beside its 4-decimal time (who was ahead; the verdict a tie). */
+  #res b.pts { margin-left: 10px; font-size: 0.78em; letter-spacing: 0.12em; color: #7dff9a; }
+  #res tr.tonight td { padding-top: 12px; border-bottom: 0; font-size: 0.74em; letter-spacing: 0.2em; color: var(--ink-2, #d8cfc6); text-align: left !important; width: auto !important; }
   #res b.tie { margin-left: 10px; padding: 1px 6px; font-size: 0.72em; letter-spacing: 0.16em; color: #0b0d10; background: #ffb070; border-radius: 2px; }
   .modes { margin-top: 6vh; display: flex; gap: 36px; justify-content: center; }
   .modes div { font-size: 15px; letter-spacing: 0.35em; }
@@ -1042,6 +1048,7 @@
   #race > div:nth-child(1) { min-width: 108px; } #race > div:nth-child(2) { min-width: 160px; } #race > div:nth-child(3) { min-width: 172px; }
   #count.go { color: var(--hot); }
   #count.word { font-size: 30px; letter-spacing: 0.32em; text-indent: 0.32em; white-space: nowrap; }
+  #count.word small { display: block; margin-top: 10px; font-size: 13px; letter-spacing: 0.3em; text-indent: 0.3em; opacity: 0.8; }
   #arrow[data-k=crystal] { border-bottom-color: #ffd24a; }
   #arrowlbl[data-k=crystal] { color: #ffd24a; }
   #tp-stats b, #courses .c .best { text-transform: uppercase; }
