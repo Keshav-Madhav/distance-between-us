@@ -205,6 +205,8 @@ const lilies = (): Build => () => col(new THREE.CircleGeometry(0.7, 7).rotateX(-
 /** The Sculta stones' colouring (pebble, rock, boulder): the old shape's colour, darker toward the ground, each facet its own
  *  shade. */
 const stoneCol = (c: [number, number, number], warm = true) => ({ col: { stone: c }, ao: 0.35, jitter: 0.2, warm })
+/** The Sculta ice chips' colouring: their pale blue, each facet its own shade (broken ice catching the light). */
+const ICE_COL = { ao: 0.1, jitter: 0.2, warm: false }
 /** The Sculta snow drifts' colouring: the old one's, barely darker low down (darker, critics read them as grey ice). */
 const snowCol = (c: [number, number, number]) => ({ col: { snow: c }, ao: 0.06, jitter: 0.05, warm: false })
 /** The Sculta scrubs' colouring: their own sage leaves and grey wood, darker low down. (The bushes' `scale` matches each
@@ -230,7 +232,7 @@ const KINDS: Record<string, Kind[]> = {
   ]),
   ice: SEEDED([
     // (Half: on the worn band's darker blue, white chips read as confetti — the world critic.)
-    { name: 'chip', build: iceChip(), cell: 3.5, grid: 76, density: 0.25, scale: [0.6, 1.6], debris: true },
+    { name: 'chip', build: sculpted(iceChip(), 'chip_a', ICE_COL), cell: 3.5, grid: 76, density: 0.25, scale: [0.6, 1.6], debris: true },
     { name: 'mound', build: sculpted(mound([0.78, 0.86, 1.0], 1.6, 0.56), 'mound_a', snowCol([0.78, 0.86, 1.0])), cell: 14, grid: 56, density: 0.6, scale: [0.6, 1.6] },
     { name: 'spike', build: spike(), cell: 30, grid: 24, density: 0.4, scale: [0.5, 1.3], near: 30, tilt: 0.25 },
     { name: 'shrub', build: sculpted(bush([0.86, 0.92, 1.0], 1.0, 1.6), 'bush_a', { col: { leaf: [0.86, 0.92, 1.0] }, scale: [1.23, 1.77, 1.23], ao: 0.2, warm: false }, 'bush_a_low'), cell: 13, grid: 44, density: 0.5, scale: [1.0, 2.2] },
@@ -244,7 +246,7 @@ const KINDS: Record<string, Kind[]> = {
   // A mountain (AVALANCHE): no shrubs, snowmen or drifts up a mountain ("sea-level dressing", the terrain critic) —
   // ice fallen from the seracs, boulders down from the walls, old snow.
   mountain: SEEDED([
-    { name: 'chip', build: iceChip(), cell: 3.5, grid: 76, density: 0.5, scale: [0.6, 1.6], debris: true },
+    { name: 'chip', build: sculpted(iceChip(), 'chip_a', ICE_COL), cell: 3.5, grid: 76, density: 0.5, scale: [0.6, 1.6], debris: true },
     { name: 'mound', build: sculpted(mound([0.8, 0.86, 0.96], 1.6, 0.4), 'mound_flat', snowCol([0.8, 0.86, 0.96])), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.6] },
     { name: 'boulder', build: sculpted(boulder(), 'boulder_a', stoneCol([0.2, 0.21, 0.24], false)), cell: 20, grid: 36, density: 0.35, scale: [0.8, 2.6], tilt: 0.3 },
     { name: 'block', build: iceBlock(), cell: 30, grid: 26, density: 0.35, scale: [1.0, 3.2], near: 30, tilt: 0.35 },

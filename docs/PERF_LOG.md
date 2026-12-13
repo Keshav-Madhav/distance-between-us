@@ -630,3 +630,23 @@ after the critics the shade is whiter (they read the faceted ones as grey ice).
 | FROSTLINE, HIGH M5 (7) | 5.88 ms | 4.94 ms (noisy) |
 | triangles, LOW / HIGH | 412k / 2,237k | 403k / 2,203k |
 | draws | equal | equal |
+
+## 2026-12-13 (night) — Sculta props, fourth pass (branch env-sculta4)
+
+**POLAR SHELF's and the mountain's ice chips** (art/env/sculta/ice.mjs; scatter only, never collided with): a chunkier
+four-sided pyramid, its point leaning off-centre and its base longer one way, flush on the ice — 6 triangles (old: a
+regular octahedron half sunk, 8, its widest point and lower facets above the ground). Round 1 (two thin shards a chip,
+and two-plate flakes) lost 0–11 and 0–10: paper fins, sharks; dropped, the flakes keep their old shape. Round 2, two fresh
+critics, 7 pairs (FROSTLINE, AVALANCHE: telephoto, chase slow and fast): 4–0 and 4–0 — the old ones hovered like gems,
+these sit in the ice.
+
+| FROSTLINE at 8 s, same page (chips toggled alone) | old | new |
+|---|---|---|
+| LOW, SwiftShader (7) | 173.3 ms | 175.5 ms (noise: pairs split) |
+| HIGH, M5 (7) | 4.26 ms | 4.10 ms |
+| triangles, LOW / HIGH | 397k / 2,198k | 396k / 2,196k |
+| draws | equal | equal |
+
+Tried and dropped: the world's pebble field (world.ts pebbles()) as a welded 14-triangle Sculta cobble — 0.01–0.08% of
+pixels changed on 12 close views (the field is sparse and small) and the frame cost did not move (SPRINT LOW 149.7 vs
+149.8 ms, HIGH 2.48 vs 2.47): nothing to show for it.
