@@ -39,6 +39,12 @@ together with zero setup: no codes, no installs.
   both boards.
 - `bots.html` + `mpload.mjs` (`N=24`) — 24 bot guests in formation in view: all live; host frame 3.05 ms vs 2.4–3.0
   alone (HIGH, 1280×720), ~14 draws a ship.
+- `mpload.mjs` (`N=63`, the full 64) — all 63 bots in within 8 s, all live through the race, 33–34 within 400 m of the
+  host; host frame 1.7–2.0 ms at LOW (M5, 1280×720), ~1.6M triangles and ~300 draws a frame. (N=64 is one over the cap:
+  the last bot is turned away, as it should be.)
+- Course sweep (`mprace.mjs`, 12 s of racing each): AVALANCHE, LAST TRAIN, YAKOU, THE OVAL, THE LONG DRAG, SKYWAY,
+  CANYON RUN, DAWN BALLOONS, EJECTA, RE-ENTRY — all in sync (0–8 m; 30–60 m readings are the two pages sampled ~1 frame
+  apart at Mach 6–10).
 
 ## Done since the first cut
 - Crashes and broken spires shared; leavers removed; host lost → guests told (heartbeat: 6 s racing, 75 s lobby).
@@ -80,5 +86,5 @@ together with zero setup: no codes, no installs.
 3. The UI critic's round-2 leftovers: fade a friend's ship when it sits between the camera and you (and a plate under
    the bottom-left HUD), lift a friend's tag off your own ship, a guest-status chip for the host on results, the
    course card's "▾ MORE" clip, R's wording in the dogfight.
-4. A 64-bot soak on a weak GPU profile.
+4. A 64-player soak on a weak GPU profile (done on the M5 at LOW: 1.7–2.0 ms; SwiftShader not yet).
 5. Polish: an invite link for other networks (the user dislikes codes: fallback only).
