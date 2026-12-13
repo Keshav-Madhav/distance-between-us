@@ -226,14 +226,13 @@ emit('# ── Under-slung engines (right side, mirrored).')
 }
 
 // ── Game hooks. Names and values as lance.py. [fix] number@0.45: lance.py's spot put the upright 0.45 m number plane
-// (src/craft.ts: facing ±x, tilt 0) through the 21.8°-canted fin: 29–35% of the digits showed. Same station on the fin,
-// 10 cm lower (clear of the now visible tail flash), moved out until the plane clears the fin's outer face at the digits'
-// top: all of them show (they stand off the leaning fin by up to 9 cm at their foot — the game cannot tilt a GLB
-// ship's number).
-const phi = -0.38, n = [Math.cos(phi), Math.sin(phi)], up = [-Math.sin(phi), Math.cos(phi)], F0 = [0.3, top(-2.3) - 0.08]
-const faceX = (y) => { const s = (y - (F0[1] + 0.07 * n[1])) / up[1]; return F0[0] + 0.07 * n[0] + s * up[0] }
-const numY = top(-2.3) - 0.08 + 0.55 * Math.cos(0.38) - 0.10
-const hooks = [['nozzle_0@0.7', [-EX, EY, NZ]], ['nozzle_1@0.75', [0, MY, NZ]], ['nozzle_2@0.7', [EX, EY, NZ]], ['wingtip', [3.05, FY - 0.14, -1.7]], ['number@0.45', [+(faceX(numY + 0.123) + 0.003).toFixed(4), +numY.toFixed(4), -2.55]]]
+// (src/craft.ts: facing ±x) through the 21.8°-canted fin: 29–35% of the digits showed. Now it lies flush on the fin's
+// outer face: numtilt@<deg> (src/glbship.ts; its position is ignored) leans the plane by the fin's cant (craft.ts
+// rotateX(tilt) after the side's ±π/2: + tips its face down-out, the same both sides), its centre 3 mm off the face
+// (0.07 half-thickness), 0.44 up the fin at lance.py's station (z −2.55) — the digits' top 3.7 cm under the tail flash.
+// All of the digits show.
+const numP = ((s, d, phi) => [0.3 + s * Math.sin(phi) + d * Math.cos(phi), top(-2.3) - 0.08 + s * Math.cos(phi) - d * Math.sin(phi), -2.55].map((v) => +v.toFixed(4)))(0.44, 0.073, 0.38)
+const hooks = [['nozzle_0@0.7', [-EX, EY, NZ]], ['nozzle_1@0.75', [0, MY, NZ]], ['nozzle_2@0.7', [EX, EY, NZ]], ['wingtip', [3.05, FY - 0.14, -1.7]], ['number@0.45', numP], [`numtilt@${(0.38 * 180 / Math.PI).toFixed(3)}`, numP]]
 emit('# Game hooks (empty nodes, added after export by hooks.mjs from lance-hooks.json):')
 for (const [nm, p] of hooks) emit(`#   ${nm.padEnd(14)} ${P3(p)}`)
 

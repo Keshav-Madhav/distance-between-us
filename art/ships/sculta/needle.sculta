@@ -853,4 +853,5 @@ fin_root = _fin_root | mirror(x) | rot(90, 0, 0) | smooth(angle=70, weighted=fal
 #   nozzle_1@0.95  (0, 0.83, -4.2)
 #   nozzle_2@0.6   (1.7, 0.62, -4.2)
 #   wingtip        (2.82, 0.62, -2.9)
-#   number@0.55    (0.58427, 1.8522, -1.85)
+#   number@0.55    (0.57266, 1.83059, -1.85)
+#   numtilt@24.064 (0.57266, 1.83059, -1.85)

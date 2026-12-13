@@ -1,16 +1,20 @@
 // Two browsers (own profiles, same machine = same network): A hosts from the menu, B joins from the pop-up card,
 // A starts; both race on autopilot. Checks the field lines up, GO is together, and each sees the other where it is.
 //   node tools/netlab/mprace.mjs [port=5417] [course=sprint]
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
+import fs from 'node:fs'
 const [port = '5417', course = 'sprint'] = process.argv.slice(2)
 // (The dev server's own relay by default — REAL=1 for the public brokers and relays.)
 const RELAY = process.env.REAL ? '' : '&relay=dev'
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(5) + 's'
 const launch = () => chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist'] })
-const [ba, bb] = await Promise.all([launch(), launch()])
+// (GUEST=webkit: the guest in WebKit — Safari's engine — muted by an init script; WebKit has no mute flag.)
+const WK = process.env.GUEST === 'webkit'
+const [ba, bb] = await Promise.all([launch(), WK ? webkit.launch({ headless: true }) : launch()])
 const mk = async (b, name) => {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } })
   await ctx.addInitScript((n) => { localStorage.setItem('dbu-tips', JSON.stringify({ off: true })); localStorage.setItem('dbu-name', n) }, name)
+  if (b === bb && WK) await ctx.addInitScript({ content: fs.readFileSync('/private/tmp/claude-502/s/927248722214/scratchpad/perf/mute.js', 'utf8') })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => console.log(name, 'PAGEERROR', String(e).slice(0, 200)))
   return p

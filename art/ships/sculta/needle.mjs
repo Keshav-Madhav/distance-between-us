@@ -301,7 +301,12 @@ part('pod_hot', 'hot', revolve([[NZ + 0.15, 0.19], [NZ + 0.13, 0.19]], 20, PX, P
 const hooks = [
   ['nozzle_0@0.6', [-PX, PY, NZ]], ['nozzle_1@0.95', [0, EY, NZ]], ['nozzle_2@0.6', [PX, PY, NZ]],
   ['wingtip', [PX + 1.12, PY, -2.9]],
-  ['number@0.55', [0.3 + 0.55 * Math.sin(0.42) + 0.06, BY + 0.3 + 0.55 * Math.cos(0.42), -1.85]],
+  // [fix] the number lies flush on the fin's outer face: numtilt@<deg> (src/glbship.ts; its position is ignored) leans
+  // the plane by the fin's 24.06° cant (craft.ts rotateX(tilt) after the side's ±π/2: + tips its face down-out, the
+  // same both sides), its centre 3 mm off the face (0.05 at its thickest) at the same station, 0.55 up the fin. The
+  // upright plane cut through the leaning fin: 45–49% of the digits showed; now all of them do.
+  ...((s, d) => { const p = [0.3 + s * Math.sin(0.42) + d * Math.cos(0.42), BY + 0.3 + s * Math.cos(0.42) - d * Math.sin(0.42), -1.85]
+    return [['number@0.55', p], [`numtilt@${(0.42 * 180 / Math.PI).toFixed(3)}`, p]] })(0.55, 0.053),
 ]
 emit('# Game hooks (empty nodes, added after export by hooks.mjs from hooks.json):')
 for (const [n, p] of hooks) emit(`#   ${n.padEnd(14)} ${P3(p)}`)
