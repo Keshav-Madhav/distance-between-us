@@ -31,6 +31,10 @@ export class Input {
   private dpad = -1
   private dpadWas = [false, false, false, false]
   takeDpad(): number { const d = this.dpad; this.dpad = -1; return d }
+  /** The pad's A, pressed (taken once): watching a party race, the next friend. */
+  private padA = false
+  private padAWas = false
+  takePadA(): boolean { const a = this.padA; this.padA = false; return a }
   takeRepair(): boolean { const y = this.padY; this.padY = false; return y }
   /** Back / View on a pad: the controls card (H's job). */
   private padBack = false
@@ -99,6 +103,7 @@ export class Input {
       this.padYWas = y
       // (Standard mapping: 12 up, 15 right, 13 down, 14 left.)
       ;[12, 15, 13, 14].forEach((b, i) => { const on = !!p.buttons[b]?.pressed; if (on && !this.dpadWas[i]) this.dpad = i; this.dpadWas[i] = on })
+      { const a = !!p.buttons[0]?.pressed; if (a && !this.padAWas) this.padA = true; this.padAWas = a }
       const bk = !!p.buttons[8]?.pressed
       if (bk && !this.padBackWas) this.padBack = true
       this.padBackWas = bk

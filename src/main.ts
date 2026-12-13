@@ -3383,6 +3383,8 @@ function updateHints(dt: number): void {
   if (input.takeHelp() && play) toggleHints()
   // (A pad's quick chat in a party: the d-pad, up GG, right NICE ONE, down WAIT UP, left CATCH ME.)
   { const dp = input.takeDpad(); if (dp >= 0 && party?.lobby) netChat(dp) }
+  // (A pad's TAB, watching a party race: A, the next friend.)
+  if (input.takePadA() && watchTarget()) watchIdx++
   const on = hintsPinned || hintsT > 0
   if (on && hintsPad !== input.usingPad) { hintsPad = input.usingPad; hintsEl.innerHTML = hintsHtml() }
   if (hintsT > 0 && !hintsPinned) { hintsT -= dt; if (hintsT <= 0) hintsEl.style.opacity = '0' }
@@ -10412,7 +10414,7 @@ function netWatchRace(L: Lobby): void {
 function watchLine(): void {
   const l = watchList(), w = l.length ? l[watchIdx % l.length] : null
   const pl = w ? w.place - (netWatching && race.racers[0].place < w.place ? 1 : 0) : 0
-  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${pl} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${l.length > 1 ? ' <span class="kc">TAB</span> NEXT' : ''}` : ''
+  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${pl} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${l.length > 1 ? ` <span class="kc">${input.usingPad ? 'A' : 'TAB'}</span> NEXT` : ''}` : ''
   if (t === watchShown) return
   watchShown = t
   if (!watchEl) { watchEl = document.createElement('div'); watchEl.id = 'watch'; document.body.appendChild(watchEl) }
