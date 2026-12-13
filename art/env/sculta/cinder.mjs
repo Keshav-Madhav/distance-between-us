@@ -1,4 +1,5 @@
-// CINDER's scatter in Sculta: a charred snag (charred), a vent's crusted rim (vent), a sulphur crust (sulphur). Run:
+// CINDER's scatter in Sculta: a charred snag (charred), a vent's crusted rim (vent), a sulphur crust (sulphur), a cinder
+// heap (heap). Run:
 // node cinder.mjs → cinder.sculta (build.sh builds the GLB). Parts are named <prop>__<piece>; no booleans.
 //
 // The old ones: seven four-sided cylinders in a bundle (112 triangles), a torus (120), a squashed half-sphere (80). Every
@@ -9,7 +10,7 @@ import { f, P3, rng, writer, settle } from './envlib.mjs'
 let px = 0
 const W = writer('CINDER scatter — charred snag, vent rim, sulphur crust')
 const { emit } = W
-const DEFS = ['def char(p) = p | mat("char", color=(0.1, 0.09, 0.085))', 'def ash(p) = p | mat("ash", color=(0.3, 0.27, 0.25))', 'def crust(p) = p | mat("crust", color=(0.12, 0.1, 0.1))', 'def sul(p) = p | mat("sul", color=(0.74, 0.6, 0.2))']
+const DEFS = ['def char(p) = p | mat("char", color=(0.1, 0.09, 0.085))', 'def ash(p) = p | mat("ash", color=(0.3, 0.27, 0.25))', 'def crust(p) = p | mat("crust", color=(0.12, 0.1, 0.1))', 'def sul(p) = p | mat("sul", color=(0.74, 0.6, 0.2))', 'def clinker(p) = p | mat("clinker", color=(0.2, 0.14, 0.12))']
 DEFS.forEach((d) => emit(d))
 emit('')
 const add = (v, w) => [v[0] + w[0], v[1] + w[1], v[2] + w[2]]
@@ -68,7 +69,20 @@ function crustProp(name, seed, faces = 30) {
   emit(`${name}__0 = ${e}`); emit('')
 }
 
+/** A cinder heap: a slumped pile of clinker — a main mound and lobes slid off it, one shell, about 1.9 × 1.6 across and
+ *  0.42 tall as the old one (an icosahedron pushed about: 80 triangles). */
+function heap(name, seed, faces = 40) {
+  const r = rng(seed), m = mv(), sp = []
+  for (let k = 0; k < 5; k++) {
+    const a = k * 2.39996 + r() * 0.5, d = k ? 0.42 + r() * 0.25 : 0, s = k ? 0.42 + r() * 0.16 : 0.72
+    sp.push(`sphere(${f(s)}, segs=8, at=${P3([Math.cos(a) * d, Math.sin(a) * d * 0.85, 0])})`)
+  }
+  const e = settle(DEFS, `${name}__0`, (fc, kk) => `clinker(${sp[0]}${sp.slice(1).map((x) => ` | add(${x})`).join('')} | scale(0.95, 0.8, 0.55) | remesh(voxel_size=${f(0.08 * (1 + 0.1 * (kk % 3)))}) | bisect(normal=(0, 0, 1), offset=-0.02, clear_inner=true) | decimate(faces=${fc})${m})`, faces)
+  emit(`${name}__0 = ${e}`); emit('')
+}
+
 snag('charred_a', 61)
 rim('vent_a', 71)
 crustProp('sulphur_a', 81)
+heap('heap_a', 91)
 W.save(new URL('./cinder.sculta', import.meta.url).pathname)

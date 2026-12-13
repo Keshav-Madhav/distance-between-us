@@ -38,4 +38,18 @@ parts.push(['coal', `cone(0.21, 0.19, 0.3, segs=7, at=(0, 0, ${f(1.98)}))`])
 parts.push(['coal', `cone(0.3, 0.3, 0.035, segs=7, at=(0, 0, ${f(1.84)}))`])
 parts.forEach(([mt, e], i) => emit(`snowman__${i} = ${e.startsWith(mt + '(') ? e : `${mt}(${e})`}`))
 emit('')
+
+/** Snow mounds and drifts: wind-laid heaps — a long back, a rounder head where the snow piled against something, one shell.
+ *  1.6 × 1.2 across and 0.84 tall as the old one (a lumpy half-sphere, 132 triangles); the mountain's flatter. */
+function drift(name, seed, { h = 0.84, faces = 100 } = {}) {
+  const sp = [], r = rng(seed)
+  for (let k = 0; k < 4; k++) {
+    const x = -0.75 + k * 0.5 + (r() - 0.5) * 0.15, s = [0.62, 0.78, 0.86, 0.7][k] * (0.92 + r() * 0.16)
+    sp.push(`sphere(${f(s)}, segs=10, at=(${f(x)}, ${f((r() - 0.5) * 0.3)}, 0))`)
+  }
+  const e = settle(DEFS, `${name}__0`, (fc, kk) => `snow(${sp[0]}${sp.slice(1).map((x) => ` | add(${x})`).join('')} | scale(1.05, 1.05, ${f(h / 0.86)}) | remesh(voxel_size=${f(0.05 * (1 + 0.1 * (kk % 3)))}) | bisect(normal=(0, 0, 1), offset=0, clear_inner=true) | decimate(faces=${fc}))`, faces)
+  emit(`${name}__0 = ${e}`); emit('')
+}
+drift('mound_a', 31)
+drift('mound_flat', 43, { h: 0.6 })
 W.save(new URL('./polar.sculta', import.meta.url).pathname)

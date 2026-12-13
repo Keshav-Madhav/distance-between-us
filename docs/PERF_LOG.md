@@ -588,3 +588,45 @@ YAKOU 5.06, LANTERN 4.97, SKYWAY 4.64 ms. (FLASH FLOOD's 8.9 earlier today was t
 7.94 in a quiet window.) At Retina size the final post pass is the largest single cost (~3.4 ms of FLASH FLOOD's
 frame: one read in the calm middle, eight at the blurred edges, a four-read sharpen); the cuts left (dropping the
 sharpen at DPR 2) would change the look, so it stays.
+
+## 2026-12-13 (late) — Sculta props, third pass (branch env-sculta3)
+
+**The scatter's decorative stones** (art/env/sculta/rocks.mjs; scatter only — it never collides; no course obstacle,
+spire, mesa or butte touched): pebble (RED MESA, CINDER) 20 → 14 triangles, rock (RED MESA) 36 → 24, boulder (a
+mountain's) 20 → 28 — each two or three stones remeshed into one, cut flat underneath so it sits on the ground, darker
+toward it. Blind A/B, two fresh critics, 15 pairs (SPRINT, CALDERA, AVALANCHE): 5–3 and 4–3, the rest ties. CINDER's pumice
+(the same rock shape) lost on both critics' cards — its stones read as cut blocks there — and keeps the old shape.
+
+| same page (pebble + rock toggled alone), frozen | old | new |
+|---|---|---|
+| SPRINT, LOW SwiftShader (9) | 182.1 ms | 183.7 ms (noise: pairs split 4–5) |
+| SPRINT, HIGH M5 (7) | 4.07 ms | 4.09 ms |
+| triangles, LOW / HIGH | 684k / 1,858k | 674k / 1,839k |
+| draws | equal | equal |
+
+A small change either way: kept for the look (a narrow win), at equal cost.
+
+**CINDER's cinder heaps** (art/env/sculta/cinder.mjs heap_a): a slumped pile of clinker — a main mound and lobes slid off
+it, one shell, cut flat underneath — 40 triangles (old: an icosahedron pushed about, 80). Blind A/B, two fresh critics,
+8 pairs (CALDERA, FAULTLINE: telephoto, chase slow and fast, menu): 3–1 and 3–1, the rest ties (heaps are invisible at
+speed).
+
+| CALDERA at 8 s, same page (heaps toggled alone) | old | new |
+|---|---|---|
+| LOW, SwiftShader (7) | 140.9 ms | 141.1 ms |
+| HIGH, M5 (7) | 2.29 ms | 2.27 ms |
+| triangles, LOW / HIGH | 445k / 2,096k | 440k / 2,077k |
+| draws | equal | equal |
+
+**POLAR SHELF's snow mounds and drifts** (art/env/sculta/polar.mjs mound_a, mound_flat — the mountain's lower): wind-laid
+heaps of four overlapping lobes, one shell, cut flat underneath — 100 triangles (old: a lumpy half-sphere, 132; close up
+drawn refined at ~16×, now as made). Blind A/B, two fresh critics, 10 pairs (FROSTLINE, AVALANCHE: telephoto, chase slow
+and fast, menu): 5–0 and 2–3 (7–3), the rest ties. A first try at 48 triangles read as ice, not snow, and was not shown;
+after the critics the shade is whiter (they read the faceted ones as grey ice).
+
+| same page (mounds + drifts toggled alone), frozen | old | new |
+|---|---|---|
+| FROSTLINE at 8 s, LOW SwiftShader (7) | 210.5 ms | 208.8 ms |
+| FROSTLINE, HIGH M5 (7) | 5.88 ms | 4.94 ms (noisy) |
+| triangles, LOW / HIGH | 412k / 2,237k | 403k / 2,203k |
+| draws | equal | equal |
