@@ -1,0 +1,118 @@
+// A craft over the network: its state packed into 64 bytes (sent ~30 times a second on the unreliable channel), and
+// a puppet driven from the latest one. On a LAN the newest state is a few ms old; it is carried forward along its
+// velocity to this machine's race time, and a correction is eased in over ~0.15 s instead of jumping (no pops).
+import type { Player } from '../player'
+
+export const SNAP_BYTES = 64
+/** Packet kinds (byte 0). */
+export const PK_CRAFT = 1
+
+const F_BURN = 1, F_DRIFT = 2, F_AIR = 4, F_DEAD = 8, F_CRASH = 16, F_GHOST = 32, F_FIN = 64, F_WAIT = 128
+
+export interface CraftWire {
+  slot: number
+  race: number
+  /** Sender's race time (s): −countdown on the grid, the race clock after GO. */
+  t: number
+  x: number; y: number; z: number
+  vx: number; vy: number; vz: number
+  heading: number; bank: number; pitch: number
+  speed: number
+  flags: number
+  hull: number
+  throttle: number; boost: number; drift: number
+  passed: number; next: number; idx: number
+  finishTime: number
+}
+
+/** Write one craft at `off` in `dv` (64 bytes). */
+export function packCraft(dv: DataView, off: number, slot: number, race: number, t: number, p: Player, r: { passed: number; next: number; idx: number; finished: boolean; finishTime: number; waitRepair?: boolean }): void {
+  dv.setUint8(off, PK_CRAFT)
+  dv.setUint8(off + 1, slot)
+  dv.setUint16(off + 2, race & 0xffff, true)
+  dv.setFloat32(off + 4, t, true)
+  dv.setFloat32(off + 8, p.pos.x, true); dv.setFloat32(off + 12, p.pos.y, true); dv.setFloat32(off + 16, p.pos.z, true)
+  dv.setFloat32(off + 20, p.vel.x, true); dv.setFloat32(off + 24, p.vel.y, true); dv.setFloat32(off + 28, p.vel.z, true)
+  dv.setFloat32(off + 32, p.heading, true)
+  dv.setInt16(off + 36, Math.round(Math.max(-3.2, Math.min(3.2, p.bank)) * 10000), true)
+  dv.setInt16(off + 38, Math.round(Math.max(-3.2, Math.min(3.2, p.pitch)) * 10000), true)
+  dv.setFloat32(off + 40, p.speed, true)
+  const f = (p.burning ? F_BURN : 0) | (p.drifting ? F_DRIFT : 0) | (p.airborne ? F_AIR : 0) | (p.dead ? F_DEAD : 0) | (p.crashing ? F_CRASH : 0) | (p.ghost > 0 ? F_GHOST : 0) | (r.finished ? F_FIN : 0) | (r.waitRepair ? F_WAIT : 0)
+  dv.setUint8(off + 44, f)
+  dv.setUint8(off + 45, Math.max(0, Math.min(255, Math.round(p.hull * 2.55))))
+  dv.setUint8(off + 46, Math.round(Math.max(0, Math.min(1, p.throttle)) * 255))
+  dv.setUint8(off + 47, Math.round(Math.max(0, Math.min(1, p.boost)) * 255))
+  dv.setUint8(off + 48, Math.round(Math.max(0, Math.min(1, p.drift)) * 255))
+  dv.setUint8(off + 49, 0)
+  dv.setUint16(off + 50, r.passed, true)
+  dv.setUint16(off + 52, r.next, true)
+  dv.setUint32(off + 54, r.idx, true)
+  dv.setFloat32(off + 58, r.finishTime, true)
+  dv.setUint16(off + 62, 0, true)
+}
+
+export function readCraft(dv: DataView, off: number): CraftWire {
+  return {
+    slot: dv.getUint8(off + 1), race: dv.getUint16(off + 2, true), t: dv.getFloat32(off + 4, true),
+    x: dv.getFloat32(off + 8, true), y: dv.getFloat32(off + 12, true), z: dv.getFloat32(off + 16, true),
+    vx: dv.getFloat32(off + 20, true), vy: dv.getFloat32(off + 24, true), vz: dv.getFloat32(off + 28, true),
+    heading: dv.getFloat32(off + 32, true), bank: dv.getInt16(off + 36, true) / 10000, pitch: dv.getInt16(off + 38, true) / 10000,
+    speed: dv.getFloat32(off + 40, true), flags: dv.getUint8(off + 44), hull: dv.getUint8(off + 45) / 2.55,
+    throttle: dv.getUint8(off + 46) / 255, boost: dv.getUint8(off + 47) / 255, drift: dv.getUint8(off + 48) / 255,
+    passed: dv.getUint16(off + 50, true), next: dv.getUint16(off + 52, true), idx: dv.getUint32(off + 54, true),
+    finishTime: dv.getFloat32(off + 58, true),
+  }
+}
+
+const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a }
+
+/** A remote craft's latest state, and the eased correction its puppet still carries. */
+export class NetTrack {
+  last: CraftWire | null = null
+  /** When it last arrived (performance.now ms): silent for 3 s = the link is gone. */
+  at = 0
+  /** The puppet's offset from where the state says it is (m / rad), easing to zero. */
+  private ox = 0; private oy = 0; private oz = 0; private oh = 0
+  private placed = false
+
+  feed(w: CraftWire): void {
+    if (this.last && w.race === this.last.race && w.t < this.last.t) return // (out of order: older than what we have)
+    this.last = w
+    this.at = performance.now()
+  }
+  stale(): boolean { return !this.last || performance.now() - this.at > 3000 }
+
+  /** Drive the puppet to this machine's race time `t` (s, same scale as the sender's). */
+  apply(p: Player, t: number, dt: number): void {
+    const w = this.last
+    if (!w) return
+    // Carried forward along its motion — at most 0.25 s (a longer gap is a stall, not latency).
+    const ahead = Math.max(-0.05, Math.min(0.25, t - w.t))
+    const tx = w.x + w.vx * ahead, ty = w.y + w.vy * ahead, tz = w.z + w.vz * ahead
+    p.prev.copy(p.pos); p.prevHeading = p.heading; p.prevBank = p.bank; p.prevPitch = p.pitch
+    if (!this.placed) { this.placed = true; this.ox = this.oy = this.oz = this.oh = 0; p.prev.set(tx, ty, tz) }
+    else {
+      // Where the puppet would be moving on its old course, against where the newest state puts it: the gap is eased.
+      const px = p.pos.x + p.vel.x * dt, py = p.pos.y + p.vel.y * dt, pz = p.pos.z + p.vel.z * dt
+      this.ox = px - tx; this.oy = py - ty; this.oz = pz - tz
+      this.oh = wrap(p.heading - w.heading)
+      // (A teleport — respawn, back to the gate, a new race: snap.)
+      if (this.ox * this.ox + this.oz * this.oz > 400 * 400) { this.ox = this.oy = this.oz = this.oh = 0; p.prev.set(tx, ty, tz) }
+    }
+    const k = Math.exp(-dt / 0.06)
+    this.ox *= k; this.oy *= k; this.oz *= k; this.oh *= k
+    p.pos.set(tx + this.ox, ty + this.oy, tz + this.oz)
+    p.vel.set(w.vx, w.vy, w.vz)
+    p.heading = wrap(w.heading + this.oh)
+    p.bank = w.bank; p.pitch = w.pitch
+    p.speed = w.speed
+    p.fwd.set(Math.sin(p.heading), 0, Math.cos(p.heading))
+    p.right.set(-Math.cos(p.heading), 0, Math.sin(p.heading))
+    p.burning = !!(w.flags & F_BURN); p.drifting = !!(w.flags & F_DRIFT); p.airborne = !!(w.flags & F_AIR)
+    p.dead = !!(w.flags & F_DEAD); p.crashing = !!(w.flags & F_CRASH); p.ghost = w.flags & F_GHOST ? 1 : 0
+    p.hull = w.hull; p.throttle = w.throttle; p.boost = w.boost; p.drift = w.drift
+  }
+  reset(): void { this.last = null; this.placed = false }
+  finished(): boolean { return !!this.last && !!(this.last.flags & F_FIN) }
+  waiting(): boolean { return !!this.last && !!(this.last.flags & F_WAIT) }
+}

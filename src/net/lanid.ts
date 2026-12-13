@@ -5,33 +5,49 @@
 
 export const STUN: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]
 
-function stunAddress(timeout = 4000): Promise<string | null> {
+/** Network addresses, as keys: the public IPv4 (one for every machine behind the router) and the IPv6 /64 prefix (the
+ *  LAN's: each machine's own IPv6 address differs). STUN for ~2 s, and Cloudflare's trace page alongside — on some
+ *  networks only one of them answers, and only over one of the two. */
+function stunKeys(wait = 2000): Promise<string[]> {
   return new Promise((resolve) => {
     let pc: RTCPeerConnection
-    try { pc = new RTCPeerConnection({ iceServers: STUN }) } catch { resolve(null); return }
-    let v6: string | null = null, done = false
-    const finish = (ip: string | null) => { if (done) return; done = true; clearTimeout(t); try { pc.close() } catch { /* closed */ } ; resolve(ip) }
-    const t = setTimeout(() => finish(v6), timeout)
+    try { pc = new RTCPeerConnection({ iceServers: STUN }) } catch { resolve([]); return }
+    const keys = new Set<string>()
+    let done = false
+    const finish = () => { if (done) return; done = true; try { pc.close() } catch { /* closed */ } ; resolve([...keys]) }
+    setTimeout(finish, wait)
     pc.onicecandidate = (e) => {
       const c = e.candidate
-      if (!c) { finish(v6); return }
+      if (!c) { finish(); return }
       if (c.type !== 'srflx') return
-      const ip = c.address ?? c.candidate.split(' ')[4]
-      if (!ip) return
-      // IPv4 first: one address for the whole network. (IPv6 is per device — its /64 prefix is the network's.)
-      if (ip.includes(':')) v6 ??= 'v6:' + ip.split(':').slice(0, 4).join(':')
-      else finish(ip)
+      const k = keyOf(c.address ?? c.candidate.split(' ')[4] ?? '')
+      if (k) keys.add(k)
+      // (Both kinds in: no need to wait out the slower STUN server.)
+      if ([...keys].some((x) => x.startsWith('4:')) && [...keys].some((x) => x.startsWith('6:'))) finish()
     }
     pc.createDataChannel('probe')
-    pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => finish(null))
+    pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(finish)
   })
 }
-
-async function echoAddress(): Promise<string | null> {
+function keyOf(ip: string): string | null {
+  ip = ip.replace(/^\[|\]$/g, '')
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return '4:' + ip
+  if (ip.includes(':')) {
+    // (A /64 from a full or ::-shortened address.)
+    const [head, tail] = ip.split('::')
+    const h = head ? head.split(':') : [], t = tail !== undefined ? (tail ? tail.split(':') : []) : []
+    const full = tail !== undefined ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h
+    return '6:' + full.slice(0, 4).map((x) => (parseInt(x || '0', 16) || 0).toString(16)).join(':')
+  }
+  return null
+}
+async function echoKey(): Promise<string | null> {
   try {
-    const r = await fetch('https://api.ipify.org?format=json', { cache: 'no-store' })
-    const j = await r.json() as { ip?: string }
-    return typeof j.ip === 'string' ? j.ip : null
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 3000)
+    const r = await fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store', signal: ctl.signal })
+    clearTimeout(t)
+    const m = /(?:^|\n)ip=([^\n]+)/.exec(await r.text())
+    return m ? keyOf(m[1].trim()) : null
   } catch { return null }
 }
 
@@ -56,12 +72,13 @@ async function roomOf(secret: string, kind: Room['kind']): Promise<Room> {
   return { topic: 'dbu1/' + hex(t, 12), key, kind }
 }
 
-let lanP: Promise<Room | null> | null = null
-/** This network's room (cached for the page). Null when no address could be found (offline). */
-export function lanRoom(): Promise<Room | null> {
+let lanP: Promise<Room[]> | null = null
+/** This network's rooms (one per address key found; cached for the page). Empty when offline. */
+export function lanRooms(): Promise<Room[]> {
   return lanP ??= (async () => {
-    const ip = (await stunAddress()) ?? (await echoAddress())
-    return ip ? roomOf('lan:' + ip, 'lan') : null
+    const [st, ec] = await Promise.all([stunKeys(), echoKey()])
+    const keys = new Set([...st, ...(ec ? [ec] : [])])
+    return Promise.all([...keys].map((k) => roomOf('lan' + k, 'lan')))
   })()
 }
 /** A room by invite code (other networks): the same machinery, the code as the secret. */

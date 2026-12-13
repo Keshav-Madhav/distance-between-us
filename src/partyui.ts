@@ -1,0 +1,227 @@
+// LAN party on the menu (the user's pick, 2026-12-13: B, the starting grid): a PARTY button in the top bar, a card
+// that pops up when someone on the same network hosts, a finder drawer, and — in a party — the starting grid in the
+// right panel (players in their staggered slots, AI and open slots after them) with the rules folded into one line.
+import type { Note } from './net/finder'
+import type { Lobby, Rules } from './net/party'
+
+export const PARTY_COLS = ['#ff6a1a', '#3fd0ff', '#b6ff3a', '#c77dff', '#ffd23f', '#ff4d8d', '#4dffd2', '#f4ece4', '#ff9d5c', '#7aa8ff', '#e6ff6b', '#ff7ad9', '#62f0a8', '#ffb3a1', '#a0ffe9', '#d9b3ff']
+export const partyColor = (slot: number) => PARTY_COLS[slot % PARTY_COLS.length]
+
+const CSS = `
+#pt-btn { position: relative; }
+#pt-btn.live { border-color: var(--hot); color: #fff; background: rgba(255,106,26,0.18); }
+#pt-btn i { display: none; min-width: 16px; margin-left: 8px; padding: 1px 4px; background: var(--hot); color: #1b0f08; font-style: normal; font-weight: 700; letter-spacing: 0; }
+#pt-btn.live i { display: inline-block; }
+#pt-card { position: absolute; left: 616px; top: 84px; transform: translate(-50%, -8px); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; width: 452px; box-sizing: border-box; display: grid; grid-template-columns: 12px 1fr; align-items: center; gap: 4px 12px; padding: 12px 14px; background: rgba(8,5,4,0.86); border: 1px solid var(--line); border-left: 3px solid var(--hot); z-index: 30; }
+#pt-card.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#pt-card .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--hot); box-shadow: 0 0 0 4px rgba(255,106,26,0.25), 0 0 14px var(--hot); animation: ptpulse 1.6s ease-in-out infinite; }
+@keyframes ptpulse { 50% { box-shadow: 0 0 0 7px rgba(255,106,26,0.08), 0 0 18px var(--hot); } }
+#pt-card b { font-size: 12.5px; letter-spacing: 0.16em; } #pt-card span { font-size: 10px; letter-spacing: 0.14em; opacity: 0.7; }
+#pt-card .bt, #pt-drawer .bt { grid-column: 2; display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+#pt-card button, #pt-drawer button, #pt-grid-box button { height: 30px; min-height: 0; padding: 0 14px; font-size: 10.5px; margin: 0; letter-spacing: 0.2em; }
+#pt-card .x { margin-left: auto; }
+.pt-go { background: var(--hot) !important; color: #1b0f08 !important; font-weight: 700; border-color: var(--hot) !important; }
+#pt-drawer { position: absolute; top: 72px; right: 32px; width: 384px; z-index: 31; padding: 14px 16px; background: rgba(12,8,6,0.94); border: 1px solid var(--line); display: none; flex-direction: column; gap: 8px; }
+#pt-drawer.on { display: flex; }
+#pt-drawer .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: rgba(255,255,255,0.04); font-size: 12px; letter-spacing: 0.14em; }
+#pt-drawer .row small { display: block; font-size: 9.5px; opacity: 0.65; margin-top: 3px; }
+#pt-drawer .msg { font-size: 11px; letter-spacing: 0.14em; opacity: 0.7; line-height: 1.6; }
+#pt-drawer .err { color: #ff8a6a; }
+#pt-grid-box { display: none; }
+#title.inparty #pt-grid-box { display: block; }
+#title.inparty .rivals-only, #title.inparty #submodes [data-sub=trial] { display: none !important; }
+#title.party-guest #worlds, #title.party-guest #wbanner, #title.party-guest #courses, #title.party-guest .tabs, #title.party-guest #submodes { pointer-events: none; opacity: 0.55; }
+#title.party-guest .menu .sec:first-child::after { content: '  ·  HOST PICKS'; color: var(--hot); opacity: 1; }
+.pt-head { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 7px; }
+.pt-head .sec { margin: 0 !important; }
+.pt-head button { height: 24px !important; padding: 0 10px !important; font-size: 9.5px !important; }
+.pt-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; row-gap: 6px; padding: 8px 8px 30px; background: rgba(8,5,4,0.5); max-height: 262px; overflow-y: auto; scrollbar-width: none; }
+.pt-slot { position: relative; height: 44px; border: 1px solid rgba(255,255,255,0.16); border-top: 3px solid var(--c, rgba(255,255,255,0.2)); padding: 5px 8px; box-sizing: border-box; background: rgba(255,255,255,0.03); }
+.pt-slot:nth-child(even) { transform: translateY(22px); }
+.pt-slot .k { position: absolute; right: 7px; top: 5px; font-size: 9px; opacity: 0.5; letter-spacing: 0.1em; }
+.pt-slot b { display: block; font-size: 12px; letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.pt-slot small { font-size: 9px; letter-spacing: 0.16em; opacity: 0.65; }
+.pt-slot .lt { position: absolute; right: 8px; bottom: 7px; width: 8px; height: 8px; border-radius: 50%; background: #7dff9a; box-shadow: 0 0 8px #7dff9a; }
+.pt-slot .lt.no { background: #555; box-shadow: none; }
+.pt-slot.open { border-style: dashed; border-top-width: 1px; opacity: 0.45; }
+.pt-slot.ai { opacity: 0.6; }
+.pt-slot.me { background: rgba(255,106,26,0.08); cursor: text; }
+.pt-slot input { width: 110px; background: rgba(0,0,0,0.5); border: 1px solid var(--hot); color: var(--ink); font: inherit; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; padding: 1px 4px; }
+.pt-sum { margin-top: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; letter-spacing: 0.2em; opacity: 0.85; }
+.pt-rules { display: none; flex-direction: column; gap: 4px; margin-top: 8px; }
+.pt-rules.on { display: flex; }
+.pt-rule { display: grid; grid-template-columns: 88px 1fr; align-items: center; gap: 10px; font-size: 10px; letter-spacing: 0.2em; }
+.pt-rule > span { opacity: 0.65; }
+.pt-seg { display: flex; background: rgba(8,5,4,0.5); }
+.pt-seg button { flex: 1; height: 26px !important; padding: 0 2px !important; border: 0 !important; background: transparent; font-size: 10.5px !important; letter-spacing: 0.12em !important; }
+.pt-seg button.on { background: var(--hot); color: #1b0f08; font-weight: 700; }
+#title.party-guest .pt-seg { pointer-events: none; }
+#tags .tag.pilot span { font-weight: 700; color: #fff; text-shadow: 0 0 10px var(--c), 0 1px 2px #000; }
+.pt-rules.on ~ .pt-grid, #pt-grid-box.rules .pt-grid { display: none; }
+#start small.pt { display: block; font-size: 10px; letter-spacing: 0.2em; font-weight: 400; margin-top: 6px; opacity: 0.85; }
+`
+
+export const AI_COUNTS = [0, 2, 4, -1] as const // (−1: fill the grid)
+export const AI_LEVELS = [-0.7, 0, 1, 2.2] as const
+export const MAXES = [4, 8, 16, 32, 64] as const
+
+export interface PartyView {
+  role: 'none' | 'host' | 'guest'
+  me: string
+  lobby: Lobby | null
+  notes: Note[]
+  links: number
+  error: string
+  looking: boolean
+  /** The grid's size for this course (racers it holds). */
+  field: number
+  aiNames: string[]
+  shipName(n: number): string
+  courseName(id: string): string
+}
+export interface PartyActions {
+  host(): void
+  join(id: string): void
+  leave(): void
+  rules(patch: Partial<Rules>): void
+  rename(name: string): void
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+export class PartyUI {
+  private btn: HTMLButtonElement
+  private card: HTMLElement
+  private drawer: HTMLElement
+  private box: HTMLElement
+  private dismissed = new Set<string>()
+  private cardFor = ''
+  private rulesOpen = false
+  private editing = false
+  private v: PartyView | null = null
+
+  constructor(private a: PartyActions) {
+    const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st)
+    const title = document.getElementById('title')!
+    this.btn = document.createElement('button')
+    this.btn.id = 'pt-btn'; this.btn.innerHTML = 'PARTY<i></i>'; this.btn.setAttribute('aria-label', 'LAN party')
+    title.querySelector('.topbtns')!.prepend(this.btn)
+    this.card = document.createElement('div'); this.card.id = 'pt-card'; this.card.setAttribute('role', 'status')
+    this.drawer = document.createElement('aside'); this.drawer.id = 'pt-drawer'; this.drawer.setAttribute('aria-label', 'LAN party')
+    this.box = document.createElement('div'); this.box.id = 'pt-grid-box'
+    title.append(this.card, this.drawer)
+    title.querySelector('.howpanel')!.appendChild(this.box)
+    this.btn.onclick = () => { this.drawer.classList.toggle('on'); this.render() }
+    this.card.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest('button'); if (!b) return
+      if (b.dataset.j) a.join(b.dataset.j)
+      else if (b.dataset.h) a.host()
+      else this.dismissed.add(this.cardFor)
+      this.card.classList.remove('on')
+    }
+    this.drawer.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest('button'); if (!b) return
+      if (b.dataset.j) { a.join(b.dataset.j); this.drawer.classList.remove('on') }
+      else if (b.dataset.h) { a.host(); this.drawer.classList.remove('on') }
+      else if (b.dataset.close) this.drawer.classList.remove('on')
+    }
+    this.box.onclick = (e) => {
+      const t = e.target as HTMLElement
+      const b = t.closest('button')
+      if (b?.dataset.leave) { a.leave(); return }
+      if (b?.dataset.rules) { this.rulesOpen = !this.rulesOpen; this.render(); return }
+      if (b?.dataset.k) {
+        const k = b.dataset.k as keyof Rules, val = b.dataset.v!
+        a.rules({ [k]: k === 'contact' || k === 'assist' ? val : +val } as Partial<Rules>)
+        return
+      }
+      const me = t.closest('.pt-slot.me')
+      if (me && !this.editing) this.editName(me as HTMLElement)
+    }
+  }
+
+  private editName(slot: HTMLElement): void {
+    this.editing = true
+    const b = slot.querySelector('b')!
+    const inp = document.createElement('input')
+    inp.maxLength = 12; inp.value = b.textContent ?? ''
+    b.replaceWith(inp); inp.focus(); inp.select()
+    const done = (save: boolean) => {
+      if (!this.editing) return
+      this.editing = false
+      const n = inp.value.trim().toUpperCase().replace(/[^A-Z0-9 _-]/g, '').slice(0, 12)
+      if (save && n) this.a.rename(n)
+      this.render()
+    }
+    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false) }
+    inp.onblur = () => done(true)
+  }
+
+  /** Redraw from the party's state (on every change — cheap: a few dozen elements). */
+  update(v: PartyView): void {
+    // (Only on a real change: rebuilt every tick, a button could be swapped out between press and release.)
+    const sig = JSON.stringify([v.role, v.lobby, v.notes.map((n) => [n.id, n.name, n.course, n.players, n.state]), v.links > 0, v.error, v.looking, v.field])
+    this.v = v
+    if (sig === this.sig) return
+    this.sig = sig
+    this.render()
+  }
+  private sig = ''
+
+  private render(): void {
+    const v = this.v
+    if (!v) return
+    const title = document.getElementById('title')!
+    const L = v.lobby
+    title.classList.toggle('inparty', !!L)
+    title.classList.toggle('party-guest', v.role === 'guest' && !!L)
+    this.btn.classList.toggle('live', !!L || v.notes.length > 0)
+    this.btn.querySelector('i')!.textContent = String(L ? L.members.length : v.notes.length)
+    // The card: the newest party on this network that I'm not in and haven't waved away.
+    const n = !L ? v.notes.find((x) => !this.dismissed.has(x.id) && x.state === 'lobby') : undefined
+    if (n) {
+      if (this.cardFor !== n.id || !this.card.classList.contains('on')) {
+        this.cardFor = n.id
+        this.card.innerHTML = `<i class="pulse"></i><div><b>${esc(n.name)} IS HOSTING A PARTY</b><br><span>ON YOUR NETWORK · ${esc(v.courseName(n.course))} · ${n.players} PLAYER${n.players === 1 ? '' : 'S'}</span></div><div class="bt"><button class="pt-go" data-j="${esc(n.id)}">JOIN</button><button data-h="1">HOST MY OWN</button><button class="x" aria-label="Dismiss">✕</button></div>`
+        this.card.classList.add('on')
+      }
+    } else this.card.classList.remove('on')
+    // The drawer: parties here, or host one.
+    if (this.drawer.classList.contains('on')) {
+      let h = `<div class="pt-head" style="margin-top:0"><span class="sec">Parties on your network</span><button data-close="1">✕</button></div>`
+      if (L) h += `<div class="msg">You're in ${esc(L.members.find((m) => m.host)?.name ?? '')}'s party — ${L.members.length} player${L.members.length === 1 ? '' : 's'}. It's on the right.</div>`
+      else {
+        for (const x of v.notes) h += `<div class="row"><div>${esc(x.name)}<small>${esc(v.courseName(x.course))} · ${x.players}/${x.max}${x.state === 'racing' ? ' · RACING' : ''}</small></div><button class="pt-go" data-j="${esc(x.id)}">JOIN</button></div>`
+        if (!v.notes.length) h += `<div class="msg">${v.looking ? 'Looking for parties on this network…' : v.links ? 'No one is hosting on this network yet. Host one and anyone on the same Wi-Fi sees it here.' : 'Connecting…'}</div>`
+        h += `<div class="bt" style="grid-column:auto"><button class="pt-go" data-h="1">HOST A PARTY</button></div>`
+      }
+      if (v.error) h += `<div class="msg err">${esc(v.error)}</div>`
+      this.drawer.innerHTML = h
+    }
+    // The grid.
+    if (!L) { this.box.innerHTML = ''; return }
+    if (this.editing) return
+    const R = L.rules
+    const aiN = L.grid.length ? L.grid.filter((g) => g.startsWith('ai:')).length : Math.max(0, Math.min(R.ai < 0 ? v.field - L.members.length : R.ai, v.field - L.members.length))
+    const slots: string[] = []
+    L.members.forEach((m, i) => {
+      const mine = m.id === v.me
+      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">P${i + 1}</span><b>${esc(m.name)}</b><small>${esc(v.shipName(m.ship))}${m.host ? ' · HOST' : ''}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}</small><i class="lt ${m.ready ? '' : 'no'}"></i></div>`)
+    })
+    for (let i = 0; i < aiN; i++) slots.push(`<div class="pt-slot ai"><span class="k">P${slots.length + 1}</span><b>AI · ${esc(v.aiNames[i] ?? 'RIVAL')}</b><small>${['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]}</small></div>`)
+    const open = Math.max(0, Math.min(v.field, R.max) - slots.length)
+    for (let i = 0; i < Math.min(open, slots.length % 2 ? 3 : 2); i++) slots.push(`<div class="pt-slot open"><span class="k">P${slots.length + 1}</span><b>OPEN</b></div>`)
+    const seg = (k: keyof Rules, opts: readonly (string | number)[], labels: string[]) => `<div class="pt-seg">${opts.map((o, i) => `<button data-k="${k}" data-v="${o}" class="${R[k] === o ? 'on' : ''}">${labels[i]}</button>`).join('')}</div>`
+    const lv = ['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]
+    this.box.classList.toggle('rules', this.rulesOpen)
+    this.box.innerHTML = `<div class="pt-head"><span class="sec">Starting grid · ${L.members.length} / ${R.max}</span><button data-leave="1">LEAVE</button></div>
+      <div class="pt-grid">${slots.join('')}</div>
+      <div class="pt-sum"><span>${R.contact === 'bump' ? 'BUMP' : 'GHOSTS'} · ${R.ai === 0 ? 'NO AI' : R.ai < 0 ? 'AI FILL' : R.ai + ' AI'} · ${lv} · MAX ${R.max}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
+      <div class="pt-rules${this.rulesOpen ? ' on' : ''}">
+        <div class="pt-rule"><span>CONTACT</span>${seg('contact', ['bump', 'ghost'], ['BUMP', 'GHOST'])}</div>
+        <div class="pt-rule"><span>AI RIVALS</span>${seg('ai', AI_COUNTS, ['NONE', '2', '4', 'FILL'])}</div>
+        <div class="pt-rule"><span>AI LEVEL</span>${seg('aiLevel', AI_LEVELS, ['EASY', 'NORMAL', 'HARD', 'ELITE'])}</div>
+        <div class="pt-rule"><span>MAX</span>${seg('max', MAXES, MAXES.map(String))}</div>
+      </div>`
+  }
+}

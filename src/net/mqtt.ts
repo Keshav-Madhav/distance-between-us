@@ -26,7 +26,16 @@ export interface MqttOpts {
   onDown?(): void
 }
 
-export class Mqtt {
+/** A topic bus (MQTT broker or Nostr relay): what the party finder needs from either. */
+export interface Bus {
+  up: boolean
+  subscribe(topic: string): void
+  unsubscribe(topic: string): void
+  publish(topic: string, payload: Uint8Array, retain?: boolean): boolean
+  close(): void
+}
+
+export class Mqtt implements Bus {
   private ws: WebSocket | null = null
   private buf = new Uint8Array(0)
   private subs = new Set<string>()

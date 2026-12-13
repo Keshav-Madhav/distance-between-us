@@ -73,6 +73,9 @@ import { ChaseCam } from './camera'
 import { Debris } from './debris'
 import { Shock } from './shock'
 import { CityMirror } from './cityreflect'
+import { DEFAULT_RULES, getParty, type Lobby, type Party } from './net/party'
+import { NetTrack, packCraft, PK_CRAFT, readCraft, SNAP_BYTES } from './net/remote'
+import { partyColor, PartyUI } from './partyui'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -120,6 +123,13 @@ let freezeWanted = false, frozen = false
 /** The course being booted while the menu is held (prewarm's pick): START reads LOADING it. */
 let pickLoading: string | null = null
 let swapPending: string | null = null
+// LAN party (set up near the end of this file; declared here because the menu code reads them from the start).
+let party: Party | null = null
+let partyUI: PartyUI | null = null
+/** A party race in this world: the lobby it came from, each grid slot's racer, my slot. */
+let net: { race: number; goAt: number; mySlot: number; bySlot: Map<number, Racer>; host: boolean } | null = null
+/** The lobby to line up from at the next startRace (netApply). */
+let netLobby: Lobby | null = null
 function swapTo(id: string, go: boolean | string, sunel?: number): void {
   if (swapPending) return
   try { localStorage.setItem('dbu-course', id) } catch { /* blocked */ }
@@ -2044,7 +2054,7 @@ for (let i = PAINTS.length; i < race.racers.length; i++)
   PAINTS.push({ body: i % 2 ? 0x1c1e24 : 0xe6e8ec, trim: race.racers[i].color, number: String(40 + i * 3) })
 // The field in every style: each rival its own livery and finish.
 PAINTS.forEach((p, i) => { if (i > 0) { p.livery = (i * 3) % LIVERIES.length; p.finish = (i * 2) % FINISHES.length } })
-const savePaint = () => { try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
+const savePaint = () => { party?.setMe({ paint: { ...myPaint } }); try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
 /** A repair's flight home: from the wreck as last drawn (yours on the simulation's clock, a rival's on its own). */
 interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Quaternion; bodyQ: THREE.Quaternion }
 /** Every ship's trails: drawn on the GPU, two draws for all of them (src/trails.ts). */
@@ -3457,7 +3467,7 @@ function showCourse(): void {
     })
     names.forEach((_n, i) => (box.children[i] as HTMLElement).classList.toggle('on', i === (myPaint[key] ?? 0)))
   }
-  $('#start').textContent = swapPending ? `LOADING ${swapPending}…` : pickLoading ? `LOADING ${pickLoading}…` : menuMode === 'hunt' ? 'START HUNT' : menuMode === 'free' ? (IN_SYSTEM ? 'LAUNCH INTO ORBIT' : 'START FREE ROAM') : 'START RACE'
+  if (netStartLabel()) { /* the party's */ } else $('#start').textContent = swapPending ? `LOADING ${swapPending}…` : pickLoading ? `LOADING ${pickLoading}…` : menuMode === 'hunt' ? 'START HUNT' : menuMode === 'free' ? (IN_SYSTEM ? 'LAUNCH INTO ORBIT' : 'START FREE ROAM') : 'START RACE'
   $('#ship-name').textContent = MODELS[shipPick]
   $('#ship-desc').textContent = SHIP_DESC[shipPick]
   $('#ship-desc').title = 'Every craft handles the same: the choice is looks.'
@@ -3898,6 +3908,7 @@ function pickShip(delta: number): void {
   myCraft.setModel(shipPick)
   markCasters(myCraft.root)
   try { localStorage.setItem('dbu-ship', String(shipPick)) } catch { /* blocked */ }
+  party?.setMe({ ship: shipPick })
   showCourse()
 }
 /** A mountain course's page (AVALANCHE) holds only the race: HUNT and FREE ROAM ride the world's 72 km wrap, which
@@ -3910,6 +3921,7 @@ function offMountain(): boolean {
   return true
 }
 function menuStart(): void {
+  if (party?.lobby) { netMenuStart(); return }
   if (offMountain()) return
   $('#news').classList.add('hide'); $('#title').classList.remove('newsopen')
   if (menuMode === 'hunt') { if (!swapPending) startHunt(); return }
@@ -3932,6 +3944,9 @@ function setPaused(on: boolean): void {
 }
 /** Back to the menu: everything off, the ship idling on the grid. */
 function toTitle(): void {
+  // (The host leaving a race for the menu takes the party back to its lobby.)
+  if (party?.role === 'host' && party.lobby && party.lobby.state !== 'lobby') party.set({ state: 'lobby' })
+  if (net) netEnd()
   restoreAfterReplay()
   runId++
   setPaused(false)
@@ -4031,8 +4046,8 @@ $('#p-resume').onclick = () => setPaused(false)
 $('#p-restart').onclick = () => { setPaused(false); if (mode === 'hunt') startHunt(); else if (mode === 'free') { if (IN_SYSTEM) startSystem(); else startFree() } else startRace() }
 $('#p-menu').onclick = () => toTitle()
 $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!paused) }
-$('#b-again').onclick = () => { if (mode === 'hunt') startHunt(); else startRace() }
-$('#b-next').onclick = () => { pickedCourse = nextRaceIdx(course.def); menuMode = 'race'; menuStart() }
+$('#b-again').onclick = () => { if (party?.lobby) { if (party.role === 'host') netHostStart(course.def.id) } else if (mode === 'hunt') startHunt(); else startRace() }
+$('#b-next').onclick = () => { pickedCourse = nextRaceIdx(course.def); menuMode = 'race'; if (party?.lobby) { if (party.role === 'host') netHostStart(COURSES[pickedCourse].id) } else menuStart() }
 $('#b-menu').onclick = () => toTitle()
 // (A section's title clears any tip already up: only new ones were held back, and THE GREAT PYRAMID was drawn across a
 //  slipstream tip on the race's hero moment — LOST CITY's art critic, round 2.)
@@ -4915,6 +4930,7 @@ function startRace(): void {
   combat.reset()
   primeRogue()
   race.setMode(subMode)
+  if (netLobby) netApply(netLobby); else if (net) netEnd()
   // The racers left out of this race: their crafts hidden (nothing draws them any more).
   for (const r of race.all) if (!race.racers.includes(r)) { const v = visuals.get(r.p)!; v.craft.root.visible = false; for (const t of v.trail) t.reset() }
   race.reset(restart)
@@ -6483,7 +6499,7 @@ function simStep(): void {
   if (mode === 'title') { titleStep(); return }
   if (mode === 'race') {
     const me = race.racers[0]
-    const auto = autopilot || (spectate && me.finished)
+    const auto = autopilot || (spectate && me.finished) || (paused && !!net)
     if (race.isAir) { airSimStep(me, auto); return }
     if (auto) race.drive(me, STEP)
     // R after a crash (the repair): the keyboard's, or the recording's (bit 8) when replaying.
@@ -6508,6 +6524,7 @@ function simStep(): void {
     backStep(me, rb)
     race.step(STEP, stepCtl, world)
     repairStep(rq)
+    if (net) netSend()
     if (race.state === 'racing' && !me.finished) {
       if ((ghostStep & 1) === 0) ghostRec.push(player.pos.x, player.pos.y, player.pos.z, player.heading, player.bank, player.pitch)
       ghostStep++
@@ -7243,7 +7260,8 @@ function frame(now: number): void {
   const realDt = Math.min(0.1, (now - last) / 1000)
   lastMs = now - last
   last = now
-  if (paused) return
+  const netOn = netLive()
+  if (paused && !netOn) return
   frames++; fpsT += realDt
   frameNo++
   if (fpsT >= 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0 }
@@ -7257,23 +7275,31 @@ function frame(now: number): void {
   else if (slowmoT > 0) { slowmoT -= realDt; timeScale = THREE.MathUtils.lerp(1, 0.22, Math.min(1, slowmoT / 0.6)); if (slowmoT <= 0) sound.slowmo(0) }
   if (slowmoT > 0) sound.slowmo(Math.min(1, slowmoT / 0.6))
   timeScale = Math.min(timeScale, photoScale(realDt))
+  // (A party race: no slow motion, hit-stop or photo slow-mo — every machine's race runs on the same clock.)
+  if (netOn) { timeScale = 1; hitstop = 0; slowmoT = 0 }
   const dt = realDt * timeScale
   time += dt
 
   {
     acc += dt
+    // A party race: as many steps as the party's clock asks for (GO at the same instant everywhere).
+    if (netOn && net && party) {
+      const simT = race.state === 'grid' ? -race.countdown : race.clock
+      acc = Math.max(0, Math.min(STEP * 40, (party.now() - net.goAt) / 1000 - simT))
+    }
     let steps = 0
     // Each step's own moment in real time: the queued keys up to it apply, steering eases by one step —
     // so a press lands on the same step whatever the frame rate (deterministic runs).
     if (simReal < now - 250 || simReal > now) simReal = now - acc * 1000 / Math.max(timeScale, 1e-3)
-    while (acc >= STEP && steps < 6) {
+    while (acc >= STEP && steps < (netOn ? 40 : 6)) {
       simReal += (STEP * 1000) / Math.max(timeScale, 1e-3)
       input.advance(Math.min(simReal, now))
       input.read(STEP, simReal / 1000)
       simStep(); acc -= STEP; steps++
     }
     if (steps === 0) { input.advance(now); input.read(0, now / 1000) }
-    if (steps >= 6) acc = 0
+    if (steps >= 6 && !netOn) acc = 0
+    if (netOn) acc = Math.min(acc, STEP * 0.999)
   }
   const alpha = acc / STEP
   photoDrawT = race.clock - (1 - alpha) * STEP
@@ -8501,16 +8527,18 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     for (const { r, d } of tagEls) {
       // (Racers out of this race show no tag.)
       if (!race.racers.includes(r)) { d.style.display = 'none'; continue }
+      // (A party borrows racers: the tag follows whoever flies it — a friend's name, bolder, and seen from further.)
+      if (d.dataset.n !== r.name) { d.dataset.n = r.name; d.querySelector('span')!.textContent = r.name; d.style.setProperty('--c', hex(r.color)); d.classList.toggle('pilot', !!r.pilot) }
       const dist = r.p.pos.distanceTo(camera.position)
       project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
-      const on = !r.p.dead && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < 4000
+      const on = !r.p.dead && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < (r.pilot ? 12000 : 4000)
       d.style.display = on ? 'block' : 'none'
       if (on) {
         moveTag(d, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
         // Far ahead (you, well behind): just a small faint chevron — a row of names across the middle of
         // the view hid the spires you were about to meet. Near the centre of the screen, fainter still.
         // (The class is set once, after the overlap pass below: set here too, it flipped twice a frame.)
-        const far = dist > 1200
+        const far = dist > (r.pilot ? 5000 : 1200)
         tagPlaced.push({ d, x: (proj.x * 0.5 + 0.5) * innerWidth, y: (-proj.y * 0.5 + 0.5) * innerHeight, dist, far })
         const centre = Math.hypot(proj.x, proj.y * 1.6)
         d.style.opacity = (THREE.MathUtils.clamp(1.2 - dist / 8000, 0.45, 1) * (far ? 0.6 : 1) * THREE.MathUtils.lerp(0.45, 1, THREE.MathUtils.smoothstep(centre, 0.08, 0.3))).toFixed(2)
@@ -9336,6 +9364,204 @@ if (window.parent !== window) {
   }))
 }
 
+// ───────────────────────── LAN party (src/net/, src/partyui.ts) ─────────────────────────
+// The party lives in the top window (worlds come and go); each world's game only reads it, lines its race up from
+// the lobby, sends its craft ~30 times a second and drives everyone else's as puppets (src/net/remote.ts). A party
+// race runs on the party's clock: GO at the same instant on every machine, no slow motion, no pause.
+const NET_OFF = params.has('nonet')
+const CALLSIGNS = ['NOVA', 'RAZOR', 'BLAZE', 'ORBIT', 'COMET', 'VOLT', 'EMBER', 'DRIFT', 'FLARE', 'ZENITH', 'APEX', 'SURGE', 'TALON', 'QUASAR', 'MIRAGE', 'VORTEX']
+const myName = (() => {
+  try { const n = localStorage.getItem('dbu-name'); if (n) return n } catch { /* blocked */ }
+  const n = CALLSIGNS[Math.floor(Math.random() * CALLSIGNS.length)] + '-' + (10 + Math.floor(Math.random() * 90))
+  try { localStorage.setItem('dbu-name', n) } catch { /* blocked */ }
+  return n
+})()
+/** Each racer as it was before a party race borrowed it (name, colour, AI, ship, paint). */
+const netOrig = new Map<Racer, { name: string; color: number; ai: boolean; model: number; paint: Paint }>()
+let netStarted = -1, netLoadedFor = -1, netSendN = 0, netLoadingSince = 0, netWasIn = false
+const fieldOf = (id: string) => COURSES.find((c) => c.id === id)?.racers ?? 10
+const lobbyMode = (): Lobby['mode'] => (menuMode === 'race' ? (subMode === 'duel' ? 'duel' : 'race') : menuMode)
+function netLive(): boolean { return !!net && mode === 'race' && !!party?.lobby }
+
+/** The START button in a party: the host starts (with who's ready), a guest says ready. */
+function netStartLabel(): boolean {
+  const L = party?.lobby
+  if (!L) return false
+  const me = L.members.find((m) => m.id === party!.id)
+  const ready = L.members.filter((m) => m.ready).length
+  const busy = L.state === 'loading' ? 'LINING UP…' : L.state === 'racing' ? 'RACE ON' : ''
+  if (party!.role === 'host') $('#start').innerHTML = busy || `START RACE<small class="pt">${ready} OF ${L.members.length} READY</small>`
+  else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR THE HOST</small>` : `READY<small class="pt">THE HOST STARTS</small>`)
+  return true
+}
+function netMenuStart(): void {
+  const P = party!, L = P.lobby!
+  if (L.state !== 'lobby' && L.state !== 'results') return
+  if (P.role === 'host') netHostStart(COURSES[pickedCourse].id)
+  else P.setMe({ ready: !L.members.find((m) => m.id === P.id)?.ready })
+}
+/** Host: line everyone up for a race on this course. */
+function netHostStart(courseId: string): void {
+  const P = party!, L = P.lobby!
+  const field = fieldOf(courseId)
+  const humans = L.members.map((m) => m.id).slice(0, field)
+  const duel = lobbyMode() === 'duel'
+  const room = Math.max(0, field - humans.length)
+  const aiN = duel ? 0 : Math.min(room, L.rules.ai < 0 ? room : L.rules.ai)
+  const grid = [...(duel ? humans.slice(0, 2) : humans), ...Array.from({ length: aiN }, (_, i) => 'ai:' + (i + 1))]
+  netLoadingSince = performance.now()
+  P.set({ state: 'loading', race: L.race + 1, grid, goAt: 0, course: courseId, world: biomeOf(courseId), mode: lobbyMode() })
+}
+/** Host: everyone's course is up (or 15 s have passed) — the countdown starts for all. */
+function hostMaybeGo(): void {
+  const P = party!, L = P.lobby!
+  const humans = L.grid.filter((g) => !g.startsWith('ai:'))
+  if (humans.every((id) => P.loaded.has(id)) || performance.now() - netLoadingSince > 15000) P.set({ state: 'racing', goAt: P.now() + 4600 })
+}
+function netStartRace(L: Lobby): void {
+  netStarted = L.race
+  netLobby = L
+  menuMode = 'race'
+  subMode = L.mode === 'duel' ? 'duel' : 'race'
+  race.aiBoost = L.rules.aiLevel
+  setPaused(false)
+  $('#over').classList.add('hide')
+  $('#title').classList.add('instant')
+  startRace()
+  requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant')))
+  race.countdown = Math.max(0.3, (L.goAt - party!.now()) / 1000)
+}
+/** Line the field up from the lobby: me, the other players as puppets, the AI (puppets too on a guest). */
+function netApply(L: Lobby): void {
+  netRestore()
+  const P = party!, all = race.all.length ? race.all : race.racers
+  const aiIdx = new Set(L.grid.filter((g) => g.startsWith('ai:')).map((g) => +g.slice(3)))
+  const spare = all.slice(1).filter((_, i) => !aiIdx.has(i + 1))
+  const bySlot = new Map<number, Racer>()
+  const list: Racer[] = []
+  L.grid.forEach((g, slot) => {
+    const r = g === P.id ? all[0] : g.startsWith('ai:') ? all[+g.slice(3)] : spare.shift()
+    if (!r) return
+    const v = visuals.get(r.p)
+    netOrig.set(r, { name: r.name, color: r.color, ai: r.ai, model: v?.craft.model ?? 0, paint: PAINTS[all.indexOf(r)] ?? PAINTS[0] })
+    r.gridSlot = slot
+    bySlot.set(slot, r)
+    list.push(r)
+    if (r === all[0]) return
+    if (g.startsWith('ai:')) { if (P.role === 'guest') { r.ai = false; r.net = new NetTrack() } return }
+    const m = L.members.find((x) => x.id === g)
+    r.ai = false; r.net = new NetTrack(); r.pilot = g
+    if (m) {
+      r.name = m.name; r.color = new THREE.Color(partyColor(m.slot)).getHex()
+      if (v) { v.craft.setModel(m.ship); if (m.paint) v.craft.setPaint(m.paint as Paint); markCasters(v.craft.root) }
+    }
+  })
+  race.racers.length = 0
+  race.racers.push(all[0], ...list.filter((r) => r !== all[0]))
+  for (const r of all) if (!race.racers.includes(r)) { r.p.reset(1e7 + all.indexOf(r) * 1e4, 1e7, 0, 0); r.finished = false }
+  race.noBand = true
+  race.netGhost = L.rules.contact === 'ghost'
+  net = { race: L.race, goAt: L.goAt, mySlot: L.grid.indexOf(P.id), bySlot, host: P.role === 'host' }
+}
+/** Every borrowed racer back to itself. */
+function netRestore(): void {
+  for (const [r, o] of netOrig) {
+    r.name = o.name; r.color = o.color; r.ai = o.ai; r.net = null; r.pilot = undefined; r.gridSlot = undefined
+    const v = visuals.get(r.p)
+    if (v && r !== race.all[0]) { v.craft.setModel(o.model); v.craft.setPaint(o.paint); markCasters(v.craft.root) }
+  }
+  netOrig.clear()
+  race.noBand = false
+  race.netGhost = false
+}
+function netEnd(): void {
+  netRestore()
+  net = null
+  netLobby = null
+  if (mode === 'race') race.setMode(subMode)
+}
+/** My craft (and, hosting, the AI's) to everyone: every other step — 30 a second. */
+function netSend(): void {
+  if (!net || !party || (netSendN++ & 1)) return
+  const crafts: Racer[] = [race.racers[0]]
+  if (net.host) for (const r of race.racers) if (r.ai && r.gridSlot !== undefined) crafts.push(r)
+  const buf = new ArrayBuffer(crafts.length * SNAP_BYTES), dv = new DataView(buf)
+  const t = race.state === 'grid' ? -race.countdown : race.clock
+  crafts.forEach((r, i) => packCraft(dv, i * SNAP_BYTES, r.gridSlot ?? net!.mySlot, net!.race, t, r.p, r))
+  party.sendState(buf)
+}
+function netRecv(buf: ArrayBuffer): void {
+  if (!net || dormant || retired) return
+  const dv = new DataView(buf)
+  for (let o = 0; o + SNAP_BYTES <= buf.byteLength; o += SNAP_BYTES) {
+    if (dv.getUint8(o) !== PK_CRAFT) continue
+    const w = readCraft(dv, o)
+    if (w.race !== (net.race & 0xffff)) continue
+    const r = net.bySlot.get(w.slot)
+    if (r && r.net) r.net.feed(w)
+  }
+}
+/** React to the party: the panel, the menu following the host, a race being lined up or started. */
+function netSync(): void {
+  if (!party || dormant || retired) return
+  const P = party, L = P.lobby
+  partyUI?.update({
+    role: P.role, me: P.id, lobby: L, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
+    field: fieldOf(L?.course ?? course.def.id), aiNames: (race.all.length ? race.all : race.racers).slice(1).map((r) => netOrig.get(r)?.name ?? r.name),
+    shipName: (n) => MODELS[n] ?? '?',
+    courseName: (id) => COURSES.find((c) => c.id === id)?.name ?? id.toUpperCase(),
+  })
+  if (!L) {
+    if (net) { netEnd(); if (mode === 'race') toTitle() }
+    if (netWasIn) { netWasIn = false; if (mode === 'title') showCourse() }
+    return
+  }
+  netWasIn = true
+  if (mode === 'title') {
+    // A guest's menu shows the host's pick.
+    if (P.role === 'guest' && (L.state === 'lobby' || L.state === 'results')) {
+      const i = COURSES.findIndex((c) => c.id === L.course)
+      if (i >= 0 && i !== pickedCourse && biomeOf(L.course) === BIOME) { pickedCourse = i; showCourse() }
+      if ((L.mode === 'duel' ? 'duel' : 'race') !== subMode && (L.mode === 'race' || L.mode === 'duel')) { subMode = L.mode === 'duel' ? 'duel' : 'race'; showCourse() }
+    }
+    netStartLabel()
+  }
+  if (L.race > netStarted && (L.state === 'loading' || L.state === 'racing')) {
+    const here = course.def.id === L.course
+    if (!here) { if (!swapPending) swapTo(L.course, false) }
+    else if (L.state === 'loading' && netLoadedFor !== L.race) { netLoadedFor = L.race; P.markLoaded() }
+    else if (L.state === 'racing' && L.goAt > 0) netStartRace(L)
+  }
+  if (P.role === 'host' && L.state === 'loading') hostMaybeGo()
+}
+/** Host: the menu's pick is the party's (course, world, mode) while it waits in the lobby. */
+function netHostSync(): void {
+  const L = party?.lobby
+  if (!L || party!.role !== 'host' || (L.state !== 'lobby' && L.state !== 'results') || dormant || retired) return
+  const id = COURSES[pickedCourse]?.id, m = lobbyMode()
+  if (id && (L.course !== id || L.mode !== m)) party!.set({ course: id, world: biomeOf(id), mode: m })
+}
+if (!NET_OFF) {
+  try { party = getParty({ name: myName, ship: shipPick, paint: { ...myPaint } }) } catch { party = null }
+}
+if (party) {
+  const P = party
+  partyUI = new PartyUI({
+    host: () => { void P.hostParty({ mode: lobbyMode(), course: course.def.id, world: biomeOf(course.def.id), rules: { ...DEFAULT_RULES } }) },
+    join: (id) => { void P.join(id) },
+    leave: () => { P.leave(); if (net) { netEnd(); toTitle() } },
+    rules: (patch) => { if (P.lobby) P.set({ rules: { ...P.lobby.rules, ...patch } }) },
+    rename: (n) => { try { localStorage.setItem('dbu-name', n) } catch { /* blocked */ } P.setMe({ name: n }) },
+  })
+  // (This world's ship and paint, which the party may have from another world's boot.)
+  P.setMe({ ship: shipPick, paint: { ...myPaint } })
+  const offs = [P.changed.on(netSync), P.notes.on(netSync), P.states.on(netRecv)]
+  window.addEventListener('pagehide', () => offs.forEach((f) => f()))
+  window.setInterval(() => { netSync(); netHostSync() }, 400)
+  // Start looking once the menu is up and idle (one STUN probe, two broker sockets).
+  if (!WARM) setTimeout(() => { void P.look() }, 2500)
+}
+
 // Test hooks for tools/.
 // ── savestates (tests): every primitive, vector and plain sub-object of an object, copied and put back ──
 type SimSnap = { p: Record<string, unknown>; race: Record<string, unknown>; racers: { r: Record<string, unknown>; p: Record<string, unknown>; c: Record<string, unknown>; fl?: Record<string, unknown> | null; buried?: number }[]; fc?: Partial<FlightControls>; aval?: { s: number; v: number } | null; pacer?: { s: number; v: number; cruise: boolean } | null; rng: number; runTime: number; missedCount: number; time: number; repair: number[] }
@@ -9368,7 +9594,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   /** CLOUD FOREST's snags (src/cfsnags.ts): their culling window (tests). */

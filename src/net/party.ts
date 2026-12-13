@@ -2,7 +2,7 @@
 // survive every world switch — frames reach it through window.top, see getParty()). Star topology: the host keeps one
 // link per guest and relays craft states between them, so joining is one handshake whatever the party's size.
 import { Finder, type Note } from './finder'
-import { codeRoom, lanRoom, type Room } from './lanid'
+import { codeRoom, lanRooms, type Room } from './lanid'
 import { Peer } from './peer'
 
 export const NET_VER = 1
@@ -48,14 +48,14 @@ export type Ctl =
   | { t: 'welcome'; you: string; lobby: Lobby }
   | { t: 'full'; why: string }
   | { t: 'lobby'; lobby: Lobby }
-  | { t: 'me'; patch: Partial<Pick<Member, 'name' | 'ship' | 'paint' | 'ready'>> }
+  | { t: 'me'; patch: Partial<Pick<Member, 'name' | 'ship' | 'paint' | 'ready' | 'ping'>> }
   | { t: 'ping'; a: number }
   | { t: 'pong'; a: number; h: number }
   | { t: 'loaded'; race: number }
   | { t: 'fin'; race: number; id: string; time: number }
   | { t: 'ev'; from: string; ev: unknown }
 
-export const DEFAULT_RULES: Rules = { contact: 'bump', ai: 0, aiLevel: 1, max: 16, assist: 'own' }
+export const DEFAULT_RULES: Rules = { contact: 'bump', ai: 0, aiLevel: 0, max: 16, assist: 'own' }
 const now = () => performance.timeOrigin + performance.now()
 const rid = () => Math.random().toString(36).slice(2, 10)
 
@@ -72,7 +72,7 @@ export interface Me { name: string; ship: number; paint: unknown }
 export class Party {
   readonly id = rid()
   role: 'none' | 'host' | 'guest' = 'none'
-  room: Room | null = null
+  rooms: Room[] = []
   finder: Finder | null = null
   lobby: Lobby | null = null
   /** Host clock − my clock (ms), from the fastest of the recent pings. */
@@ -84,6 +84,9 @@ export class Party {
   readonly states = new Hook<[ArrayBuffer]>()
   readonly events = new Hook<[string, unknown]>()
   readonly finished = new Hook<[string, number]>()
+  /** Host: who has this race's course loaded (ready to line up). */
+  readonly loaded = new Set<string>()
+  private pingSent = 0
   private peers = new Map<string, Peer>()
   private host: Peer | null = null
   private pingT = 0
@@ -98,10 +101,10 @@ export class Party {
     if (this.finderP && !code) return this.finderP
     this.finder?.close()
     return this.finderP = (async () => {
-      const room = code ? await codeRoom(code) : await lanRoom()
-      if (!room) { this.error = 'No network found'; this.changed.emit(); return null }
-      this.room = room
-      const f = this.finder = new Finder(room, this.id)
+      const rooms = code ? [await codeRoom(code)] : await lanRooms()
+      if (!rooms.length) { this.error = 'No network found — are you online?'; this.changed.emit(); return null }
+      this.rooms = rooms
+      const f = this.finder = new Finder(rooms, this.id)
       f.onNotes = () => this.notes.emit(this.list())
       f.onSignal = (s) => { void this.signal(s.from, s.kind, s.data) }
       f.onLink = () => this.changed.emit()
@@ -133,6 +136,7 @@ export class Party {
   /** Host: change the lobby (course, mode, rules, state…) and tell everyone. */
   set(patch: Partial<Lobby>): void {
     if (this.role !== 'host' || !this.lobby) return
+    if (patch.race !== undefined && patch.race !== this.lobby.race) this.loaded.clear()
     Object.assign(this.lobby, patch)
     this.broadcast({ t: 'lobby', lobby: this.lobby })
     this.publishNote()
@@ -180,7 +184,7 @@ export class Party {
       } else if (m.t === 'ev') {
         this.broadcast(m, p.id); this.events.emit(p.id, m.ev)
       } else if (m.t === 'loaded') {
-        this.events.emit(p.id, { loaded: m.race })
+        if (m.race === L.race) { this.loaded.add(p.id); this.changed.emit() }
       }
     }
     // Relay: a guest's craft state goes to every other guest (and to the host's own game).
@@ -240,8 +244,9 @@ export class Party {
     const best = this.samples.reduce((x, y) => (y.rtt < x.rtt ? y : x))
     this.offset = best.off
     this.rtt = rtt
+    // (Tell the host now and then: it shows everyone's ping on the grid.)
     const me = this.lobby?.members.find((m) => m.id === this.id)
-    if (me && Math.abs(me.ping - rtt) > 3) this.changed.emit()
+    if (me && Math.abs(me.ping - rtt) > 2 && b - this.pingSent > 4000) { this.pingSent = b; this.host?.send({ t: 'me', patch: { ping: Math.round(rtt * 10) / 10 } }) }
   }
 
   // ── both ──
@@ -270,7 +275,12 @@ export class Party {
     if (this.role === 'host') this.broadcast(m)
     else this.host?.send(m)
   }
-  sendLoaded(): void { if (this.role === 'guest' && this.lobby) this.host?.send({ t: 'loaded', race: this.lobby.race }) }
+  /** This machine has the race's course up and is ready to line up. */
+  markLoaded(): void {
+    if (!this.lobby) return
+    if (this.role === 'host') { this.loaded.add(this.id); this.changed.emit() }
+    else this.host?.send({ t: 'loaded', race: this.lobby.race })
+  }
   peerCount(): number { return this.peers.size }
   leave(): void {
     clearInterval(this.pingT)

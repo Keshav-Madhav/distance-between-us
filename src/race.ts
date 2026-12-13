@@ -11,6 +11,7 @@ import { Course, cpDir } from './course'
 const _cpd: [number, number, number] = [0, 0, 0]
 import { bump, Player, type Controls } from './player'
 import type { World } from './world'
+import type { NetTrack } from './net/remote'
 import { FlightCraft, ORBIT_F, orbitAir, type FlightControls } from './flight'
 import { FOLD_BOOST, FOLD_TIME, type AirTrack } from './airtrack'
 import { layoutStormTrees, STRIKE_AHEAD, type StormTree } from './stormtrees'
@@ -84,6 +85,13 @@ export interface Racer {
   folds?: number
   /** AVALANCHE: the race clock when the snow took it (it is out: `finished`, ranked below every finisher). */
   buried?: number
+  /** LAN party: someone else's craft (or the host's AI, on a guest) — a puppet driven from the network (src/net/remote.ts),
+   *  not simulated here. Its gates and finish come from its owner. */
+  net?: NetTrack | null
+  /** LAN party: its slot on the grid (the lobby's order), the same on every machine. */
+  gridSlot?: number
+  /** LAN party: the player's id, for a puppet that is a person (an AI puppet has none). */
+  pilot?: string
 }
 
 /** ROGUE's recording: from the start (race clock 0), every 2 sim steps: x, y, z, heading, bank, pitch. */
@@ -360,7 +368,7 @@ export class Race {
     const cols = wide ? 4 : 2
     const mine = wide ? 9 : 5
     this.racers.forEach((r, k) => {
-      const slot = k === 0 ? mine : k <= mine ? k - 1 : k
+      const slot = r.gridSlot ?? (k === 0 ? mine : k <= mine ? k - 1 : k)
       const row = Math.floor(slot / cols), col = slot % cols
       const back = 60 + row * (wide ? 60 : 45)
       // (Four abreast, alternate rows staggered half a slot: nobody sits dead behind another.)
@@ -399,7 +407,7 @@ export class Race {
       this.racers.forEach((r, k) => {
         const f = r.fl
         if (!f) return
-        const slot = k === 0 ? mine : k <= mine ? k - 1 : k
+        const slot = r.gridSlot ?? (k === 0 ? mine : k <= mine ? k - 1 : k)
         const row = Math.floor(slot / cols), col = slot % cols
         const back = 900 + row * 700, side = wide ? (col - 1.5) * 520 : (col === 0 ? -1 : 1) * 420, up = (row % 2 ? 1 : -1) * 160
         const x = g0.x - g0.tx * back + g0.tz * side, z = g0.z - g0.tz * back - g0.tx * side
@@ -810,7 +818,7 @@ export class Race {
       if (playerControls.boost) { if (this.boostHeldSince < 0) this.boostHeldSince = this.countdown } else this.boostHeldSince = -1
       if (this.aval) avalOnGrid(Math.max(0, this.countdown), this.aval)
       if (this.pacer && this.course.def.train?.mach) this.pacer.s = this.pacer.v * (3 - this.countdown)
-      for (const r of this.racers) if (r.replay) this.playback(r, 0); else r.p.step(dt, r.ai ? r.controls : playerControls, world, true)
+      for (const r of this.racers) if (r.replay) this.playback(r, 0); else if (r.net) r.net.apply(r.p, -this.countdown, dt); else r.p.step(dt, r.ai ? r.controls : playerControls, world, true)
       const sorted0 = [...this.racers].sort((a, b) => this.progress(b) - this.progress(a))
       sorted0.forEach((r, i) => (r.place = i + 1))
       if (this.countdown <= 0) {
@@ -833,6 +841,7 @@ export class Race {
     this.tickDt = dt
     for (const r of this.racers) {
       if (r.buried !== undefined) continue
+      if (r.net) { this.netStep(r, dt); continue }
       if (r.replay) { if (!r.finished) { this.playback(r, this.clock); r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx); this.gates(r) } continue }
       if (r.ai) this.drive(r, dt)
       if (r.respawnT > 0) {
@@ -879,7 +888,7 @@ export class Race {
     const c0Chase = !!this.course.def.chase || !!this.aval
     for (let i = 0; i < this.racers.length; i++)
       for (let j = i + 1; j < this.racers.length; j++)
-        if (!this.racers[i].replay && !this.racers[j].replay && this.racers[i].buried === undefined && this.racers[j].buried === undefined && (c0Chase || (!this.racers[i].finished && !this.racers[j].finished))) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
+        if (!this.racers[i].replay && !this.racers[j].replay && this.contact(this.racers[i], this.racers[j]) && this.racers[i].buried === undefined && this.racers[j].buried === undefined && (c0Chase || (!this.racers[i].finished && !this.racers[j].finished))) bump(this.racers[i].p, this.racers[j].p, (a, b, sev, x, y, z) => this.ev.bumped(this.find(a), this.find(b), sev, x, y, z))
     if (this.aval) this.stepAval(dt)
     if (this.pacer) this.stepPacer(dt)
     if (this.stormT) this.stepStorm()
@@ -896,6 +905,29 @@ export class Race {
   }
 
   private find(p: Player): Racer { return this.racers.find((r) => r.p === p)! }
+
+  /** LAN party: players touching — 'ghost' lets two people pass through each other (the AI still shoves). */
+  netGhost = false
+  private contact(a: Racer, b: Racer): boolean {
+    if (!this.netGhost) return true
+    const human = (r: Racer) => r === this.racers[0] || !!r.pilot
+    return !(human(a) && human(b))
+  }
+  /** A puppet's step: placed from the network at this race time; its gates and finish are its owner's. */
+  private netStep(r: Racer, dt: number): void {
+    const n = r.net!
+    n.apply(r.p, this.clock, dt)
+    r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
+    const w = n.last
+    if (!w) return
+    r.passed = w.passed; r.next = w.next
+    r.waitRepair = n.waiting()
+    if (!r.finished && n.finished()) {
+      r.finished = true
+      r.finishTime = r.lastLap = r.bestLap = w.finishTime
+      this.ev.finish(r)
+    }
+  }
 
   /** The last step's length (s): a finish is timed where in it the line was crossed. */
   private tickDt = 0
