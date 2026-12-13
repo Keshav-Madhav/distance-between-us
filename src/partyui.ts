@@ -234,6 +234,7 @@ export class PartyUI {
         <div class="pt-rule"><span>AI RIVALS</span>${seg('ai', AI_COUNTS, ['NONE', '2', '4', 'FILL'])}</div>
         <div class="pt-rule"><span>AI LEVEL</span>${seg('aiLevel', AI_LEVELS, ['EASY', 'NORMAL', 'HARD', 'ELITE'])}</div>
         <div class="pt-rule"><span>MAX</span>${seg('max', MAXES, MAXES.map(String))}</div>
+        <div class="pt-rule"><span>DOGFIGHT</span>${seg('frags', [5, 10, 20], ['FIRST TO 5', '10', '20'])}</div>
       </div>`
   }
 }

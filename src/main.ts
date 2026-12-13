@@ -6415,6 +6415,7 @@ function rebase(): void {
   shards.shift(dx, dz)
   rounds.shift(dx, dz)
   missiles.shift(dx, dz)
+  remoteMsl?.shift(dx, dz)
   darts.shift(dx, dz)
   for (const h of hulks) { h.p.x += dx; h.p.z += dz }
   fx.shift(dx, dz)
@@ -6578,7 +6579,7 @@ function simStep(): void {
     }
     rebase()
     if (!player.dead) runTime += STEP
-    if (net) { netPuppets(); netSend(); pvpFlush() }
+    if (net) { netPuppets(); netSend(); pvpFlush(); remoteMslStep() }
 
   } else if (mode === 'free' && system) {
     systemStep()
@@ -7395,9 +7396,9 @@ function frame(now: number): void {
     cfGlow.done()
   }
   if (mode === 'hunt') {
-    darts.draw(alpha, camera.position); rounds.draw(camera.position); missiles.draw()
+    darts.draw(alpha, camera.position); rounds.draw(camera.position); missiles.draw(); remoteMsl.draw()
     // Missile smoke: a puff per missile per frame.
-    for (const m of missiles.items) {
+    for (const m of [...missiles.items, ...remoteMsl.items]) {
       if (!m.on) continue
       const e = resetE()
       e.x = m.pos.x; e.y = m.pos.y; e.z = m.pos.z; e.life = 0.9; e.size0 = 1.2; e.size1 = 5; e.r = 0.9; e.g = 0.88; e.b = 0.85; e.a = 0.45
@@ -8677,7 +8678,9 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     $('#gmark').style.display = 'none'
     $('#gmark2').style.display = 'none'
     setText(scoreNum, String(score))
-    if (txt) setHtml(scoreSub, `${chain > 1 ? `<b style="color:#ffd23a">CHAIN ×${chain.toFixed(2)}</b><br/>` : ''}WAVE ${Math.min(huntWave, HUNT_WAVES.length)} / ${HUNT_WAVES.length} · ${kills} DOWN<br/>ALT ${flight.agl < 10000 ? Math.round(flight.agl) + ' M' : (flight.agl / 1000).toFixed(1) + ' KM'}${iceTxt()} · ${fmtTime(runTime)}`)
+    // (A party dogfight: kills and deaths, not waves.)
+    if (pvpOn()) { if (txt) setHtml(scoreSub, `KILLS · DEATHS<br/>${pvpKills.get(net!.mySlot) ?? 0} · ${pvpDeaths.get(net!.mySlot) ?? 0}`) }
+    else if (txt) setHtml(scoreSub, `${chain > 1 ? `<b style="color:#ffd23a">CHAIN ×${chain.toFixed(2)}</b><br/>` : ''}WAVE ${Math.min(huntWave, HUNT_WAVES.length)} / ${HUNT_WAVES.length} · ${kills} DOWN<br/>ALT ${flight.agl < 10000 ? Math.round(flight.agl) + ' M' : (flight.agl / 1000).toFixed(1) + ' KM'}${iceTxt()} · ${fmtTime(runTime)}`)
     // The HUNT HUD: bars and pips, not text.
     // (The bars scale: a width change re-laid out and repainted each with its glow every frame.)
     ;($('#hhud .en i') as HTMLElement).style.transform = `scaleX(${(flight.energy / 100).toFixed(3)})`
@@ -9647,7 +9650,7 @@ function netHostSync(): void {
 // Rounds: the shooter sends its rounds; every machine flies them and decides only whether one hit ITSELF (the code
 // that let enemy rounds hit you) — so a hit is judged where the victim really is. Missiles: the shooter flies them
 // and judges the hit (a lock is on a puppet here), and tells the victim. A death names who hit it last (8 s).
-const PVP_WIN = 10
+const pvpWin = () => party?.lobby?.rules.frags ?? 10
 /** Player against player: HUNT's craft are built to take a drone swarm (100 hull, 1 a round — ~100 hits, several
  *  overheated bursts). Here ~25 rounds (2 s on target, inside one heat window) or three missiles bring one down. */
 const PVP_GUN_DMG = 4, PVP_MSL_DMG = 40
@@ -9663,10 +9666,10 @@ function pvpTargets(): Target[] {
     if (!r.pilot || !r.net) continue
     const slot = r.gridSlot!
     pvpTargetsList.push({
-      pos: r.p.pos, vel: r.p.vel, radius: 12,
+      pos: r.p.pos, vel: r.p.vel, radius: 12, slot,
       get alive() { return !r.p.dead && !!r.net && !r.net.stale() },
       hit: (dmg: number) => { party?.sendEvent({ k: 'mhit', race: net!.race, to: slot, from: net!.mySlot, dmg }); hitMark(false) },
-    } as Target)
+    } as Target & { slot: number })
   }
   return pvpTargetsList
 }
@@ -9692,7 +9695,7 @@ function pvpKill(killer: number, victim: number): void {
   if (killer === me) { flash('KILL'); sound.hit(true); hitMark(true); score = pvpKills.get(me) ?? 0 }
   pvpBoard()
   // The host calls the match: first to PVP_WIN.
-  if (party?.role === 'host' && killer >= 0 && (pvpKills.get(killer) ?? 0) >= PVP_WIN && !pvpOver) {
+  if (party?.role === 'host' && killer >= 0 && (pvpKills.get(killer) ?? 0) >= pvpWin() && !pvpOver) {
     party.sendEvent({ k: 'pvpend', race: net!.race, winner: killer })
     pvpEnd(killer)
   }
@@ -9705,15 +9708,50 @@ function pvpFlush(): void {
 }
 rounds.onMine = (r) => { if (pvpOn()) pvpGun.push(r.pos.x - worldShift.x, r.pos.y, r.pos.z - worldShift.y, r.vel.x, r.vel.y, r.vel.z) }
 missiles.onLock = (t) => { if (pvpOn()) { const slot = [...(net?.bySlot ?? [])].find(([, r]) => r.p.pos === t.pos)?.[0]; if (slot !== undefined) party?.sendEvent({ k: 'lock', race: net!.race, to: slot }) } }
+/** Others' missiles, flown here for the look — homing on their target (you, if it's you); the hit is the shooter's. */
+const remoteMsl = new Missiles()
+remoteMsl.mesh.frustumCulled = false
+scene.add(remoteMsl.mesh)
+const remoteShooters = new Map<object, { pos: THREE.Vector3; vel: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3 }>()
+missiles.onLaunch = ((was) => (m: Parameters<NonNullable<typeof missiles.onLaunch>>[0]) => {
+  was?.(m)
+  if (!pvpOn()) return
+  const to = (m.target as (Target & { slot?: number }) | null)?.slot ?? -1
+  party?.sendEvent({ k: 'msl', race: net!.race, s: net!.mySlot, to, p: [m.pos.x - worldShift.x, m.pos.y, m.pos.z - worldShift.y, m.vel.x, m.vel.y, m.vel.z].map((v) => Math.round(v * 10) / 10) })
+})(missiles.onLaunch)
+const meTarget: Target = { pos: flight.pos, vel: flight.vel, radius: 9, get alive() { return !player.dead }, hit: () => {} } as Target
+const UP = new THREE.Vector3(0, 1, 0)
+function remoteMslLaunch(s: number, to: number, p: number[]): void {
+  const m = remoteMsl.items.find((x) => !x.on)
+  const shooter = net?.bySlot.get(s)
+  if (!m || !shooter) return
+  m.on = true; m.life = MISSILE.life; m.travelled = 0
+  m.pos.set(p[0] + worldShift.x, p[1], p[2] + worldShift.y); m.prev.copy(m.pos); m.vel.set(p[3], p[4], p[5])
+  m.target = to === net!.mySlot ? meTarget : (pvpTargets().find((t) => (t as Target & { slot: number }).slot === to) ?? null)
+  remoteShooters.set(m, { pos: shooter.p.pos, vel: shooter.p.vel, fwd: shooter.p.fwd, right: shooter.p.right, up: UP })
+}
+function remoteMslStep(): void {
+  // (Each flown from its own shooter's place — arming and top speed are reckoned from the shooter.)
+  for (const m of remoteMsl.items) {
+    if (!m.on) continue
+    const sh = remoteShooters.get(m)
+    if (!sh) { m.on = false; continue }
+    const keep = remoteMsl.items.map((x) => x.on)
+    remoteMsl.items.forEach((x, i) => { if (x !== m) x.on = false; else keep[i] = true })
+    remoteMsl.step(STEP, false, sh, m.target ? [m.target] : [], (mm) => { fx.explosion(mm.pos.x, mm.pos.y, mm.pos.z, mm.vel.x * 0.2, mm.vel.y * 0.2, mm.vel.z * 0.2, 0.9); sound.explosion(mm.pos.distanceTo(flight.pos), 0.8, 0) })
+    const still = m.on
+    remoteMsl.items.forEach((x, i) => { x.on = x === m ? still : keep[i] })
+  }
+}
 /** The party's kills board, top right (yours highlighted). */
 const pvpEl = document.createElement('div')
 pvpEl.id = 'pvpb'
-pvpEl.style.cssText = 'position:fixed;right:3vw;top:15vh;z-index:6;display:none;min-width:200px;font-size:12px;letter-spacing:0.14em;pointer-events:none'
+pvpEl.style.cssText = 'position:fixed;right:3vw;top:22vh;z-index:6;display:none;min-width:200px;font-size:12px;letter-spacing:0.14em;pointer-events:none'
 document.body.appendChild(pvpEl)
 function pvpBoard(): void {
   if (!net || !pvpOn()) { pvpEl.style.display = 'none'; return }
   const rows = [...net.bySlot.entries()].filter(([s, r]) => r.pilot || s === net!.mySlot).map(([s]) => ({ s, k: pvpKills.get(s) ?? 0, d: pvpDeaths.get(s) ?? 0 })).sort((a, b) => b.k - a.k || a.d - b.d)
-  pvpEl.innerHTML = `<div style="opacity:.7;margin-bottom:4px">DOGFIGHT · FIRST TO ${PVP_WIN}</div>` + rows.slice(0, 8).map((x) => `<div style="display:flex;justify-content:space-between;gap:14px;padding:2px 8px;margin-bottom:1px;background:${x.s === net!.mySlot ? 'rgba(255,106,26,0.32)' : 'rgba(8,10,14,0.6)'};border-left:3px solid ${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)}"><span>${pvpName(x.s)}</span><span>${x.k} · ${x.d}</span></div>`).join('')
+  pvpEl.innerHTML = `<div style="opacity:.7;margin-bottom:4px">DOGFIGHT · FIRST TO ${pvpWin()}</div>` + rows.slice(0, 8).map((x) => `<div style="display:flex;justify-content:space-between;gap:14px;padding:2px 8px;margin-bottom:1px;background:${x.s === net!.mySlot ? 'rgba(255,106,26,0.32)' : 'rgba(8,10,14,0.6)'};border-left:3px solid ${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)}"><span>${pvpName(x.s)}</span><span>${x.k} · ${x.d}</span></div>`).join('')
   pvpEl.style.display = 'block'
 }
 function pvpEnd(winner: number): void {
@@ -9744,9 +9782,11 @@ function netStartHunt(L: Lobby): void {
   pvpKills = new Map(); pvpDeaths = new Map(); pvpLast = { slot: -1, t: -99 }; pvpOver = false; score = 0
   // Spread round the meeting point, each facing it (2.5 km out): the same place for everyone, whose world shift is 0
   // at the start of a hunt.
-  const n = Math.max(1, L.grid.length), a = (net!.mySlot / n) * Math.PI * 2
-  const cx = flight.pos.x, cz = flight.pos.z
-  huntSpawn(cx + Math.sin(a) * 2500, cz + Math.cos(a) * 2500, a + Math.PI, false)
+  // Line abreast at the hunt's own checked start (clear air ahead), 300 m apart — then break and fight. (A ring of
+  // spawns each searched for clear air put players 15+ km apart.)
+  const n = Math.max(1, L.grid.length), off = (net!.mySlot - (n - 1) / 2) * 300
+  flight.pos.addScaledVector(flight.right, off); flight.pos.y += (net!.mySlot % 2) * 40
+  flight.prev.copy(flight.pos)
   flight.ghost = 3
   flight.syncTo(player)
   fcam.snap()
@@ -9763,6 +9803,7 @@ function pvpEvent(e: { k?: string; race?: number; s?: number; r?: number[]; to?:
   } else if (e.k === 'kill' && e.victim !== undefined) pvpKill(e.killer ?? -1, e.victim)
   else if (e.k === 'lock' && e.to === net.mySlot) { if (performance.now() - pvpLockT > 400) { pvpLockT = performance.now(); sound.beep(true); warn('LOCKED ON', 'BREAK TURN'); warnT = 1.2 } }
   else if (e.k === 'pvpend' && e.winner !== undefined) pvpEnd(e.winner)
+  else if (e.k === 'msl' && e.r === undefined && Array.isArray((e as { p?: number[] }).p)) remoteMslLaunch(e.s ?? -1, e.to ?? -1, (e as { p: number[] }).p)
 }
 
 if (!NET_OFF) {

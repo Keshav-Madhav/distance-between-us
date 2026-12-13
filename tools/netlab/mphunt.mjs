@@ -36,5 +36,8 @@ await A.waitForTimeout(2500)
 const after = await Promise.all([A, B].map((p) => p.evaluate(`({ hull: ${G}.flight.hull, board: document.getElementById('pvpb').textContent })`)))
 console.log(T(), `A's hull ${hull0} → ${after[0].hull.toFixed(1)}`)
 console.log(T(), 'board on A:', after[0].board); console.log(T(), 'board on B:', after[1].board)
+// B fires a missile at A (as a real launch would announce it): A should see it coming (smoke) — no errors either side.
+await B.evaluate(`(() => { const g = ${G}, P = g.party(), n = g.netObj(), o = g.raceObj().racers.find((r) => r.pilot), ws = g.worldShift ?? { x: 0, y: 0 }; const a = o.p.pos; P.sendEvent({ k: 'msl', race: n.race, s: n.mySlot, to: o.gridSlot, p: [a.x - 900 - ws.x, a.y, a.z - ws.y, 1500, 0, 0] }) })()`)
+await A.waitForTimeout(400)
 await A.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/hunt-A.png' }); await B.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/hunt-B.png' })
 await Promise.all([ba.close(), bb.close()])

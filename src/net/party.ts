@@ -29,6 +29,8 @@ export interface Rules {
   max: number
   /** Steering help for everyone: off, or each player's own setting. */
   assist: 'own' | 'off'
+  /** HUNT (the dogfight): kills to win. */
+  frags: number
 }
 export interface Lobby {
   mode: 'race' | 'duel' | 'hunt' | 'free'
@@ -56,7 +58,7 @@ export type Ctl =
   | { t: 'fin'; race: number; id: string; time: number }
   | { t: 'ev'; from: string; ev: unknown }
 
-export const DEFAULT_RULES: Rules = { contact: 'bump', ai: 0, aiLevel: 0, max: 16, assist: 'own' }
+export const DEFAULT_RULES: Rules = { contact: 'bump', ai: 0, aiLevel: 0, max: 16, assist: 'own', frags: 10 }
 const now = () => performance.timeOrigin + performance.now()
 const rid = () => Math.random().toString(36).slice(2, 10)
 

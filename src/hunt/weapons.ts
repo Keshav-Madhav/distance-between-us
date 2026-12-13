@@ -156,7 +156,7 @@ export class Missiles {
   readonly items: Missile[] = []
   readonly mesh: THREE.InstancedMesh
   onLock: ((t: Target) => void) | null = null
-  onLaunch: (() => void) | null = null
+  onLaunch: ((m: Missile) => void) | null = null
   constructor() {
     for (let i = 0; i < 24; i++) this.items.push({ on: false, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), target: null, life: 0, travelled: 0 })
     const g = new THREE.CylinderGeometry(0.5, 0.5, 6, 8).rotateX(Math.PI / 2)
@@ -200,7 +200,7 @@ export class Missiles {
       m.vel.copy(p.vel).addScaledVector(p.fwd, 60)
       this.rack--
       this.queueT = M.ripple
-      this.onLaunch?.()
+      this.onLaunch?.(m)
     }
     if (!this.queue.length) this.queueT = 0
     // Fly: accelerate, turn toward the lead point, arm after 250 m.
