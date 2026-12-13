@@ -118,6 +118,10 @@ let retired = false
  *  host wakes it (dbu-wake), so picking it is a cross-fade, not a load. */
 const WARM = new URLSearchParams(location.search).has('warm')
 let dormant = false
+/** Shown at least once (a pre-booted world only once it's woken): the LAN party's code runs only in a world that's been
+ *  in front. (A pre-boot of the next course behind a guest's results saw the party's race on another course, asked the
+ *  host page to switch, and a fresh world started the race again from the grid — the guest's finish and results lost.) */
+let woken = !WARM
 /** Told to sleep, not yet dormant (its sound fading): a wake now still counts. */
 let sleeping = false, sleepT = 0
 /** Freeze the view (next frame is copied to #freeze, then rendering stops): see the #freeze CSS. */
@@ -445,7 +449,7 @@ addEventListener('message', (e) => {
     //  pre-booted course ran RACE after TIME TRIAL was picked, a woken one its old ship, rivals and settings: the bug hunt.)
     resyncChoices()
     showCourse()
-    dormant = false; sound.fadeIn(0.3)
+    dormant = false; woken = true; sound.fadeIn(0.3)
     // (A replay carried here for this course: a woken world never read it — it played much later, on a cold boot of it.)
     const pend = (() => { try { return sessionStorage.getItem('dbu-replay') } catch { return null } })()
     const pr = pend ? readReplay(JSON.parse(pend)) : null
@@ -10071,7 +10075,7 @@ function netSysPuppets(): void {
   for (const r of race.racers) if (r.net) { r.net.apply(r.p, t, STEP, ox, oz, oy); if (r.net.stale()) r.p.pos.y = -1e9 }
 }
 function netRecv(buf: ArrayBuffer): void {
-  if (!net || dormant || retired) return
+  if (!net || dormant || retired || !woken) return
   const dv = new DataView(buf)
   for (let o = 0; o + SNAP_BYTES <= buf.byteLength; o += SNAP_BYTES) {
     const kind = dv.getUint8(o)
@@ -10084,7 +10088,7 @@ function netRecv(buf: ArrayBuffer): void {
 }
 /** React to the party: the panel, the menu following the host, a race being lined up or started. */
 function netSync(): void {
-  if (!party || dormant || retired) return
+  if (!party || dormant || retired || !woken) return
   const P = party, L = P.lobby
   partyUI?.update({
     role: P.role, me: P.id, name: P.me.name, lobby: L, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
@@ -10168,7 +10172,7 @@ function netSync(): void {
 /** Host: the menu's pick is the party's (course, world, mode) while it waits in the lobby. */
 function netHostSync(): void {
   const L = party?.lobby
-  if (!L || party!.role !== 'host' || (L.state !== 'lobby' && L.state !== 'results') || dormant || retired) return
+  if (!L || party!.role !== 'host' || (L.state !== 'lobby' && L.state !== 'results') || dormant || retired || !woken) return
   const id = COURSES[pickedCourse]?.id, m = lobbyMode()
   if (id && (L.course !== id || L.mode !== m)) party!.set({ course: id, world: biomeOf(id), mode: m })
 }
@@ -10402,11 +10406,11 @@ if (party) {
     }
   }
   const onEvent = (_from: string, ev: unknown) => {
-    if (dormant || retired) return
+    if (dormant || retired || !woken) return
     { const c = ev as { k?: string; id?: string; i?: number }; if (c.k === 'chat' && c.id && c.i !== undefined) { chatShow(c.id, c.i); return } }
     pvpEvent(ev as Parameters<typeof pvpEvent>[0])
     const e = ev as { k?: string; race?: number; slot?: number; a?: [number, boolean, number, number, number, number, number]; hf?: number }
-    if (!net || dormant || retired || e.k !== 'crash' || e.race !== net.race || !e.a) return
+    if (!net || dormant || retired || !woken || e.k !== 'crash' || e.race !== net.race || !e.a) return
     const r = net.bySlot.get(e.slot ?? -1)
     if (!r || !r.net) return
     // (The wreck's debris goes the way it was going, and as hard as it hit.)

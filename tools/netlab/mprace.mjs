@@ -47,6 +47,7 @@ const go = await Promise.all([A, B].map((p) => p.evaluate(`(() => { const g = ${
 console.log(T(), 'racing. A', JSON.stringify(go[0])); console.log(T(), '        B', JSON.stringify(go[1]))
 console.log(T(), 'GO skew (race clock vs party clock):', ((go[0].clock - go[0].now / 1000) - (go[1].clock - go[1].now / 1000)).toFixed(3), 's')
 await Promise.all([A, B].map((p) => p.evaluate(`${G()}.autopilot(true)`)))
+if (process.env.HOLD_A) { await A.evaluate(`${G()}.autopilot(false)`); setTimeout(() => { A.evaluate(`${G()}.autopilot(true)`).catch(() => {}) }, +process.env.HOLD_A * 1000) }
 for (let k = 0; k < 3; k++) {
   await A.waitForTimeout(4000)
   const s = await Promise.all([A, B].map((p) => p.evaluate(`(() => { const g = ${G()}, R = g.raceObj(); const me = R.racers[0]; const other = R.racers.find((r) => r.pilot); return { hull: me.p.hull, t: R.clock, me: [me.p.pos.x, me.p.pos.z, me.p.speed], other: other ? [other.p.pos.x, other.p.pos.z] : null, place: me.place } })()`)))
@@ -68,10 +69,17 @@ if (process.env.LEAVE) {
   await bb.close(); process.exit(0)
 }
 if (process.env.FINISH) {
+  if (process.env.RESETS) await Promise.all([A, B].map((p) => p.evaluate(() => { window.__msgs = []; addEventListener('message', (e) => { const ty = e.data && e.data.type; if (ty === 'dbu-swap' || ty === 'dbu-prewarm') { const f = [...document.querySelectorAll('iframe')].find((x) => x.contentWindow === e.source); window.__msgs.push(performance.now().toFixed(0) + ' ' + ty + ' ' + JSON.stringify(e.data) + ' from ' + (f ? new URL(f.src).search : 'top?')) } }) })))
+  if (process.env.RESETS) await Promise.all([A, B].map((p) => p.evaluate(() => { window.__swaps = []; const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'dbu-course') window.__swaps.push(performance.now().toFixed(0) + ' ' + v + ': ' + new Error().stack.split('\n').slice(2, 9).map((s) => s.trim().replace(/\(?http:\/\/localhost:\d+\//, '').replace(/\?t=\d+/, '')).join(' < ')); return o.call(this, k, v) } })))
+  if (process.env.RESETS) await Promise.all([A, B].map((p) => p.evaluate(`(() => { const g = ${G()}, R = g.raceObj(), o = R.reset.bind(R); window.__resets = []; R.reset = (...a) => { window.__resets.push(R.clock.toFixed(1) + ': ' + new Error().stack.split('\\n').slice(2, 9).map((s) => s.trim().replace(/\\(?http:\\/\\/localhost:\\d+\\//, '').replace(/\\?t=\\d+/, '')).join(' < ')); return o(...a) } })()`)))
   await Promise.all([A, B].map((p) => p.waitForFunction(`${G()}.raceObj().racers[0].finished`, null, { timeout: 180000, polling: 500 })))
   await A.waitForTimeout(4500)
   const res = await Promise.all([A, B].map((p) => p.evaluate(`(() => { const R = ${G()}.raceObj(); return R.racers.map((r) => r.name + ' ' + (r.finished ? r.finishTime.toFixed(3) : '—') + ' P' + r.place).join(' | ') })()`)))
   console.log(T(), 'results A:', res[0]); console.log(T(), 'results B:', res[1])
+  if (process.env.RESETS) for (const [n, p] of [['A', A], ['B', B]]) console.log(T(), n, 'swaps:', JSON.stringify(await p.evaluate('window.__swaps')))
+  if (process.env.RESETS) for (const [n, p] of [['A', A], ['B', B]]) console.log(T(), n, 'msgs:', JSON.stringify(await p.evaluate('window.__msgs')))
+  if (process.env.RESETS) for (const [n, p] of [['A', A], ['B', B]]) console.log(T(), n, 'frames:', await p.evaluate(() => [...document.querySelectorAll('iframe')].map((f) => new URL(f.src).search + ' op=' + f.style.opacity + ' z=' + f.style.zIndex).join(' || ') + ' | top mode: ' + (window.__g ? (typeof window.__g.mode === 'function' ? window.__g.mode() : window.__g.mode) : '?') + ' finished: ' + (window.__g ? window.__g.raceObj().racers[0].finished : '?') + ' clock ' + (window.__g ? window.__g.raceObj().clock.toFixed(1) : '?')))
+  if (process.env.RESETS) for (const [n, p] of [['A', A], ['B', B]]) console.log(T(), n, 'resets:', JSON.stringify(await p.evaluate(`(() => { const f = [...document.querySelectorAll('iframe')].find((x) => x.style.opacity === '1'); return (f ? f.contentWindow : window).__resets })()`)))
   console.log(T(), 'results screen A/B:', await A.evaluate("!document.getElementById('over').classList.contains('hide')"), await B.evaluate("!document.getElementById('over').classList.contains('hide')"))
   await A.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/mp-A-results.png' })
   await B.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/mp-B-results.png' })
