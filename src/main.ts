@@ -3337,7 +3337,9 @@ let hintsKey: 'race' | 'hunt' | 'free' | 'system' | 'orbit' = 'race'
 let hintsT = 0, hintsPinned = false, hintsPad = false
 function hintsHtml(): string {
   const k = hintsKey, pad = input.usingPad
-  return k === 'race' ? (pad ? HINTS.racePad : HINTS.race) : k === 'hunt' ? (pad ? HINTS.huntPad : HINTS.hunt) : k === 'orbit' ? (pad ? HINTS.orbitPad : HINTS.orbit) : HINTS[k]
+  const base = k === 'race' ? (pad ? HINTS.racePad : HINTS.race) : k === 'hunt' ? (pad ? HINTS.huntPad : HINTS.hunt) : k === 'orbit' ? (pad ? HINTS.orbitPad : HINTS.orbit) : HINTS[k]
+  // (In a LAN party: the quick-chat keys, which nothing else on screen tells you.)
+  return net && party?.lobby && !pad && base ? base + rows(['<b>1 2 3 4</b>QUICK CHAT · GG · NICE ONE · WAIT UP · CATCH ME']) : base
 }
 /** The card for this mode, for `sec` seconds (or until H, if pinned). */
 function showHints(key: typeof hintsKey, sec: number): void {
