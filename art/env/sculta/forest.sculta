@@ -1,0 +1,124 @@
+# VERDANT trees — pines, broadleaf, redwoods (+ _mid, _lo forms) (generated: edit the .mjs, not this file)
+
+def bark(p) = p | mat("bark", color=(0.3, 0.2, 0.13))
+def leaf(p) = p | mat("leaf", color=(0.16, 0.3, 0.1))
+
+pine_a__0 = bark(cone(0.085, 0.0297, 0.416, segs=4, rot=(0, 0, 12.2083), at=(0, 0, 0.168)) | move(0, 0, 0))
+pine_a__1 = leaf(cone(1.0165, 0, 0.3213, segs=6, rot=(0.5251, 2.78, 7.7162), at=(-0.0058, 0.0097, 0.3206)) | move(0, 0, 0))
+pine_a__2 = leaf(cone(0.7999, 0, 0.295, segs=6, rot=(2.2518, -0.1445, 34.6287), at=(0.0147, -0.0054, 0.4425)) | move(0, 0, 0))
+pine_a__3 = leaf(cone(0.6608, 0, 0.283, segs=6, rot=(1.5633, -1.3725, 65.0126), at=(-0.0235, -0.0152, 0.5715)) | move(0, 0, 0))
+pine_a__4 = leaf(cone(0.5384, 0, 0.2882, segs=6, rot=(-0.3856, 2.1608, 90.5071), at=(0.0045, -0.0224, 0.7091)) | move(0, 0, 0))
+pine_a__5 = leaf(cone(0.4426, 0, 0.2787, segs=6, rot=(-2.0483, -2.1259, 131.0463), at=(0.0064, -0.0216, 0.8393)) | move(0, 0, 0))
+pine_a__6 = leaf(cone(0.11, 0, 0.2, segs=4, rot=(0, 0, 46.4282), at=(0, 0, 0.9984)) | move(0, 0, 0))
+
+pine_a_mid__0 = bark(cone(0.085, 0, 0.48, segs=3, rot=(0, 0, 0), at=(0, 0, 0.2)) | move(2.6, 0, 0))
+pine_a_mid__1 = leaf(cone(1, 0, 0.4, segs=5, rot=(0, 0, 0), at=(0, 0, 0.36)) | move(2.6, 0, 0))
+pine_a_mid__2 = leaf(cone(0.7525, 0, 0.4, segs=5, rot=(0, 0, 36), at=(0, 0, 0.6402)) | move(2.6, 0, 0))
+pine_a_mid__3 = leaf(cone(0.505, 0, 0.4, segs=5, rot=(0, 0, 72), at=(0, 0, 0.9205)) | move(2.6, 0, 0))
+
+pine_a_lo__0 = leaf(cone(0.95, 0, 0.6293, segs=4, rot=(0, 0, 0), at=(0, 0, 0.4747)) | move(5.2, 0, 0))
+pine_a_lo__1 = leaf(cone(0.5581, 0, 0.6293, segs=4, rot=(0, 0, 45), at=(0, 0, 0.8095)) | move(5.2, 0, 0))
+
+pine_b__0 = bark(cone(0.085, 0.0297, 0.384, segs=4, rot=(0, 0, 11.5868), at=(0, 0, 0.152)) | move(7.8, 0, 0))
+pine_b__1 = leaf(cone(0.8498, 0, 0.2721, segs=5, rot=(-0.076, -0.8319, 5.9383), at=(-0.0068, -0.0102, 0.2961)) | move(7.8, 0, 0))
+pine_b__2 = leaf(cone(0.6681, 0, 0.261, segs=5, rot=(1.1415, -1.3875, 38.3887), at=(0.0084, 0.0059, 0.4065)) | move(7.8, 0, 0))
+pine_b__3 = leaf(cone(0.5811, 0, 0.2531, segs=5, rot=(1.6236, -2.4005, 83.3104), at=(-0.0077, -0.0155, 0.5186)) | move(7.8, 0, 0))
+pine_b__4 = leaf(cone(0.4847, 0, 0.2536, segs=5, rot=(1.9127, 0.8588, 116.6284), at=(-0.02, 0.0192, 0.6348)) | move(7.8, 0, 0))
+pine_b__5 = leaf(cone(0.4106, 0, 0.238, segs=5, rot=(-2.3177, -1.1789, 150.7092), at=(-0.0106, 0.0236, 0.743)) | move(7.8, 0, 0))
+pine_b__6 = leaf(cone(0.3043, 0, 0.2489, segs=5, rot=(0.0132, -1.5405, 189.7139), at=(0.0066, 0.0145, 0.8644)) | move(7.8, 0, 0))
+pine_b__7 = leaf(cone(0.0902, 0, 0.2, segs=4, rot=(0, 0, 5.8918), at=(0, 0, 1.0136)) | move(7.8, 0, 0))
+
+pine_b_mid__0 = bark(cone(0.085, 0, 0.44, segs=3, rot=(0, 0, 0), at=(0, 0, 0.18)) | move(10.4, 0, 0))
+pine_b_mid__1 = leaf(cone(0.82, 0, 0.35, segs=5, rot=(0, 0, 0), at=(0, 0, 0.335)) | move(10.4, 0, 0))
+pine_b_mid__2 = leaf(cone(0.5912, 0, 0.35, segs=5, rot=(0, 0, 36), at=(0, 0, 0.6342)) | move(10.4, 0, 0))
+pine_b_mid__3 = leaf(cone(0.3624, 0, 0.35, segs=5, rot=(0, 0, 72), at=(0, 0, 0.9335)) | move(10.4, 0, 0))
+
+pine_b_lo__0 = leaf(cone(0.779, 0, 0.611, segs=4, rot=(0, 0, 0), at=(0, 0, 0.4655)) | move(13, 0, 0))
+pine_b_lo__1 = leaf(cone(0.4168, 0, 0.611, segs=4, rot=(0, 0, 45), at=(0, 0, 0.8251)) | move(13, 0, 0))
+
+pine_c__0 = bark(cone(0.085, 0.0297, 0.468, segs=4, rot=(0, 0, 83.8491), at=(0, 0, 0.194)) | move(15.6, 0, 0))
+pine_c__1 = leaf(cone(1.0714, 0, 0.3545, segs=6, rot=(-1.0855, -0.849, 6.1359), at=(-0.0071, 0.0078, 0.3572)) | move(15.6, 0, 0))
+pine_c__2 = leaf(cone(0.8076, 0, 0.3408, segs=6, rot=(-0.0332, -1.6459, 36.9842), at=(-0.0003, 0.0083, 0.5104)) | move(15.6, 0, 0))
+pine_c__3 = leaf(cone(0.7007, 0, 0.3083, segs=6, rot=(-0.6438, 1.3688, 66.5434), at=(0.0039, -0.0023, 0.6542)) | move(15.6, 0, 0))
+pine_c__4 = leaf(cone(0.5168, 0, 0.3199, segs=6, rot=(-0.0311, -2.7115, 93.1717), at=(-0.01, 0.0125, 0.82)) | move(15.6, 0, 0))
+pine_c__5 = leaf(cone(0.1155, 0, 0.2, segs=4, rot=(0, 0, 4.2592), at=(0, 0, 0.9832)) | move(15.6, 0, 0))
+
+pine_c_mid__0 = bark(cone(0.085, 0, 0.54, segs=3, rot=(0, 0, 0), at=(0, 0, 0.23)) | move(18.2, 0, 0))
+pine_c_mid__1 = leaf(cone(1.05, 0, 0.45, segs=5, rot=(0, 0, 0), at=(0, 0, 0.405)) | move(18.2, 0, 0))
+pine_c_mid__2 = leaf(cone(0.8138, 0, 0.45, segs=5, rot=(0, 0, 36), at=(0, 0, 0.6567)) | move(18.2, 0, 0))
+pine_c_mid__3 = leaf(cone(0.5775, 0, 0.45, segs=5, rot=(0, 0, 72), at=(0, 0, 0.9085)) | move(18.2, 0, 0))
+
+pine_c_lo__0 = leaf(cone(0.9975, 0, 0.6365, segs=4, rot=(0, 0, 0), at=(0, 0, 0.4982)) | move(20.8, 0, 0))
+pine_c_lo__1 = leaf(cone(0.6234, 0, 0.6365, segs=4, rot=(0, 0, 45), at=(0, 0, 0.7958)) | move(20.8, 0, 0))
+
+broad_a__0 = bark(cone(0.1, 0.062, 0.6, segs=5, rot=(0, 0, 25.4344), at=(0, 0, 0.26)) | move(0, 2.6, 0))
+broad_a__1 = bark(cone(0.06, 0, 0.5949, segs=3, rot=(0, 49.1558, 40.7573), at=(0.1704, 0.1469, 0.6151)) | move(0, 2.6, 0))
+broad_a__2 = bark(cone(0.06, 0, 0.5693, segs=3, rot=(0, 52.2328, -179.6209), at=(-0.225, -0.0015, 0.6065)) | move(0, 2.6, 0))
+broad_a__3 = bark(cone(0.06, 0, 0.5879, segs=3, rot=(0, 49.9403, -74.7738), at=(0.0591, -0.2171, 0.5723)) | move(0, 2.6, 0))
+
+broad_a__c = leaf(sphere(0.62, segs=8, at=(0, 0, 0.71)) | add(sphere(0.4, segs=8, at=(0.3291, 0.4324, 0.687))) | add(sphere(0.4629, segs=8, at=(-0.5256, -0.0949, 0.7117))) | add(sphere(0.4638, segs=8, at=(0.4307, -0.2718, 0.6674))) | add(sphere(0.4411, segs=8, at=(-0.124, 0.455, 0.648))) | add(sphere(0.4263, segs=8, at=(-0.1997, -0.3878, 0.818))) | add(sphere(0.3755, segs=8, at=(0.4975, 0.1837, 0.7914))) | add(sphere(0.4, segs=8, at=(0, 0, 0.93))) | scale(1, 1, 0.6545) | move(0, 0, 0.228) | remesh(voxel_size=0.07) | decimate(faces=52) | move(0, 2.6, 0))
+
+broad_a_mid__0 = bark(cone(0.1, 0, 0.66, segs=3, rot=(0, 0, 0), at=(0, 0, 0.29)) | move(0, 2.6, 0))
+
+broad_a_mid__c = leaf(sphere(0.62, segs=8, at=(0, 0, 0.71)) | add(sphere(0.4, segs=8, at=(0.3291, 0.4324, 0.687))) | add(sphere(0.4629, segs=8, at=(-0.5256, -0.0949, 0.7117))) | add(sphere(0.4638, segs=8, at=(0.4307, -0.2718, 0.6674))) | add(sphere(0.4411, segs=8, at=(-0.124, 0.455, 0.648))) | add(sphere(0.4263, segs=8, at=(-0.1997, -0.3878, 0.818))) | add(sphere(0.3755, segs=8, at=(0.4975, 0.1837, 0.7914))) | add(sphere(0.4, segs=8, at=(0, 0, 0.93))) | scale(1, 1, 0.6545) | move(0, 0, 0.228) | remesh(voxel_size=0.07) | decimate(faces=21) | move(0, 2.6, 0))
+
+
+broad_a_lo__c = leaf(sphere(0.62, segs=8, at=(0, 0, 0.71)) | add(sphere(0.4, segs=8, at=(0.3291, 0.4324, 0.687))) | add(sphere(0.4629, segs=8, at=(-0.5256, -0.0949, 0.7117))) | add(sphere(0.4638, segs=8, at=(0.4307, -0.2718, 0.6674))) | add(sphere(0.4411, segs=8, at=(-0.124, 0.455, 0.648))) | add(sphere(0.4263, segs=8, at=(-0.1997, -0.3878, 0.818))) | add(sphere(0.3755, segs=8, at=(0.4975, 0.1837, 0.7914))) | add(sphere(0.4, segs=8, at=(0, 0, 0.93))) | scale(1, 1, 0.6545) | move(0, 0, 0.228) | remesh(voxel_size=0.07) | decimate(faces=11) | move(0, 2.6, 0))
+
+broad_b__0 = bark(cone(0.1, 0.062, 0.64, segs=5, rot=(0, 0, 2.9831), at=(0, 0, 0.28)) | move(2.6, 2.6, 0))
+broad_b__1 = bark(cone(0.06, 0, 0.5624, segs=3, rot=(0, 44.7626, 174.1792), at=(-0.197, 0.0201, 0.6296)) | move(2.6, 2.6, 0))
+broad_b__2 = bark(cone(0.06, 0, 0.5388, segs=3, rot=(0, 47.3027, -51.1337), at=(0.1242, -0.1542, 0.6511)) | move(2.6, 2.6, 0))
+broad_b__3 = bark(cone(0.06, 0, 0.5319, segs=3, rot=(0, 48.1187, 75.4339), at=(0.0498, 0.1916, 0.6627)) | move(2.6, 2.6, 0))
+
+broad_b__c = leaf(sphere(0.5456, segs=8, at=(0, 0, 0.75)) | add(sphere(0.4345, segs=8, at=(-0.4681, -0.0647, 0.6493))) | add(sphere(0.3925, segs=8, at=(0.3018, -0.2084, 0.5919))) | add(sphere(0.3403, segs=8, at=(-0.1096, 0.4792, 0.6451))) | add(sphere(0.3572, segs=8, at=(-0.2301, -0.4048, 0.7086))) | add(sphere(0.3871, segs=8, at=(0.4029, 0.1301, 0.6796))) | add(sphere(0.352, segs=8, at=(0, 0, 1.015))) | scale(1, 1, 0.7636) | move(0, 0, 0.1655) | remesh(voxel_size=0.0616) | decimate(faces=52) | move(2.6, 2.6, 0))
+
+broad_b_mid__0 = bark(cone(0.1, 0, 0.7, segs=3, rot=(0, 0, 0), at=(0, 0, 0.31)) | move(2.6, 2.6, 0))
+
+broad_b_mid__c = leaf(sphere(0.5456, segs=8, at=(0, 0, 0.75)) | add(sphere(0.4345, segs=8, at=(-0.4681, -0.0647, 0.6493))) | add(sphere(0.3925, segs=8, at=(0.3018, -0.2084, 0.5919))) | add(sphere(0.3403, segs=8, at=(-0.1096, 0.4792, 0.6451))) | add(sphere(0.3572, segs=8, at=(-0.2301, -0.4048, 0.7086))) | add(sphere(0.3871, segs=8, at=(0.4029, 0.1301, 0.6796))) | add(sphere(0.352, segs=8, at=(0, 0, 1.015))) | scale(1, 1, 0.7636) | move(0, 0, 0.1655) | remesh(voxel_size=0.0616) | decimate(faces=21) | move(2.6, 2.6, 0))
+
+
+broad_b_lo__c = leaf(sphere(0.5456, segs=8, at=(0, 0, 0.75)) | add(sphere(0.4345, segs=8, at=(-0.4681, -0.0647, 0.6493))) | add(sphere(0.3925, segs=8, at=(0.3018, -0.2084, 0.5919))) | add(sphere(0.3403, segs=8, at=(-0.1096, 0.4792, 0.6451))) | add(sphere(0.3572, segs=8, at=(-0.2301, -0.4048, 0.7086))) | add(sphere(0.3871, segs=8, at=(0.4029, 0.1301, 0.6796))) | add(sphere(0.352, segs=8, at=(0, 0, 1.015))) | scale(1, 1, 0.7636) | move(0, 0, 0.1655) | remesh(voxel_size=0.0616) | decimate(faces=11) | move(2.6, 2.6, 0))
+
+broad_c__0 = bark(cone(0.1, 0.062, 0.56, segs=5, rot=(0, 0, 71.537), at=(0, 0, 0.24)) | move(5.2, 2.6, 0))
+broad_c__1 = bark(cone(0.06, 0, 0.6012, segs=3, rot=(0, 53.9407, -52.8138), at=(0.1469, -0.1936, 0.5608)) | move(5.2, 2.6, 0))
+broad_c__2 = bark(cone(0.06, 0, 0.6241, segs=3, rot=(0, 51.1472, 73.2696), at=(0.07, 0.2327, 0.552)) | move(5.2, 2.6, 0))
+broad_c__3 = bark(cone(0.06, 0, 0.6154, segs=3, rot=(0, 52.1604, -143.0436), at=(-0.1942, -0.1461, 0.6033)) | move(5.2, 2.6, 0))
+
+broad_c__c = leaf(sphere(0.6696, segs=8, at=(0, 0, 0.67)) | add(sphere(0.4975, segs=8, at=(0.3542, -0.2793, 0.6055))) | add(sphere(0.4667, segs=8, at=(-0.0898, 0.5512, 0.6478))) | add(sphere(0.4224, segs=8, at=(-0.2416, -0.3686, 0.7419))) | add(sphere(0.4832, segs=8, at=(0.4651, 0.1183, 0.7199))) | add(sphere(0.4392, segs=8, at=(-0.5354, 0.2874, 0.5387))) | add(sphere(0.4812, segs=8, at=(0.2004, -0.5727, 0.7031))) | add(sphere(0.5341, segs=8, at=(0.2003, 0.4671, 0.6932))) | add(sphere(0.432, segs=8, at=(0, 0, 0.845))) | scale(1, 1, 0.5455) | move(0, 0, 0.2818) | remesh(voxel_size=0.0756) | decimate(faces=56) | move(5.2, 2.6, 0))
+
+broad_c_mid__0 = bark(cone(0.1, 0, 0.62, segs=3, rot=(0, 0, 0), at=(0, 0, 0.27)) | move(5.2, 2.6, 0))
+
+broad_c_mid__c = leaf(sphere(0.6696, segs=8, at=(0, 0, 0.67)) | add(sphere(0.4975, segs=8, at=(0.3542, -0.2793, 0.6055))) | add(sphere(0.4667, segs=8, at=(-0.0898, 0.5512, 0.6478))) | add(sphere(0.4224, segs=8, at=(-0.2416, -0.3686, 0.7419))) | add(sphere(0.4832, segs=8, at=(0.4651, 0.1183, 0.7199))) | add(sphere(0.4392, segs=8, at=(-0.5354, 0.2874, 0.5387))) | add(sphere(0.4812, segs=8, at=(0.2004, -0.5727, 0.7031))) | add(sphere(0.5341, segs=8, at=(0.2003, 0.4671, 0.6932))) | add(sphere(0.432, segs=8, at=(0, 0, 0.845))) | scale(1, 1, 0.5455) | move(0, 0, 0.2818) | remesh(voxel_size=0.0756) | decimate(faces=22) | move(5.2, 2.6, 0))
+
+
+broad_c_lo__c = leaf(sphere(0.6696, segs=8, at=(0, 0, 0.67)) | add(sphere(0.4975, segs=8, at=(0.3542, -0.2793, 0.6055))) | add(sphere(0.4667, segs=8, at=(-0.0898, 0.5512, 0.6478))) | add(sphere(0.4224, segs=8, at=(-0.2416, -0.3686, 0.7419))) | add(sphere(0.4832, segs=8, at=(0.4651, 0.1183, 0.7199))) | add(sphere(0.4392, segs=8, at=(-0.5354, 0.2874, 0.5387))) | add(sphere(0.4812, segs=8, at=(0.2004, -0.5727, 0.7031))) | add(sphere(0.5341, segs=8, at=(0.2003, 0.4671, 0.6932))) | add(sphere(0.432, segs=8, at=(0, 0, 0.845))) | scale(1, 1, 0.5455) | move(0, 0, 0.2818) | remesh(voxel_size=0.0756) | decimate(faces=12) | move(5.2, 2.6, 0))
+
+red_a__0 = bark(cone(0.12, 0.036, 0.92, segs=5, rot=(0, 0, 15.5125), at=(0, 0, 0.42)) | move(7.8, 2.6, 0))
+red_a__1 = bark(cone(0.204, 0.114, 0.07, segs=5, rot=(0, 0, 61.2981), at=(0, 0, -0.005)) | move(7.8, 2.6, 0))
+red_a__2 = leaf(cone(0.5651, 0, 0.24, segs=6, rot=(0, 0, 2.3863), at=(-0.0115, -0.0185, 0.54)) | move(7.8, 2.6, 0))
+red_a__3 = leaf(cone(0.4756, 0, 0.228, segs=6, rot=(0, 0, 34.351), at=(0.0049, -0.0062, 0.6807)) | move(7.8, 2.6, 0))
+red_a__4 = leaf(cone(0.3618, 0, 0.216, segs=6, rot=(0, 0, 62.3898), at=(0.0069, 0.0163, 0.8213)) | move(7.8, 2.6, 0))
+red_a__5 = leaf(cone(0.2856, 0, 0.204, segs=6, rot=(0, 0, 91.4114), at=(0.0102, -0.0195, 0.962)) | move(7.8, 2.6, 0))
+
+red_a_mid__0 = bark(cone(0.12, 0, 0.9, segs=3, rot=(0, 0, 0), at=(0, 0, 0.41)) | move(10.4, 2.6, 0))
+red_a_mid__1 = leaf(cone(0.55, 0, 0.36, segs=5, rot=(0, 0, 0), at=(0, 0, 0.6)) | move(10.4, 2.6, 0))
+red_a_mid__2 = leaf(cone(0.3575, 0, 0.36, segs=5, rot=(0, 0, 36), at=(0, 0, 0.88)) | move(10.4, 2.6, 0))
+
+red_a_lo__0 = bark(cone(0.12, 0, 0.6, segs=3, rot=(0, 0, 0), at=(0, 0, 0.26)) | move(13, 2.6, 0))
+red_a_lo__1 = leaf(cone(0.5225, 0, 0.62, segs=4, rot=(0, 0, 0), at=(0, 0, 0.73)) | move(13, 2.6, 0))
+
+red_b__0 = bark(cone(0.12, 0.036, 0.92, segs=5, rot=(0, 0, 52.2612), at=(0, 0, 0.42)) | move(15.6, 2.6, 0))
+red_b__1 = bark(cone(0.204, 0.114, 0.07, segs=5, rot=(0, 0, 64.4983), at=(0, 0, -0.005)) | move(15.6, 2.6, 0))
+red_b__2 = leaf(cone(0.5098, 0, 0.24, segs=6, rot=(0, 0, 3.3297), at=(-0.017, -0.0082, 0.52)) | move(15.6, 2.6, 0))
+red_b__3 = leaf(cone(0.4162, 0, 0.231, segs=6, rot=(0, 0, 33.5425), at=(-0.0046, 0.0134, 0.6405)) | move(15.6, 2.6, 0))
+red_b__4 = leaf(cone(0.3642, 0, 0.222, segs=6, rot=(0, 0, 68.5152), at=(0.0097, -0.0014, 0.761)) | move(15.6, 2.6, 0))
+red_b__5 = leaf(cone(0.3083, 0, 0.213, segs=6, rot=(0, 0, 94.7722), at=(0.0062, 0.0057, 0.8815)) | move(15.6, 2.6, 0))
+red_b__6 = leaf(cone(0.2391, 0, 0.204, segs=6, rot=(0, 0, 123.765), at=(-0.0161, 0.0122, 1.002)) | move(15.6, 2.6, 0))
+
+red_b_mid__0 = bark(cone(0.12, 0, 0.9, segs=3, rot=(0, 0, 0), at=(0, 0, 0.41)) | move(18.2, 2.6, 0))
+red_b_mid__1 = leaf(cone(0.5, 0, 0.36, segs=5, rot=(0, 0, 0), at=(0, 0, 0.58)) | move(18.2, 2.6, 0))
+red_b_mid__2 = leaf(cone(0.325, 0, 0.36, segs=5, rot=(0, 0, 36), at=(0, 0, 0.86)) | move(18.2, 2.6, 0))
+
+red_b_lo__0 = bark(cone(0.12, 0, 0.6, segs=3, rot=(0, 0, 0), at=(0, 0, 0.26)) | move(20.8, 2.6, 0))
+red_b_lo__1 = leaf(cone(0.475, 0, 0.62, segs=4, rot=(0, 0, 0), at=(0, 0, 0.71)) | move(20.8, 2.6, 0))
+

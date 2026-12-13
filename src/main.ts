@@ -14,6 +14,7 @@ import { AVA_SHAPE } from './avashape'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE, TILE } from './config'
 import { LAND_VETO, PROP_REACH, World, prebuildLand } from './world'
+import { ENV_SETS, loadEnvSets } from './envmodels'
 import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE, NEAR_FADE } from './particles'
@@ -521,6 +522,8 @@ const courseDef = (() => {
   try { id ??= localStorage.getItem('dbu-course') } catch { /* storage blocked */ }
   return COURSES.find((c) => c.id === id) ?? COURSES[0]
 })()
+// The world's Sculta-built props (src/envmodels.ts): fetched now, awaited before the world is built.
+const envP = loadEnvSets(ENV_SETS[BIOME] ?? [])
 // A mountain course (src/mountain.ts — AVALANCHE): its massif is the ground from the start. The course's gates,
 // pads and towers stand on it, so it goes in before anything is built.
 // (Built in workers, or from the cache: landjob.ts startMountain.)
@@ -664,6 +667,7 @@ const clearAt = (x: number, z: number, r: number) => {
 /** How tall something may stand at (x, z), × its full height: near the track ~30% (tall spires there
  *  looked dangerous and walled off the view of the course), full from ~1.4 km past the gates. */
 const heightNearTrack = (x: number, z: number) => Math.min(1, 0.28 + Math.max(0, course.distance(x, z) - course.gateHalf) / 1400)
+await envP
 await prebuildLand(breathe)
 /** A mountain course: no solid clutter on its valley floor nor its steep slopes. (Kept only off the gates' corridor,
  *  ~8 blocks a km² stood on the floor the rivals fly across hands-off off the serac steps: most of the field's

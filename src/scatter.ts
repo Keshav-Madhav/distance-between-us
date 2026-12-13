@@ -11,10 +11,14 @@ import * as THREE from 'three'
 import { refined, swapLater, PHOTO_CLEAR } from './lod'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patchStandard } from './shaders'
+import { ENV_ON, scatterGeometry } from './envmodels'
 import { BIOME, CF, CFOREST, CRATER_U, DAYK, GI, GIANTS, MOUND_U, MOUNTAIN_PAGE, SU, SULPH, TERRAIN_GLSL } from './terrain'
 
-/** A prop's shape; `low`, a lighter one for LOW (setLow). */
-type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry }
+/** A prop's shape; `low`, a lighter one for LOW (setLow); `env`, its Sculta-built successor (src/envmodels.ts — null when
+ *  its set did not load), and `envLow` that one's LOW shape. */
+type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry; env?: () => THREE.BufferGeometry | null; envLow?: () => THREE.BufferGeometry | null }
+/** A procedural shape with a Sculta successor (`name` in the world's env set; `o`: its colouring — envmodels.scatterGeometry). */
+const sculpted = (b: Build, name: string, o?: Parameters<typeof scatterGeometry>[1], low?: string): Build => Object.assign(b, { env: () => scatterGeometry(name, o), envLow: low ? () => scatterGeometry(low, o) : undefined })
 interface Kind { name: string; build: Build; cell: number; grid: number; density: number; scale: [number, number]; glow?: boolean; tilt?: number; seed: number; where?: 'land' | 'river'; near?: number; far?: boolean; debris?: boolean }
 
 const col = (g: THREE.BufferGeometry, c: [number, number, number], vary = 0): THREE.BufferGeometry => {
@@ -198,6 +202,8 @@ const crack = (): Build => () => {
 const shard = (c: [number, number, number]): Build => () => col(new THREE.ConeGeometry(0.22, 0.9, 4).translate(0, 0.4, 0), c, 0.2)
 const lilies = (): Build => () => col(new THREE.CircleGeometry(0.7, 7).rotateX(-Math.PI / 2).translate(0, 0.05, 0), [0.25, 0.5, 0.2], 0.3)
 
+/** The Sculta scrubs' colouring: their own sage leaves and grey wood, darker low down. */
+const SCRUB_COL = { ao: 0.45 }
 // ── per world (cell metres, grid cells across, chance a cell holds one, scale range) ──
 // (Seeds by position: new kinds go after FLAGS, or every kind after them reshuffles its layout.)
 const SEEDED = (k: Omit<Kind, 'seed'>[]): Kind[] => k.map((x, i) => ({ ...x, seed: 17.3 + i * 31.7 }))
@@ -207,13 +213,13 @@ const KINDS: Record<string, Kind[]> = {
   desert: SEEDED([
     { name: 'pebble', build: pebble([0.66, 0.36, 0.2]), cell: 4, grid: 66, density: 0.55, scale: [0.5, 1.6], debris: true },
     { name: 'rock', build: lowRock([0.6, 0.34, 0.2]), cell: 11, grid: 64, density: 0.3, scale: [0.4, 0.9] },
-    { name: 'scrub', build: dryBush(), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.0], tilt: 0.1 },
-    { name: 'bigscrub', build: dryBush(), cell: 11, grid: 64, density: 0.55, scale: [1.8, 3.2], tilt: 0.12 },
-    { name: 'tumble', build: tumbleweed(), cell: 24, grid: 30, density: 0.4, scale: [0.9, 1.8] },
+    { name: 'scrub', build: sculpted(dryBush(), 'scrub_a', SCRUB_COL), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.0], tilt: 0.1 },
+    { name: 'bigscrub', build: sculpted(dryBush(), 'scrub_b', SCRUB_COL), cell: 11, grid: 64, density: 0.55, scale: [1.8, 3.2], tilt: 0.12 },
+    { name: 'tumble', build: sculpted(tumbleweed(), 'tumble', SCRUB_COL), cell: 24, grid: 30, density: 0.4, scale: [0.9, 1.8] },
     { name: 'pillar', build: pillar([0.62, 0.34, 0.2]), cell: 34, grid: 22, density: 0.35, scale: [0.6, 1.4], near: 30 },
     FLAGS,
     // Big fly-through scrub in the 30-300 m band (what fills the frame at speed is what passes there).
-    { name: 'giantscrub', build: dryBush(), cell: 26, grid: 26, density: 0.45, scale: [4.0, 6.5], tilt: 0.12, near: 18 },
+    { name: 'giantscrub', build: sculpted(dryBush(), 'scrub_c', SCRUB_COL), cell: 26, grid: 26, density: 0.45, scale: [4.0, 6.5], tilt: 0.12, near: 18 },
     { name: 'tallpillar', build: pillar([0.62, 0.34, 0.2]), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true },
   ]),
   ice: SEEDED([
@@ -349,8 +355,15 @@ export class Scatter {
     for (const name of ['position', 'normal', 'color']) g.setAttribute(name, base.attributes[name])
     // (LOW's lighter shape, when the kind has one: swapped in by setLow — not the near twin, refined after boot.)
     if (k.build.low && !near) { const lo = clean(k.build.low()); this.lows.push({ g, full: base, low: lo }) }
+    // (Its Sculta shape, when the world's set has it: drawn unless ENV_ON is off — setEnv swaps on the same page.)
+    const env = !near && k.build.env ? k.build.env() : null
+    if (env) {
+      const e = clean(env), el = k.build.envLow?.()
+      this.envs.push({ g, full: base, low: k.build.low ? this.lows[this.lows.length - 1].low : base, env: e, envLow: el ? clean(el) : e })
+    }
     g.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2))
     g.instanceCount = n
+    if (env && ENV_ON.on) this.applyShape(this.envs[this.envs.length - 1])
     const R = (k.cell * k.grid) / 2
     // Fine props (pebbles, chips, tufts, embers…): at speed their field shrinks to ~55% of its radius.
     const radius = { value: R }, centre = { value: new THREE.Vector2() }
@@ -560,6 +573,7 @@ float scClear(vec2 p) {
     }
     mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}`
     const m = new THREE.Mesh(g, mat)
+    m.name = k.name + (near ? '-near' : '')
     m.frustumCulled = false
     m.renderOrder = 0
     if (near) this.nears[this.nears.length - 1].mesh = m
@@ -702,7 +716,16 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
     if (low === this.isLow) return
     this.isLow = low
     for (const l of this.lows) { const src = low ? l.low : l.full; for (const name of ['position', 'normal', 'color']) l.g.setAttribute(name, src.attributes[name]) }
+    for (const e of this.envs) this.applyShape(e)
   }
+  /** The kinds with a Sculta shape (src/envmodels.ts), and both of their shapes on each tier. */
+  private readonly envs: { g: THREE.InstancedBufferGeometry; full: THREE.BufferGeometry; low: THREE.BufferGeometry; env: THREE.BufferGeometry; envLow: THREE.BufferGeometry }[] = []
+  private applyShape(e: Scatter['envs'][number]): void {
+    const src = ENV_ON.on ? (this.isLow ? e.envLow : e.env) : this.isLow ? e.low : e.full
+    for (const name of ['position', 'normal', 'color']) e.g.setAttribute(name, src.attributes[name])
+  }
+  /** Tests (A/B on one page): the Sculta shapes on or off. */
+  setEnv(on: boolean): void { ENV_ON.on = on; for (const e of this.envs) this.applyShape(e) }
   /** The quality tier's say: the field's reach (instances go as its square) and the refined near ring. */
   rangeK = 1
   nearOn = true

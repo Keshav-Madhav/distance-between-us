@@ -379,3 +379,28 @@ the Bash sandbox). It has no KHR_parallel_shader_compile: every program link blo
   discovery starts (2.5 s after the menu). Splitting the net modules out too would save the 12.6 KB — left for now.
 - (2026-12-13) A party's puppets: 24 in view cost the host ~0.5 ms GPU (3.05 vs 2.4–3.0 ms, HIGH 1280×720) and ~330
   draws (~14 a ship, LOD'd past CRAFT_LOD.far like the AI).
+
+## 2026-12-13 — Environment props from Sculta (branch env-sculta)
+
+Props made in Sculta (art/env/sculta/<set>.mjs → .sculta → `sh art/env/sculta/build.sh <set>` → public/env/<set>.glb,
+packed to one mesh per prop and material) and read by src/envmodels.ts at boot (fetched while the mountain and course are
+set up, awaited before the world is built). `?env=0` boots the old procedural shapes; `__g.scatter.setEnv(on)` swaps the
+scatter's on the same page (A/Bs). Measured with same-page toggles on one frozen race frame, alternating, medians
+(scratchpad env/envab.mjs: SwiftShader LOW 960×540, and the M5 at HIGH 1280×720); triangles and draws counted per state.
+
+**RED MESA's scrub and tumbleweeds** (scrub → a tussock of stiff stems, bigscrub → an agave rosette whose outer leaves
+dry to ochre, giantscrub → an ocotillo's whips, tumble → a round ball of thin twigs). A twig is a three-sided pyramid
+(4 triangles) where the old one was a capped three-sided cylinder (12): per instance 152 → 88 / 68 / 76, tumbleweed
+452 → 184. Blind A/B, two critics, 29 pairs on SPRINT, CANYON RUN and THE CROSSING (menu, chase slow and fast, telephoto
+close-ups): the new look 18–0 on every pair where vegetation shows, ties where it is sub-pixel (chase at speed, menu).
+Their fixes taken: warmer olive (the teal was the coldest value in the frame), warm-brown shading at the root, a rounder
+tumbleweed (chords across the ball read as planks), olive ocotillo stems (pale ones vanished into the haze).
+
+| SPRINT, frozen at 8 s | old | new |
+|---|---|---|
+| LOW, SwiftShader (medians of 5) | 198.7 ms | 187.5 ms (−11.2) |
+| HIGH, M5 (medians of 7) | 3.87 ms | 3.53 ms (−0.34) |
+| triangles a frame, LOW / HIGH | 785k / 2,247k | 678k / 1,912k |
+| draws | 126 / 205 | same |
+
+(An earlier round, same page: LOW 195.4 → 179.5, HIGH 3.33 → 3.11. The set is 17.8 KB, 7 KB gzipped.)
