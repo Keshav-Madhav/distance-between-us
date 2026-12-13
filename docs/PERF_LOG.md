@@ -369,3 +369,8 @@ the Bash sandbox). It has no KHR_parallel_shader_compile: every program link blo
   teardown. Context loss → restore: the world comes back whole.
 - LOW frames: 0.55–0.97 M triangles; the start grid's ships are the largest owner (231k on SPRINT) — the Sculta ship ports
   (−22% triangles, same look) help there.
+- (2026-12-13) FLASH FLOOD at speed, Retina HIGH: 8.25 ms after the post changes (terrain 2.4, props 1.4, scatter 0.1,
+  shadows 0.3 — same page, alternating) — inside 120 Hz. Zen draws a frozen frame as fast as Chrome (2.87 vs 2.69 ms
+  HIGH, ~227 draws); its slower live frames headless are its offscreen compositing.
+- First download: the bundle 692 KB gzipped; GitHub Pages gzips the ship GLBs (NEEDLE 458 → 180 KB on the wire); the
+  ground JPEGs (2.4 MB) are smaller than WebP at any quality worth using — kept.
