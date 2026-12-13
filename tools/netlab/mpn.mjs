@@ -25,6 +25,7 @@ for (const g of guests) { await g.waitForSelector('#pt-card.on', { timeout: 3000
 await H.waitForFunction(`window.__dbuParty.lobby && window.__dbuParty.lobby.members.length === ${N}`, null, { timeout: 40000 })
 console.log(T(), 'all joined:', (await H.textContent('#pt-grid-box .pt-grid')).replace(/\s+/g, ' ').slice(0, 160))
 await H.evaluate(() => document.querySelector('#pt-grid-box [data-rules]').click()); await H.waitForTimeout(200); await H.evaluate(() => document.querySelector('#pt-grid-box [data-k=ai][data-v="-1"]').click()); await H.waitForTimeout(500)
+if (process.env.DUEL) { await H.evaluate(() => document.querySelector('#submodes [data-sub=duel]').click()); await H.waitForTimeout(800); console.log(T(), 'mode', await H.evaluate('window.__dbuParty.lobby.mode'), '| start:', (await H.textContent('#start')).trim()) }
 await H.click('#start')
 await Promise.all(pages.map((p) => p.waitForFunction(`(() => { const g = ${G}; return g && g.mode === 'race' && g.raceObj().state === 'racing' })()`, null, { timeout: 60000 })))
 console.log(T(), 'racing:', await pages[N - 1].evaluate(`${G}.raceObj().racers.map((r) => r.name + (r.net ? '*' : '')).join(' ')`))

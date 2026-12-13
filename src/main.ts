@@ -2059,7 +2059,9 @@ const savePaint = () => { party?.setMe({ paint: { ...myPaint } }); try { localSt
 interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Quaternion; bodyQ: THREE.Quaternion }
 /** Every ship's trails: drawn on the GPU, two draws for all of them (src/trails.ts). */
 // (One each for the rivals; yours three and two vapour; the ghost one.)
-const trails = new Trails(race.racers.length + 5)
+/** LAN party: racers a party can add past the course's own field (src/race.ts addRacer) — pools sized for them. */
+const FIELD_EXTRA = 64
+const trails = new Trails(race.racers.length + 5 + FIELD_EXTRA)
 scene.add(trails.group)
 interface Visual { plasma?: ReturnType<typeof makePlasma>; trailBase?: THREE.Color[]; heat?: number; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
 const visuals = new Map<Player, Visual>()
@@ -2067,8 +2069,7 @@ bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
 await shipsP
 bootMark('models')
-for (const [i, r] of race.racers.entries()) {
-  await breathe()
+function makeVisual(r: Racer, i: number): void {
   // Your ship: the one picked on the title (saved); the field: a spread of all six.
   const craft = new Craft(env, PAINTS[i], i === 0 ? shipPick : (i * 7) % MODELS.length)
   scene.add(craft.root)
@@ -2107,6 +2108,7 @@ for (const [i, r] of race.racers.entries()) {
     r.p.onLand = (impact) => { if (camera.position.distanceTo(r.p.pos) < 700) landDust(r.p, impact) }
   }
 }
+for (const [i, r] of race.racers.entries()) { await breathe(); makeVisual(r, i) }
 const myCraft = visuals.get(player)!.craft
 pieces.protect = myCraft
 // Your best run's ghost (every race mode): its own craft in your ship, see-through, never simulated.
@@ -2133,7 +2135,7 @@ ghostTag.innerHTML = '<span>GHOST · BEST</span><i></i>'
 $('#tags').appendChild(ghostTag)
 
 // ── wrecks: every racer's crash and every bounce of it ──
-race.racers.forEach((r, i) => {
+function wireRacer(r: Racer, i: number): void {
   const paint = PAINTS[i]
   const mine = r.p === player
   r.p.onCrashStart = (sev, destroyed, x, y, z, nx, nz) => {
@@ -2186,7 +2188,8 @@ race.racers.forEach((r, i) => {
     sound.bounce(Math.min(1, impact / 60), mine ? 0 : dist)
     if (mine) { shake(Math.min(0.6, impact / 80)); input.rumble(0.8, 0.6, 140) }
   }
-})
+}
+race.racers.forEach(wireRacer)
 const rivalCols = new Map(race.racers.map((r) => [r.p, new THREE.Color(r.color)]))
 const rivalColor = (p: Player) => rivalCols.get(p)!
 // Name tags over the rivals.
@@ -2201,14 +2204,16 @@ const enemyEls = Array.from({ length: 14 }, () => {
 const enemyX = new Float32Array(enemyEls.length), enemyY = new Float32Array(enemyEls.length)
 const enemyWho: unknown[] = new Array(enemyEls.length).fill(null)
 const tagPlaced: { d: HTMLElement; x: number; y: number; dist: number; far: boolean; stacked?: boolean }[] = []
-const tagEls = race.racers.filter((r) => r.ai).map((r) => {
+const tagEls: { r: Racer; d: HTMLElement }[] = []
+function addTag(r: Racer): void {
   const d = document.createElement('div')
   d.className = 'tag'
   d.style.setProperty('--c', hex(r.color))
   d.innerHTML = `<span>${r.name}</span><i></i>`
   $('#tags').appendChild(d)
-  return { r, d }
-})
+  tagEls.push({ r, d })
+}
+for (const r of race.racers) if (r.ai) addTag(r)
 
 // Blob shadows under the rivals (the player's is drawn by the ground shader itself).
 const shadowMesh = new THREE.InstancedMesh(
@@ -2219,7 +2224,7 @@ const shadowMesh = new THREE.InstancedMesh(
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }',
     fragmentShader: 'varying vec2 vUv; void main(){ vec2 p = vUv * 2.0 - 1.0; float a = 1.0 - smoothstep(0.35, 1.0, length(p)); gl_FragColor = vec4(0.05, 0.02, 0.01, a * 0.5); }',
   }),
-  race.racers.length,
+  race.racers.length + FIELD_EXTRA,
 )
 shadowMesh.frustumCulled = false
 shadowMesh.renderOrder = 1
@@ -2639,7 +2644,7 @@ const heads = airTrack ? makeHeads(race.racers.length, !!course.def.air?.model) 
 const discs = airTrack && course.def.air?.model ? makeDiscs(race.racers.length) : null
 // CLOUD FOREST: each rival's glow in the cloud — as strong as the white between you hides it (a JS twin of the slab's
 // depth, terrain.ts cfDepth): a rival 0.1 s ahead in it was ~20% seen, the field invisible in the white (the art critic).
-const cfGlow = CFOREST ? makeBlobs(race.racers.length) : null
+const cfGlow = CFOREST ? makeBlobs(race.racers.length + FIELD_EXTRA) : null
 // And the corridor's edges in the cloud: amber beacons either side every ~150 m, where the line's ground is in the slab —
 // a strobe running on toward the next gate (round 2: the line unreadable in the white).
 const cfBeacons = CFOREST ? (() => {
@@ -3328,7 +3333,7 @@ let posShown = 0, posShownT = -9
 const standEls = Array.from({ length: 10 }, () => {
   const el = document.createElement('div'), name = document.createElement('span'), gap = document.createElement('span')
   gap.className = 'g'; el.append(name, gap); standEl.append(el)
-  return { el, name, gap, who: null as Racer | null }
+  return { el, name, gap, who: null as Racer | null, c: -1 }
 })
 const countEl = $('#count')
 const mini = $<HTMLCanvasElement>('#mini')
@@ -7399,7 +7404,7 @@ function frame(now: number): void {
   }
   let ns = 0
   if (mode === 'race') for (const r of race.racers) {
-    if (!r.ai) continue
+    if (!r.ai && !r.net) continue
     const c = visuals.get(r.p)!.craft
     if (!c.root.visible) continue
     const p = c.root.position
@@ -8454,7 +8459,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         // (A finisher's own place, shared on a tie: the card said 7= / 7= while this list ranked the pair 7 and 8.)
         const pl = r.finished && r.buried === undefined && !race.isAir ? `${placeOf(r)}${tiedOf(r) ? '=' : ''}` : String(k + 1)
         const name = `${pl.padStart(2, '\u2007')}\u00a0\u00a0${r.name}`
-        if (row.who !== r) { row.who = r; row.el.className = r.ai ? '' : 'me'; row.el.style.setProperty('--c', hex(r.color)) }
+        // (Yours highlighted — only yours: in a party every player is non-AI, and the whole board lit up.)
+        if (row.who !== r || row.c !== r.color) { row.who = r; row.c = r.color; row.el.className = r === race.racers[0] ? 'me' : r.pilot ? 'pilot' : ''; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
         if (row.gap.textContent !== gap) row.gap.textContent = gap
       }
@@ -9429,7 +9435,7 @@ function netMenuStart(): void {
 function netHostStart(courseId: string): void {
   const P = party!, L = P.lobby!
   const field = fieldOf(courseId)
-  const humans = L.members.map((m) => m.id).slice(0, field)
+  const humans = L.members.map((m) => m.id).slice(0, 64)
   const duel = lobbyMode() === 'duel', free = lobbyMode() === 'free'
   const room = Math.max(0, field - humans.length)
   const aiN = duel || free ? 0 : Math.min(room, L.rules.ai < 0 ? room : L.rules.ai)
@@ -9471,6 +9477,7 @@ function netApply(L: Lobby): void {
   // (Every racer built — race.all is filled by the first setMode; before any race, e.g. straight into FREE ROAM, it's
   //  empty and race.racers itself would be emptied below.)
   if (!race.all.length) race.all.push(...race.racers)
+  ensureField(L.grid.length)
   const P = party!, all = race.all
   const aiIdx = new Set(L.grid.filter((g) => g.startsWith('ai:')).map((g) => +g.slice(3)))
   const spare = all.slice(1).filter((_, i) => !aiIdx.has(i + 1))
@@ -9489,7 +9496,7 @@ function netApply(L: Lobby): void {
     const m = L.members.find((x) => x.id === g)
     r.ai = false; r.net = new NetTrack(); r.pilot = g
     if (m) {
-      r.name = m.name; r.color = new THREE.Color(partyColor(m.slot)).getHex()
+      r.name = m.name; r.color = new THREE.Color(partyColor(m.slot)).getHex(); rivalCols.get(r.p)?.set(r.color)
       if (v) { v.craft.setModel(m.ship); if (m.paint) v.craft.setPaint(m.paint as Paint); markCasters(v.craft.root) }
     }
   })
@@ -9500,10 +9507,24 @@ function netApply(L: Lobby): void {
   race.netGhost = L.rules.contact === 'ghost'
   net = { race: L.race, goAt: L.goAt, mySlot: L.grid.indexOf(P.id), bySlot, host: P.role === 'host' }
 }
+/** LAN party: the field grown to `n` racers (a party bigger than the course's grid) — each new one a craft, trails,
+ *  tag and wreck handling like the course's own; hidden until a party lines it up. */
+function ensureField(n: number): void {
+  if (!race.all.length) race.all.push(...race.racers)
+  while (race.all.length < Math.min(n, race.baseN + FIELD_EXTRA)) {
+    const k = race.all.length
+    const r = race.addRacer('RIVAL ' + k, new THREE.Color().setHSL((k * 0.137) % 1, 0.75, 0.55).getHex())
+    PAINTS[k] = { body: k % 2 ? 0x1c1e24 : 0xe6e8ec, trim: r.color, number: String(40 + k * 3), livery: (k * 3) % LIVERIES.length, finish: (k * 2) % FINISHES.length }
+    makeVisual(r, k); wireRacer(r, k); addTag(r)
+    rivalCols.set(r.p, new THREE.Color(r.color))
+    r.p.raceRules = true
+    const v = visuals.get(r.p)!; v.craft.root.visible = false
+  }
+}
 /** Every borrowed racer back to itself. */
 function netRestore(): void {
   for (const [r, o] of netOrig) {
-    r.name = o.name; r.color = o.color; r.ai = o.ai; r.net = null; r.pilot = undefined; r.gridSlot = undefined
+    r.name = o.name; r.color = o.color; r.ai = o.ai; r.net = null; r.pilot = undefined; r.gridSlot = undefined; rivalCols.get(r.p)?.set(o.color)
     const v = visuals.get(r.p)
     if (v && r !== race.all[0]) { v.craft.setModel(o.model); v.craft.setPaint(o.paint); markCasters(v.craft.root) }
   }
@@ -9578,7 +9599,7 @@ function netSync(): void {
   if (L.race > netStarted && (L.state === 'loading' || L.state === 'racing')) {
     const here = course.def.id === L.course
     if (!here) { if (!swapPending) swapTo(L.course, false) }
-    else if (L.state === 'loading' && netLoadedFor !== L.race) { netLoadedFor = L.race; P.markLoaded() }
+    else if (L.state === 'loading' && netLoadedFor !== L.race) { netLoadedFor = L.race; ensureField(L.grid.length); P.markLoaded() }
     else if (L.state === 'racing' && L.goAt > 0 && L.grid.includes(P.id)) netStartRace(L)
   }
   // FREE ROAM together, ended by the host: everyone back to the menu.

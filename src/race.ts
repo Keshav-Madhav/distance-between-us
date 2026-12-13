@@ -181,9 +181,11 @@ export class Race {
   setMode(sub: 'race' | 'trial' | 'duel'): void {
     if (!this.all.length) this.all.push(...this.racers)
     this.sub = sub
+    // (The course's own field — a LAN party may have added racers past it, addRacer; they sit out a solo race.)
+    const own = this.all.slice(0, this.baseN)
     // DUEL's rival: the field's best.
-    const best = this.all.filter((r) => r.ai).sort((a, b) => b.skill - a.skill)[0]
-    const keep = sub === 'race' ? this.all : sub === 'duel' ? [this.all[0], best] : [this.all[0]]
+    const best = own.filter((r) => r.ai).sort((a, b) => b.skill - a.skill)[0]
+    const keep = sub === 'race' ? own : sub === 'duel' ? [this.all[0], best] : [this.all[0]]
     this.racers.length = 0
     this.racers.push(...keep)
     // ROGUE: DUEL at IMPOSSIBLE, on a course with a ROGUE run — the rival is that run, replayed (a phantom:
@@ -237,6 +239,7 @@ export class Race {
       p.assist = 0.6
       this.racers.push(this.make(name, color, p, true, n > 9 ? 0.78 + (i % 10) * 0.045 : 0.72 + i * 0.05))
     })
+    this.baseN = this.racers.length
     // The rivals' flight craft (yours: setMeFlight).
     if (this.isAir) for (const r of this.racers) if (r.ai) {
       r.fl = new FlightCraft(); r.fl.orbitRules = true
@@ -246,6 +249,18 @@ export class Race {
     }
   }
   /** An ORBIT race: your flight craft (main.ts's), flown by your controls (meFc). */
+  /** How many racers the course's own field has (a LAN party can add more: addRacer). */
+  baseN = 0
+  /** LAN party: one more racer, for a party bigger than the course's grid. Not in any race until a party lines it up. */
+  addRacer(name: string, color: number): Racer {
+    if (!this.all.length) this.all.push(...this.racers)
+    const p = new Player()
+    p.announce = false
+    p.assist = 0.6
+    const r = this.make(name, color, p, true, 0.8)
+    this.all.push(r)
+    return r
+  }
   setMeFlight(f: FlightCraft): void { this.racers[0].fl = f; f.orbitRules = true; f.airModel = this.course.def.air?.model ?? null; f.hardHits = !!f.airModel }
 
   private make(name: string, color: number, p: Player, ai: boolean, skill: number): Racer {

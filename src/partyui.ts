@@ -60,6 +60,7 @@ const CSS = `
 .pt-rules.on ~ .pt-grid, #pt-grid-box.rules .pt-grid { display: none; }
 body.party-guest-run #b-again, body.party-guest-run #b-next { display: none; }
 body.party-guest-run #over .btns::before { content: 'THE HOST STARTS THE NEXT RACE'; align-self: center; margin-right: 14px; font-size: 11px; letter-spacing: 0.22em; opacity: 0.75; }
+#stand > div.pilot span:first-child { color: var(--c); font-weight: 700; }
 #start small.pt { display: block; font-size: 10px; letter-spacing: 0.2em; font-weight: 400; margin-top: 6px; opacity: 0.85; }
 `
 
