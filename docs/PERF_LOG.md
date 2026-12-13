@@ -348,3 +348,24 @@ At a MacBook's density (1512×900 @2 = 3024×1800 drawn), UNDERSTORY on HIGH: 10
 Also measured, kept off: the HDR image packed as R11F_G11F_B10F (post.setPacked, ?r11) — 9.07 vs 9.03 ms on the M5
 (not bandwidth-bound), 51.8 dB; may help bandwidth-bound phone GPUs, unproven. Safari (WebKit) draws the same frames
 within ±8% of Chrome.
+
+## 2026-12-12/13 — Zen measured; START, boot and the wear
+
+Zen (the user's Firefox) runs headless here as a separate instance over WebDriver BiDi (scratchpad perf/zen.mjs, outside
+the Bash sandbox). It has no KHR_parallel_shader_compile: every program link blocks the page's main thread.
+- **START after picking a course** (Zen): 1.8 s → 0.13 s. Worlds can't boot behind the menu there (the menu stuttered),
+  so a picked course now boots at once with the menu's picture held still and START reading LOADING (prewarm's pick).
+- **A world's boot** (Zen, warm shader cache, returning player): 1.24 → ~0.97 s. The track's wear (a worker's 604–2048 ×
+  8192 canvas) is drawn once per course and kept in Cache Storage as a PNG (same pixels, checked by hash), started as the
+  course is made; the ground's JPEGs are collected just before upload. Chrome: the wear wait 144 → 0 ms (SPRINT),
+  385 → 5 ms (FROSTLINE) from the second load.
+- What's left in Zen: ~0.5 s of program links; a cold Metal shader cache (first load after a shader change) ~9 s.
+  3–8 frames of 50–100 ms in the first seconds after any load, with the game's own frame work 1–3 ms (the browser's GC or
+  its GPU process).
+- **AURORA's boot** 1.94 → 1.0 s: placement's course distance (Course.within, exact — 0 mismatches vs brute force).
+- **CLOUD FOREST's snags**: a window from 3 km behind to 12 km ahead (was one mesh drawn whole in 9 passes, 213k tris on LOW).
+- Tried, no gain: compiling hidden objects after boot (the hidden ones share programs with shown ones), stripping shader
+  comments (compile time is the code, not the text), warming programs on a multisampled target, delaying the old world's
+  teardown. Context loss → restore: the world comes back whole.
+- LOW frames: 0.55–0.97 M triangles; the start grid's ships are the largest owner (231k on SPRINT) — the Sculta ship ports
+  (−22% triangles, same look) help there.
