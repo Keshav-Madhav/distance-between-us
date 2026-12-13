@@ -45,13 +45,19 @@ together with zero setup: no codes, no installs.
 - Late joiners wait for the next race. FREE ROAM together (absolute world places, friend markers at the screen edge).
 - DUEL (two players, no AI). Parties past the course's grid (Race.addRacer, ensureField, pools for +64).
 - Batched, distance-rated relay. Grid order: last race reversed. Party-safe RESTART; guests' results wait for the host.
-- HUNT together = PvP dogfight (the user's pick): rounds judged by the victim, missiles by the shooter, first to 10,
-  damage scaled (25 rounds / 3 missiles), kill feed + board, REMATCH; drone waves back for solo HUNT after.
+- HUNT together = PvP dogfight (the user's pick): rounds judged by the victim, missiles by the shooter (others see
+  them fly), first to 5/10/20, damage scaled (25 rounds / 3 missiles), kill feed + K/D board, line-abreast start,
+  REMATCH; drone waves back for solo HUNT after.
+- ORBIT races (puppets in Race.stepAir) and FREE ROAM in the star system (float64 places, anchor frame).
+- The UI critic's pass (16 screens): party kept in step after a race, the panel on every tab, a dogfight lobby,
+  ready state in words, HOST tag, END PARTY, mode-specific RULES, HUD safe area for markers, clearer badge/card.
+- Cross-engine: Zen (Firefox) joins and races (zenparty.mjs); Playwright's WebKit build connects no WebRTC at all
+  (WebKit↔WebKit neither), so real Safari is untested (needs Safari's own remote automation, a user setting).
 
 ## Open (in order)
-1. PvP polish: missile trails for others to see (only the hit shows now), spawns closer together (huntSpawn's clear-run
-   search can put players 15+ km apart), a kills-to-win rule in RULES.
-2. Spectating a running race (late joiners, finished players' free camera on friends).
-3. ORBIT/air races (Race.stepAir has no puppet path) — party races there are held back with a notice.
-4. Puppets at a lower LOD past ~300 m (draw calls at 64 players); a 64-bot soak on a weak GPU profile.
+1. Spectating a running race (late joiners, finished players' free camera on friends).
+2. A slow machine falls behind the party clock (≤ 40 steps a frame): its race runs late (seen once under heavy load).
+3. The UI critic's remaining items: the overtake toast wording, race prompts' backing, the countdown screen, the
+   course card's RACERS count in a party, auto-closing the controls panel in a party.
+4. A 64-bot soak on a weak GPU profile.
 5. Polish: a "lost connection" tag on a silent puppet, party emotes, host migration, an invite link for other networks.
