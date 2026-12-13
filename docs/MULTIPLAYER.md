@@ -36,7 +36,13 @@ together with zero setup: no codes, no installs.
   a 2-player duel.
 - `mpfree.mjs` — FREE ROAM together: two flying their own ways agree on their distance (620/619 m, 997/998 m).
 - `mphunt.mjs` — HUNT = PvP: the guest's rounds judged on the host's machine, the host down, the kill the guest's on
-  both boards.
+  both boards. The downed pilot's marker reads DOWN on the other screen.
+- `mpwatch.mjs` — a late joiner: the finder shows the race IN PLAY, START reads WATCH THE RACE, the finish camera on the
+  host at the right distance, back to the menu with the host, on the grid (slot 0) for race 2.
+- `mprace.mjs` extras: `HOLD_A=40 WATCH=1` (the guest finished first watches the host home), `RESETS=1` (logs any race
+  reset, swap request and frame), `TAGS=1` (friend tag state), `BASE=https://192.168.31.40:4418 REAL=1` (the HTTPS LAN
+  copy on the public relays: card → joined 1.0 s, identical results, race 2).
+- `mpshots.mjs <dir>` — the 16 screens of the flow for a UI critic (points seeded, a chat line, GET READY).
 - `bots.html` + `mpload.mjs` (`N=24`) — 24 bot guests in formation in view: all live; host frame 3.05 ms vs 2.4–3.0
   alone (HIGH, 1280×720), ~14 draws a ship.
 - `mpload.mjs` (`N=63`, the full 64) — all 63 bots in within 8 s, all live through the race, 33–34 within 400 m of the
