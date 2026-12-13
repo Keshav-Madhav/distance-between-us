@@ -12,7 +12,7 @@ const launch = () => chromium.launch({ channel: 'chrome', headless: true, args: 
 const WK = process.env.GUEST === 'webkit'
 const [ba, bb] = await Promise.all([launch(), WK ? webkit.launch({ headless: true }) : launch()])
 const mk = async (b, name) => {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } })
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, ignoreHTTPSErrors: true })
   await ctx.addInitScript((n) => { localStorage.setItem('dbu-tips', JSON.stringify({ off: true })); localStorage.setItem('dbu-name', n) }, name)
   if (b === bb && WK) await ctx.addInitScript({ content: fs.readFileSync('/private/tmp/claude-502/s/927248722214/scratchpad/perf/mute.js', 'utf8') })
   const p = await ctx.newPage()
@@ -22,7 +22,9 @@ const mk = async (b, name) => {
 const A = await mk(ba, 'HOSTY'), B = await mk(bb, 'GUESTY')
 // The active world's game (the top window, or a world frame after a swap).
 const G = (p) => `(() => { const f = [...document.querySelectorAll('iframe')].find((x) => x.style.opacity === '1'); return (f ? f.contentWindow : window).__g })()`
-await Promise.all([A.goto(`http://localhost:${port}/?course=${course}&q=low${RELAY}`), B.goto(`http://localhost:${port}/?course=${course}&q=low${RELAY}`)])
+// (BASE=https://192.168.31.40:4418 — the HTTPS LAN copy, as friends open it; its certificate is self-signed.)
+const BASE = process.env.BASE ?? `http://localhost:${port}`
+await Promise.all([A.goto(`${BASE}/?course=${course}&q=low${RELAY}`), B.goto(`${BASE}/?course=${course}&q=low${RELAY}`)])
 await Promise.all([A.waitForFunction('window.__g && window.__g.ready', null, { timeout: 240000 }), B.waitForFunction('window.__g && window.__g.ready', null, { timeout: 240000 })])
 console.log(T(), 'both menus up')
 await A.waitForFunction('window.__dbuParty && window.__dbuParty.finder && window.__dbuParty.finder.up() > 0', null, { timeout: 30000 })
