@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { ANY_FREE, BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -950,11 +950,14 @@ float biBubbles(vec2 p, vec2 slope, float fp, int layers) {
 }
 `
 const CITY_GROUND_MATS: THREE.ShaderMaterial[] = []
+/** Every ground material (terrainMaterial): World.setFreeOff switches them together. */
+const GROUND_MATS: THREE.ShaderMaterial[] = []
 
 function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false, plain = false): THREE.ShaderMaterial {
   const defines: Record<string, number> = mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {}
   if (skirt) defines.SKIRT = 1
   if (plain) defines.FARPLAIN = 1
+  if (ANY_FREE) defines.FREE_OFF = 1
   const mat = new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
@@ -1601,7 +1604,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           alb = mix(alb, basin, suIn);
         }
         #endif
-        #if defined(CFOREST) || defined(CF_FREE)
+        #if defined(CFOREST) || (defined(CF_FREE) && !defined(FREE_OFF))
         // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
         // moor — tawny tussock, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
         // cloud sea read as a car park.) Before the racing line's wear, so the worn line runs over it (after it, the moss
@@ -2775,6 +2778,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   })
   // (YAKOU's street: switched to its LOW build with the rest of the ground — World.setTerrainLow.)
   if (CITY) CITY_GROUND_MATS.push(mat)
+  GROUND_MATS.push(mat)
   return mat
 }
 
@@ -4678,8 +4682,17 @@ export class World {
   /** LOW: the middle terrain ring at a quarter of its triangles. */
   /** The ground's fine layers: 1 all, 0.5 MEDIUM's, 0 LOW's (a uniform: nothing recompiles). */
   setGroundDetail(v: number): void { this.ground.uDetail.value = v }
+  /** The ground with the open world's places compiled out (FREE_OFF) while none is on — a race, the menu: their uniforms
+   *  become constants 0 and their code folds away. (Gated by the uniforms alone, a weak GPU paid for them everywhere: ~9–11
+   *  ms of MONSOON's ~160 ms frames on LOW, SwiftShader.) A define, so the first switch into FREE ROAM or HUNT compiles the
+   *  other build; after that switching is free. */
+  setFreeOff(off: boolean): void {
+    for (const m of GROUND_MATS) if (off !== !!m.defines.FREE_OFF) { if (off) m.defines.FREE_OFF = 1; else delete m.defines.FREE_OFF; m.needsUpdate = true }
+  }
   /** The rings' block culling (blockCull) on or off: the same-page A/B. */
-  setRingCull(on: boolean): void { RING_CULL.on = on }
+  setRingCull(on: boolean): boolean { const was = RING_CULL.on; RING_CULL.on = on; return was }
+  /** Every ground material (terrainMaterial): main.ts warms their other build (warmFreeBuild). */
+  groundMats(): readonly THREE.ShaderMaterial[] { return GROUND_MATS }
   setTerrainLow(low: boolean): void {
     // (YAKOU's street on LOW: a cheaper near road — a define, so the low build carries none of the full one's code.)
     if (CITY) for (const m of CITY_GROUND_MATS) if (low !== !!m.defines.CITY_LOW) { if (low) m.defines.CITY_LOW = 1; else delete m.defines.CITY_LOW; m.needsUpdate = true }

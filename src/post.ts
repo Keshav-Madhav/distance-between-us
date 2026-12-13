@@ -263,7 +263,8 @@ export class Post {
   readonly composer: EffectComposer
   readonly bloom: UnrealBloomPass
   readonly final: ShaderPass
-  private readonly target: THREE.WebGLRenderTarget
+  /** The scene's target (half float, the tier's samples): main.ts warmFreeBuild compiles for it. */
+  readonly target: THREE.WebGLRenderTarget
   private readonly main: RenderPass
   private space: RenderPass | null = null
   /**
