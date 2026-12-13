@@ -535,7 +535,12 @@ function mountains(): THREE.Mesh {
 
 // ───────────────────────────── terrain ─────────────────────────────
 
-function ringGeometry(spacing: number, cells: number, hole: number): THREE.BufferGeometry {
+/** A ring's cells in square blocks of `blk` cells, each block's triangles together in the index (blockCull draws only
+ *  the blocks a camera can see). `rows`: the blocks row by row (the map's top-down view sees a rectangle of them);
+ *  otherwise the middle ones first, then the rest round by their bearing from the centre (a view out from the middle
+ *  sees a wedge of them: one or two runs of the index). */
+interface RingBlock { start: number; count: number; x0: number; z0: number; x1: number; z1: number }
+function ringGeometry(spacing: number, cells: number, hole: number, blk = cells, rows = false): THREE.BufferGeometry {
   const n = cells + 1
   const half = (cells * spacing) / 2
   const pos = new Float32Array(n * n * 3)
@@ -545,20 +550,75 @@ function ringGeometry(spacing: number, cells: number, hole: number): THREE.Buffe
       pos[k] = -half + i * spacing
       pos[k + 2] = -half + j * spacing
     }
-  const idx: number[] = []
-  for (let j = 0; j < cells; j++)
-    for (let i = 0; i < cells; i++) {
-      const cx = -half + (i + 0.5) * spacing
-      const cz = -half + (j + 0.5) * spacing
-      if (hole > 0 && Math.abs(cx) < hole && Math.abs(cz) < hole) continue
-      const a = j * n + i
-      idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1)
+  const nb = Math.ceil(cells / blk), order: [number, number, number][] = []
+  for (let bj = 0; bj < nb; bj++)
+    for (let bi = 0; bi < nb; bi++) {
+      const cx = ((bi + 0.5) * blk - cells / 2) * spacing, cz = ((bj + 0.5) * blk - cells / 2) * spacing
+      const mid = Math.max(Math.abs(cx), Math.abs(cz)) < blk * spacing
+      order.push([bi, bj, rows ? bj * nb + bi : mid ? -10 + Math.atan2(cz, cx) : Math.atan2(cz, cx)])
     }
+  order.sort((a, b) => a[2] - b[2])
+  const idx: number[] = [], blocks: RingBlock[] = []
+  for (const [bi, bj] of order) {
+    const start = idx.length
+    for (let j = bj * blk; j < Math.min(cells, (bj + 1) * blk); j++)
+      for (let i = bi * blk; i < Math.min(cells, (bi + 1) * blk); i++) {
+        const cx = -half + (i + 0.5) * spacing
+        const cz = -half + (j + 0.5) * spacing
+        if (hole > 0 && Math.abs(cx) < hole && Math.abs(cz) < hole) continue
+        const a = j * n + i
+        idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1)
+      }
+    if (idx.length > start) blocks.push({ start, count: idx.length - start, x0: -half + bi * blk * spacing, z0: -half + bj * blk * spacing, x1: -half + Math.min(cells, (bi + 1) * blk) * spacing, z1: -half + Math.min(cells, (bj + 1) * blk) * spacing })
+  }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setIndex(idx)
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9)
+  g.userData.blocks = blocks
   return g
+}
+/** blockCull on (World.setRingCull: the same-page A/B). */
+const RING_CULL = { on: true }
+const _cullM = new THREE.Matrix4(), _cullF = new THREE.Frustum(), _cullB = new THREE.Box3()
+/** A ring drawn only where a camera can see it: before each camera draws it, its blocks (ringGeometry) tested against
+ *  that camera's view, tall boxes (the ground's height is the shader's: −6 to +16 km holds any of it), the runs of seen
+ *  blocks drawn, at most 8 draws. (Each ring was drawn whole round the camera — every vertex running the height
+ *  function three times — and on a weak GPU the half behind the camera cost as much as the half in view.) Per camera,
+ *  so the map's, the photo finish's and the mirrors' views each get their own; `snap` is the ring's (its shader adds it). */
+function blockCull(mesh: THREE.Mesh, snap: { value: THREE.Vector2 }): void {
+  const geo = mesh.geometry, blocks = geo.userData.blocks as RingBlock[], SLOTS = 8
+  if (!blocks || blocks.length < 2) return
+  mesh.material = [mesh.material as THREE.Material]
+  geo.clearGroups()
+  for (let i = 0; i < SLOTS; i++) geo.addGroup(0, 0, 0)
+  const slots = geo.groups, runs: number[] = []
+  // (three's types call the draw's group a THREE.Group; it is the geometry's group.)
+  mesh.onBeforeRender = (_r, _s, cam, _g, _m, group) => {
+    if ((group as unknown) !== slots[0]) return
+    if (!RING_CULL.on) { slots[0].start = 0; slots[0].count = geo.index!.count; for (let i = 1; i < SLOTS; i++) slots[i].count = -1; return }
+    _cullM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    _cullF.setFromProjectionMatrix(_cullM, THREE.WebGLCoordinateSystem, cam.reversedDepth)
+    const sx = snap.value.x, sz = snap.value.y
+    runs.length = 0
+    for (const b of blocks) {
+      _cullB.min.set(b.x0 + sx, -6000, b.z0 + sz)
+      _cullB.max.set(b.x1 + sx, 16000, b.z1 + sz)
+      if (!_cullF.intersectsBox(_cullB)) continue
+      if (runs.length && runs[runs.length - 1] === b.start) runs[runs.length - 1] = b.start + b.count
+      else runs.push(b.start, b.start + b.count)
+    }
+    // (More runs than draws: the two closest joined, the blocks between them drawn too.)
+    while (runs.length > 2 * SLOTS) {
+      let k = 1, gap = Infinity
+      for (let i = 1; i < runs.length - 1; i += 2) if (runs[i + 1] - runs[i] < gap) { gap = runs[i + 1] - runs[i]; k = i }
+      runs.splice(k, 2)
+    }
+    for (let i = 0; i < SLOTS; i++) {
+      const s = slots[i]
+      if (2 * i < runs.length) { s.start = runs[2 * i]; s.count = runs[2 * i + 1] - runs[2 * i] } else { s.start = 0; s.count = -1 }
+    }
+  }
 }
 /** The skirt round a ring's outer edge (ringGeometry's same spacing and cells): where the next, coarser ring stands
  *  lower than this one's edge — over mountains by hundreds of metres — the sky showed through a crack between them.
@@ -4047,7 +4107,8 @@ export class World {
     ]
     for (const [step, cells, hole, drop] of specs) {
       const snap = step === 60 ? RING2_C : { value: new THREE.Vector2() }
-      const mesh = new THREE.Mesh(ringGeometry(step, cells, hole), terrainMaterial(this.ground, snap, drop, step === 400 ? 1 : 0))
+      const mesh = new THREE.Mesh(ringGeometry(step, cells, hole, step === 12.5 ? 32 : step === 60 ? 40 : 15), terrainMaterial(this.ground, snap, drop, step === 400 ? 1 : 0))
+      blockCull(mesh, snap)
       this.skirt(mesh, step, cells, snap, drop, step === 400 ? 1 : 0, step === 400 ? 1800 : step === 60 ? 900 : 250)
       mesh.frustumCulled = false
       this.rings.push({ mesh, snap, step: step * 2 })
@@ -4060,7 +4121,8 @@ export class World {
       // across 25 m the mesh strays under 0.1 m from it, ~1 m on the steepest jump mound; each vertex runs the
       // whole height function three times, and the 12.5 m ring was a third of a weak GPU's frame.)
       const snap = { value: new THREE.Vector2() }
-      const mesh = new THREE.Mesh(ringGeometry(25, 128, 0), terrainMaterial(this.ground, snap, 0, 0))
+      const mesh = new THREE.Mesh(ringGeometry(25, 128, 0, 16), terrainMaterial(this.ground, snap, 0, 0))
+      blockCull(mesh, snap)
       this.skirt(mesh, 25, 128, snap, 0, 0, 300)
       mesh.frustumCulled = false
       mesh.visible = false
@@ -4072,7 +4134,8 @@ export class World {
       // (Its own snap: snapped to its own 240 m, and sunk 3 m, not 1.2: its coarser cells must stay under the
       //  near ring where the two overlap, 1.5–1.6 km out.)
       const snap = { value: new THREE.Vector2() }
-      const mesh = new THREE.Mesh(ringGeometry(120, 200, 1500), terrainMaterial(this.ground, snap, 3, 0))
+      const mesh = new THREE.Mesh(ringGeometry(120, 200, 1500, 20), terrainMaterial(this.ground, snap, 3, 0))
+      blockCull(mesh, snap)
       this.skirt(mesh, 120, 200, snap, 3, 0, 1000)
       mesh.frustumCulled = false
       mesh.visible = false
@@ -4085,7 +4148,8 @@ export class World {
     // and from high up it was cut off along a square.
     {
       const snap = { value: new THREE.Vector2() }
-      const mesh = new THREE.Mesh(ringGeometry(1200, 100, 22200), terrainMaterial(this.ground, snap, 12, 2))
+      const mesh = new THREE.Mesh(ringGeometry(1200, 100, 22200, 10), terrainMaterial(this.ground, snap, 12, 2))
+      blockCull(mesh, snap)
       // (No skirt on the far rings: at 60 km the ground ends where no land goes on, and the painted ranges' foot shows
       //  past it — a skirt there hung a pale wall across the horizon that stopped dead where the land did.)
       mesh.frustumCulled = false
@@ -4101,7 +4165,8 @@ export class World {
     // band under them.) Only with the free mountain on: the other worlds' horizons are theirs.
     {
       const snap = { value: new THREE.Vector2() }
-      const mesh = new THREE.Mesh(ringGeometry(8000, 40, 17000), terrainMaterial(this.ground, snap, 0, 0, false, false, true))
+      const mesh = new THREE.Mesh(ringGeometry(8000, 40, 17000, 5), terrainMaterial(this.ground, snap, 0, 0, false, false, true))
+      blockCull(mesh, snap)
       mesh.frustumCulled = false
       mesh.visible = false
       this.farPlain = mesh
@@ -4112,7 +4177,8 @@ export class World {
     // there is land (the rest discarded): one draw, while a land is on.
     {
       const snap = { value: new THREE.Vector2() }
-      const mesh = new THREE.Mesh(ringGeometry(3600, 84, 60000), terrainMaterial(this.ground, snap, 30, 2, true))
+      const mesh = new THREE.Mesh(ringGeometry(3600, 84, 60000, 12), terrainMaterial(this.ground, snap, 30, 2, true))
+      blockCull(mesh, snap)
       mesh.frustumCulled = false
       this.ultraLand = mesh
       mesh.visible = false
@@ -4125,7 +4191,8 @@ export class World {
     // The map's own ground (main.ts renderMap: layer 1 only): one 10 km grid at 80 m round the map's centre. (It drew
     // the view's rings — the 12.5 m one's 66k vertices among them — every other frame for a 212 × 322 px panel.)
     {
-      const mesh = new THREE.Mesh(ringGeometry(80, 128, 0), terrainMaterial(this.ground, this.mapSnap, 0, 0))
+      const mesh = new THREE.Mesh(ringGeometry(80, 128, 0, 16, true), terrainMaterial(this.ground, this.mapSnap, 0, 0))
+      blockCull(mesh, this.mapSnap)
       mesh.frustumCulled = false
       mesh.layers.set(1)
       this.mapGround = mesh
@@ -4611,6 +4678,8 @@ export class World {
   /** LOW: the middle terrain ring at a quarter of its triangles. */
   /** The ground's fine layers: 1 all, 0.5 MEDIUM's, 0 LOW's (a uniform: nothing recompiles). */
   setGroundDetail(v: number): void { this.ground.uDetail.value = v }
+  /** The rings' block culling (blockCull) on or off: the same-page A/B. */
+  setRingCull(on: boolean): void { RING_CULL.on = on }
   setTerrainLow(low: boolean): void {
     // (YAKOU's street on LOW: a cheaper near road — a define, so the low build carries none of the full one's code.)
     if (CITY) for (const m of CITY_GROUND_MATS) if (low !== !!m.defines.CITY_LOW) { if (low) m.defines.CITY_LOW = 1; else delete m.defines.CITY_LOW; m.needsUpdate = true }
