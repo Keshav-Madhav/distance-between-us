@@ -414,3 +414,11 @@ a scene with nothing new in it) — the same-page toggles and a same-session A/B
 - (2026-12-13) Party races back to back (tools/netlab/mpleak.mjs, host, LOW, 20 races restarted 3 s in): GPU objects
   flat (textures, buffers, programs, VAOs); JS heap 114 → 219 MB by race 8, then flat through race 20 (caches warming,
   not a leak).
+
+## 2026-12-13 — Retina HIGH after the space polish: not the flames, not the engine light
+
+FLASH FLOOD HIGH at DPR 2 read 8.85–8.98 ms in the quietest window against 8.25 earlier in the day. Same-page A-B-A on
+the frozen frame (4417): hiding the flames −0.00 … 0.27 ms (×3); zeroing the engine light on the hull −0.03 … 0.01 ms
+(×3) — the light only runs on ship pixels within 7 m of the nozzles. A pre-merge build alternated against the current
+one was too noisy to call (8.81 vs 9.67, 10.28 vs 11.61, 16.14 vs 13.44) while the environment agent shared the GPU.
+Verdict: no measurable cost from the merge; the drift is the machine's load. Re-check on a quiet machine.
