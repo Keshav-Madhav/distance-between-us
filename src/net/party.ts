@@ -63,6 +63,8 @@ export type Ctl =
   | { t: 'loaded'; race: number }
   | { t: 'fin'; race: number; id: string; time: number }
   | { t: 'ev'; from: string; ev: unknown }
+  /** The host ended the party on purpose (END PARTY): guests leave, no one hosts on. */
+  | { t: 'end' }
 
 export const DEFAULT_RULES: Rules = { contact: 'bump', ai: 0, aiLevel: 0, max: 16, assist: 'own', frags: 10 }
 const now = () => performance.timeOrigin + performance.now()
@@ -322,6 +324,7 @@ export class Party {
       const m = raw as Ctl
       if (m.t === 'welcome' || m.t === 'lobby') { this.lobby = m.lobby; this.joinState = null; this.changed.emit() }
       else if (m.t === 'full') { this.error = m.why; this.changed.emit() }
+      else if (m.t === 'end') { const h = this.lobby?.members.find((x) => x.host)?.name; this.error = `${h ?? 'The host'} ended the party`; this.leave() }
       else if (m.t === 'pong') this.clock(m.a, m.h)
       else if (m.t === 'fin') this.finished.emit(m.id, m.time)
       else if (m.t === 'ev') this.events.emit(m.from, m.ev)
@@ -340,7 +343,8 @@ export class Party {
         if (L && next) {
           this.migrating = { to: next.id, name: next.name, until: Date.now() + 25000 }
           this.error = next.id === this.id ? 'The host left · you host the party now' : `The host left · ${next.name} hosts now`
-          if (next.id === this.id) setTimeout(() => { void this.hostParty({ mode: L.mode, course: L.course, world: L.world, rules: L.rules }).then(() => { this.migrating = null }) }, 800)
+          // (Only if it's still wanted then: leaving in the meantime hosted a party anyway — seen on the VM test.)
+          if (next.id === this.id) setTimeout(() => { if (this.migrating?.to !== this.id || this.role !== 'none') return; void this.hostParty({ mode: L.mode, course: L.course, world: L.world, rules: L.rules }).then(() => { this.migrating = null }) }, 800)
         } else this.error ||= 'The host left'
         this.changed.emit()
       }
@@ -405,6 +409,14 @@ export class Party {
   leave(): void {
     this.migrating = null
     this.joinState = null
+    // (A host ending the party says so first — without it every guest's host link just dropped, and the next player
+    //  hosted on: END PARTY never ended anything. The links close a moment later, so the word gets out.)
+    if (this.role === 'host' && this.lobby) {
+      const ps = [...this.peers.values()]
+      for (const p of ps) p.send({ t: 'end' } satisfies Ctl)
+      this.peers.clear()
+      setTimeout(() => ps.forEach((p) => p.close()), 250)
+    }
     clearInterval(this.pingT)
     clearInterval(this.watchT)
     clearInterval(this.relayT)
@@ -412,8 +424,9 @@ export class Party {
     this.heard.clear()
     for (const p of this.peers.values()) p.close()
     this.peers.clear()
-    this.host?.close()
-    this.host = null
+    // (Unhooked before it's closed: its close handler took a guest's own LEAVE — or the host's END PARTY reaching it — for
+    //  the host dropping out, and started a host migration: a two-player party's guest hosted a party of its own.)
+    { const h = this.host; this.host = null; h?.close() }
     if (this.role === 'host') this.finder?.note(null)
     this.role = 'none'
     this.lobby = null

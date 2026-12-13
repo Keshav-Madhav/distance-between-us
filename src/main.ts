@@ -479,7 +479,24 @@ loadBar.style.width = '10%'
 
 // ───────────────────────── renderer ─────────────────────────
 const canvas = $<HTMLCanvasElement>('#game')
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true })
+/** No 3D in this browser, or it stopped: said plainly, with what to try — on a machine whose browser refuses WebGL (a VM
+ *  without a GPU driver, hardware acceleration off) the game ran on behind a white screen with only its HUD (the VM test,
+ *  2026-12-14). */
+function glFail(lost: boolean): void {
+  if (document.getElementById('glfail')) return
+  const d = document.createElement('div')
+  d.id = 'glfail'
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0a0604;color:#f4ece4;font:15px/1.6 inherit;text-align:center;padding:24px'
+  d.innerHTML = lost
+    ? '<div style="max-width:520px"><div style="font-size:22px;letter-spacing:.3em;font-weight:700;margin-bottom:12px">3D STOPPED</div>The browser\u2019s graphics reset and didn\u2019t come back. Reload to carry on — if it keeps happening, update your graphics driver or close other heavy tabs.<div style="margin-top:22px"><button onclick="location.reload()" style="padding:10px 26px;font:inherit;letter-spacing:.2em;font-weight:700;background:#ff6a1a;color:#1b0f08;border:0;cursor:pointer">RELOAD</button></div></div>'
+    : '<div style="max-width:560px"><div style="font-size:22px;letter-spacing:.3em;font-weight:700;margin-bottom:12px">NO 3D IN THIS BROWSER</div>It can\u2019t draw 3D graphics right now (WebGL is off or blocked). Turn on hardware acceleration in the browser\u2019s settings and restart it, or open the game in Chrome, Edge, Firefox or Safari on a machine with a graphics driver.</div>'
+  document.body.appendChild(d)
+}
+let renderer: THREE.WebGLRenderer
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true })
+  if (renderer.getContext().isContextLost()) throw new Error('context lost at boot')
+} catch (e) { glFail(false); throw e }
 // (Placement passes — src/placepass.ts — where float targets can be drawn to: before the world builds its shaders.)
 setFloatTargets(renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float'))
 // (The quality isn't settled yet here: the tier asked for, last settled on, or guessed from the GPU's name.)
@@ -9721,8 +9738,9 @@ addEventListener('keydown', (e) => {
 for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) addEventListener(ev, () => sound.start(), { passive: true })
 // (Back from another tab while paused: still paused, still quiet.)
 document.addEventListener('visibilitychange', () => { sound.suspend(document.hidden || paused || dormant || sleeping || retired); last = performance.now() })
-canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true })
-canvas.addEventListener('webglcontextrestored', () => { paused = false; last = performance.now() })
+let glLostT = 0
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true; clearTimeout(glLostT); glLostT = window.setTimeout(() => glFail(true), 3000) })
+canvas.addEventListener('webglcontextrestored', () => { paused = false; last = performance.now(); clearTimeout(glLostT); document.getElementById('glfail')?.remove() })
 
 // ───────────────────────── boot ─────────────────────────
 race.reset()

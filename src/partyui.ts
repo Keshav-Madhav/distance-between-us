@@ -67,7 +67,8 @@ const CSS = `
 .pt-slot { position: relative; height: 44px; border: 1px solid rgba(255,255,255,0.16); border-top: 3px solid var(--c, rgba(255,255,255,0.2)); padding: 5px 8px; box-sizing: border-box; background: rgba(255,255,255,0.03); }
 .pt-slot:nth-child(even) { transform: translateY(22px); }
 .pt-slot .k { position: absolute; right: 7px; top: 5px; font-size: 9px; opacity: 0.5; letter-spacing: 0.1em; }
-.pt-slot b { display: block; font-size: 12px; letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 44px); }
+.pt-slot b { display: flex; align-items: baseline; font-size: 12px; letter-spacing: 0.14em; white-space: nowrap; max-width: calc(100% - 44px); }
+.pt-slot b .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .pt-slot b .hst { flex: none; } /* (the name gives way, not the HOST tag: "MACHOST HO…" on the VM test) */
 .pt-slot small { display: block; max-width: calc(100% - 76px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; letter-spacing: 0.16em; opacity: 0.65; }
 .pt-slot.open small, .pt-slot.ai small { max-width: none; }
 .pt-slot .lt { position: absolute; right: 8px; bottom: 7px; width: 8px; height: 8px; border-radius: 50%; background: #7dff9a; box-shadow: 0 0 8px #7dff9a; }
@@ -203,7 +204,7 @@ export class PartyUI {
     this.editing = true
     const b = slot.querySelector('b')!
     const inp = document.createElement('input')
-    inp.maxLength = 12; inp.value = b.textContent ?? ''
+    inp.maxLength = 12; inp.value = (b.querySelector('.nm') ?? b).textContent ?? ''
     b.replaceWith(inp); inp.focus(); inp.select()
     const done = (save: boolean) => {
       if (!this.editing) return
@@ -293,7 +294,7 @@ export class PartyUI {
       const mine = m.id === v.me
       const st = L.state === 'racing' && L.grid.includes(m.id) ? '<i class="tg race">IN PLAY</i>' : m.host ? '' : m.ready ? '<i class="tg">READY</i>' : '<i class="tg no">NOT READY</i>'
       const pts = L.points?.[m.id]
-      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">${pts ? pts + ' PTS' : gridded ? 'P' + (i + 1) : ''}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping && m.ping > 80 ? ` · ${Math.round(m.ping)} MS` : ''}</small>${st}</div>`)
+      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">${pts ? pts + ' PTS' : gridded ? 'P' + (i + 1) : ''}</span><b><span class="nm">${esc(m.name)}</span>${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping && m.ping > 80 ? ` · ${Math.round(m.ping)} MS` : ''}</small>${st}</div>`)
     })
     const racing = L.mode === 'race'
     for (let i = 0; i < (racing ? aiN : 0); i++) slots.push(`<div class="pt-slot ai"><span class="k">P${slots.length + 1}</span><b>AI · ${esc(v.aiNames[i] ?? 'RIVAL')}</b><small>${['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]}</small></div>`)
