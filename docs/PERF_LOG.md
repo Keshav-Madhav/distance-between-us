@@ -579,3 +579,12 @@ fewer, larger facets, whiter shade.
 | HIGH, M5 (7) | 3.25 ms | 3.29 ms (noise) |
 | triangles, LOW / HIGH | 421k / 2,221k | 412k / 2,204k |
 | draws | equal | equal |
+
+## 2026-12-13 19:30 — Retina HIGH across courses (frozen frame, 1512×900 @2, M5; load ~4–6)
+
+After the environment merges (two Sculta passes) and the party work, every course measured is inside 120 fps
+(8.33 ms): SPRINT 8.07, FLASH FLOOD 7.94, MIST RIVER 7.28, FROSTLINE 7.14, GREENWAY 6.56, CALDERA 6.48, ICE CAVE 6.48,
+YAKOU 5.06, LANTERN 4.97, SKYWAY 4.64 ms. (FLASH FLOOD's 8.9 earlier today was the machine's load: the same build reads
+7.94 in a quiet window.) At Retina size the final post pass is the largest single cost (~3.4 ms of FLASH FLOOD's
+frame: one read in the calm middle, eight at the blurred edges, a four-read sharpen); the cuts left (dropping the
+sharpen at DPR 2) would change the look, so it stays.
