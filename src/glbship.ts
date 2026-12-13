@@ -1,5 +1,5 @@
 // Ships modelled in Blender (art/ships/*.py → public/ships/*.glb), being moved to Sculta (art/ships/sculta/<ship>.mjs,
-// `sh art/ships/sculta/build.sh <ship>`; NEEDLE, VANGUARD, BULWARK so far). A minimal GLB reader: mesh
+// `sh art/ships/sculta/build.sh <ship>`; NEEDLE, VANGUARD, BULWARK, LANCE so far). A minimal GLB reader: mesh
 // primitives merged per material name (the name is the game's material key: paint, trim, carbon,
 // metal, glass, glow, hot), node transforms applied; empties carry the game hooks (nozzle_0..2,
 // wingtip, number). No textures — the livery is the paint shader's.
