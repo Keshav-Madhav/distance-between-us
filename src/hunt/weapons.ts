@@ -44,14 +44,15 @@ export function leadDir(p: Shooter, t: { pos: THREE.Vector3; vel: THREE.Vector3 
   return out.copy(_r).addScaledVector(_v, tt).normalize()
 }
 
-export interface Round { on: boolean; pos: THREE.Vector3; prev: THREE.Vector3; vel: THREE.Vector3; life: number; mine: boolean; dmg: number }
+/** (`from`: a LAN party PvP round's shooter — its grid slot; −1 for yours and the enemies'.) */
+export interface Round { on: boolean; pos: THREE.Vector3; prev: THREE.Vector3; vel: THREE.Vector3; life: number; mine: boolean; dmg: number; from: number }
 
 export class Rounds {
   readonly items: Round[] = []
   readonly mesh: THREE.InstancedMesh
   private readonly col = new THREE.Color()
   constructor(n = 400) {
-    for (let i = 0; i < n; i++) this.items.push({ on: false, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, mine: false, dmg: 1 })
+    for (let i = 0; i < n; i++) this.items.push({ on: false, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, mine: false, dmg: 1, from: -1 })
     const g = new THREE.BoxGeometry(0.5, 0.5, 1)
     g.translate(0, 0, -0.5)
     this.mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n)
@@ -59,10 +60,13 @@ export class Rounds {
     this.mesh.frustumCulled = false
     this.mesh.count = 0
   }
-  spawn(pos: THREE.Vector3, vel: THREE.Vector3, life: number, mine: boolean, dmg: number): void {
+  /** Called for each of your own rounds as it is fired (LAN party PvP sends them to the others). */
+  onMine: ((r: Round) => void) | null = null
+  spawn(pos: THREE.Vector3, vel: THREE.Vector3, life: number, mine: boolean, dmg: number, from = -1): void {
     const r = this.items.find((x) => !x.on)
     if (!r) return
-    r.on = true; r.pos.copy(pos); r.prev.copy(pos); r.vel.copy(vel); r.life = life; r.mine = mine; r.dmg = dmg
+    r.on = true; r.pos.copy(pos); r.prev.copy(pos); r.vel.copy(vel); r.life = life; r.mine = mine; r.dmg = dmg; r.from = from
+    if (mine) this.onMine?.(r)
   }
   /** Move; `hit` tests each round's segment this step and returns true if it struck something. */
   step(dt: number, hit: (r: Round) => boolean): void {

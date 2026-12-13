@@ -2363,7 +2363,7 @@ darts.onFire = (at) => sound.bolt(at.distanceTo(flight.pos))
 /** The Dart nearest the nose (within 25°, 2.6 km): the pipper's target and the cannon's assist. */
 function noseTarget(): Target | null {
   let best: Target | null = null, bd = Infinity
-  for (const d of darts.list) {
+  for (const d of pvpOn() ? [...darts.list, ...pvpTargets()] : darts.list) {
     if (!d.alive) continue
     tmp3.subVectors(d.pos, flight.pos)
     const dist = tmp3.length()
@@ -2387,7 +2387,7 @@ function huntCombatStep(): void {
   const nt = noseTarget()
   cannon.step(STEP, fireGun && !player.dead, flight, nt, rounds)
   if (cannon.fired) { if (Math.random() < 0.5) sound.pulse(); cannon.fired = 0 }
-  missiles.step(STEP, fireMsl && !player.dead, flight, darts.list, (m, t) => { t.hit(MISSILE.dmg, tmp3.copy(m.vel).normalize()); sound.hit(true) })
+  missiles.step(STEP, fireMsl && !player.dead, flight, pvpOn() ? [...darts.list, ...pvpTargets()] : darts.list, (m, t) => { t.hit(MISSILE.dmg, tmp3.copy(m.vel).normalize()); sound.hit(true) })
   darts.step(STEP, flight, rounds, (x, z, r) => world.topAt(x, z, r))
   darts.stepSeekers(STEP, flight)
   // Being locked: a tone that quickens as the lock builds.
@@ -2399,7 +2399,7 @@ function huntCombatStep(): void {
       for (const d of darts.list) if (d.alive && segDist(r.prev, r.pos, d.pos) < d.radius) { d.hit(r.dmg, tmp3.copy(r.vel).normalize()); sound.hit(false); hitMark(false); return true }
       return false
     }
-    if (!player.dead && flight.ghost <= 0 && segDist(r.prev, r.pos, flight.pos) < 9) { flight.damage(r.dmg); damageFlash = Math.min(1, damageFlash + 0.35); shake(0.25); sound.hit(true); dmgFrom(r.vel); return true }
+    if (!player.dead && flight.ghost <= 0 && segDist(r.prev, r.pos, flight.pos) < 9) { if (r.from >= 0) pvpHitBy(r.from); flight.damage(r.dmg); damageFlash = Math.min(1, damageFlash + 0.35); shake(0.25); sound.hit(true); dmgFrom(r.vel); return true }
     return false
   })
   for (const d of darts.list) {
@@ -6543,7 +6543,7 @@ function simStep(): void {
       if (huntLook <= 0) {
         huntHintT -= STEP
         if (huntHintT <= 0) { flash(`${input.usingPad ? 'Y' : 'R'} · NEXT CRAFT`); huntHintT = 2.2 }
-        if (huntNextReq || autopilot) huntNext()
+        if (huntNextReq || autopilot || pvpOn()) huntNext()
       }
     } else {
     // Flight: the controls (keys, stick), the craft, mirrored into the Player.
@@ -6557,6 +6557,7 @@ function simStep(): void {
     rings.step(player)
     huntCombatStep()
     if (flight.hull <= 0 && !player.dead && !huntLost) {
+      if (pvpOn()) pvpDied()
       // Three craft a run: losing one is a respawn up in the air (a moment of grace), not the end.
       craftLeft--
       // The craft blown apart where it was: its nose, wings, tail and core, burnt, scattering with its speed
@@ -6577,6 +6578,7 @@ function simStep(): void {
     }
     rebase()
     if (!player.dead) runTime += STEP
+    if (net) { netPuppets(); netSend(); pvpFlush() }
 
   } else if (mode === 'free' && system) {
     systemStep()
@@ -7350,7 +7352,7 @@ function frame(now: number): void {
     }
     v.wasDead = r.p.dead
     // (HUNT's craft lost for good is blown apart — its pieces are the wreck: src/hullbreak.ts shatter.)
-    v.craft.root.visible = !((r.p.dead || huntLost) && mode === 'hunt') && r.buried === undefined
+    v.craft.root.visible = !((r.p.dead || (huntLost && r.p === player)) && mode === 'hunt') && r.buried === undefined
     if (!r.p.dead && v.wasHidden) { v.lastDust.copy(r.p.pos); for (const t of v.trail) t.reset() }
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
@@ -8264,6 +8266,27 @@ function setText(el: Element, v: string): void { if (el.textContent !== v) el.te
 function setHtml(el: Element & { _h?: string }, v: string): void { if (el._h !== v) { el._h = v; el.innerHTML = v } }
 function setCls(el: Element, v: string): void { if (el.className !== v) el.className = v }
 /** A screen marker moved by transform (no layout), anchored as its CSS anchors it. */
+/** FREE ROAM / HUNT together: each friend's name and distance over their ship, held at the screen's edge when they're
+ *  out of view (a friend 600 m off to the side was simply gone). */
+function friendTags(): void {
+  for (const { r, d } of tagEls) {
+    if (!r.net || !race.racers.includes(r) || r.net.stale()) { d.style.display = 'none'; continue }
+    if (d.dataset.n !== r.name) { d.dataset.n = r.name; d.style.setProperty('--c', hex(r.color)); d.classList.add('pilot') }
+    const dist = r.p.pos.distanceTo(camera.position)
+    const label = `${r.name} · ${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
+    const sp = d.querySelector('span')!
+    if (sp.textContent !== label) sp.textContent = label
+    project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
+    let x = proj.x, y = proj.y
+    // (Behind the camera: projected through it, so mirrored — flipped and pushed to the edge.)
+    if (proj.z > 1) { x = -x; y = -y; const k = 1 / Math.max(1e-3, Math.abs(x), Math.abs(y)); x *= k; y *= k }
+    x = THREE.MathUtils.clamp(x, -0.94, 0.94); y = THREE.MathUtils.clamp(y, -0.88, 0.9)
+    d.style.display = 'block'
+    d.classList.toggle('far', false)
+    d.style.opacity = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 ? '1' : '0.8'
+    moveTag(d, (x * 0.5 + 0.5) * innerWidth, (-y * 0.5 + 0.5) * innerHeight)
+  }
+}
 function moveTag(el: HTMLElement, x: number, y: number): void { el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)` }
 /** A screen marker centred by its CSS margins, moved by transform: each is its own compositor layer
  *  (will-change), so moving it repaints nothing — left/top re-laid out the page every frame. Whole pixels:
@@ -8602,25 +8625,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     }
     fm.style.display = fon ? 'block' : 'none'
   } else if (mode === 'free') {
-    // FREE ROAM together: each friend's name and distance over their ship, held at the screen's edge when they're out
-    // of view (a friend 600 m off to the side was simply gone).
-    for (const { r, d } of tagEls) {
-      if (!r.net || !race.racers.includes(r) || r.net.stale()) { d.style.display = 'none'; continue }
-      if (d.dataset.n !== r.name) { d.dataset.n = r.name; d.style.setProperty('--c', hex(r.color)); d.classList.add('pilot') }
-      const dist = r.p.pos.distanceTo(camera.position)
-      const label = `${r.name} · ${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
-      const sp = d.querySelector('span')!
-      if (sp.textContent !== label) sp.textContent = label
-      project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
-      let x = proj.x, y = proj.y
-      // (Behind the camera: projected through it, so mirrored — flipped and pushed to the edge.)
-      if (proj.z > 1) { x = -x; y = -y; const k = 1 / Math.max(1e-3, Math.abs(x), Math.abs(y)); x *= k; y *= k }
-      x = THREE.MathUtils.clamp(x, -0.94, 0.94); y = THREE.MathUtils.clamp(y, -0.88, 0.9)
-      d.style.display = 'block'
-      d.classList.toggle('far', false)
-      d.style.opacity = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 ? '1' : '0.8'
-      moveTag(d, (x * 0.5 + 0.5) * innerWidth, (-y * 0.5 + 0.5) * innerHeight)
-    }
+    friendTags()
     $('#gmark').style.display = 'none'
     $('#gmark2').style.display = 'none'
     lockEl.style.display = 'none'
@@ -8668,7 +8673,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       else if (al.textContent?.startsWith('PULL UP')) al.style.display = 'none'
     }
   } else if (mode === 'hunt') {
-    for (const { d } of tagEls) d.style.display = 'none'
+    if (pvpOn()) friendTags(); else for (const { d } of tagEls) d.style.display = 'none'
     $('#gmark').style.display = 'none'
     $('#gmark2').style.display = 'none'
     setText(scoreNum, String(score))
@@ -9419,7 +9424,7 @@ function netStartLabel(): boolean {
   const me = L.members.find((m) => m.id === party!.id)
   const ready = L.members.filter((m) => m.ready).length
   const busy = L.state === 'loading' ? (L.grid.includes(party!.id) ? 'LINING UP…' : 'RACE STARTING') : L.state === 'racing' ? (L.grid.includes(party!.id) ? 'RACE ON' : `RACE ON<small class="pt">YOU'RE IN THE NEXT ONE</small>`) : ''
-  const go = L.mode === 'free' ? 'FLY TOGETHER' : L.mode === 'duel' ? 'START DUEL' : 'START RACE'
+  const go = L.mode === 'free' ? 'FLY TOGETHER' : L.mode === 'duel' ? 'START DUEL' : L.mode === 'hunt' ? 'START DOGFIGHT' : 'START RACE'
   if (party!.role === 'host') $('#start').innerHTML = busy || `${go}<small class="pt">${ready} OF ${L.members.length} READY</small>`
   else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR THE HOST</small>` : `READY<small class="pt">THE HOST STARTS</small>`)
   return true
@@ -9429,7 +9434,6 @@ function netMenuStart(): void {
   if (L.state !== 'lobby' && L.state !== 'results') return
   // (ORBIT's races fly a separate simulation with no puppets yet: docs/MULTIPLAYER.md, open item 6.)
   if (P.role === 'host' && COURSES[pickedCourse].air && menuMode === 'race') { partyUI?.notice('Party races in orbit are coming — pick another course'); return }
-  if (P.role === 'host' && menuMode === 'hunt') { partyUI?.notice('Party hunt is coming — race or free roam together for now'); return }
   if (P.role === 'host') netHostStart(COURSES[pickedCourse].id)
   else P.setMe({ ready: !L.members.find((m) => m.id === P.id)?.ready })
 }
@@ -9442,7 +9446,7 @@ function netHostStart(courseId: string): void {
   const prev = netLastOrder.filter((id) => L.members.some((m) => m.id === id))
   const fresh = L.members.map((m) => m.id).filter((id) => !prev.includes(id))
   const humans = [...fresh, ...prev.reverse()].slice(0, 64)
-  const duel = lobbyMode() === 'duel', free = lobbyMode() === 'free'
+  const duel = lobbyMode() === 'duel', free = lobbyMode() === 'free' || lobbyMode() === 'hunt'
   const room = Math.max(0, field - humans.length)
   const aiN = duel || free ? 0 : Math.min(room, L.rules.ai < 0 ? room : L.rules.ai)
   const grid = [...(duel ? humans.slice(0, 2) : humans), ...Array.from({ length: aiN }, (_, i) => 'ai:' + (i + 1))]
@@ -9453,7 +9457,7 @@ function netHostStart(courseId: string): void {
 function hostMaybeGo(): void {
   const P = party!, L = P.lobby!
   const humans = L.grid.filter((g) => !g.startsWith('ai:'))
-  if (humans.every((id) => P.loaded.has(id)) || performance.now() - netLoadingSince > 15000) P.set({ state: 'racing', goAt: P.now() + (L.mode === 'free' ? 600 : 4600) })
+  if (humans.every((id) => P.loaded.has(id)) || performance.now() - netLoadingSince > 15000) P.set({ state: 'racing', goAt: P.now() + (L.mode === 'free' || L.mode === 'hunt' ? 600 : 4600) })
 }
 function netStartFree(L: Lobby): void {
   netStarted = L.race
@@ -9465,6 +9469,7 @@ function netStartFree(L: Lobby): void {
 }
 function netStartRace(L: Lobby): void {
   if (L.mode === 'free') { netStartFree(L); return }
+  if (L.mode === 'hunt') { netStartHunt(L); return }
   netStarted = L.race
   netLobby = L
   menuMode = 'race'
@@ -9591,6 +9596,7 @@ function netSync(): void {
   }
   netWasIn = true
   document.body.classList.toggle('party-guest-run', P.role === 'guest')
+  if (!pvpOn() && pvpEl.style.display !== 'none') pvpEl.style.display = 'none'
   if (mode === 'title') {
     // A guest's menu shows the host's pick.
     if (P.role === 'guest' && (L.state === 'lobby' || L.state === 'results')) {
@@ -9598,7 +9604,7 @@ function netSync(): void {
       if (i >= 0 && i !== pickedCourse && biomeOf(L.course) === BIOME) { pickedCourse = i; showCourse() }
       if ((L.mode === 'duel' ? 'duel' : 'race') !== subMode && (L.mode === 'race' || L.mode === 'duel')) { subMode = L.mode === 'duel' ? 'duel' : 'race'; showCourse() }
       const tab = L.mode === 'race' || L.mode === 'duel' ? 'race' : L.mode
-      if (tab !== menuMode && tab !== 'hunt') { menuMode = tab; showCourse() }
+      if (tab !== menuMode) { menuMode = tab; showCourse() }
     }
     netStartLabel()
   }
@@ -9627,6 +9633,128 @@ function netHostSync(): void {
   const id = COURSES[pickedCourse]?.id, m = lobbyMode()
   if (id && (L.course !== id || L.mode !== m)) party!.set({ course: id, world: biomeOf(id), mode: m })
 }
+// ── HUNT together = PvP (the user's pick, 2026-12-13): players dogfight with HUNT's guns and missiles ──
+// Rounds: the shooter sends its rounds; every machine flies them and decides only whether one hit ITSELF (the code
+// that let enemy rounds hit you) — so a hit is judged where the victim really is. Missiles: the shooter flies them
+// and judges the hit (a lock is on a puppet here), and tells the victim. A death names who hit it last (8 s).
+const PVP_WIN = 10
+/** Player against player: HUNT's craft are built to take a drone swarm (100 hull, 1 a round — ~100 hits, several
+ *  overheated bursts). Here ~25 rounds (2 s on target, inside one heat window) or three missiles bring one down. */
+const PVP_GUN_DMG = 4, PVP_MSL_DMG = 40
+let pvpKills = new Map<number, number>(), pvpDeaths = new Map<number, number>()
+let pvpLast = { slot: -1, t: -99 }, pvpOver = false, pvpLockT = 0
+const pvpGun: number[] = []
+const pvpTargetsList: Target[] = []
+function pvpOn(): boolean { return !!net && mode === 'hunt' && party?.lobby?.mode === 'hunt' }
+/** Every other player as a missile / aim target: a hit is sent to them. */
+function pvpTargets(): Target[] {
+  pvpTargetsList.length = 0
+  for (const r of race.racers) {
+    if (!r.pilot || !r.net) continue
+    const slot = r.gridSlot!
+    pvpTargetsList.push({
+      pos: r.p.pos, vel: r.p.vel, radius: 12,
+      get alive() { return !r.p.dead && !!r.net && !r.net.stale() },
+      hit: (dmg: number) => { party?.sendEvent({ k: 'mhit', race: net!.race, to: slot, from: net!.mySlot, dmg }); hitMark(false) },
+    } as Target)
+  }
+  return pvpTargetsList
+}
+function pvpHitBy(slot: number): void { pvpLast = { slot, t: runTime } }
+function pvpName(slot: number): string {
+  if (!net) return '?'
+  if (slot === net.mySlot) return race.racers[0].name === 'YOU' ? myName : race.racers[0].name
+  return net.bySlot.get(slot)?.name ?? '?'
+}
+/** My craft lost: the kill goes to whoever hit me last (within 8 s), for everyone. */
+function pvpDied(): void {
+  const killer = runTime - pvpLast.t < 8 ? pvpLast.slot : -1
+  const e = { k: 'kill', race: net!.race, victim: net!.mySlot, killer }
+  party?.sendEvent(e)
+  pvpKill(e.killer, e.victim)
+  pvpLast = { slot: -1, t: -99 }
+}
+function pvpKill(killer: number, victim: number): void {
+  pvpDeaths.set(victim, (pvpDeaths.get(victim) ?? 0) + 1)
+  if (killer >= 0 && killer !== victim) pvpKills.set(killer, (pvpKills.get(killer) ?? 0) + 1)
+  const me = net!.mySlot
+  pop(killer < 0 ? `${pvpName(victim)} WENT DOWN` : `${pvpName(killer)}  ▸  ${pvpName(victim)}`)
+  if (killer === me) { flash('KILL'); sound.hit(true); hitMark(true); score = pvpKills.get(me) ?? 0 }
+  pvpBoard()
+  // The host calls the match: first to PVP_WIN.
+  if (party?.role === 'host' && killer >= 0 && (pvpKills.get(killer) ?? 0) >= PVP_WIN && !pvpOver) {
+    party.sendEvent({ k: 'pvpend', race: net!.race, winner: killer })
+    pvpEnd(killer)
+  }
+}
+/** My rounds fired this step, to everyone (absolute places). */
+function pvpFlush(): void {
+  if (!pvpGun.length || !pvpOn()) { pvpGun.length = 0; return }
+  party?.sendEvent({ k: 'gun', race: net!.race, s: net!.mySlot, r: pvpGun.map((v) => Math.round(v * 10) / 10) })
+  pvpGun.length = 0
+}
+rounds.onMine = (r) => { if (pvpOn()) pvpGun.push(r.pos.x - worldShift.x, r.pos.y, r.pos.z - worldShift.y, r.vel.x, r.vel.y, r.vel.z) }
+missiles.onLock = (t) => { if (pvpOn()) { const slot = [...(net?.bySlot ?? [])].find(([, r]) => r.p.pos === t.pos)?.[0]; if (slot !== undefined) party?.sendEvent({ k: 'lock', race: net!.race, to: slot }) } }
+/** The party's kills board, top right (yours highlighted). */
+const pvpEl = document.createElement('div')
+pvpEl.id = 'pvpb'
+pvpEl.style.cssText = 'position:fixed;right:3vw;top:15vh;z-index:6;display:none;min-width:200px;font-size:12px;letter-spacing:0.14em;pointer-events:none'
+document.body.appendChild(pvpEl)
+function pvpBoard(): void {
+  if (!net || !pvpOn()) { pvpEl.style.display = 'none'; return }
+  const rows = [...net.bySlot.entries()].filter(([s, r]) => r.pilot || s === net!.mySlot).map(([s]) => ({ s, k: pvpKills.get(s) ?? 0, d: pvpDeaths.get(s) ?? 0 })).sort((a, b) => b.k - a.k || a.d - b.d)
+  pvpEl.innerHTML = `<div style="opacity:.7;margin-bottom:4px">DOGFIGHT · FIRST TO ${PVP_WIN}</div>` + rows.slice(0, 8).map((x) => `<div style="display:flex;justify-content:space-between;gap:14px;padding:2px 8px;margin-bottom:1px;background:${x.s === net!.mySlot ? 'rgba(255,106,26,0.32)' : 'rgba(8,10,14,0.6)'};border-left:3px solid ${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)}"><span>${pvpName(x.s)}</span><span>${x.k} · ${x.d}</span></div>`).join('')
+  pvpEl.style.display = 'block'
+}
+function pvpEnd(winner: number): void {
+  if (pvpOver) return
+  pvpOver = true
+  if (party?.role === 'host' && party.lobby) party.set({ state: 'results' })
+  overlay = true
+  const won = winner === net!.mySlot
+  $('#over-h').textContent = won ? 'YOU WIN THE DOGFIGHT' : `${pvpName(winner)} WINS`
+  $('#over-stats').innerHTML = `KILLS ${pvpKills.get(net!.mySlot) ?? 0} · DEATHS ${pvpDeaths.get(net!.mySlot) ?? 0}`
+  const rows = [...net!.bySlot.entries()].filter(([s, r]) => r.pilot || s === net!.mySlot).map(([s]) => ({ s, k: pvpKills.get(s) ?? 0, d: pvpDeaths.get(s) ?? 0 })).sort((a, b) => b.k - a.k || a.d - b.d)
+  $('#res').innerHTML = rows.map((x, i) => `<tr${x.s === net!.mySlot ? ' class="me"' : ''}><td>${i + 1}</td><td style="color:${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)};font-weight:700">${pvpName(x.s)}</td><td>${x.k} KILLS · ${x.d} DEATHS</td></tr>`).join('')
+  resultsOpen = false
+  ;($('#dl-inputs') as HTMLAnchorElement).hidden = true
+  $('#b-again').textContent = 'REMATCH'; ($('#b-next') as HTMLElement).hidden = true
+  $('#over').classList.add('huntover'); $('#over').classList.remove('hide')
+  sound.fanfare(won)
+}
+function netStartHunt(L: Lobby): void {
+  netStarted = L.race
+  menuMode = 'hunt'
+  setPaused(false)
+  $('#over').classList.add('hide')
+  startHunt()
+  directorOn = false
+  craftLeft = 999
+  netApply(L)
+  pvpKills = new Map(); pvpDeaths = new Map(); pvpLast = { slot: -1, t: -99 }; pvpOver = false; score = 0
+  // Spread round the meeting point, each facing it (2.5 km out): the same place for everyone, whose world shift is 0
+  // at the start of a hunt.
+  const n = Math.max(1, L.grid.length), a = (net!.mySlot / n) * Math.PI * 2
+  const cx = flight.pos.x, cz = flight.pos.z
+  huntSpawn(cx + Math.sin(a) * 2500, cz + Math.cos(a) * 2500, a + Math.PI, false)
+  flight.ghost = 3
+  flight.syncTo(player)
+  fcam.snap()
+  pvpBoard()
+}
+/** PvP's messages: others' rounds, missile hits on me, kills, locks on me, the match's end. */
+function pvpEvent(e: { k?: string; race?: number; s?: number; r?: number[]; to?: number; from?: number; dmg?: number; killer?: number; victim?: number; winner?: number }): void {
+  if (!net || e.race !== net.race || mode !== 'hunt') return
+  if (e.k === 'gun' && e.r) {
+    for (let i = 0; i + 5 < e.r.length; i += 6) rounds.spawn(tmp.set(e.r[i] + worldShift.x, e.r[i + 1], e.r[i + 2] + worldShift.y), tmp2.set(e.r[i + 3], e.r[i + 4], e.r[i + 5]), CANNON.life, false, PVP_GUN_DMG, e.s ?? -1)
+  } else if (e.k === 'mhit' && e.to === net.mySlot && !player.dead && flight.ghost <= 0) {
+    pvpHitBy(e.from ?? -1); flight.damage(PVP_MSL_DMG); damageFlash = 1; shake(0.6); sound.hit(true)
+    fx.explosion(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.5, flight.vel.y * 0.5, flight.vel.z * 0.5, 0.9)
+  } else if (e.k === 'kill' && e.victim !== undefined) pvpKill(e.killer ?? -1, e.victim)
+  else if (e.k === 'lock' && e.to === net.mySlot) { if (performance.now() - pvpLockT > 400) { pvpLockT = performance.now(); sound.beep(true); warn('LOCKED ON', 'BREAK TURN'); warnT = 1.2 } }
+  else if (e.k === 'pvpend' && e.winner !== undefined) pvpEnd(e.winner)
+}
+
 if (!NET_OFF) {
   try { party = getParty({ name: myName, ship: shipPick, paint: { ...myPaint } }) } catch { party = null }
 }
@@ -9652,6 +9780,8 @@ if (party) {
     }
   }
   const onEvent = (_from: string, ev: unknown) => {
+    if (dormant || retired) return
+    pvpEvent(ev as Parameters<typeof pvpEvent>[0])
     const e = ev as { k?: string; race?: number; slot?: number; a?: [number, boolean, number, number, number, number, number]; hf?: number }
     if (!net || dormant || retired || e.k !== 'crash' || e.race !== net.race || !e.a) return
     const r = net.bySlot.get(e.slot ?? -1)
