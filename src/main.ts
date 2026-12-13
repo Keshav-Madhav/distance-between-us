@@ -6631,6 +6631,7 @@ function simStep(): void {
     shards.step(player.prev, player.pos, player.heading, groundH, surf)
     rebase()
     runTime += STEP
+    if (net) { netPuppets(); netSend() }
   }
 }
 
@@ -8121,7 +8122,7 @@ function frame(now: number): void {
   if (mode === 'race') {
     camRight.set(1, 0, 0).applyQuaternion(camera.quaternion)
     for (const r of race.racers) {
-      if (!r.ai || r.p.dead) continue
+      if ((!r.ai && !r.net) || r.p.dead) continue
       tmp.subVectors(r.p.pos, camera.position)
       const dist = tmp.length()
       if (dist > 900) continue
@@ -8595,7 +8596,25 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     }
     fm.style.display = fon ? 'block' : 'none'
   } else if (mode === 'free') {
-    for (const { d } of tagEls) d.style.display = 'none'
+    // FREE ROAM together: each friend's name and distance over their ship, held at the screen's edge when they're out
+    // of view (a friend 600 m off to the side was simply gone).
+    for (const { r, d } of tagEls) {
+      if (!r.net || !race.racers.includes(r) || r.net.stale()) { d.style.display = 'none'; continue }
+      if (d.dataset.n !== r.name) { d.dataset.n = r.name; d.style.setProperty('--c', hex(r.color)); d.classList.add('pilot') }
+      const dist = r.p.pos.distanceTo(camera.position)
+      const label = `${r.name} · ${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
+      const sp = d.querySelector('span')!
+      if (sp.textContent !== label) sp.textContent = label
+      project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
+      let x = proj.x, y = proj.y
+      // (Behind the camera: projected through it, so mirrored — flipped and pushed to the edge.)
+      if (proj.z > 1) { x = -x; y = -y; const k = 1 / Math.max(1e-3, Math.abs(x), Math.abs(y)); x *= k; y *= k }
+      x = THREE.MathUtils.clamp(x, -0.94, 0.94); y = THREE.MathUtils.clamp(y, -0.88, 0.9)
+      d.style.display = 'block'
+      d.classList.toggle('far', false)
+      d.style.opacity = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 ? '1' : '0.8'
+      moveTag(d, (x * 0.5 + 0.5) * innerWidth, (-y * 0.5 + 0.5) * innerHeight)
+    }
     $('#gmark').style.display = 'none'
     $('#gmark2').style.display = 'none'
     lockEl.style.display = 'none'
@@ -9392,7 +9411,8 @@ function netStartLabel(): boolean {
   const me = L.members.find((m) => m.id === party!.id)
   const ready = L.members.filter((m) => m.ready).length
   const busy = L.state === 'loading' ? (L.grid.includes(party!.id) ? 'LINING UP…' : 'RACE STARTING') : L.state === 'racing' ? (L.grid.includes(party!.id) ? 'RACE ON' : `RACE ON<small class="pt">YOU'RE IN THE NEXT ONE</small>`) : ''
-  if (party!.role === 'host') $('#start').innerHTML = busy || `START RACE<small class="pt">${ready} OF ${L.members.length} READY</small>`
+  const go = L.mode === 'free' ? 'FLY TOGETHER' : L.mode === 'duel' ? 'START DUEL' : 'START RACE'
+  if (party!.role === 'host') $('#start').innerHTML = busy || `${go}<small class="pt">${ready} OF ${L.members.length} READY</small>`
   else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR THE HOST</small>` : `READY<small class="pt">THE HOST STARTS</small>`)
   return true
 }
@@ -9400,7 +9420,8 @@ function netMenuStart(): void {
   const P = party!, L = P.lobby!
   if (L.state !== 'lobby' && L.state !== 'results') return
   // (ORBIT's races fly a separate simulation with no puppets yet: docs/MULTIPLAYER.md, open item 6.)
-  if (P.role === 'host' && COURSES[pickedCourse].air) { flash('PARTY RACES IN ORBIT ARE COMING — PICK ANOTHER COURSE'); return }
+  if (P.role === 'host' && COURSES[pickedCourse].air && menuMode === 'race') { partyUI?.notice('Party races in orbit are coming — pick another course'); return }
+  if (P.role === 'host' && menuMode === 'hunt') { partyUI?.notice('Party hunt is coming — race or free roam together for now'); return }
   if (P.role === 'host') netHostStart(COURSES[pickedCourse].id)
   else P.setMe({ ready: !L.members.find((m) => m.id === P.id)?.ready })
 }
@@ -9409,9 +9430,9 @@ function netHostStart(courseId: string): void {
   const P = party!, L = P.lobby!
   const field = fieldOf(courseId)
   const humans = L.members.map((m) => m.id).slice(0, field)
-  const duel = lobbyMode() === 'duel'
+  const duel = lobbyMode() === 'duel', free = lobbyMode() === 'free'
   const room = Math.max(0, field - humans.length)
-  const aiN = duel ? 0 : Math.min(room, L.rules.ai < 0 ? room : L.rules.ai)
+  const aiN = duel || free ? 0 : Math.min(room, L.rules.ai < 0 ? room : L.rules.ai)
   const grid = [...(duel ? humans.slice(0, 2) : humans), ...Array.from({ length: aiN }, (_, i) => 'ai:' + (i + 1))]
   netLoadingSince = performance.now()
   P.set({ state: 'loading', race: L.race + 1, grid, goAt: 0, course: courseId, world: biomeOf(courseId), mode: lobbyMode() })
@@ -9420,9 +9441,18 @@ function netHostStart(courseId: string): void {
 function hostMaybeGo(): void {
   const P = party!, L = P.lobby!
   const humans = L.grid.filter((g) => !g.startsWith('ai:'))
-  if (humans.every((id) => P.loaded.has(id)) || performance.now() - netLoadingSince > 15000) P.set({ state: 'racing', goAt: P.now() + 4600 })
+  if (humans.every((id) => P.loaded.has(id)) || performance.now() - netLoadingSince > 15000) P.set({ state: 'racing', goAt: P.now() + (L.mode === 'free' ? 600 : 4600) })
+}
+function netStartFree(L: Lobby): void {
+  netStarted = L.race
+  menuMode = 'free'
+  setPaused(false)
+  $('#over').classList.add('hide')
+  if (IN_SYSTEM) startSystem(); else startFree()
+  netApply(L)
 }
 function netStartRace(L: Lobby): void {
+  if (L.mode === 'free') { netStartFree(L); return }
   netStarted = L.race
   netLobby = L
   menuMode = 'race'
@@ -9438,7 +9468,10 @@ function netStartRace(L: Lobby): void {
 /** Line the field up from the lobby: me, the other players as puppets, the AI (puppets too on a guest). */
 function netApply(L: Lobby): void {
   netRestore()
-  const P = party!, all = race.all.length ? race.all : race.racers
+  // (Every racer built — race.all is filled by the first setMode; before any race, e.g. straight into FREE ROAM, it's
+  //  empty and race.racers itself would be emptied below.)
+  if (!race.all.length) race.all.push(...race.racers)
+  const P = party!, all = race.all
   const aiIdx = new Set(L.grid.filter((g) => g.startsWith('ai:')).map((g) => +g.slice(3)))
   const spare = all.slice(1).filter((_, i) => !aiIdx.has(i + 1))
   const bySlot = new Map<number, Racer>()
@@ -9490,9 +9523,17 @@ function netSend(): void {
   const crafts: Racer[] = [race.racers[0]]
   if (net.host) for (const r of race.racers) if (r.ai && r.gridSlot !== undefined) crafts.push(r)
   const buf = new ArrayBuffer(crafts.length * SNAP_BYTES), dv = new DataView(buf)
-  const t = race.state === 'grid' ? -race.countdown : race.clock
-  crafts.forEach((r, i) => packCraft(dv, i * SNAP_BYTES, r.gridSlot ?? net!.mySlot, net!.race, t, r.p, r))
+  const free = mode !== 'race'
+  const t = free ? netTime() : race.state === 'grid' ? -race.countdown : race.clock
+  crafts.forEach((r, i) => packCraft(dv, i * SNAP_BYTES, r.gridSlot ?? net!.mySlot, net!.race, t, r.p, r, free ? worldShift.x : 0, free ? worldShift.y : 0))
   party.sendState(buf)
+}
+/** FREE ROAM together: seconds since the party's start (everyone's puppets carried forward to it). */
+function netTime(): number { return net && party ? (party.now() - net.goAt) / 1000 : 0 }
+/** FREE ROAM together: each friend's puppet to now, in this machine's shifted world. */
+function netPuppets(): void {
+  const t = netTime()
+  for (const r of race.racers) if (r.net) { r.net.apply(r.p, t, STEP, worldShift.x, worldShift.y); if (r.net.stale()) r.p.pos.y = -1e5 }
 }
 function netRecv(buf: ArrayBuffer): void {
   if (!net || dormant || retired) return
@@ -9529,6 +9570,8 @@ function netSync(): void {
       const i = COURSES.findIndex((c) => c.id === L.course)
       if (i >= 0 && i !== pickedCourse && biomeOf(L.course) === BIOME) { pickedCourse = i; showCourse() }
       if ((L.mode === 'duel' ? 'duel' : 'race') !== subMode && (L.mode === 'race' || L.mode === 'duel')) { subMode = L.mode === 'duel' ? 'duel' : 'race'; showCourse() }
+      const tab = L.mode === 'race' || L.mode === 'duel' ? 'race' : L.mode
+      if (tab !== menuMode && tab !== 'hunt') { menuMode = tab; showCourse() }
     }
     netStartLabel()
   }
@@ -9538,8 +9581,10 @@ function netSync(): void {
     else if (L.state === 'loading' && netLoadedFor !== L.race) { netLoadedFor = L.race; P.markLoaded() }
     else if (L.state === 'racing' && L.goAt > 0 && L.grid.includes(P.id)) netStartRace(L)
   }
+  // FREE ROAM together, ended by the host: everyone back to the menu.
+  if (L.state === 'lobby' && net && mode === 'free' && P.role === 'guest') toTitle()
   // Mid-race: a player who left — their craft goes (no frozen puppet on the line).
-  if (net && mode === 'race') for (const r of [...race.racers]) {
+  if (net && mode !== 'title') for (const r of [...race.racers]) {
     if (!r.pilot || L.members.some((m) => m.id === r.pilot)) continue
     pop(`${r.name} LEFT THE PARTY`)
     race.racers.splice(race.racers.indexOf(r), 1)

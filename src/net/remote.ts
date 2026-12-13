@@ -26,12 +26,13 @@ export interface CraftWire {
 }
 
 /** Write one craft at `off` in `dv` (64 bytes). */
-export function packCraft(dv: DataView, off: number, slot: number, race: number, t: number, p: Player, r: { passed: number; next: number; idx: number; finished: boolean; finishTime: number; waitRepair?: boolean }): void {
+/** (`ox`, `oz`: subtracted from the position — FREE ROAM's world shift, so what goes out is the absolute place.) */
+export function packCraft(dv: DataView, off: number, slot: number, race: number, t: number, p: Player, r: { passed: number; next: number; idx: number; finished: boolean; finishTime: number; waitRepair?: boolean }, ox = 0, oz = 0): void {
   dv.setUint8(off, PK_CRAFT)
   dv.setUint8(off + 1, slot)
   dv.setUint16(off + 2, race & 0xffff, true)
   dv.setFloat32(off + 4, t, true)
-  dv.setFloat32(off + 8, p.pos.x, true); dv.setFloat32(off + 12, p.pos.y, true); dv.setFloat32(off + 16, p.pos.z, true)
+  dv.setFloat32(off + 8, p.pos.x - ox, true); dv.setFloat32(off + 12, p.pos.y, true); dv.setFloat32(off + 16, p.pos.z - oz, true)
   dv.setFloat32(off + 20, p.vel.x, true); dv.setFloat32(off + 24, p.vel.y, true); dv.setFloat32(off + 28, p.vel.z, true)
   dv.setFloat32(off + 32, p.heading, true)
   dv.setInt16(off + 36, Math.round(Math.max(-3.2, Math.min(3.2, p.bank)) * 10000), true)
@@ -82,13 +83,14 @@ export class NetTrack {
   }
   stale(): boolean { return !this.last || performance.now() - this.at > 3000 }
 
-  /** Drive the puppet to this machine's race time `t` (s, same scale as the sender's). */
-  apply(p: Player, t: number, dt: number): void {
+  /** Drive the puppet to this machine's race time `t` (s, same scale as the sender's). (`sx`, `sz`: this machine's
+   *  FREE ROAM world shift, added to the absolute place.) */
+  apply(p: Player, t: number, dt: number, sx = 0, sz = 0): void {
     const w = this.last
     if (!w) return
     // Carried forward along its motion — at most 0.25 s (a longer gap is a stall, not latency).
     const ahead = Math.max(-0.05, Math.min(0.25, t - w.t))
-    const tx = w.x + w.vx * ahead, ty = w.y + w.vy * ahead, tz = w.z + w.vz * ahead
+    const tx = w.x + sx + w.vx * ahead, ty = w.y + w.vy * ahead, tz = w.z + sz + w.vz * ahead
     p.prev.copy(p.pos); p.prevHeading = p.heading; p.prevBank = p.bank; p.prevPitch = p.pitch
     if (!this.placed) { this.placed = true; this.ox = this.oy = this.oz = this.oh = 0; p.prev.set(tx, ty, tz) }
     else {
