@@ -131,6 +131,8 @@ let partyUI: PartyUI | null = null
 let net: { race: number; goAt: number; mySlot: number; bySlot: Map<number, Racer>; host: boolean } | null = null
 /** The lobby to line up from at the next startRace (netApply). */
 let netLobby: Lobby | null = null
+/** Quick chat lines on friends' tags (declared here: the tag loops run before the party block below is reached). */
+const chatTag = new Map<Racer, { text: string; until: number }>()
 function swapTo(id: string, go: boolean | string, sunel?: number): void {
   if (swapPending) return
   try { localStorage.setItem('dbu-course', id) } catch { /* blocked */ }
@@ -8666,7 +8668,7 @@ function friendTags(): void {
     if (!r.net || !race.racers.includes(r) || r.net.stale()) { d.style.display = 'none'; continue }
     if (d.dataset.n !== r.name) { d.dataset.n = r.name; d.style.setProperty('--c', hex(r.color)); d.classList.add('pilot') }
     const dist = r.p.pos.distanceTo(camera.position)
-    const label = `${r.name} · ${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
+    const label = `${tagName(r)} · ${dist < 1000 ? Math.round(dist) + ' M' : (dist / 1000).toFixed(1) + ' KM'}`
     const sp = d.querySelector('span')!
     if (sp.textContent !== label) sp.textContent = label
     project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
@@ -8966,7 +8968,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (Racers out of this race show no tag.)
       if (!race.racers.includes(r)) { d.style.display = 'none'; continue }
       // (A party borrows racers: the tag follows whoever flies it — a friend's name, bolder, and seen from further.)
-      if (d.dataset.n !== r.name) { d.dataset.n = r.name; d.querySelector('span')!.textContent = r.name; d.style.setProperty('--c', hex(r.color)); d.classList.toggle('pilot', !!r.pilot) }
+      const nm = r.pilot ? tagName(r) : r.name
+      if (d.dataset.n !== nm) { d.dataset.n = nm; d.querySelector('span')!.textContent = nm; d.style.setProperty('--c', hex(r.color)); d.classList.toggle('pilot', !!r.pilot) }
       const dist = r.p.pos.distanceTo(camera.position)
       project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
       const on = !r.p.dead && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < (r.pilot ? 12000 : 4000)
@@ -9568,6 +9571,8 @@ function drawMini(): void {
 // ───────────────────────── keys ─────────────────────────
 addEventListener('keydown', (e) => {
   sound.start()
+  // LAN party quick chat: 1–4 in play or in the lobby.
+  if (party?.lobby && /^Digit[1-4]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) { netChat(+e.code.slice(5) - 1); return }
   if (e.code === 'Backquote') debugEl.style.display = debugEl.style.display === 'block' ? 'none' : 'block'
   // (The tuning panel only with the debug overlay up or ?dev — G is beside F, the missile, and opened it mid-hunt.)
   if (e.code === 'KeyG' && (params.has('dev') || debugEl.style.display === 'block')) void import('./gui').then((g) => g.toggleGui())
@@ -10254,6 +10259,28 @@ function netStartHunt(L: Lobby): void {
   fcam.snap()
   pvpBoard()
 }
+/** LAN party quick chat (keys 1–4): a line in everyone's feed, and on the sender's tag for 3 s. */
+const CHAT = ['GG', 'NICE ONE', 'WAIT UP', 'CATCH ME']
+/** A racer's tag text: its name, and a quick-chat line for 3 s. */
+function tagName(r: Racer): string { const c = chatTag.get(r); return c && performance.now() < c.until ? `${r.name} · ${c.text}` : r.name }
+let chatAt = 0
+function netChat(i: number): void {
+  if (!party?.lobby || performance.now() - chatAt < 1500) return
+  chatAt = performance.now()
+  party.sendEvent({ k: 'chat', id: party.id, i })
+  chatShow(party.id, i)
+}
+function chatShow(id: string, i: number): void {
+  const L = party?.lobby
+  const m = L?.members.find((x) => x.id === id)
+  if (!m || !CHAT[i]) return
+  const who = id === party!.id ? 'YOU' : m.name
+  if (mode === 'title') partyUI?.notice(`${who}: ${CHAT[i]}`)
+  else pop(`${who}  ·  ${CHAT[i]}`, 'chatmsg')
+  // On their ship's tag, 3 s (racers borrowed for the party carry the pilot's id).
+  const r = race.racers.find((x) => x.pilot === id)
+  if (r) chatTag.set(r, { text: CHAT[i], until: performance.now() + 3000 })
+}
 /** PvP's messages: others' rounds, missile hits on me, kills, locks on me, the match's end. */
 function pvpEvent(e: { k?: string; race?: number; s?: number; r?: number[]; to?: number; from?: number; dmg?: number; killer?: number; victim?: number; winner?: number }): void {
   if (!net || e.race !== net.race || mode !== 'hunt') return
@@ -10294,6 +10321,7 @@ if (party) {
   }
   const onEvent = (_from: string, ev: unknown) => {
     if (dormant || retired) return
+    { const c = ev as { k?: string; id?: string; i?: number }; if (c.k === 'chat' && c.id && c.i !== undefined) { chatShow(c.id, c.i); return } }
     pvpEvent(ev as Parameters<typeof pvpEvent>[0])
     const e = ev as { k?: string; race?: number; slot?: number; a?: [number, boolean, number, number, number, number, number]; hf?: number }
     if (!net || dormant || retired || e.k !== 'crash' || e.race !== net.race || !e.a) return

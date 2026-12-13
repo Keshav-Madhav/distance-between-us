@@ -221,7 +221,7 @@ export class PartyUI {
     // The drawer: parties here, or host one.
     if (this.drawer.classList.contains('on')) {
       let h = `<div class="pt-head" style="margin-top:0"><span class="sec">Parties on your network</span><button data-close="1">✕</button></div>`
-      if (L) h += `<div class="msg">You're in ${esc(L.members.find((m) => m.host)?.name ?? '')}'s party — ${L.members.length} player${L.members.length === 1 ? '' : 's'}. It's on the right.</div>`
+      if (L) h += `<div class="msg">You're in ${esc(L.members.find((m) => m.host)?.name ?? '')}'s party — ${L.members.length} player${L.members.length === 1 ? '' : 's'}. It's on the right.<br/>Quick chat any time: 1 GG · 2 NICE ONE · 3 WAIT UP · 4 CATCH ME.</div>`
       else {
         for (const x of v.notes) h += `<div class="row"><div>${esc(x.name)}<small>${esc(modeName(x.mode))} · ${esc(v.courseName(x.course))} · ${x.players}/${x.max}${x.state === 'racing' ? ' · IN PLAY' : ''}</small></div><button class="pt-go" data-j="${esc(x.id)}">JOIN</button></div>`
         if (!v.notes.length) h += `<div class="msg${v.looking || !v.links ? ' pt-searching' : ''}">${v.looking || !v.links ? 'Searching your Wi-Fi for parties…' : 'No one is hosting on this Wi-Fi yet. Host one and anyone on the same network sees it here, and joins with one click.'}</div>`
