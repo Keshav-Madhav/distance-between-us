@@ -9825,6 +9825,7 @@ const netOrig = new Map<Racer, { name: string; color: number; ai: boolean; model
 /** Host: the last party race's players in finishing order (the next grid reverses it). */
 let netLastOrder: string[] = []
 let netStarted = -1, netLoadedFor = -1, netSendN = 0, netLoadingSince = 0, netWasIn = false
+let netFollow = { id: '', since: 0 }
 const fieldOf = (id: string) => COURSES.find((c) => c.id === id)?.racers ?? 10
 const lobbyMode = (): Lobby['mode'] => (menuMode === 'race' ? (subMode === 'duel' ? 'duel' : 'race') : menuMode)
 function netLive(): boolean { return !!net && mode === 'race' && !!party?.lobby }
@@ -10044,6 +10045,13 @@ function netSync(): void {
     if (P.role === 'guest' && (L.state === 'lobby' || L.state === 'results')) {
       const i = COURSES.findIndex((c) => c.id === L.course)
       if (i >= 0 && i !== pickedCourse && biomeOf(L.course) === BIOME) { pickedCourse = i; showCourse() }
+      // The host's pick in another world: this menu goes there too, once the pick has held 1.5 s (a host clicking through
+      // the worlds would otherwise send every guest through a load a click). It stayed on its own world, "HOST PICKS"
+      // over a world the host wasn't in, until the race started.
+      if (i >= 0 && biomeOf(L.course) !== BIOME) {
+        if (netFollow.id !== L.course) netFollow = { id: L.course, since: performance.now() }
+        else if (performance.now() - netFollow.since > 1500 && !swapPending) swapTo(L.course, false)
+      }
       if ((L.mode === 'duel' ? 'duel' : 'race') !== subMode && (L.mode === 'race' || L.mode === 'duel')) { subMode = L.mode === 'duel' ? 'duel' : 'race'; showCourse() }
       const tab = L.mode === 'race' || L.mode === 'duel' ? 'race' : L.mode
       if (tab !== menuMode) { menuMode = tab; showCourse() }
