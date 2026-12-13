@@ -7,11 +7,13 @@
 import sharp from 'sharp'
 import { mkdirSync } from 'node:fs'
 
+// (avif: the AVIF quality that matches or beats the JPEG's SSIM against this processed image — measured 2026-12-13:
+//  sand 876 vs 1177 KB, rock ~330 vs 576, clay 117 vs 194, gravel 266 vs 409. The JPEGs stay as the fallback.)
 const JOBS = [
-  { name: 'sand', size: 2048 },
-  { name: 'rock', size: 2048, horizontalOnly: true },
-  { name: 'clay', size: 1024 },
-  { name: 'gravel', size: 1024 },
+  { name: 'sand', size: 2048, avif: 60 },
+  { name: 'rock', size: 2048, horizontalOnly: true, avif: 64 },
+  { name: 'clay', size: 1024, avif: 60 },
+  { name: 'gravel', size: 1024, avif: 60 },
 ]
 mkdirSync('public/tex', { recursive: true })
 mkdirSync('assets/check', { recursive: true })
@@ -35,6 +37,11 @@ for (const job of JOBS) {
     }
   }
   await sharp(out, { raw: { width: W, height: H, channels: C } }).jpeg({ quality: 86, mozjpeg: true }).toFile(`public/tex/${job.name}.jpg`)
+  await sharp(out, { raw: { width: W, height: H, channels: C } }).avif({ quality: job.avif, effort: 6 }).toFile(`public/tex/${job.name}.avif`)
+  // Half size for LOW (a quarter of the pixels: a quarter of the download, the memory and the texture bandwidth).
+  const halfImg = () => sharp(out, { raw: { width: W, height: H, channels: C } }).resize(W / 2, H / 2)
+  await halfImg().avif({ quality: 70, effort: 6 }).toFile(`public/tex/${job.name}-half.avif`)
+  await halfImg().jpeg({ quality: 86, mozjpeg: true }).toFile(`public/tex/${job.name}-half.jpg`)
   // Verification sheet: 2×2 tiling at half size; seams would show as a cross.
   const half = await sharp(out, { raw: { width: W, height: H, channels: C } }).resize(512, 512).jpeg().toBuffer()
   await sharp({ create: { width: 1024, height: 1024, channels: 3, background: '#000' } })

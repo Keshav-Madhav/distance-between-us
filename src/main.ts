@@ -480,7 +480,7 @@ const bigGpu = bootTier !== 'low' && bootTier !== 'medium'
 const bootAniso = bigGpu ? 16 : 8
 // (Started now, awaited where they're needed: the ground's textures fetched and decoded, the ships built in their worker, while
 //  the course and the world are laid — awaited in turn they were ~110 ms of a world switch spent waiting.)
-const texP = loadTextures(renderer, bootAniso)
+const texP = loadTextures(renderer, bootAniso, bootTier === 'low')
 const shipsP = primeModels([0, 1, 2, 3, 4, 5])
 renderer.info.autoReset = false
 // (Shader error checks off in a release build: on a program's first use they read its log, which forces
