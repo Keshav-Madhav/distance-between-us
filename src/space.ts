@@ -332,7 +332,11 @@ export const SPACE_FN = /* glsl */ `
             float sang = acos(clamp(dot(d, SP_SUN), -1.0, 1.0));
             float glareK = smoothstep(0.6, 0.15, sang - SP_SUNANG);
             float dayDim = ${Math.min(0.3, 1 - 0.96 * Math.min(1, Math.max(0, (SUN_DIR[1] + 0.05) / 0.3))).toFixed(3)} * (1.0 - 0.92 * uSunView);
-            back = skyBack(ds) * mix(dayDim * exp(-dot(col, vec3(0.3, 0.5, 0.2)) * 30.0), 1.0 - 0.95 * glareK, vacK);
+            // (Under a bright day sky the stars' weight is ~1e-7: the whole night sky — three star layers, the Milky Way, six
+            //  nebulae, a dozen fbm lookups a pixel — was computed for nothing; skipped below where its brightest star
+            //  would add under 0.004. 12 ms of RED MESA's LOW frame on SwiftShader went to it.)
+            float skyK = mix(dayDim * exp(-dot(col, vec3(0.3, 0.5, 0.2)) * 30.0), 1.0 - 0.95 * glareK, vacK);
+            back = skyK > 0.0015 ? skyBack(ds) * skyK : vec3(0.0);
             #ifdef SP_MOONS
             // This world's moons, in front of the stars (and behind the air).
             { vec4 mo = moonSky(d, uSkyM, length(fwidth(d))); back = back * (1.0 - mo.a) + mo.rgb; }
