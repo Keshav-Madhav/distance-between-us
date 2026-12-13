@@ -260,7 +260,7 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'vent', build: sculpted(vent(), 'vent_a', SCRUB_COL), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], near: 14 },
     { name: 'ventglow', build: ventGlow(), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], glow: true, near: 14 },
     FLAGS,
-    { name: 'heap', build: cinderHeap(), cell: 24, grid: 28, density: 0.5, scale: [3.0, 6.0], near: 18 },
+    { name: 'heap', build: sculpted(cinderHeap(), 'heap_a', { ao: 0.3, jitter: 0.25 }), cell: 24, grid: 28, density: 0.5, scale: [3.0, 6.0], near: 18 },
     { name: 'tallpillar', build: pillar([0.14, 0.11, 0.1]), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.6], far: true },
     // Contrast for a dark world (its props were black on black: 0.7-1.4% of the screen at speed):
     { name: 'sulphur', build: sculpted(sulphur(), 'sulphur_a', SCRUB_COL), cell: 9, grid: 56, density: 0.4, scale: [0.8, 2.4] },

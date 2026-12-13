@@ -596,3 +596,15 @@ toward it. Blind A/B, two fresh critics, 15 pairs (SPRINT, CALDERA, AVALANCHE): 
 | draws | equal | equal |
 
 A small change either way: kept for the look (a narrow win), at equal cost.
+
+**CINDER's cinder heaps** (art/env/sculta/cinder.mjs heap_a): a slumped pile of clinker — a main mound and lobes slid off
+it, one shell, cut flat underneath — 40 triangles (old: an icosahedron pushed about, 80). Blind A/B, two fresh critics,
+8 pairs (CALDERA, FAULTLINE: telephoto, chase slow and fast, menu): 3–1 and 3–1, the rest ties (heaps are invisible at
+speed).
+
+| CALDERA at 8 s, same page (heaps toggled alone) | old | new |
+|---|---|---|
+| LOW, SwiftShader (7) | 140.9 ms | 141.1 ms |
+| HIGH, M5 (7) | 2.29 ms | 2.27 ms |
+| triangles, LOW / HIGH | 445k / 2,096k | 440k / 2,077k |
+| draws | equal | equal |
