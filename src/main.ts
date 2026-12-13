@@ -8859,7 +8859,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       else if ((posHold += 0.1) >= 0.9) {
         // (One at a time: the last one goes, or P8 → P7 and P7 → P8 stacked as half-faded ghosts.)
         document.querySelectorAll('#pops .posmsg').forEach((e) => e.remove())
-        pop(`P${lastPlace} → P${myShown}`, 'posmsg'); if (myShown < lastPlace) sound.chime(1, false)
+        // (Said as where you are now — "P2 → P1" read backwards at a glance beside the POS box: the UI critic.)
+        pop(myShown < lastPlace ? `▲ UP TO P${myShown}` : `▼ DOWN TO P${myShown}`, `posmsg ${myShown < lastPlace ? 'up' : 'down'}`); if (myShown < lastPlace) sound.chime(1, false)
         const box = $('#r-pos').parentElement!
         box.classList.remove('gain', 'lose'); void box.offsetWidth; box.classList.add(myShown < lastPlace ? 'gain' : 'lose')
         lastPlace = myShown; posHold = 0
