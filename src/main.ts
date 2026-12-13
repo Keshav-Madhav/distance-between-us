@@ -7644,15 +7644,20 @@ function frame(now: number): void {
   {
     acc += dt
     // A party race: as many steps as the party's clock asks for (GO at the same instant everywhere).
+    // (A machine more than a second behind — slow frames, a tab that was hidden — catches up faster: up to 150 steps a
+    //  frame. At 40 a guest under load fell 30 s behind the party and finished in another world's time.)
+    let netCap = 40
     if (netOn && net && party) {
       const simT = race.state === 'grid' ? -race.countdown : race.clock
-      acc = Math.max(0, Math.min(STEP * 40, (party.now() - net.goAt) / 1000 - simT))
+      const behind = (party.now() - net.goAt) / 1000 - simT
+      netCap = behind > 1 ? 150 : 40
+      acc = Math.max(0, Math.min(STEP * netCap, behind))
     }
     let steps = 0
     // Each step's own moment in real time: the queued keys up to it apply, steering eases by one step —
     // so a press lands on the same step whatever the frame rate (deterministic runs).
     if (simReal < now - 250 || simReal > now) simReal = now - acc * 1000 / Math.max(timeScale, 1e-3)
-    while (acc >= STEP && steps < (netOn ? 40 : 6)) {
+    while (acc >= STEP && steps < (netOn ? netCap : 6)) {
       simReal += (STEP * 1000) / Math.max(timeScale, 1e-3)
       input.advance(Math.min(simReal, now))
       input.read(STEP, simReal / 1000)
@@ -10041,6 +10046,11 @@ function netSync(): void {
       if (tab !== menuMode) { menuMode = tab; showCourse() }
     }
     netStartLabel()
+    // A party race's RACERS: the party's grid (players + AI), not the course's own field.
+    if (L.mode === 'race' || L.mode === 'duel') {
+      const field = fieldOf(L.course), n = L.mode === 'duel' ? Math.min(2, L.members.length) : Math.min(64, L.members.length) + Math.min(Math.max(0, field - L.members.length), L.rules.ai < 0 ? field : L.rules.ai)
+      for (const c of $('#tp-stats').children) if ((c as HTMLElement).querySelector('small')?.textContent === 'Racers') { const b = (c as HTMLElement).querySelector('b'); if (b && b.textContent !== String(n)) b.textContent = String(n) }
+    }
     // A party's HUNT is the dogfight: its card says so (it described the solo waves — "6 waves, your best").
     if (L.mode === 'hunt') {
       const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
