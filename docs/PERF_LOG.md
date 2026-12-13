@@ -656,7 +656,7 @@ pixels changed on 12 close views (the field is sparse and small) and the frame c
   src/shadow.ts compares with a constant bias (0.35 m near map, 3 m far) and no slope term, so steep faces lit at a
   grazing sun angle self-shadow in texel-sized spots. Fix to try: a slope-scaled bias or a normal offset (callers would
   pass the normal to sunShadow). Needs same-frame on/off shots to confirm before touching it.
-  → Checked 2026-12-13 22:10: AVALANCHE boulder and ice-chip close-ups, the same frozen frame with the sun shadow off and
+  → Checked 2026-12-13 23:15: AVALANCHE boulder and ice-chip close-ups, the same frozen frame with the sun shadow off and
   on, are identical — the mottling is the materials' own noise texture (a style choice), not acne. Nothing to fix.
 
 ## 2026-12-13 21:15 — since the last push (aefbb0d), weak GPU: faster on every course
