@@ -668,7 +668,7 @@ worktree on :4499) alternated with today's (:4417), two pairs each, means:
 | GREENWAY | 85.6 | 82.6 | −4% |
 | MIST RIVER | 175.4 | 156.3 | −11% |
 | THUNDERHEAD | 148.2 | 129.5 | −13% |
-| FROSTLINE | 94.2 | ~90.6 | −4% |
+| FROSTLINE | 94.2 | 90.8 | −4% |
 | YAKOU | 154.7 | 127.4 | −18% * |
 | ICE CAVE | 171.0 | 153.9 | −10% * |
 | CALDERA | 134.3 | 135.8 | ±0 * |
