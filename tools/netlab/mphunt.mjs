@@ -32,7 +32,9 @@ await B.evaluate(`(async () => { const g = ${G}, P = g.party(), n = g.netObj(), 
   for (let k = 0; k < 36; k++) { const a = o.p.pos, v = o.p.vel, sp = Math.hypot(v.x, v.y, v.z) || 1; const f = [v.x / sp, v.y / sp, v.z / sp];
     const from = [a.x - f[0] * 200 - ws.x, a.y - f[1] * 200, a.z - f[2] * 200 - ws.y]; const vel = [v.x + f[0] * 2600, v.y + f[1] * 2600, v.z + f[2] * 2600];
     P.sendEvent({ k: 'gun', race: n.race, s: n.mySlot, r: [...from, ...vel] }); await new Promise((r) => setTimeout(r, 83)) } })()`)
-await A.waitForTimeout(2500)
+await A.waitForTimeout(700)
+console.log(T(), "B's marker for A just after the kill:", await B.evaluate(`(() => { const f = [...document.querySelectorAll('iframe')].find((x) => x.style.opacity === '1'); const d = f ? f.contentDocument : document; const t = d.querySelector('#tags .tag.pilot'); return t ? t.textContent + ' [' + t.className + ']' : '(none)' })()`))
+await A.waitForTimeout(1800)
 const after = await Promise.all([A, B].map((p) => p.evaluate(`({ hull: ${G}.flight.hull, board: document.getElementById('pvpb').textContent })`)))
 console.log(T(), `A's hull ${hull0} → ${after[0].hull.toFixed(1)}`)
 console.log(T(), 'board on A:', after[0].board); console.log(T(), 'board on B:', after[1].board)
