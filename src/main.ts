@@ -470,10 +470,30 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 // (Placement passes — src/placepass.ts — where float targets can be drawn to: before the world builds its shaders.)
 setFloatTargets(renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float'))
 // (The quality isn't settled yet here: the tier asked for, last settled on, or guessed from the GPU's name.)
+/** AUTO's saved state — and, once a day, one tier back up when it sits below what this GPU starts at: the governor only
+ *  ever steps down, so one slow session (another app busy, a hot laptop) kept a machine low for good. The try is saved
+ *  at once (once a day, whatever happens); a machine that can't hold it is stepped down by the governor, which saves. */
+let autoSavedV: { tier: string; renderScale: number; detail: number } | null | undefined
+function autoSaved(): { tier: string; renderScale: number; detail: number } | null {
+  if (autoSavedV !== undefined) return autoSavedV
+  autoSavedV = null
+  try {
+    const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null') as { tier?: string; renderScale?: number; detail?: number; at?: number } | null
+    if (!v || typeof v.tier !== 'string') return null
+    const ORDER = ['low', 'medium', 'balanced', 'high', 'ultra'], q = params.get('q')
+    const i = ORDER.indexOf(v.tier), gi = ORDER.indexOf(guessTier())
+    if ((!q || q === 'auto') && !params.has('fixed') && i >= 0 && gi > i && Date.now() - (+(v.at ?? 0) || 0) > 20 * 3600e3) {
+      v.tier = ORDER[i + 1]; v.renderScale = 0.8; v.detail = 1; v.at = Date.now()
+      localStorage.setItem('dbu-auto', JSON.stringify(v))
+    }
+    autoSavedV = { tier: v.tier, renderScale: +(v.renderScale ?? 1) || 1, detail: +(v.detail ?? 0) || 0 }
+  } catch { /* blocked */ }
+  return autoSavedV
+}
 const bootTier: string = (() => {
   const q = params.get('q')
   if (q && q !== 'auto') return q
-  try { const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null'); return v ? String(v.tier) : guessTier() } catch { return guessTier() }
+  return autoSaved()?.tier ?? guessTier()
 })()
 // Ground filtering: 16× on BALANCED and up — the course is a plane seen edge-on in every frame (a little crisper past
 // ~150 m: +1–3% detail there, measured); LOW and MEDIUM as they were (8× the textures, 4× the wear).
@@ -6444,7 +6464,7 @@ let paceN = (() => { try { return Math.min(4, Math.max(1, Math.round(+(localStor
 function savePace(): void { try { localStorage.setItem('dbu-pace', String(paceN)) } catch { /* blocked */ } }
 let govAcc = 0, govN = 0, govBad = 0, govGood = 0, govLast = 0, govClean = 0
 let pendingScale = -1, pendingTier: Tier | null = null, partCut = 1, detailT = 0
-function saveAuto(): void { try { localStorage.setItem('dbu-auto', JSON.stringify({ tier, renderScale, detail: detailCut })) } catch { /* blocked */ } }
+function saveAuto(): void { try { localStorage.setItem('dbu-auto', JSON.stringify({ tier, renderScale, detail: detailCut, at: Date.now() })) } catch { /* blocked */ } }
 /**
  * Dynamic resolution, with hysteresis — but never applied mid-race: a resize reallocates every render
  * target (a 194 ms stall, then a 200 ms frame, measured). It decides while you drive and applies on
@@ -6496,8 +6516,8 @@ function applyPending(): void {
 }
 // AUTO starts where it settled last time (a slower machine should not re-learn every session).
 if (tierName === 'auto' && !params.has('fixed')) try {
-  const v = JSON.parse(localStorage.getItem('dbu-auto') || 'null')
-  if (v && TIERS[v.tier as Tier]) { tier = v.tier; renderScale = Math.min(1, Math.max(0.6, +v.renderScale || 1)); detailCut = Math.min(3, Math.max(0, +v.detail || 0)); applyTier() }
+  const v = autoSaved()
+  if (v && TIERS[v.tier as Tier]) { tier = v.tier as Tier; renderScale = Math.min(1, Math.max(0.6, +v.renderScale || 1)); detailCut = Math.min(3, Math.max(0, +v.detail || 0)); applyTier() }
   else { tier = guessTier(); if (tier !== 'high') applyTier() }
 } catch { /* fresh */ }
 
