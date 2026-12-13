@@ -100,53 +100,112 @@ export const COMET_GLSL = /* glsl */ `
         uniform vec3 uCoD1, uCoD2;
         uniform float uCoR;
         uniform vec4 uCoB;
+        // (LOW — PLANET_LOW — draws fewer streamers and dust pieces: the comet filling the view cost LOW ~7% more with the
+        //  streamers in.)
+        #ifdef PLANET_LOW
+        #define CO_STR 9
+        #define CO_DUST 4
+        #else
+        #define CO_STR 20
+        #define CO_DUST 6
+        #endif
         // The nearest the ray (t ≥ 0) comes to the segment a + u s (s in [0, L]): (distance, s, t, the sine between them).
-        // (Where that is behind you, or the ray runs nearly along the axis — the nearest point is then ill-defined, and
-        //  it took the nucleus behind you: a dark hole down the middle of the tail — it is where you are along it.)
+        // The two lines' nearest points when they lie on both; else the nearest of the edges' — the segment's two ends, and
+        // the ray's start (the camera) — so the distance is continuous everywhere. (A clamp, then a switch where the
+        // nearest point fell behind the camera, jumped: a hard rim round the dust tail seen from beside its axis.) Looking
+        // almost straight along the axis the nearest point is ill-defined, and it takes the axis' point beside you —
+        // where you are along it.
         vec4 co_line(vec3 d, vec3 a, vec3 u, float L) {
           float b = dot(d, u), den = max(1.0 - b * b, 1e-6), da = dot(d, a), ua = dot(u, a);
-          float s = clamp((b * da - ua) / den, 0.0, L);
-          float t = dot(a + u * s, d);
-          float sc = clamp(-ua, 0.0, L), k = t < 0.0 ? 0.0 : smoothstep(0.05, 0.4, sqrt(den));
-          s = mix(sc, s, k); t = max(t, 0.0) * k;
-          return vec4(length(d * t - a - u * s), s, t, sqrt(den));
+          float sc = clamp(-ua, 0.0, L), par = smoothstep(0.02, 0.15, sqrt(den));
+          float s = (b * da - ua) / den, t = da + b * s;
+          // (The distance always the true nearest; only the place along the tail — its width, its fade — eased to the
+          //  camera's own place when the ray runs along it: easing the point itself made the distance jump at the edges.)
+          if (t >= 0.0 && s >= 0.0 && s <= L) return vec4(length(d * t - a - u * s), mix(sc, s, par), t, sqrt(den));
+          // The edges: the near end, the far end, the camera.
+          vec3 pL = a + u * L;
+          float t0 = max(da, 0.0), tL = max(dot(d, pL), 0.0);
+          float e0 = length(d * t0 - a), eL = length(d * tL - pL), eC = length(a + u * sc);
+          vec4 r = e0 < eL ? vec4(e0, 0.0, t0, 0.0) : vec4(eL, L, tL, 0.0);
+          if (eC < r.x) r = vec4(eC, sc, 0.0, 0.0);
+          r.y = mix(sc, r.y, par); r.w = sqrt(den);
+          return r;
         }
         // A glowing tube's column along the ray: the more nearly the ray runs along it, the more of it you look
         // through (capped low: looking along a tail from afar, or down it from inside, it whited out the screen).
-        float co_tube(vec4 r, float sig) { return exp(-r.x * r.x / (2.0 * sig * sig)) * min(1.0 / max(r.w, 1e-3), 3.0); }
+        // (A soft cap — min(1/sin, 3) put a kink round the cone where it bit, and the eye made it a hard rim round the dust
+        //  tail seen from near its axis.)
+        float co_tube(vec4 r, float sig) { return exp(-r.x * r.x / (2.0 * sig * sig)) * inversesqrt(r.w * r.w + 0.25); }
         vec3 cometLight(vec3 d, float best, float pxa) {
           // (Rays that miss its bounding sphere: nothing to add.)
           float bb = dot(uCoB.xyz, d);
           if (dot(uCoB.xyz, uCoB.xyz) > uCoB.w * uCoB.w && (bb < 0.0 || dot(uCoB.xyz, uCoB.xyz) - bb * bb > uCoB.w * uCoB.w)) return vec3(0.0);
           float act = uCo.w;
           vec3 a = uCo.xyz, col = vec3(0.0);
-          // The ion tail: blue, straight, streaming in rays that run outward.
+          // The ion tail: blue, straight, a soft glow threaded with thin streamers running out along it.
           vec4 ri = co_line(d, a, uCoIon.xyz, uCoIon.w);
           float fi = ri.y / uCoIon.w, si = mix(1.5e5, 7e5, fi);
-          if (ri.x < 4.0 * si && ri.z < best) {
+          if (ri.x < 5.0 * si && ri.z < best) {
             vec3 u = uCoIon.xyz, e1 = normalize(cross(u, abs(u.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), e2 = cross(u, e1);
-            // Which ray you see: round the axis where this ray crosses it, from outside; from inside, the way you
-            // look (the rays then run together to the point ahead, with no seam where the two meet).
-            vec3 o = d * ri.z - a - u * ri.y;
-            float sc = clamp(-dot(u, a), 0.0, uCoIon.w), inside = 1.0 - smoothstep(1.0, 2.5, length(a + u * sc) / mix(1.5e5, 7e5, sc / uCoIon.w));
-            vec2 ang = normalize(mix(normalize(vec2(dot(o, e1), dot(o, e2)) + 1e-9), normalize(vec2(dot(d, e1), dot(d, e2)) + 1e-9), inside) + 1e-9);
-            // (Many fine rays: from inside, looking down it, they run together to a point ahead — a few broad ones were a
-            //  flat blue fog.)
-            float str = fbmT(ang * 5.0 + vec2(fi * 9.0 - uTime * 0.03, 0.0)) * 0.6 + fbmT(ang * 14.0 + vec2(fi * 23.0 - uTime * 0.05, 3.0)) * 0.4;
-            float k = co_tube(ri, si) * pow(1.0 - fi, 1.4) * smoothstep(0.0, 0.015, fi) * (0.05 + 3.0 * str * str * str * str);
-            // (Brighter seen from outside: from millions of km its rays average out, and it was a faint smudge.)
-            col += vec3(0.15, 0.42, 1.0) * k * 0.9 * pow(act, 0.4) * mix(2.4, 1.0, inside);
+            // Streamers: lines along the tail at fixed places in its cross-section (a sunflower of them, in units of its
+            // width there). Every line parallel to the axis that this ray can meet lies in the plane through the eye and
+            // the axis' direction: in the cross-section that plane is the 2D line from the eye's place E along the ray's
+            // way w — so a streamer shows where it lies near that line. From far off that is the ray's signed offset from
+            // the axis (one smooth number across the tail); from inside, the way you look round the axis (they run
+            // together to the point ahead). (It took the angle round the axis of the nearest point: from outside that
+            // flips across the axis — a seam down the middle — and barely changes across the tail, so the noise it read
+            // was magnified past the texture's sub-texel steps: a stair-stepped, banded edge. The user: "the tail is
+            // weird".)
+            // (Lines along the axis run on forever: they start at the nucleus — faded in over the first ~1.5 widths from where
+            //  this ray passes the axis, its unclamped place along it. They ran on through the head and out the sunward side.)
+            float bu = dot(d, u), denu = max(1.0 - bu * bu, 1e-6), ua0 = dot(u, a);
+            float sun0 = mix(-ua0, (bu * dot(d, a) - ua0) / denu, smoothstep(0.02, 0.15, sqrt(denu)));
+            float start = smoothstep(-0.2 * 1.5e5, 1.6 * 1.5e5, sun0);
+            vec2 E = -vec2(dot(a, e1), dot(a, e2)), w2 = vec2(dot(d, e1), dot(d, e2));
+            float wl = max(length(w2), 1e-4);
+            vec2 w = w2 / wl;
+            float off = E.x * w.y - E.y * w.x, along = dot(E, w);
+            // (A streamer's own width, at least a pixel where it is: thinner ones fade, so far off they don't shimmer.)
+            float rs = si * 0.018, pxW = pxa * max(ri.z, 1.0) * 0.8;
+            float wd = max(rs, pxW);
+            float str = 0.0;
+            vec2 dir = vec2(1.0, 0.0);
+            // (The golden angle's turn, a constant: no sin per streamer.)
+            const mat2 GOLD = mat2(-0.7374, 0.6755, -0.6755, -0.7374);
+            // Each brightens and fades along its length in knots that run outward — a smoothed triangle wave of its own
+            // pitch and phase (a texture read each was ~0.3 ms of a frame with the tail in view).
+            float run = fi * 6.0 - uTime * 0.03;
+            for (int k = 0; k < CO_STR; k++) {
+              float fk = float(k);
+              float rad = sqrt((fk + 0.5) / float(CO_STR)) * 1.7;
+              vec2 c = dir * rad * si;
+              dir = GOLD * dir;
+              // (Widths of their own, 0.6–2.5×, the wide ones fainter; dimmer toward the tail's edge: a gas, not wire.)
+              float wk = 0.6 + 1.9 * fract(fk * 0.7548), wdk = max(rs * wk, pxW);
+              float dl = (c.x * w.y - c.y * w.x) - off;
+              if (dl * dl > 16.0 * wdk * wdk) continue;
+              // (In front of you only: from inside, the ones behind don't show ahead. And one close by — seen wide, a
+              //  degree or more — fades to the glow: from inside the tail they were searchlight beams.)
+              float tc = dot(c, w) - along;
+              float tf = smoothstep(-wdk, wdk, tc) / (1.0 + 160.0 * wdk * wl / max(tc, wdk));
+              float kn = abs(fract(run * (0.7 + fract(fk * 0.618) * 0.9) + fk * 0.37) * 2.0 - 1.0);
+              kn = kn * kn * (3.0 - 2.0 * kn);
+              str += exp(-dl * dl / (2.0 * wdk * wdk)) * tf * (0.3 + 1.1 * kn) * (rs * wk / wdk) * inversesqrt(wk) * (1.0 - 0.17 * rad * rad);
+            }
+            float k = co_tube(ri, si) * pow(1.0 - fi, 1.4) * smoothstep(0.0, 0.015, fi + 0.004) * (0.3 + 1.7 * str * start * (20.0 / float(CO_STR)));
+            col += vec3(0.15, 0.42, 1.0) * k * 0.9 * pow(act, 0.4);
           }
-          // The dust tail: warm white, broad, fanning out along a curve (four straight pieces).
+          // The dust tail: warm white, broad, fanning out along a curve (six straight pieces — at four each bend showed as a
+          // crease; LOW keeps four).
           float dk = 0.0;
           vec3 p0 = a;
-          for (int i = 1; i <= 4; i++) {
-            float f = float(i) / 4.0;
+          for (int i = 1; i <= CO_DUST; i++) {
+            float f = float(i) / float(CO_DUST);
             vec3 p1 = mix(mix(a, uCoD1, f), mix(uCoD1, uCoD2, f), f);
             vec3 seg = p1 - p0; float L = length(seg);
             vec4 rd = co_line(d, p0, seg / L, L);
-            float fg = (float(i - 1) + rd.y / L) / 4.0, sd = mix(2.5e5, 1.4e6, fg);
-            if (rd.x < 4.0 * sd && rd.z < best) dk = max(dk, co_tube(rd, sd) * pow(1.0 - fg, 1.2) * smoothstep(0.0, 0.02, fg));
+            float fg = (float(i - 1) + rd.y / L) / float(CO_DUST), sd = mix(2.5e5, 1.4e6, fg);
+            if (rd.x < 5.0 * sd && rd.z < best) dk = max(dk, co_tube(rd, sd) * pow(1.0 - fg, 1.2) * smoothstep(0.0, 0.05, fg + 0.008));
             p0 = p1;
           }
           col += vec3(1.0, 0.84, 0.6) * dk * 0.34 * pow(act, 0.5);
@@ -156,7 +215,8 @@ export const COMET_GLSL = /* glsl */ `
             float bN = length(d * tN - a);
             // (A soft ball that falls away fast past its radius: an exponential's long tail filled the view with green.)
             float x = bN / uCoR;
-            col += vec3(0.3, 1.0, 0.5) * 0.22 * (0.4 + 0.6 * act) / pow(1.0 + x * x, 1.5);
+            // (Fuller: the head a soft green ball the tails stream out of — the tails' start read as a hard cut beside it.)
+            col += vec3(0.3, 1.0, 0.5) * 0.3 * (0.4 + 0.6 * act) / pow(1.0 + x * x * 0.6, 1.5);
             col += vec3(1.0, 1.0, 0.95) * 1.6 / (1.0 + pow(bN / (uCoR * 0.03), 2.0));
             // Its head as a point of light at any distance (a planet does as much; from afar the coma was smaller than
             // a pixel).
