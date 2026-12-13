@@ -552,3 +552,16 @@ HIGH; THUNDERHEAD at LOW: chase slow and fast, menu, views from the ground): 4�
 
 Equal within noise: since the crowns behind and beside the camera stopped being drawn (World.cullCanopy, the first pass)
 the crown's own vertices are no longer what a weak GPU waits on here.
+
+**CINDER's scatter** (art/env/sculta/cinder.mjs): charred → a burnt snag (a tapered trunk, stubs of branches, a fallen stick;
+was a sheaf of seven four-sided rods), vent → a rim of crusted lumps round the glow (was a smooth torus), sulphur → a low
+crust of blisters, one shell. Per instance 112 → 44, 120 → 70, 80 → 30 triangles. Blind A/B, two fresh critics, 16 pairs
+(CALDERA, FAULTLINE: telephoto, chase slow and fast, menu): 12–0 and 11–1. Their note taken after: the snags thicker and
+charcoal-black (thin brown poles at range).
+
+| CALDERA at 8 s, same page | old | new |
+|---|---|---|
+| LOW, SwiftShader (7) | 135.0 ms | 134.7 ms |
+| HIGH, M5 (7) | 2.48 ms | 2.41 ms |
+| triangles, LOW / HIGH | 502k / 2,341k | 444k / 2,101k |
+| draws | 115 / 259 | same |
