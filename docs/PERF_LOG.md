@@ -411,3 +411,6 @@ a scene with nothing new in it) — the same-page toggles and a same-session A/B
   YAKOU's city built every block all round → view-cone block culling: near 80 → 52, skyline 36 → 17, signs 21 → 19 ms
   (frame ~193 → ~131 ms). MONSOON's course/particles: nothing real (their first readings were noise).
 - AUTO steps back up one tier once a day when below the GPU's own starting tier (the governor only steps down).
+- (2026-12-13) Party races back to back (tools/netlab/mpleak.mjs, host, LOW, 20 races restarted 3 s in): GPU objects
+  flat (textures, buffers, programs, VAOs); JS heap 114 → 219 MB by race 8, then flat through race 20 (caches warming,
+  not a leak).
