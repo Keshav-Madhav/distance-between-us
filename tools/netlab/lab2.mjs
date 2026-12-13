@@ -1,0 +1,28 @@
+// Two separate browsers (own profiles) on the same machine = same network: does B find A's party with no code and join?
+import { chromium } from 'playwright-core'
+const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1) + 's'
+const launch = () => chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
+const [ba, bb] = await Promise.all([launch(), launch()])
+const A = await ba.newPage(), B = await bb.newPage()
+for (const [n, p] of [['A', A], ['B', B]]) p.on('console', (m) => m.type() === 'error' && console.log(n, 'console', m.text().slice(0, 160)))
+await Promise.all([A.goto('http://localhost:5417/tools/netlab/'), B.goto('http://localhost:5417/tools/netlab/')])
+await A.waitForFunction('window.P && window.P.finder && window.P.finder.up() > 0', null, { timeout: 30000 })
+console.log(T(), 'A brokers up', await A.evaluate('P.finder.up()'))
+await A.click('#host')
+await B.waitForFunction('window.P && window.P.list().length > 0', null, { timeout: 30000 })
+console.log(T(), 'B sees', await B.evaluate('JSON.stringify(P.list().map(n => [n.name, n.course, n.players]))'))
+await B.click('[data-j]')
+await B.waitForFunction('window.P.role === "guest" && window.P.lobby && window.P.lobby.members.length === 2', null, { timeout: 30000 })
+console.log(T(), 'B joined; members', await B.evaluate('P.lobby.members.map(m => m.name).join(", ")'))
+await B.waitForTimeout(3000)
+console.log(T(), 'B rtt', await B.evaluate('P.rtt.toFixed(2)'), 'ms, clock offset', await B.evaluate('P.offset.toFixed(2)'), 'ms')
+const pair = await A.evaluate(async () => { const p = [...P.peers.values()][0]; const s = await p.pc.getStats(); let o = ''; s.forEach((r) => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') { const l = s.get(r.localCandidateId), rm = s.get(r.remoteCandidateId); o = `${l.candidateType}/${l.protocol} ↔ ${rm.candidateType}` } }); return o })
+console.log(T(), 'link', pair)
+// State relay: B sends 100 states, A receives?
+await A.evaluate(() => { window.got = 0; P.states.on(() => window.got++) })
+await B.evaluate(async () => { for (let i = 0; i < 100; i++) { P.sendState(new Uint8Array(40)); await new Promise((r) => setTimeout(r, 10)) } })
+await A.waitForTimeout(300)
+console.log(T(), 'A got states', await A.evaluate('window.got'), '/ 100')
+await B.evaluate('P.leave()'); await A.waitForTimeout(1500)
+console.log(T(), 'after B left, A members', await A.evaluate('P.lobby.members.length'))
+await Promise.all([ba.close(), bb.close()])

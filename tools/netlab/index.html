@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>netlab</title>
+<style>body{font:14px system-ui;background:#16110e;color:#eee;padding:16px}button{margin:2px}pre{background:#000;padding:8px}</style>
+<button id="host">HOST</button> <span id="link"></span>
+<h3>Parties on this network</h3><div id="notes"></div>
+<h3>Lobby</h3><pre id="lobby"></pre>
+<script type="module">
+import { getParty } from '/src/net/party.ts'
+const P = getParty({ name: 'LAB-' + Math.random().toString(36).slice(2, 5).toUpperCase(), ship: 0, paint: null })
+window.P = P
+const draw = () => {
+  document.getElementById('link').textContent = `brokers up: ${P.finder?.up() ?? 0} role: ${P.role} rtt: ${P.rtt.toFixed(1)} offset: ${P.offset.toFixed(1)} ${P.error}`
+  document.getElementById('lobby').textContent = JSON.stringify(P.lobby, null, 1)
+  document.getElementById('notes').innerHTML = P.list().map((n) => `<div>${n.name} · ${n.course} · ${n.players}/${n.max} <button data-j="${n.id}">JOIN</button></div>`).join('')
+}
+P.changed.on(draw); P.notes.on(draw); setInterval(draw, 500)
+document.getElementById('host').onclick = () => P.hostParty({ mode: 'race', course: 'sprint', world: 'desert', rules: { contact: 'bump', ai: 0, aiLevel: 1, max: 16, assist: 'own' } })
+document.getElementById('notes').onclick = (e) => { const id = e.target.dataset?.j; if (id) P.join(id) }
+P.look()
+</script>

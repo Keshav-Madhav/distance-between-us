@@ -1,0 +1,298 @@
+// The LAN party session. One per tab, living in the TOP window (worlds are iframes that come and go; the party must
+// survive every world switch — frames reach it through window.top, see getParty()). Star topology: the host keeps one
+// link per guest and relays craft states between them, so joining is one handshake whatever the party's size.
+import { Finder, type Note } from './finder'
+import { codeRoom, lanRoom, type Room } from './lanid'
+import { Peer } from './peer'
+
+export const NET_VER = 1
+
+export interface Member {
+  id: string
+  slot: number
+  name: string
+  ship: number
+  paint: unknown
+  ready: boolean
+  ping: number
+  host: boolean
+}
+export interface Rules {
+  /** Players touching: shove like the AI, or pass through as ghosts. */
+  contact: 'bump' | 'ghost'
+  /** AI rivals filling the grid (0 = none). */
+  ai: number
+  /** The AI's level: EASY … IMPOSSIBLE (the RIVALS row's values). */
+  aiLevel: number
+  /** Most players the host lets in. */
+  max: number
+  /** Steering help for everyone: off, or each player's own setting. */
+  assist: 'own' | 'off'
+}
+export interface Lobby {
+  mode: 'race' | 'duel' | 'hunt' | 'free'
+  course: string
+  world: string
+  rules: Rules
+  members: Member[]
+  state: 'lobby' | 'loading' | 'racing' | 'results'
+  /** Counts races: a late message about an earlier race is ignored. */
+  race: number
+  /** Host clock (ms) when the countdown ends — everyone launches together. */
+  goAt: number
+  /** Grid order (member ids, then AI) for this race. */
+  grid: string[]
+}
+export type Ctl =
+  | { t: 'hello'; name: string; ship: number; paint: unknown; ver: number }
+  | { t: 'welcome'; you: string; lobby: Lobby }
+  | { t: 'full'; why: string }
+  | { t: 'lobby'; lobby: Lobby }
+  | { t: 'me'; patch: Partial<Pick<Member, 'name' | 'ship' | 'paint' | 'ready'>> }
+  | { t: 'ping'; a: number }
+  | { t: 'pong'; a: number; h: number }
+  | { t: 'loaded'; race: number }
+  | { t: 'fin'; race: number; id: string; time: number }
+  | { t: 'ev'; from: string; ev: unknown }
+
+export const DEFAULT_RULES: Rules = { contact: 'bump', ai: 0, aiLevel: 1, max: 16, assist: 'own' }
+const now = () => performance.timeOrigin + performance.now()
+const rid = () => Math.random().toString(36).slice(2, 10)
+
+type Fn<A extends unknown[]> = (...a: A) => void
+class Hook<A extends unknown[]> {
+  private fns = new Set<Fn<A>>()
+  on(fn: Fn<A>): () => void { this.fns.add(fn); return () => { this.fns.delete(fn) } }
+  // (A listener from a world frame that has since gone throws — drop it rather than break the party.)
+  emit(...a: A): void { for (const f of this.fns) { try { f(...a) } catch { this.fns.delete(f) } } }
+}
+
+export interface Me { name: string; ship: number; paint: unknown }
+
+export class Party {
+  readonly id = rid()
+  role: 'none' | 'host' | 'guest' = 'none'
+  room: Room | null = null
+  finder: Finder | null = null
+  lobby: Lobby | null = null
+  /** Host clock − my clock (ms), from the fastest of the recent pings. */
+  offset = 0
+  rtt = 0
+  error = ''
+  readonly changed = new Hook<[]>()
+  readonly notes = new Hook<[Note[]]>()
+  readonly states = new Hook<[ArrayBuffer]>()
+  readonly events = new Hook<[string, unknown]>()
+  readonly finished = new Hook<[string, number]>()
+  private peers = new Map<string, Peer>()
+  private host: Peer | null = null
+  private pingT = 0
+  private samples: { rtt: number; off: number }[] = []
+  private finderP: Promise<Finder | null> | null = null
+
+  constructor(public me: Me) {}
+
+  // ── finding ──
+  /** Start looking for parties on this network (cheap: one STUN probe, two broker sockets). */
+  look(code?: string): Promise<Finder | null> {
+    if (this.finderP && !code) return this.finderP
+    this.finder?.close()
+    return this.finderP = (async () => {
+      const room = code ? await codeRoom(code) : await lanRoom()
+      if (!room) { this.error = 'No network found'; this.changed.emit(); return null }
+      this.room = room
+      const f = this.finder = new Finder(room, this.id)
+      f.onNotes = () => this.notes.emit(this.list())
+      f.onSignal = (s) => { void this.signal(s.from, s.kind, s.data) }
+      f.onLink = () => this.changed.emit()
+      return f
+    })()
+  }
+  list(): Note[] { return this.finder ? [...this.finder.notes.values()] : [] }
+  now(): number { return this.role === 'guest' ? now() + this.offset : now() }
+
+  // ── hosting ──
+  async hostParty(base: Omit<Lobby, 'members' | 'state' | 'race' | 'goAt' | 'grid'>): Promise<void> {
+    this.leave()
+    const f = await this.look()
+    this.role = 'host'
+    this.lobby = { ...base, members: [this.member(this.id, 0, true)], state: 'lobby', race: 0, goAt: 0, grid: [] }
+    this.publishNote()
+    this.changed.emit()
+    void f
+  }
+  private member(id: string, slot: number, host: boolean, info: Me = this.me): Member {
+    return { id, slot, name: info.name, ship: info.ship, paint: info.paint, ready: host, ping: 0, host }
+  }
+  private publishNote(): void {
+    const L = this.lobby
+    if (this.role !== 'host' || !L || !this.finder) return
+    const hostName = L.members.find((m) => m.host)?.name ?? '?'
+    this.finder.note({ name: hostName, mode: L.mode, course: L.course, world: L.world, players: L.members.length, max: L.rules.max, state: L.state === 'lobby' || L.state === 'results' ? 'lobby' : 'racing', ver: NET_VER })
+  }
+  /** Host: change the lobby (course, mode, rules, state…) and tell everyone. */
+  set(patch: Partial<Lobby>): void {
+    if (this.role !== 'host' || !this.lobby) return
+    Object.assign(this.lobby, patch)
+    this.broadcast({ t: 'lobby', lobby: this.lobby })
+    this.publishNote()
+    this.changed.emit()
+  }
+  private broadcast(msg: Ctl, except?: string): void {
+    for (const [id, p] of this.peers) if (id !== except) p.send(msg)
+  }
+
+  private async signal(from: string, kind: string, data: string): Promise<void> {
+    if (kind === 'offer' && this.role === 'host') {
+      this.peers.get(from)?.close()
+      const p = new Peer(from)
+      this.peers.set(from, p)
+      this.wireGuest(p)
+      const ans = await p.answer(data)
+      await this.finder?.signal(from, 'answer', ans)
+      setTimeout(() => { if (!p.open) p.close() }, 20000)
+    } else if (kind === 'answer' && this.host && this.host.id === from && !this.host.open) {
+      await this.host.accept(data)
+    }
+  }
+
+  /** Host side of one guest's link. */
+  private wireGuest(p: Peer): void {
+    p.onCtl = (raw) => {
+      const m = raw as Ctl, L = this.lobby
+      if (!L) return
+      if (m.t === 'hello') {
+        if (m.ver !== NET_VER) { p.send({ t: 'full', why: 'Different game version — reload the page' }); setTimeout(() => p.close(), 500); return }
+        if (L.members.length >= L.rules.max) { p.send({ t: 'full', why: 'The party is full' }); setTimeout(() => p.close(), 500); return }
+        const used = new Set(L.members.map((x) => x.slot))
+        let slot = 1
+        while (used.has(slot)) slot++
+        L.members.push(this.member(p.id, slot, false, m))
+        p.send({ t: 'welcome', you: p.id, lobby: L })
+        this.set({})
+      } else if (m.t === 'me') {
+        const mem = L.members.find((x) => x.id === p.id)
+        if (mem) { Object.assign(mem, m.patch); this.set({}) }
+      } else if (m.t === 'ping') {
+        p.send({ t: 'pong', a: m.a, h: now() })
+      } else if (m.t === 'fin') {
+        if (m.race === L.race) { this.broadcast(m, p.id); this.finished.emit(p.id, m.time) }
+      } else if (m.t === 'ev') {
+        this.broadcast(m, p.id); this.events.emit(p.id, m.ev)
+      } else if (m.t === 'loaded') {
+        this.events.emit(p.id, { loaded: m.race })
+      }
+    }
+    // Relay: a guest's craft state goes to every other guest (and to the host's own game).
+    p.onState = (d) => {
+      for (const [id, q] of this.peers) if (id !== p.id) q.sendState(d)
+      this.states.emit(d)
+    }
+    p.onClose = () => {
+      this.peers.delete(p.id)
+      const L = this.lobby
+      if (L && L.members.some((x) => x.id === p.id)) this.set({ members: L.members.filter((x) => x.id !== p.id) })
+    }
+  }
+
+  // ── joining ──
+  async join(hostId: string): Promise<boolean> {
+    this.leave()
+    const f = await this.look()
+    if (!f) return false
+    this.role = 'guest'
+    this.error = ''
+    const p = this.host = new Peer(hostId)
+    this.changed.emit()
+    const ok = new Promise<boolean>((resolve) => {
+      const t = setTimeout(() => { if (!p.open) { this.error = 'Could not reach the host'; resolve(false); p.close() } }, 20000)
+      p.onOpen = () => { clearTimeout(t); p.send({ t: 'hello', name: this.me.name, ship: this.me.ship, paint: this.me.paint, ver: NET_VER }); resolve(true) }
+    })
+    p.onCtl = (raw) => {
+      const m = raw as Ctl
+      if (m.t === 'welcome' || m.t === 'lobby') { this.lobby = m.lobby; this.changed.emit() }
+      else if (m.t === 'full') { this.error = m.why; this.changed.emit() }
+      else if (m.t === 'pong') this.clock(m.a, m.h)
+      else if (m.t === 'fin') this.finished.emit(m.id, m.time)
+      else if (m.t === 'ev') this.events.emit(m.from, m.ev)
+    }
+    p.onState = (d) => this.states.emit(d)
+    p.onClose = () => {
+      if (this.host !== p) return
+      this.host = null
+      clearInterval(this.pingT)
+      if (this.role === 'guest') { this.error ||= 'The host left'; this.role = 'none'; this.lobby = null; this.changed.emit() }
+    }
+    const offer = await p.offer()
+    await f.signal(hostId, 'offer', offer)
+    const joined = await ok
+    if (joined) {
+      this.pingT = window.setInterval(() => p.send({ t: 'ping', a: now() }), 1000)
+      for (let i = 0; i < 4; i++) setTimeout(() => p.send({ t: 'ping', a: now() }), 100 + i * 120)
+    }
+    return joined
+  }
+  /** Clock sync: of the last 10 pings, trust the fastest round trip (its offset error is at most rtt/2). */
+  private clock(a: number, h: number): void {
+    const b = now(), rtt = b - a
+    this.samples.push({ rtt, off: h - (a + b) / 2 })
+    if (this.samples.length > 10) this.samples.shift()
+    const best = this.samples.reduce((x, y) => (y.rtt < x.rtt ? y : x))
+    this.offset = best.off
+    this.rtt = rtt
+    const me = this.lobby?.members.find((m) => m.id === this.id)
+    if (me && Math.abs(me.ping - rtt) > 3) this.changed.emit()
+  }
+
+  // ── both ──
+  /** Update my own name / ship / paint / ready. */
+  setMe(patch: Partial<Pick<Member, 'name' | 'ship' | 'paint' | 'ready'>>): void {
+    Object.assign(this.me, patch)
+    if (this.role === 'host' && this.lobby) {
+      const mem = this.lobby.members.find((m) => m.id === this.id)
+      if (mem) { Object.assign(mem, patch); this.set({}) }
+    } else if (this.role === 'guest') this.host?.send({ t: 'me', patch })
+  }
+  /** My craft state (binary) to everyone: a guest sends it to the host, who relays it. */
+  sendState(d: ArrayBuffer | Uint8Array): void {
+    if (this.role === 'host') for (const p of this.peers.values()) p.sendState(d)
+    else this.host?.sendState(d)
+  }
+  sendEvent(ev: unknown): void {
+    const m: Ctl = { t: 'ev', from: this.id, ev }
+    if (this.role === 'host') this.broadcast(m)
+    else this.host?.send(m)
+  }
+  sendFinish(time: number): void {
+    const L = this.lobby
+    if (!L) return
+    const m: Ctl = { t: 'fin', race: L.race, id: this.id, time }
+    if (this.role === 'host') this.broadcast(m)
+    else this.host?.send(m)
+  }
+  sendLoaded(): void { if (this.role === 'guest' && this.lobby) this.host?.send({ t: 'loaded', race: this.lobby.race }) }
+  peerCount(): number { return this.peers.size }
+  leave(): void {
+    clearInterval(this.pingT)
+    for (const p of this.peers.values()) p.close()
+    this.peers.clear()
+    this.host?.close()
+    this.host = null
+    if (this.role === 'host') this.finder?.note(null)
+    this.role = 'none'
+    this.lobby = null
+    this.samples = []
+    this.changed.emit()
+  }
+}
+
+/** The tab's party: created by the top window's game (a frame's objects die with the frame). */
+export function getParty(me?: Me): Party {
+  const top = window.top as (Window & { __dbuParty?: Party }) | null
+  const w = (top ?? window) as Window & { __dbuParty?: Party }
+  if (!w.__dbuParty) {
+    if (w !== window) throw new Error('party: the top window has none')
+    w.__dbuParty = new Party(me ?? { name: 'PILOT', ship: 0, paint: null })
+  }
+  return w.__dbuParty
+}
