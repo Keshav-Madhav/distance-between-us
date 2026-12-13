@@ -26,7 +26,14 @@ together with zero setup: no codes, no installs.
   the owner; `netGhost` turns off player-player bumps.
 - `src/main.ts` (search "LAN party") — `netSync` (menu follows host, loading handshake, start), `netApply` (borrows rival
   slots for players; on a guest the host's AI become puppets too), `netSend`/`netRecv`, frame loop on the party clock.
-- `src/partyui.ts` — the menu UI.
+- `src/partyui.ts` — the menu UI (button, found / joining / failed cards, finder drawer, grid panel, rules).
+- Points: the host banks each race once (`netAward`: players only, finishers by time then the rest by place) into
+  `lobby.points`, `raced`, `scored`; the results add the current race until it's banked (`netRacePoints`).
+- Watching: `watchList`/`watchTarget` pick the friend the finish camera follows (TAB / pad A). A late joiner's START
+  sets `netWatchWanted`; `netWatchRace` lines them up off the grid (`net.mySlot` −1, sends nothing), their own craft
+  parked and marked finished, `netWatching` on (chase camera, own HUD and the GL minimap hidden).
+- Frames: party code runs only in a world that has been in front (`woken`); a pre-booted one is dormant to the party.
+- In a party the rivals are grey (`PARTY_RIVAL`), restored by `netRestore`.
 
 ## Proven (tools/netlab; ?relay=dev = the dev server's own relay, REAL=1 for the public ones)
 - `lab2.mjs` — transport: found 0.3 s after HOST, join 0.8 s, 0.6 ms RTT, direct UDP, 100/100 states.
