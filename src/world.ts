@@ -15,7 +15,8 @@ import { ICE_VARIANTS, iceGeometry } from './ice'
 import { LAVA_VARIANTS, lavaGeometry } from './lava'
 import { FOREST_VARIANTS, forestGeometry, type Part, type PartAt, type PartsProfile } from './forest'
 import { JUNGLE_VARIANTS, jungleGeometry } from './jungle'
-import { ENV_ON } from './envmodels'
+import { ENV_ON, envProp } from './envmodels'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cloudGlsl, LOOK, PLANET_R, SPACE_FN, SPACE_U } from './space'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
 
@@ -2853,7 +2854,42 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
     geo.setAttribute('aTrunk', new THREE.Float32BufferAttribute(trunkFlag, 1))
     return geo
   }
-  const geo = crown(false)
+  // The Sculta crown (art/env/sculta/canopy.mjs): the same seven lumps merged into one shell (no faces buried inside one
+  // another), welded — each vertex shaded once, where the old crown's 420 (LOW 168) were each their own — and each vertex
+  // given its own lump's round normal, as the old lumps had. With the same trunk, welded too.
+  const sculpted = (name: string): THREE.BufferGeometry | null => {
+    const p = envProp(name)
+    if (!p) return null
+    const raw = new THREE.BufferGeometry()
+    raw.setAttribute('position', new THREE.BufferAttribute(p.pos.slice(), 3))
+    const c = mergeVertices(raw, 1e-4), P = c.attributes.position as THREE.BufferAttribute, cn = new Float32Array(P.count * 3)
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i)
+      // (Its lump: the one whose surface it lies nearest; the normal, that ellipsoid's gradient there.)
+      let best = Infinity, nx = 0, ny = 1, nz = 0
+      for (const [sc, sy, lx, ly, lz] of lumps) {
+        const ex = (x - lx) / sc, ey = (y - ly) / (sc * sy), ez = (z - lz) / sc, e = Math.abs(Math.sqrt(ex * ex + ey * ey + ez * ez) - 1)
+        if (e < best) { best = e; nx = ex / sc; ny = ey / (sc * sy); nz = ez / sc }
+      }
+      const l = Math.hypot(nx, ny, nz) || 1
+      cn[i * 3] = nx / l; cn[i * 3 + 1] = ny / l; cn[i * 3 + 2] = nz / l
+    }
+    const t = new THREE.CylinderGeometry(0.7, 1, 1, 6, 1, true).translate(0, 0.5, 0)
+    const cp = P.array as Float32Array, tp = t.attributes.position.array as Float32Array, tn = t.attributes.normal.array as Float32Array
+    const nc = P.count, nt = tp.length / 3
+    const geo = new THREE.BufferGeometry()
+    const pos = new Float32Array((nc + nt) * 3), nrm = new Float32Array((nc + nt) * 3), trunk = new Float32Array(nc + nt)
+    pos.set(cp, 0); pos.set(tp, nc * 3); nrm.set(cn, 0); nrm.set(tn, nc * 3); trunk.fill(1, nc)
+    const ci = Array.from(c.index!.array as ArrayLike<number>), ti = Array.from(t.index!.array as ArrayLike<number>, (v) => v + nc)
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3))
+    geo.setAttribute('aTrunk', new THREE.BufferAttribute(trunk, 1))
+    geo.setIndex(ci.concat(ti))
+    return geo
+  }
+  const oldFull = crown(false), oldLow = crown(true), newFull = sculpted('crown_hi'), newLow = sculpted('crown_lo')
+  const env = !!(newFull && newLow)
+  const geo = env && ENV_ON.on ? newFull! : oldFull
   const mat = new THREE.ShaderMaterial({
     uniforms: { uPhClr: { value: PHOTO_CLEAR.seg }, uPhClrR: { value: PHOTO_CLEAR.r }, uTile: { value: tile }, tTrack: shared.tTrack, uTrackBox: shared.uTrackBox, uTrackOn: shared.uTrackOn, uWind: wind, uLeaf: { value: 1 }, ...MOUND_U, ...WORLD_FADE },
     vertexShader: /* glsl */ `
@@ -3082,10 +3118,12 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   mesh.count = i
   mesh.frustumCulled = false
   mesh.userData.full = geo
-  mesh.userData.low = crown(true)
-  // Each crown's index (its placement texel), on both shapes: World.cullCanopy packs the crowns in view to the front.
+  mesh.userData.low = env && ENV_ON.on ? newLow! : oldLow
+  // (Both crowns kept: World.setEnvCanopy swaps them on the same page — A/B tests.)
+  if (env) mesh.userData.env = { oldFull, oldLow, newFull, newLow }
+  // Each crown's index (its placement texel), on every shape: World.cullCanopy packs the crowns in view to the front.
   const ci = new THREE.InstancedBufferAttribute(Float32Array.from({ length: count }, (_, j) => j), 1).setUsage(THREE.DynamicDrawUsage)
-  geo.setAttribute('aCanI', ci); (mesh.userData.low as THREE.BufferGeometry).setAttribute('aCanI', ci)
+  for (const g of [oldFull, oldLow, newFull, newLow]) g?.setAttribute('aCanI', ci)
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   mesh.userData.cull = { all: (mesh.instanceMatrix.array as Float32Array).slice(0, i * 16), n: i, tile, ci }
   if (placeSupported()) {
@@ -3883,6 +3921,14 @@ export class World {
     c.count = k
     c.instanceMatrix.clearUpdateRanges(); c.instanceMatrix.addUpdateRange(0, k * 16); c.instanceMatrix.needsUpdate = true
     C.ci.clearUpdateRanges(); C.ci.addUpdateRange(0, k); C.ci.needsUpdate = true
+  }
+  /** Tests (same-page A/Bs): MONSOON's canopy drawing the Sculta crown or the old one, on the tier it is on. */
+  setEnvCanopy(on: boolean): void {
+    const c = this.canopy, E = c?.userData.env as { oldFull: THREE.BufferGeometry; oldLow: THREE.BufferGeometry; newFull: THREE.BufferGeometry; newLow: THREE.BufferGeometry } | undefined
+    if (!c || !E) return
+    const low = c.geometry === c.userData.low
+    c.userData.full = on ? E.newFull : E.oldFull; c.userData.low = on ? E.newLow : E.oldLow
+    c.geometry = low ? c.userData.low : c.userData.full
   }
   /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
   placeCanopy(renderer: THREE.WebGLRenderer, cam: THREE.Vector3): void {
