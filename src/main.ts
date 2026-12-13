@@ -8730,7 +8730,18 @@ function friendTags(): void {
     d.style.display = 'block'
     d.classList.toggle('far', false)
     d.style.opacity = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 ? '1' : '0.8'
-    moveTag(d, (x * 0.5 + 0.5) * innerWidth, (-y * 0.5 + 0.5) * innerHeight)
+    let sx = (x * 0.5 + 0.5) * innerWidth, sy = (-y * 0.5 + 0.5) * innerHeight
+    // (Off your own ship: a marker over its tail and exhaust glow could hardly be read — lifted above it. The ship's
+    //  screen box from its distance, ~10 m wide.)
+    {
+      project(proj.set(renderPos.x, renderPos.y + 1, renderPos.z))
+      if (proj.z < 1) {
+        const mx2 = (proj.x * 0.5 + 0.5) * innerWidth, my2 = (-proj.y * 0.5 + 0.5) * innerHeight
+        const dc = Math.max(4, renderPos.distanceTo(camera.position)), half = (innerHeight / (2 * Math.tan((camera.fov * Math.PI) / 360))) * (6 / dc)
+        if (Math.abs(sx - mx2) < half * 1.3 && sy > my2 - half * 0.9 && sy < my2 + half * 0.9) sy = my2 - half * 0.9
+      }
+    }
+    moveTag(d, sx, sy)
   }
 }
 function moveTag(el: HTMLElement, x: number, y: number): void { el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)` }
