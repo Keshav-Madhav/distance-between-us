@@ -307,7 +307,7 @@ export class PartyUI {
     this.box.innerHTML = `<div class="pt-head"><span class="sec">${head} · ${L.members.length} / ${R.max}</span><button data-leave="1">${v.role === 'host' ? 'END PARTY' : 'LEAVE'}</button></div>
       ${tonight(L) ? `<div class="pt-session">${tonight(L)}</div>` : ''}
       <div class="pt-grid">${slots.join('')}</div>
-      <div class="pt-roster">${L.members.map((m) => `<span style="color:${partyColor(m.slot)}">${esc(m.name)}</span>`).join(' · ')}${racing && aiN ? ` · ${aiN} RIVAL${aiN === 1 ? '' : 'S'}` : ''}</div>
+      <div class="pt-roster">${L.members.map((m) => `<span style="color:${partyColor(m.slot)}">${esc(m.name)}</span>`).join(' · ')}${racing && aiN ? ` · ${aiN} RIVAL${aiN === 1 ? '' : 'S'}` : ''}${(() => { const n = L.members.filter((m) => !m.host && !m.ready).length; return n ? ` · <span style="color:#ffc24a">${n} NOT READY</span>` : '' })()}</div>
       <div class="pt-sum"><span>${this.rulesOpen ? (v.role === 'host' ? 'YOUR RULES' : 'THE HOST’S RULES') : L.mode === 'hunt' ? `DOGFIGHT · FIRST TO ${R.frags}` : L.mode === 'free' ? `FREE ROAM` : `${R.contact === 'bump' ? 'CONTACT ON' : 'NO CONTACT'} · ${R.ai === 0 ? 'NO RIVALS' : R.ai < 0 ? 'RIVALS FILL' : R.ai + ' RIVALS'}${R.ai !== 0 ? ' · ' + lv : ''}`}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
       <div class="pt-rules${this.rulesOpen ? ' on' : ''}">
         ${racing || L.mode === 'duel' ? `<div class="pt-rule"><span>CONTACT</span>${seg('contact', ['bump', 'ghost'], ['ON · BUMP', 'OFF · GHOSTS'])}</div>
