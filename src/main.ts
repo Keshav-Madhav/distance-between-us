@@ -4111,7 +4111,7 @@ function warn(big: string, small: string, t = 2, compact = false): void {
   warnEl.classList.toggle('compact', compact)
 }
 let warnDur = 2
-function showCount(t: string): void { countEl.textContent = t; countT = 1; countEl.classList.toggle('go', t === 'GO') }
+function showCount(t: string): void { countEl.textContent = t; countT = 1; countEl.classList.toggle('go', t === 'GO'); countEl.classList.toggle('word', t.length > 3) }
 function pop(text: string, cls = '', key = ''): void {
   const box = $('#pops')
   // (A keyed line replaces its last one — at Mach 10 a gate every ~1.3 s, and GATE 6/17 stacked half over a fading
@@ -9904,6 +9904,8 @@ function netStartRace(L: Lobby): void {
   startRace()
   requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant')))
   race.countdown = Math.max(0.3, (L.goAt - party!.now()) / 1000)
+  // (A party's countdown runs ~4.6 s from the start: its first second and a half said nothing before 3 — the UI critic.)
+  if (race.countdown > 3.4) showCount(`${race.racers.length} ON THE GRID · GET READY`)
 }
 /** Line the field up from the lobby: me, the other players as puppets, the AI (puppets too on a guest). */
 function netApply(L: Lobby): void {
