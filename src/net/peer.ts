@@ -3,12 +3,19 @@
 // machine to machine directly; across networks STUN finds a way through most routers.
 import { STUN } from './lanid'
 
-/** The offer/answer after ICE gathering finishes (or ~2.5 s): one signal each way, no trickle. */
+/** The offer/answer once ICE gathering is done enough: one signal each way, no trickle. Done = complete, or a local
+ *  candidate in hand and the public one too (or 0.9 s for it), at most 2.5 s. (Waiting for 'complete' cost 2.5 s a side
+ *  where a STUN server never answers: joining over the public relays took 3.5 s.) */
 async function gathered(pc: RTCPeerConnection): Promise<string> {
   if (pc.iceGatheringState !== 'complete') {
     await new Promise<void>((r) => {
-      const t = setTimeout(r, 2500)
-      pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r() } })
+      let host = false, srflx = false, done = false
+      const t0 = performance.now()
+      const finish = () => { if (!done) { done = true; clearTimeout(cap); clearInterval(tick); r() } }
+      const cap = setTimeout(finish, 2500)
+      const tick = setInterval(() => { if (host && (srflx || performance.now() - t0 > 900)) finish() }, 100)
+      pc.addEventListener('icecandidate', (e) => { const c = e.candidate; if (!c) return; if (c.type === 'host') host = true; else if (c.type === 'srflx') srflx = true })
+      pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') finish() })
     })
   }
   return JSON.stringify(pc.localDescription)
