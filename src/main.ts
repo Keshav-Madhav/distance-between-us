@@ -3337,8 +3337,8 @@ const HINTS = {
   // (Each a line: worded long, they wrapped in two and three — "STEERING / LOCKS".)
   race: rows(['<b>W</b>THROTTLE · OFF IT, YOU COAST', '<b>SHIFT</b>AFTERBURNER · STEERING LOCKS', '<b>A D · Q E</b>STEER · STRAFE', '<b>S + STEER</b>DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP</b>PAST THE LINE YOU SLIDE · RED: STEER BACK', '<b>IN THE AIR</b>S DIVES · STEER TO LAND STRAIGHT', '<b>R</b>BACK TO THE LAST GATE · REPAIRS']),
   racePad: rows(['<b>RT</b>THROTTLE · OFF IT, YOU COAST', '<b>X</b>AFTERBURNER · STEERING LOCKS', '<b>STICKS</b>STEER · STRAFE', '<b>LT + STEER</b>DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP</b>PAST THE LINE YOU SLIDE · RED: STEER BACK', '<b>IN THE AIR</b>LT DIVES · STEER TO LAND STRAIGHT', '<b>Y</b>BACK TO THE LAST GATE · REPAIRS']),
-  hunt: rows(['<b>MOUSE · J</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>F (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>A D</b>TURN (THE CRAFT BANKS ITSELF)', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>W · S</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>SHIFT</b>BURNER (SPENDS THE ENERGY BAR)', '<b>R</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
-  huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>A CRAFT LOST: THE NEXT ONE', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
+  hunt: rows(['<b>MOUSE · J</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>F (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>A D</b>TURN (THE CRAFT BANKS ITSELF)', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>W · S</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>SHIFT</b>BURNER (SPENDS THE ENERGY BAR)', '<b>R</b>CRAFT LOST: LAUNCH THE NEXT', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
+  huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>CRAFT LOST: LAUNCH THE NEXT', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   free: '', system: '',
   // An ORBIT race (docs/ORBIT-RACE.md): flown — and height, heat and the aurora are the race.
   // (RE-ENTRY its own rows: its heat is a band, its ground is real, and it has no curtains — it showed AURORA's: the art
@@ -3352,7 +3352,10 @@ function hintsHtml(): string {
   const k = hintsKey, pad = input.usingPad
   const base = k === 'race' ? (pad ? HINTS.racePad : HINTS.race) : k === 'hunt' ? (pad ? HINTS.huntPad : HINTS.hunt) : k === 'orbit' ? (pad ? HINTS.orbitPad : HINTS.orbit) : HINTS[k]
   // (In a LAN party: the quick-chat keys, which nothing else on screen tells you.)
-  return net && party?.lobby && !pad && base ? base + rows(['<b>1 2 3 4</b>QUICK CHAT · GG · NICE ONE · WAIT UP · CATCH ME']) : base
+  if (!(net && party?.lobby && base)) return base
+  // (The dogfight respawns you itself: R's row said "the next one" to no purpose — the UI critic.)
+  const b2 = party.lobby.mode === 'hunt' ? base.replace(/<div><b>[RY]<\/b>CRAFT LOST: LAUNCH THE NEXT<\/div>/, '<div><b>SHOT DOWN</b>BACK IN 3 S IN A NEW CRAFT</div>') : base
+  return pad ? b2 : b2 + rows(['<b>1 2 3 4</b>QUICK CHAT · GG · NICE ONE · WAIT UP · CATCH ME'])
 }
 /** The card for this mode, for `sec` seconds (or until H, if pinned). */
 function showHints(key: typeof hintsKey, sec: number): void {
