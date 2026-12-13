@@ -9440,6 +9440,13 @@ function netMenuStart(): void {
 /** Host: line everyone up for a race on this course. */
 function netHostStart(courseId: string): void {
   const P = party!, L = P.lobby!
+  // (FREE ROAM and HUNT ride the world's open wrap — a mountain's, ORBIT's or the gorge's page can't hold them: the
+  //  world's first open course instead, as offMountain does for a solo start.)
+  const def0 = COURSES.find((c) => c.id === courseId)
+  if ((lobbyMode() === 'free' || lobbyMode() === 'hunt') && def0 && (def0.mountain || def0.air || def0.gorge)) {
+    const alt = COURSES.find((c) => biomeOf(c.id) === biomeOf(courseId) && !c.mountain && !c.air && !c.gorge)
+    if (alt) courseId = alt.id
+  }
   if (net && mode === 'race') netLastOrder = [...race.racers].sort((a, b) => a.place - b.place).map((r) => (r === race.racers[0] ? P.id : r.pilot ?? '')).filter(Boolean)
   const field = fieldOf(courseId)
   // (Grid order: the last race's finishers reversed — the winner starts at the back; newcomers at the front.)
@@ -9547,6 +9554,9 @@ function netEnd(): void {
   netRestore()
   net = null
   netLobby = null
+  // (A party dogfight turned the drone waves off: a solo HUNT after it needs them back.)
+  directorOn = true
+  pvpEl.style.display = 'none'
   if (mode === 'race') race.setMode(subMode)
 }
 /** My craft (and, hosting, the AI's) to everyone: every other step — 30 a second. */
