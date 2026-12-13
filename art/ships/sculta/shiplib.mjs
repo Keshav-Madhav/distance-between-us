@@ -95,7 +95,9 @@ const r5 = (v) => Math.round(v * 1e5) / 1e5
  * by the half-space above/below the chine line (an extrude2d through exactly those points).
  * F.at(z) -> [cx, cy, ...]; halves(z) -> { up, lo }: real points from the right side point to the left one,
  * over the top / under the bottom. `segs` = points per lens (half of them on the visible half).
- * Returns { zs, defs, upper, lower } (Sculta expressions in the game frame). */
+ * Returns { zs, defs, upper, lower } (Sculta expressions in the game frame).
+ * (Caveats found on VANGUARD: the half-spaces span x = ±3 m only, and on big lofts `upper | add(lower)` kept both cut
+ * faces inside the solid: two shells, unshared normals. For smooth hulls symLoft() below needs no boolean.) */
 export function splitLoft(name, F, zs, halves, segs) {
   const sg = typeof segs === 'number' ? { up: segs, lo: segs } : segs
   // (Rounded to the printed 5 decimals BEFORE mirroring, so the two halves of a lens stay exactly equal.)
@@ -205,3 +207,56 @@ export function plateRound(outline, thick, axis, at, w, segs = 3) {
 /** Sweep a 2D profile, given in the section plane as real (dx, dy) offsets, along a 3D path running
  * roughly along +z (sweep() maps its profile (p, q) to (local y, −local x) for such a path). */
 export const sweepXY = (profXY, path) => `sweep(${list(profXY.map(([dx, dy]) => P2([dy, -dx])), 8)}, ${list(path.map(P3), 4)})`
+
+// ── v3 helpers (VANGUARD) ────────────────────────────────────────────────────────────────────────
+
+export const norm2 = ([x, y]) => { const l = Math.hypot(x, y); return [x / l, y / l] }
+/** Round an outline's corners (radius r, quadratic arc in 2 steps): Blender's 2-segment bevel rounded them. */
+export const fillet = (pts, r) => pts.flatMap((v, i) => { const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length], ua = norm2([a[0] - v[0], a[1] - v[1]]), ub = norm2([b[0] - v[0], b[1] - v[1]]), p1 = [v[0] + ua[0] * r, v[1] + ua[1] * r], p2 = [v[0] + ub[0] * r, v[1] + ub[1] * r]; return [p1, [0.25 * p1[0] + 0.5 * v[0] + 0.25 * p2[0], 0.25 * p1[1] + 0.5 * v[1] + 0.25 * p2[1]], p2] })
+export const uniq = (zs) => [...new Set(zs.map((z) => +z.toFixed(6)))].sort((a, b) => a - b)
+/** Drop path points [x, y, z] a straight run between their neighbours covers within `tol` (m). */
+export const thin = (path, tol = 0.001) => { const keep = new Set([0, path.length - 1]); const rec = (i, j) => { let w = -1, wk = -1; for (let k = i + 1; k < j; k++) { const u = (path[k][2] - path[i][2]) / (path[j][2] - path[i][2]), e = Math.hypot(path[i][0] + (path[j][0] - path[i][0]) * u - path[k][0], path[i][1] + (path[j][1] - path[i][1]) * u - path[k][1]); if (e > w) { w = e; wk = k } } if (w > tol) { keep.add(wk); rec(i, wk); rec(wk, j) } }; rec(0, path.length - 1); return [...keep].sort((a, b) => a - b).map((i) => path[i]) }
+
+/** adaptiveZ over a given candidate row list (ascending; e.g. Blender's rings plus extra rows): keep as few as hold the
+ * piecewise-linear loft within `tol` (m) of the loft through all of them. `force` rows are always kept. */
+export function adaptiveRows(zs, sec, tol, force = []) {
+  const S = zs.map(sec), keep = new Set([0, zs.length - 1, ...force.map((z) => zs.findIndex((q) => Math.abs(q - z) < 1e-9)).filter((i) => i >= 0)])
+  const err = (i, j, k) => { const u = (zs[k] - zs[i]) / (zs[j] - zs[i]); let e = 0; S[k].forEach((p, q) => { const a = S[i][q], b = S[j][q]; e = Math.max(e, Math.hypot(a[0] + (b[0] - a[0]) * u - p[0], a[1] + (b[1] - a[1]) * u - p[1])) }); return e }
+  const split = (i, j) => { let w = -1, wk = -1; for (let k = i + 1; k < j; k++) { const e = err(i, j, k); if (e > w) { w = e; wk = k } } if (w > tol) { keep.add(wk); split(i, wk); split(wk, j) } }
+  const ks = [...keep].sort((a, b) => a - b); for (let i = 0; i < ks.length - 1; i++) split(ks[i], ks[i + 1])
+  return [...keep].sort((a, b) => a - b).map((i) => zs[i])
+}
+
+/** lib.py smooth_loft stations (z, cx, cy, rx, ryt, ryb, n) as functions of z; `nose` > 0 closes the front `nose` metres
+ * in a quarter ellipse (Blender's smooth_loft left the front ring open: a hole in the tip). at(z) -> [cx, cy, rx, ryt, ryb, n]. */
+export function hullF(rings, nose = 0) {
+  const F = stationFns(rings), zr = F.z1 - nose
+  return { z0: F.z0, z1: F.z1, zr, nose, at: (z) => { const p = F.at(z); if (!nose || z <= zr) return p; const u = Math.min(1, (z - zr) / nose), k = Math.sqrt(Math.max(0, 1 - u * u)); return [p[0], p[1], p[2] * k, p[3] * k, p[4] * k, p[5]] } }
+}
+/** Rows for a hullF: Blender's own ring positions (`steps`+1, cosine-spaced) decimated within `tol`, plus the nose rows. */
+export function hullRows(F, sec, steps, tol) {
+  const cand = cosSteps(F.z0, F.z1, steps).filter((z) => !F.nose || z < F.zr - 1e-6)
+  if (F.nose) cand.push(F.zr)
+  const zs = adaptiveRows(cand, sec, tol)
+  if (F.nose) for (const a of [25, 45, 62, 76, 86]) zs.push(F.zr + F.nose * Math.sin(a * Math.PI / 180))
+  return uniq(zs)
+}
+/** A superellipse section of a hullF starting at the TOP CENTRE (around divisible by 4), counter-clockwise. Where
+ * hidden(z), the lower half (buried in another hull) is replaced by a chord between the points `cut` degrees up the
+ * flanks (0 = the side points), so the loft spends no samples there. */
+export const topFirst = (F, around, hidden = () => false, cut = 0) => (z) => {
+  const [cx, cy, rx, ryt, ryb, n] = F.at(z), s = superellipse(cx, cy, rx, ryt, ryb, n, around), q = around / 4
+  if (!hidden(z)) return [...s.slice(q), ...s.slice(0, q)]
+  if (!cut) return [...s.slice(q, 2 * q + 1), ...s.slice(0, q)]
+  const e = 2 / n, c = Math.cos(cut * Math.PI / 180) ** e, sn = Math.sin(cut * Math.PI / 180) ** e, R = [cx + rx * c, cy + ryt * sn], L = [cx - rx * c, cy + ryt * sn]
+  const keep = (p) => p[1] > R[1] + 1e-9
+  return [...s.slice(q, 2 * q + 1).filter(keep), L, R, ...s.slice(0, q).filter(keep)]
+}
+/** A smooth hull as ONE loft, no booleans. loft() resamples each section to `segs` points evenly by arc length from its
+ * first point; with sections that start at the top centre and are mirror-symmetric in x (topFirst), the samples are
+ * symmetric too and the bottom centre is one. Lofted in a space scaled by (1/sx, 1/sy) where the sections are about
+ * round (arc-length steps ≈ Blender's angle steps), scaled back after. The side points may fall up to half a step
+ * between samples: fine where the old surface is smooth there (VANGUARD: ≤ 3 mm). */
+export const symLoft = (sec, zs, segs, sx, sy) => `loft(${list(zs.map((z) => `(${f(z)}, ${list(sec(z).map(([x, y]) => P2([x / sx, y / sy])), 64)})`), 1)}, segs=${segs}) | scale(${f(sx)}, ${f(sy)}, 1)`
+/** Offset an open meridian [(z, r)] by d to the left of its direction of travel (a thin shell's other side). */
+export const shellOffset = (pl, d) => { const left = (a, b) => norm2([-(b[1] - a[1]), b[0] - a[0]]); return pl.map((p, i) => { const n1 = i > 0 ? left(pl[i - 1], p) : null, n2 = i < pl.length - 1 ? left(p, pl[i + 1]) : null, n = norm2([(n1?.[0] ?? 0) + (n2?.[0] ?? 0), (n1?.[1] ?? 0) + (n2?.[1] ?? 0)]); return [p[0] + n[0] * d, p[1] + n[1] * d] }) }
