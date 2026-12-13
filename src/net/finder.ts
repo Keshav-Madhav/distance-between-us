@@ -4,6 +4,7 @@
 // down or blocked must not stop a party. Notes are sealed with the room's key — see lanid.ts.)
 import { Mqtt, type Bus } from './mqtt'
 import { NostrBus } from './nostr'
+import { DevBus } from './devbus'
 import { open, seal, type Room } from './lanid'
 
 export const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt']
@@ -39,13 +40,13 @@ export class Finder {
 
   /** (One room per network key — the public IPv4, the IPv6 prefix: a machine joins every one it found, so two on the
    *  same LAN meet in at least one. A note goes to all; a party seen in two rooms is one party.) */
-  constructor(readonly rooms: Room[], readonly me: string) {
+  constructor(readonly rooms: Room[], readonly me: string, dev = false) {
     const hooks = {
       onMessage: (t: string, p: Uint8Array) => { void this.message(t, p) },
       onUp: () => { this.onLink(this.up()); if (this.mine) void this.publishNote(); else this.ask() },
       onDown: () => this.onLink(this.up()),
     }
-    this.links = [
+    this.links = dev ? [new DevBus(hooks)] : [
       ...BROKERS.map((url) => new Mqtt({
         url, ...hooks,
         // (Dropped without a goodbye — tab closed, laptop asleep: the broker clears this machine's note itself. A will

@@ -3,6 +3,8 @@
 //   node tools/netlab/mprace.mjs [port=5417] [course=sprint]
 import { chromium } from 'playwright-core'
 const [port = '5417', course = 'sprint'] = process.argv.slice(2)
+// (The dev server's own relay by default — REAL=1 for the public brokers and relays.)
+const RELAY = process.env.REAL ? '' : '&relay=dev'
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(5) + 's'
 const launch = () => chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist'] })
 const [ba, bb] = await Promise.all([launch(), launch()])
@@ -16,7 +18,7 @@ const mk = async (b, name) => {
 const A = await mk(ba, 'HOSTY'), B = await mk(bb, 'GUESTY')
 // The active world's game (the top window, or a world frame after a swap).
 const G = (p) => `(() => { const f = [...document.querySelectorAll('iframe')].find((x) => x.style.opacity === '1'); return (f ? f.contentWindow : window).__g })()`
-await Promise.all([A.goto(`http://localhost:${port}/?course=${course}&q=low`), B.goto(`http://localhost:${port}/?course=${course}&q=low`)])
+await Promise.all([A.goto(`http://localhost:${port}/?course=${course}&q=low${RELAY}`), B.goto(`http://localhost:${port}/?course=${course}&q=low${RELAY}`)])
 await Promise.all([A.waitForFunction('window.__g && window.__g.ready', null, { timeout: 240000 }), B.waitForFunction('window.__g && window.__g.ready', null, { timeout: 240000 })])
 console.log(T(), 'both menus up')
 await A.waitForFunction('window.__dbuParty && window.__dbuParty.finder && window.__dbuParty.finder.up() > 0', null, { timeout: 30000 })
@@ -51,6 +53,15 @@ for (let k = 0; k < 3; k++) {
 }
 await A.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/mp-A-race.png' })
 await B.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/mp-B-race.png' })
+if (process.env.LEAVE) {
+  // The host closes the tab mid-race (its links drop): the guest is told and goes back to the menu.
+  await ba.close()
+  await B.waitForFunction(`(() => { const g = ${G()}; return g.mode === 'title' || (typeof g.mode === 'function' && g.mode() === 'title') })()`, null, { timeout: 40000, polling: 300 })
+  await B.waitForTimeout(600)
+  console.log(T(), 'host gone; guest on the menu; notice:', (await B.textContent('#pt-card')).replace(/\s+/g, ' '), '| card shown:', await B.evaluate("document.getElementById('pt-card').classList.contains('on')"))
+  await B.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/mp-B-hostleft.png' })
+  await bb.close(); process.exit(0)
+}
 if (process.env.FINISH) {
   await Promise.all([A, B].map((p) => p.waitForFunction(`${G()}.raceObj().racers[0].finished`, null, { timeout: 180000, polling: 500 })))
   await A.waitForTimeout(4500)

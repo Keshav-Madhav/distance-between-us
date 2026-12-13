@@ -4,6 +4,7 @@
 import { Finder, type Note } from './finder'
 import { codeRoom, lanRooms, type Room } from './lanid'
 import { Peer } from './peer'
+import { devBusOk } from './devbus'
 
 export const NET_VER = 1
 
@@ -87,6 +88,19 @@ export class Party {
   /** Host: who has this race's course loaded (ready to line up). */
   readonly loaded = new Set<string>()
   private pingSent = 0
+  /** When each link was last heard from (ms): 6 s of silence is a link gone — a closed tab took WebRTC 18 s to notice. */
+  private heard = new Map<string, number>()
+  private watchT = 0
+  private watch(): void {
+    clearInterval(this.watchT)
+    this.watchT = window.setInterval(() => {
+      const t = now()
+      // (In the lobby a minute: a tab in the background has its timers slowed to one a minute after 5 minutes.)
+      const lim = this.lobby && (this.lobby.state === 'racing' || this.lobby.state === 'loading') ? 6000 : 75000
+      if (this.role === 'host') { for (const [id, p] of this.peers) if (p.open && t - (this.heard.get(id) ?? t) > lim) p.close() }
+      else if (this.role === 'guest' && this.host?.open && t - (this.heard.get(this.host.id) ?? t) > lim) { this.error = 'Lost the host'; this.host.close() }
+    }, 1000)
+  }
   private peers = new Map<string, Peer>()
   private host: Peer | null = null
   private pingT = 0
@@ -101,10 +115,19 @@ export class Party {
     if (this.finderP && !code) return this.finderP
     this.finder?.close()
     return this.finderP = (async () => {
-      const rooms = code ? [await codeRoom(code)] : await lanRooms()
-      if (!rooms.length) { this.error = 'No network found — are you online?'; this.changed.emit(); return null }
+      // (Dev tests: ?relay=dev — one room on the dev server's own socket, no STUN, no public brokers.)
+      const dev = new URLSearchParams(location.search).get('relay') === 'dev' && devBusOk()
+      const rooms = dev ? [await codeRoom('DEV-RELAY')] : code ? [await codeRoom(code)] : await lanRooms()
+      if (!rooms.length) {
+        // (Try again shortly: a slow network's lookups time out now and answer a minute later.)
+        this.error = 'Still looking for your network…'; this.changed.emit()
+        this.finderP = null
+        setTimeout(() => { if (!this.finder) void this.look() }, 6000)
+        return null
+      }
+      this.error = ''
       this.rooms = rooms
-      const f = this.finder = new Finder(rooms, this.id)
+      const f = this.finder = new Finder(rooms, this.id, dev)
       f.onNotes = () => this.notes.emit(this.list())
       f.onSignal = (s) => { void this.signal(s.from, s.kind, s.data) }
       f.onLink = () => this.changed.emit()
@@ -117,9 +140,11 @@ export class Party {
   // ── hosting ──
   async hostParty(base: Omit<Lobby, 'members' | 'state' | 'race' | 'goAt' | 'grid'>): Promise<void> {
     this.leave()
+    this.error = ''
     const f = await this.look()
     this.role = 'host'
     this.lobby = { ...base, members: [this.member(this.id, 0, true)], state: 'lobby', race: 0, goAt: 0, grid: [] }
+    this.watch()
     this.publishNote()
     this.changed.emit()
     void f
@@ -163,6 +188,7 @@ export class Party {
   /** Host side of one guest's link. */
   private wireGuest(p: Peer): void {
     p.onCtl = (raw) => {
+      this.heard.set(p.id, now())
       const m = raw as Ctl, L = this.lobby
       if (!L) return
       if (m.t === 'hello') {
@@ -189,6 +215,7 @@ export class Party {
     }
     // Relay: a guest's craft state goes to every other guest (and to the host's own game).
     p.onState = (d) => {
+      this.heard.set(p.id, now())
       for (const [id, q] of this.peers) if (id !== p.id) q.sendState(d)
       this.states.emit(d)
     }
@@ -213,6 +240,7 @@ export class Party {
       p.onOpen = () => { clearTimeout(t); p.send({ t: 'hello', name: this.me.name, ship: this.me.ship, paint: this.me.paint, ver: NET_VER }); resolve(true) }
     })
     p.onCtl = (raw) => {
+      this.heard.set(p.id, now())
       const m = raw as Ctl
       if (m.t === 'welcome' || m.t === 'lobby') { this.lobby = m.lobby; this.changed.emit() }
       else if (m.t === 'full') { this.error = m.why; this.changed.emit() }
@@ -220,7 +248,7 @@ export class Party {
       else if (m.t === 'fin') this.finished.emit(m.id, m.time)
       else if (m.t === 'ev') this.events.emit(m.from, m.ev)
     }
-    p.onState = (d) => this.states.emit(d)
+    p.onState = (d) => { this.heard.set(p.id, now()); this.states.emit(d) }
     p.onClose = () => {
       if (this.host !== p) return
       this.host = null
@@ -231,6 +259,8 @@ export class Party {
     await f.signal(hostId, 'offer', offer)
     const joined = await ok
     if (joined) {
+      this.heard.set(p.id, now())
+      this.watch()
       this.pingT = window.setInterval(() => p.send({ t: 'ping', a: now() }), 1000)
       for (let i = 0; i < 4; i++) setTimeout(() => p.send({ t: 'ping', a: now() }), 100 + i * 120)
     }
@@ -284,6 +314,8 @@ export class Party {
   peerCount(): number { return this.peers.size }
   leave(): void {
     clearInterval(this.pingT)
+    clearInterval(this.watchT)
+    this.heard.clear()
     for (const p of this.peers.values()) p.close()
     this.peers.clear()
     this.host?.close()

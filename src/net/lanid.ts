@@ -8,7 +8,7 @@ export const STUN: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 's
 /** Network addresses, as keys: the public IPv4 (one for every machine behind the router) and the IPv6 /64 prefix (the
  *  LAN's: each machine's own IPv6 address differs). STUN for ~2 s, and Cloudflare's trace page alongside — on some
  *  networks only one of them answers, and only over one of the two. */
-function stunKeys(wait = 2000): Promise<string[]> {
+function stunKeys(wait = 5000): Promise<string[]> {
   return new Promise((resolve) => {
     let pc: RTCPeerConnection
     try { pc = new RTCPeerConnection({ iceServers: STUN }) } catch { resolve([]); return }
@@ -21,9 +21,12 @@ function stunKeys(wait = 2000): Promise<string[]> {
       if (!c) { finish(); return }
       if (c.type !== 'srflx') return
       const k = keyOf(c.address ?? c.candidate.split(' ')[4] ?? '')
-      if (k) keys.add(k)
-      // (Both kinds in: no need to wait out the slower STUN server.)
-      if ([...keys].some((x) => x.startsWith('4:')) && [...keys].some((x) => x.startsWith('6:'))) finish()
+      if (k && !keys.has(k)) {
+        keys.add(k)
+        // (Both kinds in: done. One in: a moment more for the other — a slow STUN reply took 3 s on one network.)
+        if ([...keys].some((x) => x.startsWith('4:')) && [...keys].some((x) => x.startsWith('6:'))) finish()
+        else if (keys.size === 1) setTimeout(finish, 1200)
+      }
     }
     pc.createDataChannel('probe')
     pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(finish)
@@ -43,7 +46,7 @@ function keyOf(ip: string): string | null {
 }
 async function echoKey(): Promise<string | null> {
   try {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 3000)
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4500)
     const r = await fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store', signal: ctl.signal })
     clearTimeout(t)
     const m = /(?:^|\n)ip=([^\n]+)/.exec(await r.text())
@@ -78,6 +81,8 @@ export function lanRooms(): Promise<Room[]> {
   return lanP ??= (async () => {
     const [st, ec] = await Promise.all([stunKeys(), echoKey()])
     const keys = new Set([...st, ...(ec ? [ec] : [])])
+    // (Nothing found — offline, or both lookups timed out: not cached; the next call tries again.)
+    if (!keys.size) lanP = null
     return Promise.all([...keys].map((k) => roomOf('lan' + k, 'lan')))
   })()
 }

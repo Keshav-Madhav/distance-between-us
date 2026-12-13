@@ -159,6 +159,14 @@ export class PartyUI {
     inp.onblur = () => done(true)
   }
 
+  /** A one-line notice in the card's place (the host left, the party was full…), dismissed by OK. */
+  notice(msg: string): void {
+    this.cardFor = '!notice'
+    this.card.innerHTML = `<i class="pulse"></i><div><b>${esc(msg.toUpperCase())}</b></div><div class="bt"><button class="x" aria-label="OK">OK</button></div>`
+    this.card.classList.add('on')
+    setTimeout(() => { if (this.cardFor === '!notice') this.card.classList.remove('on') }, 8000)
+  }
+
   /** Redraw from the party's state (on every change — cheap: a few dozen elements). */
   update(v: PartyView): void {
     // (Only on a real change: rebuilt every tick, a button could be swapped out between press and release.)
@@ -182,12 +190,13 @@ export class PartyUI {
     // The card: the newest party on this network that I'm not in and haven't waved away.
     const n = !L ? v.notes.find((x) => !this.dismissed.has(x.id) && x.state === 'lobby') : undefined
     if (n) {
-      if (this.cardFor !== n.id || !this.card.classList.contains('on')) {
+      if (this.cardFor === '!notice' && this.card.classList.contains('on')) { /* the notice first */ }
+      else if (this.cardFor !== n.id || !this.card.classList.contains('on')) {
         this.cardFor = n.id
         this.card.innerHTML = `<i class="pulse"></i><div><b>${esc(n.name)} IS HOSTING A PARTY</b><br><span>ON YOUR NETWORK · ${esc(v.courseName(n.course))} · ${n.players} PLAYER${n.players === 1 ? '' : 'S'}</span></div><div class="bt"><button class="pt-go" data-j="${esc(n.id)}">JOIN</button><button data-h="1">HOST MY OWN</button><button class="x" aria-label="Dismiss">✕</button></div>`
         this.card.classList.add('on')
       }
-    } else this.card.classList.remove('on')
+    } else if (this.cardFor !== '!notice') this.card.classList.remove('on')
     // The drawer: parties here, or host one.
     if (this.drawer.classList.contains('on')) {
       let h = `<div class="pt-head" style="margin-top:0"><span class="sec">Parties on your network</span><button data-close="1">✕</button></div>`

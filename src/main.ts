@@ -9391,7 +9391,7 @@ function netStartLabel(): boolean {
   if (!L) return false
   const me = L.members.find((m) => m.id === party!.id)
   const ready = L.members.filter((m) => m.ready).length
-  const busy = L.state === 'loading' ? 'LINING UP…' : L.state === 'racing' ? 'RACE ON' : ''
+  const busy = L.state === 'loading' ? (L.grid.includes(party!.id) ? 'LINING UP…' : 'RACE STARTING') : L.state === 'racing' ? (L.grid.includes(party!.id) ? 'RACE ON' : `RACE ON<small class="pt">YOU'RE IN THE NEXT ONE</small>`) : ''
   if (party!.role === 'host') $('#start').innerHTML = busy || `START RACE<small class="pt">${ready} OF ${L.members.length} READY</small>`
   else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR THE HOST</small>` : `READY<small class="pt">THE HOST STARTS</small>`)
   return true
@@ -9517,6 +9517,7 @@ function netSync(): void {
   })
   if (!L) {
     if (net) { netEnd(); if (mode === 'race') toTitle() }
+    if (netWasIn && P.error) partyUI?.notice(P.error)
     if (netWasIn) { netWasIn = false; document.body.classList.remove('party-guest-run'); if (mode === 'title') showCourse() }
     return
   }
@@ -9535,7 +9536,15 @@ function netSync(): void {
     const here = course.def.id === L.course
     if (!here) { if (!swapPending) swapTo(L.course, false) }
     else if (L.state === 'loading' && netLoadedFor !== L.race) { netLoadedFor = L.race; P.markLoaded() }
-    else if (L.state === 'racing' && L.goAt > 0) netStartRace(L)
+    else if (L.state === 'racing' && L.goAt > 0 && L.grid.includes(P.id)) netStartRace(L)
+  }
+  // Mid-race: a player who left — their craft goes (no frozen puppet on the line).
+  if (net && mode === 'race') for (const r of [...race.racers]) {
+    if (!r.pilot || L.members.some((m) => m.id === r.pilot)) continue
+    pop(`${r.name} LEFT THE PARTY`)
+    race.racers.splice(race.racers.indexOf(r), 1)
+    const v = visuals.get(r.p); if (v) v.craft.root.visible = false
+    r.p.reset(1e7, 1e7, 0, 0)
   }
   if (P.role === 'host' && L.state === 'loading') hostMaybeGo()
 }
@@ -9560,7 +9569,27 @@ if (party) {
   })
   // (This world's ship and paint, which the party may have from another world's boot.)
   P.setMe({ ship: shipPick, paint: { ...myPaint } })
-  const offs = [P.changed.on(netSync), P.notes.on(netSync), P.states.on(netRecv)]
+  // Crashes: the wreck's blast, tear and debris are drawn from the crash's moment — sent reliably to everyone, played on
+  // the puppet; a spire it broke goes for everyone too (the world must match).
+  for (const r of race.racers) {
+    const was = r.p.onCrashStart
+    r.p.onCrashStart = (sev, destroyed, x, y, z, nx, nz) => {
+      const hf = r.p.hitFixed
+      was?.(sev, destroyed, x, y, z, nx, nz)
+      if (net && !r.net && (r === race.racers[0] || (net.host && r.ai)) && r.gridSlot !== undefined) P.sendEvent({ k: 'crash', race: net.race, slot: r.gridSlot, a: [sev, destroyed, x, y, z, nx, nz], hf })
+    }
+  }
+  const onEvent = (_from: string, ev: unknown) => {
+    const e = ev as { k?: string; race?: number; slot?: number; a?: [number, boolean, number, number, number, number, number]; hf?: number }
+    if (!net || dormant || retired || e.k !== 'crash' || e.race !== net.race || !e.a) return
+    const r = net.bySlot.get(e.slot ?? -1)
+    if (!r || !r.net) return
+    // (The wreck's debris goes the way it was going, and as hard as it hit.)
+    r.p.crashVel.copy(r.p.vel); r.p.crashSev = e.a[0]
+    if (e.hf !== undefined && e.hf >= 0) spireBroken(e.hf, r.p)
+    r.p.onCrashStart?.(...e.a)
+  }
+  const offs = [P.changed.on(netSync), P.notes.on(netSync), P.states.on(netRecv), P.events.on(onEvent)]
   window.addEventListener('pagehide', () => offs.forEach((f) => f()))
   window.setInterval(() => { netSync(); netHostSync() }, 400)
   // Start looking once the menu is up and idle (one STUN probe, two broker sockets).
