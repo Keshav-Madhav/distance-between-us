@@ -8442,7 +8442,7 @@ function frame(now: number): void {
     }
   }
   // (No open-world place on: the ground's code for them compiled out — World.setFreeOff.)
-  if (ANY_FREE) world.setFreeOff(freeAllOff())
+  if (ANY_FREE) { world.setFreeOff(freeWarm.frames > 0 ? false : freeAllOff()); if (freeWarm.frames > 0 && --freeWarm.frames === 0) freeWarm.done = true }
   WATER_T.value = time
   world.ground.uTrackOn.value = mode === 'hunt' || mode === 'free' ? 0 : course.def.wear ?? 1
   if (mode === 'free') shards.draw(time)
@@ -9845,6 +9845,26 @@ async function compileAll(root: THREE.Object3D, target: THREE.WebGLRenderTarget 
     renderer.setRenderTarget(null)
   }
 }
+/** FREE_OFF (World.setFreeOff): the ground's other build — FREE ROAM's and HUNT's, the open world's places in it — made
+ *  while the title idles, so the first switch of mode does not stall on it (made then, cold, it was 0.33 s on an M5 and
+ *  5.9 s on SwiftShader). Its programs issued for every ground material in use and linked off the main thread
+ *  (KHR_parallel_shader_compile); then the title's next two frames drawn with it, so the GL layer finishes them where they
+ *  are really drawn (a 4×4 draw, as compileAll does, left half of SwiftShader's stall to the switch: its pipelines are
+ *  built for the real frame's state). Those frames look the same: with the places' uniforms all 0 the two builds draw the
+ *  same picture. three keeps every program a material has used, so the switch later finds both builds ready. */
+const freeWarm = { done: !ANY_FREE, frames: 0 }
+async function warmFreeBuild(): Promise<void> {
+  const props = (m: THREE.Material) => renderer.properties.get(m) as { currentProgram?: unknown; programs?: Map<string, { isReady(): boolean }> }
+  const mats = new Set<THREE.Material>(world.groundMats().filter((m) => props(m).currentProgram))
+  const users = new Map<THREE.Material, THREE.Object3D>()
+  scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) for (const x of Array.isArray(m) ? m : [m]) if (mats.has(x) && !users.has(x)) users.set(x, o) })
+  // (Compiled for the scene's target — its output space and tone mapping are in the programs' keys.)
+  world.setFreeOff(false)
+  try { for (const o of new Set(users.values())) { renderer.setRenderTarget(post.target); renderer.compile(o, camera, scene) } } finally { world.setFreeOff(freeAllOff()); renderer.setRenderTarget(null) }
+  const progs = [...users.keys()].flatMap((m) => [...(props(m).programs?.values() ?? [])])
+  for (let t = 0; t < 2400 && !progs.every((p) => p.isReady()); t++) await new Promise((r) => setTimeout(r, 50))
+  freeWarm.frames = 2
+}
 // The ground's textures, collected here — just before they're uploaded — not before the race setup: decoded off the main
 // thread since the renderer was made, asked for early the boot sat waiting on them (~90 ms in Chrome, ~130 in Zen).
 // (Their uniforms only: no program depends on them.)
@@ -9907,6 +9927,8 @@ primeHullRegions([...visuals.values()].map((v) => v.craft.model))
 $('#loading').classList.add('hide')
 $('#title').classList.remove('hide')
 requestAnimationFrame((t) => { last = t; frame(t) })
+// (The ground's FREE ROAM build, while the title idles: warmFreeBuild.)
+if (ANY_FREE) setTimeout(() => { void warmFreeBuild() }, 1500)
 if (IN_SYSTEM) {
   menuMode = 'free'; pickedWorld = 'space'
   const pl = PLANETS.find((q) => q.biome === 'desert')!
@@ -10591,6 +10613,7 @@ function restoreObj(o: object, st: Record<string, unknown>): void {
 }
 const g = {
   ready: true,
+  freeWarmed: () => freeWarm.done,
   /** FLASH FLOOD's water level at z and race time t (null elsewhere): for the solver's water term. */
   floodLevel: FLOOD ? (z: number, t: number) => floodLevel(z, t) : null,
   /** YAKOU's city (null elsewhere): for the cost tools. */

@@ -680,3 +680,97 @@ The first sweep, without `nonet`, read today's build 6–25% *slower* on most co
 broker and relay sockets, from 1 s after load) overlapping the timing window. Closing the finder on a running page
 changes nothing (126.2/127.9 → 126.8/127.5 ms), so it is a boot transient, not a running cost — time builds with
 `EXTRA=nonet`. On the same frozen frame the space polish's longer plumes cost 0.24 ms (both builds' flames toggled).
+
+## 2026-12-14 — the ground on LOW: where its cost is, the rings culled per camera (merged, 23c897c), and the open world's places compiled out
+
+Where FLASH FLOOD's ground cost goes (SwiftShader LOW 960×540, frozen at 8 s, `nonet`, same page, the ground's shaders
+patched in place and re-timed against the original, 5 pairs each):
+
+| change to every ground material | frame Δ |
+|---|---|
+| fragment shader replaced by a flat colour (all its per-pixel work) | −25 to −27 ms |
+| normals without their two extra height samples (2 of 3 height evaluations a vertex) | −5.1 ms |
+| the river test's 12 extra land samples a vertex | −1.5 ms |
+| LOW's detail branches compiled out (`uDetail > x` → false) | −0.8 ms |
+| any one per-pixel feature (sun shadow, cloud shadow, glints, wake, LOST CITY / CLOUD FOREST free-roam code, second sand read, fog's cloud layer) | −0.3 to −2.4 ms each, within noise |
+| the world-cut discard removed | +2.0 ms (noise) |
+
+So the ground's per-pixel shading is ~15% of the frame and is spread thin: no LOW fragment path is worth a define on its
+own (the detail branches already cost under 1 ms). The vertex side was the lead: every ring was drawn whole round the
+camera, and each vertex runs the height function three times.
+
+**Blocks culled per camera** (world.ts ringGeometry / blockCull): the rings' (and the map ground's) cells in blocks, the
+triangles of each block together in the index; before each camera draws a ring, its blocks are tested against that
+camera's frustum (tall boxes, −6 to +16 km), and only the runs of seen blocks drawn (≤ 8 draws). Same-frame on/off:
+pixel-identical.
+
+| same page, cull off → on (7 pairs, all faster) | LOW, SwiftShader | HIGH, M5 |
+|---|---|---|
+| FLASH FLOOD | 170.7 → 162.2 ms (−8.6, −5.0%) | 3.37 → 3.22 ms (−0.15) |
+| THE SPRINT | 135.4 → 127.4 ms (−8.0, −5.9%) | 2.42 → 2.29 ms (−0.13) |
+| MIST RIVER | 164.3 → 155.2 ms (−9.1, −5.5%) | |
+| FROSTLINE | 97.6 → 89.8 ms (−7.9, −8.0%) | 2.27 → 2.15 ms (−0.12) |
+| CALDERA | 107.6 → 100.7 ms (−6.9, −6.4%) | |
+| triangles drawn, LOW (SPRINT / FROSTLINE / CALDERA) | 629k / 359k / 376k | 548k / 278k / 299k |
+| draws, LOW | 101 / 88 / 88 | 111 / 93 / 93 |
+
+Look: same frozen frame, cull off and on, 4 views (menu, slow, fast, close): pixel-identical on FLASH FLOOD, SPRINT, MIST
+RIVER, FROSTLINE and CALDERA at LOW. At HIGH the first pass showed up to 0.1% of pixels changed on a far butte (SPRINT);
+the same frame drawn twice with culling *off* showed the same change — the first frame after a view is placed still
+settles (the A/B tool now draws two frames first). After it: culling off vs on identical.
+
+**The open world's places compiled out of the ground while none is on** (World.setFreeOff, FREE_OFF): every world's
+ground carries its open-world places' code (MONSOON: CLOUD FOREST, LOST CITY, FLASH FLOOD's valley; RED MESA: THE
+CROSSING; POLAR: BLACK ICE; CINDER: EJECTA, SULPHUR SPRINGS; VERDANT: DAWN BALLOONS, GIANTS), gated only by their
+uniforms — so every race and the menu paid for them, in each vertex's three height samples and in each pixel. With
+FREE_OFF the nine uniforms are constants 0 and their code folds away; in MONSOON the sky colour's grey underside (its
+weight exactly 1 off CLOUD FOREST's region), the fog's two cloud-layer terms (weight 0) and the moss block are skipped
+outright. Same frozen frame, off/on: identical but for 0–3 pixels a view at one level (rounding).
+
+| same page, FREE_OFF off → on (7 pairs) | LOW, SwiftShader | HIGH, M5 |
+|---|---|---|
+| FLASH FLOOD (CLOUD FOREST, LOST CITY only) | 163.7 → 153.1 ms (−10.7, −6.5%, 7/7) | 3.12 → 2.99 ms |
+| MIST RIVER (the same) | 160.1 → 151.4 ms (−8.7, −5.4%, 7/7) | 3.11 → 3.01 ms |
+| THE SPRINT (all nine) | 122.3 → 120.5 ms (−1.9, 6/7) | |
+| FROSTLINE | 95.9 → 93.4 ms (−2.6, 6/7) | |
+| CALDERA | 98.0 → 96.3 ms (−1.7, 6/7) | |
+| GREENWAY | 77.3 → 76.3 ms (−1.0, 6/7) | |
+| triangles, draws | equal | equal |
+
+Re-timed with the warm-up, rebased on main 8d758c1 (all nine places): FLASH FLOOD 159.8 → 151.6 ms (−8.3, 7/7), MIST
+RIVER 163.0 → 152.2 ms (−10.8, 7/7), THE SPRINT 158.1 → 154.8 ms (−3.3, 6/7).
+
+A define, so made cold the first switch into FREE ROAM or HUNT compiled the other build: FLASH FLOOD, one frame, 0.33 s on
+the M5 and 5.9 s on SwiftShader (switching back and forth after that took 2–4 ms: three keeps both). So the other build is
+now made while the title idles (main.ts warmFreeBuild, 1.5 s after boot): its programs issued for every ground material
+in use and linked off the main thread (KHR_parallel_shader_compile), then the title's next two frames drawn with it — the
+same picture, the places' uniforms being 0 — so the GL layer finishes it where it is really drawn. (A 4×4 draw, as
+compileAll does, or a draw into the scene's own target, left 3.0–3.4 s of SwiftShader's 5.9 at the switch: its pipelines
+are built for the real frame's state.) Checked: FREE ROAM clears FREE_OFF and sets its places' uniforms; a race sets it
+again; after the warm-up the switch makes no new program (83 before and after).
+
+| the first switch, FLASH FLOOD | before the warm-up | after |
+|---|---|---|
+| ground alone, frozen frame, SwiftShader LOW (one frame switched vs plain ~145 ms) | 5,908 ms | 152 ms |
+| ground alone, same, M5 | 332 ms | 3 ms |
+| real FREE ROAM / HUNT switch, M5 HIGH, first frames (main: 39, 16 / 43, 13 ms) | 178, 101 ms | 46, 16 / 44, 17 ms |
+| the title on the M5 while it warms (from ready) | — | one 107 ms frame at 1.7 s |
+
+SwiftShader's real switches are dominated by first draws the game already has on main (single runs, main: FREE ROAM
+3.5 + 1.4 s, HUNT 2.0 s; this branch 3.3 + 2.1 s, 3.2 + 1.2 s) and vary by seconds run to run; its title already stalls
+~35 s in first draws on main, and the warm-up adds ~5 s there (the ground's other build drawn) — moved off the switch.
+
+Not done (measured, not worth a change alone): a LOW `#define` for the detail branches (−0.8 ms, and uDetail also follows
+the adaptive quality steps mid-race, where a recompile would stall); fewer normal samples a vertex (−5.1 ms before culling,
+but it changes the lighting: needs critics).
+
+MONSOON's sky colour (terrain.ts skyColor, the CLOUD FOREST line) mixed in the grey underside with weight
+`1 − smoothstep(…) · cfRegW(camera)` — 1 wherever the camera is outside CLOUD FOREST's region. Fixed on its own branch
+(cf-sky): blind critics took the darker sky on MIST RIVER, FLASH FLOOD, UNDERSTORY and LOST CITY 22–7, but not on
+THUNDERHEAD (4–12), which keeps the old weight. FREE_OFF's sky line here assumes the old weight (exactly 1 off the
+region): with cf-sky merged it becomes the grey underside under STORM only, and nothing otherwise.
+
+Whole build against main (d04b4ff, served from a worktree on :5618), FLASH FLOOD, tools/ablate.mjs ONLY=1 SW=1 LOW
+960×540 `nonet`, alternated, two pairs: main 163.9 / 165.6 ms, this branch 153.5 / 154.5 ms — −10.7 ms (−6.5%). (Less
+than the two same-page results added up, −17.6 ms from 170.7: separate pages don't freeze the same frame — among other
+things the minimap redraws on every other frame, so a frozen page either times it on every draw or never.)

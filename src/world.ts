@@ -4690,7 +4690,9 @@ export class World {
     for (const m of GROUND_MATS) if (off !== !!m.defines.FREE_OFF) { if (off) m.defines.FREE_OFF = 1; else delete m.defines.FREE_OFF; m.needsUpdate = true }
   }
   /** The rings' block culling (blockCull) on or off: the same-page A/B. */
-  setRingCull(on: boolean): void { RING_CULL.on = on }
+  setRingCull(on: boolean): boolean { const was = RING_CULL.on; RING_CULL.on = on; return was }
+  /** Every ground material (terrainMaterial): main.ts warms their other build (warmFreeBuild). */
+  groundMats(): readonly THREE.ShaderMaterial[] { return GROUND_MATS }
   setTerrainLow(low: boolean): void {
     // (YAKOU's street on LOW: a cheaper near road — a define, so the low build carries none of the full one's code.)
     if (CITY) for (const m of CITY_GROUND_MATS) if (low !== !!m.defines.CITY_LOW) { if (low) m.defines.CITY_LOW = 1; else delete m.defines.CITY_LOW; m.needsUpdate = true }
