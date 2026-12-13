@@ -5,6 +5,7 @@
 // 7-12 world-radii off (at 3-7 the pair read as a desk model — the user: "scale feels less"), and they are places to
 // fly to — cratered down to ~1 km, so a pass 60 km over one holds up.
 import * as THREE from 'three'
+import { fbmTJS } from './noisedata'
 import type { PlanetBiome } from './space'
 
 /** 0 rock (grey highlands, dark seas, craters), 1 sulphur (young volcanic: yellows, frost, black vents), 2 ice
@@ -49,11 +50,17 @@ export const MOON_TOUCH = 120
 export const MOON_GLSL = /* glsl */ `
         uniform float uMoonLayers; // crater scales drawn (LOW 4, else 6)
         // Four randoms per cell, no sin() (SwiftShader pays dearly for it: three sin-hashes a cell were most of a
-        // moon's cost on LOW).
+        // moon's cost on LOW). In integers (a PCG-style mix of the cell's two coordinates): exact, so the game's own
+        // copy of a moon's ground (src/moons.ts moonHeightJS — what you touch) lands the craters where they're drawn.
+        // (The float hash it replaced kept ~3e-4 of precision: a big crater sat a km off from the CPU's.)
         vec4 mo_h4(vec2 p) {
-          vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.103, 0.0973, 0.1099));
-          q += dot(q, q.wzxy + 33.33);
-          return fract((q.xxyz + q.yzzw) * q.zywx);
+          uvec4 v = uvec4(uint(int(p.x)), uint(int(p.y)), 0u, 0u);
+          v.z = v.x ^ v.y; v.w = v.x + v.y;
+          v = v * 1664525u + 1013904223u;
+          v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+          v ^= v >> 16u;
+          v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+          return vec4(v >> 8u) * (1.0 / 16777216.0);
         }
         // Noise on the sphere (three projections blended by the normal), contrast restored.
         float mo_tri(vec3 n, float s, float o) {
@@ -93,13 +100,17 @@ export const MOON_GLSL = /* glsl */ `
               float depthB = 0.36 * mix(0.3, 1.0, age) * (1.0 - smoothstep(0.45, 0.93, r));
               shade = min(shade, 1.0 - 0.88 * smoothstep(0.0, 0.05, depthB - t * tanE));
             }
-            float dH = (wall - 0.6 * sharp * e * ge) * mix(0.3, 1.0, age);
+            // (The rim's outer skirt eased to nothing by the cell's reach, r 1.4: cut there, an old crater's skirt left a
+            //  faint hard ring round it — the critics, far off.)
+            float dH = (wall - 0.6 * sharp * e * ge * (1.0 - smoothstep(1.15, 1.4, r))) * mix(0.3, 1.0, age);
             g2 += dH * v / max(d, 1e-4);
             fl += smoothstep(0.85, 0.5, r) * (1.0 - age);
             // Fresh ones' bright splash: soft off the rim, thinning outward, broken into rays.
+            // (The rays only from a little out past the rim, faded in: broken right at the rim they read as a cog's teeth.)
             if (age > 0.82 && r > 0.9) {
-              float a = atan(v.y, v.x) * 1.59 + h.y * 7.0;
-              ej += smoothstep(0.95, 1.06, r) * (1.0 / (r * r * r)) * (0.35 + 0.65 * smoothstep(0.25, 0.85, abs(fract(a) * 2.0 - 1.0)));
+              float a = atan(v.y, v.x) * 1.5915 + h.y * 7.0;
+              float ray = 0.35 + 0.65 * smoothstep(0.25, 0.85, abs(fract(a) * 2.0 - 1.0));
+              ej += smoothstep(0.95, 1.06, r) * (1.0 / (r * r * r)) * mix(1.0, ray, smoothstep(1.06, 1.3, r));
             }
           }
           return vec4(g2, ej, fl);
@@ -223,7 +234,61 @@ export const MOON_GLSL = /* glsl */ `
           // (Its grain darkens and lightens the ground a little; and a little darker overall up close: lit full, the
           //  grey highlands read as plastic.)
           alb *= 1.0 + rough;
-          return alb * (lit * 1.25 + 0.004);
+          // (A little fill — its world's light off the dark side and the shadows, planetshine: at 0.004 the shadows were
+          //  ink, flat black blots with no shape in them — the critics.)
+          return alb * (lit * 1.25 + 0.011);
+        }
+`
+
+/** GLSL: a moon's relief — moonHeight(n, k, spc, relief) in moon radii at the surface direction n: the same craters as
+ *  moonFace (same cells, same hash, same density over the seas) as heights, so the shading's slopes and the ground's shape
+ *  agree; each scale only where it spans several of the mesh's vertices (spc: their spacing, radii). The biggest bowls
+ *  are shallower than their shading's slopes say (`relief`: the cell size, radii, from which they're scaled down — a
+ *  650 km basin is a few km deep, not thirty). Needs MOON_GLSL. */
+export const MOON_H_GLSL = /* glsl */ `
+        float mo_craterH(vec2 p, float dens) {
+          vec2 i = floor(p), f = fract(p), o = step(0.5, f) - 1.0;
+          float hs = 0.0;
+          for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
+            vec2 g = o + vec2(float(x), float(y));
+            vec4 h = mo_h4(i + g);
+            if (h.z > dens) continue;
+            float rr = 0.08 + 0.22 * h.x * h.x;
+            vec2 v = f - g - (0.25 + 0.5 * fract(h.yx * 7.13 + h.w));
+            float r = length(v) / rr;
+            if (r > 1.4) continue;
+            float age = h.w, sharp = mix(7.0, 18.0, age), e = r - 1.0;
+            // (The bowl rising through the wall to the rim — the integral of moonFace's wall slope — and the rim's crest,
+            //  gone by the cell's reach.)
+            float H = -0.64 * (1.0 - smoothstep(0.42, 1.0, r)) + 0.3 * exp(-e * e * sharp) * (1.0 - smoothstep(1.15, 1.4, r));
+            hs += H * rr * mix(0.3, 1.0, age);
+          }
+          return hs;
+        }
+        float moonHeight(vec3 n, vec4 k, float spc, float relief) {
+          int kind = int(k.x + 0.5);
+          float sd = k.y;
+          float sea0 = kind == 0 || kind == 3 ? smoothstep(0.5, 0.64, mo_tri(n, 2.2, sd) * 0.75 + mo_tri(n, 7.0, sd + 2.0) * 0.25) : 0.0;
+          float dens = kind == 0 ? 0.8 : kind == 3 ? 0.65 : kind == 2 ? 0.18 : 0.1;
+          vec3 w = abs(n); w *= w; w *= w; w *= w; w /= (w.x + w.y + w.z);
+          float s = 3.0, h = 0.0;
+          for (int l = 0; l < 9; l++) {
+            if (float(l) >= uMoonLayers) break;
+            float fd = smoothstep(4.0, 9.0, (1.0 / s) / spc);
+            if (fd <= 0.0) break;
+            float dl = dens * (l == 0 ? 0.7 : 1.0) * (kind == 1 || kind == 2 ? 1.0 / (1.0 + float(l) * 1.5) : 1.0) * (l >= 2 ? mix(1.0, 0.35, sea0) : 1.0);
+            float o = sd + float(l) * 11.0, c = 0.0;
+            if (w.x > 0.05) c += mo_craterH(n.yz * s + o, dl) * w.x;
+            if (w.y > 0.05) c += mo_craterH(n.zx * s + o + 3.3, dl) * w.y;
+            if (w.z > 0.05) c += mo_craterH(n.xy * s + o + 6.6, dl) * w.z;
+            float lk = (l == 0 ? 0.35 : l == 1 ? 0.6 : 1.0) * (kind == 3 && l >= 4 ? 0.5 : 1.0);
+            h += c * 0.4 / s * lk * clamp(relief * s, 0.08, 1.0) * fd;
+            s *= 3.0;
+          }
+          // The seas lie low; the highlands roll in hills a few tens of km across, a km or two high (shape only: their
+          // slopes are gentle enough that the shading doesn't miss them) — so the horizon has mountains on it.
+          float hills = (mo_tri(mo_rot(n, 0.9), 60.0, sd + 91.0) - 0.5) * 0.0015 + (mo_tri(mo_rot(n, 2.1), 230.0, sd + 97.0) - 0.5) * 0.0004 * smoothstep(3.0, 8.0, (1.0 / 230.0) / spc);
+          return h - sea0 * 0.0003 + hills * (1.0 - 0.6 * sea0);
         }
 `
 
@@ -262,3 +327,75 @@ export const MOON_SKY_GLSL = /* glsl */ `
           return acc;
         }
 `
+
+// ── The relief on the CPU (src/main.ts: where the ground is under you — touch, the cruise's floor, the height read out) ──
+// The same sums as MOON_H_GLSL in single precision where the hash needs it (Math.fround), so the craters land where the GPU
+// draws them.
+const F = Math.fround
+const fract = (x: number) => x - Math.floor(x)
+/** mo_h4: the same integer mix, uint32 arithmetic (Math.imul, >>> 0) — bit for bit the GPU's. */
+function h4(px: number, py: number): [number, number, number, number] {
+  let x = px | 0, y = py | 0
+  let z = (x ^ y) >>> 0, w = (x + y) >>> 0
+  x = (Math.imul(x >>> 0, 1664525) + 1013904223) >>> 0; y = (Math.imul(y >>> 0, 1664525) + 1013904223) >>> 0
+  z = (Math.imul(z, 1664525) + 1013904223) >>> 0; w = (Math.imul(w, 1664525) + 1013904223) >>> 0
+  x = (x + Math.imul(y, w)) >>> 0; y = (y + Math.imul(z, x)) >>> 0; z = (z + Math.imul(x, y)) >>> 0; w = (w + Math.imul(y, z)) >>> 0
+  x = (x ^ (x >>> 16)) >>> 0; y = (y ^ (y >>> 16)) >>> 0; z = (z ^ (z >>> 16)) >>> 0; w = (w ^ (w >>> 16)) >>> 0
+  x = (x + Math.imul(y, w)) >>> 0; y = (y + Math.imul(z, x)) >>> 0; z = (z + Math.imul(x, y)) >>> 0; w = (w + Math.imul(y, z)) >>> 0
+  const k = 1 / 16777216
+  return [(x >>> 8) * k, (y >>> 8) * k, (z >>> 8) * k, (w >>> 8) * k]
+}
+function triJS(nx: number, ny: number, nz: number, s: number, o: number): number {
+  let wx = Math.abs(nx), wy = Math.abs(ny), wz = Math.abs(nz); const ws = wx + wy + wz; wx /= ws; wy /= ws; wz /= ws
+  const v = fbmTJS(ny * s + o, nz * s + o) * wx + fbmTJS(nz * s + o * 1.7, nx * s + o * 1.7) * wy + fbmTJS(nx * s + o * 2.3, ny * s + o * 2.3) * wz
+  return Math.min(1, Math.max(0, (v - 0.5) * 1.9 + 0.5))
+}
+const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+function craterHJS(px: number, py: number, dens: number): number {
+  const ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy, ox = fx >= 0.5 ? 0 : -1, oy = fy >= 0.5 ? 0 : -1
+  let hs = 0
+  for (let y = 0; y <= 1; y++) for (let x = 0; x <= 1; x++) {
+    const gx = ox + x, gy = oy + y
+    const h = h4(ix + gx, iy + gy)
+    if (h[2] > dens) continue
+    const rr = 0.08 + 0.22 * h[0] * h[0]
+    const vx = fx - gx - (0.25 + 0.5 * fract(h[1] * 7.13 + h[3])), vy = fy - gy - (0.25 + 0.5 * fract(h[0] * 7.13 + h[3]))
+    const r = Math.hypot(vx, vy) / rr
+    if (r > 1.4) continue
+    const age = h[3], sharp = 7 + 11 * age, e = r - 1
+    const H = -0.64 * (1 - sstep(0.42, 1.0, r)) + 0.3 * Math.exp(-e * e * sharp) * (1 - sstep(1.15, 1.4, r))
+    hs += H * rr * (0.3 + 0.7 * age)
+  }
+  return hs
+}
+/** A moon's relief at the surface direction n (unit), in metres — MOON_H_GLSL's, with every scale down to `minCell` m. */
+export function moonHeightJS(m: MoonDef, n: THREE.Vector3, layers: number, relief: number, minCell = 300): number {
+  const kind = m.kind, sd = m.seed, nx = n.x, ny = n.y, nz = n.z
+  const sea0 = kind === 0 || kind === 3 ? sstep(0.5, 0.64, triJS(nx, ny, nz, 2.2, sd) * 0.75 + triJS(nx, ny, nz, 7.0, sd + 2) * 0.25) : 0
+  const dens = kind === 0 ? 0.8 : kind === 3 ? 0.65 : kind === 2 ? 0.18 : 0.1
+  let wx = Math.abs(nx), wy = Math.abs(ny), wz = Math.abs(nz)
+  wx = wx ** 8; wy = wy ** 8; wz = wz ** 8; const ws = wx + wy + wz; wx /= ws; wy /= ws; wz /= ws
+  let s = 3, h = 0
+  for (let l = 0; l < 9 && l < layers; l++) {
+    if (m.r / s < minCell) break
+    const dl = dens * (l === 0 ? 0.7 : 1) * (kind === 1 || kind === 2 ? 1 / (1 + l * 1.5) : 1) * (l >= 2 ? 1 - 0.65 * sea0 : 1)
+    const o = sd + l * 11
+    let c = 0
+    // (The GPU's float32 products for the cell coordinates: the cells must be the same ones.)
+    if (wx > 0.05) c += craterHJS(F(F(ny * s) + o), F(F(nz * s) + o), dl) * wx
+    if (wy > 0.05) c += craterHJS(F(F(F(nz * s) + o) + F(3.3)), F(F(F(nx * s) + o) + F(3.3)), dl) * wy
+    if (wz > 0.05) c += craterHJS(F(F(F(nx * s) + o) + F(6.6)), F(F(F(ny * s) + o) + F(6.6)), dl) * wz
+    const lk = (l === 0 ? 0.35 : l === 1 ? 0.6 : 1) * (kind === 3 && l >= 4 ? 0.5 : 1)
+    h += (c * 0.4) / s * lk * Math.min(1, Math.max(0.08, relief * s))
+    s *= 3
+  }
+  const n1 = rotJS(nx, ny, nz, 0.9), n2 = rotJS(nx, ny, nz, 2.1)
+  const hills = (triJS(n1[0], n1[1], n1[2], 60, sd + 91) - 0.5) * 0.0015 + (m.r / 230 >= minCell ? (triJS(n2[0], n2[1], n2[2], 230, sd + 97) - 0.5) * 0.0004 : 0)
+  return (h - sea0 * 0.0003 + hills * (1 - 0.6 * sea0)) * m.r
+}
+/** mo_rot: a fixed turn of the sphere by k. */
+function rotJS(x: number, y: number, z: number, k: number): [number, number, number] {
+  const c = Math.cos(k), s = Math.sin(k), c2 = Math.cos(k * 1.7), s2 = Math.sin(k * 1.7)
+  const rx = c * x - s * z, ry = y, rz = s * x + c * z
+  return [rx, c2 * ry - s2 * rz, s2 * ry + c2 * rz]
+}
