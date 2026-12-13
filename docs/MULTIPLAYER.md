@@ -50,6 +50,13 @@ together with zero setup: no codes, no installs.
   reset, swap request and frame), `TAGS=1` (friend tag state), `BASE=https://192.168.31.40:4418 REAL=1` (the HTTPS LAN
   copy on the public relays: card → joined 1.0 s, identical results, race 2).
 - `mpshots.mjs <dir>` — the 16 screens of the flow for a UI critic (points seeded, a chat line, GET READY).
+- `vmparty.mjs` — TWO REAL MACHINES (2026-12-14): Chrome on the Mac hosts, Edge on the Windows 11 VM (UTM, its own NAT
+  10.0.2.15, same public IP, clock 13 h off) joins over the public relays, driven over CDP through an SSH tunnel
+  (Edge started on the VM's desktop by ~/VMs/tidewall-vm/desk.sh with --remote-debugging-port=9222). Card 0.2–0.3 s
+  after HOST, joined ~1 s later, direct WebRTC over IPv6 (1 ms), GO skew 0.003 s, 0–41 m apart at Mach 6, chat both
+  ways. With the VM on SwiftShader at 3.8 frames/s: GO skew 0.078 s, clock ≤ 0.23 s behind, identical results.
+  Found and fixed: END PARTY didn't end the party; a guest's LEAVE self-hosted; no-WebGL ran behind a white screen.
+- `mpend.mjs` — END PARTY tells guests and nobody hosts on; a guest's LEAVE leaves the host's party as it was.
 - `bots.html` + `mpload.mjs` (`N=24`) — 24 bot guests in formation in view: all live; host frame 3.05 ms vs 2.4–3.0
   alone (HIGH, 1280×720), ~14 draws a ship.
 - `mpload.mjs` (`N=63`, the full 64) — all 63 bots in within 8 s, all live through the race, 33–34 within 400 m of the
