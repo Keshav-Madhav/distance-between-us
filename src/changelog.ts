@@ -24,6 +24,7 @@ export const CHANGELOG: ChangeEntry[] = [
       'A jump drive: put a world under your nose in the star system and press J.',
       'Thrusters reworked: longer the faster you go, lighting your ship in their colour. Moons have real relief up close, the comet’s tail is smooth, and you can get closer to the star (watch for flares).',
       'Every ship rebuilt cleaner: holes closed, floating parts fixed, race numbers where you can read them.',
+      'Plants and rocks redrawn: RED MESA\u2019s scrub, tumbleweeds and stones, VERDANT\u2019s pines and broadleaves, the bushes, MONSOON\u2019s crowns, CINDER\u2019s burnt snags and vents, POLAR SHELF\u2019s drifts, ice chips and its snowman — better looking and lighter to draw.',
       'Lighter to load and to run: about a megabyte less to download on the first visit, CINDER and YAKOU much lighter on modest graphics, and AUTO quality steps back up after a slow session.',
     ],
   },
