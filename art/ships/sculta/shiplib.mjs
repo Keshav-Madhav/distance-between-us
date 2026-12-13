@@ -1,0 +1,207 @@
+// Ship-building helpers that EMIT Sculta-Pipe code (art/ships/lib.py, ported). Everything is modelled in
+// the GAME frame (x right, y up, z forward, nose +z) and each part ends in `| G()` = rot(90,0,0), which
+// maps it to Sculta's Z-up frame; Sculta's glTF export maps Z-up back to Y-up, so the GLB comes out in
+// the game frame exactly like the Blender export (lib.py's G() + export_yup).
+//
+// Sculta facts this works around (sculta 0.4.6):
+//  * loft() resamples every section uniformly by arc length (segs points, starting at the first point),
+//    so a creased section keeps only corners that land on a sample. A section that is symmetric in arc
+//    length (a "lens": one half + its mirror) keeps its two end corners exactly. The chined hulls are
+//    built as two lenses (upper half + mirror, lower half + mirror) each intersected with the half-space
+//    above / below the chine line (an extrude2d whose edge runs exactly through the chine vertices).
+//  * Every primitive is a closed solid (no open surfaces): open lathes become closed meridians.
+//  * sheet() keeps every point exactly (but is a thin two-sided shell): used where a section has many
+//    creases (the gondola).
+import fs from 'node:fs'
+
+export const D = 180 / Math.PI
+export const f = (v) => { const s = (+v).toFixed(5).replace(/0+$/, '').replace(/\.$/, ''); return s === '-0' ? '0' : s }
+export const P2 = (p) => `(${f(p[0])}, ${f(p[1])})`
+export const P3 = (p) => `(${f(p[0])}, ${f(p[1])}, ${f(p[2])})`
+const list = (items, per = 6, ind = '    ') => {
+  const rows = []
+  for (let i = 0; i < items.length; i += per) rows.push(items.slice(i, i + per).join(', '))
+  return rows.length <= 1 ? `[${rows[0] ?? ''}]` : `[\n${rows.map((r) => ind + r).join(',\n')}\n${ind.slice(2)}]`
+}
+
+/** Fritsch–Carlson monotone cubic through (xs, ys) — exact port of lib.py _mono_cubic. */
+export function monoCubic(xs, ys) {
+  const n = xs.length
+  const d = []; for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]))
+  const m = [d[0]]; for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2); m.push(d[n - 2])
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = m[i + 1] = 0; continue }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b
+    if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i] }
+  }
+  return (x) => {
+    let i = 0
+    while (i < n - 2 && x > xs[i + 1]) i++
+    const h = xs[i + 1] - xs[i], u = (x - xs[i]) / h
+    const h00 = 2 * u ** 3 - 3 * u ** 2 + 1, h10 = u ** 3 - 2 * u ** 2 + u, h01 = -2 * u ** 3 + 3 * u ** 2, h11 = u ** 3 - u ** 2
+    return h00 * ys[i] + h10 * h * m[i] + h01 * ys[i + 1] + h11 * h * m[i + 1]
+  }
+}
+
+/** Per-parameter monotone cubics along z through station tuples (z, p1, p2, ...) (as lib.py does). */
+export function stationFns(stations) {
+  const rs = [...stations].sort((a, b) => a[0] - b[0]), zs = rs.map((r) => r[0])
+  const fs = []; for (let k = 1; k < rs[0].length; k++) fs.push(monoCubic(zs, rs.map((r) => r[k])))
+  return { z0: zs[0], z1: zs[zs.length - 1], at: (z) => fs.map((F) => F(z)) }
+}
+
+/** Blender's ring positions: lib.py samples steps+1 rings, cosine-spaced between the end stations. */
+export const cosSteps = (z0, z1, steps) => { const o = []; for (let i = 0; i <= steps; i++) o.push(z0 + (z1 - z0) * (0.5 - 0.5 * Math.cos(Math.PI * i / steps))); return o }
+
+/** Decimate the Blender rings: keep as few of lib.py's own ring positions (`steps`) as hold the
+ * piecewise-linear loft within `tol` (m) of the OLD mesh (which is piecewise linear through all of them,
+ * so checking at the dropped rings is exact). sec(z) -> array of 2D section points. Returns z ascending. */
+export function adaptiveZ(z0, z1, sec, tol, steps) {
+  const zs = cosSteps(z0, z1, steps)
+  const S = zs.map(sec)
+  const err = (i, j, k) => { const u = (zs[k] - zs[i]) / (zs[j] - zs[i]); let e = 0; S[k].forEach((p, q) => { const a = S[i][q], b = S[j][q]; e = Math.max(e, Math.hypot(a[0] + (b[0] - a[0]) * u - p[0], a[1] + (b[1] - a[1]) * u - p[1])) }); return e }
+  const keep = new Set([0, steps])
+  const split = (i, j) => { let worst = -1, wk = -1; for (let k = i + 1; k < j; k++) { const e = err(i, j, k); if (e > worst) { worst = e; wk = k } } if (worst > tol) { keep.add(wk); split(i, wk); split(wk, j) } }
+  split(0, steps)
+  return [...keep].sort((a, b) => a - b).map((i) => zs[i])
+}
+
+/** Superellipse ring points (lib.py ring_loft's section), `around` samples, starting at +x. */
+export function superellipse(cx, cy, rx, ryt, ryb, n, around) {
+  const e = 2 / n, out = []
+  for (let j = 0; j < around; j++) {
+    const th = 2 * Math.PI * j / around, c = Math.cos(th), s = Math.sin(th)
+    out.push([cx + rx * Math.sign(c) * Math.abs(c) ** e, cy + (s >= 0 ? ryt : ryb) * Math.sign(s) * Math.abs(s) ** e])
+  }
+  return out
+}
+
+/** A smooth superellipse loft (lib.py smooth_loft): rings (z, cx, cy, rx, ryt, ryb, n). Each section is
+ * Blender's own ring (`around` points). Sculta resamples it to `segs` points uniformly by arc length, which
+ * starves the tight ends of a flat section; so the loft is built in a space scaled to make the sections
+ * roughly round (there arc-length ≈ angle-uniform, like Blender's rings) and scaled back afterwards. */
+export function smoothLoft(rings, { around, steps, segs, tol = 0.0025 }) {
+  const F = stationFns(rings)
+  const sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, around) }
+  const zs = adaptiveZ(F.z0, F.z1, sec, tol, steps)
+  const sx = Math.max(...rings.map((r) => r[3])), sy = Math.max(...rings.map((r) => Math.max(r[4], r[5])))
+  return { zs, expr: `loft(${list(zs.map((z) => `(${f(z)}, ${list(sec(z).map(([x, y]) => P2([x / sx, y / sy])), 64)})`), 1)}, segs=${segs}) | scale(${f(sx)}, ${f(sy)}, 1)` }
+}
+
+const r5 = (v) => Math.round(v * 1e5) / 1e5
+
+/** A loft split at its "chine" (the section's side points, both at y = cy): each half is lofted as a lens
+ * (the half + its mirror about y = cy, so the arc-length resampling keeps both side points exactly) and cut
+ * by the half-space above/below the chine line (an extrude2d through exactly those points).
+ * F.at(z) -> [cx, cy, ...]; halves(z) -> { up, lo }: real points from the right side point to the left one,
+ * over the top / under the bottom. `segs` = points per lens (half of them on the visible half).
+ * Returns { zs, defs, upper, lower } (Sculta expressions in the game frame). */
+export function splitLoft(name, F, zs, halves, segs) {
+  const sg = typeof segs === 'number' ? { up: segs, lo: segs } : segs
+  // (Rounded to the printed 5 decimals BEFORE mirroring, so the two halves of a lens stay exactly equal.)
+  const lens = (key) => (z) => {
+    const cyR = r5(F.at(z)[1]), h = halves(z)[key].map(([x, y], i, a) => [r5(x), i === 0 || i === a.length - 1 ? cyR : r5(y)])
+    const inner = h.slice(1, -1), mir = inner.map(([x, y]) => [x, r5(2 * cyR - y)])
+    // CCW: the upper lens runs over the real top then back under its mirror; the lower lens over the mirror
+    // of the bottom then back along the real bottom.
+    return key === 'up' ? [...h, ...mir.reverse()] : [h[0], ...mir, h[h.length - 1], ...inner.reverse()]
+  }
+  // Lofted in a space stretched in y by a power of two (so the resampled points spread like the section's own,
+  // and the chine heights survive the stretch and the scale back bit-exactly: ×2^k commutes with binary rounding).
+  const ext = (key) => { let ax = 0, ay = 0; for (const z of zs) { const cy = F.at(z)[1]; for (const [x, y] of halves(z)[key]) { ax = Math.max(ax, Math.abs(x - F.at(z)[0])); ay = Math.max(ay, Math.abs(y - cy)) } } return 2 ** Math.round(Math.log2(ay / ax)) }
+  const loft = (L, sy, n) => `loft(${list(zs.map((z) => `(${f(z)}, ${list(L(z).map(([x, y]) => P2([x, y / sy])), 16)})`), 1)}, segs=${n})${sy !== 1 ? ` | scale(1, ${f(sy)}, 1)` : ''}`
+  // Half-spaces: extrude2d in the (−z, y) plane through the chine points, extruded along x.
+  const zA = Math.max(...zs) + 1, zB = Math.min(...zs) - 1
+  const chine = [[zA, r5(F.at(Math.max(...zs))[1])], ...[...zs].reverse().map((z) => [z, r5(F.at(z)[1])]), [zB, r5(F.at(Math.min(...zs))[1])]]
+  const half = (Y) => `extrude2d(${list([...chine.map(([z, y]) => P2([-z, y])), P2([-zB, Y]), P2([-zA, Y])], 8)}, -3, 3) | rot(0, 90, 0)`
+  return {
+    zs,
+    defs: [`_${name}_above = ${half(9)}`, `_${name}_below = ${half(-9)}`],
+    upper: `${loft(lens('up'), ext('up'), sg.up)}\n  | intersect(_${name}_above)`,
+    lower: `${loft(lens('lo'), ext('lo'), sg.lo)}\n  | intersect(_${name}_below)`,
+  }
+}
+
+/** lib.py poly_loft with a chined profile: [(u, v)] in −1..1, (1, 0) first and (−1, 0) at the half-way index;
+ * v>0 scales by t, v<0 by b; stations (z, cx, cy, a, t, b). The chines ((±1, 0)) stay exact. */
+export function chinedLoft(name, stations, profile, { segs = 12, steps, tol = 0.0015 }) {
+  const F = stationFns(stations)
+  const h = profile.findIndex(([u, v]) => u === -1 && v === 0)
+  const P = (z, pts) => { const [cx, cy, a, t, b] = F.at(z); return pts.map(([u, v]) => [cx + u * a, cy + (v >= 0 ? v * t : v * b)]) }
+  const up = profile.slice(0, h + 1), lo = [profile[0], ...profile.slice(h + 1).reverse(), profile[h]]
+  const zs = adaptiveZ(F.z0, F.z1, (z) => P(z, profile), tol, steps)
+  return splitLoft(name, F, zs, (z) => ({ up: P(z, up), lo: P(z, lo) }), segs)
+}
+
+/** lib.py smooth_loft with ryt != ryb, split at the side tips (θ = 0, π) so both stay exact. Each half keeps
+ * Blender's own ring points (`around`, even) and is resampled to segs/2 points. */
+export function smoothSplitLoft(name, rings, { around, steps, segs, tol = 0.0025 }) {
+  const F = stationFns(rings)
+  const sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, around) }
+  const zs = adaptiveZ(F.z0, F.z1, sec, tol, steps), m = around / 2
+  return splitLoft(name, F, zs, (z) => { const s = sec(z); return { up: s.slice(0, m + 1), lo: [s[0], ...s.slice(m + 1).reverse(), s[m]] } }, segs)
+}
+
+/** Constant-section polygon swept along a mono-cubic path through knots (z, cx, cy): exact profile.
+ * profile [(u, v)] scaled by (a across x, s up y). */
+export function sweepAlong(knots, profile, a, s, { steps, tol = 0.001 }) {
+  const F = stationFns(knots)
+  const zs = adaptiveZ(F.z0, F.z1, (z) => { const [cx, cy] = F.at(z); return [[cx, cy]] }, tol, steps)
+  const path = zs.map((z) => { const [cx, cy] = F.at(z); return [cx, cy, z] })
+  // sweep() maps profile (p, q) to (local y, −local x) for a path along +z.
+  const prof = profile.map(([u, v]) => [v * s, -u * a])
+  return { zs, expr: `sweep(${list(prof.map(P2), 8)}, ${list(path.map(P3), 4)})` }
+}
+
+/** Revolve about the game z axis through (cx, cy): profile [(z, r)] (lib.py lathe order) -> Sculta (r, z). */
+export const revolve = (profile, segs, cx = 0, cy = 0) => `revolve(${list(profile.map(([z, r]) => P2([r, z])), 8)}, segs=${segs})${cx || cy ? ` | move(${f(cx)}, ${f(cy)}, 0)` : ''}`
+
+/** A ring around the game z axis with a closed meridian [(z, r)] (first point repeated to close). */
+export const ringMeridian = (mer, segs, cx = 0, cy = 0) => revolve([...mer, mer[0]], segs, cx, cy)
+
+/** lib.py ring(): a torus (major r, minor thick, `minor` sides) as a closed-meridian ring. */
+export function torusRing(R, thick, z, segs, minor = 5, cx = 0, cy = 0) {
+  const mer = []; for (let i = 0; i < minor; i++) { const a = 2 * Math.PI * i / minor; mer.push([z + thick * Math.sin(a), R + thick * Math.cos(a)]) }
+  return ringMeridian(mer, segs, cx, cy)
+}
+
+/** lib.py plate(): an extruded outline; axis 'x': (u, v) = (z, y) at x = at; axis 'y': (u, v) = (x, z) at y = at. */
+export function plate(outline, thick, axis, at, bevel) {
+  const bev = bevel ? ` | bevel("sharp:30", ${f(bevel)})` : ''
+  if (axis === 'x') return `extrude2d(${list(outline.map(([u, v]) => P2([-u, v])), 8)}, ${f(at - thick / 2)}, ${f(at + thick / 2)})${bev} | rot(0, 90, 0)`
+  return `extrude2d(${list(outline.map(([u, v]) => P2([u, -v])), 8)}, ${f(at - thick / 2)}, ${f(at + thick / 2)})${bev} | rot(-90, 0, 0)`
+}
+
+/** Game-frame rotation as lib.py place()/box() apply it (Blender XYZ euler of (rx, −rz, ry)):
+ * R = Ry(ry)·Rz(rz)·Rx(rx), i.e. x first, then z, then y. */
+export function rotGame(rx, ry, rz) {
+  const ops = []
+  if (rx) ops.push(`rot(${f(rx * D)}, 0, 0)`)
+  if (rz) ops.push(`rot(0, 0, ${f(rz * D)})`)
+  if (ry) ops.push(`rot(0, ${f(ry * D)}, 0)`)
+  return ops.map((o) => ` | ${o}`).join('')
+}
+
+export function writeIfChanged(path, text) { if (!fs.existsSync(path) || fs.readFileSync(path, 'utf8') !== text) fs.writeFileSync(path, text) }
+
+// ── v2 helpers ───────────────────────────────────────────────────────────────────────────────────
+
+/** An exact loft as a thin two-sided sheet (sheet() keeps every point; a loft would resample them).
+ * sec(z) -> 2D section points (closed), zs ascending. Outer surface sits t/2 outside the points. */
+export const sheetLoft = (sec, zs, t = 0.003) =>
+  `sheet([\n  ${[...zs].reverse().map((z) => `[${sec(z).map(([x, y]) => P3([x, y, z])).join(', ')}]`).join(',\n  ')}], t=${f(t)}, wrap_u=true)`
+
+/** A thin cap plate closing a sheet loft's open end (section at z, thickness t centred on z). */
+export const capPlate = (pts, z, t = 0.003) => `extrude2d([${pts.map(P2).join(', ')}], ${f(z - t / 2)}, ${f(z + t / 2)})`
+
+/** lib.py plate() with its BEVEL emulated: the rims (face-to-side edges) rounded in `segs` steps; the
+ * outline corners stay sharp (Sculta rounds only prism rims). axis 'x': (u, v) = (z, y); 'y': (u, v) = (x, z). */
+export function plateRound(outline, thick, axis, at, w, segs = 3) {
+  const bev = ` | bevel(outer_rim, ${f(w)}, segs=${segs})`
+  if (axis === 'x') return `extrude2d(${list(outline.map(([u, v]) => P2([-u, v])), 8)}, ${f(at - thick / 2)}, ${f(at + thick / 2)})${bev} | rot(0, 90, 0)`
+  return `extrude2d(${list(outline.map(([u, v]) => P2([u, -v])), 8)}, ${f(at - thick / 2)}, ${f(at + thick / 2)})${bev} | rot(-90, 0, 0)`
+}
+
+/** Sweep a 2D profile, given in the section plane as real (dx, dy) offsets, along a 3D path running
+ * roughly along +z (sweep() maps its profile (p, q) to (local y, −local x) for such a path). */
+export const sweepXY = (profXY, path) => `sweep(${list(profXY.map(([dx, dy]) => P2([dy, -dx])), 8)}, ${list(path.map(P3), 4)})`
