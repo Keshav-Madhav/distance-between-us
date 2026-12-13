@@ -3357,7 +3357,9 @@ function hintsHtml(): string {
   const k = hintsKey, pad = input.usingPad
   const base = k === 'race' ? (pad ? HINTS.racePad : HINTS.race) : k === 'hunt' ? (pad ? HINTS.huntPad : HINTS.hunt) : k === 'orbit' ? (pad ? HINTS.orbitPad : HINTS.orbit) : HINTS[k]
   // (In a LAN party: the quick-chat keys, which nothing else on screen tells you.)
-  if (!(net && party?.lobby && base)) return base
+  // (On the lobby alone: the card is built as a mode starts, before the party's race state is set — a dogfight's card
+  //  showed the solo R row and no quick chat.)
+  if (!(party?.lobby && base)) return base
   // (The dogfight respawns you itself: R's row said "the next one" to no purpose — the UI critic.)
   const b2 = party.lobby.mode === 'hunt' ? base.replace(/<div><b>[RY]<\/b>CRAFT LOST: LAUNCH THE NEXT<\/div>/, '<div><b>SHOT DOWN</b>BACK IN 3 S IN A NEW CRAFT</div>') : base
   return b2 + rows([pad ? '<b>D-PAD</b>QUICK CHAT · ▲ GG · ▶ NICE ONE · ▼ WAIT UP · ◀ CATCH ME' : '<b>1 2 3 4</b>QUICK CHAT · GG · NICE ONE · WAIT UP · CATCH ME'])

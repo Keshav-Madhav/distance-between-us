@@ -37,6 +37,7 @@ console.log(T(), "B's marker for A just after the kill:", await B.evaluate(`(() 
 await A.waitForTimeout(1800)
 const after = await Promise.all([A, B].map((p) => p.evaluate(`({ hull: ${G}.flight.hull, board: document.getElementById('pvpb').textContent })`)))
 console.log(T(), `A's hull ${hull0} → ${after[0].hull.toFixed(1)}`)
+console.log(T(), "B's controls card ends:", await B.evaluate(`(() => { const f = [...document.querySelectorAll('iframe')].find((x) => x.style.opacity === '1'); const d = f ? f.contentDocument : document; return d.getElementById('hints').textContent.slice(-90) })()`))
 console.log(T(), 'board on A:', after[0].board); console.log(T(), 'board on B:', after[1].board)
 // B fires a missile at A (as a real launch would announce it): A should see it coming (smoke) — no errors either side.
 await B.evaluate(`(() => { const g = ${G}, P = g.party(), n = g.netObj(), o = g.raceObj().racers.find((r) => r.pilot), ws = g.worldShift ?? { x: 0, y: 0 }; const a = o.p.pos; P.sendEvent({ k: 'msl', race: n.race, s: n.mySlot, to: o.gridSlot, p: [a.x - 900 - ws.x, a.y, a.z - ws.y, 1500, 0, 0] }) })()`)
