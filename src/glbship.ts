@@ -78,7 +78,7 @@ export function parseShipGlb(model: number, buf: ArrayBuffer): ModelArrays {
   const num = H('number', [1.5, 0.8, 0])
   return {
     model, hi, lo: hi.map(([k, p, n]) => [k, p.slice(), n.slice()]),
-    spec: { nozzles: nz.map((q) => [q[0], q[1]] as [number, number]), nozzleZ: nz[1][2], nozzleR: [0, 1, 2].map((i) => hookVal.get(`nozzle_${i}`) ?? 1), wingtip: H('wingtip', [3, 0.6, -3]), number: { pos: num, rotY: Math.PI / 2, tilt: 0, size: hookVal.get('number') ?? 0.8 } },
+    spec: { nozzles: nz.map((q) => [q[0], q[1]] as [number, number]), nozzleZ: nz[1][2], nozzleR: [0, 1, 2].map((i) => hookVal.get(`nozzle_${i}`) ?? 1), wingtip: H('wingtip', [3, 0.6, -3]), number: { pos: num, rotY: Math.PI / 2, tilt: ((hookVal.get('numtilt') ?? 0) * Math.PI) / 180, size: hookVal.get('number') ?? 0.8 } },
   }
 }
 
