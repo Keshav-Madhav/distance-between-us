@@ -14,7 +14,8 @@ const ctx = await b.newContext({ viewport: { width: W, height: H }, deviceScaleF
 const p = await ctx.newPage()
 await p.addInitScript((T) => { window.__T = T }, process.env.T ?? '8')
 await p.addInitScript(() => { const raf = window.requestAnimationFrame.bind(window); window.__freeze = false; window.requestAnimationFrame = (cb) => window.__freeze ? 0 : raf(cb) })
-await p.goto(`http://localhost:${port}/?course=${c}&q=${Q}&fixed=1`)
+// (EXTRA='nonet' etc.: more URL parameters — the party's discovery runs unless nonet is given.)
+await p.goto(`http://localhost:${port}/?course=${c}&q=${Q}&fixed=1${process.env.EXTRA ? '&' + process.env.EXTRA : ''}`)
 await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 })
 await p.evaluate(async () => { const g = window.__g; g.start(); g.skipCountdown(); g.autopilot(true); g.hold(true); g.fastSim(+(window.__T ?? 8)); g.snapCam(); g.hold(false); await new Promise((r) => setTimeout(r, 2500)); g.hold(true); await new Promise((r) => setTimeout(r, 300)); window.__freeze = true })
 // GPU time per frame from timer queries (EXT_disjoint_timer_query_webgl2), median of 40 frames after a
