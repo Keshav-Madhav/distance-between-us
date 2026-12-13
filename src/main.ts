@@ -2229,6 +2229,25 @@ const shadowMesh = new THREE.InstancedMesh(
 shadowMesh.frustumCulled = false
 shadowMesh.renderOrder = 1
 scene.add(shadowMesh)
+/** The rivals' thrusters' light on the ground behind them, in each one's flame colour (yours is the ground shader's own
+ *  glow): one additive draw for the field — no scene lights. */
+const engGlow = new THREE.InstancedMesh(
+  new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    vertexShader: 'varying vec2 vUv; varying vec3 vC; void main(){ vUv = uv; vC = instanceColor; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }',
+    // (Brightest just behind the nozzles, falling off along the plume and to the sides.)
+    fragmentShader: 'varying vec2 vUv; varying vec3 vC; void main(){ vec2 p = vUv * 2.0 - 1.0; float a = exp(-p.x * p.x * 4.0) * exp(-(p.y + 0.55) * (p.y + 0.55) * 2.2) * (1.0 - smoothstep(0.7, 1.0, abs(p.y))) * (1.0 - smoothstep(0.75, 1.0, abs(p.x))); gl_FragColor = vec4(vC * a, 1.0); }',
+  }),
+  race.racers.length + FIELD_EXTRA,
+)
+engGlow.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((race.racers.length + FIELD_EXTRA) * 3), 3)
+engGlow.frustumCulled = false
+engGlow.renderOrder = 1
+scene.add(engGlow)
+const _egC = new THREE.Color(), _egC2 = new THREE.Color(), _egD = new THREE.Vector3()
 const shadowM = new THREE.Matrix4()
 const shadowQ = new THREE.Quaternion()
 const shadowS = new THREE.Vector3()
@@ -6819,6 +6838,9 @@ function ambN(per60: number, dt: number): number {
   return n
 }
 const flameS = new WeakMap<Player, number>()
+/** Each ship's nose last frame (world): its turn sweeps its plumes' far ends back (Craft.setFlames). */
+const flameFwd = new WeakMap<Player, THREE.Vector3>()
+const _ff = new THREE.Vector3(), _fx = new THREE.Vector3(), _fy = new THREE.Vector3(), _engC = new THREE.Color()
 let machDim = false
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (The weather in the air round you — rain, snow, pollen, embers — stays down in the air.)
@@ -6931,7 +6953,21 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   let boost = p.boost
   if (!isMe && race.isAir) { const b0 = flameS.get(p) ?? boost; boost = b0 + (boost - b0) * (1 - Math.exp(-dt * (boost > b0 ? 12 : 3))); flameS.set(p, boost) }
   if (parked) boost = 0
-  craft.setFlames(throttle, boost, time + (isMe ? 0 : p.pos.x * 0.01))
+  // (The turn: the nose's swing since last frame in the ship's own axes, as a rate — the plume trails toward the inside of
+  //  the turn, where the ship came from — and only on the move.)
+  let lagX = 0, lagY = 0
+  {
+    const e = craft.body.matrixWorld.elements
+    _ff.set(e[8], e[9], e[10]).normalize(); _fx.set(e[0], e[1], e[2]).normalize(); _fy.set(e[4], e[5], e[6]).normalize()
+    const pf = flameFwd.get(p)
+    if (pf && dt > 1e-4) {
+      const k = (0.07 / dt) * THREE.MathUtils.smoothstep(p.speed, 40, 400)
+      lagX = (_ff.dot(_fx) - pf.dot(_fx)) * k; lagY = (_ff.dot(_fy) - pf.dot(_fy)) * k
+    }
+    if (pf) pf.copy(_ff); else flameFwd.set(p, _ff.clone())
+  }
+  // (A rival's own phase: its time is the clock alone now — the old time + x/100 ran its flicker faster the faster it went.)
+  craft.setFlames(throttle, boost, time, IN_SYSTEM && isMe ? Math.min(flight.speed, 3000) : p.speed, lagX, lagY)
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
   if (!isMe) { const rc = rivalCols.get(p); if (rc) craft.setFlameTint(rc, 0.55) }
   else craft.setDriftTint(p.drift >= 2 ? 2 : 1, isMe && p.drift >= 0.9 && !p.burning ? Math.min(1, (p.drift - 0.9) * 4) * (0.75 + 0.25 * Math.sin(time * 30)) : 0)
@@ -7477,6 +7513,31 @@ function frame(now: number): void {
   }
   shadowMesh.count = ns
   shadowMesh.instanceMatrix.needsUpdate = true
+  // The rivals' thruster light on the ground: behind the nozzles, stronger with the throttle and the burner, gone by ~25 m up
+  // and within sight only.
+  let ne = 0
+  if (mode === 'race' && !race.isAir && !IN_SYSTEM) for (const r of race.racers) {
+    if (!r.ai && !r.net) continue
+    const v = visuals.get(r.p)!, c = v.craft
+    if (!c.root.visible || r.p.dead || r.p.crashing) continue
+    const p = c.root.position
+    const g = groundH(p.x, p.z), h = Math.max(0, p.y - g)
+    const k = (1 - THREE.MathUtils.smoothstep(h, 4, 25)) * (1 - THREE.MathUtils.smoothstep(camera.position.distanceToSquared(p), 600 * 600, 900 * 900)) * (0.3 + 0.35 * r.p.throttle + 0.8 * (flameS.get(r.p) ?? r.p.boost))
+    if (k < 0.01) continue
+    _egD.set(Math.sin(v.heading), 0, Math.cos(v.heading))
+    shadowS.set(5.5, 1, 16)
+    shadowQ.setFromAxisAngle(Y_AXIS, v.heading)
+    shadowM.compose(tmp.set(p.x - _egD.x * 9, g + 0.35, p.z - _egD.z * 9), shadowQ, shadowS)
+    engGlow.setMatrixAt(ne, shadowM)
+    c.flameLight(_egC)
+    const rc = rivalCols.get(r.p)
+    if (rc) { const mx = Math.max(rc.r, rc.g, rc.b, 1e-3); _egC.lerp(_egC2.setRGB(rc.r / mx, rc.g / mx, rc.b / mx), 0.3) }
+    engGlow.setColorAt(ne++, _egC.multiplyScalar(0.3 * k))
+  }
+  engGlow.count = ne
+  engGlow.visible = ne > 0
+  engGlow.instanceMatrix.needsUpdate = true
+  if (engGlow.instanceColor) engGlow.instanceColor.needsUpdate = true
   pm('sim')
   renderPos.copy(myCraft.root.position)
   const heading = visuals.get(player)!.heading
@@ -8071,6 +8132,9 @@ function frame(now: number): void {
   G.uShadowK.value = agl
   G.uFwd.value.set(Math.sin(heading), Math.cos(heading))
   G.uBoost.value = myCraft.root.visible ? player.boost : 0
+  // (The light behind the craft in its own flame's colour: amber is the old orange, 1.4 · 0.55 · 0.18.)
+  // (Stronger by day — on sunlit sand at the race camera it didn't show; the night's pool is the same as it was.)
+  { const c = myCraft.flameLight(_engC), dk = 1.4 * (1 + 0.6 * THREE.MathUtils.smoothstep(SUN_DIR[1], 0.05, 0.45)); G.uEngCol.value.set(c.r * dk, c.g * dk, c.b * dk) }
   // (Not in the photo finish: its streaks lie along your heading — from the still camera overhead the ground slid about.)
   G.uSpeed.value = photo.on ? 0 : Math.min(1, player.mach / 6)
 

@@ -7,7 +7,7 @@
 // Flames: one draw for the three outer plumes, one for the cores; length and width set in the shader.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { patchStandard } from './shaders'
+import { NOISE_TEX, patchStandard } from './shaders'
 import { CASTER_LAYER } from './shadow'
 import { buildModelArrays, type ModelArrays } from './shipbuild'
 import { GLB_MODELS, loadShipGlb } from './glbship'
@@ -43,6 +43,9 @@ const FLAME_COLS: [[number, number, number], [number, number, number]][] = [
   [[2.2, 1.4, 2.6], [1.3, 0.3, 2.2]],
   [[2.4, 2.4, 2.4], [1.1, 1.15, 1.4]],
 ]
+/** Each flame's light (its hue, brightest channel 1): on the hull round the nozzles, and on the ground behind (amber is
+ *  the ground's old orange glow exactly, 1.4 · 0.55 · 0.18 — the user liked it). */
+const FLAME_LIGHT: [number, number, number][] = [[1, 0.393, 0.129], [0.3, 0.6, 1], [0.38, 1, 0.42], [0.78, 0.32, 1], [0.92, 0.94, 1]]
 const HOT_COLS: [number, number, number][] = [[1.5, 0.42, 0.1], [0.3, 0.7, 1.8], [0.4, 1.5, 0.4], [1.2, 0.35, 1.6], [1.6, 1.6, 1.7]]
 
 /** Crash damage, in the ship's own space: torn holes where pieces came away (value noise over the hull, cut
@@ -111,6 +114,35 @@ function gonePatch(m: THREE.Material, u: DmgU): void {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aReg;\nuniform float uGone;\nvarying float vTorn;').replace('#include <begin_vertex>', '#include <begin_vertex>' + GONE_VERT)
   }
 }
+
+/** The engines' own light on the hull round them (the user: "have thruster actually give off light in the same color
+ *  as it is"): one point light per ship at its nozzles, in the flame's colour, as strong as the throttle — a uniform of
+ *  this ship's own materials, so every ship has it and no scene light is added (a three light costs every lit pixel of
+ *  the frame, at any range). Lit physically (the material's own diffuse and specular), so the metal nozzle lips catch it. */
+function engPatch(m: THREE.Material, u: EngU): void {
+  const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => 'eng-' + prevKey()
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    Object.assign(sh.uniforms, u)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngP;\nvarying vec3 vEngL;').replace('#include <project_vertex>', '#include <project_vertex>\nvEngL = (modelViewMatrix * vec4(uEngP, 1.0)).xyz - mvPosition.xyz;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngC;\nvarying vec3 vEngL;').replace('#include <lights_fragment_end>', `
+      #if defined( RE_Direct )
+      if (uEngC.r + uEngC.g + uEngC.b > 0.0) {
+        float ed = length(vEngL);
+        if (ed < 7.0) {
+          IncidentLight el;
+          el.direction = vEngL / max(ed, 1e-3);
+          el.color = uEngC * smoothstep(7.0, 2.5, ed) / (1.0 + ed * ed * 0.5);
+          el.visible = true;
+          RE_Direct(el, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+        }
+      }
+      #endif
+      #include <lights_fragment_end>`)
+  }
+}
+type EngU = { uEngP: { value: THREE.Vector3 }; uEngC: { value: THREE.Color } }
 
 /** Liveries drawn on the paint in the ship's own space (x across, y up, z nose-forward). */
 function liveryPatch(m: THREE.MeshPhysicalMaterial, u: { uLiv: { value: number }; uLivC: { value: THREE.Color }; uLivC2: { value: THREE.Color } }): void {
@@ -340,72 +372,132 @@ function numberTexture(text: string, color: string): THREE.Texture {
   return t
 }
 
-function flameMaterial(core: THREE.Color, edge: THREE.Color): THREE.ShaderMaterial {
+/** The exhaust (two draws for all three nozzles: a soft outer sheath, a hot core). Each plume is a tube shaped in the
+ *  vertex shader — a gentle swell off the nozzle, then a taper — stretched by throttle, burner and speed (uLen: "it gets
+ *  longer with speed like it's getting left behind as well as it's pushing more power", the user), its far end swept back
+ *  by the craft's turning (uLag: the plume trails where the ship was). Shading: a white-hot throat, shock diamonds down
+ *  the core under power, the gas flowing back along it (noise carried downstream at a rate set by the speed, not a
+ *  strobe), breaking up toward the tip. (2026-12-13: it was a pair of plain cones, a sin() flicker, the diamonds a sine
+ *  band.) */
+function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, // (additive, alpha left alone: as AdditiveBlending it wrote alpha 1 into BLACK ICE's mirror target and drew a black box there — the art critic, round 3)
     side: THREE.DoubleSide,
+    defines: inner ? { FLAME_CORE: '' } : {},
     uniforms: {
-      uThrottle: { value: 0 }, uBoost: { value: 0 }, uTime: { value: 0 },
-      uLen: { value: 1 }, uWid: { value: 1 }, uNz: { value: NOZZLE_Z },
+      uThrottle: { value: 0 }, uBoost: { value: 0 }, uTime: { value: 0 }, uFlow: { value: 0 },
+      uLen: { value: 1 }, uWid: { value: 1 }, uNz: { value: NOZZLE_Z }, uLag: { value: new THREE.Vector2() },
       uCore: { value: core }, uEdge: { value: edge }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uTintA: { value: 0 },
+      tNoise: { value: NOISE_TEX },
     },
     vertexShader: /* glsl */ `
       attribute vec2 aCenter;
-      uniform float uLen;
-      uniform float uWid;
-      uniform float uNz;
+      attribute float aR;
+      uniform float uLen, uWid, uNz;
+      uniform vec2 uLag;
       varying vec2 vUv;
       varying vec3 vN;
       varying vec3 vV;
+      varying vec3 vAx;
+      varying float vDepth;
       void main() {
         vUv = uv;
-        vec3 p = position;
-        // Length along −z from the nozzle plane; width around each nozzle's own centre.
-        p.z = uNz + (p.z - uNz) * uLen;
-        p.xy = aCenter + (p.xy - aCenter) * uWid;
+        float t = uv.y;
+        vAx = normalize(normalMatrix * vec3(0.0, 0.0, 1.0));
+        // A plume's outline: out a little off the nozzle, then in to a point (a straight cone read as a traffic cone).
+        float prof = pow(1.0 - t, 0.62) * (1.0 + 0.7 * t * (1.0 - t));
+        vec3 p = vec3(aCenter + position.xy * aR * uWid * prof, uNz - t * uLen);
+        // Swept back by the turn: the far end lags where the ship was.
+        p.xy += uLag * t * t * uLen;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        vN = normalize(normalMatrix * normal);
+        // (The tube's normal from its own outline: round, tipped back by the taper.)
+        vec3 n = normalize(vec3(position.xy, aR * uWid * 0.7 / max(uLen, 0.3)));
+        vN = normalize(normalMatrix * n);
         vV = normalize(-mv.xyz);
+        vDepth = -mv.z;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uThrottle, uBoost, uTime;
+      uniform float uThrottle, uBoost, uTime, uFlow, uLen;
+      varying float vDepth;
       uniform vec3 uCore, uEdge, uTint;
       uniform float uTintA;
+      uniform sampler2D tNoise;
       varying vec2 vUv;
       varying vec3 vN;
       varying vec3 vV;
+      varying vec3 vAx;
       void main() {
         float t = vUv.y;
-        float facing = abs(dot(vN, vV));
-        float body = pow(clamp(facing, 0.0, 1.0), 1.5);
-        float fade = pow(clamp(1.0 - t, 0.0, 1.0), 1.6);
-        // A smooth flicker (a per-frame random strobed).
-        float flick = 0.9 + 0.1 * sin(uTime * 53.0 + vUv.x * 6.28) * sin(uTime * 31.0);
-        float diamonds = uBoost * smoothstep(0.7, 1.0, sin(t * 18.0 - uTime * 4.0)) * (1.0 - t) * 0.45;
-        vec3 c = mix(uEdge, uCore, body * (1.0 - t * 0.7)) * (fade * body * 0.9 + diamonds * 0.5);
-        // Drift charge: the flame takes the charge's colour, brighter at the core.
-        c = mix(c, uTint * (fade * body * 1.1 + 0.15 * fade), uTintA);
-        gl_FragColor = vec4(c * flick * (0.3 + 0.7 * uThrottle), 1.0);
+        // How squarely the tube's side faces you — and, looked at from behind (or ahead), down its length: a gas is
+        // brightest where you look through the most of it, so end-on it is a full glowing disc, not a dark-centred ring.
+        float endOn = abs(dot(normalize(vAx), vV));
+        #ifdef FLAME_CORE
+        float facing = max(clamp(abs(dot(vN, vV)), 0.0, 1.0), endOn * endOn * (1.0 - 0.5 * t));
+        #else
+        float facing = max(clamp(abs(dot(vN, vV)), 0.0, 1.0), endOn * endOn * 0.25 * (1.0 - t));
+        #endif
+        // The gas flowing back: noise carried down the plume (uFlow: metres travelled), finer toward the nozzle.
+        // (Round the tube a whole number of the noise's tiles: no seam where its texture coordinate wraps.)
+        float n1 = texture2D(tNoise, vec2(vUv.x, (t * uLen * 0.9 - uFlow) * 0.07)).r;
+        float n2 = texture2D(tNoise, vec2(vUv.x * 2.0 + 0.5, (t * uLen * 2.3 - uFlow * 1.7) * 0.07)).r;
+        float turb = n1 * 0.65 + n2 * 0.35;
+        float power = 0.3 + 0.7 * uThrottle;
+        #ifdef FLAME_CORE
+          // The core: white-hot at the throat, cooling to the flame's colour; shock diamonds under power (spaced ~1.1 m,
+          // drifting a little), gone toward the tip.
+          float body = pow(facing, 1.1);
+          float throat = exp(-t * 9.0);
+          float fade = pow(clamp(1.0 - t, 0.0, 1.0), 1.4);
+          // (Diamonds on the burner only, few and soft, in the first part of the core — at every throttle, every 1.1 m down
+          //  the whole plume, they read as stacked discs: the critic.)
+          float dp = fract(t * uLen / 1.3 - uTime * 0.6);
+          float dia = exp(-(dp - 0.5) * (dp - 0.5) * 40.0) * smoothstep(0.45, 0.05, t) * 0.4 * uBoost;
+          float br = fade * (0.5 + 0.35 * turb) + throat * 0.6 + dia * 0.5;
+          // (White only at the throat and in the axis of the core; its own colour elsewhere — the blue blew out to white.)
+          vec3 c = mix(uEdge, uCore, clamp(throat * 1.1 + dia + (1.0 - t) * 0.15, 0.0, 1.0) * facing) * br * body * 0.62;
+        #else
+          // The sheath: soft at its edges, its gas breaking up toward the tip.
+          float body = pow(facing, 1.8);
+          float fade = pow(clamp(1.0 - t, 0.0, 1.0), 1.6);
+          float brk = smoothstep(0.25 + 0.5 * turb, 1.0, t);
+          float br = fade * (0.4 + 0.7 * turb) * (1.0 - 0.6 * brk) + exp(-t * 10.0) * 0.2;
+          // (Its own colour, saturated: the core carries the white.)
+          vec3 c = mix(uEdge, uCore, clamp(0.1 + (1.0 - t) * 0.3 * body, 0.0, 1.0)) * br * body * 0.6;
+        #endif
+        // A tint: a rival's colour, or the drift charge's, brighter at the core.
+        c = mix(c, uTint * br * body * 1.1, uTintA);
+        // (Faded out within a few metres of the camera: a low view behind a long plume looked along its shell — flat
+        //  see-through sheets across the frame, the critic.)
+        gl_FragColor = vec4(c * power * smoothstep(1.5, 5.0, vDepth), 1.0);
       }`,
   })
 }
 
+/** Unit tubes (radius 1, 12 rings along the length, uv.y 0 at the nozzle → 1 at the tip), one per nozzle: shaped and
+ *  stretched in the vertex shader. */
 function flameGeometry(radius: number, nozzles: [number, number][], nz: number, scale?: number[]): THREE.BufferGeometry {
   const list: THREE.BufferGeometry[] = []
   for (const [i, [x, y]] of nozzles.entries()) {
-    const g = new THREE.ConeGeometry(radius * (scale?.[i] ?? 1), 1, 20, 1, true)
-    g.translate(0, 0.5, 0)
-    g.rotateX(-Math.PI / 2) // base at z = 0, tip at z = −1
-    g.translate(x, y, nz)
-    const n = g.attributes.position.count
-    const c = new Float32Array(n * 2)
-    for (let i = 0; i < n; i++) { c[i * 2] = x; c[i * 2 + 1] = y }
+    const g = new THREE.CylinderGeometry(1, 1, 1, 18, 12, true)
+    // (Cylinder: y up, uv.y 1 at the top. Laid along z, the top at the nozzle — uv.y flipped so 0 is the nozzle.)
+    g.rotateX(-Math.PI / 2)
+    const uv = g.attributes.uv as THREE.BufferAttribute, pos = g.attributes.position as THREE.BufferAttribute
+    const n = pos.count
+    const c = new Float32Array(n * 2), r = new Float32Array(n)
+    for (let k = 0; k < n; k++) {
+      uv.setY(k, 1 - uv.getY(k))
+      // (x, y: the unit circle; the vertex shader puts z along the plume itself.)
+      c[k * 2] = x; c[k * 2 + 1] = y; r[k] = radius * (scale?.[i] ?? 1)
+    }
     g.setAttribute('aCenter', new THREE.BufferAttribute(c, 2))
+    g.setAttribute('aR', new THREE.BufferAttribute(r, 1))
+    g.deleteAttribute('normal')
     list.push(g)
   }
+  void nz
   return mergeGeometries(list)
 }
 
@@ -472,6 +564,7 @@ export class Craft {
     for (const m of Object.values(mats)) patchStandard(m as THREE.MeshStandardMaterial)
     liveryPatch(mats.paint as THREE.MeshPhysicalMaterial, this.livU)
     for (const m of Object.values(mats)) damagePatch(m, this.dmgU)
+    for (const m of Object.values(mats)) engPatch(m, this.engU)
     this.charMats = [mats.paint, mats.trim, mats.metal].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
@@ -483,8 +576,8 @@ export class Craft {
     this.farLit.envMap = env
     patchStandard(this.farLit)
     this.numMat = new THREE.MeshBasicMaterial({ map: numberTexture(paint.number, '#' + new THREE.Color(paint.trim).getHexString()), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
-    this.flameMat = flameMaterial(new THREE.Color(2.2, 1.5, 0.8), new THREE.Color(2.0, 0.5, 0.1))
-    this.innerMat = flameMaterial(new THREE.Color(2.6, 2.3, 2.0), new THREE.Color(1.3, 1.1, 1.6))
+    this.flameMat = flameMaterial(new THREE.Color(2.2, 1.5, 0.8), new THREE.Color(2.0, 0.5, 0.1), false)
+    this.innerMat = flameMaterial(new THREE.Color(2.6, 2.3, 2.0), new THREE.Color(1.3, 1.1, 1.6), true)
     this.setModel(model)
     this.lo.visible = false
     this.setPaint(paint)
@@ -515,6 +608,15 @@ export class Craft {
     this.body.add(this.cone)
   }
 
+  /** The engines' light on the hull (engPatch): where (the nozzles' middle, just behind them), its colour × strength. */
+  private readonly engU: EngU = { uEngP: { value: new THREE.Vector3(0, 0.4, NOZZLE_Z - 0.7) }, uEngC: { value: new THREE.Color(0, 0, 0) } }
+  /** This ship's flame light colour (the palette's), the nozzle cores' own colour, and the gas's travel down the plume. */
+  private readonly engCol = new THREE.Color(1, 0.42, 0.12)
+  private readonly hotBase = new THREE.Color(1.5, 0.42, 0.1)
+  private flow = 0
+  private flowT = -1
+  private readonly phase = Math.random() * 100
+  private tintC = new THREE.Color(); private tintA = 0
   /** Repaint live: body, team colour (trim, neon, number). */
   private readonly livU = { uLiv: { value: 0 }, uLivC: { value: new THREE.Color() }, uLivC2: { value: new THREE.Color() } }
   setPaint(p: Paint): void {
@@ -542,6 +644,8 @@ export class Craft {
     this.flameMat.uniforms.uCore.value.setRGB(...fl[0]); this.flameMat.uniforms.uEdge.value.setRGB(...fl[1])
     this.innerMat.uniforms.uCore.value.setRGB(...fl[0]).multiplyScalar(1.15); this.innerMat.uniforms.uEdge.value.setRGB(fl[0][0] * 0.6, fl[0][1] * 0.6, fl[0][2] * 0.7)
     ;(m.hot as THREE.MeshBasicMaterial).color.setRGB(...(HOT_COLS[p.flame ?? 0] ?? HOT_COLS[0]))
+    this.hotBase.setRGB(...(HOT_COLS[p.flame ?? 0] ?? HOT_COLS[0]))
+    this.engCol.setRGB(...(FLAME_LIGHT[p.flame ?? 0] ?? FLAME_LIGHT[0]))
     ;(m.paint as THREE.MeshStandardMaterial).color.set(p.body)
     ;(m.trim as THREE.MeshStandardMaterial).color.set(p.trim)
     ;(m.trim as THREE.MeshStandardMaterial).emissive.set(p.trim)
@@ -574,6 +678,8 @@ export class Craft {
     // (The detailed parts cast no sun shadow themselves: the ship's one merged shadow proxy does — buildFar.)
     for (const [key, g] of G.hi) { const m = new THREE.Mesh(g, this.mats[key]); m.userData.noCast = true; this.hi.add(m) }
     spec.nozzles.forEach(([x, y], i) => this.nozzles[i].set(x, y, spec.nozzleZ - 0.1))
+    // (The engines' light: the nozzles' middle, weighted by their flames' size, 0.7 m behind them.)
+    { let wx = 0, wy = 0, ws = 0; spec.nozzles.forEach(([x, y], i) => { const w = spec.nozzleR?.[i] ?? 1; wx += x * w; wy += y * w; ws += w }); this.engU.uEngP.value.set(wx / ws, wy / ws, spec.nozzleZ - 0.7) }
     const [wx, wy, wz] = spec.wingtip
     this.wingtips[0].set(-wx, wy, wz); this.wingtips[1].set(wx, wy, wz)
     this.sidePuffs[0].set(-wx + 0.6, wy + 0.1, wz + 1.2); this.sidePuffs[1].set(wx - 0.6, wy + 0.1, wz + 1.2)
@@ -590,7 +696,8 @@ export class Craft {
     }
     this.buildFar(G.hi)
     // Flames: two draws for all three nozzles.
-    for (const [r, m] of [[0.48, this.flameMat], [0.26, this.innerMat]] as const) {
+    // (The sheath 0.40 — at 0.48 the long plume filled a third of a close view; the core 0.26.)
+    for (const [r, m] of [[0.4, this.flameMat], [0.26, this.innerMat]] as const) {
       const f = new THREE.Mesh(flameGeometry(r, spec.nozzles, spec.nozzleZ, spec.nozzleR), m)
       m.uniforms.uNz.value = spec.nozzleZ
       f.frustumCulled = false
@@ -762,28 +869,51 @@ export class Craft {
     for (const f of this.flames) f.visible = !far
   }
 
-  setFlames(throttle: number, boost: number, time: number): void {
+  /** The exhaust: throttle 0…1, burner 0…1, the game clock, the ship's speed (m/s — the plume stretches with it), and its
+   *  turn (lagX/Y, the plume's far end swept back per metre of its length, in the ship's own axes). */
+  setFlames(throttle: number, boost: number, time: number, speed = 0, lagX = 0, lagY = 0): void {
     // (Shorter and cooler than they were: the plumes ran down over the Mach readout, blown white.)
     // (Long again on the burner, as it was before the ship rework: the user missed the long plume —
     // "a real drag". The short one read as an idle engine at Mach 7.)
-    const len = 1.0 + throttle * 1.4 + boost * 4.2
+    // (And longer with speed — left behind as it goes: +4.6 m at Mach 6, +3 at Mach 3, a little less off the throttle; its
+    //  far part a fading tail, so the long plume never blows out over the Mach readout below the ship.)
+    const stretch = 6 * (1 - Math.exp(-Math.max(0, speed) / 1400)) * (0.55 + 0.45 * throttle)
+    const len = 1.0 + throttle * 1.4 + boost * 4.2 + stretch
     const wid = 0.85 + boost * 0.3
-    const j = 1 + Math.sin(time * 41) * 0.05 + Math.sin(time * 23) * 0.04
+    // (A slow breath in the length, not the old 23/41 Hz shake.)
+    const tt = time + this.phase
+    const j = 1 + Math.sin(tt * 13.0) * 0.025 + Math.sin(tt * 21.7) * 0.018
+    // The gas runs back down the plume: faster with the throttle and the speed (metres of noise a second).
+    const dt = this.flowT < 0 ? 0 : THREE.MathUtils.clamp(time - this.flowT, 0, 0.1)
+    this.flowT = time
+    this.flow += dt * (5 + throttle * 9 + boost * 10 + Math.min(speed, 3000) * 0.006)
+    const lx = THREE.MathUtils.clamp(lagX, -0.45, 0.45), ly = THREE.MathUtils.clamp(lagY, -0.35, 0.35)
     for (const [m, k] of [[this.flameMat, 1], [this.innerMat, 0.55]] as const) {
       m.uniforms.uThrottle.value = throttle
       m.uniforms.uBoost.value = boost
-      m.uniforms.uTime.value = time
+      m.uniforms.uTime.value = tt
+      m.uniforms.uFlow.value = this.flow
       m.uniforms.uLen.value = len * k * j
       m.uniforms.uWid.value = wid
+      m.uniforms.uLag.value.set(lx, ly)
     }
     this.glow.color.setRGB(0.3 + boost * 0.4, 1.6, 3.2)
+    // The nozzle cores glow hotter with the throttle; the engines' light on the hull round them, in the flame's colour.
+    ;(this.mats.hot as THREE.MeshBasicMaterial).color.copy(this.hotBase).multiplyScalar(0.55 + 0.55 * throttle + 0.5 * boost)
+    const lk = (0.35 + 1.1 * throttle + 1.6 * boost) * 3.2 * (this.flames[0]?.visible === false ? 0 : 1)
+    this.engU.uEngC.value.copy(this.engCol).lerp(this.tintC, this.tintA).multiplyScalar(lk)
   }
+
+  /** The flame's light colour (its hue, brightest channel 1). */
+  flameLight(out: THREE.Color): THREE.Color { return out.copy(this.engCol) }
 
   /** A rival's exhaust edged in its own colour (its leaderboard colour): told apart at a glance. */
   setFlameTint(c: THREE.Color, a: number): void {
     this.flameMat.uniforms.uTint.value.set(c.r * 2.2, c.g * 2.2, c.b * 2.2)
     this.flameMat.uniforms.uTintA.value = a
     this.innerMat.uniforms.uTintA.value = 0
+    // (Its light takes the tint too, half as much: the sheath carries it, the core stays the flame's.)
+    { const mx = Math.max(c.r, c.g, c.b, 1e-3); this.tintC.setRGB(c.r / mx, c.g / mx, c.b / mx); this.tintA = a * 0.5 }
   }
 
   /** Drift charge in the exhaust: 0 none, 1 first level (electric blue), 2 second (violet-white). */

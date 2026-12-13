@@ -592,6 +592,8 @@ export interface GroundUniforms {
   uShadowK: { value: number }
   uFwd: { value: THREE.Vector2 }
   uBoost: { value: number }
+  /** The player's flame colour (its light behind the craft on the ground). */
+  uEngCol: { value: THREE.Vector3 }
   uSpeed: { value: number }
   uTime: { value: number }
   tSand: { value: THREE.Texture | null }
@@ -1087,6 +1089,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       uniform float uShadowK;
       uniform vec2 uFwd;
       uniform float uBoost;
+      uniform vec3 uEngCol;
       uniform float uSpeed;
       uniform float uTime;
       uniform sampler2D tSand;
@@ -2673,7 +2676,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         //  infinity × 0 is NaN — a black line on the ground straight ahead, a "post" on the horizon.)
         float behind = exp(-sd * sd) * (1.0 - smoothstep(-4.0, 0.0, ba)) * exp(min(ba, 0.0) / 26.0) * near;
         // (Gone with the speed: parked after RE-ENTRY's roll-out, the rest camera found a 250 px orange streak behind the craft.)
-        col += vec3(1.4, 0.55, 0.18) * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed)${BLACKI ? ' * 0.15 * exp(-sd * sd * 2.0)' : ''};
+        // (In the flame's own colour — the user: "have thruster actually give off light in the same color as it is";
+        //  amber is the old orange exactly.)
+        col += uEngCol * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed)${BLACKI ? ' * 0.15 * exp(-sd * sd * 2.0)' : ''};
         // The ground within ~200 m streaked along your travel by speed — what motion blur makes of it (at Mach 10 the
         // near ground mip-blurred to a still smooth plane, no flow to read). (Trials 2026-12-10, kept by the user.)
         // (Only near — within ~140 m, where a streak is many pixels wide — and its change along the way stretched to ~800 m:
@@ -3791,6 +3796,7 @@ export class World {
     uShadowK: { value: 0 },
     uFwd: { value: new THREE.Vector2(0, 1) },
     uBoost: { value: 0 },
+    uEngCol: { value: new THREE.Vector3(1.4, 0.55, 0.18) },
     uSpeed: { value: 0 },
     uTime: { value: 0 },
     tSand: { value: null },
