@@ -428,3 +428,20 @@ Ties wherever trees are a few pixels (every chase and menu frame).
 
 (At the race's own frames the trees are a small part of LOW's frame: TIMBERLINE at 20 s, 102.3 vs 102.5 ms, 320k → 317k
 triangles; HIGH 1.65M → 1.49M.)
+
+**The scatter's bushes** (VERDANT's bush and giantbush, MONSOON's bush, POLAR SHELF's shrub — art/env/sculta/bushes.mjs):
+four knobbly lumps, each three spheres remeshed into one mass and decimated, 88 triangles (old: seven icosahedra passing
+through one another, 140); LOW 28 (old seven octahedra, 56); the near ring at rest draws them as made (it drew the old
+shape refined, ~16×). Scaled and coloured per world as the old ones were. Blind A/B, two critics, 17 pairs (GREENWAY,
+MIST RIVER, FROSTLINE: telephoto, chase slow and fast, menu): 7–0 and 7–0 where bushes show; their note on POLAR SHELF —
+both looks read as snowy boulders. A first try (13–15-face lumps, warm-shifted shade) read as crumpled crystals and was
+not shown to them.
+
+| same page, frozen | old | new |
+|---|---|---|
+| GREENWAY at rest 200 m off, LOW SwiftShader (7) | 167.4 ms | 166.3 ms |
+| FROSTLINE at 8 s, LOW SwiftShader (5) | 163.3 ms | 159.9 ms |
+| MIST RIVER at 8 s, LOW SwiftShader (9) | 212.3 ms | 212.9 ms (noise; pairs split) |
+| GREENWAY / MIST RIVER, HIGH M5 (9 / 7) | 2.65 / 4.42 ms | 2.63 / 4.37 ms |
+| triangles, GREENWAY LOW / HIGH | 409k / 1,835k | 397k / 1,747k |
+| draws | equal | equal |

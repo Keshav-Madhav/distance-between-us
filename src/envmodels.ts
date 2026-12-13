@@ -98,7 +98,7 @@ export function envProp(name: string): EnvProp | null { return PROPS.get(name) ?
  * toward the root and the underside (the light a bush's own mass keeps off its lower leaves), each facet a little
  * lighter or darker. `tint`: × per material key. `ao`: how dark the bottom is (0 none).
  */
-export function scatterGeometry(name: string, o: { tint?: Record<string, [number, number, number]>; ao?: number; jitter?: number } = {}): THREE.BufferGeometry | null {
+export function scatterGeometry(name: string, o: { tint?: Record<string, [number, number, number]>; col?: Record<string, [number, number, number]>; scale?: [number, number, number]; ao?: number; jitter?: number; warm?: boolean } = {}): THREE.BufferGeometry | null {
   const p = envProp(name)
   if (!p) return null
   const n = p.pos.length / 3, col = new Float32Array(n * 3)
@@ -110,20 +110,25 @@ export function scatterGeometry(name: string, o: { tint?: Record<string, [number
     a.fromArray(p.pos, t * 9); b.fromArray(p.pos, t * 9 + 3); c.fromArray(p.pos, t * 9 + 6)
     const cy = (a.y + b.y + c.y) / 3
     const ny = b.clone().sub(a).cross(c.clone().sub(a)).normalize().y
-    const key = p.mats[p.mat[t]], base = p.colors[p.mat[t]], tn = o.tint?.[key] ?? [1, 1, 1]
+    const key = p.mats[p.mat[t]], base = o.col?.[key] ?? p.colors[p.mat[t]], tn = o.tint?.[key] ?? [1, 1, 1]
     // (Height in the prop and how much the facet faces up: both darken the inner, lower leaves.)
     const k = (1 - ao + ao * THREE.MathUtils.smoothstep(cy, 0, H)) * (0.88 + 0.12 * ny), j0 = 1 - jit + 2 * jit * (((t * 7919) % 13) / 13)
     // (The dark end warm — brown, not grey: ART_STYLE, and the critics' "near-black green in shadow".)
     const r0 = base[0] * tn[0], g0 = base[1] * tn[1], b0 = base[2] * tn[2]
-    const dr = (r0 * 0.62 + g0 * 0.3) * (1 - k), dg = g0 * 0.62 * (1 - k), db = b0 * 0.4 * (1 - k)
+    // (`warm: false` — green leaves: a plain darker shade; the warm shift yellowed them.)
+    const w = o.warm === false ? 0 : 1
+    const dr = (r0 * 0.62 + g0 * 0.3) * (1 - k) * w, dg = g0 * 0.62 * (1 - k) * w, db = b0 * 0.4 * (1 - k) * w
     for (let j = 0; j < 3; j++) { const q = (t * 3 + j) * 3; col[q] = (r0 * k + dr) * j0; col[q + 1] = (g0 * k + dg) * j0; col[q + 2] = (b0 * k + db) * j0 }
   }
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(p.pos.slice(), 3))
+  const pos = p.pos.slice()
+  // (`scale`: the kind's own size, × the unit model — the old shape's radius and height.)
+  if (o.scale) for (let i = 0; i < pos.length; i++) pos[i] *= o.scale[i % 3]
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.BufferAttribute(col, 3))
   g.computeVertexNormals()
   return g
 }
 
 /** Each world's prop sets (public/env/<set>.glb). */
-export const ENV_SETS: Partial<Record<string, string[]>> = { desert: ['desert'], forest: ['forest'] }
+export const ENV_SETS: Partial<Record<string, string[]>> = { desert: ['desert'], forest: ['forest', 'bushes'], jungle: ['bushes'], ice: ['bushes'] }

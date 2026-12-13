@@ -202,7 +202,8 @@ const crack = (): Build => () => {
 const shard = (c: [number, number, number]): Build => () => col(new THREE.ConeGeometry(0.22, 0.9, 4).translate(0, 0.4, 0), c, 0.2)
 const lilies = (): Build => () => col(new THREE.CircleGeometry(0.7, 7).rotateX(-Math.PI / 2).translate(0, 0.05, 0), [0.25, 0.5, 0.2], 0.3)
 
-/** The Sculta scrubs' colouring: their own sage leaves and grey wood, darker low down. */
+/** The Sculta scrubs' colouring: their own sage leaves and grey wood, darker low down. (The bushes' `scale` matches each
+ *  old bush's reach and height: the unit model is ~1.9 across and ~0.95 tall.) */
 const SCRUB_COL = { ao: 0.45 }
 // ── per world (cell metres, grid cells across, chance a cell holds one, scale range) ──
 // (Seeds by position: new kinds go after FLAGS, or every kind after them reshuffles its layout.)
@@ -227,7 +228,7 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'chip', build: iceChip(), cell: 3.5, grid: 76, density: 0.25, scale: [0.6, 1.6], debris: true },
     { name: 'mound', build: mound([0.78, 0.86, 1.0], 1.6, 0.56), cell: 14, grid: 56, density: 0.6, scale: [0.6, 1.6] },
     { name: 'spike', build: spike(), cell: 30, grid: 24, density: 0.4, scale: [0.5, 1.3], near: 30, tilt: 0.25 },
-    { name: 'shrub', build: bush([0.86, 0.92, 1.0], 1.0, 1.6), cell: 13, grid: 44, density: 0.5, scale: [1.0, 2.2] },
+    { name: 'shrub', build: sculpted(bush([0.86, 0.92, 1.0], 1.0, 1.6), 'bush_a', { col: { leaf: [0.86, 0.92, 1.0] }, scale: [1.23, 1.77, 1.23], ao: 0.2, warm: false }, 'bush_a_low'), cell: 13, grid: 44, density: 0.5, scale: [1.0, 2.2] },
     { name: 'snowman', build: snowman(), cell: 110, grid: 14, density: 0.4, scale: [0.9, 1.15] },
     FLAGS,
     { name: 'drift', build: mound([0.84, 0.9, 1.0], 1.6, 0.56), cell: 24, grid: 28, density: 0.42, scale: [2.4, 4.4], near: 18 },
@@ -270,18 +271,18 @@ const KINDS: Record<string, Kind[]> = {
   forest: SEEDED([
     { name: 'tuft', build: tuft([0.28, 0.46, 0.12], 0.7), cell: 5, grid: 60, density: 0.6, scale: [0.7, 1.6], tilt: 0.15 },
     { name: 'flower', build: tuft([0.95, 0.85, 0.3], 0.35, 5, 0.06), cell: 7, grid: 44, density: 0.3, scale: [0.8, 1.3] },
-    { name: 'bush', build: bush([0.4, 0.68, 0.26], 0.8, 1.0), cell: 12, grid: 46, density: 0.55, scale: [1.2, 2.8] },
+    { name: 'bush', build: sculpted(bush([0.4, 0.68, 0.26], 0.8, 1.0), 'bush_a', { col: { leaf: [0.4, 0.68, 0.26] }, scale: [1.0, 1.22, 1.0], ao: 0.3, warm: false }, 'bush_a_low'), cell: 12, grid: 46, density: 0.55, scale: [1.2, 2.8] },
     { name: 'reeds', build: reeds([0.42, 0.58, 0.2]), cell: 7, grid: 80, density: 0.55, scale: [0.8, 1.4], tilt: 0.12, where: 'river' },
     { name: 'lily', build: lilies(), cell: 6, grid: 80, density: 0.4, scale: [0.7, 1.6], where: 'river' },
     { name: 'tallgrass', build: tallGrass([0.36, 0.56, 0.16]), cell: 8, grid: 80, density: 0.5, scale: [0.9, 1.8], tilt: 0.15 },
     FLAGS,
-    { name: 'giantbush', build: bush([0.36, 0.62, 0.22], 0.9, 1.1), cell: 24, grid: 28, density: 0.45, scale: [3.2, 5.5], near: 18 },
+    { name: 'giantbush', build: sculpted(bush([0.36, 0.62, 0.22], 0.9, 1.1), 'bush_b', { col: { leaf: [0.36, 0.62, 0.22] }, scale: [1.05, 1.5, 1.05], ao: 0.3, warm: false }, 'bush_b_low'), cell: 24, grid: 28, density: 0.45, scale: [3.2, 5.5], near: 18 },
     { name: 'clod', build: clod([0.32, 0.22, 0.13], [0.28, 0.3, 0.14]), cell: 5, grid: 64, density: 0.45, scale: [0.4, 1.0], debris: true },
   ]),
   jungle: SEEDED([
     { name: 'fern', build: fern([0.2, 0.32, 0.14]), cell: 6, grid: 90, density: 0.55, scale: [0.7, 1.6], tilt: 0.1 },
     { name: 'tuft', build: tuft([0.12, 0.26, 0.07], 0.6), cell: 4, grid: 70, density: 0.45, scale: [0.7, 1.5] },
-    { name: 'bush', build: bush([0.14, 0.3, 0.1], 0.9, 1.2), cell: 12, grid: 46, density: 0.55, scale: [1.2, 2.6] },
+    { name: 'bush', build: sculpted(bush([0.14, 0.3, 0.1], 0.9, 1.2), 'bush_c', { col: { leaf: [0.14, 0.3, 0.1] }, scale: [1.2, 1.3, 1.2], ao: 0.3, warm: false }, 'bush_c_low'), cell: 12, grid: 46, density: 0.55, scale: [1.2, 2.6] },
     { name: 'reeds', build: reeds([0.2, 0.34, 0.12]), cell: 7, grid: 80, density: 0.55, scale: [0.8, 1.5], tilt: 0.12, where: 'river' },
     { name: 'bigfern', build: fern([0.18, 0.3, 0.12]), cell: 10, grid: 64, density: 0.5, scale: [2.0, 3.5], tilt: 0.1 },
     FLAGS,
@@ -355,15 +356,14 @@ export class Scatter {
     for (const name of ['position', 'normal', 'color']) g.setAttribute(name, base.attributes[name])
     // (LOW's lighter shape, when the kind has one: swapped in by setLow — not the near twin, refined after boot.)
     if (k.build.low && !near) { const lo = clean(k.build.low()); this.lows.push({ g, full: base, low: lo }) }
-    // (Its Sculta shape, when the world's set has it: drawn unless ENV_ON is off — setEnv swaps on the same page.)
-    const env = !near && k.build.env ? k.build.env() : null
-    if (env) {
-      const e = clean(env), el = k.build.envLow?.()
-      this.envs.push({ g, full: base, low: k.build.low ? this.lows[this.lows.length - 1].low : base, env: e, envLow: el ? clean(el) : e })
-    }
+    // (Its Sculta shape, when the world's set has it: drawn unless ENV_ON is off — setEnv swaps on the same page. A near
+    //  twin draws it as made: the old shape's refined form is ~16× its triangles.)
+    const env = k.build.env ? k.build.env() : null
+    const envE = env ? (() => { const e = clean(env), el = !near && k.build.envLow?.(); return { g, full: base, low: !near && k.build.low ? this.lows[this.lows.length - 1].low : base, env: e, envLow: el ? clean(el) : e } })() : null
+    if (envE) this.envs.push(envE)
     g.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2))
     g.instanceCount = n
-    if (env && ENV_ON.on) this.applyShape(this.envs[this.envs.length - 1])
+    if (envE && ENV_ON.on) this.applyShape(envE)
     const R = (k.cell * k.grid) / 2
     // Fine props (pebbles, chips, tufts, embers…): at speed their field shrinks to ~55% of its radius.
     const radius = { value: R }, centre = { value: new THREE.Vector2() }
@@ -371,7 +371,7 @@ export class Scatter {
     // (The near twin follows the camera too: its centre was never set, so its ring was drawn round the
     // world's origin and the first 70 m beside you were empty.)
     else this.nears.push({ g, m: Math.min(n, Math.ceil(Math.PI * (NEAR_MAX / k.cell + 1.5) ** 2)), centre, mesh: null as unknown as THREE.Mesh })
-    if (near) void refined(base).then((r) => swapLater(() => { for (const name of ['position', 'normal', 'color']) g.setAttribute(name, r.attributes[name]) }))
+    if (near) void refined(base).then((r) => swapLater(() => { if (envE) { envE.full = envE.low = r; this.applyShape(envE) } else for (const name of ['position', 'normal', 'color']) g.setAttribute(name, r.attributes[name]) }))
     const mat = k.glow
       ? new THREE.MeshBasicMaterial({ vertexColors: true })
       : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true, side: THREE.DoubleSide })
