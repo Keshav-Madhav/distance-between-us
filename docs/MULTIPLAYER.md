@@ -58,10 +58,27 @@ together with zero setup: no codes, no installs.
   follows the host into other worlds, relay runs as states arrive (background-tab safe), faster catch-up for a machine
   behind the clock (≤ 150 steps a frame), 'N ON THE GRID · GET READY', the party's RACERS on the card, Zen as host.
 
+- Evening 2026-12-13:
+  - Joining over the public relays 3.5 s → 1.0 s: ICE gathering sends once it has a local and a public candidate
+    (or 0.9 s), not at 'complete' — a STUN server that never answers cost 2.5 s a side. Looking starts 1 s after boot.
+  - The evening's points (25-18-15-12-10-8-6-4-2-1 among the players): banked by the host once a race, in each grid
+    slot and a TONIGHT line; the results show +points per player and everyone's totals.
+  - Dogfight starts as a head-on merge (half the pilots 3 km down the cleared run, facing back).
+  - The UI critic's second round (16 screens, mpshots.mjs): rules fold the grid (they ran into the ship picker), READY
+    chips, no orange player colour, plain rule words, START caption on two lines, GET READY with players + rivals,
+    "▲ YOU'RE UP TO P1", chat in the sender's colour and its own bubble on the tag, gap pill in words, friend tags on a
+    plate, DOWN markers, the H chip clear of tips, results footers, the finder's "Friends see you as … CHANGE".
+  - Fixed: a guest who finished first was put back on the grid — the next course's pre-boot (behind the results) ran
+    the party's sync and switched worlds. Party code now runs only in a world that's been in front (`woken`).
+    Repro: `HOLD_A=40 RESETS=1 FINISH=1 node tools/netlab/mprace.mjs 5417 sprint`.
+  - Not a party bug: the start-line hull loss in tests is the test autopilot hitting a rock near gate 2 of THE
+    SPRINT (solo too).
+
 ## Open (in order)
 1. Spectating a running race (late joiners, finished players' free camera on friends).
 2. A slow machine falls behind the party clock (≤ 40 steps a frame): its race runs late (seen once under heavy load).
-3. The UI critic's remaining items: the overtake toast wording, race prompts' backing, the countdown screen, the
-   course card's RACERS count in a party, auto-closing the controls panel in a party.
+3. The UI critic's round-2 leftovers: fade a friend's ship when it sits between the camera and you (and a plate under
+   the bottom-left HUD), lift a friend's tag off your own ship, a guest-status chip for the host on results, the
+   course card's "▾ MORE" clip, R's wording in the dogfight.
 4. A 64-bot soak on a weak GPU profile.
-5. Polish: a "lost connection" tag on a silent puppet, an invite link for other networks.
+5. Polish: an invite link for other networks (the user dislikes codes: fallback only).
