@@ -40,3 +40,16 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      # (A deploy once stalled mid-sync and Pages kept 0-byte copies of 37 files; later deploys skip unchanged bytes, so
+      #  they stayed empty and the game hung on its loading screen. Fail loudly if key files come back empty.)
+      - name: Check the deployed files aren't empty
+        run: |
+          base="${{ steps.deployment.outputs.page_url }}"
+          sleep 20
+          bad=0
+          for f in ships/arrow.glb ships/needle.glb ships/vanguard.glb ships/brute.glb tex/sand.avif tex/rock.avif tex/sand.jpg music/hot-roadway.mp3 sfx/explosion.mp3 lines/sprint.json worlds/desert.jpg; do
+            n=$(curl -sL "${base}${f}?check=$GITHUB_RUN_ID" | wc -c)
+            echo "$f $n bytes"
+            if [ "$n" -eq 0 ]; then echo "::error::$f is empty on Pages - change its bytes (tools/repair-pages.mjs) and redeploy"; bad=1; fi
+          done
+          exit $bad
