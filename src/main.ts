@@ -7939,6 +7939,9 @@ function frame(now: number): void {
     // (The landforms' veto asks whether the gorge stands: asked again for every copy when that changes.)
     if (on !== world.canyonOn) { world.canyonOn = on; world.revetoAll() }
     canyonMesh.visible = world.canyonOn; landOn(world.canyonOn)
+    // (Its static sets drawn only where the camera can see them: src/canyon.ts CulledSet. High up — FREE ROAM, HUNT — the
+    //  ground under a steep look spreads past the cone's sides: distance only.)
+    if (canyonMesh.visible) { const vc = viewCone(); canyon?.cullProps(camera.position, vc[0], vc[1], camera.position.y - groundH(camera.position.x, camera.position.z) > 150 ? -2 : vc[2]) }
   }
   else if (MOUNTAIN) landOn(true)
   // (The free mountain in the open world only: in a race it is not there — the courses were laid without it.)

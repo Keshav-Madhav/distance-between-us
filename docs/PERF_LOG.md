@@ -460,3 +460,17 @@ rest ties (every chase and menu frame) — a tie, kept for its cost.
 | MIST RIVER / UNDERSTORY, HIGH M5 (9 / 7) | 4.98 / 6.70 ms | 4.67 / 5.97 ms |
 | triangles, MIST RIVER LOW / HIGH | 766k / 6,091k | 715k / 5,356k |
 | draws | equal | equal |
+
+**ICE CAVE's icicles and crevasses** (the coordinator's weak-GPU profile: two flat-shaded ice sets drawn whole every
+frame, 2,390 icicles and 1,337 crevasses, ~49 ms of a ~248 ms LOW frame on SwiftShader). Now each is drawn only within
+reach of the camera and inside its view cone (src/canyon.ts CulledSet, asked each frame through Canyon.cullProps; all
+within 300 m kept; distance only when the camera is over 150 m up). Reach: icicles 10 km (at 4 km the far ones down a long
+hall still showed as specks — 318 pixels differed), crevasses 8 km. Same frozen frame, culling on vs off: 0 pixels differ
+by more than 12 (chase slow and fast, two views beside the line).
+
+| ICE CAVE at 8 s, same page | all drawn | culled |
+|---|---|---|
+| LOW, SwiftShader (7) | 237.4 ms | 207.6 ms (−13%; every pair lower) |
+| HIGH, M5 (7) | 3.52 ms | 3.45 ms |
+| triangles, LOW / HIGH | 682k / 1,723k | 547k / 1,353k |
+| draws | 120 / 166 | same |
