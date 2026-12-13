@@ -54,10 +54,14 @@ together with zero setup: no codes, no installs.
 - Cross-engine: Zen (Firefox) joins and races (zenparty.mjs); Playwright's WebKit build connects no WebRTC at all
   (WebKit↔WebKit neither), so real Safari is untested (needs Safari's own remote automation, a user setting).
 
+- Late afternoon 2026-12-13: host migration (next by slot hosts on, others rejoin), quick chat (1–4), a guest's menu
+  follows the host into other worlds, relay runs as states arrive (background-tab safe), faster catch-up for a machine
+  behind the clock (≤ 150 steps a frame), 'N ON THE GRID · GET READY', the party's RACERS on the card, Zen as host.
+
 ## Open (in order)
 1. Spectating a running race (late joiners, finished players' free camera on friends).
 2. A slow machine falls behind the party clock (≤ 40 steps a frame): its race runs late (seen once under heavy load).
 3. The UI critic's remaining items: the overtake toast wording, race prompts' backing, the countdown screen, the
    course card's RACERS count in a party, auto-closing the controls panel in a party.
 4. A 64-bot soak on a weak GPU profile.
-5. Polish: a "lost connection" tag on a silent puppet, party emotes, host migration, an invite link for other networks.
+5. Polish: a "lost connection" tag on a silent puppet, an invite link for other networks.
