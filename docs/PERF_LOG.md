@@ -374,3 +374,8 @@ the Bash sandbox). It has no KHR_parallel_shader_compile: every program link blo
   HIGH, ~227 draws); its slower live frames headless are its offscreen compositing.
 - First download: the bundle 692 KB gzipped; GitHub Pages gzips the ship GLBs (NEEDLE 458 → 180 KB on the wire); the
   ground JPEGs (2.4 MB) are smaller than WebP at any quality worth using — kept.
+- (2026-12-13) The LAN party added 32 KB gz to the main script (692 → 724 KB): 12.6 KB the src/net modules + the menu
+  UI, the rest the game-side glue. The Nostr signing library (13 KB gz) is its own chunk, loaded only when party
+  discovery starts (2.5 s after the menu). Splitting the net modules out too would save the 12.6 KB — left for now.
+- (2026-12-13) A party's puppets: 24 in view cost the host ~0.5 ms GPU (3.05 vs 2.4–3.0 ms, HIGH 1280×720) and ~330
+  draws (~14 a ship, LOD'd past CRAFT_LOD.far like the AI).

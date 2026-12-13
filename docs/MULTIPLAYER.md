@@ -35,6 +35,8 @@ together with zero setup: no codes, no installs.
 - `mpn.mjs` (`N=3`, `DUEL=1`) — three players + AI fill, guest↔guest through the host's batched relay (0–3 m);
   a 2-player duel.
 - `mpfree.mjs` — FREE ROAM together: two flying their own ways agree on their distance (620/619 m, 997/998 m).
+- `mphunt.mjs` — HUNT = PvP: the guest's rounds judged on the host's machine, the host down, the kill the guest's on
+  both boards.
 - `bots.html` + `mpload.mjs` (`N=24`) — 24 bot guests in formation in view: all live; host frame 3.05 ms vs 2.4–3.0
   alone (HIGH, 1280×720), ~14 draws a ship.
 
@@ -43,10 +45,12 @@ together with zero setup: no codes, no installs.
 - Late joiners wait for the next race. FREE ROAM together (absolute world places, friend markers at the screen edge).
 - DUEL (two players, no AI). Parties past the course's grid (Race.addRacer, ensureField, pools for +64).
 - Batched, distance-rated relay. Grid order: last race reversed. Party-safe RESTART; guests' results wait for the host.
+- HUNT together = PvP dogfight (the user's pick): rounds judged by the victim, missiles by the shooter, first to 10,
+  damage scaled (25 rounds / 3 missiles), kill feed + board, REMATCH; drone waves back for solo HUNT after.
 
 ## Open (in order)
-1. HUNT together — a design call for the user: shared waves (host runs enemies, they chase the nearest player),
-   own waves in one sky (enemies replicated, shoot down a friend's attackers), or a score race.
+1. PvP polish: missile trails for others to see (only the hit shows now), spawns closer together (huntSpawn's clear-run
+   search can put players 15+ km apart), a kills-to-win rule in RULES.
 2. Spectating a running race (late joiners, finished players' free camera on friends).
 3. ORBIT/air races (Race.stepAir has no puppet path) — party races there are held back with a notice.
 4. Puppets at a lower LOD past ~300 m (draw calls at 64 players); a 64-bot soak on a weak GPU profile.
