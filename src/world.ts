@@ -20,7 +20,7 @@ import { cloudGlsl, LOOK, PLANET_R, SPACE_FN, SPACE_U } from './space'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
 
 /** The world's own landform shapes (ice or basalt) — the desert's mesas come from mesaGeometry. */
-const landGeometryRaw = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number, env = ENV_ON.on) => BIOME === 'lava' ? lavaGeometry(kind, seed, v) : BIOME === 'forest' ? forestGeometry(kind, seed, v, env) : BIOME === 'jungle' ? jungleGeometry(kind, seed, v) : iceGeometry(kind, seed, v)
+const landGeometryRaw = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number, env = ENV_ON.on) => BIOME === 'lava' ? lavaGeometry(kind, seed, v) : BIOME === 'forest' ? forestGeometry(kind, seed, v, env) : BIOME === 'jungle' ? jungleGeometry(kind, seed, v, env) : iceGeometry(kind, seed, v)
 /** Built once per shape (the world, its clutter and the course's trackside all ask for the same ones:
  *  each was generated again — boot went from ~1 s to ~2.5 s with the clutter field). */
 const LAND_CACHE = new Map<string, ReturnType<typeof landGeometryRaw>>()
@@ -4275,11 +4275,11 @@ export class World {
     }
   }
 
-  /** Tests (same-page A/Bs): every landform set drawing a shape with Sculta props (VERDANT's trees) rebuilt with them on
-   *  or off. The collision is the same either way (the profiles come from the same tree lists). */
+  /** Tests (same-page A/Bs): every landform set drawing a shape with Sculta props (VERDANT's trees, MONSOON's crowns) rebuilt
+   *  with them on or off. The collision is the same either way (the profiles come from the same tree lists). */
   setEnvShapes(on: boolean): Promise<void> {
     ENV_ON.on = on
-    const f = (g: THREE.BufferGeometry) => { const m = /^forest:(mesa|butte|spire)(\d)$/.exec(g.name); return m ? landGeometry(m[1] as Kind, m[1].length * 31 + 7 + +m[2] * 101, +m[2], on).geo : null }
+    const f = (g: THREE.BufferGeometry) => { const m = /^(?:forest|jungle):(mesa|butte|spire)(\d)$/.exec(g.name); return m ? landGeometry(m[1] as Kind, m[1].length * 31 + 7 + +m[2] * 101, +m[2], on).geo : null }
     return Promise.all([...this.wrapped.map((w) => w.reshape(f)), ...this.statics.map((s) => s.reshape(f))]).then(() => undefined)
   }
 

@@ -445,3 +445,18 @@ not shown to them.
 | GREENWAY / MIST RIVER, HIGH M5 (9 / 7) | 2.65 / 4.42 ms | 2.63 / 4.37 ms |
 | triangles, GREENWAY LOW / HIGH | 409k / 1,835k | 397k / 1,747k |
 | draws | equal | equal |
+
+**MONSOON's crowns** (art/env/sculta/jungle.mjs): the round icosahedra (80 triangles) in the canopy trees' crowns — the
+stands' and the karst towers' caps — are knobbly Sculta lumps of 40, in the same places and sizes (the same random draws).
+Kept as they were: the 20-triangle lumps (undergrowth, ledges, every other crown lump) and the emergents' crown plates.
+Round 1 replaced all of them with 24/12-triangle lumps: HIGH 3.85 → 3.21 ms (MIST RIVER), but the critics split 5–8 — the
+undergrowth read as slate and an emergent's squashed lump hung under the canopy as a dark plank — so it was cut back.
+Round 2, two fresh critics, 18 pairs (MIST RIVER, UNDERSTORY: telephoto, chase slow and fast, menu): 4–2 and 2–3, the
+rest ties (every chase and menu frame) — a tie, kept for its cost.
+
+| same page, frozen | old | new |
+|---|---|---|
+| MIST RIVER at 8 s, LOW SwiftShader (9) | 219.8 ms | 214.8 ms (7 of 9 pairs lower) |
+| MIST RIVER / UNDERSTORY, HIGH M5 (9 / 7) | 4.98 / 6.70 ms | 4.67 / 5.97 ms |
+| triangles, MIST RIVER LOW / HIGH | 766k / 6,091k | 715k / 5,356k |
+| draws | equal | equal |
