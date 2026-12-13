@@ -229,7 +229,7 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'mound', build: mound([0.78, 0.86, 1.0], 1.6, 0.56), cell: 14, grid: 56, density: 0.6, scale: [0.6, 1.6] },
     { name: 'spike', build: spike(), cell: 30, grid: 24, density: 0.4, scale: [0.5, 1.3], near: 30, tilt: 0.25 },
     { name: 'shrub', build: sculpted(bush([0.86, 0.92, 1.0], 1.0, 1.6), 'bush_a', { col: { leaf: [0.86, 0.92, 1.0] }, scale: [1.23, 1.77, 1.23], ao: 0.2, warm: false }, 'bush_a_low'), cell: 13, grid: 44, density: 0.5, scale: [1.0, 2.2] },
-    { name: 'snowman', build: snowman(), cell: 110, grid: 14, density: 0.4, scale: [0.9, 1.15] },
+    { name: 'snowman', build: sculpted(snowman(), 'snowman', { ao: 0.2, warm: false }), cell: 110, grid: 14, density: 0.4, scale: [0.9, 1.15] },
     FLAGS,
     { name: 'drift', build: mound([0.84, 0.9, 1.0], 1.6, 0.56), cell: 24, grid: 28, density: 0.42, scale: [2.4, 4.4], near: 18 },
     // (A second shape on the ice floor: one identical pyramid at even density read as sprinkles.)
@@ -253,14 +253,14 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'ember', build: ember(), cell: 7, grid: 60, density: 0.2, scale: [0.35, 0.9], glow: true, debris: true },
     { name: 'pillar', build: pillar([0.14, 0.11, 0.1]), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30 },
     { name: 'spatter', build: ember(), cell: 6, grid: 90, density: 0.25, scale: [0.6, 1.6], glow: true, where: 'river', debris: true },
-    { name: 'charred', build: charred(), cell: 12, grid: 60, density: 0.5, scale: [1.0, 2.0], tilt: 0.15 },
-    { name: 'vent', build: vent(), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], near: 14 },
+    { name: 'charred', build: sculpted(charred(), 'charred_a', { ao: 0.3, warm: false }), cell: 12, grid: 60, density: 0.5, scale: [1.0, 2.0], tilt: 0.15 },
+    { name: 'vent', build: sculpted(vent(), 'vent_a', SCRUB_COL), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], near: 14 },
     { name: 'ventglow', build: ventGlow(), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], glow: true, near: 14 },
     FLAGS,
     { name: 'heap', build: cinderHeap(), cell: 24, grid: 28, density: 0.5, scale: [3.0, 6.0], near: 18 },
     { name: 'tallpillar', build: pillar([0.14, 0.11, 0.1]), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.6], far: true },
     // Contrast for a dark world (its props were black on black: 0.7-1.4% of the screen at speed):
-    { name: 'sulphur', build: sulphur(), cell: 9, grid: 56, density: 0.4, scale: [0.8, 2.4] },
+    { name: 'sulphur', build: sculpted(sulphur(), 'sulphur_a', SCRUB_COL), cell: 9, grid: 56, density: 0.4, scale: [0.8, 2.4] },
     // (Pumice and heat cracks are debris: they belong on a raced lava floor — CINDER's worn floor fills the view.)
     // (Warm grey, not lavender: as pale as they were they were the brightest things in the frame — the art critic.)
     // (SULPHUR SPRINGS: bleached sinter, a third as many — grey stones on its floor read as a desert's: round 2.)

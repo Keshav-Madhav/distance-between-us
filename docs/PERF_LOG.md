@@ -532,3 +532,50 @@ fast, views beside the line).
 | THUNDERHEAD, HIGH M5 (7) | 5.28 ms | 4.93 ms |
 | triangles, THUNDERHEAD LOW / HIGH | 1,027k / 4,229k | 941k / 4,051k |
 | draws | equal | equal |
+
+## 2026-12-13 (evening) — Sculta props, second pass (branch env-sculta2)
+
+**MONSOON's canopy crown** (art/env/sculta/canopy.mjs): the same seven lumps as before (the same seeded layout), merged
+into one shell by remeshing — no faces buried inside one another — and decimated: 100 triangles (HIGH; the old seven
+icosahedra 140) and 40 (LOW; seven octahedra 56). Welded (indexed: each vertex shaded once, ~52 / ~22 vertices where the old
+crown ran 420 / 168), each vertex given its own lump's round normal as the old lumps had; the same trunk, welded.
+`__g.world.setEnvCanopy(on)` swaps on the same page. Blind A/B, two fresh critics, 15 pairs (MIST RIVER, UNDERSTORY at
+HIGH; THUNDERHEAD at LOW: chase slow and fast, menu, views from the ground): 4–1 and 3–3, the rest ties.
+
+| same page, frozen at 8 s | old | new |
+|---|---|---|
+| MIST RIVER, LOW SwiftShader (7) | 200.2 ms | 199.8 ms |
+| THUNDERHEAD, LOW SwiftShader (7) | 209.4 ms | 206.8 ms |
+| MIST RIVER, HIGH M5 (7) | 5.00 ms | 4.86 ms |
+| triangles, MIST RIVER LOW / HIGH | 1,125k / 5,159k | 1,114k / 5,126k |
+| draws | equal | equal |
+
+Equal within noise: since the crowns behind and beside the camera stopped being drawn (World.cullCanopy, the first pass)
+the crown's own vertices are no longer what a weak GPU waits on here.
+
+**CINDER's scatter** (art/env/sculta/cinder.mjs): charred → a burnt snag (a tapered trunk, stubs of branches, a fallen stick;
+was a sheaf of seven four-sided rods), vent → a rim of crusted lumps round the glow (was a smooth torus), sulphur → a low
+crust of blisters, one shell. Per instance 112 → 44, 120 → 70, 80 → 30 triangles. Blind A/B, two fresh critics, 16 pairs
+(CALDERA, FAULTLINE: telephoto, chase slow and fast, menu): 12–0 and 11–1. Their note taken after: the snags thicker and
+charcoal-black (thin brown poles at range).
+
+| CALDERA at 8 s, same page | old | new |
+|---|---|---|
+| LOW, SwiftShader (7) | 135.0 ms | 134.7 ms |
+| HIGH, M5 (7) | 2.48 ms | 2.41 ms |
+| triangles, LOW / HIGH | 502k / 2,341k | 444k / 2,101k |
+| draws | 115 / 259 | same |
+
+**POLAR SHELF's snowman** (art/env/sculta/polar.mjs): three rolled balls (decimated, a little lumpy), coal eyes and buttons,
+a carrot nose, stick arms and a brimmed hat — 192 triangles (old: three smooth spheres, a cone and a hat, 412, and no
+face but a nose). Blind A/B, two fresh critics, 7 pairs (FROSTLINE, WHITEOUT: telephoto with the other props hidden on
+both sides — they always stood in front — and the normal scene): 5–0 and 5–0. Their notes taken after: eyes and buttons
+set half into the snow (they stood out of the outline in profile), arms out to the sides (rising, one crossed the face),
+fewer, larger facets, whiter shade.
+
+| FROSTLINE at 8 s, same page (the snowman alone toggled) | old | new |
+|---|---|---|
+| LOW, SwiftShader (7) | 154.0 ms | 143.2 ms (noisy; 6 of 7 pairs lower) |
+| HIGH, M5 (7) | 3.25 ms | 3.29 ms (noise) |
+| triangles, LOW / HIGH | 421k / 2,221k | 412k / 2,204k |
+| draws | equal | equal |

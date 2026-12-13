@@ -1,0 +1,27 @@
+# CINDER scatter — charred snag, vent rim, sulphur crust (generated: edit the .mjs, not this file)
+
+def char(p) = p | mat("char", color=(0.1, 0.09, 0.085))
+def ash(p) = p | mat("ash", color=(0.3, 0.27, 0.25))
+def crust(p) = p | mat("crust", color=(0.12, 0.1, 0.1))
+def sul(p) = p | mat("sul", color=(0.74, 0.6, 0.2))
+
+charred_a__0 = char(cone(0.125, 0.045, 1.75, segs=4, rot=(0, 10.6452, 254.8741), at=(-0.0403, -0.1489, 0.8206)))
+charred_a__1 = ash(cone(0.03, 0, 0.12, segs=3, rot=(0, 22.1036, -76.4968), at=(-0.0768, -0.3251, 1.7263)))
+charred_a__2 = char(cone(0.042, 0, 0.3082, segs=3, rot=(0, 41.3643, -97.1906), at=(-0.0486, -0.2333, 0.845)))
+charred_a__3 = char(cone(0.042, 0, 0.3649, segs=3, rot=(0, 51.3454, 29.656), at=(0.08, -0.0913, 1.006)))
+charred_a__4 = char(cone(0.042, 0, 0.3174, segs=3, rot=(0, 61.1021, 174.252), at=(-0.1923, -0.1856, 1.1765)))
+charred_a__5 = char(cone(0.042, 0, 0.3149, segs=3, rot=(0, 64.4578, -55.3036), at=(0.0178, -0.3499, 1.3526)))
+charred_a__6 = char(cone(0.042, 0, 0.3229, segs=3, rot=(0, 66.9725, 96.7623), at=(-0.0888, -0.1159, 1.5156)))
+charred_a__7 = char(cone(0.045, 0, 0.7808, segs=3, rot=(0, 84.7978, -11.9758), at=(0.425, 0.1653, 0.0554)))
+charred_a__8 = char(cone(0.045, 0, 0.7564, segs=3, rot=(0, 84.7978, 4.5903), at=(0.3482, 0.2786, 0.0543)))
+
+vent_a__0 = crust(sphere(0.3726, segs=8, at=(0.9874, 0.1304, 0.057)) | add(sphere(0.2608, segs=8, at=(1.0404, 0.3476, 0.057))) | scale(1, 1, 0.6115) | move(0, 0, -0.0456) | remesh(voxel_size=0.082) | decimate(faces=10))
+vent_a__1 = crust(sphere(0.3235, segs=8, at=(0.6254, 0.775, 0.0569)) | add(sphere(0.2264, segs=8, at=(0.5288, 0.9433, 0.0569))) | scale(1, 1, 0.7038) | move(0, 0, -0.0455) | remesh(voxel_size=0.0712) | decimate(faces=10))
+vent_a__2 = crust(sphere(0.4132, segs=8, at=(-0.1281, 1.015, 0.0574)) | add(sphere(0.2892, segs=8, at=(-0.3685, 1.0752, 0.0574))) | scale(1, 1, 0.5556) | move(0, 0, -0.0459) | remesh(voxel_size=0.0909) | decimate(faces=10))
+vent_a__3 = crust(sphere(0.3995, segs=8, at=(-0.9404, 0.4311, 0.0532)) | add(sphere(0.2796, segs=8, at=(-1.1124, 0.2642, 0.0532))) | scale(1, 1, 0.5323) | move(0, 0, -0.0425) | remesh(voxel_size=0.0879) | decimate(faces=10))
+vent_a__4 = crust(sphere(0.3803, segs=8, at=(-0.8012, -0.6408, 0.0535)) | add(sphere(0.2662, segs=8, at=(-0.733, -0.8586, 0.0535))) | scale(1, 1, 0.5631) | move(0, 0, -0.0428) | remesh(voxel_size=0.0837) | decimate(faces=10))
+vent_a__5 = crust(sphere(0.3714, segs=8, at=(-0.1117, -0.9844, 0.0563)) | add(sphere(0.26, segs=8, at=(0.0856, -1.088, 0.0563))) | scale(1, 1, 0.6066) | move(0, 0, -0.0451) | remesh(voxel_size=0.0817) | decimate(faces=10))
+vent_a__6 = crust(sphere(0.3348, segs=8, at=(0.4312, -0.8806, 0.057)) | add(sphere(0.2344, segs=8, at=(0.6314, -0.8637, 0.057))) | scale(1, 1, 0.681) | move(0, 0, -0.0456) | remesh(voxel_size=0.0737) | decimate(faces=10))
+
+sulphur_a__0 = sul(sphere(0.5375, segs=8, at=(0, 0, 0)) | add(sphere(0.3608, segs=8, at=(-0.3632, 0.1767, 0))) | add(sphere(0.4634, segs=8, at=(0.0903, -0.3903, 0))) | add(sphere(0.3652, segs=8, at=(0.189, 0.2185, 0))) | add(sphere(0.4727, segs=8, at=(-0.4294, -0.0776, 0))) | add(sphere(0.3774, segs=8, at=(0.4332, -0.0963, 0))) | scale(1, 0.75, 0.2) | remesh(voxel_size=0.05) | bisect(normal=(0, 0, 1), offset=0, clear_inner=true) | decimate(faces=30))
+
