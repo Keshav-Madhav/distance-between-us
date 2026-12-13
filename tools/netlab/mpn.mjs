@@ -32,6 +32,17 @@ await H.click('#start')
 await Promise.all(pages.map((p) => p.waitForFunction(`(() => { const g = ${G}; return g && g.mode === 'race' && g.raceObj().state === 'racing' })()`, null, { timeout: 60000 })))
 console.log(T(), 'racing:', await pages[N - 1].evaluate(`${G}.raceObj().racers.map((r) => r.name + (r.net ? '*' : '')).join(' ')`))
 await Promise.all(pages.map((p) => p.evaluate(`${G}.autopilot(true)`)))
+if (process.env.MIGRATE) {
+  // The host closes its tab mid-race: the next player by slot hosts the party on, the others rejoin it.
+  await H.waitForTimeout(3000)
+  await browsers[0].close()
+  const [B, C] = guests
+  await B.waitForFunction("window.__dbuParty.role === 'host' && window.__dbuParty.lobby", null, { timeout: 60000, polling: 300 })
+  console.log(T(), 'P1 hosts now')
+  await C.waitForFunction("window.__dbuParty.role === 'guest' && window.__dbuParty.lobby && window.__dbuParty.lobby.members.length === 2", null, { timeout: 60000, polling: 300 })
+  console.log(T(), 'P2 rejoined P1; members:', await C.evaluate("window.__dbuParty.lobby.members.map((m) => m.name + (m.host ? '*' : '')).join(' ')"), '| rules kept:', await C.evaluate("JSON.stringify(window.__dbuParty.lobby.rules.ai)"))
+  await Promise.all(browsers.slice(1).map((b) => b.close())); process.exit(0)
+}
 for (let k = 0; k < 2; k++) {
   await H.waitForTimeout(5000)
   const s = await Promise.all(pages.map((p) => p.evaluate(`(() => { const R = ${G}.raceObj(); return { t: R.clock, me: R.racers[0].name, pos: [R.racers[0].p.pos.x, R.racers[0].p.pos.z], others: Object.fromEntries(R.racers.filter((r) => r.pilot).map((r) => [r.name, [r.p.pos.x, r.p.pos.z]])) } })()`)))

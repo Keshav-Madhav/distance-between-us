@@ -90,6 +90,8 @@ export class Party {
   /** Host: who has this race's course loaded (ready to line up). */
   readonly loaded = new Set<string>()
   private pingSent = 0
+  /** Host migration under way: whom the party moves to, until when to wait for its note. */
+  migrating: { to: string; name: string; until: number } | null = null
   /** When each link was last heard from (ms): 6 s of silence is a link gone — a closed tab took WebRTC 18 s to notice. */
   private heard = new Map<string, number>()
   /** Host: each craft's newest state (by grid slot), for the batched relay. */
@@ -181,7 +183,15 @@ export class Party {
       this.error = ''
       this.rooms = rooms
       const f = this.finder = new Finder(rooms, this.id, dev)
-      f.onNotes = () => this.notes.emit(this.list())
+      f.onNotes = () => {
+        this.notes.emit(this.list())
+        // (Host migration: the new host's note — rejoin it.)
+        const mg = this.migrating
+        if (mg && this.role === 'none' && mg.to !== this.id) {
+          if (Date.now() > mg.until) this.migrating = null
+          else if (f.notes.has(mg.to)) { this.migrating = null; void this.join(mg.to) }
+        }
+      }
       f.onSignal = (s) => { void this.signal(s.from, s.kind, s.data) }
       f.onLink = () => this.changed.emit()
       return f
@@ -309,7 +319,19 @@ export class Party {
       if (this.host !== p) return
       this.host = null
       clearInterval(this.pingT)
-      if (this.role === 'guest') { this.error ||= 'The host left'; this.role = 'none'; this.lobby = null; this.changed.emit() }
+      if (this.role === 'guest') {
+        // Host migration: the next player by slot hosts the party on (its course and rules); the others rejoin it when
+        // its note appears. The host leaving ended the party for everyone.
+        const L = this.lobby
+        const next = L ? L.members.filter((m) => m.id !== p.id).sort((a, b) => a.slot - b.slot)[0] : undefined
+        this.role = 'none'; this.lobby = null
+        if (L && next) {
+          this.migrating = { to: next.id, name: next.name, until: Date.now() + 25000 }
+          this.error = next.id === this.id ? 'The host left · you host the party now' : `The host left · ${next.name} hosts now`
+          if (next.id === this.id) setTimeout(() => { void this.hostParty({ mode: L.mode, course: L.course, world: L.world, rules: L.rules }).then(() => { this.migrating = null }) }, 800)
+        } else this.error ||= 'The host left'
+        this.changed.emit()
+      }
     }
     const offer = await p.offer()
     await f.signal(hostId, 'offer', offer)
@@ -369,6 +391,7 @@ export class Party {
   }
   peerCount(): number { return this.peers.size }
   leave(): void {
+    this.migrating = null
     clearInterval(this.pingT)
     clearInterval(this.watchT)
     clearInterval(this.relayT)
