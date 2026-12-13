@@ -565,3 +565,17 @@ charcoal-black (thin brown poles at range).
 | HIGH, M5 (7) | 2.48 ms | 2.41 ms |
 | triangles, LOW / HIGH | 502k / 2,341k | 444k / 2,101k |
 | draws | 115 / 259 | same |
+
+**POLAR SHELF's snowman** (art/env/sculta/polar.mjs): three rolled balls (decimated, a little lumpy), coal eyes and buttons,
+a carrot nose, stick arms and a brimmed hat — 192 triangles (old: three smooth spheres, a cone and a hat, 412, and no
+face but a nose). Blind A/B, two fresh critics, 7 pairs (FROSTLINE, WHITEOUT: telephoto with the other props hidden on
+both sides — they always stood in front — and the normal scene): 5–0 and 5–0. Their notes taken after: eyes and buttons
+set half into the snow (they stood out of the outline in profile), arms out to the sides (rising, one crossed the face),
+fewer, larger facets, whiter shade.
+
+| FROSTLINE at 8 s, same page (the snowman alone toggled) | old | new |
+|---|---|---|
+| LOW, SwiftShader (7) | 154.0 ms | 143.2 ms (noisy; 6 of 7 pairs lower) |
+| HIGH, M5 (7) | 3.25 ms | 3.29 ms (noise) |
+| triangles, LOW / HIGH | 421k / 2,221k | 412k / 2,204k |
+| draws | equal | equal |

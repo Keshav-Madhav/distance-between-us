@@ -229,7 +229,7 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'mound', build: mound([0.78, 0.86, 1.0], 1.6, 0.56), cell: 14, grid: 56, density: 0.6, scale: [0.6, 1.6] },
     { name: 'spike', build: spike(), cell: 30, grid: 24, density: 0.4, scale: [0.5, 1.3], near: 30, tilt: 0.25 },
     { name: 'shrub', build: sculpted(bush([0.86, 0.92, 1.0], 1.0, 1.6), 'bush_a', { col: { leaf: [0.86, 0.92, 1.0] }, scale: [1.23, 1.77, 1.23], ao: 0.2, warm: false }, 'bush_a_low'), cell: 13, grid: 44, density: 0.5, scale: [1.0, 2.2] },
-    { name: 'snowman', build: snowman(), cell: 110, grid: 14, density: 0.4, scale: [0.9, 1.15] },
+    { name: 'snowman', build: sculpted(snowman(), 'snowman', { ao: 0.2, warm: false }), cell: 110, grid: 14, density: 0.4, scale: [0.9, 1.15] },
     FLAGS,
     { name: 'drift', build: mound([0.84, 0.9, 1.0], 1.6, 0.56), cell: 24, grid: 28, density: 0.42, scale: [2.4, 4.4], near: 18 },
     // (A second shape on the ice floor: one identical pyramid at even density read as sprinkles.)
