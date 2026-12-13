@@ -10262,11 +10262,16 @@ function netStartHunt(L: Lobby): void {
   pvpKills = new Map(); pvpDeaths = new Map(); pvpLast = { slot: -1, t: -99 }; pvpOver = false; score = 0
   // Spread round the meeting point, each facing it (2.5 km out): the same place for everyone, whose world shift is 0
   // at the start of a hunt.
-  // Line abreast at the hunt's own checked start (clear air ahead), 300 m apart — then break and fight. (A ring of
-  // spawns each searched for clear air put players 15+ km apart.)
-  const n = Math.max(1, L.grid.length), off = (net!.mySlot - (n - 1) / 2) * 300
-  flight.pos.addScaledVector(flight.right, off); flight.pos.y += (net!.mySlot % 2) * 40
-  flight.prev.copy(flight.pos)
+  // A head-on merge on the hunt's own checked start (huntSpawn cleared 9 km of air ahead): even slots there facing
+  // ahead, odd slots 3 km down that run facing back — the fight starts at once. Each side spread 300 m. (A ring of
+  // spawns each searched for clear air put players 15+ km apart; line abreast spent the first minute turning round.)
+  const n = Math.max(1, L.grid.length), side = net!.mySlot % 2, inSide = Math.floor(net!.mySlot / 2), perSide = Math.ceil(n / 2) - (side && n % 2 ? 1 : 0)
+  const off = (inSide - (Math.max(1, perSide) - 1) / 2) * 300
+  const h0 = Math.atan2(flight.fwd.x, flight.fwd.z)
+  const nx = flight.pos.x + flight.right.x * off + (side ? flight.fwd.x * 3000 : 0), nz = flight.pos.z + flight.right.z * off + (side ? flight.fwd.z * 3000 : 0)
+  const alt = Math.max(400, flight.pos.y - groundH(flight.pos.x, flight.pos.z))
+  flight.reset(nx, nz, side ? h0 + Math.PI : h0, alt, Math.max(2, flight.speed / MACH))
+  flight.huntRules = true
   flight.ghost = 3
   flight.syncTo(player)
   fcam.snap()
