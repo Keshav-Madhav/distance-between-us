@@ -6083,7 +6083,7 @@ function drawSysMarks(dt = 0): void {
     // (Just out of a jump, a second of the world you came to alone — every label at once crowded its arrival. And a world
     //  or moon filling 40 px or more needs no diamond on it: you can see it, and the mark covered it.)
     const bigPx = m.r > 0 && m.pos !== beltMark ? Math.asin(Math.min(1, m.r / Math.max(m.dist + m.r, 1))) / (THREE.MathUtils.degToRad(camera.fov) / H) : 0
-    const want = show && !(m.pos === beltMark && m.dist < 0) && !(m.moon && m.dist > 3e9) && (jumpState !== 'jump' || (!!jumpTo && m.name === jumpTo.name)) && !(jumpCool > 1.5 && m.name !== jumpTo?.name) && bigPx < 40
+    const want = show && !(m.pos === beltMark && m.dist < 0) && !(m.moon && m.dist > 3e9) && (jumpState !== 'jump' || (!!jumpTo && m.name === jumpTo.name)) && !(jumpCool > 1.5 && m.name !== jumpTo?.name)
     if (!want) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
     _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse) // camera space: −z ahead
     m.ang = Math.acos(THREE.MathUtils.clamp(-_sm.z, -1, 1))
@@ -6101,64 +6101,119 @@ function drawSysMarks(dt = 0): void {
       // (Snapped onto the ring exactly: the edge it lies on decides the arrow's way and its label's side.)
       m.x = W / 2 + dx * k; m.y = H / 2 + dy * k
     }
-    if (m.moon && !m.on) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
+    // (Moons only on screen; a world or moon filling 40 px or more on screen needs no mark on it — you can see it. Unless
+    //  something is in front of it: the world below the moon you skim is behind that moon's ground.)
+    if ((m.moon && !m.on) || (m.on && bigPx >= 40 && !hiddenBehind(m.pos, m.r))) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
     sysOrder.push(m)
   }
   // (May the drive jump from here?)
   const jumpOpen = show && jumpState === 'idle' && jumpCool <= 0 && !jumpDeep()
-  // Placed in turn: what you're pointed at first, then worlds on screen, the comet and the belt, moons, then the arrows
-  // (the nearest first: only the nearest four of those carry a name — the rest are bare arrows until you turn to them).
+  // Placed in turn: what you're pointed at first, then worlds on screen, the comet and the belt, moons; then the arrows.
   const rank = (m: SysMark): number => (m.on ? (m.moon ? 2 : 0) + Math.min(m.ang, 3) * 0.3 : 3 + Math.log10(Math.max(1, m.dist)) * 0.05)
   sysOrder.sort((a, b) => rank(a) - rank(b))
   _lab.length = 0
   // (Every diamond on screen first: a label never covers another body's mark.)
   for (const m of sysOrder) if (m.on && !hudRects.some((q) => m.x > q.l && m.x < q.r && m.y > q.t && m.y < q.b)) _lab.push({ l: m.x - 6, t: m.y - 6, r: m.x + 6, b: m.y + 6 })
-  let named = 0
   const E = 40
-  for (const m of sysOrder) {
-    let x = m.x, y = m.y, edgeSide = ''
-    if (!m.on) {
-      // An arrow on the ring inset from the edge: at the nearest free spot along its edge — clear of the HUD's boxes and
-      // of the arrows already placed (each needs 18 px).
-      edgeSide = y <= E + 0.5 ? 't' : y >= H - E - 0.5 ? 'b' : x <= E + 0.5 ? 'l' : 'r'
-      const horiz = edgeSide === 't' || edgeSide === 'b'
-      const lo = E, hi = horiz ? W - E : H - E, c0 = horiz ? x : y
-      let best = -1
-      for (let k = 0; k < 120; k++) {
-        const c = c0 + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 6
-        if (c < lo || c > hi) continue
-        const ax = horiz ? c : x, ay = horiz ? y : c
-        if (!hits(ax - 9, ay - 9, ax + 9, ay + 9)) { best = c; break }
-      }
-      if (best < 0) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
-      if (horiz) x = best; else y = best
-    } else if (hudRects.some((q) => x > q.l && x < q.r && y > q.t && y < q.b)) {
-      // (Under a HUD box: no marker at all.)
-      if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' }
-      continue
-    }
-    // The label: beside the diamond (right, left, above, below) where it fits; an arrow's toward the screen's middle.
-    // Else the mark alone.
-    // (The one under the nose, when the drive could take you there, says so: · J.)
-    const jHere = jumpOpen && m.on && m.ang < 0.175 && m.pos !== beltMark && m.dist > 1e8
-    const cw = m.moon ? 7.6 : m.on ? 8.6 : 7.8, km = fmtKm(m.dist / 1000) + (jHere ? ' · J JUMP' : '')
-    const lw = (m.name.length + km.length + 2) * cw + 14, lh = m.moon ? 14 : 16
-    const opts = m.on ? ['r', 'l', 'a', 'b'] : !m.on && named >= 4 ? [] : edgeSide === 't' ? ['b', 'r', 'l'] : edgeSide === 'b' ? ['a', 'r', 'l'] : edgeSide === 'l' ? ['r', 'b', 'a'] : ['l', 'b', 'a']
+  const place = (m: SysMark, x: number, y: number, opts: string[], lines: string[], lw: number, lh: number, cls0: string): void => {
     let side = ''
     for (const o of opts) {
       const l = o === 'r' ? x + 12 : o === 'l' ? x - 12 - lw : x - lw / 2, t = o === 'a' ? y - 12 - lh : o === 'b' ? y + 12 : y - lh / 2
       if (l < 4 || l + lw > W - 4 || t < 4 || t + lh > H - 4 || hits(l, t, l + lw, t + lh)) continue
       side = o; _lab.push({ l, t, r: l + lw, b: t + lh }); break
     }
-    if (side && !m.on) named++
-    if (!m.on) _lab.push({ l: x - 9, t: y - 9, r: x + 9, b: y + 9 })
-    const arrow = edgeSide === 't' ? 'au' : edgeSide === 'b' ? 'ad' : edgeSide === 'l' ? 'al' : edgeSide === 'r' ? 'ar' : ''
-    const cls = `sysmark${m.moon ? ' moon' : ''}${m.on ? '' : ' edge ' + arrow}${side ? ' s' + side : ' bare'}${m.on && m.ang < 0.12 ? ' aim' : ''}`
+    const cls = `${cls0}${side ? ' s' + side : ' bare'}`
     if (m.cls !== cls) { m.cls = cls; m.el.className = cls }
-    if (side && m.txt !== km) { m.txt = km; m.n.textContent = m.name; m.d.textContent = km }
+    // (A stacked label's own top: the class's offsets are for one line.)
+    const top = lines.length > 1 && side ? `${side === 'a' ? -12 - lh : side === 'b' ? 12 : -lh / 2}px` : ''
+    const sp = m.el.querySelector('span') as HTMLElement
+    if (sp.style.top !== top) sp.style.top = top
+    const txt = lines.join('|')
+    if (side && m.txt !== txt) {
+      m.txt = txt
+      if (lines.length === 1) { const [nm, km] = lines[0].split('\t'); m.n.textContent = nm; m.d.textContent = km; if (m.n.parentElement!.childElementCount > 2) m.n.parentElement!.replaceChildren(m.n, m.d) }
+      else m.n.parentElement!.innerHTML = lines.map((ln) => { const [nm, km] = ln.split('\t'); return `<b>${nm}</b><em>${km}</em>` }).join('<br>')
+      if (lines.length > 1) { m.n = m.el.querySelector('b')!; m.d = m.el.querySelector('em')! }
+    }
     moveTo(m.el, x, y)
   }
+  // On screen: the diamond where the body is, its label beside it (right, left, above, below) where it fits; else alone.
+  for (const m of sysOrder) {
+    if (!m.on) continue
+    // (Under a HUD box — the world below you behind the speed readout — an arrow just outside the box's nearest side,
+    //  pointing in at it, its label beside: dropped, the world you orbit went unnamed.)
+    const q = hudRects.find((q) => m.x > q.l && m.x < q.r && m.y > q.t && m.y < q.b)
+    if (q) {
+      const dl = m.x - q.l, dr = q.r - m.x, dt = m.y - q.t, db = q.b - m.y, mn = Math.min(dl, dr, dt, db)
+      const ax = mn === dl ? q.l - 10 : mn === dr ? q.r + 10 : m.x, ay = mn === dt ? q.t - 10 : mn === db ? q.b + 10 : m.y
+      const dir = mn === dl ? 'ar' : mn === dr ? 'al' : mn === dt ? 'ad' : 'au'
+      const km = fmtKm(m.dist / 1000), cw = 7.8
+      _lab.push({ l: ax - 9, t: ay - 9, r: ax + 9, b: ay + 9 })
+      place(m, ax, ay, dir === 'ar' ? ['l', 'a', 'b'] : dir === 'al' ? ['r', 'a', 'b'] : dir === 'ad' ? ['a', 'l', 'r'] : ['b', 'l', 'r'], [`${m.name}\t${km}`], (m.name.length + km.length + 2) * cw + 14, 16, `sysmark edge ${dir}`)
+      continue
+    }
+    // (The one under the nose, when the drive could take you there, says so: · J.)
+    const jHere = jumpOpen && m.ang < 0.175 && m.pos !== beltMark && m.dist > 1e8
+    const km = fmtKm(m.dist / 1000) + (jHere ? ' · J JUMP' : ''), cw = m.moon ? 7.6 : 8.6
+    place(m, m.x, m.y, ['r', 'l', 'a', 'b'], [`${m.name}\t${km}`], (m.name.length + km.length + 2) * cw + 14, m.moon ? 14 : 16, `sysmark${m.moon ? ' moon' : ''}${m.ang < 0.12 ? ' aim' : ''}`)
+  }
+  // Off screen: an arrow on a ring inset from the edge toward each. Arrows within ~70 px of each other along an edge are
+  // one arrow (the nearest body's) with every name in its label, stacked toward the screen's middle — never a label
+  // between two arrows, never a dropped name (the critics: the parent world below you went unnamed). Slid along the
+  // edge to the nearest spot clear of the HUD's boxes.
+  _edge.length = 0
+  for (const m of sysOrder) if (!m.on) _edge.push(m)
+  const side0 = (m: SysMark): string => (m.y <= E + 0.5 ? 't' : m.y >= H - E - 0.5 ? 'b' : m.x <= E + 0.5 ? 'l' : 'r')
+  const along = (m: SysMark): number => (side0(m) === 't' || side0(m) === 'b' ? m.x : m.y)
+  _edge.sort((a, b) => (side0(a) < side0(b) ? -1 : side0(a) > side0(b) ? 1 : along(a) - along(b)))
+  for (let i = 0; i < _edge.length;) {
+    const sd = side0(_edge[i]), start = i
+    let j = i + 1
+    while (j < _edge.length && side0(_edge[j]) === sd && along(_edge[j]) - along(_edge[j - 1]) < 70) j++
+    const group = _edge.slice(start, j)
+    i = j
+    // The head: the nearest body of the group; its arrow sits at the group's middle.
+    group.sort((a, b) => a.dist - b.dist)
+    const head = group[0]
+    for (const m of group.slice(1)) if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' }
+    const horiz = sd === 't' || sd === 'b'
+    const mid = group.reduce((a, m) => a + along(m), 0) / group.length
+    let x = horiz ? mid : head.x, y = horiz ? head.y : mid
+    const lo = E, hi = horiz ? W - E : H - E
+    let best = -1
+    for (let k = 0; k < 160; k++) {
+      const c = (horiz ? x : y) + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 6
+      if (c < lo || c > hi) continue
+      const ax = horiz ? c : x, ay = horiz ? y : c
+      if (!hits(ax - 9, ay - 9, ax + 9, ay + 9)) { best = c; break }
+    }
+    if (best < 0) { if (head.cls !== 'off') { head.cls = 'off'; head.el.className = 'sysmark off' } continue }
+    if (horiz) x = best; else y = best
+    _lab.push({ l: x - 9, t: y - 9, r: x + 9, b: y + 9 })
+    const lines = group.slice(0, 3).map((m) => `${m.name}\t${fmtKm(m.dist / 1000)}`)
+    if (group.length > 3) lines[2] = `+${group.length - 2} MORE\t`
+    const lw = Math.max(...lines.map((ln) => ln.length + 1)) * 7.8 + 14, lh = 16 * lines.length
+    const opts = sd === 't' ? ['b', 'r', 'l'] : sd === 'b' ? ['a', 'r', 'l'] : sd === 'l' ? ['r', 'b', 'a'] : ['l', 'b', 'a']
+    const arrow = sd === 't' ? 'au' : sd === 'b' ? 'ad' : sd === 'l' ? 'al' : 'ar'
+    place(head, x, y, opts, lines, lw, lh, `sysmark edge ${arrow}`)
+  }
 }
+const _edge: SysMark[] = []
+/** Whether a body (centre, radius) is hidden from the eye behind a nearer world or moon. */
+function hiddenBehind(pos: THREE.Vector3, r: number): boolean {
+  const d = _hb.subVectors(pos, sysEye), L = d.length()
+  d.divideScalar(L)
+  const test = (c: THREE.Vector3, cr: number): boolean => {
+    if (c === pos) return false
+    _hb2.subVectors(c, sysEye)
+    const t = _hb2.dot(d)
+    return t > 0 && t < L - r && _hb2.lengthSq() - t * t < cr * cr
+  }
+  for (const m of MOONS) if (test(m.pos, m.r)) return true
+  for (const p of PLANETS) if (test(p.pos, PLANET_R)) return true
+  return false
+}
+const _hb = new THREE.Vector3(), _hb2 = new THREE.Vector3()
 post.attachSpace(space.scene, camera)
 /** This world's moons in its own sky: where each stands from where you are over the planet (its frame: the system's
  *  turned back by uSkyM), how big, its face — the ground's sky dome and the space pass both draw them. */
@@ -10239,7 +10294,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, jump: () => jumpPress(), flare: (t = 0) => { if (!system) return; if (system.flareT < 0) { system.flareNext = 0; system.stepFlare(STEP, sysPos) } system.flareT = t; system.stepFlare(0, sysPos) }, moonGround: (j: number, x: number, y: number, z: number) => moonGround(j, new THREE.Vector3(x, y, z)), get jumpDbg() { return { state: jumpState, t: jumpT, left: jumpLeft, v: jumpV, k: jumpK, to: jumpTo?.name ?? null, run: jumpRun } }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, jump: () => jumpPress(), get marks() { return sysMarks.map((m) => ({ n: m.name, cls: m.cls, on: m.on, x: Math.round(m.x), y: Math.round(m.y), d: Math.round(m.dist / 1e6) })) }, flare: (t = 0) => { if (!system) return; if (system.flareT < 0) { system.flareNext = 0; system.stepFlare(STEP, sysPos) } system.flareT = t; system.stepFlare(0, sysPos) }, moonGround: (j: number, x: number, y: number, z: number) => moonGround(j, new THREE.Vector3(x, y, z)), get jumpDbg() { return { state: jumpState, t: jumpT, left: jumpLeft, v: jumpV, k: jumpK, to: jumpTo?.name ?? null, run: jumpRun } }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */
