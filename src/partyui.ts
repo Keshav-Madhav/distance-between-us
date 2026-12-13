@@ -29,7 +29,7 @@ const CSS = `
 #pt-card.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #pt-card .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--hot); box-shadow: 0 0 0 4px rgba(255,106,26,0.25), 0 0 14px var(--hot); animation: ptpulse 1.6s ease-in-out infinite; }
 @keyframes ptpulse { 50% { box-shadow: 0 0 0 7px rgba(255,106,26,0.08), 0 0 18px var(--hot); } }
-#pt-card .warn { width: 9px; height: 9px; border-radius: 50%; background: #ffc24a; box-shadow: 0 0 10px rgba(255,194,74,0.6); }
+#pt-card .warn { align-self: start; margin-top: 3px; width: 9px; height: 9px; border-radius: 50%; background: #ffc24a; box-shadow: 0 0 10px rgba(255,194,74,0.6); }
 #pt-card b { font-size: 12.5px; letter-spacing: 0.16em; } #pt-card span { font-size: 10px; letter-spacing: 0.14em; opacity: 0.7; }
 #pt-card .bt, #pt-drawer .bt { grid-column: 2; display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 #pt-card button, #pt-drawer button, #pt-grid-box button { height: 30px; min-height: 0; padding: 0 14px; font-size: 10.5px; margin: 0; letter-spacing: 0.2em; }
@@ -52,6 +52,7 @@ const CSS = `
 .pt-slot .tg { position: absolute; right: 6px; bottom: 5px; font-size: 8.5px; letter-spacing: 0.16em; font-weight: 700; font-style: normal; color: #7dff9a; background: rgba(125,255,154,0.13); padding: 1px 5px; }
 .pt-slot .tg.no { color: #ffc24a; background: rgba(255,194,74,0.14); }
 .pt-slot .tg.race { color: #ffb070; background: rgba(255,176,112,0.12); }
+.pt-slot .hst.you { color: #f4ece4; opacity: 0.6; }
 .pt-slot .hst { margin-left: 6px; font-size: 8.5px; letter-spacing: 0.18em; color: var(--hot); font-weight: 700; vertical-align: 1px; }
 .pt-rule.off { opacity: 0.35; pointer-events: none; }
 .pt-rule.hint { display: block; font-size: 9.5px; letter-spacing: 0.12em; opacity: 0.6; line-height: 1.5; margin-top: 2px; }
@@ -66,14 +67,14 @@ const CSS = `
 .pt-slot { position: relative; height: 44px; border: 1px solid rgba(255,255,255,0.16); border-top: 3px solid var(--c, rgba(255,255,255,0.2)); padding: 5px 8px; box-sizing: border-box; background: rgba(255,255,255,0.03); }
 .pt-slot:nth-child(even) { transform: translateY(22px); }
 .pt-slot .k { position: absolute; right: 7px; top: 5px; font-size: 9px; opacity: 0.5; letter-spacing: 0.1em; }
-.pt-slot b { display: block; font-size: 12px; letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.pt-slot b { display: block; font-size: 12px; letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 44px); }
 .pt-slot small { display: block; max-width: calc(100% - 76px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; letter-spacing: 0.16em; opacity: 0.65; }
 .pt-slot.open small, .pt-slot.ai small { max-width: none; }
 .pt-slot .lt { position: absolute; right: 8px; bottom: 7px; width: 8px; height: 8px; border-radius: 50%; background: #7dff9a; box-shadow: 0 0 8px #7dff9a; }
 .pt-slot .lt.no { background: #555; box-shadow: none; }
 .pt-slot.open { border-style: dashed; border-top-width: 1px; opacity: 0.45; }
 .pt-slot.ai { opacity: 0.6; }
-.pt-slot.me { background: rgba(255,106,26,0.08); cursor: text; }
+.pt-slot.me { background: rgba(255,106,26,0.13); box-shadow: inset 0 0 0 1px rgba(255,106,26,0.55); cursor: text; } /* (yours, outlined in the accent like your row on the board: a YOU tag didn't fit beside HOST) */
 .pt-slot input { width: 110px; background: rgba(0,0,0,0.5); border: 1px solid var(--hot); color: var(--ink); font: inherit; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; padding: 1px 4px; }
 .pt-sum { margin-top: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; letter-spacing: 0.2em; opacity: 0.85; }
 .pt-rules { display: none; flex-direction: column; gap: 4px; margin-top: 8px; }
@@ -254,7 +255,7 @@ export class PartyUI {
       if (this.cardFor !== key || !this.card.classList.contains('on')) {
         this.cardFor = key
         this.card.innerHTML = J.failed
-          ? `<i class="warn"></i><div><b>COULDN’T REACH ${esc(J.name)}</b><br><span>SOME WI-FI (SCHOOL, OFFICE, HOTEL) KEEPS DEVICES APART · TRY HOME WI-FI OR A PHONE HOTSPOT</span></div><div class="bt"><button class="pt-go" data-j="${esc(J.id)}">TRY AGAIN</button><button data-cancel="${esc(J.id)}">✕</button></div>`
+          ? `<i class="warn"></i><div><b>COULDN’T REACH ${esc(J.name)}</b><br><span>SOME WI-FI (SCHOOL, OFFICE, HOTEL) KEEPS DEVICES APART.<br>TRY HOME WI-FI OR A PHONE HOTSPOT.</span></div><div class="bt"><button class="pt-go" data-j="${esc(J.id)}">TRY AGAIN</button><button data-cancel="${esc(J.id)}">✕</button></div>`
           : `<i class="pulse"></i><div><b>JOINING ${esc(J.name)}’S PARTY…</b><br><span>CONNECTING ACROSS YOUR WI-FI</span></div><div class="bt"><button data-cancel="${esc(J.id)}">CANCEL</button></div>`
         this.card.classList.add('on')
       }
@@ -292,7 +293,7 @@ export class PartyUI {
       const mine = m.id === v.me
       const st = L.state === 'racing' && L.grid.includes(m.id) ? '<i class="tg race">IN PLAY</i>' : m.host ? '' : m.ready ? '<i class="tg">READY</i>' : '<i class="tg no">NOT READY</i>'
       const pts = L.points?.[m.id]
-      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">${pts ? pts + ' PTS' : gridded ? 'P' + (i + 1) : ''}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}${mine ? ' · YOU' : ''}</small>${st}</div>`)
+      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">${pts ? pts + ' PTS' : gridded ? 'P' + (i + 1) : ''}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping && m.ping > 80 ? ` · ${Math.round(m.ping)} MS` : ''}</small>${st}</div>`)
     })
     const racing = L.mode === 'race'
     for (let i = 0; i < (racing ? aiN : 0); i++) slots.push(`<div class="pt-slot ai"><span class="k">P${slots.length + 1}</span><b>AI · ${esc(v.aiNames[i] ?? 'RIVAL')}</b><small>${['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]}</small></div>`)
@@ -309,7 +310,7 @@ export class PartyUI {
       <div class="pt-roster">${L.members.map((m) => `<span style="color:${partyColor(m.slot)}">${esc(m.name)}</span>`).join(' · ')}${racing && aiN ? ` · ${aiN} RIVAL${aiN === 1 ? '' : 'S'}` : ''}</div>
       <div class="pt-sum"><span>${this.rulesOpen ? (v.role === 'host' ? 'YOUR RULES' : 'THE HOST’S RULES') : L.mode === 'hunt' ? `DOGFIGHT · FIRST TO ${R.frags}` : L.mode === 'free' ? `FREE ROAM` : `${R.contact === 'bump' ? 'CONTACT ON' : 'NO CONTACT'} · ${R.ai === 0 ? 'NO RIVALS' : R.ai < 0 ? 'RIVALS FILL' : R.ai + ' RIVALS'}${R.ai !== 0 ? ' · ' + lv : ''}`}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
       <div class="pt-rules${this.rulesOpen ? ' on' : ''}">
-        ${racing || L.mode === 'duel' ? `<div class="pt-rule"><span>CONTACT</span>${seg('contact', ['bump', 'ghost'], ['BUMP', 'GHOST'])}</div>
+        ${racing || L.mode === 'duel' ? `<div class="pt-rule"><span>CONTACT</span>${seg('contact', ['bump', 'ghost'], ['ON · BUMP', 'OFF · GHOSTS'])}</div>
         <div class="pt-rule hint">${R.contact === 'bump' ? 'Players shove each other like the AI does — and can wreck.' : 'Players pass through each other; the AI still shoves.'}</div>` : ''}
         ${racing ? `<div class="pt-rule"><span>RIVALS</span>${seg('ai', AI_COUNTS, ['NONE', '2', '4', 'FILL GRID'])}</div>
         <div class="pt-rule${R.ai === 0 ? ' off' : ''}"><span>RIVAL LEVEL</span>${seg('aiLevel', AI_LEVELS, ['EASY', 'NORMAL', 'HARD', 'ELITE'])}</div>` : ''}

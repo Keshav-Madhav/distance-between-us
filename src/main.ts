@@ -1833,6 +1833,7 @@ let lcFovK = 0
 let spectate = false
 /** A party race, you finished: the friend the finish camera watches (TAB the next), and the line that says so. */
 let watchIdx = 0, watchShown = '', watchTick = 0
+let watchCamFor: Racer | null = null
 let watchEl: HTMLElement | null = null
 /** Graphics settings (the Esc panel). */
 // (Declared up here: restoring saved settings at boot runs their handlers before the HUNT code below.)
@@ -4194,7 +4195,7 @@ function renderResults(): void {
   const win = rows[0]
   // Everyone (the player asked why not). A big field goes in two columns side by side: 1-10 | 11-20.
   const cells = (r: (typeof rows)[number] | undefined) => !r ? '<td></td><td></td><td></td>'
-    : `<td class="${r === race.racers[0] ? 'me' : ''}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}"${r.pilot ? ` style="color:${hex(r.color)};font-weight:700"` : ''}>${r.name}${pts?.has(r) ? `<b class="pts">+${pts.get(r)}</b>` : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : r === win || !win?.finished ? fmtLap(r.finishTime) : `<span class="gp">+${(r.finishTime - win.finishTime).toFixed(3)}</span>`) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
+    : `<td class="${r === race.racers[0] ? 'me' : ''}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}"${r.pilot ? ` style="color:${hex(r.color)};font-weight:700"` : ''}>${r.name}${pts?.has(r) ? `<b class="pts">+${pts.get(r)} PTS</b>` : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : r === win || !win?.finished ? fmtLap(r.finishTime) : `<span class="gp">+${(r.finishTime - win.finishTime).toFixed(3)}</span>`) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
   let html = ''
   if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r === race.racers[0] ? 'me' : ''}">${cells(r)}</tr>` })
   else {
@@ -4259,7 +4260,7 @@ function photoScale(realDt: number): number {
     photo.gap = true
     const its = photo.ghost ? (bestOf(course.def.id) ?? me.finishTime) : photo.who!.finishTime, name = photo.ghost ? 'YOUR BEST' : photo.who!.name
     const d = me.finishTime - its, tie = msOf(me.finishTime) === msOf(its)
-    $('#photo .g').innerHTML = tie ? `TIE<small>${name} ${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toFixed(4)} S</small>` : d < 0 ? `+${(-d).toFixed(4)} S<small>AHEAD OF ${name}</small>` : `−${d.toFixed(4)} S<small>${name} AHEAD</small>`
+    $('#photo .g').innerHTML = tie ? `TIE<small>${name} ${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toFixed(4)} S</small>` : d < 0 ? `${(-d).toFixed(4)} S<small>AHEAD OF ${name}</small>` : `${d.toFixed(4)} S<small>BEHIND ${name}</small>`
   }
   // (Where the pair are is set by photoCam from where they are DRAWN, last frame: at Mach 10 a step is 59 m, and timed
   //  by the sim's places the slow motion fell 60 m early while the picture still showed them back — empty frames.)
@@ -7880,7 +7881,12 @@ function frame(now: number): void {
     //  sat inside the snow — the chase camera stays on.)
     // (A party: a friend still racing is who the shots follow — you watch them come home.)
     const w = watchTarget(), wv = w ? visuals.get(w.p) : undefined
-    if (w && wv) cam.cinematic(realDt, time, w.p, wv.craft.root.position, wv.heading, world)
+    // (Watching from outside the race: the chase camera on them — the finish shots' low trackside angles could leave
+    //  the craft out of frame behind a slope, and a watcher has nothing else to look at: the UI critic, round 3.)
+    if (w && wv && netWatching) {
+      if (watchCamFor !== w) { watchCamFor = w; cam.snap(wv.heading) }
+      cam.update(realDt, time, w.p, wv.craft.root.position, wv.heading, world, fovMax)
+    } else if (w && wv) cam.cinematic(realDt, time, w.p, wv.craft.root.position, wv.heading, world)
     else cam.cinematic(realDt, time, player, renderPos, heading, world)
   } else if (mode === 'hunt' && huntWreck && (huntLost || player.dead)) {
     // HUNT, a craft lost: the crash camera on its core, going down.
@@ -8734,9 +8740,14 @@ function friendTags(): void {
     // (A HUD safe area: 24 px in from the edges, never over the speed readout (bottom middle) or the boxes at the top
     //  right — a friend's tag sat on the KM/H, another clipped over the score box: the UI critic.)
     const mx = 1 - 48 / innerWidth, my = 1 - 48 / innerHeight
-    x = THREE.MathUtils.clamp(x, -mx, mx); y = THREE.MathUtils.clamp(y, -my, my)
+    // (The top keeps room for the tag itself — it hangs above its point, and a chat bubble above that: "KESHAV · DOWN" was
+    //  cut in half at the top edge. Clear of the minimap (top left) and the controls card when it shows (bottom right):
+    //  the UI critic, round 3.)
+    x = THREE.MathUtils.clamp(x, -mx, mx); y = THREE.MathUtils.clamp(y, -my, 1 - 150 / innerHeight)
     if (Math.abs(x) < 0.3 && y < -0.5) y = -0.5
     if (x > 0.55 && y > 0.55) y = 0.55
+    if (x < -0.56 && y > -0.12) x = -0.56
+    if ((hintsPinned || hintsT > 0) && x > 0.34 && y < -0.28) y = -0.28
     d.style.display = 'block'
     d.classList.toggle('far', false)
     d.style.opacity = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 ? '1' : '0.8'
@@ -8925,15 +8936,20 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       if (race.countdown > 0) { lastPlace = 0; posHold = 0 }
       else if (lastPlace === 0) lastPlace = myShown
       else if (me.finished || myShown === lastPlace) posHold = 0
-      else if ((posHold += 0.1) >= 0.9) {
-        // (One at a time: the last one goes, or P8 → P7 and P7 → P8 stacked as half-faded ghosts.)
+      else {
+        // (The place has moved again under its line: the line goes at once — "▲ UP TO P1" stayed up beside POS 2 after a
+        //  swap back: the UI critic, round 3.)
         document.querySelectorAll('#pops .posmsg').forEach((e) => e.remove())
+        if ((posHold += 0.1) >= 0.9) {
         // (Said as where you are now — "P2 → P1" read backwards at a glance beside the POS box: the UI critic.)
-        // (With a subject: under a friend's chat line "▲ UP TO P1" read as theirs — the UI critic, round 2.)
+        // (With a subject: under a friend's chat line "▲ UP TO P1" read as theirs — the UI critic, round 2. White, only the
+        //  arrow coloured: in mint it still read as a friend's line — round 3.)
         pop(myShown < lastPlace ? `▲ YOU'RE UP TO P${myShown}` : `▼ YOU'RE DOWN TO P${myShown}`, `posmsg ${myShown < lastPlace ? 'up' : 'down'}`); if (myShown < lastPlace) sound.chime(1, false)
+        { const d = $('#pops').firstElementChild as HTMLElement | null; if (d) d.innerHTML = `<b>${myShown < lastPlace ? '▲' : '▼'}</b> YOU'RE ${myShown < lastPlace ? 'UP' : 'DOWN'} TO P${myShown}` }
         const box = $('#r-pos').parentElement!
         box.classList.remove('gain', 'lose'); void box.offsetWidth; box.classList.add(myShown < lastPlace ? 'gain' : 'lose')
         lastPlace = myShown; posHold = 0
+        }
       }
       setHtml($('#r-lap'), `${(race.toGo(me) / 1000).toFixed(1)}<small> KM</small>`)
       setText($('#r-pen'), '')
@@ -8973,9 +8989,11 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (A rival already finished: its progress is a finisher's sort key, not a distance — "+105578565.55".)
       // (In words, no signs: "▼ KESHAV −0.01" beside the board's "KESHAV +0.01" was one gap with two signs, and ▲ ▼ in
       //  salmon also mean a place won or lost — the UI critic, round 2.)
-      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">${ahead.name} ${ahead.finished ? 'FINISHED' : Math.abs(+sec(ahead, me)).toFixed(2) + ' AHEAD'}</span>` : '')
+      // (Names in a friend's own colour, rivals plain: the pill's cyan made a friend look like the other friend — round 3.)
+      const gn = (x: Racer) => (x.pilot ? `<b style="color:${hex(x.color)}">${x.name}</b>` : x.name)
+      setHtml($('#gap-a'), ahead && !me.finished ? `<span class="up">${gn(ahead)} ${ahead.finished ? 'FINISHED' : Math.abs(+sec(ahead, me)).toFixed(2) + ' AHEAD'}</span>` : '')
       // (AVALANCHE: a buried rival behind you is out — its sort key is no distance either.)
-      setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">${behind.name} ${Math.abs(+sec(me, behind)).toFixed(2)} BEHIND</span>` : '')
+      setHtml($('#gap-b'), behind && !me.finished && behind.buried === undefined ? `<span class="dn">${gn(behind)} ${Math.abs(+sec(me, behind)).toFixed(2)} BEHIND</span>` : '')
     }
     // Section banners as you enter each (course 2), and a warning ~3 s before a hairpin.
     const kmIn = course.pz[me.idx] / 1000
@@ -9039,11 +9057,13 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       if (!race.racers.includes(r)) { d.style.display = 'none'; continue }
       // (A party borrows racers: the tag follows whoever flies it — a friend's name, bolder, and seen from further.)
       const nm = r.pilot ? tagName(r) : r.name
-      if (d.dataset.n !== nm) { d.dataset.n = nm; d.querySelector('span')!.textContent = nm; d.style.setProperty('--c', hex(r.color)); d.classList.toggle('pilot', !!r.pilot) }
+      // (Keyed on the colour too: a party greys the rivals, and a tag kept its old colour.)
+      if (d.dataset.n !== nm || d.dataset.c !== String(r.color)) { d.dataset.n = nm; d.dataset.c = String(r.color); d.querySelector('span')!.textContent = nm; d.style.setProperty('--c', hex(r.color)); d.classList.toggle('pilot', !!r.pilot) }
       setTagChat(d, r.pilot ? tagChat(r) : '')
       const dist = r.p.pos.distanceTo(camera.position)
       project(proj.set(r.p.pos.x, r.p.pos.y + 4, r.p.pos.z))
-      const on = !r.p.dead && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < (r.pilot ? 12000 : 4000)
+      // (A friend's from 8 m: just ahead and chatting, KESHAV had no tag at all at 25 — round 3.)
+      const on = !r.p.dead && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > (r.pilot ? 8 : 25) && dist < (r.pilot ? 12000 : 4000)
       d.style.display = on ? 'block' : 'none'
       if (on) {
         moveTag(d, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
@@ -9053,7 +9073,9 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         const far = dist > (r.pilot ? 5000 : 1200)
         tagPlaced.push({ d, x: (proj.x * 0.5 + 0.5) * innerWidth, y: (-proj.y * 0.5 + 0.5) * innerHeight, dist, far })
         const centre = Math.hypot(proj.x, proj.y * 1.6)
-        d.style.opacity = (THREE.MathUtils.clamp(1.2 - dist / 8000, 0.45, 1) * (far ? 0.6 : 1) * THREE.MathUtils.lerp(0.45, 1, THREE.MathUtils.smoothstep(centre, 0.08, 0.3))).toFixed(2)
+        // (Over the minimap a tag is all but gone: KESTREL's sat on the map — the UI critic, round 3.)
+        const overMap = proj.x < -0.6 && proj.y > -0.1 ? 0.2 : 1
+        d.style.opacity = (THREE.MathUtils.clamp(1.2 - dist / 8000, 0.45, 1) * (far ? 0.6 : 1) * overMap * THREE.MathUtils.lerp(0.45, 1, THREE.MathUtils.smoothstep(centre, 0.08, 0.3))).toFixed(2)
       }
     }
     // Bunched up (at a gate, in the pack far ahead): the nearest keeps its name, any tag overlapping a
@@ -9918,7 +9940,7 @@ function netStartLabel(): boolean {
   const waiting = L.members.filter((m) => !m.host && !m.ready).map((m) => m.name)
   const hostName = L.members.find((m) => m.host)?.name ?? 'THE HOST'
   if (party!.role === 'host') $('#start').innerHTML = busy || (L.members.length < 2 ? `${go}<small class="pt">WAITING FOR PLAYERS TO JOIN</small>` : waiting.length ? `${go}<small class="pt">${waiting.length > 1 ? waiting.length + ' NOT READY' : 'WAITING FOR ' + waiting[0]}<br>PRESS TO START ANYWAY</small>` : `${go}<small class="pt">EVERYONE READY</small>`)
-  else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR ${hostName}</small>` : `READY UP<small class="pt">${hostName} STARTS THE RACE</small>`)
+  else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR ${hostName}</small>` : `READY UP<small class="pt">${hostName} STARTS THE ${L.mode === 'free' ? 'FLIGHT' : L.mode === 'hunt' ? 'DOGFIGHT' : L.mode === 'duel' ? 'DUEL' : 'RACE'}</small>`)
   return true
 }
 function netMenuStart(): void {
@@ -9954,7 +9976,7 @@ function netTonightRow(cols: number, pts: Map<(typeof race.racers)[number], numb
   const banked = L.scored === net.race
   const tot = L.members.map((m) => { const rr = m.id === party!.id ? race.racers[0] : race.racers.find((x) => x.pilot === m.id); return { m, t: (L.points?.[m.id] ?? 0) + (!banked && rr ? pts.get(rr) ?? 0 : 0) } }).sort((a, b) => b.t - a.t)
   const n = (L.raced ?? 0) + (banked ? 0 : 1)
-  return `<tr class="tonight"><td colspan="${cols}">TONIGHT · AFTER ${n} RACE${n === 1 ? '' : 'S'} — ${tot.slice(0, 6).map((x, i) => `${i + 1} <b style="color:${partyColor(x.m.slot)}">${x.m.name}</b> ${x.t}`).join(' · ')}</td></tr>`
+  return `<tr class="tonight"><td colspan="${cols}">TONIGHT · AFTER ${n} RACE${n === 1 ? '' : 'S'} — ${tot.slice(0, 6).map((x) => `<b style="color:${partyColor(x.m.slot)}">${x.m.name}</b> ${x.t} PTS`).join(' · ')}</td></tr>`
 }
 function netHostStart(courseId: string): void {
   const P = party!, L = P.lobby!
@@ -10017,6 +10039,7 @@ function netStartRace(L: Lobby): void {
   if (race.countdown > 3.4) showCount('GET READY', `${nP} PLAYER${nP === 1 ? '' : 'S'}${nA ? ` + ${nA} RIVAL${nA === 1 ? '' : 'S'}` : ''}`)
 }
 /** Line the field up from the lobby: me, the other players as puppets, the AI (puppets too on a guest). */
+const PARTY_RIVAL = 0xb8aea4
 function netApply(L: Lobby): void {
   netRestore()
   // (Every racer built — race.all is filled by the first setMode; before any race, e.g. straight into FREE ROAM, it's
@@ -10037,7 +10060,9 @@ function netApply(L: Lobby): void {
     bySlot.set(slot, r)
     list.push(r)
     if (r === all[0]) return
-    if (g.startsWith('ai:')) { if (P.role === 'guest') { r.ai = false; r.net = new NetTrack() } return }
+    // (Rivals in a warm grey in a party: only the players wear colours — a friend in lime beside KESTREL in lime read as a
+    //  team on the board, the tags and the trails: the UI critic, round 3. Their own colours come back with netRestore.)
+    if (g.startsWith('ai:')) { r.color = PARTY_RIVAL; rivalCols.get(r.p)?.set(PARTY_RIVAL); if (P.role === 'guest') { r.ai = false; r.net = new NetTrack() } return }
     const m = L.members.find((x) => x.id === g)
     r.ai = false; r.net = new NetTrack(); r.pilot = g
     if (m) {
@@ -10134,7 +10159,7 @@ function netSync(): void {
   const P = party, L = P.lobby
   partyUI?.update({
     role: P.role, me: P.id, name: P.me.name, lobby: L,
-    joining: P.joinState ? { id: P.joinState.id, failed: P.joinState.failed, name: P.list().find((x) => x.id === P.joinState!.id)?.name ?? 'THE HOST' } : null, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
+    joining: P.joinState ? { id: P.joinState.id, failed: P.joinState.failed, name: P.joinState.name || (P.list().find((x) => x.id === P.joinState!.id)?.name ?? 'THE HOST') } : null, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
     field: fieldOf(L?.course ?? course.def.id), aiNames: (race.all.length ? race.all : race.racers).slice(1).map((r) => netOrig.get(r)?.name ?? r.name),
     shipName: (n) => MODELS[n] ?? '?',
     courseName: (id) => COURSES.find((c) => c.id === id)?.name ?? id.toUpperCase(),
@@ -10400,6 +10425,7 @@ function watchTarget(): Racer | null {
  *  parked out of it as if over the line, the finish camera on the field. */
 function netWatchRace(L: Lobby): void {
   netWatchWanted = false
+  watchCamFor = null
   netStartRace(L)
   netWatching = true
   watchLast = null
@@ -10414,7 +10440,7 @@ function netWatchRace(L: Lobby): void {
 function watchLine(): void {
   const l = watchList(), w = l.length ? l[watchIdx % l.length] : null
   const pl = w ? w.place - (netWatching && race.racers[0].place < w.place ? 1 : 0) : 0
-  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${pl} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${l.length > 1 ? ` <span class="kc">${input.usingPad ? 'A' : 'TAB'}</span> NEXT` : ''}` : ''
+  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${pl} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${netWatching ? ' · YOU RACE THE NEXT ONE' : ''}${l.length > 1 ? ` <span class="kc">${input.usingPad ? 'A' : 'TAB'}</span> NEXT` : ''}` : ''
   if (t === watchShown) return
   watchShown = t
   if (!watchEl) { watchEl = document.createElement('div'); watchEl.id = 'watch'; document.body.appendChild(watchEl) }

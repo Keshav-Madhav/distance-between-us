@@ -89,7 +89,7 @@ export class Party {
   rtt = 0
   error = ''
   /** A join under way (or just failed): the menu says so — a failed join used to show nothing at all. */
-  joinState: { id: string; failed: boolean } | null = null
+  joinState: { id: string; failed: boolean; name: string } | null = null
   readonly changed = new Hook<[]>()
   readonly notes = new Hook<[Note[]]>()
   readonly states = new Hook<[ArrayBuffer]>()
@@ -302,17 +302,19 @@ export class Party {
 
   // ── joining ──
   async join(hostId: string): Promise<boolean> {
+    // (Whose party, from its note before leaving clears anything: the card names them, not "the host".)
+    const hostName = this.list().find((x) => x.id === hostId)?.name ?? ''
     this.leave()
     const f = await this.look()
     if (!f) return false
     this.role = 'guest'
     this.error = ''
-    this.joinState = { id: hostId, failed: false }
+    this.joinState = { id: hostId, failed: false, name: hostName }
     const p = this.host = new Peer(hostId)
     this.changed.emit()
     const ok = new Promise<boolean>((resolve) => {
       // (12 s: on the same Wi-Fi a join takes about one; past that it isn't coming — some networks keep devices apart.)
-      const t = setTimeout(() => { if (!p.open) { this.error = 'Could not reach the host'; this.joinState = { id: hostId, failed: true }; resolve(false); p.close(); this.changed.emit() } }, 12000)
+      const t = setTimeout(() => { if (!p.open) { this.error = 'Could not reach the host'; this.joinState = { id: hostId, failed: true, name: hostName }; resolve(false); p.close(); this.changed.emit() } }, 12000)
       p.onOpen = () => { clearTimeout(t); p.send({ t: 'hello', name: this.me.name, ship: this.me.ship, paint: this.me.paint, ver: NET_VER }); resolve(true) }
     })
     p.onCtl = (raw) => {
