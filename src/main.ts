@@ -4113,9 +4113,9 @@ function renderResults(): void {
   const win = rows[0]
   // Everyone (the player asked why not). A big field goes in two columns side by side: 1-10 | 11-20.
   const cells = (r: (typeof rows)[number] | undefined) => !r ? '<td></td><td></td><td></td>'
-    : `<td class="${r.ai ? '' : 'me'}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r.ai ? '' : 'me'}">${r.name}</td><td class="${r.ai ? '' : 'me'}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : r === win || !win?.finished ? fmtLap(r.finishTime) : `<span class="gp">+${(r.finishTime - win.finishTime).toFixed(3)}</span>`) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
+    : `<td class="${r === race.racers[0] ? 'me' : ''}">${placeOf(r)}${tiedOf(r) ? '=' : ''}</td><td class="${r === race.racers[0] ? 'me' : ''}"${r.pilot ? ` style="color:${hex(r.color)};font-weight:700"` : ''}>${r.name}</td><td class="${r === race.racers[0] ? 'me' : ''}">${r.buried !== undefined ? caughtWord() : r.finished ? (tiedOf(r) ? `${fmtLap4(r.finishTime)} <b class="tie">TIE</b>` : r === win || !win?.finished ? fmtLap(r.finishTime) : `<span class="gp">+${(r.finishTime - win.finishTime).toFixed(3)}</span>`) : (race.toGo(r) / 1000).toFixed(1) + ' KM TO GO'}</td>`
   let html = ''
-  if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r.ai ? '' : 'me'}">${cells(r)}</tr>` })
+  if (rows.length <= 10) rows.forEach((r) => { html += `<tr class="${r === race.racers[0] ? 'me' : ''}">${cells(r)}</tr>` })
   else {
     const half = Math.ceil(rows.length / 2)
     for (let i = 0; i < half; i++) html += `<tr>${cells(rows[i])}<td class="sep"></td>${cells(rows[i + half])}</tr>`
@@ -9152,6 +9152,8 @@ addEventListener('keydown', (e) => {
     return
   }
   if (overlay) {
+    // (A party's results: the host's R / Enter start the next race for everyone; a guest waits for the host.)
+    if (party?.lobby) { if (party.role === 'host' && (e.code === 'KeyR' || e.code === 'Enter')) netHostStart(course.def.id); return }
     if (e.code === 'KeyR') { if (mode === 'race') startRace(); else startHunt() }
     // (Not on a page that can't hold a hunt — a mountain's, ORBIT's: there it went through the menu.)
     if (e.code === 'KeyH') { if (course.def.mountain || IN_SYSTEM || race.isAir) toTitle(); else startHunt() }
@@ -9397,6 +9399,8 @@ function netStartLabel(): boolean {
 function netMenuStart(): void {
   const P = party!, L = P.lobby!
   if (L.state !== 'lobby' && L.state !== 'results') return
+  // (ORBIT's races fly a separate simulation with no puppets yet: docs/MULTIPLAYER.md, open item 6.)
+  if (P.role === 'host' && COURSES[pickedCourse].air) { flash('PARTY RACES IN ORBIT ARE COMING — PICK ANOTHER COURSE'); return }
   if (P.role === 'host') netHostStart(COURSES[pickedCourse].id)
   else P.setMe({ ready: !L.members.find((m) => m.id === P.id)?.ready })
 }
@@ -9513,10 +9517,11 @@ function netSync(): void {
   })
   if (!L) {
     if (net) { netEnd(); if (mode === 'race') toTitle() }
-    if (netWasIn) { netWasIn = false; if (mode === 'title') showCourse() }
+    if (netWasIn) { netWasIn = false; document.body.classList.remove('party-guest-run'); if (mode === 'title') showCourse() }
     return
   }
   netWasIn = true
+  document.body.classList.toggle('party-guest-run', P.role === 'guest')
   if (mode === 'title') {
     // A guest's menu shows the host's pick.
     if (P.role === 'guest' && (L.state === 'lobby' || L.state === 'results')) {
