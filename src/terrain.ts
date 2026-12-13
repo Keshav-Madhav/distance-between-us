@@ -2188,7 +2188,16 @@ vec3 skyColor(vec3 d) {
   #if defined(CFOREST) || defined(CF_FREE)
   // CLOUD FOREST: under the cloud the whole sky is its grey underside — the haze, the valley mist and the ground's
   // skylight take it. (The clear dawn, gold toward the sun, was lighting the river floor's mist — the critics.)
-  c = mix(c, mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0)), 1.0 - smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.ceil - 40).toFixed(1)}, cameraPosition.y) * cfRegW(cameraPosition));
+  // (Only in its region: the weight was 1 − smoothstep·cfRegW, 1 wherever cfRegW is 0 — every MONSOON race lit, fogged and
+  //  reflected with the underside instead of its own darker, greener sky. Blind critics, 2026-12-14: the darker sky won
+  //  MIST RIVER, FLASH FLOOD, UNDERSTORY and LOST CITY 22–7 (3 ties). THUNDERHEAD keeps the old weight: with its own night
+  //  sky the storm went pitch-dark between flashes and the flash turned steel-blue — it lost there 4–12.)
+  #ifdef STORM
+  float cfUnder = 1.0 - smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.ceil - 40).toFixed(1)}, cameraPosition.y) * cfRegW(cameraPosition);
+  #else
+  float cfUnder = (1.0 - smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.ceil - 40).toFixed(1)}, cameraPosition.y)) * cfRegW(cameraPosition);
+  #endif
+  c = mix(c, mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0)), cfUnder);
   #endif
   return c * 1.3;
 }
