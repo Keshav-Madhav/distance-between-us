@@ -16,9 +16,20 @@ export interface Planet { biome: PlanetBiome; name: string; pos: THREE.Vector3 }
 
 /** The star at the origin (its radius lives in src/space.ts, which each world's sky shares); the worlds round it (m). */
 export { STAR_R }
-/** The star's heat (m over its surface): the HEAT gauge starts at STAR_HOT, you burn up at STAR_BURN (the player: "fly
- *  in and burn, but not 30k, way higher"), and come to again STAR_RESPAWN out. No wall. */
-export const STAR_HOT = 1.5e9, STAR_BURN = 2.0e8, STAR_RESPAWN = 3.0e9
+/** The star's heat (m over its surface): the HEAT gauge starts at STAR_HOT; at STAR_BURN the heat settles at full, and
+ *  nearer it climbs past full — but it takes time to build (STAR_TAU_UP s) and sheds again as you pull away
+ *  (STAR_TAU_DOWN s), so a dive deeper than STAR_BURN is a few seconds' dare, not an instant death. Full heat burns you
+ *  up and you come to again STAR_RESPAWN out. No wall. (The player first: "fly in and burn, but not 30k, way higher";
+ *  then, 2026-12-13: "need to allow getting closer to sun, heat threshold kept but more leaner" — it burnt you the
+ *  instant you crossed 200,000 km.) */
+export const STAR_HOT = 1.5e9, STAR_BURN = 1.0e8, STAR_RESPAWN = 3.0e9, STAR_TAU_UP = 3, STAR_TAU_DOWN = 2
+/** The heat the star would settle you at, this far over its surface (m): 0 at STAR_HOT, 1 at STAR_BURN, ~1.7 at its
+ *  surface (its light by the inverse cube of the distance from its centre — steeper than the square, so the gauge stays
+ *  low out where the star is still a disc, and climbs fast in the last few hundred thousand km). */
+export function starHeatAt(alt: number): number {
+  const f = ((STAR_R + STAR_BURN) / (STAR_R + Math.max(0, alt))) ** 3, f0 = ((STAR_R + STAR_BURN) / (STAR_R + STAR_HOT)) ** 3
+  return Math.max(0, (f - f0) / (1 - f0))
+}
 const at = (dist: number, ang: number, y: number) => new THREE.Vector3(Math.sin(ang) * dist, y, Math.cos(ang) * dist)
 export const PLANETS: Planet[] = [
   { biome: 'lava', name: 'CINDER', pos: at(3.1e9, 4.0, 1.2e8) },

@@ -59,7 +59,7 @@ import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, HIT_R, layout
 import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, REENTRY_ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
-import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
+import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_R, STAR_RESPAWN, STAR_TAU_DOWN, STAR_TAU_UP, starHeatAt } from './system'
 import { MOON_KEEP, MOON_LAYERS_U, MOON_TOUCH, MOONS_PER_WORLD } from './moons'
 import { Belt, BELT_RI, BELT_RO, beltDensity, beltEntry } from './belt'
 import { SpaceDust } from './spacedust'
@@ -5542,7 +5542,7 @@ const _sv = new THREE.Vector3(), _sn = new THREE.Vector3()
 function startSystem(): void {
   startFree()
   // The system's own controls (the world's card talked about crystals and climbing to orbit).
-  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE FARTHER OUT, A TENTH OF LIGHT SPEED AT MOST)', '<b>S</b>BRAKE · ENDS THE CRUISE · DOWN TO A STANDSTILL', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE', '<b>MOONS</b>SKIM THEM LOW · TOUCH THE GROUND AND YOU BOUNCE OFF', '<b>THE STAR</b>ITS HEAT BURNS YOU UP NEARER THAN 200,000 KM'])
+  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE FARTHER OUT, A TENTH OF LIGHT SPEED AT MOST)', '<b>S</b>BRAKE · ENDS THE CRUISE · DOWN TO A STANDSTILL', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE', '<b>MOONS</b>SKIM THEM LOW · TOUCH THE GROUND AND YOU BOUNCE OFF', '<b>THE STAR</b>ITS HEAT BUILDS AS YOU CLOSE · LINGER INSIDE 100,000 KM AND YOU BURN UP'])
   showHints('system', 12)
   // Out here the ship is lit by the star, not by a sky: its reflections of the world's sky turned it
   // flat white.
@@ -5809,10 +5809,13 @@ function systemStep(): void {
   //  the screen reddening — and at 200,000 km you burn up and come to again 3 million km out, facing away. The wall at
   //  30,000 km stopped you with no reason you could see.)
   {
-    const alt = sysPos.length() - STAR_R
-    sunHeat = 1 - THREE.MathUtils.smoothstep(alt, STAR_BURN, STAR_HOT)
-    if (alt < STAR_BURN) {
-      flash('BURNT UP'); pop('THE STAR\'S HEAT · KEEP OUT OF 200,000 KM'); sound.explosion(0, 2); shake(1); sunFlash = 1
+    // (The heat builds toward what this height would settle at, and sheds as you pull away: within 100,000 km it climbs
+    //  past full, a few seconds' dive.)
+    const alt = sysPos.length() - STAR_R, q = starHeatAt(alt)
+    sunHeat += (q - sunHeat) * (1 - Math.exp(-STEP / (q > sunHeat ? STAR_TAU_UP : STAR_TAU_DOWN)))
+    if (sunHeat < 1e-4) sunHeat = 0
+    if (sunHeat >= 1) {
+      flash('BURNT UP'); pop('THE STAR\'S HEAT · DON\'T LINGER INSIDE 100,000 KM'); sound.explosion(0, 2); shake(1); sunFlash = 1
       _sn.copy(sysPos).normalize()
       sysPos.copy(_sn).multiplyScalar(STAR_R + STAR_RESPAWN)
       const side = new THREE.Vector3().crossVectors(_sn, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(side, _sn)
@@ -8375,7 +8378,10 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     gg.style.opacity = '1'
     ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${sunHeat.toFixed(3)})`
     setCls(gg, sunHeat > 0.8 ? 'danger' : sunHeat > 0.55 ? 'slide' : sunHeat > 0.3 ? 'edge' : '')
-    setText(gg.querySelector('span')!, sunHeat > 0.8 ? 'BURNING · TURN AWAY' : sunHeat > 0.5 ? 'HOT' : 'HEAT')
+    // (Where it is heading: the tick at the heat this height settles at, while it is still climbing.)
+    { const sq = starHeatAt(sysPos.length() - STAR_R), tk = gg.querySelector('b') as HTMLElement
+      tk.style.left = `${(Math.min(1, sq) * 100).toFixed(1)}%`; tk.style.opacity = sq > sunHeat + 0.03 ? '1' : '0' }
+    setText(gg.querySelector('span')!, sunHeat > 0.8 ? 'BURNING · TURN AWAY' : starHeatAt(sysPos.length() - STAR_R) >= 1 ? 'TOO CLOSE · PULL AWAY' : sunHeat > 0.5 ? 'HOT' : 'HEAT')
   } else {
   gg.style.opacity = mode === 'race' ? (player.airborne ? '0.35' : '1') : '0'
   // (Scaled, not sized: a width change re-laid out and repainted the bar and its glow every frame.)
@@ -8646,7 +8652,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const km = (comet ? dc : moon ? nm.alt : nb.alt) / 1000
       scoreNum.textContent = name
       if ($('#score .lab').textContent !== 'NEAREST') $('#score .lab').textContent = 'NEAREST'
-      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `YOU BURN UP NEARER THAN ${(STAR_BURN / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
+      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `DON'T LINGER INSIDE ${(STAR_BURN / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
     } else if (slow && arriving) {
       // Down from ORBIT: the world you are coming to, how high, what Shift does — not the crystal count.
       const alt = Math.max(0, player.pos.y - groundH(player.pos.x, player.pos.z)) / 1000
