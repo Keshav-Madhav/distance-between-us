@@ -6574,7 +6574,7 @@ function simStep(): void {
         sound.death(); shake(0.8)
         huntLost = true; huntLook = 1.5; huntNextReq = false; huntHintT = 0
         flight.ghost = 99
-        flash(`CRAFT LOST · ${craftLeft} LEFT`)
+        if (!pvpOn()) flash(`CRAFT LOST · ${craftLeft} LEFT`)
         damageFlash = 1
       } else die()
     }
@@ -8282,7 +8282,12 @@ function friendTags(): void {
     let x = proj.x, y = proj.y
     // (Behind the camera: projected through it, so mirrored — flipped and pushed to the edge.)
     if (proj.z > 1) { x = -x; y = -y; const k = 1 / Math.max(1e-3, Math.abs(x), Math.abs(y)); x *= k; y *= k }
-    x = THREE.MathUtils.clamp(x, -0.94, 0.94); y = THREE.MathUtils.clamp(y, -0.88, 0.9)
+    // (A HUD safe area: 24 px in from the edges, never over the speed readout (bottom middle) or the boxes at the top
+    //  right — a friend's tag sat on the KM/H, another clipped over the score box: the UI critic.)
+    const mx = 1 - 48 / innerWidth, my = 1 - 48 / innerHeight
+    x = THREE.MathUtils.clamp(x, -mx, mx); y = THREE.MathUtils.clamp(y, -my, my)
+    if (Math.abs(x) < 0.3 && y < -0.5) y = -0.5
+    if (x > 0.55 && y > 0.55) y = 0.55
     d.style.display = 'block'
     d.classList.toggle('far', false)
     d.style.opacity = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 ? '1' : '0.8'
@@ -9426,11 +9431,12 @@ function netStartLabel(): boolean {
   const L = party?.lobby
   if (!L) return false
   const me = L.members.find((m) => m.id === party!.id)
-  const ready = L.members.filter((m) => m.ready).length
   const busy = L.state === 'loading' ? (L.grid.includes(party!.id) ? 'LINING UP…' : 'RACE STARTING') : L.state === 'racing' ? (L.grid.includes(party!.id) ? 'RACE ON' : `RACE ON<small class="pt">YOU'RE IN THE NEXT ONE</small>`) : ''
   const go = L.mode === 'free' ? 'FLY TOGETHER' : L.mode === 'duel' ? 'START DUEL' : L.mode === 'hunt' ? 'START DOGFIGHT' : 'START RACE'
-  if (party!.role === 'host') $('#start').innerHTML = busy || `${go}<small class="pt">${ready} OF ${L.members.length} READY</small>`
-  else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR THE HOST</small>` : `READY<small class="pt">THE HOST STARTS</small>`)
+  const waiting = L.members.filter((m) => !m.host && !m.ready).map((m) => m.name)
+  const hostName = L.members.find((m) => m.host)?.name ?? 'THE HOST'
+  if (party!.role === 'host') $('#start').innerHTML = busy || (L.members.length < 2 ? `${go}<small class="pt">WAITING FOR PLAYERS TO JOIN</small>` : waiting.length ? `${go}<small class="pt">${waiting.length > 2 ? waiting.length + ' NOT READY' : 'WAITING FOR ' + waiting.join(', ')} · START ANYWAY</small>` : `${go}<small class="pt">EVERYONE READY</small>`)
+  else $('#start').innerHTML = busy || (me?.ready ? `READY ✓<small class="pt">WAITING FOR ${hostName}</small>` : `READY UP<small class="pt">${hostName} STARTS WHEN READY</small>`)
   return true
 }
 function netMenuStart(): void {
@@ -9610,6 +9616,7 @@ function netSync(): void {
   netWasIn = true
   document.body.classList.toggle('party-guest-run', P.role === 'guest')
   if (!pvpOn() && pvpEl.style.display !== 'none') pvpEl.style.display = 'none'
+  document.body.classList.toggle('pvp', pvpOn())
   if (mode === 'title') {
     // A guest's menu shows the host's pick.
     if (P.role === 'guest' && (L.state === 'lobby' || L.state === 'results')) {
@@ -9620,6 +9627,12 @@ function netSync(): void {
       if (tab !== menuMode) { menuMode = tab; showCourse() }
     }
     netStartLabel()
+    // A party's HUNT is the dogfight: its card says so (it described the solo waves — "6 waves, your best").
+    if (L.mode === 'hunt') {
+      const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
+      const html = cell(`FIRST TO ${L.rules.frags}`, 'Kills') + cell(String(L.members.length), 'Pilots') + cell('3 S', 'Respawn') + cell('~25', 'Hits to down')
+      if ($('#tp-stats').innerHTML !== html) { $('#tp-stats').innerHTML = html; $('#tp-name').textContent = 'DOGFIGHT'; $('#tp-blurb').textContent = 'Everyone in one sky, guns and missiles. No drones.' }
+    }
   }
   if (L.race > netStarted && (L.state === 'loading' || L.state === 'racing')) {
     const here = course.def.id === L.course
@@ -9627,8 +9640,18 @@ function netSync(): void {
     else if (L.state === 'loading' && netLoadedFor !== L.race) { netLoadedFor = L.race; ensureField(L.grid.length); P.markLoaded() }
     else if (L.state === 'racing' && L.goAt > 0 && L.grid.includes(P.id)) netStartRace(L)
   }
-  // FREE ROAM together, ended by the host: everyone back to the menu.
-  if (L.state === 'lobby' && net && mode === 'free' && P.role === 'guest') toTitle()
+  // The host back in the lobby (from a race's results, FREE ROAM or a dogfight): everyone back with them — a guest still
+  // racing, or on their results, was left there (the UI critic).
+  if (L.state === 'lobby' && net && mode !== 'title' && P.role === 'guest') toTitle()
+  // Results in a party: the buttons say they take everyone.
+  if (overlay && !$('#over').classList.contains('hide')) {
+    const again = L.mode === 'hunt' ? 'REMATCH · ALL' : 'RACE AGAIN · ALL'
+    if ($('#b-again').textContent !== again) {
+      $('#b-again').textContent = again; $('#b-next').textContent = 'NEXT COURSE · ALL'; $('#b-menu').textContent = P.role === 'host' ? 'BACK TO LOBBY' : 'LOBBY'
+      // (A guest's keys start nothing: only ESC is theirs.)
+      $('#over .go').innerHTML = P.role === 'host' ? `<span class="kc">R</span>${again} <span class="kc">ESC</span>KEEP FLYING` : '<span class="kc">ESC</span>KEEP FLYING'
+    }
+  }
   // Mid-race: a player who left — their craft goes (no frozen puppet on the line).
   if (net && mode !== 'title') for (const r of [...race.racers]) {
     if (!r.pilot || L.members.some((m) => m.id === r.pilot)) continue
@@ -9682,6 +9705,7 @@ function pvpName(slot: number): string {
 /** My craft lost: the kill goes to whoever hit me last (within 8 s), for everyone. */
 function pvpDied(): void {
   const killer = runTime - pvpLast.t < 8 ? pvpLast.slot : -1
+  flash(killer >= 0 ? `SHOT DOWN BY ${pvpName(killer)} · BACK IN 3` : 'YOU CRASHED · BACK IN 3')
   const e = { k: 'kill', race: net!.race, victim: net!.mySlot, killer }
   party?.sendEvent(e)
   pvpKill(e.killer, e.victim)
@@ -9691,7 +9715,8 @@ function pvpKill(killer: number, victim: number): void {
   pvpDeaths.set(victim, (pvpDeaths.get(victim) ?? 0) + 1)
   if (killer >= 0 && killer !== victim) pvpKills.set(killer, (pvpKills.get(killer) ?? 0) + 1)
   const me = net!.mySlot
-  pop(killer < 0 ? `${pvpName(victim)} WENT DOWN` : `${pvpName(killer)}  ▸  ${pvpName(victim)}`)
+  const nm = (s: number) => (s === me ? 'YOU' : pvpName(s))
+  pop(killer < 0 ? `${nm(victim)} CRASHED` : `${nm(killer)}  ▸  ${nm(victim)}`)
   if (killer === me) { flash('KILL'); sound.hit(true); hitMark(true); score = pvpKills.get(me) ?? 0 }
   pvpBoard()
   // The host calls the match: first to PVP_WIN.
@@ -9746,12 +9771,14 @@ function remoteMslStep(): void {
 /** The party's kills board, top right (yours highlighted). */
 const pvpEl = document.createElement('div')
 pvpEl.id = 'pvpb'
-pvpEl.style.cssText = 'position:fixed;right:3vw;top:22vh;z-index:6;display:none;min-width:200px;font-size:12px;letter-spacing:0.14em;pointer-events:none'
+pvpEl.style.cssText = 'position:fixed;right:var(--edge-x, 3vw);top:var(--edge-y, 4vh);z-index:6;display:none;min-width:220px;padding:8px 10px 10px;font-size:12px;letter-spacing:0.14em;pointer-events:none;background:var(--glass, rgba(8,5,4,0.66));border-top:2px solid var(--hot);border-radius:var(--r, 0)'
+{ const st = document.createElement('style'); st.textContent = 'body.pvp #score, body.pvp #craftlives { display: none !important; }'; document.head.appendChild(st) }
 document.body.appendChild(pvpEl)
 function pvpBoard(): void {
   if (!net || !pvpOn()) { pvpEl.style.display = 'none'; return }
   const rows = [...net.bySlot.entries()].filter(([s, r]) => r.pilot || s === net!.mySlot).map(([s]) => ({ s, k: pvpKills.get(s) ?? 0, d: pvpDeaths.get(s) ?? 0 })).sort((a, b) => b.k - a.k || a.d - b.d)
-  pvpEl.innerHTML = `<div style="opacity:.7;margin-bottom:4px">DOGFIGHT · FIRST TO ${pvpWin()}</div>` + rows.slice(0, 8).map((x) => `<div style="display:flex;justify-content:space-between;gap:14px;padding:2px 8px;margin-bottom:1px;background:${x.s === net!.mySlot ? 'rgba(255,106,26,0.32)' : 'rgba(8,10,14,0.6)'};border-left:3px solid ${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)}"><span>${pvpName(x.s)}</span><span>${x.k} · ${x.d}</span></div>`).join('')
+  const row = (a: string, b: string, c: string, style: string) => `<div style="display:grid;grid-template-columns:1fr 26px 26px;gap:8px;padding:3px 8px;margin-bottom:1px;${style}"><span>${a}</span><span style="text-align:right">${b}</span><span style="text-align:right;opacity:.7">${c}</span></div>`
+  pvpEl.innerHTML = `<div style="color:var(--hot);font-weight:700;margin-bottom:6px">DOGFIGHT · FIRST TO ${pvpWin()}</div>` + row('PILOT', 'K', 'D', 'opacity:.55;font-size:10px') + rows.slice(0, 8).map((x) => row(x.s === net!.mySlot ? 'YOU' : pvpName(x.s), String(x.k), String(x.d), `background:${x.s === net!.mySlot ? 'rgba(255,106,26,0.32);font-weight:700' : 'rgba(8,10,14,0.5)'};border-left:3px solid ${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)}`)).join('')
   pvpEl.style.display = 'block'
 }
 function pvpEnd(winner: number): void {

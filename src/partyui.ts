@@ -21,7 +21,7 @@ const CSS = `
 #pt-card button, #pt-drawer button, #pt-grid-box button { height: 30px; min-height: 0; padding: 0 14px; font-size: 10.5px; margin: 0; letter-spacing: 0.2em; }
 #pt-card .x { margin-left: auto; }
 .pt-go { background: var(--hot) !important; color: #1b0f08 !important; font-weight: 700; border-color: var(--hot) !important; }
-#pt-drawer { position: absolute; top: 72px; right: 32px; width: 384px; z-index: 31; padding: 14px 16px; background: rgba(12,8,6,0.94); border: 1px solid var(--line); display: none; flex-direction: column; gap: 8px; }
+#pt-drawer { position: absolute; top: 72px; right: 32px; width: 384px; z-index: 31; padding: 14px 16px; background: rgb(14,10,8); border: 1px solid var(--line); display: none; flex-direction: column; gap: 8px; }
 #pt-drawer.on { display: flex; }
 #pt-drawer .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: rgba(255,255,255,0.04); font-size: 12px; letter-spacing: 0.14em; }
 #pt-drawer .row small { display: block; font-size: 9.5px; opacity: 0.65; margin-top: 3px; }
@@ -29,6 +29,19 @@ const CSS = `
 #pt-drawer .err { color: #ff8a6a; }
 #pt-grid-box { display: none; }
 #title.inparty #pt-grid-box { display: block; }
+/* (In a party the side panel shows on every tab: the grid, the rules — FREE ROAM and HUNT had no roster at all.) */
+#title.inparty .howpanel { display: flex !important; }
+#title.inparty .hunt-only.huntinfo:not(.pt-dog) { display: none !important; }
+.pt-dog { display: none !important; }
+#title.inparty.hunt .pt-dog { display: block !important; }
+#pt-btn.near i { min-width: 8px; width: 8px; height: 8px; padding: 0; border-radius: 50%; font-size: 0; vertical-align: middle; animation: ptpulse 1.6s ease-in-out infinite; }
+.pt-slot .tg { position: absolute; right: 7px; bottom: 5px; font-size: 8.5px; letter-spacing: 0.16em; font-weight: 700; color: #7dff9a; }
+.pt-slot .tg.no { color: #f2e6dc; opacity: 0.45; font-weight: 400; }
+.pt-slot .tg.race { color: #ffb070; }
+.pt-slot .hst { margin-left: 6px; font-size: 8.5px; letter-spacing: 0.18em; color: var(--hot); font-weight: 700; vertical-align: 1px; }
+.pt-rule.off { opacity: 0.35; pointer-events: none; }
+.pt-rule.hint { display: block; font-size: 9.5px; letter-spacing: 0.12em; opacity: 0.6; line-height: 1.5; margin-top: 2px; }
+.pt-searching::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--hot); animation: ptpulse 1.6s ease-in-out infinite; vertical-align: 1px; }
 #title.inparty .rivals-only, #title.inparty #submodes [data-sub=trial] { display: none !important; }
 #title.party-guest #worlds, #title.party-guest #wbanner, #title.party-guest #courses, #title.party-guest .tabs, #title.party-guest #submodes { pointer-events: none; opacity: 0.55; }
 #title.party-guest .menu .sec:first-child::after { content: '  ·  HOST PICKS'; color: var(--hot); opacity: 1; }
@@ -91,6 +104,7 @@ export interface PartyActions {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+const modeName = (m: string) => (m === 'hunt' ? 'DOGFIGHT' : m === 'free' ? 'FREE ROAM' : m === 'duel' ? 'DUEL' : 'RACE')
 
 export class PartyUI {
   private btn: HTMLButtonElement
@@ -114,6 +128,10 @@ export class PartyUI {
     this.box = document.createElement('div'); this.box.id = 'pt-grid-box'
     title.append(this.card, this.drawer)
     title.querySelector('.howpanel')!.appendChild(this.box)
+    const dog = document.createElement('div')
+    dog.className = 'hunt-only huntinfo pt-dog'
+    dog.innerHTML = '<b>HOW THE DOGFIGHT PLAYS</b><dl><dt>GUNS</dt><dd>Mouse or J. About 25 hits bring a craft down; the gun overheats after 3 s.</dd><dt>MISSILES</dt><dd>Hold F with a pilot in the box to lock, release to fire. Three bring one down.</dd><dt>DOWN</dt><dd>Back in the air in 3 s, with a moment\'s grace.</dd><dt>WIN</dt><dd>First to the host\'s kill count.</dd></dl>'
+    title.querySelector('.menu .hunt-only.huntinfo')?.after(dog)
     this.btn.onclick = () => { this.drawer.classList.toggle('on'); this.render() }
     this.card.onclick = (e) => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) return
@@ -187,14 +205,16 @@ export class PartyUI {
     title.classList.toggle('inparty', !!L)
     title.classList.toggle('party-guest', v.role === 'guest' && !!L)
     this.btn.classList.toggle('live', !!L || v.notes.length > 0)
-    this.btn.querySelector('i')!.textContent = String(L ? L.members.length : v.notes.length)
+    // (A number is the party's size; a pulsing dot, a party found nearby — one badge meant both.)
+    this.btn.classList.toggle('near', !L && v.notes.length > 0)
+    this.btn.querySelector('i')!.textContent = L ? String(L.members.length) : '•'
     // The card: the newest party on this network that I'm not in and haven't waved away.
     const n = !L ? v.notes.find((x) => !this.dismissed.has(x.id) && x.state === 'lobby') : undefined
     if (n) {
       if (this.cardFor === '!notice' && this.card.classList.contains('on')) { /* the notice first */ }
       else if (this.cardFor !== n.id || !this.card.classList.contains('on')) {
         this.cardFor = n.id
-        this.card.innerHTML = `<i class="pulse"></i><div><b>${esc(n.name)} IS HOSTING A PARTY</b><br><span>ON YOUR NETWORK · ${esc(v.courseName(n.course))} · ${n.players} PLAYER${n.players === 1 ? '' : 'S'}</span></div><div class="bt"><button class="pt-go" data-j="${esc(n.id)}">JOIN</button><button data-h="1">HOST MY OWN</button><button class="x" aria-label="Dismiss">✕</button></div>`
+        this.card.innerHTML = `<i class="pulse"></i><div><b>${esc(n.name)} IS HOSTING A PARTY</b><br><span>${esc(modeName(n.mode))} · ${esc(v.courseName(n.course))} · ${n.players} PLAYER${n.players === 1 ? '' : 'S'} · ON YOUR WI-FI</span></div><div class="bt"><button class="pt-go" data-j="${esc(n.id)}">JOIN</button><button data-h="1">HOST MY OWN</button><button class="x" aria-label="Dismiss">✕</button></div>`
         this.card.classList.add('on')
       }
     } else if (this.cardFor !== '!notice') this.card.classList.remove('on')
@@ -203,8 +223,8 @@ export class PartyUI {
       let h = `<div class="pt-head" style="margin-top:0"><span class="sec">Parties on your network</span><button data-close="1">✕</button></div>`
       if (L) h += `<div class="msg">You're in ${esc(L.members.find((m) => m.host)?.name ?? '')}'s party — ${L.members.length} player${L.members.length === 1 ? '' : 's'}. It's on the right.</div>`
       else {
-        for (const x of v.notes) h += `<div class="row"><div>${esc(x.name)}<small>${esc(v.courseName(x.course))} · ${x.players}/${x.max}${x.state === 'racing' ? ' · RACING' : ''}</small></div><button class="pt-go" data-j="${esc(x.id)}">JOIN</button></div>`
-        if (!v.notes.length) h += `<div class="msg">${v.looking ? 'Looking for parties on this network…' : v.links ? 'No one is hosting on this network yet. Host one and anyone on the same Wi-Fi sees it here.' : 'Connecting…'}</div>`
+        for (const x of v.notes) h += `<div class="row"><div>${esc(x.name)}<small>${esc(modeName(x.mode))} · ${esc(v.courseName(x.course))} · ${x.players}/${x.max}${x.state === 'racing' ? ' · IN PLAY' : ''}</small></div><button class="pt-go" data-j="${esc(x.id)}">JOIN</button></div>`
+        if (!v.notes.length) h += `<div class="msg${v.looking || !v.links ? ' pt-searching' : ''}">${v.looking || !v.links ? 'Searching your Wi-Fi for parties…' : 'No one is hosting on this Wi-Fi yet. Host one and anyone on the same network sees it here, and joins with one click.'}</div>`
         h += `<div class="bt" style="grid-column:auto"><button class="pt-go" data-h="1">HOST A PARTY</button></div>`
       }
       if (v.error) h += `<div class="msg err">${esc(v.error)}</div>`
@@ -218,23 +238,27 @@ export class PartyUI {
     const slots: string[] = []
     L.members.forEach((m, i) => {
       const mine = m.id === v.me
-      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">P${i + 1}</span><b>${esc(m.name)}</b><small>${esc(v.shipName(m.ship))}${m.host ? ' · HOST' : ''}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}</small><i class="lt ${m.ready ? '' : 'no'}"></i></div>`)
+      const st = L.state === 'racing' && L.grid.includes(m.id) ? '<i class="tg race">IN PLAY</i>' : m.host ? '' : m.ready ? '<i class="tg">READY</i>' : '<i class="tg no">NOT READY</i>'
+      slots.push(`<div class="pt-slot${mine ? ' me' : ''}" style="--c:${partyColor(m.slot)}" ${mine ? 'title="Click to rename"' : ''}><span class="k">P${i + 1}</span><b>${esc(m.name)}${m.host ? '<span class="hst">HOST</span>' : ''}</b><small>${esc(v.shipName(m.ship))}${!mine && m.ping ? ` · ${Math.round(m.ping)} MS` : ''}${mine ? ' · YOU' : ''}</small>${st}</div>`)
     })
-    for (let i = 0; i < aiN; i++) slots.push(`<div class="pt-slot ai"><span class="k">P${slots.length + 1}</span><b>AI · ${esc(v.aiNames[i] ?? 'RIVAL')}</b><small>${['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]}</small></div>`)
+    const racing = L.mode === 'race'
+    for (let i = 0; i < (racing ? aiN : 0); i++) slots.push(`<div class="pt-slot ai"><span class="k">P${slots.length + 1}</span><b>AI · ${esc(v.aiNames[i] ?? 'RIVAL')}</b><small>${['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]}</small></div>`)
     const open = Math.max(0, Math.min(v.field, R.max) - slots.length)
     for (let i = 0; i < Math.min(open, slots.length % 2 ? 3 : 2); i++) slots.push(`<div class="pt-slot open"><span class="k">P${slots.length + 1}</span><b>OPEN</b></div>`)
     const seg = (k: keyof Rules, opts: readonly (string | number)[], labels: string[]) => `<div class="pt-seg">${opts.map((o, i) => `<button data-k="${k}" data-v="${o}" class="${R[k] === o ? 'on' : ''}">${labels[i]}</button>`).join('')}</div>`
     const lv = ['EASY', 'NORMAL', 'HARD', 'ELITE'][Math.max(0, AI_LEVELS.indexOf(R.aiLevel as typeof AI_LEVELS[number]))]
-    this.box.classList.toggle('rules', this.rulesOpen)
-    this.box.innerHTML = `<div class="pt-head"><span class="sec">Starting grid · ${L.members.length} / ${R.max}</span><button data-leave="1">LEAVE</button></div>
+    this.box.classList.toggle('rules', this.rulesOpen && L.members.length + aiN > 6)
+    const head = L.mode === 'race' || L.mode === 'duel' ? 'Starting grid' : L.mode === 'hunt' ? 'Pilots' : 'Party'
+    this.box.innerHTML = `<div class="pt-head"><span class="sec">${head} · ${L.members.length} / ${R.max}</span><button data-leave="1">${v.role === 'host' ? 'END PARTY' : 'LEAVE'}</button></div>
       <div class="pt-grid">${slots.join('')}</div>
-      <div class="pt-sum"><span>${R.contact === 'bump' ? 'BUMP' : 'GHOSTS'} · ${R.ai === 0 ? 'NO AI' : R.ai < 0 ? 'AI FILL' : R.ai + ' AI'} · ${lv} · MAX ${R.max}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
+      <div class="pt-sum"><span>${L.mode === 'hunt' ? `DOGFIGHT · FIRST TO ${R.frags} · MAX ${R.max}` : L.mode === 'free' ? `FREE ROAM · MAX ${R.max}` : `${R.contact === 'bump' ? 'BUMP' : 'GHOSTS'} · ${R.ai === 0 ? 'NO AI' : R.ai < 0 ? 'AI FILL' : R.ai + ' AI'}${R.ai !== 0 ? ' · ' + lv : ''} · MAX ${R.max}`}</span><button data-rules="1">${this.rulesOpen ? 'DONE' : 'RULES'}</button></div>
       <div class="pt-rules${this.rulesOpen ? ' on' : ''}">
-        <div class="pt-rule"><span>CONTACT</span>${seg('contact', ['bump', 'ghost'], ['BUMP', 'GHOST'])}</div>
-        <div class="pt-rule"><span>AI RIVALS</span>${seg('ai', AI_COUNTS, ['NONE', '2', '4', 'FILL'])}</div>
-        <div class="pt-rule"><span>AI LEVEL</span>${seg('aiLevel', AI_LEVELS, ['EASY', 'NORMAL', 'HARD', 'ELITE'])}</div>
-        <div class="pt-rule"><span>MAX</span>${seg('max', MAXES, MAXES.map(String))}</div>
-        <div class="pt-rule"><span>DOGFIGHT</span>${seg('frags', [5, 10, 20], ['FIRST TO 5', '10', '20'])}</div>
+        ${racing || L.mode === 'duel' ? `<div class="pt-rule"><span>CONTACT</span>${seg('contact', ['bump', 'ghost'], ['BUMP', 'GHOST'])}</div>
+        <div class="pt-rule hint">${R.contact === 'bump' ? 'Players shove each other like the AI does — and can wreck.' : 'Players pass through each other; the AI still shoves.'}</div>` : ''}
+        ${racing ? `<div class="pt-rule"><span>AI RIVALS</span>${seg('ai', AI_COUNTS, ['NONE', '2', '4', 'FILL GRID'])}</div>
+        <div class="pt-rule${R.ai === 0 ? ' off' : ''}"><span>AI LEVEL</span>${seg('aiLevel', AI_LEVELS, ['EASY', 'NORMAL', 'HARD', 'ELITE'])}</div>` : ''}
+        ${L.mode === 'hunt' ? `<div class="pt-rule"><span>FIRST TO</span>${seg('frags', [5, 10, 20], ['5 KILLS', '10', '20'])}</div>` : ''}
+        <div class="pt-rule"><span>MAX PLAYERS</span>${seg('max', MAXES, MAXES.map(String))}</div>
       </div>`
   }
 }
