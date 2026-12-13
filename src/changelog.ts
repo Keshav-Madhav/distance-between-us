@@ -6,6 +6,27 @@ export interface ChangeEntry { date: string; title: string; items: string[] }
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    date: '2026-12-13',
+    title: 'LAN party: race your friends on the same Wi-Fi',
+    items: [
+      'Host from the PARTY button: anyone on the same network sees a card and joins with one click. No codes, nothing to install.',
+      'Race, duel, fly together in FREE ROAM — in the star system too — or dogfight in HUNT, first to 5, 10 or 20 kills.',
+      'The host picks the course and the rules: bumping or ghosts, AI rivals to fill the grid, how many players. Everyone launches at the same instant.',
+      'Results the same on every screen, the winner starts the next race at the back, and points add up over the evening.',
+      'Quick chat on 1–4. If the host leaves, the next player hosts on and everyone rejoins.',
+    ],
+  },
+  {
+    date: '2026-12-13',
+    title: 'Space, ships and speed',
+    items: [
+      'A jump drive: put a world under your nose in the star system and press J.',
+      'Thrusters reworked: longer the faster you go, lighting your ship in their colour. Moons have real relief up close, the comet’s tail is smooth, and you can get closer to the star (watch for flares).',
+      'Every ship rebuilt cleaner: holes closed, floating parts fixed, race numbers where you can read them.',
+      'Lighter to load and to run: about a megabyte less to download on the first visit, CINDER and YAKOU much lighter on modest graphics, and AUTO quality steps back up after a slow session.',
+    ],
+  },
+  {
     date: '2026-12-12',
     title: 'A new world picker, and clean forests',
     items: [
