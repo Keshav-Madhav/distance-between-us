@@ -21,3 +21,7 @@ snowman__12 = wood(cone(0.02, 0, 0.2, segs=3, rot=(0, 35.0968, -18.4349), at=(0.
 snowman__13 = coal(cone(0.21, 0.19, 0.3, segs=7, at=(0, 0, 1.98)))
 snowman__14 = coal(cone(0.3, 0.3, 0.035, segs=7, at=(0, 0, 1.84)))
 
+mound_a__0 = snow(sphere(0.6533, segs=10, at=(-0.7242, 0.0749, 0)) | add(sphere(0.7696, segs=10, at=(-0.3177, -0.0463, 0))) | add(sphere(0.9194, segs=10, at=(0.1863, 0.0937, 0))) | add(sphere(0.6799, segs=10, at=(0.7745, 0.0691, 0))) | scale(1.05, 1.05, 0.9767) | remesh(voxel_size=0.05) | bisect(normal=(0, 0, 1), offset=0, clear_inner=true) | decimate(faces=100))
+
+mound_flat__0 = snow(sphere(0.5978, segs=10, at=(-0.675, 0.0088, 0)) | add(sphere(0.7255, segs=10, at=(-0.3161, 0.0733, 0))) | add(sphere(0.7997, segs=10, at=(0.1815, 0.1139, 0))) | add(sphere(0.6731, segs=10, at=(0.7035, 0.1059, 0))) | scale(1.05, 1.05, 0.6977) | remesh(voxel_size=0.05) | bisect(normal=(0, 0, 1), offset=0, clear_inner=true) | decimate(faces=100))
+

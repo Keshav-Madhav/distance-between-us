@@ -608,3 +608,16 @@ speed).
 | HIGH, M5 (7) | 2.29 ms | 2.27 ms |
 | triangles, LOW / HIGH | 445k / 2,096k | 440k / 2,077k |
 | draws | equal | equal |
+
+**POLAR SHELF's snow mounds and drifts** (art/env/sculta/polar.mjs mound_a, mound_flat — the mountain's lower): wind-laid
+heaps of four overlapping lobes, one shell, cut flat underneath — 100 triangles (old: a lumpy half-sphere, 132; close up
+drawn refined at ~16×, now as made). Blind A/B, two fresh critics, 10 pairs (FROSTLINE, AVALANCHE: telephoto, chase slow
+and fast, menu): 5–0 and 2–3 (7–3), the rest ties. A first try at 48 triangles read as ice, not snow, and was not shown;
+after the critics the shade is whiter (they read the faceted ones as grey ice).
+
+| same page (mounds + drifts toggled alone), frozen | old | new |
+|---|---|---|
+| FROSTLINE at 8 s, LOW SwiftShader (7) | 210.5 ms | 208.8 ms |
+| FROSTLINE, HIGH M5 (7) | 5.88 ms | 4.94 ms (noisy) |
+| triangles, LOW / HIGH | 412k / 2,237k | 403k / 2,203k |
+| draws | equal | equal |
