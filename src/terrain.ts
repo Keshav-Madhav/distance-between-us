@@ -2227,9 +2227,12 @@ vec3 skyColor(vec3 d) {
   c = mix(c, vec3(0.15, 0.06, 0.035) * (0.75 + 0.5 * clamp(up, 0.0, 1.0)), uEjDark);
   #endif
   #if defined(CF_FREE) && defined(FREE_OFF) && !defined(CFOREST)
-  // (FREE_OFF, no CLOUD FOREST region: cfRegW is 0, the weight below exactly 1 — the grey underside alone, and the sky
-  //  above it no longer worked out per pixel for nothing.)
+  // (FREE_OFF, no CLOUD FOREST region: cfRegW is 0. THUNDERHEAD keeps the old weight — exactly 1 there, the grey
+  //  underside alone; the other MONSOON courses keep their own sky — weight exactly 0, nothing to do. The merge of the
+  //  sky fix with FREE_OFF: without the STORM guard every race painted the underside back over the fixed sky.)
+  #ifdef STORM
   c = mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0));
+  #endif
   #elif defined(CFOREST) || defined(CF_FREE)
   // CLOUD FOREST: under the cloud the whole sky is its grey underside — the haze, the valley mist and the ground's
   // skylight take it. (The clear dawn, gold toward the sun, was lighting the river floor's mist — the critics.)
