@@ -13,6 +13,7 @@ export const CHANGELOG: ChangeEntry[] = [
       'Race, duel, fly together in FREE ROAM — in the star system too — or dogfight in HUNT, first to 5, 10 or 20 kills.',
       'The host picks the course and the rules: bumping or ghosts, AI rivals to fill the grid, how many players. Everyone launches at the same instant.',
       'Results the same on every screen, the winner starts the next race at the back, and points add up over the evening.',
+      'Over the line first? The finish camera follows a friend still racing — TAB for the next one.',
       'Quick chat on 1–4. If the host leaves, the next player hosts on and everyone rejoins.',
     ],
   },

@@ -72,6 +72,13 @@ if (process.env.FINISH) {
   if (process.env.RESETS) await Promise.all([A, B].map((p) => p.evaluate(() => { window.__msgs = []; addEventListener('message', (e) => { const ty = e.data && e.data.type; if (ty === 'dbu-swap' || ty === 'dbu-prewarm') { const f = [...document.querySelectorAll('iframe')].find((x) => x.contentWindow === e.source); window.__msgs.push(performance.now().toFixed(0) + ' ' + ty + ' ' + JSON.stringify(e.data) + ' from ' + (f ? new URL(f.src).search : 'top?')) } }) })))
   if (process.env.RESETS) await Promise.all([A, B].map((p) => p.evaluate(() => { window.__swaps = []; const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'dbu-course') window.__swaps.push(performance.now().toFixed(0) + ' ' + v + ': ' + new Error().stack.split('\n').slice(2, 9).map((s) => s.trim().replace(/\(?http:\/\/localhost:\d+\//, '').replace(/\?t=\d+/, '')).join(' < ')); return o.call(this, k, v) } })))
   if (process.env.RESETS) await Promise.all([A, B].map((p) => p.evaluate(`(() => { const g = ${G()}, R = g.raceObj(), o = R.reset.bind(R); window.__resets = []; R.reset = (...a) => { window.__resets.push(R.clock.toFixed(1) + ': ' + new Error().stack.split('\\n').slice(2, 9).map((s) => s.trim().replace(/\\(?http:\\/\\/localhost:\\d+\\//, '').replace(/\\?t=\\d+/, '')).join(' < ')); return o(...a) } })()`)))
+  if (process.env.WATCH) {
+    // B finishes first (HOLD_A): B's finish camera on A, still racing.
+    await B.waitForFunction(`${G()}.raceObj().racers[0].finished`, null, { timeout: 180000, polling: 500 })
+    await B.waitForTimeout(3500)
+    console.log(T(), 'B watch line:', await B.evaluate("(document.getElementById('watch') || {}).textContent || '(none)'"))
+    await B.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/mp-B-watch.png' })
+  }
   await Promise.all([A, B].map((p) => p.waitForFunction(`${G()}.raceObj().racers[0].finished`, null, { timeout: 180000, polling: 500 })))
   await A.waitForTimeout(4500)
   const res = await Promise.all([A, B].map((p) => p.evaluate(`(() => { const R = ${G()}.raceObj(); return R.racers.map((r) => r.name + ' ' + (r.finished ? r.finishTime.toFixed(3) : '—') + ' P' + r.place).join(' | ') })()`)))

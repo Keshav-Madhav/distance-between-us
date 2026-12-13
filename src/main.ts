@@ -1827,6 +1827,9 @@ let fovMax = CFG.camera.fovMax
 let lcFovK = 0
 /** After the finish: autopilot + cinematic camera, until Esc hands control back. */
 let spectate = false
+/** A party race, you finished: the friend the finish camera watches (TAB the next), and the line that says so. */
+let watchIdx = 0, watchShown = '', watchTick = 0
+let watchEl: HTMLElement | null = null
 /** Graphics settings (the Esc panel). */
 // (Declared up here: restoring saved settings at boot runs their handlers before the HUNT code below.)
 let invertPitch = false
@@ -7855,7 +7858,10 @@ function frame(now: number): void {
   } else if (mode === 'race' && spectate && race.racers[0].finished && !race.isAir && !course.def.chase && !race.aval) {
     // (Not on a chase: LAST TRAIN and AVALANCHE run on at full speed past the line, and the fixed shots lost the craft or
     //  sat inside the snow — the chase camera stays on.)
-    cam.cinematic(realDt, time, player, renderPos, heading, world)
+    // (A party: a friend still racing is who the shots follow — you watch them come home.)
+    const w = watchTarget(), wv = w ? visuals.get(w.p) : undefined
+    if (w && wv) cam.cinematic(realDt, time, w.p, wv.craft.root.position, wv.heading, world)
+    else cam.cinematic(realDt, time, player, renderPos, heading, world)
   } else if (mode === 'hunt' && huntWreck && (huntLost || player.dead)) {
     // HUNT, a craft lost: the crash camera on its core, going down.
     cam.holdCrash = true
@@ -8464,6 +8470,7 @@ function frame(now: number): void {
   }
   const play = mode !== 'title'
   const cine = mode === 'race' && spectate && race.racers[0].finished
+  if ((watchTick += realDt) > 0.2 || (!cine && watchShown)) { watchTick = 0; watchLine() }
   // (Not while caught: the word on the flash faded with it to a third — the critics.)
   hud.style.opacity = cine && !document.body.classList.contains('buried') ? '0.3' : ''
   // (The map and the controls card out of the finish shots: the side-on tracking shot put the craft's tail under the map.)
@@ -9606,6 +9613,7 @@ addEventListener('keydown', (e) => {
   sound.start()
   // LAN party quick chat: 1–4 in play or in the lobby.
   if (party?.lobby && /^Digit[1-4]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) { netChat(+e.code.slice(5) - 1); return }
+  if (e.code === 'Tab' && watchTarget()) { e.preventDefault(); watchIdx++; return }
   if (e.code === 'Backquote') debugEl.style.display = debugEl.style.display === 'block' ? 'none' : 'block'
   // (The tuning panel only with the debug overlay up or ?dev — G is beside F, the missile, and opened it mid-hunt.)
   if (e.code === 'KeyG' && (params.has('dev') || debugEl.style.display === 'block')) void import('./gui').then((g) => g.toggleGui())
@@ -10335,6 +10343,25 @@ function netStartHunt(L: Lobby): void {
 /** LAN party quick chat (keys 1–4): a line in everyone's feed, and on the sender's tag for 3 s. */
 const CHAT = ['GG', 'NICE ONE', 'WAIT UP', 'CATCH ME']
 /** A racer's tag text: its name, and a quick-chat line for 3 s. */
+/** The friends still racing, once you're over the line (a party race, the finish camera on). */
+function watchList(): Racer[] {
+  if (!net || mode !== 'race' || !spectate || !race.racers[0].finished || race.isAir || course.def.chase || race.aval) return []
+  return race.racers.filter((r) => r.pilot && !r.finished && r.buried === undefined && !r.net?.stale() && visuals.get(r.p)?.craft.root.visible)
+}
+function watchTarget(): Racer | null {
+  const l = watchList()
+  return l.length ? l[watchIdx % l.length] : null
+}
+/** "WATCHING KESHAV · P3 · 12.4 KM TO GO", over the results — written only when it changes. */
+function watchLine(): void {
+  const l = watchList(), w = l.length ? l[watchIdx % l.length] : null
+  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${w.place} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${l.length > 1 ? ' <span class="kc">TAB</span> NEXT' : ''}` : ''
+  if (t === watchShown) return
+  watchShown = t
+  if (!watchEl) { watchEl = document.createElement('div'); watchEl.id = 'watch'; document.body.appendChild(watchEl) }
+  watchEl.innerHTML = t
+  watchEl.style.display = t ? 'block' : 'none'
+}
 function tagName(r: Racer): string {
   return r.net?.stale() ? `${r.name} · LOST SIGNAL` : r.name
 }

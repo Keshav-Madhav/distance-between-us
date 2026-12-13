@@ -179,6 +179,9 @@
      the UI critic, round 2: "H" over the tip's first letter.) */
   body.flying:has(#tip.on) #ctlhint, body.avalbar:has(#tip.on) #ctlhint { opacity: 0; }
   .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: opacity 0.7s; }
+  /* A party race, you over the line: who the finish camera is watching, above the results. */
+  #watch { display: none; position: fixed; left: 50%; top: 4.5vh; transform: translateX(-50%); z-index: 5; padding: 7px 16px; font-size: 11px; font-weight: 700; letter-spacing: 0.22em; white-space: nowrap; color: #f4ece4; background: rgba(12,8,6,0.78); border-top: 2px solid var(--hot, #ff6a1a); pointer-events: none; }
+  #watch .kc { display: inline-block; margin: 0 4px 0 10px; padding: 0 5px; border: 1px solid rgba(255,255,255,0.4); border-radius: 3px; font-size: 10px; line-height: 1.45; font-weight: 400; }
   .screen.hide, #pause.hide { opacity: 0; pointer-events: none; }
   /* (A hidden screen is only faded out: its animations — the title's and results' blinking prompt — went on
      ticking, a style update every refresh, 120 a second on a 120 Hz screen whatever the frame cap. Paused.) */
