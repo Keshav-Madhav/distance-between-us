@@ -7144,6 +7144,13 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   v.heading = heading
   craft.root.position.copy(tmp)
   craft.root.rotation.set(0, heading, 0)
+  // Another ship closer to the camera than you, within 40 m: screen-door faded (to a quarter) so it doesn't fill the
+  // view — not in the finish shots or the photo mode, where it's the subject.
+  if (!isMe) {
+    const dc = tmp.distanceTo(camera.position)
+    const fade = dc < 40 && (mode === 'race' || mode === 'free') && !photo.on && !(mode === 'race' && spectate && race.racers[0].finished) && dc < myCraft.root.position.distanceTo(camera.position) - 2
+    craft.setCut(fade ? 0.75 * (1 - THREE.MathUtils.smoothstep(dc, 14, 40)) : 0)
+  }
   // Flying (HUNT): the craft's whole orientation, interpolated — loops and rolls included. (An ORBIT race: every
   // racer's, from its own flight craft; its plasma sheath as hot as it is.)
   const afl = mode === 'race' && race.isAir ? airFl.get(p) : undefined

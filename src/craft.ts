@@ -128,7 +128,9 @@ function engPatch(m: THREE.Material, u: EngU): void {
     prev(sh, r)
     Object.assign(sh.uniforms, u)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngP;\nvarying vec3 vEngL;').replace('#include <project_vertex>', '#include <project_vertex>\nvEngL = (modelViewMatrix * vec4(uEngP, 1.0)).xyz - mvPosition.xyz;')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngC;\nvarying vec3 vEngL;').replace('#include <lights_fragment_end>', `
+    // (uCut: another ship between the camera and you, screen-door faded — noise dither, which the temporal pass smooths:
+    //  a friend's ship filled a third of the view from behind you — the UI critic, round 2.)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngC;\nuniform float uCut;\nvarying vec3 vEngL;').replace('void main() {', 'void main() {\n  if (uCut > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCut) discard;').replace('#include <lights_fragment_end>', `
       #if defined( RE_Direct )
       if (uEngC.r + uEngC.g + uEngC.b > 0.0) {
         float ed = length(vEngL);
@@ -144,7 +146,7 @@ function engPatch(m: THREE.Material, u: EngU): void {
       #include <lights_fragment_end>`)
   }
 }
-type EngU = { uEngP: { value: THREE.Vector3 }; uEngC: { value: THREE.Color } }
+type EngU = { uEngP: { value: THREE.Vector3 }; uEngC: { value: THREE.Color }; uCut: { value: number } }
 
 /** Liveries drawn on the paint in the ship's own space (x across, y up, z nose-forward). */
 function liveryPatch(m: THREE.MeshPhysicalMaterial, u: { uLiv: { value: number }; uLivC: { value: THREE.Color }; uLivC2: { value: THREE.Color } }): void {
@@ -613,7 +615,9 @@ export class Craft {
   }
 
   /** The engines' light on the hull (engPatch): where (the nozzles' middle, just behind them), its colour × strength. */
-  private readonly engU: EngU = { uEngP: { value: new THREE.Vector3(0, 0.4, NOZZLE_Z - 0.7) }, uEngC: { value: new THREE.Color(0, 0, 0) } }
+  private readonly engU: EngU = { uEngP: { value: new THREE.Vector3(0, 0.4, NOZZLE_Z - 0.7) }, uEngC: { value: new THREE.Color(0, 0, 0) }, uCut: { value: 0 } }
+  /** How much of this ship is screen-door cut away (0 none … 1 all): another ship close in front of the camera. */
+  setCut(v: number): void { this.engU.uCut.value = v }
   /** This ship's flame light colour (the palette's), the nozzle cores' own colour, and the gas's travel down the plume. */
   private readonly engCol = new THREE.Color(1, 0.42, 0.12)
   private readonly hotBase = new THREE.Color(1.5, 0.42, 0.1)
