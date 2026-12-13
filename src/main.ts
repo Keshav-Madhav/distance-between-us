@@ -10339,7 +10339,8 @@ if (party) {
   window.addEventListener('pagehide', () => offs.forEach((f) => f()))
   window.setInterval(() => { netSync(); netHostSync() }, 400)
   // Start looking once the menu is up and idle (one STUN probe, two broker sockets).
-  if (!WARM) setTimeout(() => { void P.look() }, 2500)
+  // (1 s after boot: a friend opening the page sees the party sooner; the menu's first frames are drawn by then.)
+  if (!WARM) setTimeout(() => { void P.look() }, 1000)
 }
 
 // Test hooks for tools/.
