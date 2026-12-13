@@ -803,6 +803,8 @@ export class FlightCam {
   space = 0
   warp = 0
   private warpS = 0
+  /** ORBIT's jump drive (0 … 1, eased by the game): the lens opens 14° more. */
+  jump = 0
   /** How far ahead along a turn the view looks (s of the nose's swing). */
   static readonly LEAD = 0.42
   private readonly omS = new THREE.Vector3()
@@ -868,7 +870,7 @@ export class FlightCam {
     const s = THREE.MathUtils.clamp((mach - 1) / 4, 0, 1)
     this.warpS += (this.warp - this.warpS) * (1 - Math.exp(-dt * 2))
     const air = this.orbit ? 70 + (fovMax + 12 - 70) * THREE.MathUtils.smoothstep(mach, 16, 38) : 72 + (fovMax - 72) * s
-    const want = THREE.MathUtils.lerp(air, 66 + 10 * this.warpS, this.space)
+    const want = THREE.MathUtils.lerp(air, 66 + 10 * this.warpS + 14 * this.jump, this.space)
     cam.fov += (want + 6 * k + punch - cam.fov) * (1 - Math.exp(-dt * 3))
     cam.updateProjectionMatrix()
   }

@@ -1546,6 +1546,52 @@ export class Sound {
     this.burst(t, 1.0, 'lowpass', 1800, 100, 0.8 * v)
   }
 
+  /** ORBIT's jump drive: its spool (a whine rising over `dur` s on a building rumble — cut short by jumpCancel), the kick
+   *  into the jump, and the drop back out. */
+  private spoolSrc: AudioScheduledSourceNode[] = []
+  jumpSpool(dur: number): void {
+    if (!this.ctx) return
+    const ctx = this.ctx, t = ctx.currentTime
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 7
+    f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(5200, t + dur)
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.08, t + dur * 0.92); g.gain.linearRampToValueAtTime(0, t + dur + 0.1)
+    f.connect(g).connect(this.sfx)
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(48, t); o.frequency.exponentialRampToValueAtTime(760, t + dur)
+    const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.setValueAtTime(97, t); o2.frequency.exponentialRampToValueAtTime(1530, t + dur)
+    o.connect(f); o2.connect(f)
+    const n = ctx.createBufferSource(); n.buffer = this.brown; n.loop = true
+    const nf = ctx.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.setValueAtTime(90, t); nf.frequency.exponentialRampToValueAtTime(700, t + dur)
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(0.55, t + dur); ng.gain.linearRampToValueAtTime(0, t + dur + 0.12)
+    n.connect(nf).connect(ng).connect(this.sfx)
+    for (const sNode of [o, o2, n]) { sNode.start(t); sNode.stop(t + dur + 0.2) }
+    this.spoolSrc = [o, o2, n]
+  }
+  jumpCancel(): void {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    for (const sNode of this.spoolSrc) { try { sNode.stop(t + 0.06) } catch { /* already stopped */ } }
+    this.spoolSrc = []
+    // (A falling chirp: the drive winding down.)
+    const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.45)
+    const g = this.ctx.createGain(); this.env(g, t, 0.05, 0.01, 0.45)
+    o.connect(g).connect(this.sfx); o.start(t); o.stop(t + 0.5)
+  }
+  jumpGo(): void {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    this.thump(t, 70, 20, 1.6, 1.2)
+    this.burst(t, 0.25, 'bandpass', 900, 5000, 0.35, 1.4)
+    this.burst(t + 0.02, 2.6, 'lowpass', 2600, 70, 0.9)
+    this.dirty(t, 1.4, 160, 1400, 90, 0.5)
+  }
+  jumpDrop(): void {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    this.burst(t, 0.5, 'bandpass', 4000, 300, 0.3, 1.2)
+    this.thump(t + 0.04, 55, 24, 1.1, 0.9)
+    this.burst(t + 0.04, 1.4, 'lowpass', 1500, 80, 0.5, 0.8, this.verbIn)
+  }
+
   shockwave(): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime

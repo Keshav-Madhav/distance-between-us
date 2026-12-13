@@ -123,13 +123,14 @@ const FINAL = {
           float al = dot(q, dir), ac = dot(q, perp);
           if (al > -R && al < L) {
             float w = R * (1.0 + max(al, 0.0) / L * 2.5);
-            acc += (1.0 - smoothstep(0.0, L, al)) * smoothstep(-R, 0.0, al) * exp(-(ac * ac) / (w * w));
+            // (From a little behind the nozzle: the flame's root stays crisp — wobbled from the lip, it read as smeared.)
+            acc += (1.0 - smoothstep(0.0, L, al)) * smoothstep(-R * 0.5, R * 2.5, al) * exp(-(ac * ac) / (w * w));
           }
         }
         if (acc > 0.001) {
           vec2 nq = vUv * vec2(uAspect, 1.0) * 26.0 - dir * uTime * 9.0;
           vec2 wob = vec2(texture2D(tNoise, nq * 0.125).r, texture2D(tNoise, nq * 0.125 + 0.37).r) - 0.47;
-          uv += wob * 0.012 * min(acc, 1.5) * uJetK;
+          uv += wob * 0.008 * min(acc, 1.5) * uJetK; // (0.012 bent the plumes themselves into wiggles)
         }
       }
 

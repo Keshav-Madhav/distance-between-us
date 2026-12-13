@@ -14,7 +14,7 @@ import { AVA_SHAPE } from './avashape'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE, TILE } from './config'
 import { LAND_VETO, PROP_REACH, World, prebuildLand } from './world'
-import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
+import { primeHullRegions, primeModels, Craft, CRAFT_LOD, ENG_LIGHT, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE, NEAR_FADE } from './particles'
 import { PHOTO_CLEAR } from './lod'
@@ -59,8 +59,9 @@ import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, HIT_R, layout
 import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, REENTRY_ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
-import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_HOT, STAR_R, STAR_RESPAWN } from './system'
-import { MOON_KEEP, MOON_LAYERS_U, MOON_TOUCH, MOONS_PER_WORLD } from './moons'
+import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_R, STAR_RESPAWN, STAR_TAU_DOWN, STAR_TAU_UP, starHeatAt } from './system'
+import { MOON_KEEP, MOON_LAYERS_U, MOON_TOUCH, MOONS_PER_WORLD, moonHeightJS } from './moons'
+import { MOON_RELIEF_CELL, MoonPatch } from './moonpatch'
 import { Belt, BELT_RI, BELT_RO, beltDensity, beltEntry } from './belt'
 import { SpaceDust } from './spacedust'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
@@ -2229,6 +2230,25 @@ const shadowMesh = new THREE.InstancedMesh(
 shadowMesh.frustumCulled = false
 shadowMesh.renderOrder = 1
 scene.add(shadowMesh)
+/** The rivals' thrusters' light on the ground behind them, in each one's flame colour (yours is the ground shader's own
+ *  glow): one additive draw for the field — no scene lights. */
+const engGlow = new THREE.InstancedMesh(
+  new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    vertexShader: 'varying vec2 vUv; varying vec3 vC; void main(){ vUv = uv; vC = instanceColor; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }',
+    // (Brightest just behind the nozzles, falling off along the plume and to the sides.)
+    fragmentShader: 'varying vec2 vUv; varying vec3 vC; void main(){ vec2 p = vUv * 2.0 - 1.0; float a = exp(-p.x * p.x * 4.0) * exp(-(p.y + 0.55) * (p.y + 0.55) * 2.2) * (1.0 - smoothstep(0.7, 1.0, abs(p.y))) * (1.0 - smoothstep(0.75, 1.0, abs(p.x))); gl_FragColor = vec4(vC * a, 1.0); }',
+  }),
+  race.racers.length + FIELD_EXTRA,
+)
+engGlow.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((race.racers.length + FIELD_EXTRA) * 3), 3)
+engGlow.frustumCulled = false
+engGlow.renderOrder = 1
+scene.add(engGlow)
+const _egC = new THREE.Color(), _egC2 = new THREE.Color(), _egD = new THREE.Vector3()
 const shadowM = new THREE.Matrix4()
 const shadowQ = new THREE.Quaternion()
 const shadowS = new THREE.Vector3()
@@ -3484,7 +3504,7 @@ function showCourse(): void {
     $('#tp-stats').innerHTML = cell(WORLDS.find((w) => w.id === BIOME)?.name ?? '', 'World') + cell('× Mach', 'Score multiplier') + cell('6 waves', 'Then it ends') + cell((() => { try { return localStorage.getItem('dbu-hunt-best') ?? '—' } catch { return '—' } })(), 'Your best')
     $('#tp-info').textContent = '' // (the keys are in the footer: they showed twice)
   } else if (menuMode === 'free' && IN_SYSTEM) {
-    $('#title .free-only.huntinfo').innerHTML = '<b>HOW IT PLAYS</b><p>You start in orbit beside RED MESA. Every world is marked with its name and distance: point the nose at one and hold Shift to cruise — you slow down by yourself as you arrive.</p><p>Fly within 3,000 km of a world and you are there, coming down to its ground. Climb back out past 1,500 km to return here and pick another.</p>'
+    $('#title .free-only.huntinfo').innerHTML = '<b>HOW IT PLAYS</b><p>You start in orbit beside RED MESA. Every world is marked with its name and distance: point the nose at one and hold Shift to cruise — you slow down by yourself as you arrive.</p><p>Fly within 3,000 km of a world and you are there, coming down to its ground. Climb back out past 1,500 km to return here and pick another.</p><p>Far to go? Put a marker under the nose and press J: the jump drive spools up and throws you past light speed, out just short of it.</p>'
     $('#tp-name').textContent = 'ORBIT'
     $('#tp-blurb').textContent = 'A star and its five worlds. Hold Shift to cruise between them; fly down to any one and you are there.'
     const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
@@ -5515,6 +5535,20 @@ await breathe()
 // ORBIT (src/system.ts): the star system, drawn where the planet view would be; nothing of the
 // flat world shows (only its lights are kept, to light the ship).
 const system = IN_SYSTEM ? new StarSystem() : null
+/** ORBIT: the nearest moon's ground in relief when you are within ~150 km of it (src/moonpatch.ts). */
+const moonPatch = system ? new MoonPatch(false) : null
+if (moonPatch) scene.add(moonPatch.mesh)
+/** How much of a moon's relief is out (0 … 1): none above 150 km, all of it below 100 — and none on LOW (its vertex
+ *  work was ~15 ms of a SwiftShader frame skimming a moon: LOW keeps the shaded sphere it had). */
+const moonRelief = (alt: number): number => (tier === 'low' ? 0 : 1 - THREE.MathUtils.smoothstep(alt, 1e5, 1.5e5))
+/** The height of moon j's ground under a point (m, over its sphere), as its relief mesh draws it. */
+function moonGround(j: number, at: THREE.Vector3): number {
+  const m = MOONS[j], alt = at.distanceTo(m.pos) - m.r, amp = moonRelief(alt)
+  if (amp <= 0) return 0
+  _mg.subVectors(at, m.pos).normalize()
+  return moonHeightJS(m, _mg, MOON_LAYERS_U.uMoonLayers.value, MOON_RELIEF_CELL / m.r) * amp
+}
+const _mg = new THREE.Vector3(), _mgRel = new THREE.Vector3()
 /** ORBIT's asteroid belt: its rocks round you when you are in it (src/belt.ts). */
 const belt = system ? new Belt() : null
 if (belt) scene.add(belt.group)
@@ -5542,7 +5576,7 @@ const _sv = new THREE.Vector3(), _sn = new THREE.Vector3()
 function startSystem(): void {
   startFree()
   // The system's own controls (the world's card talked about crystals and climbing to orbit).
-  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE FARTHER OUT, A TENTH OF LIGHT SPEED AT MOST)', '<b>S</b>BRAKE · ENDS THE CRUISE · DOWN TO A STANDSTILL', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE', '<b>MOONS</b>SKIM THEM LOW · TOUCH THE GROUND AND YOU BOUNCE OFF', '<b>THE STAR</b>ITS HEAT BURNS YOU UP NEARER THAN 200,000 KM'])
+  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE FARTHER OUT, A TENTH OF LIGHT SPEED AT MOST)', '<b>S</b>BRAKE · ENDS THE CRUISE · DOWN TO A STANDSTILL', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE', '<b>MOONS</b>SKIM THEM LOW · TOUCH THE GROUND AND YOU BOUNCE OFF', '<b>THE STAR</b>ITS HEAT BUILDS AS YOU CLOSE · LINGER INSIDE 100,000 KM AND YOU BURN UP', '<b>J</b>JUMP DRIVE · A MARKER UNDER THE NOSE, J · OUT JUST SHORT OF IT (J OR S: OUT EARLY)'])
   showHints('system', 12)
   // Out here the ship is lit by the star, not by a sky: its reflections of the world's sky turned it
   // flat white.
@@ -5568,6 +5602,7 @@ function startSystem(): void {
   cruiseRearm = 'steady'; steadyT = 0
   cometT = 0
   system?.comet.reset()
+  jumpState = 'idle'; jumpK = 0; jumpCool = 0; jumpFlash = 0
   flight.syncTo(player)
   fcam.snap()
   camBlend = 0
@@ -5694,9 +5729,125 @@ let moonScrape = false
  *  to it at Mach 85); 'release' — only when Shift is let go (the belt: you stop among its rocks). */
 let cruiseRearm: 'steady' | 'release' = 'steady'
 let steadyT = 0
+/** ORBIT's jump drive (J). The user: "have some way to maybe jump where turning is off and speed goes maybe 1-2 lightyear
+ *  or more like a space jump" (the cruise stays capped at a tenth of light speed). Press J with a marker under the nose:
+ *  the drive spools for JUMP_SPOOL s — the nose still yours, the stars starting to stretch — then it jumps: steering off,
+ *  past light speed in a blink and on toward twelve times it, the stars streaking past, and it drops you out short of
+ *  the body you aimed at (or of anything in the way: a world, a moon, the star's heat). J or S again: out early. */
+let jumpState: 'idle' | 'spool' | 'jump' = 'idle'
+let jumpT = 0, jumpCool = 0, jumpLeft = Infinity, jumpV = 0, jumpK = 0, jumpFlash = 0, jumpWasKey = false, jumpRun = 0
+const jumpDir = new THREE.Vector3()
+let jumpTo: { name: string; pos: THREE.Vector3; r: number; stand: number } | null = null
+const JUMP_SPOOL = 2.2, C_LIGHT = 299_792_458
+/** What a jump would take you to: the body nearest the nose within 10° (a world, a moon, the comet, the star), how far it
+ *  can run along `dir` before it must drop out (short of that body, or of anything in the way). */
+function jumpPlan(dir: THREE.Vector3): { to: typeof jumpTo; left: number; block: string } {
+  const bodies: { name: string; pos: THREE.Vector3; r: number; stand: number }[] = [
+    ...PLANETS.map((p) => ({ name: p.name, pos: p.pos, r: PLANET_R, stand: 2.5e7 })),
+    ...MOONS.map((m) => ({ name: m.name, pos: m.pos, r: m.r, stand: 4e7 })),
+    { name: 'THE STAR', pos: _jO, r: STAR_R, stand: STAR_HOT_JUMP },
+  ]
+  if (system) bodies.push({ name: 'THE COMET', pos: system.comet.pos, r: 0, stand: Math.max(4e8, system.comet.coma * 4) })
+  let to: typeof jumpTo = null, best = 0.175
+  for (const b of bodies) {
+    _sv.subVectors(b.pos, sysPos); const d = _sv.length()
+    const a = Math.acos(THREE.MathUtils.clamp(_sv.dot(dir) / Math.max(d, 1), -1, 1))
+    if (a < best && d - b.r > b.stand * 1.5) { best = a; to = b }
+  }
+  // Along the line: stop short of the target, and of any body whose keep-out it would cross first (the comet's tails are
+  // flown through — that's the show).
+  // (No target: out into open space, at most 30 million km — twice across the system — before it drops you.)
+  let left = 3e10, block = ''
+  if (to) { left = sysPos.distanceTo(to.pos) - to.r - to.stand; block = to.name }
+  for (const b of bodies) {
+    if (b.name === 'THE COMET' || b === to) continue
+    _sv.subVectors(b.pos, sysPos)
+    const tca = _sv.dot(dir), R = b.r + b.stand * 0.7
+    if (tca <= 0) continue
+    const miss2 = _sv.lengthSq() - tca * tca
+    if (miss2 > R * R) continue
+    const enter = tca - Math.sqrt(R * R - miss2)
+    if (enter < left) { left = Math.max(0, enter); block = b.name }
+  }
+  return { to, left, block }
+}
+const _jO = new THREE.Vector3(), _jX = new THREE.Vector3(1, 0, 0), _jY = new THREE.Vector3(0, 1, 0), _jE = new THREE.Vector3(), _jF = new THREE.Vector3()
+/** (The star's keep-out for a jump: out where its heat starts.) */
+const STAR_HOT_JUMP = 1.6e9
+/** Deep enough in a body's pull that the drive won't jump: its name (or ''). */
+function jumpDeep(): string {
+  if (!system) return 'ORBIT'
+  const nb = system.nearest(sysPos), nm = system.nearestMoon(sysPos)
+  return nb.i >= 0 && nb.alt < 1.5e7 ? PLANETS[nb.i].name : nm.alt < 1e7 ? MOONS[nm.j].name : nb.i < 0 && nb.alt < STAR_HOT_JUMP ? 'THE STAR' : ''
+}
+/** J: start the spool, or cut a spool or a jump short. */
+function jumpPress(): void {
+  if (!system) return
+  if (jumpState === 'spool') { jumpState = 'idle'; sound.jumpCancel(); flash('JUMP CANCELLED'); return }
+  if (jumpState === 'jump') { jumpDrop(); return }
+  if (jumpCool > 0) return
+  const deep = jumpDeep()
+  if (deep) { flash(`TOO CLOSE TO ${deep} TO JUMP`); pop(`CLIMB AWAY FROM ${deep} FIRST`); return }
+  const plan = jumpPlan(flight.fwd)
+  if (plan.left < 5e8) { flash(`${plan.block} IS IN THE WAY`); pop('TURN AWAY FROM IT TO JUMP'); return }
+  jumpState = 'spool'; jumpT = 0; jumpTo = plan.to
+  sound.jumpSpool(JUMP_SPOOL)
+  flash(jumpTo ? `JUMP · ${jumpTo.name}` : 'JUMP · OPEN SPACE')
+}
+/** Out of the jump: a flash, a thud, down to the ship's own top speed along the way it went. */
+function jumpDrop(): void {
+  jumpState = 'idle'; jumpCool = 2.5; jumpFlash = 1
+  const top = 85 * MACH
+  flight.launch(ANCHOR, 0, top, 0)
+  setAttitude(jumpDir.clone(), UP_REF.clone(), top)
+  flight.cruise = 0; cruiseRamp = 0; cruiseArmed = false; cruiseRearm = 'steady'; steadyT = 0
+  sound.jumpDrop(); shake(0.5)
+  flash(jumpTo ? `${jumpTo.name}` : 'OUT OF THE JUMP')
+  if (jumpTo) pop(`${fmtKm(Math.max(0, sysPos.distanceTo(jumpTo.pos) - jumpTo.r) / 1000)} OUT · SHIFT TO CRUISE IN`)
+  fcam.snap()
+}
+/** A step of the jump: steering off, the speed climbing from light speed toward twelve times it, the system streaming past;
+ *  out at the stop (or a step short of it). */
+function jumpStep(): void {
+  jumpT += STEP
+  jumpV = C_LIGHT * (1 + 11 * (1 - Math.exp(-jumpT / 1.6)))
+  const step = Math.min(jumpV * STEP, jumpLeft)
+  sysPos.addScaledVector(jumpDir, step)
+  jumpLeft -= step
+  jumpRun += step
+  flight.pos.copy(ANCHOR); flight.prev.copy(ANCHOR); flight.prevQuat.copy(flight.quat)
+  flight.speed = jumpV; flight.vel.copy(jumpDir).multiplyScalar(jumpV); flight.cruise = 0
+  // (The comet moves on; nothing rides along at this speed.)
+  cometT += STEP; system!.comet.at(cometT); system!.stepFlare(STEP, sysPos)
+  sunHeat = Math.max(0, sunHeat - STEP * 0.5)
+  flight.syncTo(player)
+  player.hull = 100; player.boost = 1
+  runTime += STEP
+  if (jumpLeft <= 1) jumpDrop()
+}
 /** ORBIT's step: flight in free space, cruise, the system moving past the anchored craft, arrival. */
 function systemStep(): void {
   if (!flyForced) readFlight()
+  // The jump drive: J (or the pad's Y) pressed; S cuts a spool or a jump short.
+  {
+    const key = input.isDown('KeyJ') || [...(navigator.getGamepads ? navigator.getGamepads() : [])].some((p) => p?.buttons[3]?.pressed)
+    if (key && !jumpWasKey && !flyForced) jumpPress()
+    jumpWasKey = key
+    jumpCool = Math.max(0, jumpCool - STEP)
+    if (fc.brake && jumpState !== 'idle') jumpPress()
+    if (jumpState === 'spool') {
+      jumpT += STEP
+      if (jumpT >= JUMP_SPOOL) {
+        // Locked on: the way to the target (or the nose's), and how far it may run.
+        if (jumpTo) jumpDir.subVectors(jumpTo.pos, sysPos).normalize(); else jumpDir.copy(flight.fwd)
+        const plan = jumpPlan(jumpDir)
+        jumpLeft = plan.left; jumpTo = plan.to ?? jumpTo
+        if (jumpLeft < 5e8) { jumpState = 'idle'; sound.jumpCancel(); flash(`${plan.block} IS IN THE WAY`) }
+        else { jumpState = 'jump'; jumpT = 0; jumpV = C_LIGHT; jumpFlash = 0.8; sound.jumpGo(); shake(0.7); setAttitude(jumpDir.clone(), UP_REF.clone(), jumpV) }
+      }
+    }
+  }
+  if (jumpState === 'jump') { jumpStep(); return }
   const nb = system!.nearest(sysPos)
   // Near a planet "up" is its up (level flight, banking, the view); far out, the system's.
   if (nb.i >= 0) {
@@ -5777,6 +5928,8 @@ function systemStep(): void {
     const co = system!.comet
     cometT += STEP
     co.at(cometT)
+    // The star's flares; one going off within ~5 million km of you is news.
+    if (system!.stepFlare(STEP, sysPos) && sysPos.length() - STAR_R < 5e9) { pop('A SOLAR FLARE · ITS HEAT IS COMING · TURN AWAY'); sound.thunder(sysPos.length() * 1e-6, 0, false, true) }
     const w = 1 - THREE.MathUtils.smoothstep(sysPos.distanceTo(co.pos), 5e8, 2e9)
     if (w > 0) sysPos.addScaledVector(co.delta, w)
   }
@@ -5809,10 +5962,14 @@ function systemStep(): void {
   //  the screen reddening — and at 200,000 km you burn up and come to again 3 million km out, facing away. The wall at
   //  30,000 km stopped you with no reason you could see.)
   {
-    const alt = sysPos.length() - STAR_R
-    sunHeat = 1 - THREE.MathUtils.smoothstep(alt, STAR_BURN, STAR_HOT)
-    if (alt < STAR_BURN) {
-      flash('BURNT UP'); pop('THE STAR\'S HEAT · KEEP OUT OF 200,000 KM'); sound.explosion(0, 2); shake(1); sunFlash = 1
+    // (The heat builds toward what this height would settle at, and sheds as you pull away: within 100,000 km it climbs
+    //  past full, a few seconds' dive.)
+    // (A flare's wave on the side it went off adds its heat — out to ~3.5 million km: turn away from it.)
+    const alt = sysPos.length() - STAR_R, q = starHeatAt(alt) + 0.95 * system!.flareHeat(sysPos)
+    sunHeat += (q - sunHeat) * (1 - Math.exp(-STEP / (q > sunHeat ? STAR_TAU_UP : STAR_TAU_DOWN)))
+    if (sunHeat < 1e-4) sunHeat = 0
+    if (sunHeat >= 1) {
+      flash('BURNT UP'); pop('THE STAR\'S HEAT · DON\'T LINGER INSIDE 100,000 KM'); sound.explosion(0, 2); shake(1); sunFlash = 1
       _sn.copy(sysPos).normalize()
       sysPos.copy(_sn).multiplyScalar(STAR_R + STAR_RESPAWN)
       const side = new THREE.Vector3().crossVectors(_sn, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(side, _sn)
@@ -5828,10 +5985,12 @@ function systemStep(): void {
   // of your speed gone, with a jolt, as off the belt's rocks.
   {
     const nm = system!.nearestMoon(sysPos)
-    if (nm.alt < MOON_TOUCH) {
+    // (Over its ground in relief: a crater's rim stands up to ~2 km, its floor as far down.)
+    const gh = nm.alt < 2e5 ? moonGround(nm.j, sysPos) : 0
+    if (nm.alt - gh < MOON_TOUCH) {
       const mo = MOONS[nm.j]
       _sn.subVectors(sysPos, mo.pos).normalize()
-      sysPos.copy(mo.pos).addScaledVector(_sn, mo.r + MOON_TOUCH + 300)
+      sysPos.copy(mo.pos).addScaledVector(_sn, mo.r + gh + MOON_TOUCH + 300)
       const vn = flight.fwd.dot(_sn), vin = Math.max(0, -vn) * flight.speed, amp = THREE.MathUtils.smoothstep(vin, 20, 1500)
       if (vn < 0.2) {
         // (The nose turned off the ground — mirrored by how hard you came in, tipped up a little — a few degrees a
@@ -5843,10 +6002,12 @@ function systemStep(): void {
       flight.cruise = 0; cruiseArmed = false; cruiseRearm = 'release'
       beltBump = Math.max(beltBump, amp); flightPunch = Math.min(flightPunch, -5 * amp); shake(0.6 * amp)
       if (!moonScrape && amp > 0.15) { sound.explosion(0, 0.3 + 0.5 * amp); pop('SCRAPED THE SURFACE'); moonScrape = true }
-    } else if (nm.alt > MOON_TOUCH * 4) moonScrape = false
+    } else if (nm.alt - gh > MOON_TOUCH * 4) moonScrape = false
   }
   flight.syncTo(player)
   player.hull = 100
+  // (The spool: the engines winding up with it.)
+  if (jumpState === 'spool') player.boost = Math.max(player.boost, jumpT / JUMP_SPOOL)
   { const v = visuals.get(player)!; for (const t of [...v.trail, ...v.vapour]) t.reset() }
   runTime += STEP
   // Down to a planet: within 400 km of it, heading in — that world takes over, mid-descent.
@@ -5866,77 +6027,193 @@ function systemStep(): void {
     if (n2.alt < 3000000 && radial < 0) swapTo(COURSES.find((c) => biomeOf(c.id) === pl.biome)!.id, 'live-arrive', sunel)
   }
 }
-// The planets' names over them, with the distance (ORBIT).
-const sysMarks = IN_SYSTEM ? [...PLANETS, null, null].map(() => { const el = document.createElement('div'); el.className = 'sysmark'; document.body.append(el); return el }) : []
-let sysBodies: { name: string; pos: THREE.Vector3; r: number }[] = []
+// The bodies' markers (ORBIT): a diamond where each is, its name and distance beside it — placed where they don't
+// overlap each other or the HUD, the one you're pointed at first; off screen (or behind you) an arrow on a ring inset
+// from the screen's edge. (The user: "need better markers" — every world's label stacked in a column, pinned ones in
+// dark chips piled over the speed readout, a label under the NEAREST box: names were nudged down 26 px at a time from a
+// fixed margin, the HUD's real boxes never looked at.)
+interface SysMark { el: HTMLElement; n: HTMLElement; d: HTMLElement; name: string; pos: THREE.Vector3; r: number; moon: boolean; cls: string; txt: string; x: number; y: number; on: boolean; ang: number; dist: number }
+const sysMarks: SysMark[] = []
+function newSysMark(name: string, pos: THREE.Vector3, r: number, moon: boolean): SysMark {
+  const el = document.createElement('div'); el.className = moon ? 'sysmark moon' : 'sysmark'
+  el.innerHTML = '<i></i><span><b></b><em></em></span>'
+  document.body.append(el)
+  return { el, n: el.querySelector('b')!, d: el.querySelector('em')!, name, pos, r, moon, cls: '', txt: '', x: 0, y: 0, on: false, ang: 0, dist: 0 }
+}
 /** The belt's marker: the nearest point on its middle circle (its distance to the ring's edge). */
 const beltMark = new THREE.Vector3()
-/** The moons' names: only on screen, and only within 3 million km (out there they're specks beside their world). */
-const moonMarks = IN_SYSTEM ? MOONS.map(() => { const el = document.createElement('div'); el.className = 'sysmark moon'; document.body.append(el); return el }) : []
 const _sm = new THREE.Vector3()
-function drawSysMarks(): void {
+/** The HUD's boxes the markers keep out of (re-read twice a second: the NEAREST box grows and shrinks with its text). */
+let hudRects: { l: number; t: number; r: number; b: number }[] = [], hudRectT = 0
+const sysOrder: SysMark[] = []
+const _lab: { l: number; t: number; r: number; b: number }[] = []
+const hits = (l: number, t: number, r: number, b: number): boolean => {
+  for (const q of hudRects) if (l < q.r && r > q.l && t < q.b && b > q.t) return true
+  for (const q of _lab) if (l < q.r && r > q.l && t < q.b && b > q.t) return true
+  return false
+}
+const fmtKm = (km: number): string => (km > 1e6 ? (km / 1e6).toFixed(1) + 'M KM' : km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km).toLocaleString('en') + ' KM')
+function drawSysMarks(dt = 0): void {
   const show = IN_SYSTEM && mode === 'free'
-  // Each world: on screen where it is, or (behind you or off to the side) pinned to the screen's edge
-  // with an arrow toward it — a world behind used to project dead ahead. Labels kept off the HUD and
-  // pushed apart when they would overlap.
-  const W = innerWidth, H = innerHeight, mx = 90, myTop = 120, myBot = 170
-  const placed: [number, number][] = []
-  // (The worlds, then the comet: the same marker, its distance to the nucleus. Built once — not an array a frame.)
-  if (!sysBodies.length && system) sysBodies = [...PLANETS.map((p) => ({ name: p.name, pos: p.pos, r: PLANET_R })), { name: 'THE COMET', pos: system.comet.pos, r: 0 }, { name: 'THE BELT', pos: beltMark, r: (BELT_RO - BELT_RI) / 2 }]
+  if (!sysMarks.length && system) {
+    for (const p of PLANETS) sysMarks.push(newSysMark(p.name, p.pos, PLANET_R, false))
+    sysMarks.push(newSysMark('THE COMET', system.comet.pos, 0, false), newSysMark('THE BELT', beltMark, (BELT_RO - BELT_RI) / 2, false))
+    for (const m of MOONS) sysMarks.push(newSysMark(m.name, m.pos, m.r, true))
+  }
   beltMark.set(sysEye.x, 0, sysEye.z).setLength((BELT_RI + BELT_RO) / 2)
-  sysBodies.forEach((p, i) => {
-    const el = sysMarks[i]
-    _sv.subVectors(p.pos, sysEye)
-    const dist = _sv.length() - p.r
-    // (The belt's marker only from outside it.)
-    if (!show || (p.pos === beltMark && dist < 0)) { el.style.display = 'none'; return }
+  const W = innerWidth, H = innerHeight
+  hudRectT -= dt
+  if (show && hudRectT <= 0) {
+    hudRectT = 0.5
+    hudRects = []
+    for (const id of ['#score', '#mach', '#ctlhint', '#pausebtn', '#pops', '#hints']) {
+      const e = document.querySelector(id) as HTMLElement | null
+      if (!e || e.style.display === 'none' || e.style.opacity === '0') continue
+      const q = e.getBoundingClientRect()
+      if (q.width > 0 && q.height > 0) hudRects.push({ l: q.left - 10, t: q.top - 8, r: q.right + 10, b: q.bottom + 8 })
+    }
+  }
+  // Where each is: on screen, or off it (the direction on screen it lies toward), and how far off the view's middle.
+  sysOrder.length = 0
+  for (const m of sysMarks) {
+    _sv.subVectors(m.pos, sysEye)
+    m.dist = _sv.length() - m.r
+    // (The belt's only from outside it; the moons' only within 3 million km — out there specks beside their world.)
+    // (In a jump only its target's: the rest stream past too fast to mean anything.)
+    // (Just out of a jump, a second of the world you came to alone — every label at once crowded its arrival. And a world
+    //  or moon filling 40 px or more needs no diamond on it: you can see it, and the mark covered it.)
+    const bigPx = m.r > 0 && m.pos !== beltMark ? Math.asin(Math.min(1, m.r / Math.max(m.dist + m.r, 1))) / (THREE.MathUtils.degToRad(camera.fov) / H) : 0
+    const want = show && !(m.pos === beltMark && m.dist < 0) && !(m.moon && m.dist > 3e9) && (jumpState !== 'jump' || (!!jumpTo && m.name === jumpTo.name)) && !(jumpCool > 1.5 && m.name !== jumpTo?.name)
+    if (!want) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
     _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse) // camera space: −z ahead
-    let x: number, y: number, edge = false
+    m.ang = Math.acos(THREE.MathUtils.clamp(-_sm.z, -1, 1))
+    m.on = false
     if (_sm.z < 0) {
       project(_sv.normalize().multiplyScalar(1000).add(camera.position))
-      x = (_sv.x * 0.5 + 0.5) * W; y = (-_sv.y * 0.5 + 0.5) * H
-      edge = x < mx || x > W - mx || y < myTop || y > H - myBot
-    } else { x = 0; y = 0; edge = true }
-    if (edge) {
-      // Toward the edge along the direction on screen (behind: the side it lies to).
+      m.x = (_sv.x * 0.5 + 0.5) * W; m.y = (-_sv.y * 0.5 + 0.5) * H
+      m.on = m.x > 24 && m.x < W - 24 && m.y > 24 && m.y < H - 24
+    }
+    if (!m.on) {
+      // On the ring inset from the edge, toward where it lies (behind you: the side it lies to).
       let dx = _sm.x, dy = -_sm.y
       if (Math.hypot(dx, dy) < 1e-4) dy = 1
-      const cx = W / 2, cy = H / 2, hx = W / 2 - mx, hy = (H - myTop - myBot) / 2
-      const k = Math.min(hx / Math.max(Math.abs(dx), 1e-6), hy / Math.max(Math.abs(dy), 1e-6))
-      x = cx + dx * k; y = cy + (myTop - myBot) / 2 + dy * k
+      const hx = W / 2 - 40, hy = H / 2 - 40, k = Math.min(hx / Math.max(Math.abs(dx), 1e-6), hy / Math.max(Math.abs(dy), 1e-6))
+      // (Snapped onto the ring exactly: the edge it lies on decides the arrow's way and its label's side.)
+      m.x = W / 2 + dx * k; m.y = H / 2 + dy * k
     }
-    for (let pass = 0; pass < 3; pass++) for (const [px, py] of placed) if (Math.abs(px - x) < 200 && Math.abs(py - y) < 24) y = py + (y >= py ? 26 : -26)
-    placed.push([x, y])
-    el.style.display = 'block'
-    el.style.left = `${x}px`
-    el.style.top = `${y}px`
-    el.classList.toggle('edge', edge)
-    const km = dist / 1000
-    const arrow = edge ? (Math.abs(_sm.x) > Math.abs(_sm.y) ? (_sm.x > 0 ? '▶ ' : '◀ ') : (_sm.y > 0 ? '▲ ' : '▼ ')) : ''
-    const txt = `${arrow}${p.name} · ${km > 1e6 ? (km / 1e6).toFixed(1) + 'M KM' : km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km) + ' KM'}`
-    if (el.textContent !== txt) el.textContent = txt
-  })
-  MOONS.forEach((m, j) => {
-    const el = moonMarks[j]
-    _sv.subVectors(m.pos, sysEye)
-    const dist = _sv.length() - m.r
-    _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse)
-    let on = show && dist < 3e9 && _sm.z < 0, x = 0, y = 0
-    if (on) {
-      project(_sv.normalize().multiplyScalar(1000).add(camera.position))
-      x = (_sv.x * 0.5 + 0.5) * W; y = (-_sv.y * 0.5 + 0.5) * H
-      on = !(x < mx || x > W - mx || y < myTop || y > H - myBot) && !placed.some(([px, py]) => Math.abs(px - x) < 160 && Math.abs(py - y) < 22)
+    // (Moons only on screen; a world or moon filling 40 px or more on screen needs no mark on it — you can see it. Unless
+    //  something is in front of it: the world below the moon you skim is behind that moon's ground.)
+    if ((m.moon && !m.on) || (m.on && bigPx >= 40 && !hiddenBehind(m.pos, m.r))) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
+    sysOrder.push(m)
+  }
+  // (May the drive jump from here?)
+  const jumpOpen = show && jumpState === 'idle' && jumpCool <= 0 && !jumpDeep()
+  // Placed in turn: what you're pointed at first, then worlds on screen, the comet and the belt, moons; then the arrows.
+  const rank = (m: SysMark): number => (m.on ? (m.moon ? 2 : 0) + Math.min(m.ang, 3) * 0.3 : 3 + Math.log10(Math.max(1, m.dist)) * 0.05)
+  sysOrder.sort((a, b) => rank(a) - rank(b))
+  _lab.length = 0
+  // (Every diamond on screen first: a label never covers another body's mark.)
+  for (const m of sysOrder) if (m.on && !hudRects.some((q) => m.x > q.l && m.x < q.r && m.y > q.t && m.y < q.b)) _lab.push({ l: m.x - 6, t: m.y - 6, r: m.x + 6, b: m.y + 6 })
+  const E = 40
+  const place = (m: SysMark, x: number, y: number, opts: string[], lines: string[], lw: number, lh: number, cls0: string): void => {
+    let side = ''
+    for (const o of opts) {
+      const l = o === 'r' ? x + 12 : o === 'l' ? x - 12 - lw : x - lw / 2, t = o === 'a' ? y - 12 - lh : o === 'b' ? y + 12 : y - lh / 2
+      if (l < 4 || l + lw > W - 4 || t < 4 || t + lh > H - 4 || hits(l, t, l + lw, t + lh)) continue
+      side = o; _lab.push({ l, t, r: l + lw, b: t + lh }); break
     }
-    if (!on) { if (el.style.display !== 'none') el.style.display = 'none'; return }
-    placed.push([x, y])
-    el.style.display = 'block'
-    el.style.left = `${x}px`
-    el.style.top = `${y}px`
-    const km = dist / 1000
-    const txt = `${m.name} · ${km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km) + ' KM'}`
-    if (el.textContent !== txt) el.textContent = txt
-  })
+    const cls = `${cls0}${side ? ' s' + side : ' bare'}`
+    if (m.cls !== cls) { m.cls = cls; m.el.className = cls }
+    // (A stacked label's own top: the class's offsets are for one line.)
+    const top = lines.length > 1 && side ? `${side === 'a' ? -12 - lh : side === 'b' ? 12 : -lh / 2}px` : ''
+    const sp = m.el.querySelector('span') as HTMLElement
+    if (sp.style.top !== top) sp.style.top = top
+    const txt = lines.join('|')
+    if (side && m.txt !== txt) {
+      m.txt = txt
+      if (lines.length === 1) { const [nm, km] = lines[0].split('\t'); m.n.textContent = nm; m.d.textContent = km; if (m.n.parentElement!.childElementCount > 2) m.n.parentElement!.replaceChildren(m.n, m.d) }
+      else m.n.parentElement!.innerHTML = lines.map((ln) => { const [nm, km] = ln.split('\t'); return `<b>${nm}</b><em>${km}</em>` }).join('<br>')
+      if (lines.length > 1) { m.n = m.el.querySelector('b')!; m.d = m.el.querySelector('em')! }
+    }
+    moveTo(m.el, x, y)
+  }
+  // On screen: the diamond where the body is, its label beside it (right, left, above, below) where it fits; else alone.
+  for (const m of sysOrder) {
+    if (!m.on) continue
+    // (Under a HUD box — the world below you behind the speed readout — an arrow just outside the box's nearest side,
+    //  pointing in at it, its label beside: dropped, the world you orbit went unnamed.)
+    const q = hudRects.find((q) => m.x > q.l && m.x < q.r && m.y > q.t && m.y < q.b)
+    if (q) {
+      const dl = m.x - q.l, dr = q.r - m.x, dt = m.y - q.t, db = q.b - m.y, mn = Math.min(dl, dr, dt, db)
+      const ax = mn === dl ? q.l - 10 : mn === dr ? q.r + 10 : m.x, ay = mn === dt ? q.t - 10 : mn === db ? q.b + 10 : m.y
+      const dir = mn === dl ? 'ar' : mn === dr ? 'al' : mn === dt ? 'ad' : 'au'
+      const km = fmtKm(m.dist / 1000), cw = 7.8
+      _lab.push({ l: ax - 9, t: ay - 9, r: ax + 9, b: ay + 9 })
+      place(m, ax, ay, dir === 'ar' ? ['l', 'a', 'b'] : dir === 'al' ? ['r', 'a', 'b'] : dir === 'ad' ? ['a', 'l', 'r'] : ['b', 'l', 'r'], [`${m.name}\t${km}`], (m.name.length + km.length + 2) * cw + 14, 16, `sysmark edge ${dir}`)
+      continue
+    }
+    // (The one under the nose, when the drive could take you there, says so: · J.)
+    const jHere = jumpOpen && m.ang < 0.175 && m.pos !== beltMark && m.dist > 1e8
+    const km = fmtKm(m.dist / 1000) + (jHere ? ' · J JUMP' : ''), cw = m.moon ? 7.6 : 8.6
+    place(m, m.x, m.y, ['r', 'l', 'a', 'b'], [`${m.name}\t${km}`], (m.name.length + km.length + 2) * cw + 14, m.moon ? 14 : 16, `sysmark${m.moon ? ' moon' : ''}${m.ang < 0.12 ? ' aim' : ''}`)
+  }
+  // Off screen: an arrow on a ring inset from the edge toward each. Arrows within ~70 px of each other along an edge are
+  // one arrow (the nearest body's) with every name in its label, stacked toward the screen's middle — never a label
+  // between two arrows, never a dropped name (the critics: the parent world below you went unnamed). Slid along the
+  // edge to the nearest spot clear of the HUD's boxes.
+  _edge.length = 0
+  for (const m of sysOrder) if (!m.on) _edge.push(m)
+  const side0 = (m: SysMark): string => (m.y <= E + 0.5 ? 't' : m.y >= H - E - 0.5 ? 'b' : m.x <= E + 0.5 ? 'l' : 'r')
+  const along = (m: SysMark): number => (side0(m) === 't' || side0(m) === 'b' ? m.x : m.y)
+  _edge.sort((a, b) => (side0(a) < side0(b) ? -1 : side0(a) > side0(b) ? 1 : along(a) - along(b)))
+  for (let i = 0; i < _edge.length;) {
+    const sd = side0(_edge[i]), start = i
+    let j = i + 1
+    while (j < _edge.length && side0(_edge[j]) === sd && along(_edge[j]) - along(_edge[j - 1]) < 70) j++
+    const group = _edge.slice(start, j)
+    i = j
+    // The head: the nearest body of the group; its arrow sits at the group's middle.
+    group.sort((a, b) => a.dist - b.dist)
+    const head = group[0]
+    for (const m of group.slice(1)) if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' }
+    const horiz = sd === 't' || sd === 'b'
+    const mid = group.reduce((a, m) => a + along(m), 0) / group.length
+    let x = horiz ? mid : head.x, y = horiz ? head.y : mid
+    const lo = E, hi = horiz ? W - E : H - E
+    let best = -1
+    for (let k = 0; k < 160; k++) {
+      const c = (horiz ? x : y) + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 6
+      if (c < lo || c > hi) continue
+      const ax = horiz ? c : x, ay = horiz ? y : c
+      if (!hits(ax - 9, ay - 9, ax + 9, ay + 9)) { best = c; break }
+    }
+    if (best < 0) { if (head.cls !== 'off') { head.cls = 'off'; head.el.className = 'sysmark off' } continue }
+    if (horiz) x = best; else y = best
+    _lab.push({ l: x - 9, t: y - 9, r: x + 9, b: y + 9 })
+    const lines = group.slice(0, 3).map((m) => `${m.name}\t${fmtKm(m.dist / 1000)}`)
+    if (group.length > 3) lines[2] = `+${group.length - 2} MORE\t`
+    const lw = Math.max(...lines.map((ln) => ln.length + 1)) * 7.8 + 14, lh = 16 * lines.length
+    const opts = sd === 't' ? ['b', 'r', 'l'] : sd === 'b' ? ['a', 'r', 'l'] : sd === 'l' ? ['r', 'b', 'a'] : ['l', 'b', 'a']
+    const arrow = sd === 't' ? 'au' : sd === 'b' ? 'ad' : sd === 'l' ? 'al' : 'ar'
+    place(head, x, y, opts, lines, lw, lh, `sysmark edge ${arrow}`)
+  }
 }
+const _edge: SysMark[] = []
+/** Whether a body (centre, radius) is hidden from the eye behind a nearer world or moon. */
+function hiddenBehind(pos: THREE.Vector3, r: number): boolean {
+  const d = _hb.subVectors(pos, sysEye), L = d.length()
+  d.divideScalar(L)
+  const test = (c: THREE.Vector3, cr: number): boolean => {
+    if (c === pos) return false
+    _hb2.subVectors(c, sysEye)
+    const t = _hb2.dot(d)
+    return t > 0 && t < L - r && _hb2.lengthSq() - t * t < cr * cr
+  }
+  for (const m of MOONS) if (test(m.pos, m.r)) return true
+  for (const p of PLANETS) if (test(p.pos, PLANET_R)) return true
+  return false
+}
+const _hb = new THREE.Vector3(), _hb2 = new THREE.Vector3()
 post.attachSpace(space.scene, camera)
 /** This world's moons in its own sky: where each stands from where you are over the planet (its frame: the system's
  *  turned back by uSkyM), how big, its face — the ground's sky dome and the space pass both draw them. */
@@ -5969,6 +6246,40 @@ function updateSpace(realDt = 1 / 60): void {
     const sm0 = (world.sky.material as THREE.ShaderMaterial).uniforms
     sm0.uAir.value = 0
     sysEye.copy(sysPos).add(camera.position).sub(ANCHOR)
+    // The jump's look: the stars starting to stretch through the spool, streaming in the jump, gone half a second after.
+    {
+      // (The spool only hints at it — a fifth — so the jump itself lands as the change.)
+      const jw = jumpState === 'jump' ? 1 : jumpState === 'spool' ? 0.18 * (jumpT / JUMP_SPOOL) ** 2 : 0
+      jumpK += (jw - jumpK) * (1 - Math.exp(-realDt * (jw > jumpK ? (jumpState === 'jump' ? 12 : 5) : 3)))
+      if (jumpK < 0.002) jumpK = 0
+      // (A flash of a fifth of a second: up in a frame, gone in ~0.25 s.)
+      jumpFlash = Math.max(0, jumpFlash - realDt * 4)
+      system.warp = jumpK
+      const U = system.mat.uniforms, wd = jumpState === 'spool' ? flight.fwd : jumpDir
+      U.uWarp.value.set(wd.x, wd.y, wd.z, jumpK)
+      // (The streak field turns slowly round the heart, ~8° a second.)
+      _jE.crossVectors(wd, Math.abs(wd.y) > 0.9 ? _jX : _jY).normalize(); _jF.crossVectors(wd, _jE)
+      const ra = time * 0.14
+      ;(U.uWarpE1.value as THREE.Vector3).copy(_jE).multiplyScalar(Math.cos(ra)).addScaledVector(_jF, Math.sin(ra))
+      ;(U.uWarpE2.value as THREE.Vector3).crossVectors(wd, U.uWarpE1.value as THREE.Vector3)
+      const ws = jumpState === 'jump' ? THREE.MathUtils.clamp((jumpV / C_LIGHT - 1) / 9, 0, 1) : 0
+      U.uWarpS.value += (ws - U.uWarpS.value) * Math.min(1, realDt * 4)
+      U.uWarpT.value = (U.uWarpT.value + realDt * (0.2 + 2.4 * jumpK) * (0.7 + 0.8 * U.uWarpS.value)) % 1000
+      U.uWarpF.value = jumpFlash * jumpFlash
+    }
+    // The nearest moon's ground in relief, close in; the pass lays only a plain tone under it.
+    if (moonPatch) {
+      const nm = system.nearestMoon(sysEye), mo = MOONS[nm.j], amp = moonRelief(nm.alt)
+      _mgRel.subVectors(mo.pos, sysEye)
+      const pxA = (THREE.MathUtils.degToRad(camera.fov) / Math.max(1, innerHeight * renderer.getPixelRatio())) * 1.0
+      moonPatch.update(mo, _mgRel, camera.position, _sDir.copy(sysEye).negate().normalize(), amp, pxA)
+      if (amp > 0) {
+        system.skipMoon = nm.j
+        system.skipN.copy(_mgRel).multiplyScalar(-1).normalize()
+        system.skipCos = Math.cos((moonPatch.reach * 0.88) / mo.r)
+        if (camera.far < moonPatch.reach * 1.15) { camera.far = moonPatch.reach * 1.15; camera.updateProjectionMatrix() }
+      } else system.skipMoon = -1
+    }
     system.update(camera, sysEye, time)
     space.quad.material = system.pass
     dust.update(realDt, flight.vel, camera.position, true)
@@ -5997,7 +6308,7 @@ function updateSpace(realDt = 1 / 60): void {
     const half = THREE.MathUtils.degToRad(camera.fov) * 0.5 * Math.max(1, camera.aspect)
     sysCover = off < half + sAng ? THREE.MathUtils.clamp((sAng / half) ** 2, 0, 1) * THREE.MathUtils.clamp((half + sAng - off) / (2 * sAng + 1e-6), 0, 1) + 0.04 * THREE.MathUtils.smoothstep(sAng, 0.002, 0.05) * (off < half ? 1 : 0) : 0
     WORLD_FADE.uWorldFade.value.set(0, 1, 1, 1)
-    drawSysMarks()
+    drawSysMarks(realDt)
     return
   }
   const alt = camera.position.y
@@ -6106,6 +6417,7 @@ function applyTier(): void {
   // (A moon filling the view: its six crater scales doubled LOW's frame; four keep it to the near ground's ~1 km.)
   // (Down to ~100 m craters at HIGH: skimming at 2 km, six scales left the ground smooth as clay — the player.)
   MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 5 : tier === 'medium' ? 7 : 9
+  ENG_LIGHT.on = tier !== 'low'
   system?.setLow(tier === 'low')
   cityMirror?.setOn(tier !== 'low' && tier !== 'medium')
   world.city?.setLow(tier === 'low')
@@ -6766,6 +7078,9 @@ function ambN(per60: number, dt: number): number {
   return n
 }
 const flameS = new WeakMap<Player, number>()
+/** Each ship's nose last frame (world): its turn sweeps its plumes' far ends back (Craft.setFlames). */
+const flameFwd = new WeakMap<Player, THREE.Vector3>()
+const _ff = new THREE.Vector3(), _fx = new THREE.Vector3(), _fy = new THREE.Vector3(), _engC = new THREE.Color()
 let machDim = false
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (The weather in the air round you — rain, snow, pollen, embers — stays down in the air.)
@@ -6878,9 +7193,24 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   let boost = p.boost
   if (!isMe && race.isAir) { const b0 = flameS.get(p) ?? boost; boost = b0 + (boost - b0) * (1 - Math.exp(-dt * (boost > b0 ? 12 : 3))); flameS.set(p, boost) }
   if (parked) boost = 0
-  craft.setFlames(throttle, boost, time + (isMe ? 0 : p.pos.x * 0.01))
+  // (The turn: the nose's swing since last frame in the ship's own axes, as a rate — the plume trails toward the inside of
+  //  the turn, where the ship came from — and only on the move.)
+  let lagX = 0, lagY = 0
+  {
+    const e = craft.body.matrixWorld.elements
+    _ff.set(e[8], e[9], e[10]).normalize(); _fx.set(e[0], e[1], e[2]).normalize(); _fy.set(e[4], e[5], e[6]).normalize()
+    const pf = flameFwd.get(p)
+    if (pf && dt > 1e-4) {
+      const k = (0.07 / dt) * THREE.MathUtils.smoothstep(p.speed, 40, 400)
+      lagX = (_ff.dot(_fx) - pf.dot(_fx)) * k; lagY = (_ff.dot(_fy) - pf.dot(_fy)) * k
+    }
+    if (pf) pf.copy(_ff); else flameFwd.set(p, _ff.clone())
+  }
+  // (A rival's own phase: its time is the clock alone now — the old time + x/100 ran its flicker faster the faster it went.)
+  craft.setFlames(throttle, boost, time, IN_SYSTEM && isMe ? Math.min(flight.speed, 3000) : p.speed, lagX, lagY)
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
   if (!isMe) { const rc = rivalCols.get(p); if (rc) craft.setFlameTint(rc, 0.55) }
+  else if (IN_SYSTEM && jumpK > 0) craft.setDriftTint(1, jumpK * 0.85) // (the jump: the engines burn blue-white)
   else craft.setDriftTint(p.drift >= 2 ? 2 : 1, isMe && p.drift >= 0.9 && !p.burning ? Math.min(1, (p.drift - 0.9) * 4) * (0.75 + 0.25 * Math.sin(time * 30)) : 0)
   if (p.dead || repairing) return
   const near = camera.position.distanceToSquared(tmp) < 1500 * 1500
@@ -7424,6 +7754,31 @@ function frame(now: number): void {
   }
   shadowMesh.count = ns
   shadowMesh.instanceMatrix.needsUpdate = true
+  // The rivals' thruster light on the ground: behind the nozzles, stronger with the throttle and the burner, gone by ~25 m up
+  // and within sight only.
+  let ne = 0
+  if (mode === 'race' && !race.isAir && !IN_SYSTEM) for (const r of race.racers) {
+    if (!r.ai && !r.net) continue
+    const v = visuals.get(r.p)!, c = v.craft
+    if (!c.root.visible || r.p.dead || r.p.crashing) continue
+    const p = c.root.position
+    const g = groundH(p.x, p.z), h = Math.max(0, p.y - g)
+    const k = (1 - THREE.MathUtils.smoothstep(h, 4, 25)) * (1 - THREE.MathUtils.smoothstep(camera.position.distanceToSquared(p), 600 * 600, 900 * 900)) * (0.3 + 0.35 * r.p.throttle + 0.8 * (flameS.get(r.p) ?? r.p.boost))
+    if (k < 0.01) continue
+    _egD.set(Math.sin(v.heading), 0, Math.cos(v.heading))
+    shadowS.set(5.5, 1, 16)
+    shadowQ.setFromAxisAngle(Y_AXIS, v.heading)
+    shadowM.compose(tmp.set(p.x - _egD.x * 9, g + 0.35, p.z - _egD.z * 9), shadowQ, shadowS)
+    engGlow.setMatrixAt(ne, shadowM)
+    c.flameLight(_egC)
+    const rc = rivalCols.get(r.p)
+    if (rc) { const mx = Math.max(rc.r, rc.g, rc.b, 1e-3); _egC.lerp(_egC2.setRGB(rc.r / mx, rc.g / mx, rc.b / mx), 0.3) }
+    engGlow.setColorAt(ne++, _egC.multiplyScalar(0.3 * k))
+  }
+  engGlow.count = ne
+  engGlow.visible = ne > 0
+  engGlow.instanceMatrix.needsUpdate = true
+  if (engGlow.instanceColor) engGlow.instanceColor.needsUpdate = true
   pm('sim')
   renderPos.copy(myCraft.root.position)
   const heading = visuals.get(player)!.heading
@@ -7476,6 +7831,11 @@ function frame(now: number): void {
     //  way — finds the same lens, and falling into a world it opens again as the air begins.)
     fcam.space = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 60000, 300000) : 0
     fcam.warp = system && flight.cruise > 0 ? cruiseRamp : 0
+    // (The jump: the lens opens with it, and the spool shakes the view as it builds.)
+    // (The last 0.3 s of the spool the lens draws in a little — an inhale — then the jump throws it wide.)
+    fcam.jump = system ? jumpK + (jumpState === 'spool' ? -0.3 * THREE.MathUtils.smoothstep(jumpT, JUMP_SPOOL - 0.35, JUMP_SPOOL) : 0) : 0
+    if (system && jumpState === 'spool') fcam.shake = Math.max(fcam.shake, 0.35 * (jumpT / JUMP_SPOOL) ** 2)
+    if (system && jumpState === 'jump') fcam.shake = Math.max(fcam.shake, 0.22)
     if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2 + flight.wake * 0.3))
     if (beltBump > 0) fcam.shake = Math.max(fcam.shake, beltBump)
     airShake *= Math.exp(-realDt * 2.5)
@@ -8018,6 +8378,9 @@ function frame(now: number): void {
   G.uShadowK.value = agl
   G.uFwd.value.set(Math.sin(heading), Math.cos(heading))
   G.uBoost.value = myCraft.root.visible ? player.boost : 0
+  // (The light behind the craft in its own flame's colour: amber is the old orange, 1.4 · 0.55 · 0.18.)
+  // (Stronger by day — on sunlit sand at the race camera it didn't show; the night's pool is the same as it was.)
+  { const c = myCraft.flameLight(_engC), dk = 1.4 * (1 + 0.6 * THREE.MathUtils.smoothstep(SUN_DIR[1], 0.05, 0.45)); G.uEngCol.value.set(c.r * dk, c.g * dk, c.b * dk) }
   // (Not in the photo finish: its streaks lie along your heading — from the still camera overhead the ground slid about.)
   G.uSpeed.value = photo.on ? 0 : Math.min(1, player.mach / 6)
 
@@ -8108,7 +8471,9 @@ function frame(now: number): void {
   const glare = !!system && sysCover > 0.12
   if (glare !== glareOn) { glareOn = glare; document.body.classList.toggle('glare', glare) }
   // (And inside the comet's tails: down them at its pass round the star, the two together whited out the view.)
-  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
+  // (Stopped down to 0.12 at most when the star fills the view, not 0.09: up close it went a darker mustard, cooler-looking
+  //  the nearer you came — the critics.)
+  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.12, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
   // (FLASH FLOOD: the day darkens as the rains set in — the sky and fog never changed, only the banners said it.)
   const floodDark = FLOOD && mode === 'race' ? 1 - 0.2 * THREE.MathUtils.smoothstep(race.clock, 6, 44) : 1
   P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1) * floodDark
@@ -8332,7 +8697,12 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (mode === 'race' && race.isAir) { const hg = player.pos.y - groundH(player.pos.x, player.pos.z); sub = hg < 10000 ? `${kms.toFixed(2)} KM/S · ${Math.round(hg)} M UP` : `${kms.toFixed(2)} KM/S · ${Math.round(player.pos.y / 1000)} KM UP` }
     // (A mountain course: how high you still are — the descent read off the dial.)
     else if (mode === 'race' && course.def.mountain) sub = `${sub} · ${Math.round(player.pos.y / 10) * 10} M`
-    setText(kmsEl, mode === 'free' && flight.cruise > 0 ? `CRUISE · ${sub}` : sub)
+    // (The jump: the big number in light speeds, and how far to the drop.)
+    if (system && jumpState === 'jump') {
+      setText(machNum, (jumpV / C_LIGHT).toFixed(1)); if (machLab.textContent !== '× LIGHT') machLab.textContent = '× LIGHT'
+      sub = `JUMP · ${fmtKm(jumpLeft / 1000)} TO ${jumpTo ? jumpTo.name : 'THE DROP · J TO DROP OUT'}`
+    } else if (system && jumpState === 'spool') sub = `JUMP DRIVE · ${Math.min(100, Math.round((jumpT / JUMP_SPOOL) * 100))}% · ${jumpTo ? jumpTo.name : 'OPEN SPACE'}`
+    setText(kmsEl, mode === 'free' && flight.cruise > 0 && jumpState === 'idle' ? `CRUISE · ${sub}` : sub)
   }
   for (let i = 0; i < 6; i++) {
     barCells[i].classList.toggle('on', m >= i + 0.5 || m > i + 1)
@@ -8382,8 +8752,12 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // THE SYSTEM, near the star: the gauge is its HEAT — full, you burn up.
     gg.style.opacity = '1'
     ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${sunHeat.toFixed(3)})`
-    setCls(gg, sunHeat > 0.8 ? 'danger' : sunHeat > 0.55 ? 'slide' : sunHeat > 0.3 ? 'edge' : '')
-    setText(gg.querySelector('span')!, sunHeat > 0.8 ? 'BURNING · TURN AWAY' : sunHeat > 0.5 ? 'HOT' : 'HEAT')
+    // (The heat gauge's own look — the ORBIT race's — its words on a dark plate: red on the orange star they were lost.)
+    setCls(gg, 'heat ' + (sunHeat > 0.8 ? 'danger' : sunHeat > 0.55 ? 'slide' : sunHeat > 0.3 ? 'edge' : ''))
+    // (Where it is heading: the tick at the heat this height settles at, while it is still climbing.)
+    { const sq = starHeatAt(sysPos.length() - STAR_R), tk = gg.querySelector('b') as HTMLElement
+      tk.style.left = `${(Math.min(1, sq) * 100).toFixed(1)}%`; tk.style.opacity = sq > sunHeat + 0.03 ? '1' : '0' }
+    setText(gg.querySelector('span')!, sunHeat > 0.8 ? 'BURNING · TURN AWAY' : starHeatAt(sysPos.length() - STAR_R) >= 1 ? 'TOO CLOSE · PULL AWAY' : sunHeat > 0.5 ? 'HOT' : 'HEAT')
   } else {
   gg.style.opacity = mode === 'race' ? (player.airborne ? '0.35' : '1') : '0'
   // (Scaled, not sized: a width change re-laid out and repainted the bar and its glow every frame.)
@@ -8651,10 +9025,10 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (In the belt, it — unless something else is within a million km: a moon 4 million km off took the HUD.)
       const inBelt = beltDensity(sysPos) > 0.05 && Math.min(dc, nb.alt, nm.alt) > 1e9
       const name = inBelt ? 'THE BELT' : comet ? 'THE COMET' : moon ? MOONS[nm.j].name : nb.i >= 0 ? PLANETS[nb.i].name : 'THE STAR'
-      const km = (comet ? dc : moon ? nm.alt : nb.alt) / 1000
+      const km = (comet ? dc : moon ? nm.alt - (nm.alt < 2e5 ? moonGround(nm.j, sysPos) : 0) : nb.alt) / 1000
       scoreNum.textContent = name
       if ($('#score .lab').textContent !== 'NEAREST') $('#score .lab').textContent = 'NEAREST'
-      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `YOU BURN UP NEARER THAN ${(STAR_BURN / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
+      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${jumpState === 'jump' ? '<b style="color:#9fd2ff">JUMPING</b> · STEERING LOCKED' : jumpState === 'spool' ? '<b style="color:#9fd2ff">JUMP DRIVE</b> · J OR S TO CANCEL' : flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `DON'T LINGER INSIDE ${(STAR_BURN / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
     } else if (slow && arriving) {
       // Down from ORBIT: the world you are coming to, how high, what Shift does — not the crystal count.
       const alt = Math.max(0, player.pos.y - groundH(player.pos.x, player.pos.z)) / 1000
@@ -9330,6 +9704,8 @@ bootMark('textures')
   await compileAll(scene, rt, 'c-scene')
   bootMark('c-scene')
   await compileAll(space.scene, rt)
+  // (ORBIT: the pass's other variants too — without the moons, and the jump's — or each compiled the first time it drew.)
+  if (system) for (const m of [system.matPlain, system.matWarp]) { const was = space.quad.material; space.quad.material = m; await compileAll(space.scene, rt); space.quad.material = was }
   bootMark('c-space')
   rt.dispose()
 }
@@ -10007,7 +10383,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, jump: () => jumpPress(), get marks() { return sysMarks.map((m) => ({ n: m.name, cls: m.cls, on: m.on, x: Math.round(m.x), y: Math.round(m.y), d: Math.round(m.dist / 1e6) })) }, flare: (t = 0) => { if (!system) return; if (system.flareT < 0) { system.flareNext = 0; system.stepFlare(STEP, sysPos) } system.flareT = t; system.stepFlare(0, sysPos) }, moonGround: (j: number, x: number, y: number, z: number) => moonGround(j, new THREE.Vector3(x, y, z)), get jumpDbg() { return { state: jumpState, t: jumpT, left: jumpLeft, v: jumpV, k: jumpK, to: jumpTo?.name ?? null, run: jumpRun } }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */
