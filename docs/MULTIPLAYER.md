@@ -81,7 +81,8 @@ together with zero setup: no codes, no installs.
     SPRINT (solo too).
 
 ## Open (in order)
-1. Spectating a running race (late joiners, finished players' free camera on friends).
+1. (Done 2026-12-13 evening: finished first → the finish camera on friends still racing, TAB the next; joined late
+   → WATCH THE RACE (`tools/netlab/mpwatch.mjs`), on the grid for the next one.) Left: a free camera, chase-cam view.
 2. A slow machine falls behind the party clock (≤ 40 steps a frame): its race runs late (seen once under heavy load).
 3. The UI critic's round-2 leftovers: fade a friend's ship when it sits between the camera and you (and a plate under
    the bottom-left HUD), lift a friend's tag off your own ship, a guest-status chip for the host on results, the

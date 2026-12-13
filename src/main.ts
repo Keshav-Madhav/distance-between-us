@@ -136,6 +136,10 @@ let partyUI: PartyUI | null = null
 let net: { race: number; goAt: number; mySlot: number; bySlot: Map<number, Racer>; host: boolean } | null = null
 /** The lobby to line up from at the next startRace (netApply). */
 let netLobby: Lobby | null = null
+/** A late joiner watching the race under way (asked on the menu; on in the race): not on the grid — their own craft
+ *  parked out of it, the finish camera on the friends racing. */
+let netWatchWanted = false, netWatching = false
+let watchLast: Racer | null = null
 /** Quick chat lines on friends' tags (declared here: the tag loops run before the party block below is reached). */
 const chatTag = new Map<Racer, { text: string; until: number }>()
 /** The dogfight: a friend shot down, till they're back (their marker greys and says DOWN — it read as a live target). */
@@ -4009,6 +4013,7 @@ function setPaused(on: boolean): void {
 }
 /** Back to the menu: everything off, the ship idling on the grid. */
 function toTitle(): void {
+  if (netWatching) { netWatching = false; document.body.classList.remove('watching'); if (forced === NO_CONTROL) forced = null }
   // (The host leaving a race for the menu takes the party back to its lobby.)
   if (party?.role === 'host' && party.lobby && party.lobby.state !== 'lobby') { netAward(); party.set({ state: 'lobby' }) }
   if (net) netEnd()
@@ -4966,6 +4971,7 @@ void (async () => {
 })()
 
 function startRace(): void {
+  if (netWatching) { netWatching = false; document.body.classList.remove('watching'); if (forced === NO_CONTROL) forced = null }
   restoreAfterReplay()
   photoEnd(); photo.done = false; keptFlying = false; backReq = false
   // (Each racer's nose, from its model: the finish is timed there — race.ts.)
@@ -6868,7 +6874,7 @@ function simStep(): void {
   if (mode === 'title') { titleStep(); return }
   if (mode === 'race') {
     const me = race.racers[0]
-    const auto = autopilot || (spectate && me.finished) || (paused && !!net)
+    const auto = (autopilot || (spectate && me.finished) || (paused && !!net)) && !netWatching
     if (race.isAir) { airSimStep(me, auto); return }
     if (auto) race.drive(me, STEP)
     // R after a crash (the repair): the keyboard's, or the recording's (bit 8) when replaying.
@@ -9446,7 +9452,8 @@ const overEl = $('#over'), pauseEl = $('#pause')
 /** The real top-down render under the map overlay: an orthographic camera straight down. */
 function renderMap(): void {
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
-  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro || photo.on) return
+  // (Nor while watching a party race from outside it: centred on your own parked craft, it showed nowhere.)
+  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro || photo.on || netWatching) return
   mapViewStep()
   // (Not in an ORBIT race: the ground at that scale, from 4 km up, is nothing.)
   if (settings.map && !race.isAir) renderMapImage()
@@ -9902,7 +9909,7 @@ function netStartLabel(): boolean {
   const L = party?.lobby
   if (!L) return false
   const me = L.members.find((m) => m.id === party!.id)
-  const busy = L.state === 'loading' ? (L.grid.includes(party!.id) ? 'LINING UP…' : 'RACE STARTING') : L.state === 'racing' ? (L.grid.includes(party!.id) ? 'RACE ON' : `RACE ON<small class="pt">YOU'RE IN THE NEXT ONE</small>`) : ''
+  const busy = L.state === 'loading' ? (L.grid.includes(party!.id) ? 'LINING UP…' : 'RACE STARTING') : L.state === 'racing' ? (L.grid.includes(party!.id) ? 'RACE ON' : (L.mode === 'race' || L.mode === 'duel' ? `WATCH THE RACE<small class="pt">YOU'RE IN THE NEXT ONE</small>` : `RACE ON<small class="pt">YOU'RE IN THE NEXT ONE</small>`)) : ''
   const go = L.mode === 'free' ? 'FLY TOGETHER' : L.mode === 'duel' ? 'START DUEL' : L.mode === 'hunt' ? 'START DOGFIGHT' : 'START RACE'
   const waiting = L.members.filter((m) => !m.host && !m.ready).map((m) => m.name)
   const hostName = L.members.find((m) => m.host)?.name ?? 'THE HOST'
@@ -9912,6 +9919,8 @@ function netStartLabel(): boolean {
 }
 function netMenuStart(): void {
   const P = party!, L = P.lobby!
+  // (Joined late: START watches the race under way — this world goes to its course first if it isn't there.)
+  if (L.state === 'racing' && !L.grid.includes(P.id) && (L.mode === 'race' || L.mode === 'duel')) { netWatchWanted = true; return }
   if (L.state !== 'lobby' && L.state !== 'results') return
   // (ORBIT's races fly a separate simulation with no puppets yet: docs/MULTIPLAYER.md, open item 6.)
   if (P.role === 'host') netHostStart(COURSES[pickedCourse].id)
@@ -10075,7 +10084,7 @@ function netEnd(): void {
 }
 /** My craft (and, hosting, the AI's) to everyone: every other step — 30 a second. */
 function netSend(): void {
-  if (!net || !party || (netSendN++ & 1)) return
+  if (!net || !party || net.mySlot < 0 || (netSendN++ & 1)) return
   const crafts: Racer[] = [race.racers[0]]
   if (net.host) for (const r of race.racers) if (r.ai && r.gridSlot !== undefined) crafts.push(r)
   const buf = new ArrayBuffer(crafts.length * SNAP_BYTES), dv = new DataView(buf)
@@ -10170,6 +10179,7 @@ function netSync(): void {
     if (!here) { if (!swapPending) swapTo(L.course, false) }
     else if (L.state === 'loading' && netLoadedFor !== L.race) { netLoadedFor = L.race; ensureField(L.grid.length); P.markLoaded() }
     else if (L.state === 'racing' && L.goAt > 0 && L.grid.includes(P.id)) netStartRace(L)
+    else if (L.state === 'racing' && L.goAt > 0 && netWatchWanted && mode === 'title' && (L.mode === 'race' || L.mode === 'duel')) netWatchRace(L)
   }
   // The host back in the lobby (from a race's results, FREE ROAM or a dogfight): everyone back with them — a guest still
   // racing, or on their results, was left there (the UI critic).
@@ -10368,16 +10378,39 @@ const CHAT = ['GG', 'NICE ONE', 'WAIT UP', 'CATCH ME']
 /** The friends still racing, once you're over the line (a party race, the finish camera on). */
 function watchList(): Racer[] {
   if (!net || mode !== 'race' || !spectate || !race.racers[0].finished || race.isAir || course.def.chase || race.aval) return []
-  return race.racers.filter((r) => r.pilot && !r.finished && r.buried === undefined && !r.net?.stale() && visuals.get(r.p)?.craft.root.visible)
+  const live = (r: Racer) => !r.finished && r.buried === undefined && !r.net?.stale() && !!visuals.get(r.p)?.craft.root.visible
+  const l = race.racers.filter((r) => r.pilot && live(r))
+  if (!netWatching || l.length) return l
+  // (Watching from outside the race: no friend still out there — whoever is; at the end, the last one watched. Never
+  //  the parked craft of your own.)
+  const any = race.racers.filter((r) => r !== race.racers[0] && live(r))
+  return any.length ? any : watchLast ? [watchLast] : []
 }
 function watchTarget(): Racer | null {
   const l = watchList()
-  return l.length ? l[watchIdx % l.length] : null
+  const w = l.length ? l[watchIdx % l.length] : null
+  if (w && netWatching) watchLast = w
+  return w
+}
+/** Joined late, START pressed: the race under way watched — lined up as a guest (not on the grid), your own craft
+ *  parked out of it as if over the line, the finish camera on the field. */
+function netWatchRace(L: Lobby): void {
+  netWatchWanted = false
+  netStartRace(L)
+  netWatching = true
+  watchLast = null
+  const me = race.racers[0]
+  me.p.reset(1e7, 1e7, 0, 0); me.finished = true; me.finishTime = 1e9
+  forced = NO_CONTROL
+  spectate = true
+  race.countdown = 0
+  document.body.classList.add('watching')
 }
 /** "WATCHING KESHAV · P3 · 12.4 KM TO GO", over the results — written only when it changes. */
 function watchLine(): void {
   const l = watchList(), w = l.length ? l[watchIdx % l.length] : null
-  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${w.place} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${l.length > 1 ? ' <span class="kc">TAB</span> NEXT' : ''}` : ''
+  const pl = w ? w.place - (netWatching && race.racers[0].place < w.place ? 1 : 0) : 0
+  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${pl} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${l.length > 1 ? ' <span class="kc">TAB</span> NEXT' : ''}` : ''
   if (t === watchShown) return
   watchShown = t
   if (!watchEl) { watchEl = document.createElement('div'); watchEl.id = 'watch'; document.body.appendChild(watchEl) }
