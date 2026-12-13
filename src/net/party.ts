@@ -88,6 +88,8 @@ export class Party {
   offset = 0
   rtt = 0
   error = ''
+  /** A join under way (or just failed): the menu says so — a failed join used to show nothing at all. */
+  joinState: { id: string; failed: boolean } | null = null
   readonly changed = new Hook<[]>()
   readonly notes = new Hook<[Note[]]>()
   readonly states = new Hook<[ArrayBuffer]>()
@@ -305,16 +307,18 @@ export class Party {
     if (!f) return false
     this.role = 'guest'
     this.error = ''
+    this.joinState = { id: hostId, failed: false }
     const p = this.host = new Peer(hostId)
     this.changed.emit()
     const ok = new Promise<boolean>((resolve) => {
-      const t = setTimeout(() => { if (!p.open) { this.error = 'Could not reach the host'; resolve(false); p.close() } }, 20000)
+      // (12 s: on the same Wi-Fi a join takes about one; past that it isn't coming — some networks keep devices apart.)
+      const t = setTimeout(() => { if (!p.open) { this.error = 'Could not reach the host'; this.joinState = { id: hostId, failed: true }; resolve(false); p.close(); this.changed.emit() } }, 12000)
       p.onOpen = () => { clearTimeout(t); p.send({ t: 'hello', name: this.me.name, ship: this.me.ship, paint: this.me.paint, ver: NET_VER }); resolve(true) }
     })
     p.onCtl = (raw) => {
       this.heard.set(p.id, now())
       const m = raw as Ctl
-      if (m.t === 'welcome' || m.t === 'lobby') { this.lobby = m.lobby; this.changed.emit() }
+      if (m.t === 'welcome' || m.t === 'lobby') { this.lobby = m.lobby; this.joinState = null; this.changed.emit() }
       else if (m.t === 'full') { this.error = m.why; this.changed.emit() }
       else if (m.t === 'pong') this.clock(m.a, m.h)
       else if (m.t === 'fin') this.finished.emit(m.id, m.time)
@@ -398,6 +402,7 @@ export class Party {
   peerCount(): number { return this.peers.size }
   leave(): void {
     this.migrating = null
+    this.joinState = null
     clearInterval(this.pingT)
     clearInterval(this.watchT)
     clearInterval(this.relayT)

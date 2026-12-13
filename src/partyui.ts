@@ -29,6 +29,7 @@ const CSS = `
 #pt-card.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #pt-card .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--hot); box-shadow: 0 0 0 4px rgba(255,106,26,0.25), 0 0 14px var(--hot); animation: ptpulse 1.6s ease-in-out infinite; }
 @keyframes ptpulse { 50% { box-shadow: 0 0 0 7px rgba(255,106,26,0.08), 0 0 18px var(--hot); } }
+#pt-card .warn { width: 9px; height: 9px; border-radius: 50%; background: #ffc24a; box-shadow: 0 0 10px rgba(255,194,74,0.6); }
 #pt-card b { font-size: 12.5px; letter-spacing: 0.16em; } #pt-card span { font-size: 10px; letter-spacing: 0.14em; opacity: 0.7; }
 #pt-card .bt, #pt-drawer .bt { grid-column: 2; display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 #pt-card button, #pt-drawer button, #pt-grid-box button { height: 30px; min-height: 0; padding: 0 14px; font-size: 10.5px; margin: 0; letter-spacing: 0.2em; }
@@ -115,6 +116,8 @@ export interface PartyView {
   me: string
   /** The name friends see. */
   name: string
+  /** A join under way, or failed: whose party. */
+  joining: { id: string; name: string; failed: boolean } | null
   lobby: Lobby | null
   notes: Note[]
   links: number
@@ -166,6 +169,8 @@ export class PartyUI {
     this.btn.onclick = () => { this.drawer.classList.toggle('on'); this.render() }
     this.card.onclick = (e) => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) return
+      // (Waved off: that party's own card doesn't pop straight back.)
+      if (b.dataset.cancel) { this.dismissed.add(b.dataset.cancel); a.leave(); this.card.classList.remove('on'); return }
       if (b.dataset.j) a.join(b.dataset.j)
       else if (b.dataset.h) a.host()
       else this.dismissed.add(this.cardFor)
@@ -221,7 +226,7 @@ export class PartyUI {
   /** Redraw from the party's state (on every change — cheap: a few dozen elements). */
   update(v: PartyView): void {
     // (Only on a real change: rebuilt every tick, a button could be swapped out between press and release.)
-    const sig = JSON.stringify([v.role, v.lobby, v.notes.map((n) => [n.id, n.name, n.course, n.players, n.state]), v.links > 0, v.error, v.looking, v.field])
+    const sig = JSON.stringify([v.role, v.lobby, v.notes.map((n) => [n.id, n.name, n.course, n.players, n.state]), v.links > 0, v.error, v.looking, v.field, v.joining, v.name])
     this.v = v
     if (sig === this.sig) return
     this.sig = sig
@@ -242,7 +247,18 @@ export class PartyUI {
     this.btn.querySelector('i')!.textContent = L ? String(L.members.length) : '•'
     // The card: the newest party on this network that I'm not in and haven't waved away.
     const n = !L ? v.notes.find((x) => !this.dismissed.has(x.id) && x.state === 'lobby') : undefined
-    if (n) {
+    const J = !L ? v.joining : null
+    if (J) {
+      // Joining: say so (and, failed, why it may be — and what to try).
+      const key = '!join' + J.id + J.failed
+      if (this.cardFor !== key || !this.card.classList.contains('on')) {
+        this.cardFor = key
+        this.card.innerHTML = J.failed
+          ? `<i class="warn"></i><div><b>COULDN’T REACH ${esc(J.name)}</b><br><span>SOME WI-FI (SCHOOL, OFFICE, HOTEL) KEEPS DEVICES APART · TRY HOME WI-FI OR A PHONE HOTSPOT</span></div><div class="bt"><button class="pt-go" data-j="${esc(J.id)}">TRY AGAIN</button><button data-cancel="${esc(J.id)}">✕</button></div>`
+          : `<i class="pulse"></i><div><b>JOINING ${esc(J.name)}’S PARTY…</b><br><span>CONNECTING ACROSS YOUR WI-FI</span></div><div class="bt"><button data-cancel="${esc(J.id)}">CANCEL</button></div>`
+        this.card.classList.add('on')
+      }
+    } else if (n) {
       if (this.cardFor === '!notice' && this.card.classList.contains('on')) { /* the notice first */ }
       else if (this.cardFor !== n.id || !this.card.classList.contains('on')) {
         this.cardFor = n.id

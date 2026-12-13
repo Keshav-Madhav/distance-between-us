@@ -10106,7 +10106,8 @@ function netSync(): void {
   if (!party || dormant || retired || !woken) return
   const P = party, L = P.lobby
   partyUI?.update({
-    role: P.role, me: P.id, name: P.me.name, lobby: L, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
+    role: P.role, me: P.id, name: P.me.name, lobby: L,
+    joining: P.joinState ? { id: P.joinState.id, failed: P.joinState.failed, name: P.list().find((x) => x.id === P.joinState!.id)?.name ?? 'THE HOST' } : null, notes: P.list(), links: P.finder?.up() ?? 0, error: P.error, looking: !P.finder,
     field: fieldOf(L?.course ?? course.def.id), aiNames: (race.all.length ? race.all : race.racers).slice(1).map((r) => netOrig.get(r)?.name ?? r.name),
     shipName: (n) => MODELS[n] ?? '?',
     courseName: (id) => COURSES.find((c) => c.id === id)?.name ?? id.toUpperCase(),
