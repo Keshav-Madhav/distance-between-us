@@ -2838,7 +2838,8 @@ const cfStreaks = CFOREST || CF_FREE ? (() => {
 })() : null
 if (cfStreaks) scene.add(cfStreaks.m)
 // (And its snags leaning in over the corridor in the cloud — src/cfsnags.ts.)
-const cfSnagMesh = CFOREST ? cfSnags(course) : null
+const cfSnagSet = CFOREST ? cfSnags(course) : null
+const cfSnagMesh = cfSnagSet?.mesh ?? null
 if (cfSnagMesh) scene.add(cfSnagMesh)
 /** The slab's density along a ray from camera z to z1 — terrain.ts cfKAt, term for term (the lip's swell, the moss forest's
  *  waves): with a flat 1/340 the glow was ~0.24 too weak over the lip, ~0.14 too strong in the waves — the code critic. */
@@ -7515,6 +7516,8 @@ function frame(now: number): void {
   course.curtainK = photo.on ? 0 : avIntro ? 1 - THREE.MathUtils.smoothstep(race.countdown, 3, 3 + AVAL_SETTLE) : 1
   // (The pylons near you only — the camera is never far from your ship on a course.)
   course.cullTo(me.idx)
+  // (CLOUD FOREST's snags too — on the menu and racing; in FREE ROAM, off the line, all of them.)
+  cfSnagSet?.cullTo(mode === 'race' || mode === 'title' ? me.idx : -1)
   course.update(mode === 'race' ? me.next : -1, time, false, camera.position)
   if (cfPillar) {
     const c = mode === 'race' && race.state !== 'done' && !me.finished ? course.cps[me.next] : undefined
@@ -9368,6 +9371,8 @@ const g = {
   lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
+  /** CLOUD FOREST's snags (src/cfsnags.ts): their culling window (tests). */
+  cfSnags: cfSnagSet,
   mirrorCity: () => cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP),
   /** Tests: the water/street mirror on or off (A/B frames of the same moment). */
   mirrorOn: (on: boolean) => cityMirror?.setOn(on),

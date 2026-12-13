@@ -51,11 +51,15 @@ function snagGeometry(): THREE.BufferGeometry {
 }
 
 /** The snags along the stretch of the line inside the cloud. */
-export function cfSnags(course: Course): THREE.InstancedMesh | null {
+/** The snags, and the window of them drawn: from 3 km behind course index `i` to 12 km ahead (the cloud hides them well
+ *  before that) — drawn whole they were 213k triangles a frame on LOW over 9 passes (main, both shadow maps…), nearly all
+ *  of them kilometres off inside the cloud. `cullTo(-1)`: all of them (FREE ROAM, off the line). */
+export interface Snags { mesh: THREE.InstancedMesh; cullTo(i: number): void }
+export function cfSnags(course: Course): Snags | null {
   const c = course
   let sd = 3313
   const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
-  const mats: THREE.Matrix4[] = []
+  const mats: THREE.Matrix4[] = [], idx: number[] = []
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
   let nk = 0
   for (let i = c.startI; i < c.finishI; i += 3) {
@@ -80,7 +84,7 @@ export function cfSnags(course: Course): THREE.InstancedMesh | null {
       q2.setFromAxisAngle(up, rnd() * Math.PI * 2)
       q.multiply(q2)
       m.compose(p.set(x, groundH(x, z) - 1.5, z), q, s.set(H, H, H))
-      mats.push(m.clone())
+      mats.push(m.clone()); idx.push(i)
     }
   }
   if (!mats.length) return null
@@ -89,5 +93,25 @@ export function cfSnags(course: Course): THREE.InstancedMesh | null {
   const im = new THREE.InstancedMesh(snagGeometry(), mat, mats.length)
   mats.forEach((mm, k) => im.setMatrixAt(k, mm))
   im.computeBoundingSphere()
-  return im
+  const all = Float32Array.from(im.instanceMatrix.array as Float32Array), N = mats.length
+  const win = [0, N]
+  return {
+    mesh: im,
+    cullTo(i: number): void {
+      let a = 0, b = N
+      if (i >= 0) {
+        const lo = i - 75, hi = i + 300
+        while (a < N && idx[a] < lo) a++
+        b = a
+        while (b < N && idx[b] <= hi) b++
+      }
+      if (a === win[0] && b === win[1]) return
+      win[0] = a; win[1] = b
+      const M = im.instanceMatrix.array as Float32Array
+      M.set(all.subarray(a * 16, b * 16), 0)
+      im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, (b - a) * 16); im.instanceMatrix.needsUpdate = true
+      im.count = b - a
+      im.visible = b > a
+    },
+  }
 }
