@@ -579,3 +579,20 @@ fewer, larger facets, whiter shade.
 | HIGH, M5 (7) | 3.25 ms | 3.29 ms (noise) |
 | triangles, LOW / HIGH | 421k / 2,221k | 412k / 2,204k |
 | draws | equal | equal |
+
+## 2026-12-13 (late) — Sculta props, third pass (branch env-sculta3)
+
+**The scatter's decorative stones** (art/env/sculta/rocks.mjs; scatter only — it never collides; no course obstacle,
+spire, mesa or butte touched): pebble (RED MESA, CINDER) 20 → 14 triangles, rock (RED MESA) 36 → 24, boulder (a
+mountain's) 20 → 28 — each two or three stones remeshed into one, cut flat underneath so it sits on the ground, darker
+toward it. Blind A/B, two fresh critics, 15 pairs (SPRINT, CALDERA, AVALANCHE): 5–3 and 4–3, the rest ties. CINDER's pumice
+(the same rock shape) lost on both critics' cards — its stones read as cut blocks there — and keeps the old shape.
+
+| same page (pebble + rock toggled alone), frozen | old | new |
+|---|---|---|
+| SPRINT, LOW SwiftShader (9) | 182.1 ms | 183.7 ms (noise: pairs split 4–5) |
+| SPRINT, HIGH M5 (7) | 4.07 ms | 4.09 ms |
+| triangles, LOW / HIGH | 684k / 1,858k | 674k / 1,839k |
+| draws | equal | equal |
+
+A small change either way: kept for the look (a narrow win), at equal cost.

@@ -1,0 +1,10 @@
+# Scatter stones — pebble, rock, boulder (generated: edit the .mjs, not this file)
+
+def stone(p) = p | mat("stone", color=(0.6, 0.6, 0.6))
+
+pebble_a__0 = stone(sphere(0.85, segs=8, at=(0, 0, 0)) | add(sphere(0.7085, segs=8, at=(-0.4634, -0.0874, 0.1052))) | scale(0.3, 0.25, 0.17) | move(0, 0, 0.05) | remesh(voxel_size=0.0272) | bisect(normal=(0, 0, 1), offset=-0.04, clear_inner=true) | decimate(faces=14))
+
+rock_a__0 = stone(sphere(0.85, segs=8, at=(0, 0, 0)) | add(sphere(0.6658, segs=8, at=(0.4333, 0.1982, -0.0528))) | add(sphere(0.763, segs=8, at=(0.101, 0.441, 0.0978))) | scale(0.82, 0.66, 0.4) | move(0, 0, 0.1) | remesh(voxel_size=0.064) | bisect(normal=(0, 0, 1), offset=-0.08, clear_inner=true) | decimate(faces=24))
+
+boulder_a__0 = stone(sphere(0.85, segs=8, at=(0, 0, 0)) | add(sphere(0.7309, segs=8, at=(0.3552, -0.0076, -0.0906))) | add(sphere(0.7638, segs=8, at=(-0.3279, -0.2023, 0.0417))) | scale(0.74, 0.66, 0.6) | move(0, 0, 0.28) | remesh(voxel_size=0.096) | bisect(normal=(0, 0, 1), offset=-0.1, clear_inner=true) | decimate(faces=28))
+

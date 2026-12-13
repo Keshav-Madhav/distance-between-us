@@ -202,6 +202,9 @@ const crack = (): Build => () => {
 const shard = (c: [number, number, number]): Build => () => col(new THREE.ConeGeometry(0.22, 0.9, 4).translate(0, 0.4, 0), c, 0.2)
 const lilies = (): Build => () => col(new THREE.CircleGeometry(0.7, 7).rotateX(-Math.PI / 2).translate(0, 0.05, 0), [0.25, 0.5, 0.2], 0.3)
 
+/** The Sculta stones' colouring (pebble, rock, boulder): the old shape's colour, darker toward the ground, each facet its own
+ *  shade. */
+const stoneCol = (c: [number, number, number], warm = true) => ({ col: { stone: c }, ao: 0.35, jitter: 0.2, warm })
 /** The Sculta scrubs' colouring: their own sage leaves and grey wood, darker low down. (The bushes' `scale` matches each
  *  old bush's reach and height: the unit model is ~1.9 across and ~0.95 tall.) */
 const SCRUB_COL = { ao: 0.45 }
@@ -212,8 +215,8 @@ const FLAG_COL: Record<string, [number, number, number]> = { desert: [1.0, 0.42,
 const FLAGS: Omit<Kind, 'seed'> = { name: 'flag', build: flag(FLAG_COL[BIOME] ?? [1, 0.4, 0.1]), cell: 60, grid: 24, density: 0.35, scale: [0.9, 1.2] }
 const KINDS: Record<string, Kind[]> = {
   desert: SEEDED([
-    { name: 'pebble', build: pebble([0.66, 0.36, 0.2]), cell: 4, grid: 66, density: 0.55, scale: [0.5, 1.6], debris: true },
-    { name: 'rock', build: lowRock([0.6, 0.34, 0.2]), cell: 11, grid: 64, density: 0.3, scale: [0.4, 0.9] },
+    { name: 'pebble', build: sculpted(pebble([0.66, 0.36, 0.2]), 'pebble_a', stoneCol([0.66, 0.36, 0.2])), cell: 4, grid: 66, density: 0.55, scale: [0.5, 1.6], debris: true },
+    { name: 'rock', build: sculpted(lowRock([0.6, 0.34, 0.2]), 'rock_a', stoneCol([0.6, 0.34, 0.2])), cell: 11, grid: 64, density: 0.3, scale: [0.4, 0.9] },
     { name: 'scrub', build: sculpted(dryBush(), 'scrub_a', SCRUB_COL), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.0], tilt: 0.1 },
     { name: 'bigscrub', build: sculpted(dryBush(), 'scrub_b', SCRUB_COL), cell: 11, grid: 64, density: 0.55, scale: [1.8, 3.2], tilt: 0.12 },
     { name: 'tumble', build: sculpted(tumbleweed(), 'tumble', SCRUB_COL), cell: 24, grid: 30, density: 0.4, scale: [0.9, 1.8] },
@@ -241,14 +244,14 @@ const KINDS: Record<string, Kind[]> = {
   mountain: SEEDED([
     { name: 'chip', build: iceChip(), cell: 3.5, grid: 76, density: 0.5, scale: [0.6, 1.6], debris: true },
     { name: 'mound', build: mound([0.8, 0.86, 0.96], 1.6, 0.4), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.6] },
-    { name: 'boulder', build: boulder(), cell: 20, grid: 36, density: 0.35, scale: [0.8, 2.6], tilt: 0.3 },
+    { name: 'boulder', build: sculpted(boulder(), 'boulder_a', stoneCol([0.2, 0.21, 0.24], false)), cell: 20, grid: 36, density: 0.35, scale: [0.8, 2.6], tilt: 0.3 },
     { name: 'block', build: iceBlock(), cell: 30, grid: 26, density: 0.35, scale: [1.0, 3.2], near: 30, tilt: 0.35 },
     FLAGS,
     { name: 'flake', build: () => col(new THREE.OctahedronGeometry(1, 0).scale(0.5, 0.07, 0.32).translate(0, 0.05, 0), [0.62, 0.78, 0.94], 0.35), cell: 5, grid: 64, density: 0.4, scale: [0.6, 2.0], tilt: 0.5, debris: true },
     { name: 'tallblock', build: iceBlock(), cell: 60, grid: 18, density: 0.35, scale: [3.0, 7.0], tilt: 0.3, far: true },
   ]),
   lava: SEEDED([
-    { name: 'pebble', build: pebble([0.26, 0.19, 0.16]), cell: 4, grid: 66, density: 0.5, scale: [0.5, 1.4], debris: true },
+    { name: 'pebble', build: sculpted(pebble([0.26, 0.19, 0.16]), 'pebble_a', stoneCol([0.26, 0.19, 0.16])), cell: 4, grid: 66, density: 0.5, scale: [0.5, 1.4], debris: true },
     { name: 'ash', build: () => col(new THREE.ConeGeometry(0.9, 0.36, 9, 1, true).translate(0, 0.16, 0), [0.24, 0.215, 0.2], 0.25), cell: 13, grid: 56, density: 0.4, scale: [0.6, 1.3] },
     { name: 'ember', build: ember(), cell: 7, grid: 60, density: 0.2, scale: [0.35, 0.9], glow: true, debris: true },
     { name: 'pillar', build: pillar([0.14, 0.11, 0.1]), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30 },
