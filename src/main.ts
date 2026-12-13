@@ -3359,7 +3359,7 @@ function hintsHtml(): string {
   if (!(net && party?.lobby && base)) return base
   // (The dogfight respawns you itself: R's row said "the next one" to no purpose — the UI critic.)
   const b2 = party.lobby.mode === 'hunt' ? base.replace(/<div><b>[RY]<\/b>CRAFT LOST: LAUNCH THE NEXT<\/div>/, '<div><b>SHOT DOWN</b>BACK IN 3 S IN A NEW CRAFT</div>') : base
-  return pad ? b2 : b2 + rows(['<b>1 2 3 4</b>QUICK CHAT · GG · NICE ONE · WAIT UP · CATCH ME'])
+  return b2 + rows([pad ? '<b>D-PAD</b>QUICK CHAT · ▲ GG · ▶ NICE ONE · ▼ WAIT UP · ◀ CATCH ME' : '<b>1 2 3 4</b>QUICK CHAT · GG · NICE ONE · WAIT UP · CATCH ME'])
 }
 /** The card for this mode, for `sec` seconds (or until H, if pinned). */
 function showHints(key: typeof hintsKey, sec: number): void {
@@ -3381,6 +3381,8 @@ function updateHints(dt: number): void {
   const want = play ? `<b>${input.usingPad ? 'BACK' : 'H'}</b> CONTROLS` : ''
   if (want !== ctlHintShown) { ctlHintShown = want; ctlHintEl.style.display = play ? 'block' : 'none'; if (play) ctlHintEl.innerHTML = want }
   if (input.takeHelp() && play) toggleHints()
+  // (A pad's quick chat in a party: the d-pad, up GG, right NICE ONE, down WAIT UP, left CATCH ME.)
+  { const dp = input.takeDpad(); if (dp >= 0 && party?.lobby) netChat(dp) }
   const on = hintsPinned || hintsT > 0
   if (on && hintsPad !== input.usingPad) { hintsPad = input.usingPad; hintsEl.innerHTML = hintsHtml() }
   if (hintsT > 0 && !hintsPinned) { hintsT -= dt; if (hintsT <= 0) hintsEl.style.opacity = '0' }

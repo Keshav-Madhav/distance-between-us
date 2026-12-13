@@ -27,6 +27,10 @@ export class Input {
   /** Y / △ on a pad: the repair after a crash, the next craft in HUNT — R's job (latched until taken). */
   private padY = false
   private padYWas = false
+  /** The d-pad (LAN party quick chat): the direction last pressed (0 up, 1 right, 2 down, 3 left), taken once. */
+  private dpad = -1
+  private dpadWas = [false, false, false, false]
+  takeDpad(): number { const d = this.dpad; this.dpad = -1; return d }
   takeRepair(): boolean { const y = this.padY; this.padY = false; return y }
   /** Back / View on a pad: the controls card (H's job). */
   private padBack = false
@@ -93,6 +97,8 @@ export class Input {
       const y = !!p.buttons[3]?.pressed
       if (y && !this.padYWas) this.padY = true
       this.padYWas = y
+      // (Standard mapping: 12 up, 15 right, 13 down, 14 left.)
+      ;[12, 15, 13, 14].forEach((b, i) => { const on = !!p.buttons[b]?.pressed; if (on && !this.dpadWas[i]) this.dpad = i; this.dpadWas[i] = on })
       const bk = !!p.buttons[8]?.pressed
       if (bk && !this.padBackWas) this.padBack = true
       this.padBackWas = bk
