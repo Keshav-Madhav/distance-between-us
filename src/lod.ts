@@ -200,7 +200,7 @@ export class LodPair {
   private kh = 0
   private kl = 0
   private ku = 0
-  private readonly src: THREE.BufferGeometry
+  private src: THREE.BufferGeometry
   private hiFull: THREE.BufferGeometry | null = null
   private hiMid: THREE.BufferGeometry | null = null
   private midAsked = false
@@ -210,7 +210,8 @@ export class LodPair {
     if (!this.hiFull) return
     if (LOD.mid && !this.midAsked) {
       this.midAsked = true
-      void simplifiedMid(this.src).then((g) => swapLater(() => { if (g === this.src) return; const v = view(g); v.setAttribute('aKeep', this.keepHi); this.hiMid = v; this.applyMid() }))
+      const gen = this.gen, src = this.src
+      void simplifiedMid(src).then((g) => swapLater(() => { if (g === src || gen !== this.gen) return; const v = view(g); v.setAttribute('aKeep', this.keepHi); this.hiMid = v; this.applyMid() }))
     }
     this.hi.geometry = LOD.mid && this.hiMid ? this.hiMid : this.hiFull
   }
@@ -218,9 +219,8 @@ export class LodPair {
    *  frame, for no visible difference at the 400 m+ they stand at — the art critic, round 3). */
   constructor(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number, noRefine = false) {
     this.src = geo
+    this.noRefine0 = noRefine
     pairs.push(this)
-    // (Named after its shape, for the tools' triangle counts by owner.)
-    this.node.name = geo.name
     const n = Math.max(1, capacity)
     const make = (g: THREE.BufferGeometry, keep: THREE.InstancedBufferAttribute) => {
       g.setAttribute('aKeep', keep)
@@ -235,12 +235,7 @@ export class LodPair {
     this.keepLo = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage)
     this.keepUp = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage)
     this.hi = make(view(geo), this.keepHi)
-    this.hiFull = this.hi.geometry
-    if (LOD.mid) this.applyMid()
-    // The close-up form, built off the boot path (until then it draws the full shape).
     this.up = make(view(geo), this.keepUp)
-    if (!noRefine) void refined(geo).then((g) => swapLater(() => { const r = view(g); r.setAttribute('aKeep', this.keepUp); this.up.geometry = r }))
-    // (Until the twin is ready the far ones draw the full shape: same look, just not cheaper yet.)
     this.lo = make(view(geo), this.keepLo)
     // Shadows from the light twin: the close-up and full forms cast as the simplified shape (the same
     // instances; a shadow shows no surface detail) — the refined form is ~16× the triangles and both
@@ -258,15 +253,48 @@ export class LodPair {
     }
     this.upShadow = stand(this.up)
     this.hiShadow = stand(this.hi)
+    this.shape(geo)
+  }
+  /** Bumped by every shape(): a twin or refined form that lands after the shape changed is dropped. */
+  private gen = 0
+  private readonly noRefine0: boolean
+  /**
+   * The shape every slot draws, its twins and close-up form asked for. A shape may bring its own lighter forms
+   * (`geo.userData.lods`: { mid, lo, noRefine } — the Sculta tree clusters, src/forest.ts): LOW's near form and the far
+   * one are then those, not the simplifier's, and with noRefine the close-up slot draws the shape as made.
+   */
+  private shape(geo: THREE.BufferGeometry, now = false): Promise<void> {
+    const gen = ++this.gen
+    // (`now`: tests — each form applied the moment it is ready, not one a frame: a held game drains no swaps.)
+    const later = now ? (f: () => void) => f() : swapLater, wait: Promise<unknown>[] = []
+    const L = geo.userData.lods as { mid?: THREE.BufferGeometry; lo?: THREE.BufferGeometry; noRefine?: boolean } | undefined
+    this.src = geo
+    // (Named after its shape, for the tools' triangle counts by owner.)
+    this.node.name = geo.name
+    const at = (g: THREE.BufferGeometry, keep: THREE.InstancedBufferAttribute) => { const v = view(g); v.setAttribute('aKeep', keep); return v }
+    this.hi.geometry = this.hiFull = at(geo, this.keepHi)
+    this.hiMid = L?.mid ? at(L.mid, this.keepHi) : null
+    this.midAsked = !!L?.mid
+    this.applyMid()
+    // The close-up form, built off the boot path (until then it draws the full shape).
+    this.up.geometry = at(geo, this.keepUp)
+    if (!this.noRefine0 && !L?.noRefine) wait.push(refined(geo).then((g) => later(() => { if (gen === this.gen) this.up.geometry = at(g, this.keepUp) })))
+    // (Until the twin is ready the far ones draw the full shape: same look, just not cheaper yet.)
+    this.lo.geometry = at(geo, this.keepLo)
+    this.upShadow.geometry = view(geo); this.hiShadow.geometry = view(geo)
+    const far = (g: THREE.BufferGeometry) => { const v = at(g, this.keepLo); this.lo.geometry = v; this.upShadow.geometry = v; this.hiShadow.geometry = v }
+    if (L?.lo) far(L.lo)
     // (After the world is up: simplifying every shape during boot doubled its 'world' step; until then the
     // far ones simply draw the full shape.)
-    void simplified(geo).then((g) => swapLater(() => {
-      const v = view(g)
-      v.setAttribute('aKeep', this.keepLo)
-      this.lo.geometry = v
-      this.upShadow.geometry = v; this.hiShadow.geometry = v
-    }))
+    else wait.push(simplified(geo).then((g) => later(() => { if (gen === this.gen) far(g) })))
+    if (now && LOD.mid && !L?.mid) wait.push(simplifiedMid(geo).then((g) => { if (gen !== this.gen || g === geo) return; this.hiMid = at(g, this.keepHi); this.applyMid() }))
+    return Promise.all(wait).then(() => undefined)
   }
+  /** Tests (same-page A/Bs): another shape for this pair — the old procedural one or its Sculta successor — every form in
+   *  place when the promise settles. */
+  setShape(geo: THREE.BufferGeometry): Promise<void> { return geo !== this.src ? this.shape(geo, true) : Promise.resolve() }
+  /** The shape it draws now. */
+  get shapeGeo(): THREE.BufferGeometry { return this.src }
   begin(): void { this.kh = 0; this.kl = 0; this.ku = 0 }
   /** `m`: 16 floats (column-major) at `o`; `a`: the score from lodFade. */
   put(m: ArrayLike<number>, o: number, a: number): void {

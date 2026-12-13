@@ -126,4 +126,4 @@ export function scatterGeometry(name: string, o: { tint?: Record<string, [number
 }
 
 /** Each world's prop sets (public/env/<set>.glb). */
-export const ENV_SETS: Partial<Record<string, string[]>> = { desert: ['desert'] }
+export const ENV_SETS: Partial<Record<string, string[]>> = { desert: ['desert'], forest: ['forest'] }

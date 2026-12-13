@@ -404,3 +404,27 @@ tumbleweed (chords across the ball read as planks), olive ocotillo stems (pale o
 | draws | 126 / 205 | same |
 
 (An earlier round, same page: LOW 195.4 → 179.5, HIGH 3.33 → 3.11. The set is 17.8 KB, 7 KB gzipped.)
+
+**VERDANT's trees** (pines in four variants, broadleaf in three, redwoods in two — art/env/sculta/forest.mjs), each with
+hand-made lighter forms: LOW's near form (`_mid`, ~28 triangles a tree) and the far one (`_lo`, 10–16), carried on the
+cluster's geometry (`userData.lods`) so src/lod.ts takes them instead of simplifying, and no refined close-up (it was 16×
+the triangles: a 7-pine grove 9,408). The groves, giants, clutter and trackside trees stand where they stood with the same
+collision (their profiles come from the same tree lists; the same random draws). Full forms: pine 58–68 triangles (old
+84), broadleaf 108–122 (old 84 — knobbly lumps on forked limbs), redwood 72–82 (old 70). `__g.world.setEnvShapes(on)`
+swaps every landform set's shape on the same page (each form awaited; a held game drains no swaps).
+
+Blind A/B, three rounds of two fresh critics, 21 pairs on GREENWAY, TIMBERLINE and RIVERRUN (telephoto views of groves,
+giants and domes; chase slow and fast; menu): round 1 new 10–1 and 6–3; round 2 (redwood as a slim spire, broadleaf lumps
+rounder and overlapping, on the critics' word) lost 2–7 and 2–7 — reverted to round 1's shapes, keeping its other fixes
+(a limb to every side lump, uneven pine tiers, a fourth pine, dome-top trees a third fuller); round 3 new 10–0 and 9–1.
+Ties wherever trees are a few pixels (every chase and menu frame).
+
+| GREENWAY, at rest 650 m off the line (among groves) | old | new |
+|---|---|---|
+| LOW, SwiftShader (medians of 7) | 153.0 ms | 154.2 ms (noise: pairs split 3–4) |
+| HIGH, M5 (medians of 9) | 4.43 ms | 4.30 ms |
+| triangles a frame, LOW / HIGH | 369k / 2,037k | 357k / 1,751k (−14% HIGH) |
+| draws | 97 / 243 | same |
+
+(At the race's own frames the trees are a small part of LOW's frame: TIMBERLINE at 20 s, 102.3 vs 102.5 ms, 320k → 317k
+triangles; HIGH 1.65M → 1.49M.)

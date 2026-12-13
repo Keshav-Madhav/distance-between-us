@@ -39,8 +39,9 @@ function pine(name, seed, { tiers = 5, segs = 6, base = 0.16, top = 0.7, width =
   out.push(['bark', cone(trunk, trunk * 0.35, base + th * 0.8, 4, -0.04, { rz: r() * 90 })])
   for (let k = 0; k < tiers; k++) {
     const u = k / (tiers - 1)
-    const rr = width * (1 - taper * Math.pow(u, 0.85)) * (0.94 + r() * 0.1)
-    const z = base + (top - base) * u
+    // (Critics, round 1: tiers like stacked lampshades — uneven widths and gaps now.)
+    const rr = width * (1 - taper * Math.pow(u, 0.85)) * (0.86 + r() * 0.24)
+    const z = base + (top - base) * Math.min(1, Math.max(0, u + (k && k < tiers - 1 ? (r() - 0.5) * 0.12 : 0)))
     out.push(['leaf', cone(rr, 0, th * (1 - 0.15 * u) * (0.95 + r() * 0.1), segs, z, { rz: (k * 180) / segs + r() * 12, x: (r() - 0.5) * 0.05, y: (r() - 0.5) * 0.05, tx: (r() - 0.5) * 6, ty: (r() - 0.5) * 6 })])
   }
   out.push(['leaf', cone(width * 0.11, 0, 0.2, 4, top + th * 0.62, { rz: r() * 90 })])
@@ -50,36 +51,40 @@ function pine(name, seed, { tiers = 5, segs = 6, base = 0.16, top = 0.7, width =
   emitProp(name + '_lo', [0, 1].map((k) => ['leaf', cone(width * (1 - taper * 0.75 * k) * 0.95, 0, (th + (top - base) * 0.55) * 1.02, 4, base + (top - base) * 0.62 * k, { rz: k * 45 })]))
 }
 
-/** A broadleaf: a lumpy crown (spheres merged by remeshing, decimated) on a trunk that forks into two or three limbs. */
-function broad(name, seed, { lumps = 6, faces = 52, crownZ = 0.66, crownH = 0.36, spread = 1, trunk = 0.1 } = {}) {
+/** A broadleaf: a crown of knobbly lumps on a trunk that forks into two or three limbs. */
+function broad(name, seed, { lumps = 4, faces = 18, crownZ = 0.66, crownH = 0.36, spread = 1, trunk = 0.1 } = {}) {
   const r = rng(seed), out = []
   out.push(['bark', cone(trunk, trunk * 0.62, crownZ - 0.06, 5, -0.04, { rz: r() * 72 })])
+  // (The random draws of round 1's free limbs, kept — its crowns won and are drawn from the same sequence; the limbs
+  //  themselves now go to the lumps, below.)
   const limbs = 2 + Math.floor(r() * 2), a0 = r() * 6.28
-  for (let k = 0; k < limbs; k++) {
-    const a = a0 + (k / limbs) * 6.28 + (r() - 0.5) * 0.6, z0 = crownZ - 0.2 - r() * 0.08
-    out.push(['bark', spikeTo([0, 0, z0], [Math.cos(a) * spread * 0.45, Math.sin(a) * spread * 0.45, crownZ + 0.1 + r() * 0.08], trunk * 0.6)])
-  }
-  const sph = []
-  sph.push(`sphere(${f(0.62 * spread)}, segs=8, at=(0, 0, ${f(crownZ + 0.05)}))`)
-  for (let k = 0; k < lumps; k++) {
-    const a = a0 + k * 2.39996, d = spread * (0.38 + r() * 0.2), rr = spread * (0.36 + r() * 0.14)
-    sph.push(`sphere(${f(rr)}, segs=8, at=${P3([Math.cos(a) * d, Math.sin(a) * d, crownZ + (r() - 0.35) * crownH * 0.8])})`)
-  }
-  sph.push(`sphere(${f(0.4 * spread)}, segs=8, at=(0, 0, ${f(crownZ + crownH * 0.75)}))`)
-  const blob = (fc, k) => `leaf(${sph[0]}${sph.slice(1).map((s) => ` | add(${s})`).join('')} | scale(1, 1, ${f(crownH / 0.55)}) | move(0, 0, ${f(crownZ * (1 - crownH / 0.55))}) | remesh(voxel_size=${f(0.07 * spread * (1 + 0.08 * (k % 3)))}) | decimate(faces=${fc})${process.env.PREVIEW ? `__MV__` : ''})`
-  // (The blob's own expression is settled — a clean decimation — then emitted with the trunk.)
+  for (let k = 0; k < limbs; k++) { r(); r(); r() }
+  // The crown: four or five separate lumps in loose storeys, each three spheres remeshed into one knobbly mass and
+  // decimated. (Merged into one shell they read as a smooth green egg wherever a tall item stretched it — VERDANT's
+  // trackside giants are 45–140 m tall on a 6–14 m radius; separate lumps stay a lumpy crown at any stretch.)
   const mvp = process.env.PREVIEW ? ` | move(${f((px % 9) * 2.6)}, ${f(Math.floor(px / 9) * 2.6)}, 0)` : ''
-  const crown = settle(DEFS, name + '__c', (fc, k) => blob(fc, k).replace('__MV__', mvp), faces)
-  const crownMid = settle(DEFS, name + '_mid__c', (fc, k) => blob(fc, k).replace('__MV__', mvp), Math.round(faces * 0.4))
-  const crownLo = settle(DEFS, name + '_lo__c', (fc, k) => blob(fc, k).replace('__MV__', mvp), Math.round(faces * 0.22))
+  const L = [], Lm = [], Ll = []
+  for (let k = 0; k < lumps; k++) {
+    // (Critics, round 1: a side lump with no branch under it floated — each is held by a limb from the trunk's fork.
+    //  Round 2 tried them rounder and overlapping: they read as crystals and boulders, 2–7 — back to apart and flatter.)
+    const u = k / (lumps - 1), a = a0 + k * 2.39996, d = spread * (k === lumps - 1 ? 0.06 : 0.36 - 0.14 * u + r() * 0.1)
+    const rr = spread * (0.5 - 0.18 * u) * (0.9 + r() * 0.2), c = [Math.cos(a) * d, Math.sin(a) * d, crownZ - crownH * 0.12 + crownH * 0.9 * u]
+    if (k < lumps - 1) out.push(['bark', spikeTo([0, 0, crownZ - 0.24], [c[0] * 0.8, c[1] * 0.8, c[2] - rr * 0.2], trunk * 0.62)])
+    const sp = [0, 1, 2].map((j) => { const b = r() * 6.28; return `sphere(${f(rr * (j ? 0.72 : 0.86))}, segs=8, at=${P3([c[0] + (j ? Math.cos(b) * rr * 0.32 : 0), c[1] + (j ? Math.sin(b) * rr * 0.32 : 0), c[2] + (j ? (r() - 0.4) * rr * 0.3 : 0)])})` })
+    const lump = (fc, kk) => `leaf(${sp[0]} | add(${sp[1]}) | add(${sp[2]}) | scale(1, 1, ${f(crownH / 0.7)}) | move(0, 0, ${f(c[2] * (1 - crownH / 0.7))}) | remesh(voxel_size=${f(rr * 0.16 * (1 + 0.1 * (kk % 3)))}) | decimate(faces=${fc})${mvp})`
+    L.push(settle(DEFS, `${name}__l${k}`, lump, faces))
+    if (k % 2 === 0 || k === lumps - 1) Lm.push(settle(DEFS, `${name}_mid__l${k}`, lump, Math.max(8, Math.round(faces * 0.45))))
+    if (k === 0 || k === lumps - 1) Ll.push(settle(DEFS, `${name}_lo__l${k}`, (fc, kk) => lump(fc, kk).replace(/sphere\(([0-9.]+)/, (m0, v) => `sphere(${f(+v * 1.25)}`), 8))
+  }
   const at = px
-  emitProp(name, out); emit(`${name}__c = ${crown}`); emit('')
-  px = at; emitProp(name + '_mid', [['bark', cone(trunk, 0, crownZ, 3, -0.04)]]); emit(`${name}_mid__c = ${crownMid}`); emit('')
-  px = at; emitProp(name + '_lo', []); emit(`${name}_lo__c = ${crownLo}`); emit('')
+  emitProp(name, out); L.forEach((e, k) => emit(`${name}__l${k} = ${e}`)); emit('')
+  px = at; emitProp(name + '_mid', [['bark', cone(trunk, 0, crownZ, 3, -0.04)]]); Lm.forEach((e, k) => emit(`${name}_mid__l${k} = ${e}`)); emit('')
+  px = at; emitProp(name + '_lo', []); Ll.forEach((e, k) => emit(`${name}_lo__l${k} = ${e}`)); emit('')
   px = at + 1
 }
 
-/** A redwood: a tall flared trunk, the crown narrow tiers high up. */
+/** A redwood: a tall flared trunk, the crown bold tiers high up. (Critics, round 2: a slim spire of many small tiers read
+ *  as a bottlebrush, 0–2 against the old — four bold tiers it is, as in round 1.) */
 function redwood(name, seed, { tiers = 4, base = 0.42, top = 0.86, width = 0.55, trunk = 0.12 } = {}) {
   const r = rng(seed), out = []
   out.push(['bark', cone(trunk, trunk * 0.3, 0.92, 5, -0.04, { rz: r() * 72 })])
@@ -96,9 +101,10 @@ function redwood(name, seed, { tiers = 4, base = 0.42, top = 0.86, width = 0.55,
 pine('pine_a', 101)
 pine('pine_b', 202, { tiers: 6, segs: 5, width: 0.82, taper: 0.62, th: 0.28, top: 0.74 })
 pine('pine_c', 303, { tiers: 4, width: 1.05, taper: 0.5, th: 0.36, base: 0.18, top: 0.66 })
+pine('pine_d', 404, { tiers: 5, segs: 6, width: 0.92, taper: 0.6, th: 0.3, base: 0.2, top: 0.72 })
 broad('broad_a', 404)
-broad('broad_b', 505, { lumps: 5, crownZ: 0.7, crownH: 0.42, spread: 0.88 })
-broad('broad_c', 606, { lumps: 7, crownZ: 0.62, crownH: 0.3, spread: 1.08, faces: 56 })
+broad('broad_b', 505, { lumps: 4, crownZ: 0.68, crownH: 0.4, spread: 0.9 })
+broad('broad_c', 606, { lumps: 5, crownZ: 0.62, crownH: 0.32, spread: 1.05, faces: 16 })
 redwood('red_a', 707)
 redwood('red_b', 808, { tiers: 5, base: 0.4, top: 0.9, width: 0.5 })
 W.save(new URL('./forest.sculta', import.meta.url).pathname)

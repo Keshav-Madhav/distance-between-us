@@ -15,18 +15,20 @@ import { ICE_VARIANTS, iceGeometry } from './ice'
 import { LAVA_VARIANTS, lavaGeometry } from './lava'
 import { FOREST_VARIANTS, forestGeometry, type Part, type PartAt, type PartsProfile } from './forest'
 import { JUNGLE_VARIANTS, jungleGeometry } from './jungle'
+import { ENV_ON } from './envmodels'
 import { cloudGlsl, LOOK, PLANET_R, SPACE_FN, SPACE_U } from './space'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
 
 /** The world's own landform shapes (ice or basalt) — the desert's mesas come from mesaGeometry. */
-const landGeometryRaw = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number) => BIOME === 'lava' ? lavaGeometry(kind, seed, v) : BIOME === 'forest' ? forestGeometry(kind, seed, v) : BIOME === 'jungle' ? jungleGeometry(kind, seed, v) : iceGeometry(kind, seed, v)
+const landGeometryRaw = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number, env = ENV_ON.on) => BIOME === 'lava' ? lavaGeometry(kind, seed, v) : BIOME === 'forest' ? forestGeometry(kind, seed, v, env) : BIOME === 'jungle' ? jungleGeometry(kind, seed, v) : iceGeometry(kind, seed, v)
 /** Built once per shape (the world, its clutter and the course's trackside all ask for the same ones:
  *  each was generated again — boot went from ~1 s to ~2.5 s with the clutter field). */
 const LAND_CACHE = new Map<string, ReturnType<typeof landGeometryRaw>>()
-const landGeometry = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number) => {
-  const k = kind + seed + ':' + v
+const landGeometry = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number, env = ENV_ON.on) => {
+  // (`env`: with the Sculta props or the old shapes — both kept once built, for same-page A/Bs: World.setEnvShapes.)
+  const k = kind + seed + ':' + v + (env ? '' : ':old')
   let g = LAND_CACHE.get(k)
-  if (!g) { LAND_CACHE.set(k, (g = landGeometryRaw(kind, seed, v))); g.geo.name ||= `${BIOME}:${kind}${v}` }
+  if (!g) { LAND_CACHE.set(k, (g = landGeometryRaw(kind, seed, v, env))); g.geo.name ||= `${BIOME}:${kind}${v}` }
   return g
 }
 const MESA_CACHE = new Map<string, ReturnType<typeof mesaGeometry>>()
@@ -3581,6 +3583,8 @@ class StaticSet {
     this.pair = new LodPair(geo, mat, n, noRefine)
     this.node = this.pair.node
   }
+  /** Tests: its shape swapped for `f`'s answer (null: kept). */
+  reshape(f: (g: THREE.BufferGeometry) => THREE.BufferGeometry | null): Promise<void> { const g = f(this.pair.shapeGeo); return g ? this.pair.setShape(g) : Promise.resolve() }
   update(v: LodView, fx: number, fz: number, cosHalf: number): void {
     const n = this.at.length / 4, A = this.at
     this.pair.begin()
@@ -3629,6 +3633,8 @@ class Wrapped {
     this.pair = new LodPair(this.geo, this.mat, this.items.length)
     this.node = this.pair.node
   }
+  /** Tests: its shape swapped for `f`'s answer (null: kept). */
+  reshape(f: (g: THREE.BufferGeometry) => THREE.BufferGeometry | null): Promise<void> { if (!this.pair) return Promise.resolve(); const g = f(this.pair.shapeGeo); return g ? this.pair.setShape(g) : Promise.resolve() }
 
   // near()'s index. Every copy update() makes of an item stands at its place in the tile (ox, oz) plus whole
   // tiles, so bucketed by that place modulo the tile, an item never changes cell: built once. A query looks
@@ -4267,6 +4273,14 @@ export class World {
       this.group.add(this.hemi)
       this.hemi.layers.enableAll()
     }
+  }
+
+  /** Tests (same-page A/Bs): every landform set drawing a shape with Sculta props (VERDANT's trees) rebuilt with them on
+   *  or off. The collision is the same either way (the profiles come from the same tree lists). */
+  setEnvShapes(on: boolean): Promise<void> {
+    ENV_ON.on = on
+    const f = (g: THREE.BufferGeometry) => { const m = /^forest:(mesa|butte|spire)(\d)$/.exec(g.name); return m ? landGeometry(m[1] as Kind, m[1].length * 31 + 7 + +m[2] * 101, +m[2], on).geo : null }
+    return Promise.all([...this.wrapped.map((w) => w.reshape(f)), ...this.statics.map((s) => s.reshape(f))]).then(() => undefined)
   }
 
   /** The real cloud layer (FREE ROAM, climbing). */
