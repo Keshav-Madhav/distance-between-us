@@ -5774,14 +5774,19 @@ function jumpPlan(dir: THREE.Vector3): { to: typeof jumpTo; left: number; block:
 const _jO = new THREE.Vector3(), _jX = new THREE.Vector3(1, 0, 0), _jY = new THREE.Vector3(0, 1, 0), _jE = new THREE.Vector3(), _jF = new THREE.Vector3()
 /** (The star's keep-out for a jump: out where its heat starts.) */
 const STAR_HOT_JUMP = 1.6e9
+/** Deep enough in a body's pull that the drive won't jump: its name (or ''). */
+function jumpDeep(): string {
+  if (!system) return 'ORBIT'
+  const nb = system.nearest(sysPos), nm = system.nearestMoon(sysPos)
+  return nb.i >= 0 && nb.alt < 1.5e7 ? PLANETS[nb.i].name : nm.alt < 1e7 ? MOONS[nm.j].name : nb.i < 0 && nb.alt < STAR_HOT_JUMP ? 'THE STAR' : ''
+}
 /** J: start the spool, or cut a spool or a jump short. */
 function jumpPress(): void {
   if (!system) return
   if (jumpState === 'spool') { jumpState = 'idle'; sound.jumpCancel(); flash('JUMP CANCELLED'); return }
   if (jumpState === 'jump') { jumpDrop(); return }
   if (jumpCool > 0) return
-  const nb = system.nearest(sysPos), nm = system.nearestMoon(sysPos)
-  const deep = nb.i >= 0 && nb.alt < 1.5e7 ? PLANETS[nb.i].name : nm.alt < 1e7 ? MOONS[nm.j].name : nb.i < 0 && nb.alt < STAR_HOT_JUMP ? 'THE STAR' : ''
+  const deep = jumpDeep()
   if (deep) { flash(`TOO CLOSE TO ${deep} TO JUMP`); pop(`CLIMB AWAY FROM ${deep} FIRST`); return }
   const plan = jumpPlan(flight.fwd)
   if (plan.left < 5e8) { flash(`${plan.block} IS IN THE WAY`); pop('TURN AWAY FROM IT TO JUMP'); return }
@@ -6099,6 +6104,8 @@ function drawSysMarks(dt = 0): void {
     if (m.moon && !m.on) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
     sysOrder.push(m)
   }
+  // (May the drive jump from here?)
+  const jumpOpen = show && jumpState === 'idle' && jumpCool <= 0 && !jumpDeep()
   // Placed in turn: what you're pointed at first, then worlds on screen, the comet and the belt, moons, then the arrows
   // (the nearest first: only the nearest four of those carry a name — the rest are bare arrows until you turn to them).
   const rank = (m: SysMark): number => (m.on ? (m.moon ? 2 : 0) + Math.min(m.ang, 3) * 0.3 : 3 + Math.log10(Math.max(1, m.dist)) * 0.05)
@@ -6132,7 +6139,9 @@ function drawSysMarks(dt = 0): void {
     }
     // The label: beside the diamond (right, left, above, below) where it fits; an arrow's toward the screen's middle.
     // Else the mark alone.
-    const cw = m.moon ? 7.6 : m.on ? 8.6 : 7.8, km = fmtKm(m.dist / 1000)
+    // (The one under the nose, when the drive could take you there, says so: · J.)
+    const jHere = jumpOpen && m.on && m.ang < 0.175 && m.pos !== beltMark && m.dist > 1e8
+    const cw = m.moon ? 7.6 : m.on ? 8.6 : 7.8, km = fmtKm(m.dist / 1000) + (jHere ? ' · J JUMP' : '')
     const lw = (m.name.length + km.length + 2) * cw + 14, lh = m.moon ? 14 : 16
     const opts = m.on ? ['r', 'l', 'a', 'b'] : !m.on && named >= 4 ? [] : edgeSide === 't' ? ['b', 'r', 'l'] : edgeSide === 'b' ? ['a', 'r', 'l'] : edgeSide === 'l' ? ['r', 'b', 'a'] : ['l', 'b', 'a']
     let side = ''
