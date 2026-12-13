@@ -8468,7 +8468,9 @@ function frame(now: number): void {
   const glare = !!system && sysCover > 0.12
   if (glare !== glareOn) { glareOn = glare; document.body.classList.toggle('glare', glare) }
   // (And inside the comet's tails: down them at its pass round the star, the two together whited out the view.)
-  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.09, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
+  // (Stopped down to 0.12 at most when the star fills the view, not 0.09: up close it went a darker mustard, cooler-looking
+  //  the nearer you came — the critics.)
+  if (system) sysExpK += (THREE.MathUtils.lerp(1, 0.12, Math.min(1, Math.sqrt(sysCover / 0.2))) * (1 - 0.6 * system.comet.depth(sysEye)) / Math.sqrt(sysLightK) - sysExpK) * Math.min(1, realDt * 1.5)
   // (FLASH FLOOD: the day darkens as the rains set in — the sky and fog never changed, only the banners said it.)
   const floodDark = FLOOD && mode === 'race' ? 1 - 0.2 * THREE.MathUtils.smoothstep(race.clock, 6, 44) : 1
   P.uExposure.value = CFG.post.exposure * (BIOME === 'forest' ? 0.85 : 1) * (1 - 0.62 * caveK) * (system ? sysExpK : 1) * floodDark
@@ -8742,7 +8744,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // THE SYSTEM, near the star: the gauge is its HEAT — full, you burn up.
     gg.style.opacity = '1'
     ;(gg.querySelector('i') as HTMLElement).style.transform = `scaleX(${sunHeat.toFixed(3)})`
-    setCls(gg, sunHeat > 0.8 ? 'danger' : sunHeat > 0.55 ? 'slide' : sunHeat > 0.3 ? 'edge' : '')
+    // (The heat gauge's own look — the ORBIT race's — its words on a dark plate: red on the orange star they were lost.)
+    setCls(gg, 'heat ' + (sunHeat > 0.8 ? 'danger' : sunHeat > 0.55 ? 'slide' : sunHeat > 0.3 ? 'edge' : ''))
     // (Where it is heading: the tick at the heat this height settles at, while it is still climbing.)
     { const sq = starHeatAt(sysPos.length() - STAR_R), tk = gg.querySelector('b') as HTMLElement
       tk.style.left = `${(Math.min(1, sq) * 100).toFixed(1)}%`; tk.style.opacity = sq > sunHeat + 0.03 ? '1' : '0' }

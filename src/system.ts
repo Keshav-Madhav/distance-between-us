@@ -357,7 +357,9 @@ export class StarSystem {
           // A flare's foot on the disc: a white-hot point as it goes off, a bright active patch while it lasts.
           if (uFlare.w >= 0.0) {
             vec3 df = n - uFlare.xyz; float fd = dot(df, df), ph = uFlare.w;
-            gran += (exp(-fd / 0.0015) * 6.0 * exp(-ph * 10.0) + exp(-fd / 0.012) * 0.6 * (1.0 - smoothstep(0.5, 1.0, ph))) * smoothstep(0.0, 0.015, ph);
+            gran += (exp(-fd / 0.002) * 8.0 * exp(-ph * 10.0) + exp(-fd / 0.012) * 0.6 * (1.0 - smoothstep(0.5, 1.0, ph))) * smoothstep(0.0, 0.015, ph);
+            // (And the whole disc brightens a fifth for the burst.)
+            gran *= 1.0 + 0.2 * exp(-ph * 14.0) * smoothstep(0.0, 0.012, ph);
           }
           return tint * 14.0 * limb * gran;
         }
@@ -407,24 +409,33 @@ export class StarSystem {
               // (Facing you or away it shows less above the limb: on the disc instead.)
               float vis = smoothstep(0.08, 0.45, ql);
               float rise = smoothstep(0.0, 0.4, ph), fade = 1.0 - smoothstep(0.65, 1.0, ph);
-              float span = 0.15 + 0.07 * rise, u = dphi / span;
-              // (Three strands, each its own height and wobble, brightest at their feet: one clean arc read as a ring.)
-              float loop = 0.0, sq = sqrt(max(0.0, 1.0 - u * u));
+              float span = 0.22 + 0.12 * rise, u = dphi / span;
+              // (Three strands, each its own height and wobble, a white-yellow core in an orange-red glow, brightest at their
+              //  feet; after its rise the top drains first, the feet last: one clean arc read as a ring, then a croissant.)
+              float loop = 0.0, glow = 0.0, sq = sqrt(max(0.0, 1.0 - u * u));
               for (int k = 0; k < 3; k++) {
                 float fk = float(k);
-                float archH = (0.03 + 0.4 * rise) * (0.82 + 0.14 * fk) * sq + 0.006 * (fbmT(vec2(u * 3.0 + fk * 5.1, uTime * 0.05 + fk)) - 0.5) * (1.0 + 4.0 * rise);
-                float wd = (0.006 + 0.014 * rise) * (1.2 - 0.25 * fk);
-                loop += exp(-(h - archH) * (h - archH) / (wd * wd)) * (0.45 + 0.55 * fbmT(vec2(u * 9.0 + fk * 3.7, h * 20.0 - uTime * 0.3)));
+                float archH = (0.05 + 0.6 * rise) * (0.8 + 0.15 * fk) * sq + 0.01 * (fbmT(vec2(u * 3.0 + fk * 5.1, uTime * 0.05 + fk)) - 0.5) * (1.0 + 4.0 * rise);
+                float wd = (0.008 + 0.02 * rise) * (1.2 - 0.25 * fk);
+                float x2 = (h - archH) * (h - archH);
+                float n = 0.45 + 0.55 * fbmT(vec2(u * 9.0 + fk * 3.7, h * 20.0 - uTime * 0.3));
+                loop += exp(-x2 / (wd * wd * 0.35)) * n;
+                glow += exp(-x2 / (wd * wd * 4.0)) * n;
               }
-              loop *= step(u, 1.0) * (0.6 + 0.8 * smoothstep(0.5, 1.0, u));
-              col += vec3(1.4, 0.5, 0.2) * 4.0 * loop * vis * fade * smoothstep(0.0, 0.06, ph);
+              float drain = 1.0 - smoothstep(0.45, 0.95, ph) * (1.0 - smoothstep(0.55, 1.0, u));
+              float lk = step(u, 1.0) * (0.7 + 0.8 * smoothstep(0.5, 1.0, u)) * vis * fade * drain * smoothstep(0.0, 0.06, ph);
+              col += (vec3(2.6, 1.7, 0.75) * loop * 2.2 + vec3(1.6, 0.42, 0.14) * glow * 1.4) * lk;
               col += vec3(1.0, 0.92, 0.82) * 5.0 * exp(-ph * 12.0) * smoothstep(0.0, 0.015, ph) * exp(-dphi * dphi / 0.012 - h * h / 0.003) * vis;
               float Rc = 0.12 + 2.5 * smoothstep(0.06, 1.0, ph);
               float shell = exp(-(h - Rc) * (h - Rc) / ((0.07 + 0.25 * ph) * (0.07 + 0.25 * ph))) * exp(-dphi * dphi / (0.25 + 0.5 * ph)) * (1.0 - ph) * smoothstep(0.04, 0.14, ph);
-              col += vec3(1.0, 0.85, 0.7) * 0.4 * shell * vis * (0.55 + 0.45 * fbmT(e * 9.0 + vec2(h * 2.0, 0.0)));
+              // (Strong enough to see while it races out — at 0.4 it took a 16× boosted difference to find; a wispy, broken
+              //  leading edge.)
+              col += vec3(1.0, 0.85, 0.7) * 1.5 * shell * smoothstep(0.55, 0.3, ph * 0.5 + 0.2) * vis * (0.35 + 0.65 * smoothstep(0.3, 0.75, fbmT(e * 14.0 + vec2(h * 3.0, uTime * 0.02))));
             }
           }
-          col += vec3(1.0, 0.96, 0.92) * corona * 1.6;
+          // (A flare's burst lights the whole corona for a moment.)
+          float fburst = uFlare.w >= 0.0 ? exp(-uFlare.w * 14.0) * smoothstep(0.0, 0.012, uFlare.w) : 0.0;
+          col += vec3(1.0, 0.96, 0.92) * corona * 1.6 * (1.0 + 1.2 * fburst);
           // The chromosphere: a thin red rim.
           col += vec3(2.4, 0.42, 0.3) * exp(-h / 0.005) * step(0.0, m);
           return col;
@@ -490,6 +501,17 @@ export class StarSystem {
           // The corona, the chromosphere's rim, the prominences (where the ray passes just off the disc, not behind a
           // world), and a tight glare — the star's own light, not a halo laid over the screen.
           if (!starFirst && !(body && best < length(uStar))) col += starHalo(d, uStar, sm, ang, sAng);
+          // (The star's limb anti-aliased: a pixel straddling it mixes the disc and the halo by how much of it the disc
+          //  covers — up close the limb was a stair-step against the corona, the critics.)
+          {
+            float pxKm = sDist * pxA;
+            if (!body && abs(sm) < pxKm * 1.5 && dot(d, sDir) > 0.0) {
+              float cov = clamp(0.5 - sm / pxKm, 0.0, 1.0);
+              vec3 cS = starSurface(d, ts > 0.0 ? ts : dot(uStar, d), uStar);
+              vec3 cH = skyBack(d) * 0.05 + starHalo(d, uStar, max(sm, 0.0), ang, sAng);
+              col = mix(cH, cS, cov);
+            }
+          }
           // The comet's coma and tails, glowing in front of whatever the ray meets beyond them.
           col += cometLight(d, starFirst ? ts : body ? best : 1e30, pxA);
           // The asteroid belt's faint band (the star at the origin: the camera is at −uStar).
