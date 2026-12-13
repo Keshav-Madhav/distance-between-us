@@ -402,3 +402,12 @@ a scene with nothing new in it) — the same-page toggles and a same-session A/B
 - **Flares**: inside the star's 3-radii halo branch only (rays that pass near the star).
 - Net: a LOW frame in ORBIT within ~1% of before (start view 35.64 → 35.99 ms, comet view 33.49 → 33.63 — before the
   hull light went off on LOW); HIGH within noise except +0.3–0.6 ms skimming a moon (MEDIUM and HIGH draw the relief).
+- (2026-12-13, unattended block) First load (production build, before the menu is ready): 4.48 MB → 3.5 MB HIGH,
+  2.46 MB LOW. Ground textures AVIF at matched SSIM (2.36 → 1.63 MB; LOW's half-size set 0.56 MB), JPEG fallback;
+  ship GLBs quantized int16/int8 (1,189 → 908 KB gz; ≤ 0.08 mm, ≤ 0.37° through the game's parser). JS is ~780 KB
+  real (worker scripts are fetched once; repeated rows in a response log are cache hits).
+- Weak GPU (SwiftShader LOW 960×540, per-object ablation, A-B-A medians; load ~9, ±20 ms noise):
+  CINDER's 4,118 uncull edge posts were 76 ms → windowed like the pylons, 5 ms (frame ~210 → ~149 ms).
+  YAKOU's city built every block all round → view-cone block culling: near 80 → 52, skyline 36 → 17, signs 21 → 19 ms
+  (frame ~193 → ~131 ms). MONSOON's course/particles: nothing real (their first readings were noise).
+- AUTO steps back up one tier once a day when below the GPU's own starting tier (the governor only steps down).
