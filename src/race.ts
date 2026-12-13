@@ -944,6 +944,8 @@ export class Race {
   private netStep(r: Racer, dt: number): void {
     const n = r.net!
     n.apply(r.p, this.clock, dt)
+    // (Silent 3 s — a stalled link, not a player gone: no bumps into a frozen ship until it speaks again.)
+    if (n.stale()) r.p.ghost = Math.max(r.p.ghost, 0.5)
     r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx)
     const w = n.last
     if (!w) return

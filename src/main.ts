@@ -10262,7 +10262,10 @@ function netStartHunt(L: Lobby): void {
 /** LAN party quick chat (keys 1–4): a line in everyone's feed, and on the sender's tag for 3 s. */
 const CHAT = ['GG', 'NICE ONE', 'WAIT UP', 'CATCH ME']
 /** A racer's tag text: its name, and a quick-chat line for 3 s. */
-function tagName(r: Racer): string { const c = chatTag.get(r); return c && performance.now() < c.until ? `${r.name} · ${c.text}` : r.name }
+function tagName(r: Racer): string {
+  if (r.net?.stale()) return `${r.name} · LOST SIGNAL`
+  const c = chatTag.get(r); return c && performance.now() < c.until ? `${r.name} · ${c.text}` : r.name
+}
 let chatAt = 0
 function netChat(i: number): void {
   if (!party?.lobby || performance.now() - chatAt < 1500) return
