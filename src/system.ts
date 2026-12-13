@@ -63,16 +63,25 @@ export class StarSystem {
    *  (`pass`). With moonFace merely in the shader, LOW paid ~7% of every frame out here for moons no one could see. */
   readonly matPlain: THREE.ShaderMaterial
   private moonsInView = false
-  get pass(): THREE.ShaderMaterial { return this.moonsInView ? this.mat : this.matPlain }
+  /** The jump drive's light-speed streaks (WARP, no moons — at a hundred light-seconds a second no moon is a thing you see):
+   *  drawn while `warp` is above 0. A variant of its own: code merely present in this full-screen pass costs every frame. */
+  readonly matWarp: THREE.ShaderMaterial
+  warp = 0
+  get pass(): THREE.ShaderMaterial { return this.warp > 0 || (this.mat.uniforms.uWarpF.value as number) > 0 ? this.matWarp : this.moonsInView ? this.mat : this.matPlain }
   /** LOW: the worlds without their close-in detail (a define, both passes recompiled — a tier change only). */
   setLow(low: boolean): void {
     if (!!this.mat.defines.PLANET_LOW === low) return
-    for (const m of [this.mat, this.matPlain]) { if (low) m.defines.PLANET_LOW = ''; else delete m.defines.PLANET_LOW; m.needsUpdate = true }
+    for (const m of [this.mat, this.matPlain, this.matWarp]) { if (low) m.defines.PLANET_LOW = ''; else delete m.defines.PLANET_LOW; m.needsUpdate = true }
   }
   /** The comet (src/comet.ts): the game steps it (src/main.ts), this draws it. */
   readonly comet = new Comet()
   private readonly rel = new THREE.Vector3()
   private readonly fwd = new THREE.Vector3()
+  /** A moon whose ground near you is drawn in relief by src/moonpatch.ts (its index, -1 none): within `skipCos` of the
+   *  point under you (skipN), this pass only lays a plain tone under the mesh — moonFace there was paid twice. */
+  skipMoon = -1
+  readonly skipN = new THREE.Vector3()
+  skipCos = 1
   constructor() {
     const g1 = v4(), g2 = v4(), atm = v4(), cl = v4()
     PLANETS.forEach((p, i) => {
@@ -100,12 +109,24 @@ export class StarSystem {
         ...MOON_LAYERS_U,
         ...COMET_U,
         uMoN: { value: 0 },
+        uMoSkipI: { value: -1 },
+        uMoSkip: { value: new THREE.Vector4(0, 1, 0, 2) },
         uMo: { value: MOONS.map(() => new THREE.Vector4()) },
         uMoK: { value: MOONS.map((m) => new THREE.Vector4(m.kind, m.seed, 0, 0)) },
         uMoC1: { value: MOONS.map((m) => new THREE.Vector3(...m.c1)) },
         uMoC2: { value: MOONS.map((m) => new THREE.Vector3(...m.c2)) },
         uTime: { value: 0 },
         tNoise: { value: NOISE_TEX },
+        // The jump: its way (system frame) and strength (w, 0 … 1), two axes square to it, and how far its streaks have run.
+        uWarp: { value: new THREE.Vector4(0, 0, 1, 0) },
+        uWarpE1: { value: new THREE.Vector3(1, 0, 0) },
+        uWarpE2: { value: new THREE.Vector3(0, 1, 0) },
+        uWarpT: { value: 0 },
+        // A solar flare: where on the star (unit, from its centre) and how far through it (0 … 1; −1: none).
+        uFlare: { value: new THREE.Vector4(0, 1, 0, -1) },
+        uWarpS: { value: 0 },
+        uWarpF: { value: 0 },
+        uCamUp: { value: new THREE.Vector3(0, 1, 0) },
       },
       vertexShader: /* glsl */ `
         uniform mat4 uInvProj;
@@ -129,10 +150,16 @@ export class StarSystem {
         uniform vec3 uStar;     // the star (km, relative)
         #define NM ${MOONS.length}
         uniform int uMoN;       // the moons big enough to see from here (first in the arrays)
+        uniform int uMoSkipI;   // the one drawn in relief near you (src/moonpatch.ts), and where (the way, cos of the reach)
+        uniform vec4 uMoSkip;
         uniform vec4 uMo[NM];   // each moon: centre relative to the camera (km), radius (km)
         uniform vec4 uMoK[NM];  // kind, seed
         uniform vec3 uMoC1[NM], uMoC2[NM];
         uniform float uTime;
+        uniform vec4 uWarp;
+        uniform vec3 uWarpE1, uWarpE2, uCamUp;
+        uniform float uWarpT, uWarpS, uWarpF;
+        uniform vec4 uFlare;
         varying vec3 vDir;
         const float STAR_R = ${(STAR_R / 1000).toFixed(1)};
         // Noise on a sphere: three projections, blended by the normal.
@@ -327,6 +354,11 @@ export class StarSystem {
           // (Linear light: the screen's sRGB lifts these a lot — a milder gold came out cream at any exposure.)
           vec3 tint = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.13), pow(mu, 0.45));
           tint = mix(tint, vec3(0.9, 0.2, 0.025), clamp(lanes + spot * 0.7, 0.0, 1.0));
+          // A flare's foot on the disc: a white-hot point as it goes off, a bright active patch while it lasts.
+          if (uFlare.w >= 0.0) {
+            vec3 df = n - uFlare.xyz; float fd = dot(df, df), ph = uFlare.w;
+            gran += (exp(-fd / 0.0015) * 6.0 * exp(-ph * 10.0) + exp(-fd / 0.012) * 0.6 * (1.0 - smoothstep(0.5, 1.0, ph))) * smoothstep(0.0, 0.015, ph);
+          }
           return tint * 14.0 * limb * gran;
         }
         // Off the disc: m = how far above the surface the ray passes (km).
@@ -364,6 +396,32 @@ export class StarSystem {
               if (near > 0.0) fl = mix(fl, fl * 0.75 + fbmT(e * (520.0 + h * 90.0) + vec2(0.0, uTime * 0.01)) * 0.4, near);
               // (The spicules' fringe fainter where there's no prominence: everywhere at full it was brown fur.)
               col += vec3(1.0, 0.3, 0.12) * 3.5 * (0.35 + 0.65 * act) * smoothstep(0.4, 0.62, fl) * (1.0 - smoothstep(0.15 * H, H, h));
+            }
+            // A solar flare going off on the limb: a white-hot burst at its foot, a loop of glowing plasma rising off it and
+            // swelling, and a faint shell of the ejection racing out in a cone — over ~24 s (src/system.ts stepFlare).
+            if (uFlare.w >= 0.0 && m >= 0.0) {
+              float ph = uFlare.w;
+              vec3 qf = uFlare.xyz - cd * dot(uFlare.xyz, cd);
+              float ql = length(qf);
+              float dphi = acos(clamp(dot(e, vec2(dot(qf, ax), dot(qf, ay)) / max(ql, 1e-4)), -1.0, 1.0));
+              // (Facing you or away it shows less above the limb: on the disc instead.)
+              float vis = smoothstep(0.08, 0.45, ql);
+              float rise = smoothstep(0.0, 0.4, ph), fade = 1.0 - smoothstep(0.65, 1.0, ph);
+              float span = 0.15 + 0.07 * rise, u = dphi / span;
+              // (Three strands, each its own height and wobble, brightest at their feet: one clean arc read as a ring.)
+              float loop = 0.0, sq = sqrt(max(0.0, 1.0 - u * u));
+              for (int k = 0; k < 3; k++) {
+                float fk = float(k);
+                float archH = (0.03 + 0.4 * rise) * (0.82 + 0.14 * fk) * sq + 0.006 * (fbmT(vec2(u * 3.0 + fk * 5.1, uTime * 0.05 + fk)) - 0.5) * (1.0 + 4.0 * rise);
+                float wd = (0.006 + 0.014 * rise) * (1.2 - 0.25 * fk);
+                loop += exp(-(h - archH) * (h - archH) / (wd * wd)) * (0.45 + 0.55 * fbmT(vec2(u * 9.0 + fk * 3.7, h * 20.0 - uTime * 0.3)));
+              }
+              loop *= step(u, 1.0) * (0.6 + 0.8 * smoothstep(0.5, 1.0, u));
+              col += vec3(1.4, 0.5, 0.2) * 4.0 * loop * vis * fade * smoothstep(0.0, 0.06, ph);
+              col += vec3(1.0, 0.92, 0.82) * 5.0 * exp(-ph * 12.0) * smoothstep(0.0, 0.015, ph) * exp(-dphi * dphi / 0.012 - h * h / 0.003) * vis;
+              float Rc = 0.12 + 2.5 * smoothstep(0.06, 1.0, ph);
+              float shell = exp(-(h - Rc) * (h - Rc) / ((0.07 + 0.25 * ph) * (0.07 + 0.25 * ph))) * exp(-dphi * dphi / (0.25 + 0.5 * ph)) * (1.0 - ph) * smoothstep(0.04, 0.14, ph);
+              col += vec3(1.0, 0.85, 0.7) * 0.4 * shell * vis * (0.55 + 0.45 * fbmT(e * 9.0 + vec2(h * 2.0, 0.0)));
             }
           }
           col += vec3(1.0, 0.96, 0.92) * corona * 1.6;
@@ -412,10 +470,16 @@ export class StarSystem {
             vec4 mo = vec4(0.0), mk = vec4(0.0); vec3 m1 = vec3(0.0), m2 = vec3(0.0);
             for (int j = 0; j < NM; j++) if (j == mhit) { mo = uMo[j]; mk = uMoK[j]; m1 = uMoC1[j]; m2 = uMoC2[j]; }
             vec3 n = normalize(d * best - mo.xyz);
+            if (mhit == uMoSkipI && dot(n, uMoSkip.xyz) > uMoSkip.w) {
+              // (Under the relief mesh: its average ground, lit — only seen through a sliver, if ever.)
+              vec3 L = normalize(uStar - d * best);
+              col = mix(m1, m2, 0.3) * (max(dot(n, L), 0.0) * 1.25 + 0.004);
+            } else {
             // What one pixel spans on its surface (radii), wider where the ground is seen edge-on.
             // (Down to a grazing 0.03: at 0.15 the horizon's detail never faded and shimmered in a band — the critics.)
             float fp = best * pxA / mo.w / max(dot(n, -d), 0.03);
             col = moonFace(n, normalize(uStar - d * best), mk, m1, m2, fp, -d);
+            }
           } else if (starFirst) {
             col = starSurface(d, ts, uStar);
           } else {
@@ -442,11 +506,45 @@ export class StarSystem {
             float px = max(fwidth(m), 0.5);
             col += uAtm[i].rgb * exp(-m / max(r * 0.008, px * 0.6)) * lit * 0.9 * uAtm[i].w;
           }
+          #ifdef WARP
+          {
+            // The jump: the stars run out into streaks racing past from the point you are headed for — a lane every 1.2°
+            // round it, a third to two thirds of them lit as the drive builds, each a dash bright at its head and fading
+            // to its tail, in three tiers (most dim and thin, a few bright); longer and faster the faster you go (uWarpS);
+            // violet-blue near the heart, white, faint amber at the edges (the light shifted). (Dashes evenly spaced in the
+            // log of the angle off the heart: they open out as they come past, as a perspective would.)
+            vec3 wv = uWarp.xyz; float wk = uWarp.w, ws = uWarpS;
+            float ca = clamp(dot(d, wv), -1.0, 1.0), th = acos(ca);
+            vec3 pr = d - wv * ca;
+            float lf = (atan(dot(pr, uWarpE2), dot(pr, uWarpE1)) / 6.2831853 + 0.5) * 300.0, lane = floor(lf);
+            vec2 h = whF(vec2(lane, 17.0)), h2 = whF(vec2(lane, 41.0));
+            // (At least ~1.5 px wide, its light spread over that: near the heart the lanes crowd and would shimmer — and
+            //  they fade out there anyway.)
+            float lw = max(0.75, fwidth(lf));
+            float thin = (1.0 - smoothstep(0.0, lw, abs(fract(lf) - 0.5) * 2.0)) * min(1.0, 0.75 / lw);
+            float run = fract(log(th + 0.015) * (1.1 + h.x) - uWarpT * (0.7 + h.y * 1.3) + h2.x * 9.0);
+            float len = (0.16 + 0.3 * h2.y) * (0.55 + 0.8 * ws);
+            // (Its head the outer end — the way it travels — bright, fading back to its tail.)
+            float dash = smoothstep(0.0, len, run) * (1.0 - smoothstep(len, len + 0.03, run));
+            float on = step(0.92 - 0.45 * wk, h.y);
+            float tier = h2.x < 0.7 ? 0.35 : h2.x < 0.95 ? 0.8 : 2.0;
+            float sk = thin * dash * dash * on * smoothstep(0.07, 0.3, th) * tier;
+            vec3 sc = mix(mix(vec3(0.62, 0.62, 1.25), vec3(1.0, 1.0, 1.05), smoothstep(0.15, 0.6, th)), vec3(1.1, 0.85, 0.62), smoothstep(0.8, 1.5, th));
+            // (Below the middle a little dimmer: the speed readout sits there — read over full streaks it was lost.)
+            float low = 1.0 - 0.45 * smoothstep(0.1, 0.6, max(0.0, -dot(pr, uCamUp)) / max(sin(th), 1e-3) * smoothstep(0.3, 0.9, th));
+            col = col * (1.0 - 0.6 * wk) + sc * sk * (0.3 + 1.2 * wk) * wk * low;
+            // The tunnel's heart: a glow that grows with the speed, and the white point at its centre.
+            col += vec3(0.3, 0.45, 1.0) * wk * wk * (0.25 + 0.35 * ws) * exp(-th * th * mix(9.0, 4.0, ws)) + vec3(0.9, 0.95, 1.0) * wk * wk * exp(-th * th * 120.0);
+          }
+          // The drop out (and the kick in): a flash of blue-white light over everything, a fifth of a second.
+          col += vec3(0.75, 0.85, 1.0) * uWarpF * 3.0;
+          #endif
           gl_FragColor = vec4(col, 1.0);
         }`,
     })
     this.mat.defines = {}
     this.matPlain = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: this.mat.uniforms, vertexShader: this.mat.vertexShader, fragmentShader: this.mat.fragmentShader, defines: { NO_MOONS: '' } })
+    this.matWarp = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: this.mat.uniforms, vertexShader: this.mat.vertexShader, fragmentShader: this.mat.fragmentShader, defines: { NO_MOONS: '', WARP: '' } })
   }
 
   /** Before rendering: the bodies relative to the camera, which is at ship (metres) + camera offset. */
@@ -455,6 +553,7 @@ export class StarSystem {
     camera.updateMatrixWorld()
     u.uInvProj.value.copy(camera.projectionMatrixInverse)
     u.uCamRot.value.setFromMatrix4(camera.matrixWorld)
+    ;(u.uCamUp.value as THREE.Vector3).setFromMatrixColumn(camera.matrixWorld, 1).normalize()
     PLANETS.forEach((p, i) => {
       this.rel.subVectors(p.pos, eye).multiplyScalar(0.001)
       ;(u.uPl.value as THREE.Vector4[])[i].set(this.rel.x, this.rel.y, this.rel.z, PLANET_R / 1000)
@@ -464,6 +563,8 @@ export class StarSystem {
     // every pixel for specks no one can see were ~9% of the frame on LOW.
     const px = (THREE.MathUtils.degToRad(camera.fov) / Math.max(1, innerHeight)) * 0.2
     let n = 0
+    u.uMoSkipI.value = -1
+    ;(u.uMoSkip.value as THREE.Vector4).set(this.skipN.x, this.skipN.y, this.skipN.z, this.skipCos)
     // (On screen: within the view's half-diagonal of the camera's axis, plus its own angular radius.)
     const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.sqrt(1 + camera.aspect * camera.aspect))
     camera.getWorldDirection(this.fwd)
@@ -479,6 +580,7 @@ export class StarSystem {
       ;(u.uMoK.value as THREE.Vector4[])[n].set(m.kind, m.seed, 0, 0)
       ;(u.uMoC1.value as THREE.Vector3[])[n].set(...m.c1)
       ;(u.uMoC2.value as THREE.Vector3[])[n].set(...m.c2)
+      if (j === this.skipMoon) u.uMoSkipI.value = n
       n++
     }
     u.uMoN.value = n
@@ -492,6 +594,34 @@ export class StarSystem {
     u.uTime.value = time
   }
 
+  /** The star's flares: one going off every 50–100 s (the first ~20 s in), each ~24 s from burst to fade, on the limb as
+   *  you see it from where you are when it starts. `flareAt` is where (unit, from the star's centre), `flareT` how far
+   *  through (0 … 1, −1 none). Returns true the step one starts. */
+  readonly flareAt = new THREE.Vector3(0, 1, 0)
+  flareT = -1
+  flareNext = 20
+  static readonly FLARE_DUR = 24
+  stepFlare(dt: number, eye: THREE.Vector3): boolean {
+    let started = false
+    if (this.flareT >= 0) { this.flareT += dt / StarSystem.FLARE_DUR; if (this.flareT > 1) { this.flareT = -1; this.flareNext = 50 + Math.random() * 50 } }
+    else if ((this.flareNext -= dt) <= 0) {
+      // (On the limb from here: a random way, mostly square to the line from the star to you — so you see it stand off
+      //  the edge, not face-on.)
+      const to = this.fwd.copy(eye).normalize()
+      this.flareAt.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().addScaledVector(to, 0.25 - 0.85 * this.flareAt.dot(to)).normalize()
+      this.flareT = 0; started = true
+    }
+    ;(this.mat.uniforms.uFlare.value as THREE.Vector4).set(this.flareAt.x, this.flareAt.y, this.flareAt.z, this.flareT)
+    return started
+  }
+  /** A flare's heat on a point (m from the star's centre): its wave, out to ~3.5 million km on the side it went off. */
+  flareHeat(at: THREE.Vector3): number {
+    if (this.flareT < 0) return 0
+    const p = this.flareT, d = at.length()
+    const k = THREE.MathUtils.smoothstep(p, 0.08, 0.22) * (1 - THREE.MathUtils.smoothstep(p, 0.5, 0.9))
+    const cone = THREE.MathUtils.smoothstep(at.dot(this.flareAt) / Math.max(d, 1), 0.3, 0.8)
+    return k * cone * (1 - THREE.MathUtils.smoothstep(d - STAR_R, 1.5e9, 3.5e9))
+  }
   /** The nearest moon to a point (m): which, how far above its surface. */
   nearestMoon(at: THREE.Vector3): { j: number; alt: number } {
     let j = 0, alt = Infinity

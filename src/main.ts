@@ -14,7 +14,7 @@ import { AVA_SHAPE } from './avashape'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE, TILE } from './config'
 import { LAND_VETO, PROP_REACH, World, prebuildLand } from './world'
-import { primeHullRegions, primeModels, Craft, CRAFT_LOD, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
+import { primeHullRegions, primeModels, Craft, CRAFT_LOD, ENG_LIGHT, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE, NEAR_FADE } from './particles'
 import { PHOTO_CLEAR } from './lod'
@@ -60,7 +60,8 @@ import { FloodProps } from './floodprops'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, REENTRY_ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_R, STAR_RESPAWN, STAR_TAU_DOWN, STAR_TAU_UP, starHeatAt } from './system'
-import { MOON_KEEP, MOON_LAYERS_U, MOON_TOUCH, MOONS_PER_WORLD } from './moons'
+import { MOON_KEEP, MOON_LAYERS_U, MOON_TOUCH, MOONS_PER_WORLD, moonHeightJS } from './moons'
+import { MOON_RELIEF_CELL, MoonPatch } from './moonpatch'
 import { Belt, BELT_RI, BELT_RO, beltDensity, beltEntry } from './belt'
 import { SpaceDust } from './spacedust'
 /** Shadows are cast along the sun, but never stretched past a ~17° sun (a sun on the horizon threw them 100 m off). */
@@ -5534,6 +5535,20 @@ await breathe()
 // ORBIT (src/system.ts): the star system, drawn where the planet view would be; nothing of the
 // flat world shows (only its lights are kept, to light the ship).
 const system = IN_SYSTEM ? new StarSystem() : null
+/** ORBIT: the nearest moon's ground in relief when you are within ~150 km of it (src/moonpatch.ts). */
+const moonPatch = system ? new MoonPatch(false) : null
+if (moonPatch) scene.add(moonPatch.mesh)
+/** How much of a moon's relief is out (0 … 1): none above 150 km, all of it below 100 — and none on LOW (its vertex
+ *  work was ~15 ms of a SwiftShader frame skimming a moon: LOW keeps the shaded sphere it had). */
+const moonRelief = (alt: number): number => (tier === 'low' ? 0 : 1 - THREE.MathUtils.smoothstep(alt, 1e5, 1.5e5))
+/** The height of moon j's ground under a point (m, over its sphere), as its relief mesh draws it. */
+function moonGround(j: number, at: THREE.Vector3): number {
+  const m = MOONS[j], alt = at.distanceTo(m.pos) - m.r, amp = moonRelief(alt)
+  if (amp <= 0) return 0
+  _mg.subVectors(at, m.pos).normalize()
+  return moonHeightJS(m, _mg, MOON_LAYERS_U.uMoonLayers.value, MOON_RELIEF_CELL / m.r) * amp
+}
+const _mg = new THREE.Vector3(), _mgRel = new THREE.Vector3()
 /** ORBIT's asteroid belt: its rocks round you when you are in it (src/belt.ts). */
 const belt = system ? new Belt() : null
 if (belt) scene.add(belt.group)
@@ -5561,7 +5576,7 @@ const _sv = new THREE.Vector3(), _sn = new THREE.Vector3()
 function startSystem(): void {
   startFree()
   // The system's own controls (the world's card talked about crystals and climbing to orbit).
-  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE FARTHER OUT, A TENTH OF LIGHT SPEED AT MOST)', '<b>S</b>BRAKE · ENDS THE CRUISE · DOWN TO A STANDSTILL', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE', '<b>MOONS</b>SKIM THEM LOW · TOUCH THE GROUND AND YOU BOUNCE OFF', '<b>THE STAR</b>ITS HEAT BUILDS AS YOU CLOSE · LINGER INSIDE 100,000 KM AND YOU BURN UP'])
+  HINTS.system = rows(['<b>W · SHIFT</b>THROTTLE · CRUISE (FASTER THE FARTHER OUT, A TENTH OF LIGHT SPEED AT MOST)', '<b>S</b>BRAKE · ENDS THE CRUISE · DOWN TO A STANDSTILL', '<b>A D · Q E</b>TURN · ROLL', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>MARKERS</b>EVERY WORLD · AT THE EDGE: TURN TOWARD THE ARROW', '<b>TO LAND</b>HEAD FOR A WORLD · WITHIN 3,000 KM YOU ARE THERE', '<b>MOONS</b>SKIM THEM LOW · TOUCH THE GROUND AND YOU BOUNCE OFF', '<b>THE STAR</b>ITS HEAT BUILDS AS YOU CLOSE · LINGER INSIDE 100,000 KM AND YOU BURN UP', '<b>J</b>JUMP DRIVE · A MARKER UNDER THE NOSE, J · OUT JUST SHORT OF IT (J OR S: OUT EARLY)'])
   showHints('system', 12)
   // Out here the ship is lit by the star, not by a sky: its reflections of the world's sky turned it
   // flat white.
@@ -5587,6 +5602,7 @@ function startSystem(): void {
   cruiseRearm = 'steady'; steadyT = 0
   cometT = 0
   system?.comet.reset()
+  jumpState = 'idle'; jumpK = 0; jumpCool = 0; jumpFlash = 0
   flight.syncTo(player)
   fcam.snap()
   camBlend = 0
@@ -5713,9 +5729,120 @@ let moonScrape = false
  *  to it at Mach 85); 'release' — only when Shift is let go (the belt: you stop among its rocks). */
 let cruiseRearm: 'steady' | 'release' = 'steady'
 let steadyT = 0
+/** ORBIT's jump drive (J). The user: "have some way to maybe jump where turning is off and speed goes maybe 1-2 lightyear
+ *  or more like a space jump" (the cruise stays capped at a tenth of light speed). Press J with a marker under the nose:
+ *  the drive spools for JUMP_SPOOL s — the nose still yours, the stars starting to stretch — then it jumps: steering off,
+ *  past light speed in a blink and on toward twelve times it, the stars streaking past, and it drops you out short of
+ *  the body you aimed at (or of anything in the way: a world, a moon, the star's heat). J or S again: out early. */
+let jumpState: 'idle' | 'spool' | 'jump' = 'idle'
+let jumpT = 0, jumpCool = 0, jumpLeft = Infinity, jumpV = 0, jumpK = 0, jumpFlash = 0, jumpWasKey = false, jumpRun = 0
+const jumpDir = new THREE.Vector3()
+let jumpTo: { name: string; pos: THREE.Vector3; r: number; stand: number } | null = null
+const JUMP_SPOOL = 2.2, C_LIGHT = 299_792_458
+/** What a jump would take you to: the body nearest the nose within 10° (a world, a moon, the comet, the star), how far it
+ *  can run along `dir` before it must drop out (short of that body, or of anything in the way). */
+function jumpPlan(dir: THREE.Vector3): { to: typeof jumpTo; left: number; block: string } {
+  const bodies: { name: string; pos: THREE.Vector3; r: number; stand: number }[] = [
+    ...PLANETS.map((p) => ({ name: p.name, pos: p.pos, r: PLANET_R, stand: 2.5e7 })),
+    ...MOONS.map((m) => ({ name: m.name, pos: m.pos, r: m.r, stand: 4e7 })),
+    { name: 'THE STAR', pos: _jO, r: STAR_R, stand: STAR_HOT_JUMP },
+  ]
+  if (system) bodies.push({ name: 'THE COMET', pos: system.comet.pos, r: 0, stand: Math.max(4e8, system.comet.coma * 4) })
+  let to: typeof jumpTo = null, best = 0.175
+  for (const b of bodies) {
+    _sv.subVectors(b.pos, sysPos); const d = _sv.length()
+    const a = Math.acos(THREE.MathUtils.clamp(_sv.dot(dir) / Math.max(d, 1), -1, 1))
+    if (a < best && d - b.r > b.stand * 1.5) { best = a; to = b }
+  }
+  // Along the line: stop short of the target, and of any body whose keep-out it would cross first (the comet's tails are
+  // flown through — that's the show).
+  // (No target: out into open space, at most 30 million km — twice across the system — before it drops you.)
+  let left = 3e10, block = ''
+  if (to) { left = sysPos.distanceTo(to.pos) - to.r - to.stand; block = to.name }
+  for (const b of bodies) {
+    if (b.name === 'THE COMET' || b === to) continue
+    _sv.subVectors(b.pos, sysPos)
+    const tca = _sv.dot(dir), R = b.r + b.stand * 0.7
+    if (tca <= 0) continue
+    const miss2 = _sv.lengthSq() - tca * tca
+    if (miss2 > R * R) continue
+    const enter = tca - Math.sqrt(R * R - miss2)
+    if (enter < left) { left = Math.max(0, enter); block = b.name }
+  }
+  return { to, left, block }
+}
+const _jO = new THREE.Vector3(), _jX = new THREE.Vector3(1, 0, 0), _jY = new THREE.Vector3(0, 1, 0), _jE = new THREE.Vector3(), _jF = new THREE.Vector3()
+/** (The star's keep-out for a jump: out where its heat starts.) */
+const STAR_HOT_JUMP = 1.6e9
+/** J: start the spool, or cut a spool or a jump short. */
+function jumpPress(): void {
+  if (!system) return
+  if (jumpState === 'spool') { jumpState = 'idle'; sound.jumpCancel(); flash('JUMP CANCELLED'); return }
+  if (jumpState === 'jump') { jumpDrop(); return }
+  if (jumpCool > 0) return
+  const nb = system.nearest(sysPos), nm = system.nearestMoon(sysPos)
+  const deep = nb.i >= 0 && nb.alt < 1.5e7 ? PLANETS[nb.i].name : nm.alt < 1e7 ? MOONS[nm.j].name : nb.i < 0 && nb.alt < STAR_HOT_JUMP ? 'THE STAR' : ''
+  if (deep) { flash(`TOO CLOSE TO ${deep} TO JUMP`); pop(`CLIMB AWAY FROM ${deep} FIRST`); return }
+  const plan = jumpPlan(flight.fwd)
+  if (plan.left < 5e8) { flash(`${plan.block} IS IN THE WAY`); pop('TURN AWAY FROM IT TO JUMP'); return }
+  jumpState = 'spool'; jumpT = 0; jumpTo = plan.to
+  sound.jumpSpool(JUMP_SPOOL)
+  flash(jumpTo ? `JUMP · ${jumpTo.name}` : 'JUMP · OPEN SPACE')
+}
+/** Out of the jump: a flash, a thud, down to the ship's own top speed along the way it went. */
+function jumpDrop(): void {
+  jumpState = 'idle'; jumpCool = 2.5; jumpFlash = 1
+  const top = 85 * MACH
+  flight.launch(ANCHOR, 0, top, 0)
+  setAttitude(jumpDir.clone(), UP_REF.clone(), top)
+  flight.cruise = 0; cruiseRamp = 0; cruiseArmed = false; cruiseRearm = 'steady'; steadyT = 0
+  sound.jumpDrop(); shake(0.5)
+  flash(jumpTo ? `${jumpTo.name}` : 'OUT OF THE JUMP')
+  if (jumpTo) pop(`${fmtKm(Math.max(0, sysPos.distanceTo(jumpTo.pos) - jumpTo.r) / 1000)} OUT · SHIFT TO CRUISE IN`)
+  fcam.snap()
+}
+/** A step of the jump: steering off, the speed climbing from light speed toward twelve times it, the system streaming past;
+ *  out at the stop (or a step short of it). */
+function jumpStep(): void {
+  jumpT += STEP
+  jumpV = C_LIGHT * (1 + 11 * (1 - Math.exp(-jumpT / 1.6)))
+  const step = Math.min(jumpV * STEP, jumpLeft)
+  sysPos.addScaledVector(jumpDir, step)
+  jumpLeft -= step
+  jumpRun += step
+  flight.pos.copy(ANCHOR); flight.prev.copy(ANCHOR); flight.prevQuat.copy(flight.quat)
+  flight.speed = jumpV; flight.vel.copy(jumpDir).multiplyScalar(jumpV); flight.cruise = 0
+  // (The comet moves on; nothing rides along at this speed.)
+  cometT += STEP; system!.comet.at(cometT); system!.stepFlare(STEP, sysPos)
+  sunHeat = Math.max(0, sunHeat - STEP * 0.5)
+  flight.syncTo(player)
+  player.hull = 100; player.boost = 1
+  runTime += STEP
+  if (jumpLeft <= 1) jumpDrop()
+}
 /** ORBIT's step: flight in free space, cruise, the system moving past the anchored craft, arrival. */
 function systemStep(): void {
   if (!flyForced) readFlight()
+  // The jump drive: J (or the pad's Y) pressed; S cuts a spool or a jump short.
+  {
+    const key = input.isDown('KeyJ') || [...(navigator.getGamepads ? navigator.getGamepads() : [])].some((p) => p?.buttons[3]?.pressed)
+    if (key && !jumpWasKey && !flyForced) jumpPress()
+    jumpWasKey = key
+    jumpCool = Math.max(0, jumpCool - STEP)
+    if (fc.brake && jumpState !== 'idle') jumpPress()
+    if (jumpState === 'spool') {
+      jumpT += STEP
+      if (jumpT >= JUMP_SPOOL) {
+        // Locked on: the way to the target (or the nose's), and how far it may run.
+        if (jumpTo) jumpDir.subVectors(jumpTo.pos, sysPos).normalize(); else jumpDir.copy(flight.fwd)
+        const plan = jumpPlan(jumpDir)
+        jumpLeft = plan.left; jumpTo = plan.to ?? jumpTo
+        if (jumpLeft < 5e8) { jumpState = 'idle'; sound.jumpCancel(); flash(`${plan.block} IS IN THE WAY`) }
+        else { jumpState = 'jump'; jumpT = 0; jumpV = C_LIGHT; jumpFlash = 0.8; sound.jumpGo(); shake(0.7); setAttitude(jumpDir.clone(), UP_REF.clone(), jumpV) }
+      }
+    }
+  }
+  if (jumpState === 'jump') { jumpStep(); return }
   const nb = system!.nearest(sysPos)
   // Near a planet "up" is its up (level flight, banking, the view); far out, the system's.
   if (nb.i >= 0) {
@@ -5796,6 +5923,8 @@ function systemStep(): void {
     const co = system!.comet
     cometT += STEP
     co.at(cometT)
+    // The star's flares; one going off within ~5 million km of you is news.
+    if (system!.stepFlare(STEP, sysPos) && sysPos.length() - STAR_R < 5e9) { pop('A SOLAR FLARE · ITS HEAT IS COMING · TURN AWAY'); sound.thunder(sysPos.length() * 1e-6, 0, false, true) }
     const w = 1 - THREE.MathUtils.smoothstep(sysPos.distanceTo(co.pos), 5e8, 2e9)
     if (w > 0) sysPos.addScaledVector(co.delta, w)
   }
@@ -5830,7 +5959,8 @@ function systemStep(): void {
   {
     // (The heat builds toward what this height would settle at, and sheds as you pull away: within 100,000 km it climbs
     //  past full, a few seconds' dive.)
-    const alt = sysPos.length() - STAR_R, q = starHeatAt(alt)
+    // (A flare's wave on the side it went off adds its heat — out to ~3.5 million km: turn away from it.)
+    const alt = sysPos.length() - STAR_R, q = starHeatAt(alt) + 0.95 * system!.flareHeat(sysPos)
     sunHeat += (q - sunHeat) * (1 - Math.exp(-STEP / (q > sunHeat ? STAR_TAU_UP : STAR_TAU_DOWN)))
     if (sunHeat < 1e-4) sunHeat = 0
     if (sunHeat >= 1) {
@@ -5850,10 +5980,12 @@ function systemStep(): void {
   // of your speed gone, with a jolt, as off the belt's rocks.
   {
     const nm = system!.nearestMoon(sysPos)
-    if (nm.alt < MOON_TOUCH) {
+    // (Over its ground in relief: a crater's rim stands up to ~2 km, its floor as far down.)
+    const gh = nm.alt < 2e5 ? moonGround(nm.j, sysPos) : 0
+    if (nm.alt - gh < MOON_TOUCH) {
       const mo = MOONS[nm.j]
       _sn.subVectors(sysPos, mo.pos).normalize()
-      sysPos.copy(mo.pos).addScaledVector(_sn, mo.r + MOON_TOUCH + 300)
+      sysPos.copy(mo.pos).addScaledVector(_sn, mo.r + gh + MOON_TOUCH + 300)
       const vn = flight.fwd.dot(_sn), vin = Math.max(0, -vn) * flight.speed, amp = THREE.MathUtils.smoothstep(vin, 20, 1500)
       if (vn < 0.2) {
         // (The nose turned off the ground — mirrored by how hard you came in, tipped up a little — a few degrees a
@@ -5865,10 +5997,12 @@ function systemStep(): void {
       flight.cruise = 0; cruiseArmed = false; cruiseRearm = 'release'
       beltBump = Math.max(beltBump, amp); flightPunch = Math.min(flightPunch, -5 * amp); shake(0.6 * amp)
       if (!moonScrape && amp > 0.15) { sound.explosion(0, 0.3 + 0.5 * amp); pop('SCRAPED THE SURFACE'); moonScrape = true }
-    } else if (nm.alt > MOON_TOUCH * 4) moonScrape = false
+    } else if (nm.alt - gh > MOON_TOUCH * 4) moonScrape = false
   }
   flight.syncTo(player)
   player.hull = 100
+  // (The spool: the engines winding up with it.)
+  if (jumpState === 'spool') player.boost = Math.max(player.boost, jumpT / JUMP_SPOOL)
   { const v = visuals.get(player)!; for (const t of [...v.trail, ...v.vapour]) t.reset() }
   runTime += STEP
   // Down to a planet: within 400 km of it, heading in — that world takes over, mid-descent.
@@ -5940,7 +6074,11 @@ function drawSysMarks(dt = 0): void {
     _sv.subVectors(m.pos, sysEye)
     m.dist = _sv.length() - m.r
     // (The belt's only from outside it; the moons' only within 3 million km — out there specks beside their world.)
-    const want = show && !(m.pos === beltMark && m.dist < 0) && !(m.moon && m.dist > 3e9)
+    // (In a jump only its target's: the rest stream past too fast to mean anything.)
+    // (Just out of a jump, a second of the world you came to alone — every label at once crowded its arrival. And a world
+    //  or moon filling 40 px or more needs no diamond on it: you can see it, and the mark covered it.)
+    const bigPx = m.r > 0 && m.pos !== beltMark ? Math.asin(Math.min(1, m.r / Math.max(m.dist + m.r, 1))) / (THREE.MathUtils.degToRad(camera.fov) / H) : 0
+    const want = show && !(m.pos === beltMark && m.dist < 0) && !(m.moon && m.dist > 3e9) && (jumpState !== 'jump' || (!!jumpTo && m.name === jumpTo.name)) && !(jumpCool > 1.5 && m.name !== jumpTo?.name) && bigPx < 40
     if (!want) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
     _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse) // camera space: −z ahead
     m.ang = Math.acos(THREE.MathUtils.clamp(-_sm.z, -1, 1))
@@ -6044,6 +6182,40 @@ function updateSpace(realDt = 1 / 60): void {
     const sm0 = (world.sky.material as THREE.ShaderMaterial).uniforms
     sm0.uAir.value = 0
     sysEye.copy(sysPos).add(camera.position).sub(ANCHOR)
+    // The jump's look: the stars starting to stretch through the spool, streaming in the jump, gone half a second after.
+    {
+      // (The spool only hints at it — a fifth — so the jump itself lands as the change.)
+      const jw = jumpState === 'jump' ? 1 : jumpState === 'spool' ? 0.18 * (jumpT / JUMP_SPOOL) ** 2 : 0
+      jumpK += (jw - jumpK) * (1 - Math.exp(-realDt * (jw > jumpK ? (jumpState === 'jump' ? 12 : 5) : 3)))
+      if (jumpK < 0.002) jumpK = 0
+      // (A flash of a fifth of a second: up in a frame, gone in ~0.25 s.)
+      jumpFlash = Math.max(0, jumpFlash - realDt * 4)
+      system.warp = jumpK
+      const U = system.mat.uniforms, wd = jumpState === 'spool' ? flight.fwd : jumpDir
+      U.uWarp.value.set(wd.x, wd.y, wd.z, jumpK)
+      // (The streak field turns slowly round the heart, ~8° a second.)
+      _jE.crossVectors(wd, Math.abs(wd.y) > 0.9 ? _jX : _jY).normalize(); _jF.crossVectors(wd, _jE)
+      const ra = time * 0.14
+      ;(U.uWarpE1.value as THREE.Vector3).copy(_jE).multiplyScalar(Math.cos(ra)).addScaledVector(_jF, Math.sin(ra))
+      ;(U.uWarpE2.value as THREE.Vector3).crossVectors(wd, U.uWarpE1.value as THREE.Vector3)
+      const ws = jumpState === 'jump' ? THREE.MathUtils.clamp((jumpV / C_LIGHT - 1) / 9, 0, 1) : 0
+      U.uWarpS.value += (ws - U.uWarpS.value) * Math.min(1, realDt * 4)
+      U.uWarpT.value = (U.uWarpT.value + realDt * (0.2 + 2.4 * jumpK) * (0.7 + 0.8 * U.uWarpS.value)) % 1000
+      U.uWarpF.value = jumpFlash * jumpFlash
+    }
+    // The nearest moon's ground in relief, close in; the pass lays only a plain tone under it.
+    if (moonPatch) {
+      const nm = system.nearestMoon(sysEye), mo = MOONS[nm.j], amp = moonRelief(nm.alt)
+      _mgRel.subVectors(mo.pos, sysEye)
+      const pxA = (THREE.MathUtils.degToRad(camera.fov) / Math.max(1, innerHeight * renderer.getPixelRatio())) * 1.0
+      moonPatch.update(mo, _mgRel, camera.position, _sDir.copy(sysEye).negate().normalize(), amp, pxA)
+      if (amp > 0) {
+        system.skipMoon = nm.j
+        system.skipN.copy(_mgRel).multiplyScalar(-1).normalize()
+        system.skipCos = Math.cos((moonPatch.reach * 0.88) / mo.r)
+        if (camera.far < moonPatch.reach * 1.15) { camera.far = moonPatch.reach * 1.15; camera.updateProjectionMatrix() }
+      } else system.skipMoon = -1
+    }
     system.update(camera, sysEye, time)
     space.quad.material = system.pass
     dust.update(realDt, flight.vel, camera.position, true)
@@ -6181,6 +6353,7 @@ function applyTier(): void {
   // (A moon filling the view: its six crater scales doubled LOW's frame; four keep it to the near ground's ~1 km.)
   // (Down to ~100 m craters at HIGH: skimming at 2 km, six scales left the ground smooth as clay — the player.)
   MOON_LAYERS_U.uMoonLayers.value = tier === 'low' ? 5 : tier === 'medium' ? 7 : 9
+  ENG_LIGHT.on = tier !== 'low'
   system?.setLow(tier === 'low')
   cityMirror?.setOn(tier !== 'low' && tier !== 'medium')
   world.city?.setLow(tier === 'low')
@@ -6970,6 +7143,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   craft.setFlames(throttle, boost, time, IN_SYSTEM && isMe ? Math.min(flight.speed, 3000) : p.speed, lagX, lagY)
   // The drift charge shows in the exhaust itself (no HUD bar): blue at level one, violet-white at two.
   if (!isMe) { const rc = rivalCols.get(p); if (rc) craft.setFlameTint(rc, 0.55) }
+  else if (IN_SYSTEM && jumpK > 0) craft.setDriftTint(1, jumpK * 0.85) // (the jump: the engines burn blue-white)
   else craft.setDriftTint(p.drift >= 2 ? 2 : 1, isMe && p.drift >= 0.9 && !p.burning ? Math.min(1, (p.drift - 0.9) * 4) * (0.75 + 0.25 * Math.sin(time * 30)) : 0)
   if (p.dead || repairing) return
   const near = camera.position.distanceToSquared(tmp) < 1500 * 1500
@@ -7590,6 +7764,11 @@ function frame(now: number): void {
     //  way — finds the same lens, and falling into a world it opens again as the air begins.)
     fcam.space = system ? 1 : mode === 'free' ? THREE.MathUtils.smoothstep(flight.agl, 60000, 300000) : 0
     fcam.warp = system && flight.cruise > 0 ? cruiseRamp : 0
+    // (The jump: the lens opens with it, and the spool shakes the view as it builds.)
+    // (The last 0.3 s of the spool the lens draws in a little — an inhale — then the jump throws it wide.)
+    fcam.jump = system ? jumpK + (jumpState === 'spool' ? -0.3 * THREE.MathUtils.smoothstep(jumpT, JUMP_SPOOL - 0.35, JUMP_SPOOL) : 0) : 0
+    if (system && jumpState === 'spool') fcam.shake = Math.max(fcam.shake, 0.35 * (jumpT / JUMP_SPOOL) ** 2)
+    if (system && jumpState === 'jump') fcam.shake = Math.max(fcam.shake, 0.22)
     if (fcam.orbit) fcam.shake = Math.max(fcam.shake, Math.min(1, flight.heat * 1.2 + flight.rho * 2 + flight.wake * 0.3))
     if (beltBump > 0) fcam.shake = Math.max(fcam.shake, beltBump)
     airShake *= Math.exp(-realDt * 2.5)
@@ -8444,7 +8623,12 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (mode === 'race' && race.isAir) { const hg = player.pos.y - groundH(player.pos.x, player.pos.z); sub = hg < 10000 ? `${kms.toFixed(2)} KM/S · ${Math.round(hg)} M UP` : `${kms.toFixed(2)} KM/S · ${Math.round(player.pos.y / 1000)} KM UP` }
     // (A mountain course: how high you still are — the descent read off the dial.)
     else if (mode === 'race' && course.def.mountain) sub = `${sub} · ${Math.round(player.pos.y / 10) * 10} M`
-    setText(kmsEl, mode === 'free' && flight.cruise > 0 ? `CRUISE · ${sub}` : sub)
+    // (The jump: the big number in light speeds, and how far to the drop.)
+    if (system && jumpState === 'jump') {
+      setText(machNum, (jumpV / C_LIGHT).toFixed(1)); if (machLab.textContent !== '× LIGHT') machLab.textContent = '× LIGHT'
+      sub = `JUMP · ${fmtKm(jumpLeft / 1000)} TO ${jumpTo ? jumpTo.name : 'THE DROP · J TO DROP OUT'}`
+    } else if (system && jumpState === 'spool') sub = `JUMP DRIVE · ${Math.min(100, Math.round((jumpT / JUMP_SPOOL) * 100))}% · ${jumpTo ? jumpTo.name : 'OPEN SPACE'}`
+    setText(kmsEl, mode === 'free' && flight.cruise > 0 && jumpState === 'idle' ? `CRUISE · ${sub}` : sub)
   }
   for (let i = 0; i < 6; i++) {
     barCells[i].classList.toggle('on', m >= i + 0.5 || m > i + 1)
@@ -8766,10 +8950,10 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       // (In the belt, it — unless something else is within a million km: a moon 4 million km off took the HUD.)
       const inBelt = beltDensity(sysPos) > 0.05 && Math.min(dc, nb.alt, nm.alt) > 1e9
       const name = inBelt ? 'THE BELT' : comet ? 'THE COMET' : moon ? MOONS[nm.j].name : nb.i >= 0 ? PLANETS[nb.i].name : 'THE STAR'
-      const km = (comet ? dc : moon ? nm.alt : nb.alt) / 1000
+      const km = (comet ? dc : moon ? nm.alt - (nm.alt < 2e5 ? moonGround(nm.j, sysPos) : 0) : nb.alt) / 1000
       scoreNum.textContent = name
       if ($('#score .lab').textContent !== 'NEAREST') $('#score .lab').textContent = 'NEAREST'
-      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `DON'T LINGER INSIDE ${(STAR_BURN / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
+      scoreSub.innerHTML = `${inBelt ? 'IN IT · ROCKS ALL ROUND, MIND THEM' : (km > 1e6 ? (km / 1e6).toFixed(2) + ' MILLION KM' : Math.round(km).toLocaleString('en') + ' KM') + ' ABOVE IT'}<br/>${jumpState === 'jump' ? '<b style="color:#9fd2ff">JUMPING</b> · STEERING LOCKED' : jumpState === 'spool' ? '<b style="color:#9fd2ff">JUMP DRIVE</b> · J OR S TO CANCEL' : flight.cruise > 0 ? '<b style="color:#9fd2ff">CRUISE</b>' : 'HOLD SHIFT TO CRUISE'} · ${comet ? (dc < 2e9 ? 'RIDING WITH IT' : 'IT CARRIES YOU WITHIN 2 MILLION KM') : moon ? `A MOON OF ${PLANETS[MOONS[nm.j].planet].name}` : nb.i >= 0 ? 'WITHIN 3,000 KM YOU ARE THERE' : `DON'T LINGER INSIDE ${(STAR_BURN / 1e6).toFixed(0)},000 KM`}<br/>${fmtTime(runTime)}`
     } else if (slow && arriving) {
       // Down from ORBIT: the world you are coming to, how high, what Shift does — not the crystal count.
       const alt = Math.max(0, player.pos.y - groundH(player.pos.x, player.pos.z)) / 1000
@@ -9443,6 +9627,8 @@ bootMark('textures')
   await compileAll(scene, rt, 'c-scene')
   bootMark('c-scene')
   await compileAll(space.scene, rt)
+  // (ORBIT: the pass's other variants too — without the moons, and the jump's — or each compiled the first time it drew.)
+  if (system) for (const m of [system.matPlain, system.matWarp]) { const was = space.quad.material; space.quad.material = m; await compileAll(space.scene, rt); space.quad.material = was }
   bootMark('c-space')
   rt.dispose()
 }
@@ -10044,7 +10230,7 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
-  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
+  free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, jump: () => jumpPress(), flare: (t = 0) => { if (!system) return; if (system.flareT < 0) { system.flareNext = 0; system.stepFlare(STEP, sysPos) } system.flareT = t; system.stepFlare(0, sysPos) }, moonGround: (j: number, x: number, y: number, z: number) => moonGround(j, new THREE.Vector3(x, y, z)), get jumpDbg() { return { state: jumpState, t: jumpT, left: jumpLeft, v: jumpV, k: jumpK, to: jumpTo?.name ?? null, run: jumpRun } }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },
   /** Tests: a FREE ROAM hit of `dmg` (freeHurt's grace rules apply). */

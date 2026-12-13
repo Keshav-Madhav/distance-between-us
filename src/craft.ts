@@ -20,6 +20,8 @@ const LOD_DIST = 260
 const FAR_DIST = 600
 /** Beyond this the merged far ship is drawn (one lit + one glowing draw, not ~12). LOW brings it in (applyDetail). */
 export const CRAFT_LOD = { far: FAR_DIST }
+/** The engines' light on each hull (engPatch): off on LOW — ~2% of a SwiftShader frame for the ships in view. */
+export const ENG_LIGHT = { on: true }
 const GLOW_KEYS = new Set(['glow', 'hot', 'neon'])
 const FAR_CACHE = new Map<number, { geo: THREE.BufferGeometry; spans: [string, number, number][]; glowing: boolean }[]>()
 const NOZZLE_Z = -4.45
@@ -900,7 +902,7 @@ export class Craft {
     this.glow.color.setRGB(0.3 + boost * 0.4, 1.6, 3.2)
     // The nozzle cores glow hotter with the throttle; the engines' light on the hull round them, in the flame's colour.
     ;(this.mats.hot as THREE.MeshBasicMaterial).color.copy(this.hotBase).multiplyScalar(0.55 + 0.55 * throttle + 0.5 * boost)
-    const lk = (0.35 + 1.1 * throttle + 1.6 * boost) * 3.2 * (this.flames[0]?.visible === false ? 0 : 1)
+    const lk = (0.35 + 1.1 * throttle + 1.6 * boost) * 3.2 * (this.flames[0]?.visible === false || !ENG_LIGHT.on ? 0 : 1)
     this.engU.uEngC.value.copy(this.engCol).lerp(this.tintC, this.tintA).multiplyScalar(lk)
   }
 
