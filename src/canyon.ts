@@ -110,6 +110,43 @@ interface Side {
   K: number
 }
 
+/**
+ * A static instanced set drawn only where it can be seen: within `R` m of the camera and inside the view cone (everything
+ * within 300 m kept, each instance's own size added to both tests). The frame asks it through Canyon.cullProps. (BLUE
+ * HOLLOW's icicles and crevasses were drawn whole every frame — 2,390 and 1,337 instances: on the weak-GPU stand-in,
+ * SwiftShader LOW, ~49 ms of ICE CAVE's ~248 ms frame.)
+ */
+class CulledSet {
+  private readonly all: Float32Array
+  /** x, z, reach (the largest scale) per instance. */
+  private readonly at: Float32Array
+  constructor(readonly mesh: THREE.InstancedMesh, readonly R: number) {
+    const n = mesh.count, M = mesh.instanceMatrix.array as Float32Array
+    this.all = M.slice(0, n * 16)
+    this.at = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) {
+      const o = i * 16, len = (j: number) => Math.sqrt(M[o + j] ** 2 + M[o + j + 1] ** 2 + M[o + j + 2] ** 2)
+      this.at[i * 3] = M[o + 12]; this.at[i * 3 + 1] = M[o + 14]; this.at[i * 3 + 2] = Math.max(len(0), len(4), len(8))
+    }
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  }
+  update(cx: number, cz: number, fx: number, fz: number, cosHalf: number): void {
+    const A = this.at, all = this.all, M = this.mesh.instanceMatrix.array as Float32Array, R = this.R
+    let k = 0
+    for (let i = 0; i < A.length / 3; i++) {
+      const dx = A[i * 3] - cx, dz = A[i * 3 + 1] - cz, r = A[i * 3 + 2], d2 = dx * dx + dz * dz
+      if (d2 > (R + r) * (R + r)) continue
+      const d = Math.sqrt(d2)
+      if (d > 300 + r && dx * fx + dz * fz < cosHalf * d - r) continue
+      if (k !== i) M.set(all.subarray(i * 16, i * 16 + 16), k * 16)
+      k++
+    }
+    this.mesh.count = k
+    this.mesh.visible = k > 0
+    this.mesh.instanceMatrix.clearUpdateRanges(); this.mesh.instanceMatrix.addUpdateRange(0, k * 16); this.mesh.instanceMatrix.needsUpdate = true
+  }
+}
+
 export class Canyon {
   readonly rx: Float64Array
   readonly rz: Float64Array
@@ -149,6 +186,11 @@ export class Canyon {
   private readonly cand = new Int32Array(81)
   private readonly reachMemo = new Map<number, number>()
 
+  /** The sets drawn only near the camera and in view (cullProps). */
+  private readonly culled: CulledSet[] = []
+  /** Each frame: the culled sets (icicles, crevasses) to what the camera at (x, z) can see — `fx, fz, cosHalf` its look on
+   *  the ground and the cosine of its half-angle with a margin (main.ts viewCone; −2: no cone). */
+  cullProps(cam: THREE.Vector3, fx: number, fz: number, cosHalf: number): void { for (const c of this.culled) c.update(cam.x, cam.z, fx, fz, cosHalf) }
   constructor(private readonly loop: (u: number) => [number, number], readonly style: GorgeStyle = 'desert') {
     this.st = STYLES[style]
     let L = 0
@@ -948,6 +990,8 @@ export class Canyon {
     }
     ic.count = c
     ic.frustumCulled = false
+    // (Down a long hall they still show as specks at 4–6 km: kept to 10 km, where the widest is under half a pixel.)
+    this.culled.push(new CulledSet(ic, 10000))
     return ic
   }
 
@@ -1008,6 +1052,8 @@ export class Canyon {
     }
     cr.count = k
     cr.frustumCulled = false
+    // (A crack is a few metres wide: under a pixel past ~8 km, however long.)
+    this.culled.push(new CulledSet(cr, 8000))
     return cr
   }
 

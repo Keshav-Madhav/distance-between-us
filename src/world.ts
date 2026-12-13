@@ -15,25 +15,27 @@ import { ICE_VARIANTS, iceGeometry } from './ice'
 import { LAVA_VARIANTS, lavaGeometry } from './lava'
 import { FOREST_VARIANTS, forestGeometry, type Part, type PartAt, type PartsProfile } from './forest'
 import { JUNGLE_VARIANTS, jungleGeometry } from './jungle'
+import { ENV_ON } from './envmodels'
 import { cloudGlsl, LOOK, PLANET_R, SPACE_FN, SPACE_U } from './space'
 import { MOON_GLSL, MOON_SKY_GLSL, MOON_SKY_U } from './moons'
 
 /** The world's own landform shapes (ice or basalt) — the desert's mesas come from mesaGeometry. */
-const landGeometryRaw = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number) => BIOME === 'lava' ? lavaGeometry(kind, seed, v) : BIOME === 'forest' ? forestGeometry(kind, seed, v) : BIOME === 'jungle' ? jungleGeometry(kind, seed, v) : iceGeometry(kind, seed, v)
+const landGeometryRaw = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number, env = ENV_ON.on) => BIOME === 'lava' ? lavaGeometry(kind, seed, v) : BIOME === 'forest' ? forestGeometry(kind, seed, v, env) : BIOME === 'jungle' ? jungleGeometry(kind, seed, v, env) : iceGeometry(kind, seed, v)
 /** Built once per shape (the world, its clutter and the course's trackside all ask for the same ones:
  *  each was generated again — boot went from ~1 s to ~2.5 s with the clutter field). */
 const LAND_CACHE = new Map<string, ReturnType<typeof landGeometryRaw>>()
-const landGeometry = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number) => {
-  const k = kind + seed + ':' + v
+const landGeometry = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number, env = ENV_ON.on) => {
+  // (`env`: with the Sculta props or the old shapes — both kept once built, for same-page A/Bs: World.setEnvShapes.)
+  const k = kind + seed + ':' + v + (env ? '' : ':old')
   let g = LAND_CACHE.get(k)
-  if (!g) LAND_CACHE.set(k, (g = landGeometryRaw(kind, seed, v)))
+  if (!g) { LAND_CACHE.set(k, (g = landGeometryRaw(kind, seed, v, env))); g.geo.name ||= `${BIOME}:${kind}${v}` }
   return g
 }
 const MESA_CACHE = new Map<string, ReturnType<typeof mesaGeometry>>()
 const mesaCached = (kind: Kind, seed: number, v: number) => {
   const k = kind + seed + ':' + v
   let g = MESA_CACHE.get(k)
-  if (!g) MESA_CACHE.set(k, (g = mesaGeometry(kind, seed, v)))
+  if (!g) { MESA_CACHE.set(k, (g = mesaGeometry(kind, seed, v))); g.geo.name = `mesa:${kind}${v}` }
   return g
 }
 /**
@@ -2884,11 +2886,14 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
       #ifdef CAN_TEX
       uniform highp sampler2D tCanP;
       #endif
+      attribute float aCanI;
       void main() {
         #ifdef CAN_TEX
         // Placed once this frame (World.placeCanopy): where the crown stands, the ground under it (already sunk
         // when it is being dropped out), how much of it is kept. Out of reach: nothing at all.
-        vec4 P = texelFetch(tCanP, ivec2(gl_InstanceID % 64, gl_InstanceID / 64), 0);
+        // (Its own texel: aCanI, the crown's index — the frame draws only the crowns in view, packed: World.cullCanopy.)
+        int ci = int(aCanI + 0.5);
+        vec4 P = texelFetch(tCanP, ivec2(ci % 64, ci / 64), 0);
         float k = P.w * canClear(P.xz);
         if (k <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vNw = vec3(0.0, 1.0, 0.0); vTint = 0.0; vUp = 0.0; vTrunk = 0.0; return; }
         vec3 o = vec3(P.x, 0.0, P.z);
@@ -3078,6 +3083,11 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   mesh.frustumCulled = false
   mesh.userData.full = geo
   mesh.userData.low = crown(true)
+  // Each crown's index (its placement texel), on both shapes: World.cullCanopy packs the crowns in view to the front.
+  const ci = new THREE.InstancedBufferAttribute(Float32Array.from({ length: count }, (_, j) => j), 1).setUsage(THREE.DynamicDrawUsage)
+  geo.setAttribute('aCanI', ci); (mesh.userData.low as THREE.BufferGeometry).setAttribute('aCanI', ci)
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  mesh.userData.cull = { all: (mesh.instanceMatrix.array as Float32Array).slice(0, i * 16), n: i, tile, ci }
   if (placeSupported()) {
     // The crowns' own places (unwrapped) and heights, for the placement pass.
     const H = Math.ceil(i / 64), d = new Float32Array(64 * H * 4)
@@ -3586,6 +3596,8 @@ class StaticSet {
     this.pair = new LodPair(geo, mat, n, noRefine)
     this.node = this.pair.node
   }
+  /** Tests: its shape swapped for `f`'s answer (null: kept). */
+  reshape(f: (g: THREE.BufferGeometry) => THREE.BufferGeometry | null): Promise<void> { const g = f(this.pair.shapeGeo); return g ? this.pair.setShape(g) : Promise.resolve() }
   update(v: LodView, fx: number, fz: number, cosHalf: number): void {
     const n = this.at.length / 4, A = this.at
     this.pair.begin()
@@ -3634,6 +3646,8 @@ class Wrapped {
     this.pair = new LodPair(this.geo, this.mat, this.items.length)
     this.node = this.pair.node
   }
+  /** Tests: its shape swapped for `f`'s answer (null: kept). */
+  reshape(f: (g: THREE.BufferGeometry) => THREE.BufferGeometry | null): Promise<void> { if (!this.pair) return Promise.resolve(); const g = f(this.pair.shapeGeo); return g ? this.pair.setShape(g) : Promise.resolve() }
 
   // near()'s index. Every copy update() makes of an item stands at its place in the tile (ox, oz) plus whole
   // tiles, so bucketed by that place modulo the tile, an item never changes cell: built once. A query looks
@@ -3843,6 +3857,33 @@ export class World {
   cityShrine = 0
   private cityT = -1
   private cityVt: number | undefined
+  /**
+   * MONSOON's canopy: only the crowns the camera can see drawn — each crown's wrapped place within the field's reach and
+   * inside the view cone (`fx, fz, cosHalf`: main.ts viewCone; −2, no cone), all within 300 m, packed to the front with
+   * their placement texels (aCanI). All 2,000 were drawn every frame, the ~70% behind and beside the camera too: on the
+   * weak-GPU stand-in 408k vertices a frame on LOW (the coordinator's profile). (Not a shadow caster: no shadow pass to keep.)
+   */
+  cullCanopy(cam: THREE.Vector3, fx: number, fz: number, cosHalf: number): void {
+    const c = this.canopy, C = c?.userData.cull as { all: Float32Array; n: number; tile: number; ci: THREE.InstancedBufferAttribute } | undefined
+    if (!c || !C || !c.visible) return
+    const M = c.instanceMatrix.array as Float32Array, I = C.ci.array as Float32Array, all = C.all, T = C.tile, R = T * 0.48
+    let k = 0
+    for (let i = 0; i < C.n; i++) {
+      const o = i * 16, ox = all[o + 12], oz = all[o + 14]
+      const x = ox + T * Math.floor((cam.x - ox) / T + 0.5), z = oz + T * Math.floor((cam.z - oz) / T + 0.5)
+      const dx = x - cam.x, dz = z - cam.z, d2 = dx * dx + dz * dz
+      // (Its reach: the crown's lumps spread ~1.3 × its radius.)
+      const r = Math.sqrt(all[o] * all[o] + all[o + 2] * all[o + 2]) * 1.3
+      if (d2 > (R + r) * (R + r)) continue
+      const d = Math.sqrt(d2)
+      if (d > 300 + r && dx * fx + dz * fz < cosHalf * d - r) continue
+      if (k !== i) M.set(all.subarray(o, o + 16), k * 16)
+      I[k++] = i
+    }
+    c.count = k
+    c.instanceMatrix.clearUpdateRanges(); c.instanceMatrix.addUpdateRange(0, k * 16); c.instanceMatrix.needsUpdate = true
+    C.ci.clearUpdateRanges(); C.ci.addUpdateRange(0, k); C.ci.needsUpdate = true
+  }
   /** MONSOON's canopy placed for this frame's camera (see placepass.ts). Before the frame is drawn. */
   placeCanopy(renderer: THREE.WebGLRenderer, cam: THREE.Vector3): void {
     const c = this.canopy, pass = c?.userData.place as PlacePass | undefined
@@ -4033,6 +4074,7 @@ export class World {
       this.group.add(mesh)
     }
     this.pebbles = pebbles(1800, 1500)
+    this.pebbles.name = 'pebbles'
     this.group.add(this.pebbles)
     // The map's own ground (main.ts renderMap: layer 1 only): one 10 km grid at 80 m round the map's centre. (It drew
     // the view's rings — the 12.5 m one's 66k vertices among them — every other frame for a 212 × 322 px panel.)
@@ -4047,7 +4089,7 @@ export class World {
     this.group.add(this.deck)
     // CLOUD FOREST's sea in MONSOON's open world (its other pages: FREE ROAM, HUNT — main.ts shows it near the region).
     if (CF_FREE) { this.cfSea = cfCloudSea((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 }, this.ground.uDetail); this.cfSea.visible = false; this.group.add(this.cfSea) }
-    if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
+    if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.canopy.name = 'canopy'; this.group.add(this.canopy) }
     // YAKOU: the city stands instead of the painted ranges and the pebbles.
     if (this.cityTrain) this.group.add(this.cityTrain.group)
     if (this.city) { this.group.add(this.city.group); this.hills.visible = false; this.pebbles.visible = false }
@@ -4190,6 +4232,7 @@ export class World {
       }
       const bg = bGeo.toNonIndexed()
       bg.computeVertexNormals()
+      bg.name = 'boulder'
       const bMat = new THREE.MeshStandardMaterial({ color: 0x8a3a1c, roughness: 0.95, flatShading: true })
       patchStandard(bMat, { strata: true, shadow: true, detail: true })
       patchLodDither(bMat)
@@ -4271,6 +4314,14 @@ export class World {
       this.group.add(this.hemi)
       this.hemi.layers.enableAll()
     }
+  }
+
+  /** Tests (same-page A/Bs): every landform set drawing a shape with Sculta props (VERDANT's trees, MONSOON's crowns) rebuilt
+   *  with them on or off. The collision is the same either way (the profiles come from the same tree lists). */
+  setEnvShapes(on: boolean): Promise<void> {
+    ENV_ON.on = on
+    const f = (g: THREE.BufferGeometry) => { const m = /^(?:forest|jungle):(mesa|butte|spire)(\d)$/.exec(g.name); return m ? landGeometry(m[1] as Kind, m[1].length * 31 + 7 + +m[2] * 101, +m[2], on).geo : null }
+    return Promise.all([...this.wrapped.map((w) => w.reshape(f)), ...this.statics.map((s) => s.reshape(f))]).then(() => undefined)
   }
 
   /** The real cloud layer (FREE ROAM, climbing). */

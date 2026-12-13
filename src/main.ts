@@ -35,6 +35,7 @@ import type { MountainTile } from './mountain'
 import { AvalancheCloud, lineAt } from './avalanche'
 import { seracField, seracGeometry, seracProf, seracProfOf } from './icefall'
 import { placeSupported, setFloatTargets } from './placepass'
+import { ENV_SETS, loadEnvSets } from './envmodels'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
@@ -544,6 +545,8 @@ const courseDef = (() => {
   try { id ??= localStorage.getItem('dbu-course') } catch { /* storage blocked */ }
   return COURSES.find((c) => c.id === id) ?? COURSES[0]
 })()
+// The world's Sculta-built props (src/envmodels.ts): fetched now, awaited before the world is built.
+const envP = loadEnvSets(ENV_SETS[BIOME] ?? [])
 // A mountain course (src/mountain.ts — AVALANCHE): its massif is the ground from the start. The course's gates,
 // pads and towers stand on it, so it goes in before anything is built.
 // (Built in workers, or from the cache: landjob.ts startMountain.)
@@ -687,6 +690,7 @@ const clearAt = (x: number, z: number, r: number) => {
 /** How tall something may stand at (x, z), × its full height: near the track ~30% (tall spires there
  *  looked dangerous and walled off the view of the course), full from ~1.4 km past the gates. */
 const heightNearTrack = (x: number, z: number) => Math.min(1, 0.28 + Math.max(0, course.distance(x, z) - course.gateHalf) / 1400)
+await envP
 await prebuildLand(breathe)
 /** A mountain course: no solid clutter on its valley floor nor its steep slopes. (Kept only off the gates' corridor,
  *  ~8 blocks a km² stood on the floor the rivals fly across hands-off off the serac steps: most of the field's
@@ -8324,6 +8328,9 @@ function frame(now: number): void {
     // (The landforms' veto asks whether the gorge stands: asked again for every copy when that changes.)
     if (on !== world.canyonOn) { world.canyonOn = on; world.revetoAll() }
     canyonMesh.visible = world.canyonOn; landOn(world.canyonOn)
+    // (Its static sets drawn only where the camera can see them: src/canyon.ts CulledSet. High up — FREE ROAM, HUNT — the
+    //  ground under a steep look spreads past the cone's sides: distance only.)
+    if (canyonMesh.visible) { const vc = viewCone(); canyon?.cullProps(camera.position, vc[0], vc[1], camera.position.y - groundH(camera.position.x, camera.position.z) > 150 ? -2 : vc[2]) }
   }
   else if (MOUNTAIN) landOn(true)
   // (The free mountain in the open world only: in a race it is not there — the courses were laid without it.)
@@ -8394,6 +8401,7 @@ function frame(now: number): void {
   scatter.place(renderer)
   if (ruinClr) ruinClr.update(camera.position.x, camera.position.z)
   if (lcFree && LCR.on) lcFree.clr.update(camera.position.x, camera.position.z)
+  { const vc = viewCone(); world.cullCanopy(camera.position, vc[0], vc[1], camera.position.y - groundH(camera.position.x, camera.position.z) > 150 ? -2 : vc[2]) }
   world.placeCanopy(renderer, camera.position)
   pm('world+scatter')
   updateTips(realDt)

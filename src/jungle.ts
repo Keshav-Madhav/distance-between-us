@@ -5,6 +5,7 @@
 // the other worlds; `aCrev` is the material mask (0 rock, 0.5 bark, 1 foliage) as in src/forest.ts.
 import * as THREE from 'three'
 import { BARK, FOOT, LEAF, Mesh, ROCK, rng, treeProfile, type Tree } from './forest'
+import { ENV_ON, envProp } from './envmodels'
 
 export type JungleKind = 'mesa' | 'butte' | 'spire'
 type Profile = (th: number, t: number) => number
@@ -12,6 +13,17 @@ export const JUNGLE_VARIANTS: Record<JungleKind, number> = { mesa: 3, butte: 3, 
 
 const ICO = new THREE.IcosahedronGeometry(1, 1)
 const ICO0 = new THREE.IcosahedronGeometry(1, 0)
+/** The Sculta lumps (art/env/sculta/jungle.mjs): knobbly masses of unit radius (40 triangles) in the round icosahedra's
+ *  places (80) in the canopy trees' crowns — the stands' and the karst towers' caps. (The 20-triangle ones stay: as
+ *  12-triangle lumps the undergrowth and ledges read as slate — the critics, round 1.) Set per shape built
+ *  (jungleGeometry's `env`); the random draws are the old ones, so every lump lands where it did. */
+let SCULPT = false
+const LUMPS = ['jlump_a', 'jlump_b', 'jlump_c', 'jlump_d']
+function lump(M: Mesh, old: THREE.BufferGeometry, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry: number): void {
+  if (!SCULPT || old !== ICO) { M.add(old, LEAF, x, y, z, sx, sy, sz, ry); return }
+  const v = LUMPS[Math.floor((Math.abs(Math.sin(x * 127.1 + z * 311.7 + y * 74.7) * 43758.5453) % 1) * LUMPS.length)]
+  M.addProp(envProp(v)!, x, y, z, sx, sy, sz, ry)
+}
 
 /** A rainforest tree: mostly crown — a short dark trunk, then a deep, wide mass of lumps from a
  *  third of the way up to the top (neighbouring crowns overlap into one canopy). */
@@ -27,7 +39,7 @@ function canopyTree(M: Mesh, x: number, z: number, y0: number, h: number, r: num
     const a = rot + k * 2.4 + rnd() * 0.5, d = r * (0.55 - 0.35 * u) * (0.6 + rnd() * 0.5)
     const sr = r * (1.0 - 0.35 * u) * (0.8 + rnd() * 0.3)
     const cy = crownY + (top - crownY) * (0.25 + 0.6 * u)
-    M.add(k % 2 ? ICO0 : ICO, LEAF, x + Math.cos(a) * d, cy, z + Math.sin(a) * d, sr, (top - crownY) * (0.32 + rnd() * 0.12), sr, rnd() * 6)
+    lump(M, k % 2 ? ICO0 : ICO, x + Math.cos(a) * d, cy, z + Math.sin(a) * d, sr, (top - crownY) * (0.32 + rnd() * 0.12), sr, rnd() * 6)
   }
 }
 
@@ -162,6 +174,8 @@ function emergent(seed: number, v: number) {
       const u = k / (lumps - 1)
       const a = k * 2.4 + r() * 0.5, d = (k === 0 ? 0 : 0.85 - 0.55 * u) * (0.6 + r() * 0.5)
       const sr = (0.7 - 0.3 * u) * (0.8 + r() * 0.35)
+      // (The emergents' crown plates keep the round icosahedra: squashed to a tenth of their width, a knobbly lump's rim hung
+      //  under the canopy as a dark plank — the critics, round 1.)
       M.add(k % 3 ? ICO0 : ICO, LEAF, Math.cos(a) * d, FOOT + 0.66 + 0.28 * u, Math.sin(a) * d, sr, 0.1 + r() * 0.06, sr, r() * 6)
     }
     trees.push({ x: 0, z: 0, h: 1, r: 1.1, kind: 'leaf' })
@@ -170,8 +184,12 @@ function emergent(seed: number, v: number) {
   return { geo: M.geometry(), prof: treeProfile(trees, FOOT) }
 }
 
-export function jungleGeometry(kind: JungleKind, seed: number, v: number): { geo: THREE.BufferGeometry; prof: Profile } {
-  if (kind === 'mesa') return karst(seed, v)
-  if (kind === 'butte') return stand(seed, v)
-  return emergent(seed, v)
+/** `env`: the crowns of Sculta lumps (when their set loaded) — false, the old icosahedra. */
+export function jungleGeometry(kind: JungleKind, seed: number, v: number, env = ENV_ON.on): { geo: THREE.BufferGeometry; prof: Profile } {
+  SCULPT = env && !!envProp('jlump_a')
+  try {
+    if (kind === 'mesa') return karst(seed, v)
+    if (kind === 'butte') return stand(seed, v)
+    return emergent(seed, v)
+  } finally { SCULPT = false }
 }

@@ -422,3 +422,113 @@ the frozen frame (4417): hiding the flames −0.00 … 0.27 ms (×3); zeroing th
 (×3) — the light only runs on ship pixels within 7 m of the nozzles. A pre-merge build alternated against the current
 one was too noisy to call (8.81 vs 9.67, 10.28 vs 11.61, 16.14 vs 13.44) while the environment agent shared the GPU.
 Verdict: no measurable cost from the merge; the drift is the machine's load. Re-check on a quiet machine.
+
+## 2026-12-13 — Environment props from Sculta (branch env-sculta)
+
+Props made in Sculta (art/env/sculta/<set>.mjs → .sculta → `sh art/env/sculta/build.sh <set>` → public/env/<set>.glb,
+packed to one mesh per prop and material) and read by src/envmodels.ts at boot (fetched while the mountain and course are
+set up, awaited before the world is built). `?env=0` boots the old procedural shapes; `__g.scatter.setEnv(on)` swaps the
+scatter's on the same page (A/Bs). Measured with same-page toggles on one frozen race frame, alternating, medians
+(scratchpad env/envab.mjs: SwiftShader LOW 960×540, and the M5 at HIGH 1280×720); triangles and draws counted per state.
+
+**RED MESA's scrub and tumbleweeds** (scrub → a tussock of stiff stems, bigscrub → an agave rosette whose outer leaves
+dry to ochre, giantscrub → an ocotillo's whips, tumble → a round ball of thin twigs). A twig is a three-sided pyramid
+(4 triangles) where the old one was a capped three-sided cylinder (12): per instance 152 → 88 / 68 / 76, tumbleweed
+452 → 184. Blind A/B, two critics, 29 pairs on SPRINT, CANYON RUN and THE CROSSING (menu, chase slow and fast, telephoto
+close-ups): the new look 18–0 on every pair where vegetation shows, ties where it is sub-pixel (chase at speed, menu).
+Their fixes taken: warmer olive (the teal was the coldest value in the frame), warm-brown shading at the root, a rounder
+tumbleweed (chords across the ball read as planks), olive ocotillo stems (pale ones vanished into the haze).
+
+| SPRINT, frozen at 8 s | old | new |
+|---|---|---|
+| LOW, SwiftShader (medians of 5) | 198.7 ms | 187.5 ms (−11.2) |
+| HIGH, M5 (medians of 7) | 3.87 ms | 3.53 ms (−0.34) |
+| triangles a frame, LOW / HIGH | 785k / 2,247k | 678k / 1,912k |
+| draws | 126 / 205 | same |
+
+(An earlier round, same page: LOW 195.4 → 179.5, HIGH 3.33 → 3.11. The set is 17.8 KB, 7 KB gzipped.)
+
+**VERDANT's trees** (pines in four variants, broadleaf in three, redwoods in two — art/env/sculta/forest.mjs), each with
+hand-made lighter forms: LOW's near form (`_mid`, ~28 triangles a tree) and the far one (`_lo`, 10–16), carried on the
+cluster's geometry (`userData.lods`) so src/lod.ts takes them instead of simplifying, and no refined close-up (it was 16×
+the triangles: a 7-pine grove 9,408). The groves, giants, clutter and trackside trees stand where they stood with the same
+collision (their profiles come from the same tree lists; the same random draws). Full forms: pine 58–68 triangles (old
+84), broadleaf 108–122 (old 84 — knobbly lumps on forked limbs), redwood 72–82 (old 70). `__g.world.setEnvShapes(on)`
+swaps every landform set's shape on the same page (each form awaited; a held game drains no swaps).
+
+Blind A/B, three rounds of two fresh critics, 21 pairs on GREENWAY, TIMBERLINE and RIVERRUN (telephoto views of groves,
+giants and domes; chase slow and fast; menu): round 1 new 10–1 and 6–3; round 2 (redwood as a slim spire, broadleaf lumps
+rounder and overlapping, on the critics' word) lost 2–7 and 2–7 — reverted to round 1's shapes, keeping its other fixes
+(a limb to every side lump, uneven pine tiers, a fourth pine, dome-top trees a third fuller); round 3 new 10–0 and 9–1.
+Ties wherever trees are a few pixels (every chase and menu frame).
+
+| GREENWAY, at rest 650 m off the line (among groves) | old | new |
+|---|---|---|
+| LOW, SwiftShader (medians of 7) | 153.0 ms | 154.2 ms (noise: pairs split 3–4) |
+| HIGH, M5 (medians of 9) | 4.43 ms | 4.30 ms |
+| triangles a frame, LOW / HIGH | 369k / 2,037k | 357k / 1,751k (−14% HIGH) |
+| draws | 97 / 243 | same |
+
+(At the race's own frames the trees are a small part of LOW's frame: TIMBERLINE at 20 s, 102.3 vs 102.5 ms, 320k → 317k
+triangles; HIGH 1.65M → 1.49M.)
+
+**The scatter's bushes** (VERDANT's bush and giantbush, MONSOON's bush, POLAR SHELF's shrub — art/env/sculta/bushes.mjs):
+four knobbly lumps, each three spheres remeshed into one mass and decimated, 88 triangles (old: seven icosahedra passing
+through one another, 140); LOW 28 (old seven octahedra, 56); the near ring at rest draws them as made (it drew the old
+shape refined, ~16×). Scaled and coloured per world as the old ones were. Blind A/B, two critics, 17 pairs (GREENWAY,
+MIST RIVER, FROSTLINE: telephoto, chase slow and fast, menu): 7–0 and 7–0 where bushes show; their note on POLAR SHELF —
+both looks read as snowy boulders. A first try (13–15-face lumps, warm-shifted shade) read as crumpled crystals and was
+not shown to them.
+
+| same page, frozen | old | new |
+|---|---|---|
+| GREENWAY at rest 200 m off, LOW SwiftShader (7) | 167.4 ms | 166.3 ms |
+| FROSTLINE at 8 s, LOW SwiftShader (5) | 163.3 ms | 159.9 ms |
+| MIST RIVER at 8 s, LOW SwiftShader (9) | 212.3 ms | 212.9 ms (noise; pairs split) |
+| GREENWAY / MIST RIVER, HIGH M5 (9 / 7) | 2.65 / 4.42 ms | 2.63 / 4.37 ms |
+| triangles, GREENWAY LOW / HIGH | 409k / 1,835k | 397k / 1,747k |
+| draws | equal | equal |
+
+**MONSOON's crowns** (art/env/sculta/jungle.mjs): the round icosahedra (80 triangles) in the canopy trees' crowns — the
+stands' and the karst towers' caps — are knobbly Sculta lumps of 40, in the same places and sizes (the same random draws).
+Kept as they were: the 20-triangle lumps (undergrowth, ledges, every other crown lump) and the emergents' crown plates.
+Round 1 replaced all of them with 24/12-triangle lumps: HIGH 3.85 → 3.21 ms (MIST RIVER), but the critics split 5–8 — the
+undergrowth read as slate and an emergent's squashed lump hung under the canopy as a dark plank — so it was cut back.
+Round 2, two fresh critics, 18 pairs (MIST RIVER, UNDERSTORY: telephoto, chase slow and fast, menu): 4–2 and 2–3, the
+rest ties (every chase and menu frame) — a tie, kept for its cost.
+
+| same page, frozen | old | new |
+|---|---|---|
+| MIST RIVER at 8 s, LOW SwiftShader (9) | 219.8 ms | 214.8 ms (7 of 9 pairs lower) |
+| MIST RIVER / UNDERSTORY, HIGH M5 (9 / 7) | 4.98 / 6.70 ms | 4.67 / 5.97 ms |
+| triangles, MIST RIVER LOW / HIGH | 766k / 6,091k | 715k / 5,356k |
+| draws | equal | equal |
+
+**ICE CAVE's icicles and crevasses** (the coordinator's weak-GPU profile: two flat-shaded ice sets drawn whole every
+frame, 2,390 icicles and 1,337 crevasses, ~49 ms of a ~248 ms LOW frame on SwiftShader). Now each is drawn only within
+reach of the camera and inside its view cone (src/canyon.ts CulledSet, asked each frame through Canyon.cullProps; all
+within 300 m kept; distance only when the camera is over 150 m up). Reach: icicles 10 km (at 4 km the far ones down a long
+hall still showed as specks — 318 pixels differed), crevasses 8 km. Same frozen frame, culling on vs off: 0 pixels differ
+by more than 12 (chase slow and fast, two views beside the line).
+
+| ICE CAVE at 8 s, same page | all drawn | culled |
+|---|---|---|
+| LOW, SwiftShader (7) | 237.4 ms | 207.6 ms (−13%; every pair lower) |
+| HIGH, M5 (7) | 3.52 ms | 3.45 ms |
+| triangles, LOW / HIGH | 682k / 1,723k | 547k / 1,353k |
+| draws | 120 / 166 | same |
+
+**MONSOON's canopy** (the coordinator's profile: 2,000 crowns × 204 vertices drawn every frame on LOW, the ~70% behind
+and beside the camera too). World.cullCanopy packs the crowns the camera can see — wrapped place within the field's reach
+and inside the view cone, all within 300 m; distance only over 150 m up — to the front each frame, with their placement
+texels (an instanced index, aCanI, instead of gl_InstanceID). Not a shadow caster. Same frozen frame, culled vs all drawn:
+0 pixels differ by more than 12 on MIST RIVER, THUNDERHEAD, FLASH FLOOD (its water mirror) and LOST CITY (chase slow and
+fast, views beside the line).
+
+| at 8 s, same page | all drawn | culled |
+|---|---|---|
+| THUNDERHEAD, LOW SwiftShader (7) | 233.3 ms | 215.6 ms (every pair lower) |
+| FLASH FLOOD, LOW SwiftShader (7) | 347.7 ms | 335.4 ms |
+| THUNDERHEAD, HIGH M5 (7) | 5.28 ms | 4.93 ms |
+| triangles, THUNDERHEAD LOW / HIGH | 1,027k / 4,229k | 941k / 4,051k |
+| draws | equal | equal |

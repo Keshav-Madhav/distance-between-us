@@ -5,6 +5,7 @@
 // The `aCrev` attribute is the material mask here: 0 granite, 0.5 bark, 1 foliage (the shader colours
 // by it and sways the foliage in the wind).
 import * as THREE from 'three'
+import { ENV_ON, envProp, type EnvProp } from './envmodels'
 
 export type ForestKind = 'mesa' | 'butte' | 'spire'
 type Profile = (th: number, t: number) => number
@@ -36,6 +37,17 @@ export class Mesh {
       this.mask.push(m)
     }
   }
+  /** A Sculta prop's triangles (src/envmodels.ts), moved to (x, y, z), scaled and turned like add(); its material keys
+   *  give the mask (bark, leaf — anything else is foliage). */
+  addProp(p: EnvProp, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0): void {
+    const c = Math.cos(ry), s = Math.sin(ry), P = p.pos
+    const mk = p.mats.map((m) => (m === 'bark' || m === 'wood' ? BARK : m === 'rock' ? ROCK : LEAF))
+    for (let i = 0; i < P.length / 3; i++) {
+      const lx = P[i * 3] * sx, lz = P[i * 3 + 2] * sz
+      this.pos.push(x + lx * c - lz * s, y + P[i * 3 + 1] * sy, z + lx * s + lz * c)
+      this.mask.push(mk[p.mat[Math.floor(i / 3)]])
+    }
+  }
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3))
@@ -55,9 +67,25 @@ export class Mesh {
 
 export interface Tree { x: number; z: number; h: number; r: number; kind: 'pine' | 'leaf' | 'red' }
 
-/** One tree into the mesh, base at y0 (its own height h, canopy radius r). */
-export function tree(M: Mesh, t: Tree, y0: number, rnd: () => number): void {
+/** The Sculta trees (art/env/sculta/forest.mjs), per kind: each variant's full form and its two lighter ones. */
+const SCULPTED: Record<Tree['kind'], string[]> = { pine: ['pine_a', 'pine_b', 'pine_c', 'pine_d'], leaf: ['broad_a', 'broad_b', 'broad_c'], red: ['red_a', 'red_b'] }
+/** A tree's lighter forms, built beside its full one (groves and giants: LOW's near form and the far one — src/lod.ts takes
+ *  them instead of simplifying). */
+export interface TreeLods { mid: Mesh; lo: Mesh }
+/** Whether the Sculta trees are here and wanted (`env`: the caller's say, for same-page A/Bs). */
+export const sculptedTrees = (env = ENV_ON.on): boolean => env && !!envProp('pine_a') && !!envProp('broad_a') && !!envProp('red_a')
+
+/** One tree into the mesh, base at y0 (its own height h, canopy radius r). `env`: the Sculta tree (a variant chosen by
+ *  where it stands; the same random draws as the old shapes, so whatever is placed after it lands where it did). */
+export function tree(M: Mesh, t: Tree, y0: number, rnd: () => number, env = false, lods?: TreeLods): void {
   const rot = rnd() * 6.28
+  if (env) {
+    if (t.kind === 'leaf') for (let k = 0; k < 3; k++) rnd()
+    const vs = SCULPTED[t.kind], v = vs[Math.floor(Math.abs(Math.sin(t.x * 127.1 + t.z * 311.7) * 43758.5453) % 1 * vs.length)]
+    M.addProp(envProp(v)!, t.x, y0, t.z, t.r, t.h, t.r, rot)
+    if (lods) { lods.mid.addProp(envProp(v + '_mid')!, t.x, y0, t.z, t.r, t.h, t.r, rot); lods.lo.addProp(envProp(v + '_lo')!, t.x, y0, t.z, t.r, t.h, t.r, rot) }
+    return
+  }
   if (t.kind === 'leaf') {
     // Broadleaf: a trunk, then a lumpy crown of three blobs.
     M.add(new THREE.CylinderGeometry(0.08, 0.12, 1, 6), BARK, t.x, y0 + t.h * 0.25, t.z, t.r, t.h * 0.5, t.r)
@@ -112,7 +140,7 @@ export type PartsProfile = Profile & { parts?: Part[]; tree?: boolean }
 export function withParts(prof: Profile, parts: Part[], tree = false): PartsProfile { return Object.assign(prof, { parts, tree }) }
 
 /** Granite domes (a lathe), crowned with a few trees; v1 a long ridge; v2 a half dome (one sheer face). */
-function dome(seed: number, v: number) {
+function dome(seed: number, v: number, env: boolean) {
   const r = rng(seed)
   const M = new Mesh()
   const elong = [1, 1.6, 1][v]
@@ -151,13 +179,25 @@ function dome(seed: number, v: number) {
     if (v === 2 && Math.cos(th - 1) > 0) continue
     const t = 0.55 + r() * 0.4
     const rad = prof(th, t) * 0.9
-    tree(M, { x: Math.cos(th) * rad * (v === 1 ? 1 : 1), z: Math.sin(th) * rad, h: 0.22 + r() * 0.12, r: 0.06 + r() * 0.04, kind: r() < 0.7 ? 'pine' : 'leaf' }, FOOT + (1 - FOOT) * t - 0.02, r)
+    // (The Sculta trees a third fuller here: slimmer than the old cones, they were lost on a dome's skyline — critics,
+    //  round 1. Only the look: a dome collides as its lathe.)
+    const tr: Tree = { x: Math.cos(th) * rad * (v === 1 ? 1 : 1), z: Math.sin(th) * rad, h: 0.22 + r() * 0.12, r: 0.06 + r() * 0.04, kind: r() < 0.7 ? 'pine' : 'leaf' }
+    if (env) tr.r *= 1.3
+    tree(M, tr, FOOT + (1 - FOOT) * t - 0.02, r, env)
   }
   return { geo: M.geometry(), prof }
 }
 
+/** A tree cluster's geometry; with the Sculta trees, its lighter forms ride along (src/lod.ts reads geo.userData.lods:
+ *  LOW's near form, the far one, and no refined close-up — the trees are drawn as made). */
+function clusterGeometry(M: Mesh, L: TreeLods | undefined): THREE.BufferGeometry {
+  const g = M.geometry()
+  if (L) g.userData.lods = { mid: L.mid.geometry(), lo: L.lo.geometry(), noRefine: true }
+  return g
+}
+
 /** Groves: a cluster of trees (v0 pines, v1 broadleaf, v2 mixed and dense). */
-function grove(seed: number, v: number) {
+function grove(seed: number, v: number, env: boolean) {
   const r = rng(seed)
   const M = new Mesh()
   const trees: Tree[] = []
@@ -168,23 +208,27 @@ function grove(seed: number, v: number) {
     const h = (k === 0 ? 1 : 0.55 + r() * 0.4)
     trees.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, h, r: kind === 'leaf' ? 0.45 + r() * 0.2 : 0.32 + r() * 0.12, kind })
   }
-  for (const t of trees) tree(M, t, FOOT, r)
-  return { geo: M.geometry(), prof: treeProfile(trees, FOOT) }
+  const L = env ? { mid: new Mesh(), lo: new Mesh() } : undefined
+  for (const t of trees) tree(M, t, FOOT, r, env, L)
+  return { geo: clusterGeometry(M, L), prof: treeProfile(trees, FOOT) }
 }
 
 /** Giants: a lone redwood (v0), twin redwoods (v1), a giant broadleaf (v2). */
-function giant(seed: number, v: number) {
+function giant(seed: number, v: number, env: boolean) {
   const r = rng(seed)
   const M = new Mesh()
   const trees: Tree[] = v === 0 ? [{ x: 0, z: 0, h: 1, r: 0.9, kind: 'red' }]
     : v === 1 ? [{ x: -0.5, z: 0.1, h: 1, r: 0.8, kind: 'red' }, { x: 0.55, z: -0.15, h: 0.82, r: 0.7, kind: 'red' }]
       : [{ x: 0, z: 0, h: 0.75, r: 2.2, kind: 'leaf' }]
-  for (const t of trees) tree(M, t, FOOT, r)
-  return { geo: M.geometry(), prof: treeProfile(trees, FOOT) }
+  const L = env ? { mid: new Mesh(), lo: new Mesh() } : undefined
+  for (const t of trees) tree(M, t, FOOT, r, env, L)
+  return { geo: clusterGeometry(M, L), prof: treeProfile(trees, FOOT) }
 }
 
-export function forestGeometry(kind: ForestKind, seed: number, v: number): { geo: THREE.BufferGeometry; prof: Profile } {
-  if (kind === 'mesa') return dome(seed, v)
-  if (kind === 'butte') return grove(seed, v)
-  return giant(seed, v)
+/** `env`: built with the Sculta trees (when their set loaded) — false, the old primitives. */
+export function forestGeometry(kind: ForestKind, seed: number, v: number, env = ENV_ON.on): { geo: THREE.BufferGeometry; prof: Profile } {
+  const e = sculptedTrees(env)
+  if (kind === 'mesa') return dome(seed, v, e)
+  if (kind === 'butte') return grove(seed, v, e)
+  return giant(seed, v, e)
 }
