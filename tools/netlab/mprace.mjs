@@ -27,6 +27,8 @@ const BASE = process.env.BASE ?? `http://localhost:${port}`
 await Promise.all([A.goto(`${BASE}/?course=${course}&q=low${RELAY}`), B.goto(`${BASE}/?course=${course}&q=low${RELAY}`)])
 await Promise.all([A.waitForFunction('window.__g && window.__g.ready', null, { timeout: 240000 }), B.waitForFunction('window.__g && window.__g.ready', null, { timeout: 240000 })])
 console.log(T(), 'both menus up')
+// (THROTTLE_B=4: the guest's CPU 4× slower — a weak machine in the party.)
+if (process.env.THROTTLE_B) { const cdp = await B.context().newCDPSession(B); await cdp.send('Emulation.setCPUThrottlingRate', { rate: +process.env.THROTTLE_B }); console.log(T(), 'B throttled ×' + process.env.THROTTLE_B) }
 await A.waitForFunction('window.__dbuParty && window.__dbuParty.finder && window.__dbuParty.finder.up() > 0', null, { timeout: 30000 })
 await A.click('#pt-btn'); await A.waitForTimeout(300)
 await A.click('#pt-drawer [data-h]')
@@ -52,11 +54,11 @@ await Promise.all([A, B].map((p) => p.evaluate(`${G()}.autopilot(true)`)))
 if (process.env.HOLD_A) { await A.evaluate(`${G()}.autopilot(false)`); setTimeout(() => { A.evaluate(`${G()}.autopilot(true)`).catch(() => {}) }, +process.env.HOLD_A * 1000) }
 for (let k = 0; k < 3; k++) {
   await A.waitForTimeout(4000)
-  const s = await Promise.all([A, B].map((p) => p.evaluate(`(() => { const g = ${G()}, R = g.raceObj(); const me = R.racers[0]; const other = R.racers.find((r) => r.pilot); return { hull: me.p.hull, t: R.clock, me: [me.p.pos.x, me.p.pos.z, me.p.speed], other: other ? [other.p.pos.x, other.p.pos.z] : null, place: me.place } })()`)))
+  const s = await Promise.all([A, B].map((p) => p.evaluate(`(() => { const g = ${G()}, R = g.raceObj(); const me = R.racers[0]; const other = R.racers.find((r) => r.pilot); return { lag: (g.party().now() - g.netObj().goAt) / 1000 - R.clock, hull: me.p.hull, t: R.clock, me: [me.p.pos.x, me.p.pos.z, me.p.speed], other: other ? [other.p.pos.x, other.p.pos.z] : null, place: me.place } })()`)))
   // Each one's view of the other vs where the other says it is (same race time, roughly).
   const dAB = s[0].other ? Math.hypot(s[0].other[0] - s[1].me[0], s[0].other[1] - s[1].me[1]) : -1
   const dBA = s[1].other ? Math.hypot(s[1].other[0] - s[0].me[0], s[1].other[1] - s[0].me[1]) : -1
-  console.log(T(), `t=${s[0].t.toFixed(1)}/${s[1].t.toFixed(1)} speeds ${(s[0].me[2] / 340).toFixed(2)}/${(s[1].me[2] / 340).toFixed(2)} Mach  A's view of B off by ${dAB.toFixed(0)} m, B's view of A off by ${dBA.toFixed(0)} m  places ${s[0].place}/${s[1].place}  hull ${s[0].hull.toFixed(0)}/${s[1].hull.toFixed(0)}`)
+  console.log(T(), `t=${s[0].t.toFixed(1)}/${s[1].t.toFixed(1)} speeds ${(s[0].me[2] / 340).toFixed(2)}/${(s[1].me[2] / 340).toFixed(2)} Mach  A's view of B off by ${dAB.toFixed(0)} m, B's view of A off by ${dBA.toFixed(0)} m  places ${s[0].place}/${s[1].place}  clock behind party ${s[0].lag.toFixed(2)}/${s[1].lag.toFixed(2)} s  hull ${s[0].hull.toFixed(0)}/${s[1].hull.toFixed(0)}`)
 }
 if (process.env.TAGS) for (const [n, p] of [['A', A], ['B', B]]) console.log(T(), n, 'tags:', await p.evaluate(`(() => { const f = [...document.querySelectorAll('iframe')].find((x) => x.style.opacity === '1'); const d = f ? f.contentDocument : document; const g = (f ? f.contentWindow : window).__g, R = g.raceObj(), cam = g.camera ?? null; return [...d.querySelectorAll('#tags .tag')].filter((t) => t.classList.contains('pilot') || t.dataset.n).map((t) => t.dataset.n + '[' + t.className + '] ' + t.style.display + ' op ' + t.style.opacity).join(' | ') + ' || pilots: ' + R.racers.filter((r) => r.pilot).map((r) => r.name + ' d=' + (cam ? r.p.pos.distanceTo(cam.position).toFixed(0) : '?')).join(',') })()`))
 await A.screenshot({ path: '/private/tmp/claude-502/s/927248722214/scratchpad/mp/mp-A-race.png' })

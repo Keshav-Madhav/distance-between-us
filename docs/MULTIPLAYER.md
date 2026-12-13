@@ -89,7 +89,9 @@ together with zero setup: no codes, no installs.
 ## Open (in order)
 1. (Done 2026-12-13 evening: finished first → the finish camera on friends still racing, TAB the next; joined late
    → WATCH THE RACE (`tools/netlab/mpwatch.mjs`), on the grid for the next one.) Left: a free camera, chase-cam view.
-2. A slow machine falls behind the party clock (≤ 40 steps a frame): its race runs late (seen once under heavy load).
+2. A slow machine and the party clock: tested 2026-12-13 (`THROTTLE_B=4|8 mprace.mjs`): at 4× CPU the guest's race
+   clock trails the party's by 0.02 s, views 1–35 m apart; at 8× it starts 0.21 s behind (views ~180 m apart at Mach 6)
+   and is back to 0.03 s / 10–40 m within 4 s. Watch for it only on real very weak machines.
 3. The UI critic's round-2 leftovers: fade a friend's ship when it sits between the camera and you (and a plate under
    the bottom-left HUD), lift a friend's tag off your own ship, a guest-status chip for the host on results, the
    course card's "▾ MORE" clip, R's wording in the dogfight.
