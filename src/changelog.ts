@@ -6,6 +6,16 @@ export interface ChangeEntry { date: string; title: string; items: string[] }
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    date: '2026-12-14',
+    title: 'A flight HUD, and party fixes',
+    items: [
+      'Flying now has a flight HUD: a pitch ladder that rolls with you, a bank scale, your heading, where you\u2019re really going, and an altitude tape with the minimum height marked (MIN ALT under it). SETTINGS → FLIGHT HUD turns it off.',
+      'END PARTY ends the party for everyone; leaving no longer leaves you hosting one of your own.',
+      'A browser that can\u2019t draw 3D now says so, instead of a white screen.',
+      'MONSOON\u2019s day courses under their own darker, greener sky.',
+    ],
+  },
+  {
     date: '2026-12-13',
     title: 'LAN party: race your friends on the same Wi-Fi',
     items: [

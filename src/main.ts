@@ -78,6 +78,7 @@ import { CityMirror } from './cityreflect'
 import { DEFAULT_RULES, getParty, type Lobby, type Party } from './net/party'
 import { NetTrack, packCraft, packSys, PK_CRAFT, PK_SYS, readCraft, readSys, SNAP_BYTES } from './net/remote'
 import { partyColor, PartyUI } from './partyui'
+import { FlightHud } from './flighthud'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -1858,7 +1859,9 @@ let watchEl: HTMLElement | null = null
 /** Graphics settings (the Esc panel). */
 // (Declared up here: restoring saved settings at boot runs their handlers before the HUNT code below.)
 let invertPitch = false
-const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cloud: true, calm: false }
+const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cloud: true, calm: false, fhud: true }
+/** The flight HUD (pitch ladder, bank, altitude): made the first time a flight mode draws it (src/flighthud.ts). */
+let fhud: FlightHud | null = null
 let crashBreak = 0
 const rivalVoices: import('./audio').RivalVoice[] = []
 const camRight = new THREE.Vector3()
@@ -6610,6 +6613,7 @@ const applyGraphics = () => {
   settings.calm = $<HTMLInputElement>('#g-calm').checked
   settings.cloud = $<HTMLInputElement>('#g-cloud').checked
   settings.map = $<HTMLInputElement>('#g-map').checked
+  settings.fhud = $<HTMLInputElement>('#g-fhud').checked
   settings.fps = $<HTMLSelectElement>('#g-fps').value as typeof settings.fps
   world.setDrawDistance(settings.dist * 1000)
   fx.smoke.density = Math.min(TIERS[tier].density, settings.part)
@@ -6634,10 +6638,11 @@ try {
     if (typeof saved.calm === 'boolean') $<HTMLInputElement>('#g-calm').checked = saved.calm
     $<HTMLInputElement>('#g-cloud').checked = saved.cloud
     $<HTMLInputElement>('#g-map').checked = saved.map
+    if (typeof saved.fhud === 'boolean') $<HTMLInputElement>('#g-fhud').checked = saved.fhud
     if (saved.fps) $<HTMLSelectElement>('#g-fps').value = saved.fps
   }
 } catch { /* fresh */ }
-for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-calm', '#g-cloud', '#g-map']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
+for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-calm', '#g-cloud', '#g-map', '#g-fhud']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
 applyGraphics()
 // STEERING ASSIST changes the physics (grip, self-align, countersteer): saved, applied at boot, and the menu
 // shows the value in use (Firefox restored the menu's last pick on reload while the craft kept MEDIUM).
@@ -8522,6 +8527,9 @@ function frame(now: number): void {
   }
   const play = mode !== 'title'
   const cine = mode === 'race' && spectate && race.racers[0].finished
+  // The flight HUD: flying anywhere but the star system (no horizon there), not behind a menu.
+  if (settings.fhud && flyingCam() && !(mode === 'free' && IN_SYSTEM) && !overlay && !player.dead && !cine) (fhud ??= new FlightHud()).draw({ cam: camera, fwd: flight.fwd, right: flight.right, up: flight.up, vel: flight.vel, agl: flight.agl, fpm: true, heading: mode !== 'race' })
+  else fhud?.hide()
   if ((watchTick += realDt) > 0.2 || (!cine && watchShown)) { watchTick = 0; watchLine() }
   // (Not while caught: the word on the flash faded with it to a third — the critics.)
   hud.style.opacity = cine && !document.body.classList.contains('buried') ? '0.3' : ''
@@ -9232,7 +9240,9 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     }
     // The aim ring: where the keys are taking the nose.
     place($('#aimring'), tmp2.copy(flight.pos).addScaledVector(flight.aim, 600))
-    if (flight.vel.lengthSq() > 1) place($('#velmark'), tmp2.copy(flight.vel).normalize().multiplyScalar(600).add(flight.pos))
+    // (The flight HUD draws its own flight-path marker: the cross off while it shows.)
+    if (flight.vel.lengthSq() > 1 && !settings.fhud) place($('#velmark'), tmp2.copy(flight.vel).normalize().multiplyScalar(600).add(flight.pos))
+    else if (settings.fhud) $('#velmark').style.display = 'none'
     const nr = rings.items[rings.next]
     const gmEl = $('#gmark')
     if (nr) {
