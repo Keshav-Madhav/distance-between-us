@@ -1578,6 +1578,9 @@ export class Course {
   private pyIdx: Int32Array | null = null
   private pyMeshes: THREE.InstancedMesh[] = []
   private pyWin = [-1, -1]
+  /** CINDER's edge posts, kept whole and drawn in a window round you (cullTo): all 4,118, drawn uncull every frame, were
+   *  76 ms of LOW's ~210 ms frame on SwiftShader — the course's whole cost on the other worlds is 5–11 ms. */
+  private mk: { mesh: THREE.InstancedMesh; all: Float32Array; col: Float32Array; idx: Int32Array; win: [number, number] } | null = null
   private readonly towerLights!: THREE.InstancedMesh
   private readonly curtain!: THREE.Mesh
   private readonly curtainMat!: THREE.ShaderMaterial
@@ -2003,6 +2006,9 @@ export class Course {
       }
       q.identity()
       mk.count = mi; mk.frustumCulled = false; this.group.add(mk)
+      const idx = new Int32Array(mi)
+      { let k = 0; for (let i = 0; i < n; i += every) { idx[k++] = i; idx[k++] = i } }
+      this.mk = { mesh: mk, all: Float32Array.from((mk.instanceMatrix.array as Float32Array).subarray(0, mi * 16)), col: Float32Array.from((mk.instanceColor!.array as Float32Array).subarray(0, mi * 3)), idx, win: [-1, -1] }
       // And a glowing line along each edge on the ground: at racing height the edges are 330 m off to the
       // sides and only show far ahead, near the horizon — lines converging there read; posts were dots.
       for (const side of [-1, 1]) {
@@ -2361,6 +2367,7 @@ export class Course {
   private pyCol: Float32Array | null = null
   /** Draw the pylons from 2 km behind course index `i` to 8 km ahead of it (and the map's window: it shows less). */
   cullTo(i: number): void {
+    this.cullPosts(i)
     const A = this.pyAll, I = this.pyIdx
     if (!A || !I) return
     const lo = i - 50, hi = i + 200
@@ -2379,6 +2386,25 @@ export class Course {
       im.count = b - a
       im.visible = b > a && !this.pyHidden()
     }
+  }
+
+  /** CINDER's posts from 2 km behind to 8 km ahead (the pylons' window; past it the haze has them, and the glowing edge
+   *  lines carry the route to the horizon). Rewritten only when the window gains or loses a post. */
+  private cullPosts(i: number): void {
+    const P = this.mk
+    if (!P) return
+    const lo = i - 50, hi = i + 200, I = P.idx
+    let a = 0
+    while (a < I.length && I[a] < lo) a++
+    let b = a
+    while (b < I.length && I[b] <= hi) b++
+    if (a === P.win[0] && b === P.win[1]) return
+    P.win[0] = a; P.win[1] = b
+    const im = P.mesh
+    ;(im.instanceMatrix.array as Float32Array).set(P.all.subarray(a * 16, b * 16), 0)
+    im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, (b - a) * 16); im.instanceMatrix.needsUpdate = true
+    if (im.instanceColor) { (im.instanceColor.array as Float32Array).set(P.col.subarray(a * 3, b * 3), 0); im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, (b - a) * 3); im.instanceColor.needsUpdate = true }
+    im.count = b - a
   }
 
   /** `cam`: the camera — a gate's crossbar and tower lights dimmed as you pass under them (HDR, in the bloom, they
