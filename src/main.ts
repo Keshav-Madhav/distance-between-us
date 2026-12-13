@@ -4048,7 +4048,7 @@ sliderVals()
 }
 $('#p-close').onclick = () => { $('#pause').classList.add('hide'); setTimeout(() => { if ($('#pause').classList.contains('hide')) $('#pause').classList.remove('from-title') }, 320) }
 $('#p-resume').onclick = () => setPaused(false)
-$('#p-restart').onclick = () => { setPaused(false); if (mode === 'hunt') startHunt(); else if (mode === 'free') { if (IN_SYSTEM) startSystem(); else startFree() } else startRace() }
+$('#p-restart').onclick = () => { setPaused(false); if (party?.lobby) { if (party.role === 'host') netHostStart(course.def.id); return } if (mode === 'hunt') startHunt(); else if (mode === 'free') { if (IN_SYSTEM) startSystem(); else startFree() } else startRace() }
 $('#p-menu').onclick = () => toTitle()
 $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!paused) }
 $('#b-again').onclick = () => { if (party?.lobby) { if (party.role === 'host') netHostStart(course.def.id) } else if (mode === 'hunt') startHunt(); else startRace() }
@@ -9405,6 +9405,8 @@ const myName = (() => {
 })()
 /** Each racer as it was before a party race borrowed it (name, colour, AI, ship, paint). */
 const netOrig = new Map<Racer, { name: string; color: number; ai: boolean; model: number; paint: Paint }>()
+/** Host: the last party race's players in finishing order (the next grid reverses it). */
+let netLastOrder: string[] = []
 let netStarted = -1, netLoadedFor = -1, netSendN = 0, netLoadingSince = 0, netWasIn = false
 const fieldOf = (id: string) => COURSES.find((c) => c.id === id)?.racers ?? 10
 const lobbyMode = (): Lobby['mode'] => (menuMode === 'race' ? (subMode === 'duel' ? 'duel' : 'race') : menuMode)
@@ -9434,8 +9436,12 @@ function netMenuStart(): void {
 /** Host: line everyone up for a race on this course. */
 function netHostStart(courseId: string): void {
   const P = party!, L = P.lobby!
+  if (net && mode === 'race') netLastOrder = [...race.racers].sort((a, b) => a.place - b.place).map((r) => (r === race.racers[0] ? P.id : r.pilot ?? '')).filter(Boolean)
   const field = fieldOf(courseId)
-  const humans = L.members.map((m) => m.id).slice(0, 64)
+  // (Grid order: the last race's finishers reversed — the winner starts at the back; newcomers at the front.)
+  const prev = netLastOrder.filter((id) => L.members.some((m) => m.id === id))
+  const fresh = L.members.map((m) => m.id).filter((id) => !prev.includes(id))
+  const humans = [...fresh, ...prev.reverse()].slice(0, 64)
   const duel = lobbyMode() === 'duel', free = lobbyMode() === 'free'
   const room = Math.max(0, field - humans.length)
   const aiN = duel || free ? 0 : Math.min(room, L.rules.ai < 0 ? room : L.rules.ai)

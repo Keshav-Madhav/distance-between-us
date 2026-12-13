@@ -28,17 +28,26 @@ together with zero setup: no codes, no installs.
   slots for players; on a guest the host's AI become puppets too), `netSend`/`netRecv`, frame loop on the party clock.
 - `src/partyui.ts` — the menu UI.
 
-## Proven (tools/netlab)
+## Proven (tools/netlab; ?relay=dev = the dev server's own relay, REAL=1 for the public ones)
 - `lab2.mjs` — transport: found 0.3 s after HOST, join 0.8 s, 0.6 ms RTT, direct UDP, 100/100 states.
-- `mprace.mjs` (`FINISH=1`) — two browsers: card → join → rules → START → GO skew 0.000 s → race (each sees the other
-  within 0–36 m at Mach 6) → identical results → host's RACE AGAIN → race 2.
+- `mprace.mjs` (`FINISH=1`, `LEAVE=1`) — two browsers: card → join → rules → START → GO skew 0.000 s → race → identical
+  results → host's RACE AGAIN → race 2; the host closing its tab → the guest back on the menu in ~8 s.
+- `mpn.mjs` (`N=3`, `DUEL=1`) — three players + AI fill, guest↔guest through the host's batched relay (0–3 m);
+  a 2-player duel.
+- `mpfree.mjs` — FREE ROAM together: two flying their own ways agree on their distance (620/619 m, 997/998 m).
+- `bots.html` + `mpload.mjs` (`N=24`) — 24 bot guests in formation in view: all live; host frame 3.05 ms vs 2.4–3.0
+  alone (HIGH, 1280×720), ~14 draws a ship.
+
+## Done since the first cut
+- Crashes and broken spires shared; leavers removed; host lost → guests told (heartbeat: 6 s racing, 75 s lobby).
+- Late joiners wait for the next race. FREE ROAM together (absolute world places, friend markers at the screen edge).
+- DUEL (two players, no AI). Parties past the course's grid (Race.addRacer, ensureField, pools for +64).
+- Batched, distance-rated relay. Grid order: last race reversed. Party-safe RESTART; guests' results wait for the host.
 
 ## Open (in order)
-1. Players leaving mid-race (puppet removed), the host leaving (guests told, back to menu), stale links (3 s silent).
-2. Crash events for puppets (the tear, debris) over `ctl`; respawn/back-to-gate teleports are already snapped.
-3. Late joiners: wait in the lobby (or spectate) while a race runs.
-4. Duel (2 players, no AI), Free roam together (puppets in free mode), Hunt together (co-op waves; host runs enemies).
-5. More players than the course's field (10/20): add racers at runtime (craft pool, LOD), interest management (far
-   racers at a lower rate, batched relays), a 32/64-player soak with fake peers.
-6. ORBIT/air races (Race.stepAir has no puppet path yet) — party races there are blocked until then.
-7. Polish: grid order by last results (winner starts last), a "lost connection" tag, party chat/emotes, host migration.
+1. HUNT together — a design call for the user: shared waves (host runs enemies, they chase the nearest player),
+   own waves in one sky (enemies replicated, shoot down a friend's attackers), or a score race.
+2. Spectating a running race (late joiners, finished players' free camera on friends).
+3. ORBIT/air races (Race.stepAir has no puppet path) — party races there are held back with a notice.
+4. Puppets at a lower LOD past ~300 m (draw calls at 64 players); a 64-bot soak on a weak GPU profile.
+5. Polish: a "lost connection" tag on a silent puppet, party emotes, host migration, an invite link for other networks.
