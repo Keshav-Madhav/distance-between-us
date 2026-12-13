@@ -26,14 +26,14 @@ const LAND_CACHE = new Map<string, ReturnType<typeof landGeometryRaw>>()
 const landGeometry = (kind: 'mesa' | 'butte' | 'spire', seed: number, v: number) => {
   const k = kind + seed + ':' + v
   let g = LAND_CACHE.get(k)
-  if (!g) LAND_CACHE.set(k, (g = landGeometryRaw(kind, seed, v)))
+  if (!g) { LAND_CACHE.set(k, (g = landGeometryRaw(kind, seed, v))); g.geo.name ||= `${BIOME}:${kind}${v}` }
   return g
 }
 const MESA_CACHE = new Map<string, ReturnType<typeof mesaGeometry>>()
 const mesaCached = (kind: Kind, seed: number, v: number) => {
   const k = kind + seed + ':' + v
   let g = MESA_CACHE.get(k)
-  if (!g) MESA_CACHE.set(k, (g = mesaGeometry(kind, seed, v)))
+  if (!g) { MESA_CACHE.set(k, (g = mesaGeometry(kind, seed, v))); g.geo.name = `mesa:${kind}${v}` }
   return g
 }
 /**
@@ -4027,6 +4027,7 @@ export class World {
       this.group.add(mesh)
     }
     this.pebbles = pebbles(1800, 1500)
+    this.pebbles.name = 'pebbles'
     this.group.add(this.pebbles)
     // The map's own ground (main.ts renderMap: layer 1 only): one 10 km grid at 80 m round the map's centre. (It drew
     // the view's rings — the 12.5 m one's 66k vertices among them — every other frame for a 212 × 322 px panel.)
@@ -4041,7 +4042,7 @@ export class World {
     this.group.add(this.deck)
     // CLOUD FOREST's sea in MONSOON's open world (its other pages: FREE ROAM, HUNT — main.ts shows it near the region).
     if (CF_FREE) { this.cfSea = cfCloudSea((this.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff as { value: THREE.Vector2 }, this.ground.uDetail); this.cfSea.visible = false; this.group.add(this.cfSea) }
-    if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.group.add(this.canopy) }
+    if (BIOME === 'jungle') { this.canopy = canopy(2000, 4400, this.ground, AUR_T); this.canopy.name = 'canopy'; this.group.add(this.canopy) }
     // YAKOU: the city stands instead of the painted ranges and the pebbles.
     if (this.cityTrain) this.group.add(this.cityTrain.group)
     if (this.city) { this.group.add(this.city.group); this.hills.visible = false; this.pebbles.visible = false }
@@ -4184,6 +4185,7 @@ export class World {
       }
       const bg = bGeo.toNonIndexed()
       bg.computeVertexNormals()
+      bg.name = 'boulder'
       const bMat = new THREE.MeshStandardMaterial({ color: 0x8a3a1c, roughness: 0.95, flatShading: true })
       patchStandard(bMat, { strata: true, shadow: true, detail: true })
       patchLodDither(bMat)

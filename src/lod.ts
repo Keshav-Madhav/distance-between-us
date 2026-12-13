@@ -219,6 +219,8 @@ export class LodPair {
   constructor(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number, noRefine = false) {
     this.src = geo
     pairs.push(this)
+    // (Named after its shape, for the tools' triangle counts by owner.)
+    this.node.name = geo.name
     const n = Math.max(1, capacity)
     const make = (g: THREE.BufferGeometry, keep: THREE.InstancedBufferAttribute) => {
       g.setAttribute('aKeep', keep)
