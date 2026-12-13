@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, LC_FREE, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -950,11 +950,14 @@ float biBubbles(vec2 p, vec2 slope, float fp, int layers) {
 }
 `
 const CITY_GROUND_MATS: THREE.ShaderMaterial[] = []
+/** Every ground material (terrainMaterial): World.setFreeOff switches them together. */
+const GROUND_MATS: THREE.ShaderMaterial[] = []
 
 function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 }, drop: number, mode = 0, ultra = false, skirt = false, plain = false): THREE.ShaderMaterial {
   const defines: Record<string, number> = mode ? (ultra ? { LAND_MODE: mode, ULTRA: 1 } : { LAND_MODE: mode }) : {}
   if (skirt) defines.SKIRT = 1
   if (plain) defines.FARPLAIN = 1
+  if (CF_FREE || LC_FREE) defines.FREE_OFF = 1
   const mat = new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
@@ -1601,7 +1604,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           alb = mix(alb, basin, suIn);
         }
         #endif
-        #if defined(CFOREST) || defined(CF_FREE)
+        #if defined(CFOREST) || (defined(CF_FREE) && !defined(FREE_OFF))
         // CLOUD FOREST: up in the cloud the litter gives way to moss; past the treeline (the cloud's top) the ridge is high
         // moor — tawny tussock, cushions of moss, grey rock where it is steep. (Jungle mud on a summit ridge over the
         // cloud sea read as a car park.) Before the racing line's wear, so the worn line runs over it (after it, the moss
@@ -2775,6 +2778,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   })
   // (YAKOU's street: switched to its LOW build with the rest of the ground — World.setTerrainLow.)
   if (CITY) CITY_GROUND_MATS.push(mat)
+  GROUND_MATS.push(mat)
   return mat
 }
 
@@ -4678,6 +4682,12 @@ export class World {
   /** LOW: the middle terrain ring at a quarter of its triangles. */
   /** The ground's fine layers: 1 all, 0.5 MEDIUM's, 0 LOW's (a uniform: nothing recompiles). */
   setGroundDetail(v: number): void { this.ground.uDetail.value = v }
+  /** MONSOON's ground with the open world's CLOUD FOREST and LOST CITY code compiled out (FREE_OFF) while neither place is on —
+   *  a race, the menu. (Gated by their uniforms alone, a weak GPU paid for both everywhere: ~8–10 ms of FLASH FLOOD's 170
+   *  ms frame on LOW, SwiftShader.) A define, so switching recompiles the ground: once, as a mode starts. */
+  setFreeOff(off: boolean): void {
+    for (const m of GROUND_MATS) if (off !== !!m.defines.FREE_OFF) { if (off) m.defines.FREE_OFF = 1; else delete m.defines.FREE_OFF; m.needsUpdate = true }
+  }
   /** The rings' block culling (blockCull) on or off: the same-page A/B. */
   setRingCull(on: boolean): void { RING_CULL.on = on }
   setTerrainLow(low: boolean): void {

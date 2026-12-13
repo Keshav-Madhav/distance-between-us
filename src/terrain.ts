@@ -536,7 +536,12 @@ export const CFR = { on: false }
  *  its last 3 km), × uCfFree. */
 const CF_FREE_FNS = `#ifndef CF_FREE_FNS
 #define CF_FREE_FNS
+#ifdef FREE_OFF
+// (FREE_OFF: the ground while the open world's places are off — World.setFreeOff: their code folds away.)
+const float uCfFree = 0.0;
+#else
 uniform float uCfFree;
+#endif
 vec2 cfLocalG(vec2 p) {
   vec2 o = vec2(${(96000 - 30000).toFixed(1)}, ${(-12000 - 20000).toFixed(1)}), sz = vec2(62000.0, 155000.0);
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(96000.0, -12000.0);
@@ -1202,7 +1207,11 @@ export function lcFreeVeto(x: number, z: number, r: number): boolean {
  *  lcCoreKG, the JS lcCoreK. */
 const LC_FREE_FNS = `#ifndef LC_FREE_FNS
 #define LC_FREE_FNS
+#ifdef FREE_OFF
+const float uLcFree = 0.0;
+#else
 uniform float uLcFree;
+#endif
 vec2 lcLocalG(vec2 p) {
   vec2 o = vec2(${(LC_AT[0] + LCR_BOX[0]).toFixed(1)}, ${(LC_AT[1] + LCR_BOX[2]).toFixed(1)}), sz = vec2(${(LCR_BOX[1] - LCR_BOX[0]).toFixed(1)}, ${(LCR_BOX[3] - LCR_BOX[2]).toFixed(1)});
   vec2 q = p - ${REBASE.toFixed(1)} * floor((p - o - 0.5 * sz) / ${REBASE.toFixed(1)} + 0.5) - vec2(${LC_AT[0].toFixed(1)}, ${LC_AT[1].toFixed(1)});
@@ -2185,7 +2194,11 @@ vec3 skyColor(vec3 d) {
   // stand out the more (the ambient, the haze and the sky all take it).
   c = mix(c, vec3(0.15, 0.06, 0.035) * (0.75 + 0.5 * clamp(up, 0.0, 1.0)), uEjDark);
   #endif
-  #if defined(CFOREST) || defined(CF_FREE)
+  #if defined(CF_FREE) && defined(FREE_OFF) && !defined(CFOREST)
+  // (FREE_OFF, no CLOUD FOREST region: cfRegW is 0, the weight below exactly 1 — the grey underside alone, and the sky
+  //  above it no longer worked out per pixel for nothing.)
+  c = mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0));
+  #elif defined(CFOREST) || defined(CF_FREE)
   // CLOUD FOREST: under the cloud the whole sky is its grey underside — the haze, the valley mist and the ground's
   // skylight take it. (The clear dawn, gold toward the sun, was lighting the river floor's mist — the critics.)
   c = mix(c, mix(vec3(0.27, 0.31, 0.29), vec3(0.31, 0.34, 0.34), clamp(up * 4.0, 0.0, 1.0)), 1.0 - smoothstep(${(CF.base - 100).toFixed(1)}, ${(CF.ceil - 40).toFixed(1)}, cameraPosition.y) * cfRegW(cameraPosition));
@@ -2321,7 +2334,7 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   float mist = (1.0 - exp(-dist * 0.00042)) * (1.0 - smoothstep(10.0, 200.0, wpos.y)) * (1.0 - uMapView);
   f = max(f, mist * 0.92);
   #endif
-  #if defined(CFOREST) || defined(CF_FREE)
+  #if defined(CFOREST) || (defined(CF_FREE) && !defined(FREE_OFF))
   // (Over the cloud the air is clear and dry: the sea and the peaks above the top mostly out of the haze within ~15 km —
   //  round 2.)
   f *= mix(1.0, 0.3 + 0.7 * smoothstep(15000.0, 40000.0, dist), smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, cameraPosition.y) * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil - 20).toFixed(1)}, wpos.y) * cfRegW(cameraPosition));
@@ -2376,7 +2389,7 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     }
   }
   #endif
-  #if defined(CFOREST) || defined(CF_FREE)
+  #if defined(CFOREST) || (defined(CF_FREE) && !defined(FREE_OFF))
   // (Not on the minimap: from 4 km up the whole course lies under the slab.)
   // (In MONSOON's open world, only in CLOUD FOREST's region: by the point's place or the camera's — the camera in the white
   //  sees everything white.)

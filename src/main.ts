@@ -8441,6 +8441,8 @@ function frame(now: number): void {
       if (lcFree) for (const m of lcFree.view.meshes) m.visible = on
     }
   }
+  // (Neither of MONSOON's open-world places on: the ground's code for them compiled out — World.setFreeOff.)
+  if (CF_FREE || LC_FREE) world.setFreeOff(!(CF_FREE && CFR.on) && !(LC_FREE && LCR.on))
   WATER_T.value = time
   world.ground.uTrackOn.value = mode === 'hunt' || mode === 'free' ? 0 : course.def.wear ?? 1
   if (mode === 'free') shards.draw(time)
