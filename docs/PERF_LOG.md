@@ -379,3 +379,26 @@ the Bash sandbox). It has no KHR_parallel_shader_compile: every program link blo
   discovery starts (2.5 s after the menu). Splitting the net modules out too would save the 12.6 KB — left for now.
 - (2026-12-13) A party's puppets: 24 in view cost the host ~0.5 ms GPU (3.05 vs 2.4–3.0 ms, HIGH 1280×720) and ~330
   draws (~14 a ship, LOD'd past CRAFT_LOD.far like the AI).
+
+## 2026-12-13 — space polish (branch space-polish): comet, markers, thrusters, jump drive, moons in relief, flares
+
+Frozen frames (scratchpad sysbench2/3.mjs: the ship placed in an ORBIT scene, real frames run, the loop frozen, then
+`g.draw()` batches GPU-synced by a pixel read; builds interleaved by round; same-page toggles alternated off/on 5× and
+medians compared). LOW = SwiftShader at 960×540 with `q=low`; HIGH = the M5 at 1280×720, DPR 1. Another agent was
+rendering on the machine (load 10–15): cross-build rounds swung ±5–10% and once showed a false +11% everywhere (including
+a scene with nothing new in it) — the same-page toggles and a same-session A/B settled it.
+- **Comet** (streamers, robust ray-segment distance, 6 dust pieces; LOW 9 streamers / 4 pieces): its own cost, toggled
+  off by its bounding sphere in one page, 1.33 ms of a 33.5 ms LOW frame in the old build and 1.33 ms in the new
+  (`cometfar`); whole frames 33.49 → 33.63 ms. HIGH ~+0.1 ms with the tail in view. (A first version — 24 streamers, a
+  texture read each — was +0.5 ms on HIGH and +6% on LOW: knots made analytic, LOW its own counts.)
+- **Thrusters** (shaped tubes, 2 × 3 × 247 vertices; the hull light): LOW, the flames' draws −0.14 ms (noise), the
+  hull light 0.76 ms (all of a ship's lit pixels run a second light) → the hull light is off on LOW (`ENG_LIGHT`). The
+  whole ship 1.1 → ~1.4 ms on LOW at the start view. HIGH: flames and light within noise (0.0–0.01 ms toggled).
+- **Moon relief** (src/moonpatch.ts): LOW, the patch toggled skimming a moon: 49.1 → 34.1 ms — 15 ms, nearly all of it
+  its vertex work in software (7.7k vertices, up to 5 crater scales + seas + hills each) → off on LOW (LOW keeps the
+  shaded sphere it had). HIGH: +0.26 ms at 2.5 km up, +0.56 ms at 2 km (moonskim), the pass skipping moonFace under it.
+- **Jump drive**: its streaks are a variant of the system pass (WARP, no moons), compiled at boot and drawn only in a
+  jump and its drop's flash — the other frames don't carry its code.
+- **Flares**: inside the star's 3-radii halo branch only (rays that pass near the star).
+- Net: a LOW frame in ORBIT within ~1% of before (start view 35.64 → 35.99 ms, comet view 33.49 → 33.63 — before the
+  hull light went off on LOW); HIGH within noise except +0.3–0.6 ms skimming a moon (MEDIUM and HIGH draw the relief).
