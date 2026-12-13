@@ -5869,76 +5869,129 @@ function systemStep(): void {
     if (n2.alt < 3000000 && radial < 0) swapTo(COURSES.find((c) => biomeOf(c.id) === pl.biome)!.id, 'live-arrive', sunel)
   }
 }
-// The planets' names over them, with the distance (ORBIT).
-const sysMarks = IN_SYSTEM ? [...PLANETS, null, null].map(() => { const el = document.createElement('div'); el.className = 'sysmark'; document.body.append(el); return el }) : []
-let sysBodies: { name: string; pos: THREE.Vector3; r: number }[] = []
+// The bodies' markers (ORBIT): a diamond where each is, its name and distance beside it — placed where they don't
+// overlap each other or the HUD, the one you're pointed at first; off screen (or behind you) an arrow on a ring inset
+// from the screen's edge. (The user: "need better markers" — every world's label stacked in a column, pinned ones in
+// dark chips piled over the speed readout, a label under the NEAREST box: names were nudged down 26 px at a time from a
+// fixed margin, the HUD's real boxes never looked at.)
+interface SysMark { el: HTMLElement; n: HTMLElement; d: HTMLElement; name: string; pos: THREE.Vector3; r: number; moon: boolean; cls: string; txt: string; x: number; y: number; on: boolean; ang: number; dist: number }
+const sysMarks: SysMark[] = []
+function newSysMark(name: string, pos: THREE.Vector3, r: number, moon: boolean): SysMark {
+  const el = document.createElement('div'); el.className = moon ? 'sysmark moon' : 'sysmark'
+  el.innerHTML = '<i></i><span><b></b><em></em></span>'
+  document.body.append(el)
+  return { el, n: el.querySelector('b')!, d: el.querySelector('em')!, name, pos, r, moon, cls: '', txt: '', x: 0, y: 0, on: false, ang: 0, dist: 0 }
+}
 /** The belt's marker: the nearest point on its middle circle (its distance to the ring's edge). */
 const beltMark = new THREE.Vector3()
-/** The moons' names: only on screen, and only within 3 million km (out there they're specks beside their world). */
-const moonMarks = IN_SYSTEM ? MOONS.map(() => { const el = document.createElement('div'); el.className = 'sysmark moon'; document.body.append(el); return el }) : []
 const _sm = new THREE.Vector3()
-function drawSysMarks(): void {
+/** The HUD's boxes the markers keep out of (re-read twice a second: the NEAREST box grows and shrinks with its text). */
+let hudRects: { l: number; t: number; r: number; b: number }[] = [], hudRectT = 0
+const sysOrder: SysMark[] = []
+const _lab: { l: number; t: number; r: number; b: number }[] = []
+const hits = (l: number, t: number, r: number, b: number): boolean => {
+  for (const q of hudRects) if (l < q.r && r > q.l && t < q.b && b > q.t) return true
+  for (const q of _lab) if (l < q.r && r > q.l && t < q.b && b > q.t) return true
+  return false
+}
+const fmtKm = (km: number): string => (km > 1e6 ? (km / 1e6).toFixed(1) + 'M KM' : km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km).toLocaleString('en') + ' KM')
+function drawSysMarks(dt = 0): void {
   const show = IN_SYSTEM && mode === 'free'
-  // Each world: on screen where it is, or (behind you or off to the side) pinned to the screen's edge
-  // with an arrow toward it — a world behind used to project dead ahead. Labels kept off the HUD and
-  // pushed apart when they would overlap.
-  const W = innerWidth, H = innerHeight, mx = 90, myTop = 120, myBot = 170
-  const placed: [number, number][] = []
-  // (The worlds, then the comet: the same marker, its distance to the nucleus. Built once — not an array a frame.)
-  if (!sysBodies.length && system) sysBodies = [...PLANETS.map((p) => ({ name: p.name, pos: p.pos, r: PLANET_R })), { name: 'THE COMET', pos: system.comet.pos, r: 0 }, { name: 'THE BELT', pos: beltMark, r: (BELT_RO - BELT_RI) / 2 }]
+  if (!sysMarks.length && system) {
+    for (const p of PLANETS) sysMarks.push(newSysMark(p.name, p.pos, PLANET_R, false))
+    sysMarks.push(newSysMark('THE COMET', system.comet.pos, 0, false), newSysMark('THE BELT', beltMark, (BELT_RO - BELT_RI) / 2, false))
+    for (const m of MOONS) sysMarks.push(newSysMark(m.name, m.pos, m.r, true))
+  }
   beltMark.set(sysEye.x, 0, sysEye.z).setLength((BELT_RI + BELT_RO) / 2)
-  sysBodies.forEach((p, i) => {
-    const el = sysMarks[i]
-    _sv.subVectors(p.pos, sysEye)
-    const dist = _sv.length() - p.r
-    // (The belt's marker only from outside it.)
-    if (!show || (p.pos === beltMark && dist < 0)) { el.style.display = 'none'; return }
+  const W = innerWidth, H = innerHeight
+  hudRectT -= dt
+  if (show && hudRectT <= 0) {
+    hudRectT = 0.5
+    hudRects = []
+    for (const id of ['#score', '#mach', '#ctlhint', '#pausebtn', '#pops', '#hints']) {
+      const e = document.querySelector(id) as HTMLElement | null
+      if (!e || e.style.display === 'none' || e.style.opacity === '0') continue
+      const q = e.getBoundingClientRect()
+      if (q.width > 0 && q.height > 0) hudRects.push({ l: q.left - 10, t: q.top - 8, r: q.right + 10, b: q.bottom + 8 })
+    }
+  }
+  // Where each is: on screen, or off it (the direction on screen it lies toward), and how far off the view's middle.
+  sysOrder.length = 0
+  for (const m of sysMarks) {
+    _sv.subVectors(m.pos, sysEye)
+    m.dist = _sv.length() - m.r
+    // (The belt's only from outside it; the moons' only within 3 million km — out there specks beside their world.)
+    const want = show && !(m.pos === beltMark && m.dist < 0) && !(m.moon && m.dist > 3e9)
+    if (!want) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
     _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse) // camera space: −z ahead
-    let x: number, y: number, edge = false
+    m.ang = Math.acos(THREE.MathUtils.clamp(-_sm.z, -1, 1))
+    m.on = false
     if (_sm.z < 0) {
       project(_sv.normalize().multiplyScalar(1000).add(camera.position))
-      x = (_sv.x * 0.5 + 0.5) * W; y = (-_sv.y * 0.5 + 0.5) * H
-      edge = x < mx || x > W - mx || y < myTop || y > H - myBot
-    } else { x = 0; y = 0; edge = true }
-    if (edge) {
-      // Toward the edge along the direction on screen (behind: the side it lies to).
+      m.x = (_sv.x * 0.5 + 0.5) * W; m.y = (-_sv.y * 0.5 + 0.5) * H
+      m.on = m.x > 24 && m.x < W - 24 && m.y > 24 && m.y < H - 24
+    }
+    if (!m.on) {
+      // On the ring inset from the edge, toward where it lies (behind you: the side it lies to).
       let dx = _sm.x, dy = -_sm.y
       if (Math.hypot(dx, dy) < 1e-4) dy = 1
-      const cx = W / 2, cy = H / 2, hx = W / 2 - mx, hy = (H - myTop - myBot) / 2
-      const k = Math.min(hx / Math.max(Math.abs(dx), 1e-6), hy / Math.max(Math.abs(dy), 1e-6))
-      x = cx + dx * k; y = cy + (myTop - myBot) / 2 + dy * k
+      const hx = W / 2 - 40, hy = H / 2 - 40, k = Math.min(hx / Math.max(Math.abs(dx), 1e-6), hy / Math.max(Math.abs(dy), 1e-6))
+      // (Snapped onto the ring exactly: the edge it lies on decides the arrow's way and its label's side.)
+      m.x = W / 2 + dx * k; m.y = H / 2 + dy * k
     }
-    for (let pass = 0; pass < 3; pass++) for (const [px, py] of placed) if (Math.abs(px - x) < 200 && Math.abs(py - y) < 24) y = py + (y >= py ? 26 : -26)
-    placed.push([x, y])
-    el.style.display = 'block'
-    el.style.left = `${x}px`
-    el.style.top = `${y}px`
-    el.classList.toggle('edge', edge)
-    const km = dist / 1000
-    const arrow = edge ? (Math.abs(_sm.x) > Math.abs(_sm.y) ? (_sm.x > 0 ? '▶ ' : '◀ ') : (_sm.y > 0 ? '▲ ' : '▼ ')) : ''
-    const txt = `${arrow}${p.name} · ${km > 1e6 ? (km / 1e6).toFixed(1) + 'M KM' : km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km) + ' KM'}`
-    if (el.textContent !== txt) el.textContent = txt
-  })
-  MOONS.forEach((m, j) => {
-    const el = moonMarks[j]
-    _sv.subVectors(m.pos, sysEye)
-    const dist = _sv.length() - m.r
-    _sm.copy(_sv).normalize().transformDirection(camera.matrixWorldInverse)
-    let on = show && dist < 3e9 && _sm.z < 0, x = 0, y = 0
-    if (on) {
-      project(_sv.normalize().multiplyScalar(1000).add(camera.position))
-      x = (_sv.x * 0.5 + 0.5) * W; y = (-_sv.y * 0.5 + 0.5) * H
-      on = !(x < mx || x > W - mx || y < myTop || y > H - myBot) && !placed.some(([px, py]) => Math.abs(px - x) < 160 && Math.abs(py - y) < 22)
+    if (m.moon && !m.on) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
+    sysOrder.push(m)
+  }
+  // Placed in turn: what you're pointed at first, then worlds on screen, the comet and the belt, moons, then the arrows
+  // (the nearest first: only the nearest four of those carry a name — the rest are bare arrows until you turn to them).
+  const rank = (m: SysMark): number => (m.on ? (m.moon ? 2 : 0) + Math.min(m.ang, 3) * 0.3 : 3 + Math.log10(Math.max(1, m.dist)) * 0.05)
+  sysOrder.sort((a, b) => rank(a) - rank(b))
+  _lab.length = 0
+  // (Every diamond on screen first: a label never covers another body's mark.)
+  for (const m of sysOrder) if (m.on && !hudRects.some((q) => m.x > q.l && m.x < q.r && m.y > q.t && m.y < q.b)) _lab.push({ l: m.x - 6, t: m.y - 6, r: m.x + 6, b: m.y + 6 })
+  let named = 0
+  const E = 40
+  for (const m of sysOrder) {
+    let x = m.x, y = m.y, edgeSide = ''
+    if (!m.on) {
+      // An arrow on the ring inset from the edge: at the nearest free spot along its edge — clear of the HUD's boxes and
+      // of the arrows already placed (each needs 18 px).
+      edgeSide = y <= E + 0.5 ? 't' : y >= H - E - 0.5 ? 'b' : x <= E + 0.5 ? 'l' : 'r'
+      const horiz = edgeSide === 't' || edgeSide === 'b'
+      const lo = E, hi = horiz ? W - E : H - E, c0 = horiz ? x : y
+      let best = -1
+      for (let k = 0; k < 120; k++) {
+        const c = c0 + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 6
+        if (c < lo || c > hi) continue
+        const ax = horiz ? c : x, ay = horiz ? y : c
+        if (!hits(ax - 9, ay - 9, ax + 9, ay + 9)) { best = c; break }
+      }
+      if (best < 0) { if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' } continue }
+      if (horiz) x = best; else y = best
+    } else if (hudRects.some((q) => x > q.l && x < q.r && y > q.t && y < q.b)) {
+      // (Under a HUD box: no marker at all.)
+      if (m.cls !== 'off') { m.cls = 'off'; m.el.className = 'sysmark off' }
+      continue
     }
-    if (!on) { if (el.style.display !== 'none') el.style.display = 'none'; return }
-    placed.push([x, y])
-    el.style.display = 'block'
-    el.style.left = `${x}px`
-    el.style.top = `${y}px`
-    const km = dist / 1000
-    const txt = `${m.name} · ${km > 10000 ? Math.round(km / 1000) + 'K KM' : Math.round(km) + ' KM'}`
-    if (el.textContent !== txt) el.textContent = txt
-  })
+    // The label: beside the diamond (right, left, above, below) where it fits; an arrow's toward the screen's middle.
+    // Else the mark alone.
+    const cw = m.moon ? 7.6 : m.on ? 8.6 : 7.8, km = fmtKm(m.dist / 1000)
+    const lw = (m.name.length + km.length + 2) * cw + 14, lh = m.moon ? 14 : 16
+    const opts = m.on ? ['r', 'l', 'a', 'b'] : !m.on && named >= 4 ? [] : edgeSide === 't' ? ['b', 'r', 'l'] : edgeSide === 'b' ? ['a', 'r', 'l'] : edgeSide === 'l' ? ['r', 'b', 'a'] : ['l', 'b', 'a']
+    let side = ''
+    for (const o of opts) {
+      const l = o === 'r' ? x + 12 : o === 'l' ? x - 12 - lw : x - lw / 2, t = o === 'a' ? y - 12 - lh : o === 'b' ? y + 12 : y - lh / 2
+      if (l < 4 || l + lw > W - 4 || t < 4 || t + lh > H - 4 || hits(l, t, l + lw, t + lh)) continue
+      side = o; _lab.push({ l, t, r: l + lw, b: t + lh }); break
+    }
+    if (side && !m.on) named++
+    if (!m.on) _lab.push({ l: x - 9, t: y - 9, r: x + 9, b: y + 9 })
+    const arrow = edgeSide === 't' ? 'au' : edgeSide === 'b' ? 'ad' : edgeSide === 'l' ? 'al' : edgeSide === 'r' ? 'ar' : ''
+    const cls = `sysmark${m.moon ? ' moon' : ''}${m.on ? '' : ' edge ' + arrow}${side ? ' s' + side : ' bare'}${m.on && m.ang < 0.12 ? ' aim' : ''}`
+    if (m.cls !== cls) { m.cls = cls; m.el.className = cls }
+    if (side && m.txt !== km) { m.txt = km; m.n.textContent = m.name; m.d.textContent = km }
+    moveTo(m.el, x, y)
+  }
 }
 post.attachSpace(space.scene, camera)
 /** This world's moons in its own sky: where each stands from where you are over the planet (its frame: the system's
@@ -6000,7 +6053,7 @@ function updateSpace(realDt = 1 / 60): void {
     const half = THREE.MathUtils.degToRad(camera.fov) * 0.5 * Math.max(1, camera.aspect)
     sysCover = off < half + sAng ? THREE.MathUtils.clamp((sAng / half) ** 2, 0, 1) * THREE.MathUtils.clamp((half + sAng - off) / (2 * sAng + 1e-6), 0, 1) + 0.04 * THREE.MathUtils.smoothstep(sAng, 0.002, 0.05) * (off < half ? 1 : 0) : 0
     WORLD_FADE.uWorldFade.value.set(0, 1, 1, 1)
-    drawSysMarks()
+    drawSysMarks(realDt)
     return
   }
   const alt = camera.position.y
