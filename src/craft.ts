@@ -467,7 +467,9 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
           float brk = smoothstep(0.25 + 0.5 * turb, 1.0, t);
           float br = fade * (0.4 + 0.7 * turb) * (1.0 - 0.6 * brk) + exp(-t * 10.0) * 0.2;
           // (Its own colour, saturated: the core carries the white.)
-          vec3 c = mix(uEdge, uCore, clamp(0.1 + (1.0 - t) * 0.3 * body, 0.0, 1.0)) * br * body * 0.6;
+          // (Bright enough that its bloom still lays the warm glow round and behind the ship the user liked — at 0.6 the
+          //  race start's orange pool was gone.)
+          vec3 c = mix(uEdge, uCore, clamp(0.1 + (1.0 - t) * 0.3 * body, 0.0, 1.0)) * br * body * 1.0;
         #endif
         // A tint: a rival's colour, or the drift charge's, brighter at the core.
         c = mix(c, uTint * br * body * 1.1, uTintA);
