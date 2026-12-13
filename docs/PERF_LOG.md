@@ -650,3 +650,9 @@ these sit in the ice.
 Tried and dropped: the world's pebble field (world.ts pebbles()) as a welded 14-triangle Sculta cobble — 0.01–0.08% of
 pixels changed on 12 close views (the field is sparse and small) and the frame cost did not move (SPRINT LOW 149.7 vs
 149.8 ms, HIGH 2.48 vs 2.47): nothing to show for it.
+
+## Open (art/perf leads, 2026-12-13 night)
+- Speckle on rock and ice-chip faces, the same in old and new props (env critics, passes 3–4): likely shadow acne —
+  src/shadow.ts compares with a constant bias (0.35 m near map, 3 m far) and no slope term, so steep faces lit at a
+  grazing sun angle self-shadow in texel-sized spots. Fix to try: a slope-scaled bias or a normal offset (callers would
+  pass the normal to sunShadow). Needs same-frame on/off shots to confirm before touching it.
