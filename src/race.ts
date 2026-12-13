@@ -258,6 +258,12 @@ export class Race {
     p.announce = false
     p.assist = 0.6
     const r = this.make(name, color, p, true, 0.8)
+    // (An ORBIT race: every racer flies — a party's extra one too.)
+    if (this.isAir) {
+      r.fl = new FlightCraft(); r.fl.orbitRules = true
+      if (this.course.def.air?.model) { r.fl.airModel = this.course.def.air.model; r.fl.hardHits = true }
+      r.fc = { pitch: 0, turn: 0, roll: 0, throttle: true, brake: false, burner: false, aim: new THREE.Vector3(0, 0, 1) }
+    }
     this.all.push(r)
     return r
   }
@@ -928,6 +934,12 @@ export class Race {
     const human = (r: Racer) => r === this.racers[0] || !!r.pilot
     return !(human(a) && human(b))
   }
+  /** An ORBIT race's puppet: its flight craft follows it (the slipstream and the far-off heads read the craft). */
+  private netFl(r: Racer): void {
+    const f = r.fl
+    if (!f) return
+    f.prev.copy(r.p.prev); f.pos.copy(r.p.pos); f.vel.copy(r.p.vel); f.speed = r.p.speed
+  }
   /** A puppet's step: placed from the network at this race time; its gates and finish are its owner's. */
   private netStep(r: Racer, dt: number): void {
     const n = r.net!
@@ -1115,7 +1127,7 @@ export class Race {
       const n = Math.ceil(this.countdown)
       if (n !== this.lastCount && n >= 1 && n <= 3) { this.ev.countdown(n); this.lastCount = n }
       if (mc && (mc.throttle || mc.burner)) { if (this.boostHeldSince < 0) this.boostHeldSince = this.countdown } else this.boostHeldSince = -1
-      for (const r of this.racers) { const f = r.fl!; if (r.replay) { this.airReplay(r, 0, dt); continue } f.prev.copy(f.pos); f.syncTo(r.p) }
+      for (const r of this.racers) { const f = r.fl!; if (r.replay) { this.airReplay(r, 0, dt); continue } if (r.net) { r.net.apply(r.p, -this.countdown, dt); this.netFl(r); continue } f.prev.copy(f.pos); f.syncTo(r.p) }
       if (this.countdown <= 0) {
         this.state = 'racing'
         const perfect = this.boostHeldSince >= 0 && this.boostHeldSince < 0.5
@@ -1168,6 +1180,7 @@ export class Race {
       const f = r.fl!
       // (RE-ENTRY: ROGUE lands too — past its recording it carried on straight at Mach 10, under the ground ~10 s on: the
       //  code critic.)
+      if (r.net) { this.netStep(r, dt); this.netFl(r); continue }
       if (r.replay && r.finished && f.airModel) { this.rollOut(r, dt); continue }
       if (r.replay) { this.airReplay(r, this.clock, dt); r.idx = this.course.nearest(r.p.pos.x, r.p.pos.z, r.idx); this.gatesAir(r); continue }
       // A wreck (yours waiting for its repair, a rival's before its respawn) carries on along its path, falling.

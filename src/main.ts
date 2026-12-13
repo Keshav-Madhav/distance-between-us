@@ -6495,6 +6495,7 @@ function airSimStep(me: import('./race').Racer, auto: boolean): void {
   backStep(me, rb)
   race.step(STEP, stepCtl, world)
   repairStep(rq)
+  if (net) netSend()
   if (race.state === 'racing' && !me.finished) {
     if ((ghostStep & 1) === 0) ghostRec.push(player.pos.x, player.pos.y, player.pos.z, player.heading, player.bank, player.pitch)
     ghostStep++
@@ -9436,7 +9437,6 @@ function netMenuStart(): void {
   const P = party!, L = P.lobby!
   if (L.state !== 'lobby' && L.state !== 'results') return
   // (ORBIT's races fly a separate simulation with no puppets yet: docs/MULTIPLAYER.md, open item 6.)
-  if (P.role === 'host' && COURSES[pickedCourse].air && menuMode === 'race') { partyUI?.notice('Party races in orbit are coming — pick another course'); return }
   if (P.role === 'host') netHostStart(COURSES[pickedCourse].id)
   else P.setMe({ ready: !L.members.find((m) => m.id === P.id)?.ready })
 }
