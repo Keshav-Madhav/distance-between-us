@@ -96,6 +96,13 @@ export class Party {
   private latest = new Map<number, { b: Uint8Array; x: number; z: number; at: number }>()
   private relayT = 0
   private relayN = 0
+  private relayAt = 0
+  /** Relay when states arrive (at most every 33 ms), the timer only a backstop: a background tab's timers slow to one a
+   *  second, and a host that switched tabs mid-race had every guest seeing the others once a second. */
+  private relaySoon(): void {
+    const t = performance.now()
+    if (t - this.relayAt >= 33) this.relay()
+  }
   private keep(d: ArrayBuffer | Uint8Array): void {
     const u = d instanceof Uint8Array ? d : new Uint8Array(d), dv = new DataView(u.buffer, u.byteOffset, u.byteLength)
     for (let o = 0; o + 64 <= u.byteLength; o += 64) {
@@ -116,6 +123,7 @@ export class Party {
     const L = this.lobby
     if (!L) return
     const n = ++this.relayN, now = performance.now()
+    this.relayAt = now
     for (const [slot, e] of this.latest) if (now - e.at > 2000) this.latest.delete(slot)
     for (const [id, p] of this.peers) {
       if (!p.open) continue
@@ -265,6 +273,7 @@ export class Party {
       this.heard.set(p.id, now())
       this.keep(d)
       this.states.emit(d)
+      this.relaySoon()
     }
     p.onClose = () => {
       this.peers.delete(p.id)
