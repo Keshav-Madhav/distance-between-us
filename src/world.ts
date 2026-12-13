@@ -4585,7 +4585,7 @@ export class World {
     this.ground.uTime.value = time
     AUR_T.value = time
     if (this.city) {
-      this.city.update(cam, time)
+      this.city.update(cam, time, fx, fz, cosHalf)
       this.cityTrain?.update(cam, time)
       // The haze takes the colour of the district you are in, easing across its border.
       districtAt(cam.x, cam.z, CITY_DA)

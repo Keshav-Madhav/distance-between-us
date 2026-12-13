@@ -811,11 +811,18 @@ export class CityView {
     this.uSignCull.value = low ? 3000 : 5000
     this.ci = 1e9
   }
-  update(cam: THREE.Vector3, time: number): void {
+  /** The view's horizontal cone (world.ts: look direction, cos of half the FOV plus a margin; cosHalf < −1 = none): blocks
+   *  two rings out and beyond are built only where they reach into it — the city drew every block all round, the ones
+   *  behind you too (LOW, SwiftShader: near buildings 80 ms, skyline 36, signs 21 of a ~193 ms frame). */
+  private vfx = 0; private vfz = 0; private vcos = -2; private bfx = 0; private bfz = 0
+  update(cam: THREE.Vector3, time: number, fx = 0, fz = 0, cosHalf = -2): void {
     this.uT.value = time
     uvOf(cam.x, cam.z, this.uv)
+    this.vfx = fx; this.vfz = fz; this.vcos = cosHalf
     const ci = Math.floor(this.uv.u / CELL), cj = Math.floor(this.uv.v / CELL)
-    if (ci !== this.ci || cj !== this.cj) {
+    // (Turned 20° since the blocks were chosen: chosen again — the near ones now, the far the next frame.)
+    const turned = cosHalf > -1 && fx * this.bfx + fz * this.bfz < 0.94
+    if (ci !== this.ci || cj !== this.cj || turned) {
       // Into another block: the near blocks now; the far ones the next frame (a block stale at 12+ km for one frame
       // shows nothing) — a crossing's work split over two frames.
       this.ci = ci; this.cj = cj
@@ -832,14 +839,24 @@ export class CityView {
       if (!hasBlock(i, j)) { blockAll(i, j); made++ }
     }
   }
+  /** Block (i, j) reaches into the view cone (its own angular size counted), or is close. */
+  private inView(i: number, j: number): boolean {
+    if (this.vcos < -1) return true
+    const du = (i + 0.5) * CELL - this.uv.u, dv = (j + 0.5) * CELL - this.uv.v, d = Math.hypot(du, dv)
+    if (d < CELL * 1.6) return true
+    const ang = Math.acos(Math.max(-1, Math.min(1, (du * this.vfx + dv * this.vfz) / d)))
+    return ang - Math.asin(Math.min(1, (CELL * 0.75) / d)) < Math.acos(this.vcos)
+  }
   private rebuildNear(): void {
     const ci = this.ci, cj = this.cj
+    this.bfx = this.vfx; this.bfz = this.vfz
     this.gates.n = 0; this.toros.n = 0; this.trees.n = 0; this.near.n = 0; this.signs.n = 0; this.roofNear.n = 0; this.lamps.n = 0; this.holos.n = 0; this.wires.n = 0
     // (LOW: whole blocks only two round — full blocks doubled LOW's frame; the third ring is drawn as skyline.)
     const N = this.low ? NEAR - 1 : NEAR
     // (Nearest blocks first: if the set ever fills, what's left out is the farthest.)
     for (let d = 0; d <= N; d++) for (let i = ci - d; i <= ci + d; i++) for (let j = cj - d; j <= cj + d; j++) {
       if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== d) continue
+      if (d >= 2 && !this.inView(i, j)) continue
       const m = blockAll(i, j)
       // (LOW: whole blocks only those touching yours; the next ring its 16 tallest — narrower streets left room for a
       //  third more lots, and LOW's frame rose with them.)
@@ -865,6 +882,7 @@ export class CityView {
     this.far.n = 0; this.roofFar.n = 0
     for (let i = ci - this.farR; i <= ci + this.farR; i++) for (let j = cj - this.farR; j <= cj + this.farR; j++) {
       if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= (this.low ? NEAR - 1 : NEAR)) continue
+      if (!this.inView(i, j)) continue
       // (Far, only each block's skyline — its tallest, src/citylayout.ts farMin: the rest is behind them or in the haze.)
       const m = blockAll(i, j)
       const cut = this.low ? m.farMinLow : m.farMin
