@@ -180,7 +180,7 @@
   body.flying:has(#tip.on) #ctlhint, body.avalbar:has(#tip.on) #ctlhint { opacity: 0; }
   .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: opacity 0.7s; }
   /* Watching a party race from outside it: your own numbers and the field board are about no one. */
-  body.watching #stand, body.watching #gaps, body.watching #race, body.watching #mini, body.watching #hull, body.watching #mach, body.watching #ctlhint, body.watching #hints { visibility: hidden !important; }
+  body.watching #stand, body.watching #gaps, body.watching #race, body.watching #mini, body.watching #hull, body.watching #mach, body.watching #ctlhint, body.watching #hints, body.watching #tip { visibility: hidden !important; }
   /* A party race, you over the line: who the finish camera is watching, above the results. */
   #watch { display: none; position: fixed; left: 50%; top: 4.5vh; transform: translateX(-50%); z-index: 5; padding: 7px 16px; font-size: 11px; font-weight: 700; letter-spacing: 0.22em; white-space: nowrap; color: #f4ece4; background: rgba(12,8,6,0.78); border-top: 2px solid var(--hot, #ff6a1a); pointer-events: none; }
   #watch .kc { display: inline-block; margin: 0 4px 0 10px; padding: 0 5px; border: 1px solid rgba(255,255,255,0.4); border-radius: 3px; font-size: 10px; line-height: 1.45; font-weight: 400; }

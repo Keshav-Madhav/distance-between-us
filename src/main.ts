@@ -1834,6 +1834,9 @@ let spectate = false
 /** A party race, you finished: the friend the finish camera watches (TAB the next), and the line that says so. */
 let watchIdx = 0, watchShown = '', watchTick = 0
 let watchCamFor: Racer | null = null
+/** Watching: the finish shots (true) or the chase camera (false); null = the default (shots after your own finish, the
+ *  chase camera from outside the race). C / pad Y switches. */
+let watchCine: boolean | null = null
 let watchEl: HTMLElement | null = null
 /** Graphics settings (the Esc panel). */
 // (Declared up here: restoring saved settings at boot runs their handlers before the HUNT code below.)
@@ -4978,6 +4981,7 @@ void (async () => {
 })()
 
 function startRace(): void {
+  watchCine = null
   if (netWatching) { netWatching = false; document.body.classList.remove('watching'); if (forced === NO_CONTROL) forced = null }
   restoreAfterReplay()
   photoEnd(); photo.done = false; keptFlying = false; backReq = false
@@ -7885,10 +7889,10 @@ function frame(now: number): void {
     const w = watchTarget(), wv = w ? visuals.get(w.p) : undefined
     // (Watching from outside the race: the chase camera on them — the finish shots' low trackside angles could leave
     //  the craft out of frame behind a slope, and a watcher has nothing else to look at: the UI critic, round 3.)
-    if (w && wv && netWatching) {
+    if (w && wv && !(watchCine ?? !netWatching)) {
       if (watchCamFor !== w) { watchCamFor = w; cam.snap(wv.heading) }
       cam.update(realDt, time, w.p, wv.craft.root.position, wv.heading, world, fovMax)
-    } else if (w && wv) cam.cinematic(realDt, time, w.p, wv.craft.root.position, wv.heading, world)
+    } else if (w && wv) { watchCamFor = null; cam.cinematic(realDt, time, w.p, wv.craft.root.position, wv.heading, world) }
     else cam.cinematic(realDt, time, player, renderPos, heading, world)
   } else if (mode === 'hunt' && huntWreck && (huntLost || player.dead)) {
     // HUNT, a craft lost: the crash camera on its core, going down.
@@ -8432,7 +8436,8 @@ function frame(now: number): void {
   wreckage.update(dt)
   pieces.update(dt, camera.position)
   updateHulks(dt)
-  if (input.takeRepair() && !paused && !overlay) pressR()
+  // (Watching a friend, the pad's Y switches the camera — R does nothing over the line anyway.)
+  if (input.takeRepair()) { if (watchTarget()) watchCine = !(watchCine ?? !netWatching); else if (!paused && !overlay) pressR() }
   updateHints(realDt)
   updateFires(dt)
   updateCrater(dt, time)
@@ -9670,6 +9675,7 @@ addEventListener('keydown', (e) => {
   // LAN party quick chat: 1–4 in play or in the lobby.
   if (party?.lobby && /^Digit[1-4]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) { netChat(+e.code.slice(5) - 1); return }
   if (e.code === 'Tab' && watchTarget()) { e.preventDefault(); watchIdx++; return }
+  if (e.code === 'KeyC' && watchTarget()) { watchCine = !(watchCine ?? !netWatching); return }
   if (e.code === 'Backquote') debugEl.style.display = debugEl.style.display === 'block' ? 'none' : 'block'
   // (The tuning panel only with the debug overlay up or ?dev — G is beside F, the missile, and opened it mid-hunt.)
   if (e.code === 'KeyG' && (params.has('dev') || debugEl.style.display === 'block')) void import('./gui').then((g) => g.toggleGui())
@@ -10442,7 +10448,7 @@ function netWatchRace(L: Lobby): void {
 function watchLine(): void {
   const l = watchList(), w = l.length ? l[watchIdx % l.length] : null
   const pl = w ? w.place - (netWatching && race.racers[0].place < w.place ? 1 : 0) : 0
-  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${pl} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${netWatching ? ' · YOU RACE THE NEXT ONE' : ''}${l.length > 1 ? ` <span class="kc">${input.usingPad ? 'A' : 'TAB'}</span> NEXT` : ''}` : ''
+  const t = w ? `WATCHING <b style="color:${hex(w.color)}">${w.name}</b> · P${pl} · ${(race.toGo(w) / 1000).toFixed(1)} KM TO GO${netWatching ? ' · YOU RACE THE NEXT ONE' : ''}${l.length > 1 ? ` <span class="kc">${input.usingPad ? 'A' : 'TAB'}</span> NEXT` : ''} <span class="kc">${input.usingPad ? 'Y' : 'C'}</span> CAMERA` : ''
   if (t === watchShown) return
   watchShown = t
   if (!watchEl) { watchEl = document.createElement('div'); watchEl.id = 'watch'; document.body.appendChild(watchEl) }
