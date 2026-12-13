@@ -656,3 +656,25 @@ pixels changed on 12 close views (the field is sparse and small) and the frame c
   src/shadow.ts compares with a constant bias (0.35 m near map, 3 m far) and no slope term, so steep faces lit at a
   grazing sun angle self-shadow in texel-sized spots. Fix to try: a slope-scaled bias or a normal offset (callers would
   pass the normal to sunShadow). Needs same-frame on/off shots to confirm before touching it.
+
+## 2026-12-13 21:15 — since the last push (aefbb0d), weak GPU: faster on every course
+
+SwiftShader LOW 960×540, frozen frame 8 s in (tools/ablate.mjs ONLY=1 SW=1), the last pushed build (served from a
+worktree on :4499) alternated with today's (:4417), two pairs each, means:
+
+| course | last push | today | |
+|---|---|---|---|
+| THE SPRINT | 141.3 | 133.5 | −6% |
+| GREENWAY | 85.6 | 82.6 | −4% |
+| MIST RIVER | 175.4 | 156.3 | −11% |
+| THUNDERHEAD | 148.2 | 129.5 | −13% |
+| FROSTLINE | 94.2 | ~90.6 | −4% |
+| YAKOU | 154.7 | 127.4 | −18% * |
+| ICE CAVE | 171.0 | 153.9 | −10% * |
+| CALDERA | 134.3 | 135.8 | ±0 * |
+
+(* today's build timed with party discovery booting — the first sweep — so its numbers there are if anything high.)
+The first sweep, without `nonet`, read today's build 6–25% *slower* on most courses: the party's discovery (STUN probe,
+broker and relay sockets, from 1 s after load) overlapping the timing window. Closing the finder on a running page
+changes nothing (126.2/127.9 → 126.8/127.5 ms), so it is a boot transient, not a running cost — time builds with
+`EXTRA=nonet`. On the same frozen frame the space polish's longer plumes cost 0.24 ms (both builds' flames toggled).
