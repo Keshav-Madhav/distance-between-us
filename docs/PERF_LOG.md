@@ -784,3 +784,17 @@ the GPU clock settling, not the toggles. Not changed: sharpen's four reads are t
 kernel (bilinear corner taps) would change it — critics first if ever. The CPU side with 24 bots at 4× throttle
 (mpload.mjs CPUPROF=1) is spread thin: updateMatrixWorld, draw submission, updateHud, world.update each ~0.1–0.15 ms a
 frame at 1×. SwiftShader runs today were unusable (load 9–12 from other processes: base frame 115–224 ms).
+
+## 2026-12-14 (night) — big wrecks (7b421da): what a Mach 10 crash costs
+The same staged crash (the ship ~4 km short of THE SPRINT's rock 3, burner on), rAF frame times 2 s before the hit and
+400 frames after (scratchpad wreckperf.mjs; title idled 4 s first so the warm-ups have run):
+
+| | before the hit | after, median | after, p95 | worst frame |
+|---|---|---|---|---|
+| M5 Retina HIGH (1512×900 @2) | 6.9–7.0 ms | 8.3–8.5 | 13.4–14.4 | 31–39 ms |
+| SwiftShader LOW 960×540, the build before | — | 137 | 296 | 1,960 ms |
+| SwiftShader LOW, now | — | 123–140 | 300–317 | 2,850–3,690 ms |
+
+The worst frame on SwiftShader is the first crash's first draws, already ~2 s before; its extra second could not be
+pinned (camera off: 3.7 s; effects off: 2.8 s — inside SwiftShader's run-to-run spread). The one new program (the shock
+bubble) is drawn unseen on the title (bigWrecks.warm); before that warm-up the first wreck read 4.1 s.
