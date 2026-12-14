@@ -18,10 +18,14 @@ together with zero setup: no codes, no installs.
   instant answers from relays that store nothing. Offers/answers go inbox to inbox; then the brokers are out.
 - `src/net/peer.ts` — WebRTC: reliable `ctl` channel (lobby, events), unreliable `st` (craft states).
 - `src/net/party.ts` — the session, in the TOP window (worlds are iframes; frames reach it via `window.top`). Star
-  topology through the host; clock sync from the fastest of the last 10 pings; lobby = mode, course, rules, members,
+  topology through the host; clock sync from the fastest of the last 10 pings (a guest's offset glides to each new
+  estimate at ≤5%, so its race never hitches a step); lobby = mode, course, rules, members,
   state (lobby → loading → racing → results), race number, goAt (host clock), grid order.
-- `src/net/remote.ts` — 64-byte craft states, 30 Hz; puppets carried forward to this machine's race time, corrections
-  eased over ~60 ms.
+- `src/net/remote.ts` — 64-byte craft states, 30 Hz; puppets carried forward to this machine's race time (velocity +
+  acceleration from the last two states, ≤ 0.4 s; heading/bank/pitch by their rates, ≤ 0.15 s), the gap closed on a
+  critically damped spring (ω 18/s; angles 1.2× stiffer). Flying (HUNT, FREE ROAM air, ORBIT, the star system) the
+  attitude goes out whole (Euler YXZ, byte 49 / 59 flag) and the puppet is drawn from `Player.flyQ`. FREE ROAM / HUNT
+  stamp and place by each step's own moment (`netStepTime`), races by the race clock. See "Smoothness" below.
 - `src/race.ts` — `Racer.net` (puppet), `gridSlot` (lobby order), `pilot` (a person); `netStep` takes gates/finish from
   the owner; `netGhost` turns off player-player bumps.
 - `src/main.ts` (search "LAN party") — `netSync` (menu follows host, loading handshake, start), `netApply` (borrows rival
@@ -65,6 +69,28 @@ together with zero setup: no codes, no installs.
 - Course sweep (`mprace.mjs`, 12 s of racing each): AVALANCHE, LAST TRAIN, YAKOU, THE OVAL, THE LONG DRAG, SKYWAY,
   CANYON RUN, DAWN BALLOONS, EJECTA, RE-ENTRY — all in sync (0–8 m; 30–60 m readings are the two pages sampled ~1 frame
   apart at Mach 6–10).
+
+## Smoothness (2026-12-14)
+`tools/netlab/mpsmooth.mjs` — two (or `N3=1` three) browsers; every sim step each logs its own place and its puppets;
+reports each view's error against where the other really was (median / p95 / max), the puppet's acceleration against
+the real craft's (p99, and steps over 1,500 m/s²), heading / bank error and the bank's step-to-step jerk; `MODE=hunt`
+flies scripted patterns and adds the attitude error. `?netsim=latency,jitter,loss` (also `NETSIM=` for the tool) holds
+back and drops incoming states as a busy Wi-Fi would. `THROTTLE_B=4` slows the guest's CPU; `DUMP=1` prints per-step
+traces and how far ahead of the newest state each side is.
+
+| THE CIRCUIT, 40±20 ms 1% | before (2026-12-14 a.m.) | now |
+|---|---|---|
+| error median (m) | 8.7 / 4.5 | 4.5 / 3.6 |
+| puppet accel p99 vs real (m/s²) | 12,000 vs 2,700 | 9,000 vs 2,700 |
+| extra snaps over the real craft's | 334 / 229 | ~120 |
+| heading off median | ~4.8° | 1.1–1.4° |
+| bank step-jerk p99 (real 0.2°) | 8–9° | 0.7° |
+
+HUNT, clean: host's view of the guest error median 1.3 → 0.4 m, p95 90 → 7 m; attitude now sent (was flat), off 2.2°
+median on 40±20 ms Wi-Fi. FREE ROAM's two machines agree on their distance apart within 1 m (was 57).
+Left: what remains of the position jolt is mostly the real prediction error on new states (a craft at Mach 6 cornering
+at 2,700 m/s²) and local bumps against puppets (the owner sees its own version); a friend over 15 km away is relayed
+every 8th tick, so its p95 error is large — unseen at that range.
 
 ## Done since the first cut
 - Crashes and broken spires shared; leavers removed; host lost → guests told (heartbeat: 6 s racing, 75 s lobby).
