@@ -1614,11 +1614,11 @@ function spireBroken(fi: number, p: Player): void {
 
 // ── the repair (races): first a look at the crash, then the ship puts itself back together ──
 // For 2 s after a crash R does nothing — you see it. Then R (or, left alone, the repair by itself 5 s after the crash)
-// is the repair: at the respawn point its pieces fly home and the hull closes over 1 s, eased in and out; then it is
+// is the repair: at the respawn point its pieces fly home and the hull closes over 1.6 s, eased in and out; then it is
 // yours. (The user, 2026-12-14: "2 second crash time and 1 second repair time with auto repair triggering after 5
-// seconds"; it was 1.5 s, 1.5 s and ~3 s.) Whatever you are holding by then (W, Shift, a steer) acts at once — the keys are read
+// seconds", then "repair can be a bit longer too"; it was 1.5 s, 1.5 s and ~3 s.) Whatever you are holding by then (W, Shift, a steer) acts at once — the keys are read
 // live, nothing has to be pressed again. (R used to put you back instantly, mid-crash.)
-const REPAIR_LOOK = 2, REPAIR_BUILD = 1, HOME_N = 26
+const REPAIR_LOOK = 2, REPAIR_BUILD = 1.6, HOME_N = 26
 /** Left alone, the repair comes by itself this long after the crash as you see it (real seconds). It counts in simulation
  *  time (a replay repeats it), so each crash takes off what its own slow motion and hit-stop stretched — autoAfter. */
 const REPAIR_AUTO = 5
@@ -1702,7 +1702,7 @@ function stopRepair(): void {
   if (mc) { pieces.clear(mc); mc.setGone(0); mv!.rep = undefined }
 }
 /** The repair in the simulation (60 Hz; a replay repeats it): R (`r`, a recorded input), or by itself ~3 s after the
- *  crash (REPAIR_AUTO, 5 s as you see it — mid-tumble if it is still rolling); then the 1 s reassembly, your ship held, and the
+ *  crash (REPAIR_AUTO, 5 s as you see it — mid-tumble if it is still rolling); then the 1.6 s reassembly, your ship held, and the
  *  controls back — whatever you are already holding applies on that step. */
 function repairStep(r: boolean): void {
   // (Caught by the snow or the train mid-crash: out of the race, no repair — it respawned the hidden craft 2.5 km ahead of the
@@ -2255,7 +2255,7 @@ function wireRacer(r: Racer, i: number): void {
     // crater (src/bigwreck.ts), a fireball sized to it, debris flung for a kilometre, a fire trail, the boom arriving late.
     const H = hugeOf(r.p.crashSpeed)
     if (H > 0.02 && dist < 3000 + 12000 * H) {
-      bigWrecks.add(x, y, z, H)
+      bigWrecks.add(x, y, z, H, r.p.crashVel.x, r.p.crashVel.z)
       if (dist > 400) { const vol = Math.min(1.5, sev) + H; setTimeout(() => sound.wreck(vol, dist), dist / 0.34) }
       if (dist < 6000) addCrater(x, z, 18 + 42 * H)
     }

@@ -231,7 +231,7 @@ export function resetE(): Emit {
 export class Fx {
   // (EJECTA's eruption — the fountain, the bombs' trails, the craters' fires — kept 2,600 full from ~8 s: 4,096 there.)
   readonly glow = new Pool(EJECTA ? 4096 : 2600, true)
-  readonly smoke = new Pool(3200, false)
+  readonly smoke = new Pool(4800, false) // (3200 before the big wrecks: a Mach 10 one alone puts up ~1,500 puffs)
   /** The ice worlds' falling snow, its own pool: in the smoke's it kept that full all race and refused 22% of itself and
    *  42–81% of the crafts' wash and spray, any crash smoke too (BLACK ICE's code critic, round 2). */
   readonly air = new Pool(BIOME === 'ice' ? 4000 : 16, false)
