@@ -229,6 +229,8 @@ export class FlightCraft {
   readonly omega = new THREE.Vector3()
   /** Manual roll suspends the auto-bank for a moment after release. */
   private manualT = 0
+  /** The wings rolled by hand (Q / E) and held there until the next turn (A / D). */
+  private rollHeld = false
   /** How long the air brake has been held (the snap is its first moments). */
   private brakeT = 0
   /** Rock can't hurt again until this runs out (s). */
@@ -308,6 +310,7 @@ export class FlightCraft {
   /** Airborne at (x, z), height h above the ground, heading (rad), Mach m. */
   reset(x: number, z: number, heading: number, h = 30, m = 2): void {
     this.levelT = 0
+    this.rollHeld = false
     this.pos.set(x, groundH(x, z) + h, z)
     this.prev.copy(this.pos)
     this.quat.setFromAxisAngle(AY, heading)
@@ -407,13 +410,18 @@ export class FlightCraft {
     const bank = Math.atan2(-UP_REF.dot(this.right), UP_REF.dot(this.up))
     let rollCmd: number
     this.manualT = Math.max(0, this.manualT - dt)
-    if (c.roll !== 0) { rollCmd = c.roll; this.manualT = 0.6 }
-    else if (this.manualT > 0) rollCmd = 0
+    // (A roll you set stays set: the wings hold where Q / E left them until you turn with A / D — levelling them
+    //  back 0.6 s after the keys let go fought every roll: the user, 2026-12-14, "if i roll the game auto rolls me back
+    //  to straight". A / D still bank into the turn and level out of it as before.)
+    if (c.roll !== 0) { rollCmd = c.roll; this.manualT = 0.6; this.rollHeld = true }
+    else if (this.rollHeld && Math.abs(turnIn) < 0.05) rollCmd = 0
+    else if (this.manualT > 0 && !this.rollHeld) rollCmd = 0
     // Pulling (or pushing) hard with no turn: leave the wings where they are — that is a loop, not
     // something to level. (Auto-levelling rolled you upright over the top: every loop became a half
     // loop and a roll.)
     else if (Math.abs(pitchIn) > 0.3 && Math.abs(turnIn) < 0.2) { rollCmd = 0; this.manualT = 0.4 }
     else {
+      this.rollHeld = false
       const target = turnIn * (this.sandbox ? 1.35 : 1.0) // up to ~57° into a turn (77° in FREE ROAM); level when straight (also from inverted)
       let d = target - bank
       d = Math.atan2(Math.sin(d), Math.cos(d))
@@ -425,7 +433,9 @@ export class FlightCraft {
     const pw = pitchIn * pitchMax, tw = turnIn * turnMax
     this.rates.x += (pw - this.rates.x) * (Math.abs(pw) < Math.abs(this.rates.x) || pw * this.rates.x < 0 ? stop : ease)
     this.rates.y += (tw - this.rates.y) * (Math.abs(tw) < Math.abs(this.rates.y) || tw * this.rates.y < 0 ? stop : ease)
-    this.rates.z += (rollCmd * F.rollRate - this.rates.z) * ease
+    // (Roll stops as crisply as pitch and turn: easing out at the build-up rate it ran ~14° on past the key's release —
+    //  with the roll now held, it had to stop where you let go.)
+    { const rw = rollCmd * F.rollRate; this.rates.z += (rw - this.rates.z) * (Math.abs(rw) < Math.abs(this.rates.z) || rw * this.rates.z < 0 ? stop : ease) }
     // Turn about the world's up (pre-multiplied: a world-axis rotation); pitch and roll in the craft.
     // Turn about "up" — or, in deep space, about the craft's own vertical (a pure yaw). In ORBIT also
     // when the nose points along the planet's up (straight at it or away): a turn about the axis you

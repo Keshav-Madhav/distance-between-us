@@ -8528,7 +8528,7 @@ function frame(now: number): void {
   const play = mode !== 'title'
   const cine = mode === 'race' && spectate && race.racers[0].finished
   // The flight HUD: flying anywhere but the star system (no horizon there), not behind a menu.
-  if (settings.fhud && flyingCam() && !(mode === 'free' && IN_SYSTEM) && !overlay && !player.dead && !cine) (fhud ??= new FlightHud()).draw({ cam: camera, fwd: flight.fwd, right: flight.right, up: flight.up, vel: flight.vel, agl: flight.agl, fpm: true, heading: mode !== 'race' })
+  if (settings.fhud && flyingCam() && !(mode === 'free' && IN_SYSTEM) && !overlay && !player.dead && !cine) (fhud ??= new FlightHud()).draw({ cam: camera, vel: flight.vel, alt: flight.agl, agl: flight.agl, dt: realDt })
   else fhud?.hide()
   if ((watchTick += realDt) > 0.2 || (!cine && watchShown)) { watchTick = 0; watchLine() }
   // (Not while caught: the word on the flash faded with it to a third — the critics.)
