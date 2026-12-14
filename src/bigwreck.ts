@@ -81,34 +81,10 @@ export class BigWrecks {
       e.r = 8; e.g = 5.5; e.b = 3.2; e.a = 1; e.drag = 1
       this.fx.glow.emit(e, true)
     }
-    // The fireball: deep orange, rolling up and out, black smoke billowing through it — not one white blob.
-    const nF = Math.round((30 + 70 * H) * this.fx.glow.density)
-    for (let i = 0; i < nF; i++) {
-      const e = resetE(), a = R() * 6.283, b = R() * 0.9 + 0.1, sp = (40 + 140 * H) * (0.4 + R() * 0.8), c = Math.sqrt(1 - b * b)
-      e.x = x; e.y = y + 6; e.z = z
-      e.vx = Math.cos(a) * c * sp; e.vz = Math.sin(a) * c * sp; e.vy = b * sp + 20 + 40 * H
-      e.life = 0.9 + R() * 1.1 + 0.6 * H
-      e.size0 = 16 + 30 * H; e.size1 = (50 + 120 * H) * (0.6 + R() * 0.7)
-      const hot = R()
-      // (Dim each: dozens overlap, and added up they read white.)
-      e.r = 2.6 + hot * 1.6; e.g = 0.75 + hot * 0.7; e.b = 0.2 + hot * 0.15; e.a = 1
-      e.r1 = 0.22; e.g1 = 0.08; e.b1 = 0.05
-      e.drag = 1.6; e.grav = -14
-      this.fx.glow.emit(e)
-    }
-    const nB = Math.round((40 + 90 * H) * this.fx.smoke.density)
-    for (let i = 0; i < nB; i++) {
-      const e = resetE(), a = R() * 6.283, b = R() * 0.8 + 0.2, sp = (30 + 110 * H) * (0.4 + R() * 0.8), c = Math.sqrt(1 - b * b)
-      e.x = x; e.y = y + 6; e.z = z
-      e.vx = Math.cos(a) * c * sp; e.vz = Math.sin(a) * c * sp; e.vy = b * sp + 25 + 50 * H
-      e.life = 5 + R() * 5 + 4 * H
-      e.size0 = 22 + 36 * H; e.size1 = (80 + 170 * H) * (0.6 + R() * 0.7)
-      const k = 0.035 + R() * 0.04
-      e.r = k * 1.2; e.g = k; e.b = k * 0.9; e.a = 0.9
-      e.r1 = 2.2; e.g1 = 2.1; e.b1 = 2.0
-      e.drag = 1.1; e.grav = -6
-      this.fx.smoke.emit(e)
-    }
+    // The fireball, and two more as the fuel goes (a moment apart, higher each time).
+    this.fireball(x, y, z, H, 1)
+    this.later.push({ t: 0.22, x: x + (R() - 0.5) * 40 * H, y: y + 30 + 60 * H, z: z + (R() - 0.5) * 40 * H, H, k: 0.7 })
+    this.later.push({ t: 0.55, x: x + (R() - 0.5) * 60 * H, y: y + 60 + 140 * H, z: z + (R() - 0.5) * 60 * H, H, k: 0.55 })
     // The column already standing: a stalk of smoke the length of its first climb, rising faster the higher it is.
     const tall = 120 + 380 * H, nC = low ? Math.round((30 + 70 * H) * this.fx.smoke.density) : 0
     for (let i = 0; i < nC; i++) {
@@ -125,8 +101,54 @@ export class BigWrecks {
     }
   }
 
+  /** A fireball: deep orange, rolling up and out, black smoke billowing through it — not one white blob. `k` its share. */
+  private fireball(x: number, y: number, z: number, H: number, k: number): void {
+    const R = Math.random
+    // (Fire as lit puffs, alpha-blended, each turning from orange to dark smoke as it goes: added glow particles this big
+    //  overlapped dozens deep and burnt out to white. A few dim added ones at its heart for the heat.)
+    const nF = Math.round((40 + 120 * H) * k * this.fx.smoke.density)
+    for (let i = 0; i < nF; i++) {
+      const e = resetE(), a = R() * 6.283, b = R() * 0.9 + 0.1, sp = (60 + 230 * H) * k * (0.4 + R() * 0.8), c = Math.sqrt(1 - b * b)
+      e.x = x; e.y = y + 6; e.z = z
+      e.vx = Math.cos(a) * c * sp; e.vz = Math.sin(a) * c * sp; e.vy = b * sp + 30 + 70 * H
+      e.life = 1.1 + R() * 1.3 + 1.0 * H
+      e.size0 = (24 + 50 * H) * k; e.size1 = (80 + 260 * H) * k * (0.6 + R() * 0.7)
+      const hot = R()
+      e.r = 2.2 + hot * 1.8; e.g = 0.62 + hot * 0.7; e.b = 0.12 + hot * 0.12; e.a = 0.95
+      e.r1 = 0.035; e.g1 = 0.05; e.b1 = 0.12
+      e.drag = 1.5; e.grav = -20
+      this.fx.smoke.emit(e)
+    }
+    const nH = Math.round((8 + 18 * H) * k * this.fx.glow.density)
+    for (let i = 0; i < nH; i++) {
+      const e = resetE(), a = R() * 6.283, sp = (30 + 90 * H) * k * R()
+      e.x = x; e.y = y + 10; e.z = z
+      e.vx = Math.cos(a) * sp; e.vz = Math.sin(a) * sp; e.vy = 30 + 60 * H
+      e.life = 0.8 + R() * 0.8
+      e.size0 = (30 + 60 * H) * k; e.size1 = (90 + 180 * H) * k
+      e.r = 1.4; e.g = 0.45; e.b = 0.1; e.a = 1; e.r1 = 0.3; e.g1 = 0.15; e.b1 = 0.1
+      e.drag = 1.2; e.grav = -18
+      this.fx.glow.emit(e)
+    }
+    const nB = Math.round((50 + 130 * H) * k * this.fx.smoke.density)
+    for (let i = 0; i < nB; i++) {
+      const e = resetE(), a = R() * 6.283, b = R() * 0.8 + 0.2, sp = (50 + 190 * H) * k * (0.4 + R() * 0.8), c = Math.sqrt(1 - b * b)
+      e.x = x; e.y = y + 6; e.z = z
+      e.vx = Math.cos(a) * c * sp; e.vz = Math.sin(a) * c * sp; e.vy = b * sp + 30 + 60 * H
+      e.life = 6 + R() * 6 + 5 * H
+      e.size0 = (30 + 60 * H) * k; e.size1 = (120 + 320 * H) * k * (0.6 + R() * 0.7)
+      const g = 0.035 + R() * 0.04
+      e.r = g * 1.2; e.g = g; e.b = g * 0.9; e.a = 0.9
+      e.r1 = 2.2; e.g1 = 2.1; e.b1 = 2.0
+      e.drag = 1.0; e.grav = -6
+      this.fx.smoke.emit(e)
+    }
+  }
+  private later: { t: number; x: number; y: number; z: number; H: number; k: number }[] = []
+
   update(dt: number): void {
-    const R = Math.random, sd = this.fx.smoke.density, gd = this.fx.glow.density
+    const R = Math.random, sd = this.fx.smoke.density
+    for (let i = this.later.length - 1; i >= 0; i--) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); this.fireball(l.x, l.y, l.z, l.H, l.k) } }
     for (let i = this.cols.length - 1; i >= 0; i--) {
       const c = this.cols[i]
       c.t += dt
@@ -168,7 +190,7 @@ export class BigWrecks {
       }
       // Fire at its foot, for the first second and a half.
       if (c.t < 1.5) {
-        c.fire += dt * (25 + 35 * c.H) * gd
+        c.fire += dt * (25 + 35 * c.H) * sd
         while (c.fire >= 1) {
           c.fire--
           const e = resetE(), a = R() * 6.283, r = R() * (10 + 40 * c.H)
@@ -176,9 +198,9 @@ export class BigWrecks {
           e.vx = Math.cos(a) * 12; e.vz = Math.sin(a) * 12; e.vy = 30 + R() * (60 + 80 * c.H)
           e.life = 0.6 + R() * 0.8
           e.size0 = 10 + 20 * c.H; e.size1 = (40 + 90 * c.H) * (0.7 + R() * 0.6)
-          e.r = 3.6; e.g = 1.3; e.b = 0.4; e.a = 1; e.r1 = 0.3; e.g1 = 0.12; e.b1 = 0.08
+          e.r = 2.4; e.g = 0.75; e.b = 0.16; e.a = 0.92; e.r1 = 0.04; e.g1 = 0.05; e.b1 = 0.12
           e.drag = 1.4; e.grav = -12
-          this.fx.glow.emit(e)
+          this.fx.smoke.emit(e)
         }
       }
     }
@@ -227,11 +249,12 @@ export class BigWrecks {
   /** FREE ROAM's world shift. */
   shift(dx: number, dz: number): void {
     for (const c of this.cols) { c.x += dx; c.z += dz }
+    for (const l of this.later) { l.x += dx; l.z += dz }
     for (const q of this.rings) { q.x += dx; q.z += dz }
     for (const d of this.domes) { d.mesh.position.x += dx; d.mesh.position.z += dz }
   }
   clear(): void {
-    this.cols.length = 0; this.rings.length = 0
+    this.cols.length = 0; this.rings.length = 0; this.later.length = 0
     for (const d of this.domes) { d.on = false; d.mesh.visible = false }
   }
 }

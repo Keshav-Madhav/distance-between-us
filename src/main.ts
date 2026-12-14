@@ -1613,14 +1613,22 @@ function spireBroken(fi: number, p: Player): void {
 }
 
 // ── the repair (races): first a look at the crash, then the ship puts itself back together ──
-// For 1.5 s after a crash R does nothing — you see it. Then R (or, left alone, the wreck at rest a couple of
-// seconds) is the repair: at the respawn point its pieces fly home and the hull closes over 1.5 s, eased in and
-// out; then it is yours. Whatever you are holding by then (W, Shift, a steer) acts at once — the keys are read
+// For 2 s after a crash R does nothing — you see it. Then R (or, left alone, the repair by itself 5 s after the crash)
+// is the repair: at the respawn point its pieces fly home and the hull closes over 1 s, eased in and out; then it is
+// yours. (The user, 2026-12-14: "2 second crash time and 1 second repair time with auto repair triggering after 5
+// seconds"; it was 1.5 s, 1.5 s and ~3 s.) Whatever you are holding by then (W, Shift, a steer) acts at once — the keys are read
 // live, nothing has to be pressed again. (R used to put you back instantly, mid-crash.)
-const REPAIR_LOOK = 1.5, REPAIR_BUILD = 1.5, HOME_N = 26
-/** Left alone, the repair comes by itself this long after the crash, in simulation time: ~3 s as you see it (the
- *  crash's slow-mo runs its first real second at about half a simulation second). The user's pick, 2026-11-28. */
-const REPAIR_AUTO = 2.3
+const REPAIR_LOOK = 2, REPAIR_BUILD = 1, HOME_N = 26
+/** Left alone, the repair comes by itself this long after the crash as you see it (real seconds). It counts in simulation
+ *  time (a replay repeats it), so each crash takes off what its own slow motion and hit-stop stretched — autoAfter. */
+const REPAIR_AUTO = 5
+/** The simulation time of REPAIR_AUTO real seconds after a crash whose slow motion lasts `slow` s and hit-stop `stop` s
+ *  (the frame loop: 0.06× through the hit-stop, 0.22× through the slow motion, easing to 1× over its last 0.6 s). */
+function autoAfter(slow: number, stop: number): number {
+  // (The hit-stop runs first, then the slow motion counts down: real stop + slow, simulated this.)
+  const sim = stop * 0.06 + 0.22 * Math.max(0, slow - 0.6) + Math.min(slow, 0.6) * (0.22 + 1) / 2
+  return Math.max(1, REPAIR_AUTO - (stop + slow - sim))
+}
 /** This repair's reassembly and when it starts by itself: RE-ENTRY's burn-up 1.5 s + 3.5 s, the pieces flying home the
  *  whole way and you away the moment they land — 5 s, not 3 (burning up and repairing beat braking for the heat by 6 s:
  *  the user, 2026-12-11, "respawn takes 5 seconds… animation supports so that user isn't repaired sitting waiting"). */
@@ -1694,7 +1702,7 @@ function stopRepair(): void {
   if (mc) { pieces.clear(mc); mc.setGone(0); mv!.rep = undefined }
 }
 /** The repair in the simulation (60 Hz; a replay repeats it): R (`r`, a recorded input), or by itself ~3 s after the
- *  crash (REPAIR_AUTO — mid-tumble if it is still rolling); then the 1.5 s reassembly, your ship held, and the
+ *  crash (REPAIR_AUTO, 5 s as you see it — mid-tumble if it is still rolling); then the 1 s reassembly, your ship held, and the
  *  controls back — whatever you are already holding applies on that step. */
 function repairStep(r: boolean): void {
   // (Caught by the snow or the train mid-crash: out of the race, no repair — it respawned the hidden craft 2.5 km ahead of the
@@ -1906,9 +1914,10 @@ const race = new Race(course, player, {
     }
     if (!mine) return
     repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
-    repairBuild = kind === 'heat' ? 3.5 : REPAIR_BUILD; repairAuto = kind === 'heat' ? REPAIR_LOOK : REPAIR_AUTO
-    flash(kind === 'heat' ? 'BURNT UP' : 'WRECKED')
+    // (RE-ENTRY's burn-up keeps its 1.5 s + 3.5 s — the user's 5 s, 2026-12-11.)
     hitstop = 0.09; slowmoT = 1.1; sound.slowmo(1)
+    repairBuild = kind === 'heat' ? 3.5 : REPAIR_BUILD; repairAuto = kind === 'heat' ? 1.5 : autoAfter(slowmoT, hitstop)
+    flash(kind === 'heat' ? 'BURNT UP' : 'WRECKED')
     shake(1); damageFlash = 1; impactPulse = 1
     input.rumble(1, 1, 500)
   },
@@ -2265,17 +2274,17 @@ function wireRacer(r: Racer, i: number): void {
     fx.explosion(x + nx * 6, y + 4, z + nz * 6, v.x * 0.7, 20, v.z * 0.7, 0.8 * ek)
     // Not one blast: the fuel goes up in a few more over the next second and a half, on the wreck as it goes,
     // and where it hit keeps burning.
-    for (let k = 0; k < 1 + Math.min(3, Math.round(sev)) + Math.round(H * 4); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: (0.55 + Math.random() * 0.35) * (1 + H * 1.5) })
+    for (let k = 0; k < 1 + Math.min(3, Math.round(sev)) + Math.round(H * 4); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: (0.55 + Math.random() * 0.35) * (mine ? 1 : 1 + H * 1.5) })
     addFire(x, groundH(x, z), z, 6 + sev * 1.5, 0.8 + Math.min(0.6, sev * 0.15))
     shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1) * (1 + H * 2), 1.2, true)
     shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)
     if (H <= 0.02 || dist <= 400) sound.wreck(Math.min(1.5, sev) + H, mine ? 0 : dist)
     if (!mine) return
-    repairBuild = REPAIR_BUILD; repairAuto = REPAIR_AUTO
-    repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
-    flash(destroyed ? 'DESTROYED' : 'WRECKED')
     hitstop = 0.09 + H * 0.05
     slowmoT = 1.1 + H * 1.6
+    repairBuild = REPAIR_BUILD; repairAuto = autoAfter(slowmoT, hitstop)
+    repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
+    flash(destroyed ? 'DESTROYED' : 'WRECKED')
     if (H > 0.2) bigWreckCam.start(x, y, z, r.p.vel, H)
     white = Math.max(white, H * 0.3)
     sound.slowmo(1)
@@ -2293,7 +2302,9 @@ function wireRacer(r: Racer, i: number): void {
     if (impact > 25) wreckage.burst(r.p.pos.x, g + 1, r.p.pos.z, r.p.vel.x, 5, r.p.vel.z, 3, 35, paint.body, paint.trim)
     if (impact > 30 && r.p.crashing && dist < 1500 && Math.random() < 0.4) tearMore(r.p)
     // Each hard bounce: a fresh burst of fire and a ring in the sand.
-    if (impact > 18) { fx.explosion(r.p.pos.x, g + 2, r.p.pos.z, r.p.vel.x * 0.4, 6, r.p.vel.z * 0.4, 0.35 + impact / 120); shock.ground(r.p.pos.x, r.p.pos.z, 0.25 + impact / 200, 0.7, true) }
+    // (Yours smaller, as its other blasts: a fast wreck lands hard — every bounce a full-size blast in the chase camera's
+    //  face whited the screen out.)
+    if (impact > 18) { fx.explosion(r.p.pos.x, g + 2, r.p.pos.z, r.p.vel.x * 0.4, 6, r.p.vel.z * 0.4, Math.min(1.2, 0.35 + impact / 120) * (mine ? 0.3 : 1)); shock.ground(r.p.pos.x, r.p.pos.z, Math.min(0.8, 0.25 + impact / 200), 0.7, true) }
     sound.bounce(Math.min(1, impact / 60), mine ? 0 : dist)
     if (mine) { shake(Math.min(0.6, impact / 80)); input.rumble(0.8, 0.6, 140) }
   }
