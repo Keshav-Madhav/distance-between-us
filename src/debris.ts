@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { groundH } from './terrain'
 import { patchStandard } from './shaders'
 
-const N = 90
+const N = 240 // (90 before the big wrecks: one at Mach 10 throws ~100 pieces)
 
 interface Piece {
   on: boolean

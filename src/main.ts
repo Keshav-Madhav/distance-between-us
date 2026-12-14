@@ -79,6 +79,7 @@ import { DEFAULT_RULES, getParty, type Lobby, type Party } from './net/party'
 import { NetTrack, packCraft, packSys, PK_CRAFT, PK_SYS, readCraft, readSys, SNAP_BYTES } from './net/remote'
 import { partyColor, PartyUI } from './partyui'
 import { FlightHud } from './flighthud'
+import { BigWrecks, hugeOf } from './bigwreck'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -1373,6 +1374,8 @@ const fx = new Fx()
 scene.add(fx.group)
 const shock = new Shock()
 scene.add(shock.group)
+const bigWrecks = new BigWrecks(fx, DUST)
+scene.add(bigWrecks.group)
 const wreckage = new Debris(env)
 scene.add(wreckage.mesh)
 wreckage.onSmoke = (x, y, z, vx, vz) => {
@@ -1646,6 +1649,7 @@ const _hm = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _he = new THREE.E
 const _rq = new THREE.Quaternion(), _rp = new THREE.Vector3()
 const _lp = new THREE.Vector3(), _lq = new THREE.Quaternion(), _lb = new THREE.Quaternion()
 function startRepair(): void {
+  bigWreckCam.stop()
   const me = race.racers[0]
   const mv = visuals.get(player)!, mc = mv.craft
   // The ship flies from the wreck as it was last drawn to the line.
@@ -2198,6 +2202,36 @@ ghostTag.style.setProperty('--c', '#8fd8ff')
 ghostTag.innerHTML = '<span>GHOST · BEST</span><i></i>'
 $('#tags').appendChild(ghostTag)
 
+/** A big wreck of yours (src/bigwreck.ts): through the slow motion the camera swings out wide — beside the impact and
+ *  above it, the fireball, the wreck cartwheeling on and the column climbing all in frame — then eases back. */
+let bigCamHud = false
+const bigWreckCam = {
+  t: -1, dur: 0, H: 0, side: 1,
+  at: new THREE.Vector3(), dir: new THREE.Vector3(), pos: new THREE.Vector3(), look: new THREE.Vector3(),
+  q: new THREE.Quaternion(), m: new THREE.Matrix4(), up: new THREE.Vector3(0, 1, 0),
+  start(x: number, y: number, z: number, v: THREE.Vector3, H: number): void {
+    this.t = 0; this.dur = 2.6 + 1.6 * H; this.H = H; this.at.set(x, y, z)
+    this.dir.set(v.x, 0, v.z); if (this.dir.lengthSq() < 1) this.dir.set(0, 0, 1)
+    this.dir.normalize(); this.side = Math.random() < 0.5 ? -1 : 1
+  },
+  stop(): void { this.t = -1; this.k = 0 },
+  apply(dt: number, wreck: THREE.Vector3): void {
+    if (this.t < 0) return
+    this.t += dt
+    if (this.t > this.dur) { this.t = -1; this.k = 0; return }
+    const D = 220 + 480 * this.H, rx = this.dir.z * this.side, rz = -this.dir.x * this.side
+    this.pos.set(this.at.x - this.dir.x * D * 0.35 + rx * D, 0, this.at.z - this.dir.z * D * 0.35 + rz * D)
+    this.pos.y = Math.max(groundH(this.pos.x, this.pos.z) + 25, this.at.y + D * 0.42)
+    this.look.copy(this.at).lerp(wreck, 0.22); this.look.y += 60 + 160 * this.H
+    this.m.lookAt(this.pos, this.look, this.up); this.q.setFromRotationMatrix(this.m)
+    const k = THREE.MathUtils.smoothstep(this.t, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(this.t, this.dur - 0.7, this.dur))
+    camera.position.lerp(this.pos, k); camera.quaternion.slerp(this.q, k)
+    this.k = k
+  },
+  /** How far the wide shot is in (0–1): the speed streaks and blur fade, the HUD steps aside. */
+  k: 0,
+}
+
 // ── wrecks: every racer's crash and every bounce of it ──
 function wireRacer(r: Racer, i: number): void {
   const paint = PAINTS[i]
@@ -2208,31 +2242,42 @@ function wireRacer(r: Racer, i: number): void {
     // A spire it broke goes for everyone, seen or not (the race goes on without it).
     if (r.p.hitFixed >= 0) spireBroken(r.p.hitFixed, r.p)
     const dist = camera.position.distanceTo(r.p.pos)
+    // How big (0–1, Mach 2.5 → 10): a fast one is an event seen from far off — its column, dust wall, shock bubble and
+    // crater (src/bigwreck.ts), a fireball sized to it, debris flung for a kilometre, a fire trail, the boom arriving late.
+    const H = hugeOf(r.p.crashSpeed)
+    if (H > 0.02 && dist < 3000 + 12000 * H) {
+      bigWrecks.add(x, y, z, H)
+      if (dist > 400) { const vol = Math.min(1.5, sev) + H; setTimeout(() => sound.wreck(vol, dist), dist / 0.34) }
+      if (dist < 6000) addCrater(x, z, 18 + 42 * H)
+    }
     if (dist > 3000) return
     if (dist < 1500) tearHull(r.p, sev, nx, nz, destroyed)
     // Everything goes the way the wreck goes: its pieces, sparks and fire carry its velocity after the hit (they
     // carried the speed before it — a Mach 10 hit sent the debris off at Mach 10 while the wreck stopped short).
     const v = r.p.crashVel
     sparks(x, y, z, v, Math.round(40 + sev * 60), 1.4)
-    wreckage.burst(r.p.pos.x, r.p.pos.y, r.p.pos.z, v.x, v.y, v.z, Math.round(12 + sev * 12), 60 + sev * 40, paint.body, paint.trim)
+    wreckage.burst(r.p.pos.x, r.p.pos.y, r.p.pos.z, v.x, v.y, v.z, Math.round(12 + sev * 12 + H * 80), 60 + sev * 40 + H * 260, paint.body, paint.trim)
     fx.dust(x, y - 2, z, nx * 50 + v.x * 0.3, nz * 50 + v.z * 0.3, Math.round(18 + sev * 20), 14 + sev * 10, 40)
     // (Your own: smaller — right in front of the chase camera it whited the whole screen out.)
-    const ek = mine ? 0.28 : 1
-    fx.explosion(x, y, z, v.x * 0.5, 10, v.z * 0.5, (destroyed ? 2.4 : 1 + sev * 0.5) * ek)
+    // (A big one gets the wide shot — bigWreckCam — so yours can be as big as anyone's.)
+    const ek = mine ? THREE.MathUtils.lerp(0.28, 0.55, Math.min(1, H * 2.5)) : 1
+    fx.explosion(x, y, z, v.x * 0.5, 10, v.z * 0.5, (destroyed ? 2.4 : 1 + sev * 0.5) * ek * (1 + H * 0.8))
     fx.explosion(x + nx * 6, y + 4, z + nz * 6, v.x * 0.7, 20, v.z * 0.7, 0.8 * ek)
     // Not one blast: the fuel goes up in a few more over the next second and a half, on the wreck as it goes,
     // and where it hit keeps burning.
-    for (let k = 0; k < 1 + Math.min(3, Math.round(sev)); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: 0.55 + Math.random() * 0.35 })
+    for (let k = 0; k < 1 + Math.min(3, Math.round(sev)) + Math.round(H * 4); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: (0.55 + Math.random() * 0.35) * (1 + H * 1.5) })
     addFire(x, groundH(x, z), z, 6 + sev * 1.5, 0.8 + Math.min(0.6, sev * 0.15))
-    shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1), 1.2, true)
+    shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1) * (1 + H * 2), 1.2, true)
     shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)
-    sound.wreck(Math.min(1.5, sev), mine ? 0 : dist)
+    if (H <= 0.02 || dist <= 400) sound.wreck(Math.min(1.5, sev) + H, mine ? 0 : dist)
     if (!mine) return
     repairBuild = REPAIR_BUILD; repairAuto = REPAIR_AUTO
     repairLock = REPAIR_LOOK; repairReq = false; repairSince = 0; repairHinted = false
     flash(destroyed ? 'DESTROYED' : 'WRECKED')
-    hitstop = 0.09
-    slowmoT = 1.1
+    hitstop = 0.09 + H * 0.05
+    slowmoT = 1.1 + H * 1.6
+    if (H > 0.2) bigWreckCam.start(x, y, z, r.p.vel, H)
+    white = Math.max(white, H * 0.3)
     sound.slowmo(1)
     shake(1)
     damageFlash = 1
@@ -6834,6 +6879,7 @@ function rebase(): void {
   if (crater.on) { crater.x += dx; crater.z += dz; for (let v = 0; v < CR_V; v++) { crater.px[v] += dx; crater.pz[v] += dz } crater.dirty = true; CRATER_U.uCrater.value.x += dx; CRATER_U.uCrater.value.y += dz }
   for (const f of fires) { f.x += dx; f.z += dz }
   shock.shift(dx, dz)
+  bigWrecks.shift(dx, dz)
   freeSafe.x += dx; freeSafe.z += dz
   for (const v of visuals.values()) { for (const t of [...v.trail, ...v.vapour]) t.shift(dx, dz); v.lastDust.x += dx; v.lastDust.z += dz; if (v.rep) { v.rep.pos.x += dx; v.rep.pos.z += dz } }
 }
@@ -8022,6 +8068,8 @@ function frame(now: number): void {
   avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
   if (avIntro) avalIntroCam()
   if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
+  if ((mode === 'race' || mode === 'free') && !photo.on) bigWreckCam.apply(realDt, renderPos); else bigWreckCam.stop()
+  { const on = bigWreckCam.k > 0.5; if (on !== bigCamHud) { bigCamHud = on; document.body.classList.toggle('bigwreck', on) } }
   if (photo.on && photo.tReal >= 0.35) photoCam()
   shock.group.visible = !photo.on
   // (LAST TRAIN: its horn as it pulls out, in the intro's first shot.)
@@ -8480,6 +8528,8 @@ function frame(now: number): void {
   updateCrater(dt, time)
   updateRepair(realDt, alpha)
   shock.update(dt)
+  bigWrecks.update(dt)
+  bigWrecks.warm(camera)
   trails.update()
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
   // (Not in an ORBIT race: the sand's scour has no place up there — the skim's roar is the wind's, sound.update.)
@@ -8578,6 +8628,8 @@ function frame(now: number): void {
   // (The photo finish: a still lens, not the chase's rush — the streaks gone, the blur and fringing nearly.)
   // (Still cameras: no motion blur at all — the head-on's panning ground smeared: the critic, round 11.)
   if (photo.on) { P.uStreak.value = 0; P.uBlur.value = 0; P.uSpeed.value *= 0.2; P.uAberr.value *= 0.25 }
+  // (A big wreck's wide shot: a still camera — no speed streaks or radial blur on it.)
+  if (bigWreckCam.k > 0) { const q = 1 - bigWreckCam.k; P.uStreak.value *= q; P.uBlur.value *= q; P.uSpeed.value *= q }
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
   P.uWhite.value = white * (STORM ? 0.09 : 0.45)
   // (RE-ENTRY: your sheath's heat at the frame's edges.)
@@ -9534,7 +9586,8 @@ const overEl = $('#over'), pauseEl = $('#pause')
 function renderMap(): void {
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
   // (Nor while watching a party race from outside it: centred on your own parked craft, it showed nowhere.)
-  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro || photo.on || netWatching) return
+  // (Nor through a big wreck's wide shot: bigWreckCam.)
+  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro || photo.on || netWatching || bigCamHud) return
   mapViewStep()
   // (Not in an ORBIT race: the ground at that scale, from 4 km up, is nothing.)
   if (settings.map && !race.isAir) renderMapImage()
@@ -9958,6 +10011,8 @@ $('#title').classList.remove('hide')
 requestAnimationFrame((t) => { last = t; frame(t) })
 // (The ground's FREE ROAM build, while the title idles: warmFreeBuild.)
 if (ANY_FREE) setTimeout(() => { void warmFreeBuild() }, 1500)
+// (The big wrecks' shock bubble, drawn unseen on the title so its first real use doesn't stall: src/bigwreck.ts warm.)
+setTimeout(() => { bigWrecks.warmFrames = 3 }, 2500)
 if (IN_SYSTEM) {
   menuMode = 'free'; pickedWorld = 'space'
   const pl = PLANETS.find((q) => q.biome === 'desert')!
@@ -10634,7 +10689,7 @@ if (party) {
     const r = net.bySlot.get(e.slot ?? -1)
     if (!r || !r.net) return
     // (The wreck's debris goes the way it was going, and as hard as it hit.)
-    r.p.crashVel.copy(r.p.vel); r.p.crashSev = e.a[0]
+    r.p.crashVel.copy(r.p.vel); r.p.crashSev = e.a[0]; r.p.crashSpeed = r.p.vel.length()
     if (e.hf !== undefined && e.hf >= 0) spireBroken(e.hf, r.p)
     r.p.onCrashStart?.(...e.a)
   }

@@ -160,6 +160,8 @@ export class Player {
   /** The last crash: how hard (sev), whether it broke the rock and carried on through, and which course
    *  rock that was (World's fixed index, −1 none) — main.ts shatters it and scales the ship's damage by sev. */
   crashSev = 0
+  /** The speed it hit at (m/s, all three axes): how big the wreck is (src/bigwreck.ts hugeOf). */
+  crashSpeed = 0
   crashThrough = false
   /** A race's rules (main.ts sets them): rock is unforgiving — only a slow touch survives it — and a spin-out at
    *  speed can trip and flip into a crash. (FREE ROAM and the menu keep the old leniency.) */
@@ -730,6 +732,10 @@ export class Player {
     if (this.crashing || this.dead) return
     this.crashSev = sev
     this.crashThrough = through
+    this.crashSpeed = Math.hypot(this.vel.x, this.vel.y, this.vel.z)
+    // (How big: Mach 2.5 → 0, Mach 10 → 1. A fast wreck keeps far more of its way — it cartwheels on for kilometres
+    //  instead of stopping short at 650 m/s, whatever it hit at: "a mach 5 or mach 10 wrek would be HUGE", the user.)
+    const huge = Math.min(1, Math.max(0, (this.crashSpeed / MACH - 2.5) / 7.5))
     // Off the rock, not back up the track: the tangential part carries on, a share of the original
     // momentum skids it round the obstacle, the normal part bounces weakly. Low and fast — it
     // cartwheels and grinds along the sand rather than flying.
@@ -742,7 +748,8 @@ export class Player {
     // Head-on, the tangential part is ~0: glance it off to one side instead of straight back.
     if (hyp(tx, tz) < sp * 0.3) { const sd = rand() < 0.5 ? 1 : -1; cx += -nz * sd * sp * 0.25; cz += nx * sd * sp * 0.25 }
     const ch = hyp(cx, cz)
-    if (ch > 650) { cx *= 650 / ch; cz *= 650 / ch }
+    const capH = 650 + huge * Math.max(0, 0.45 * sp - 650)
+    if (ch > capH) { cx *= capH / ch; cz *= capH / ch }
     // Through a spire it broke: most of the momentum carries on the way it was going (half the speed, a few
     // degrees off line) — the wreck, its pieces and its fire all go on together. (A rock that stood stops you:
     // the bounce above, capped.)
@@ -750,8 +757,8 @@ export class Player {
       const a = (rand() - 0.5) * 0.25, c = Math.cos(a), s = Math.sin(a)
       cx = (vx * c - vz * s) * 0.5; cz = (vx * s + vz * c) * 0.5
     }
-    this.crashVel.set(cx, 8 + Math.min(20, sev * 7), cz)
-    const k = Math.min(1.6, 0.5 + sev)
+    this.crashVel.set(cx, 8 + Math.min(20, sev * 7) + huge * 30, cz)
+    const k = Math.min(1.6, 0.5 + sev) + huge * 0.8
     const r = () => (rand() < 0.5 ? -1 : 1) * (0.6 + rand() * 0.6)
     this.crashW.set(r() * 9 * k, r() * 5 * k, r() * 13 * k)
     this.crashRot.set(0, 0, 0)
