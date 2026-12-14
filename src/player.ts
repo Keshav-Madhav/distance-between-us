@@ -78,6 +78,9 @@ export class Player {
   pitch = 0
   prevBank = 0
   prevPitch = 0
+  /** A flying friend over the network: its whole attitude, this step and the last (src/net/remote.ts); null otherwise. */
+  flyQ: THREE.Quaternion | null = null
+  flyPrevQ: THREE.Quaternion | null = null
   boost = 0
   brake = 0
   accel = 0

@@ -939,6 +939,8 @@ export class Race {
     const f = r.fl
     if (!f) return
     f.prev.copy(r.p.prev); f.pos.copy(r.p.pos); f.vel.copy(r.p.vel); f.speed = r.p.speed
+    // (Its attitude too — sent since 2026-12-14: before, an ORBIT friend kept the attitude its flight craft started in.)
+    if (r.p.flyQ && r.p.flyPrevQ) { f.prevQuat.copy(r.p.flyPrevQ); f.quat.copy(r.p.flyQ) }
   }
   /** A puppet's step: placed from the network at this race time; its gates and finish are its owner's. */
   private netStep(r: Racer, dt: number): void {

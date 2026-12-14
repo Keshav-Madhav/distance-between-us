@@ -6737,6 +6737,9 @@ function resyncChoices(): void {
 let acc = 0
 /** The real time (ms) the last sim step stood for (see the step loop). */
 let simReal = 0
+/** This step's moment (performance.now() ms): the frame's time less what's left to simulate after it. (simReal can lag
+ *  the frame by up to 250 ms when frames run slow — steps capped, a frame over 0.1 s — before it's reset.) */
+let stepAt = 0
 let last = performance.now()
 let time = 0
 let frames = 0, fpsT = 0, fps = 0, lastMs = 16
@@ -6903,6 +6906,8 @@ function airSimStep(me: import('./race').Racer, auto: boolean): void {
   }
   if (race.state !== 'grid') runTime += STEP
 }
+/** Tests: called after every simulation step (tools/netlab/mpsmooth.mjs logs places with it). */
+let stepHook: (() => void) | null = null
 function simStep(): void {
   if (mode === 'title') { titleStep(); return }
   if (mode === 'race') {
@@ -7210,6 +7215,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     }
   }
   else if ((mode === 'hunt' || (mode === 'free' && freeAir)) && isMe) craft.root.quaternion.slerpQuaternions(flight.prevQuat, flight.quat, alpha)
+  // (A flying friend: its whole attitude from the wire — before, it was drawn level, turning only.)
+  else if (!isMe && p.flyQ && p.flyPrevQ) craft.root.quaternion.slerpQuaternions(p.flyPrevQ, p.flyQ, alpha)
   // (THE SYSTEM: the star's heat on your hull.)
   if (!afl) v.plasma?.set(IN_SYSTEM && p === player ? sunHeat : 0, time)
   // Just touched down from flight: the hull eases from its flying attitude onto the hover.
@@ -7737,7 +7744,8 @@ function frame(now: number): void {
       simReal += (STEP * 1000) / Math.max(timeScale, 1e-3)
       input.advance(Math.min(simReal, now))
       input.read(STEP, simReal / 1000)
-      simStep(); acc -= STEP; steps++
+      stepAt = now - ((acc - STEP) * 1000) / Math.max(timeScale, 1e-3)
+      simStep(); stepHook?.(); acc -= STEP; steps++
     }
     if (steps === 0) { input.advance(now); input.read(0, now / 1000) }
     if (steps >= 6 && !netOn) acc = 0
@@ -8528,7 +8536,13 @@ function frame(now: number): void {
   const play = mode !== 'title'
   const cine = mode === 'race' && spectate && race.racers[0].finished
   // The flight HUD: flying anywhere but the star system (no horizon there), not behind a menu.
-  if (settings.fhud && flyingCam() && !(mode === 'free' && IN_SYSTEM) && !overlay && !player.dead && !cine) (fhud ??= new FlightHud()).draw({ cam: camera, vel: flight.vel, alt: flight.agl, agl: flight.agl, dt: realDt, hdg: mode === 'race' ? null : Math.atan2(flight.fwd.x, flight.fwd.z) })
+  if (settings.fhud && flyingCam() && !(mode === 'free' && IN_SYSTEM) && !overlay && !player.dead && !cine) {
+    // (An ORBIT race flies its own craft (race.racers[0].fl), not `flight`: read from that one it showed 2,351 km up while
+    //  the race said 250 — its height as the race's own readout has it, over the ground under you.)
+    const af = mode === 'race' && race.isAir ? race.racers[0].fl : undefined
+    const hg = af ? player.pos.y - groundH(player.pos.x, player.pos.z) : flight.agl
+    ;(fhud ??= new FlightHud()).draw({ cam: camera, vel: af ? af.vel : flight.vel, alt: hg, agl: hg, dt: realDt, hdg: mode === 'race' ? null : Math.atan2(flight.fwd.x, flight.fwd.z) })
+  }
   else fhud?.hide()
   if ((watchTick += realDt) > 0.2 || (!cine && watchShown)) { watchTick = 0; watchLine() }
   // (Not while caught: the word on the flash faded with it to a third — the critics.)
@@ -10180,24 +10194,30 @@ function netSend(): void {
   const free = mode !== 'race'
   if (mode === 'free' && system) {
     const buf = new ArrayBuffer(SNAP_BYTES)
-    packSys(new DataView(buf), 0, net.mySlot, net.race, netTime(), sysPos.x, sysPos.y, sysPos.z, player)
+    packSys(new DataView(buf), 0, net.mySlot, net.race, netStepTime(), sysPos.x, sysPos.y, sysPos.z, player, flight.quat)
     party.sendState(buf)
     return
   }
-  const t = free ? netTime() : race.state === 'grid' ? -race.countdown : race.clock
-  crafts.forEach((r, i) => packCraft(dv, i * SNAP_BYTES, r.gridSlot ?? net!.mySlot, net!.race, t, r.p, r, free ? worldShift.x : 0, free ? worldShift.y : 0))
+  const t = free ? netStepTime() : race.state === 'grid' ? -race.countdown : race.clock
+  // (Flying — HUNT, FREE ROAM in the air, an ORBIT race — the whole attitude goes out.)
+  const att = (r: Racer) => r === race.racers[0] && (mode === 'hunt' || (mode === 'free' && freeAir)) ? flight.quat : mode === 'race' && race.isAir ? r.fl?.quat : undefined
+  crafts.forEach((r, i) => packCraft(dv, i * SNAP_BYTES, r.gridSlot ?? net!.mySlot, net!.race, t, r.p, r, free ? worldShift.x : 0, free ? worldShift.y : 0, att(r)))
   party.sendState(buf)
 }
 /** FREE ROAM together: seconds since the party's start (everyone's puppets carried forward to it). */
 function netTime(): number { return net && party ? (party.now() - net.goAt) / 1000 : 0 }
+/** The same, at this simulation step's own moment (stepAt), not the frame's: a frame that ran two steps sent two
+ *  places stamped with one time, and placed each friend at one time for both — in FREE ROAM and HUNT a friend jumped
+ *  a step's travel (30 m at Mach 6) every few frames, and what they saw of you did too (tools/netlab/mpsmooth.mjs MODE=hunt). */
+function netStepTime(): number { return net && party ? (party.at(stepAt) - net.goAt) / 1000 : 0 }
 /** FREE ROAM together: each friend's puppet to now, in this machine's shifted world. */
 function netPuppets(): void {
-  const t = netTime()
+  const t = netStepTime()
   for (const r of race.racers) if (r.net) { r.net.apply(r.p, t, STEP, worldShift.x, worldShift.y); if (r.net.stale()) r.p.pos.y = -1e5 }
 }
 /** The star system together: each friend at the anchor plus their place from yours (the system moves, not the craft). */
 function netSysPuppets(): void {
-  const t = netTime()
+  const t = netStepTime()
   const ox = ANCHOR.x - sysPos.x, oy = ANCHOR.y - sysPos.y, oz = ANCHOR.z - sysPos.z
   for (const r of race.racers) if (r.net) { r.net.apply(r.p, t, STEP, ox, oz, oy); if (r.net.stale()) r.p.pos.y = -1e9 }
 }
@@ -10639,7 +10659,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, netTime: () => netTime(), netStepTime: () => netStepTime(), setStepHook: (f: (() => void) | null) => { stepHook = f }, get worldShift() { return worldShift }, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   /** CLOUD FOREST's snags (src/cfsnags.ts): their culling window (tests). */

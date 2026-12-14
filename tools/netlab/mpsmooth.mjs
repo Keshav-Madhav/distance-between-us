@@ -21,15 +21,29 @@ if (process.env.THROTTLE_B) { const cdp = await B.context().newCDPSession(B); aw
 await A.click('#pt-btn'); await A.waitForTimeout(300); await A.click('#pt-drawer [data-h]')
 for (const G2 of pages.slice(1)) { await G2.waitForSelector('#pt-card.on', { timeout: 30000 }); await G2.click('#pt-card [data-j]') }
 await A.waitForFunction(`window.__dbuParty.lobby && window.__dbuParty.lobby.members.length === ${pages.length}`, null, { timeout: 30000 })
+const HUNT = process.env.MODE === 'hunt'
+if (HUNT) { await A.evaluate(() => document.querySelector('.tabs button[data-mode=hunt]').click()); await A.waitForTimeout(1200) }
 await A.waitForTimeout(600); await A.click('#start')
-await Promise.all(pages.map((p) => p.waitForFunction(`(() => { const g = ${G}; return g && g.raceObj().state === 'racing' })()`, null, { timeout: 60000 })))
+if (HUNT) { await Promise.all(pages.map((p) => p.waitForFunction(`${G}.mode === 'hunt' && !!${G}.netObj()`, null, { timeout: 60000 }))); await A.waitForTimeout(4000) }
+else await Promise.all(pages.map((p) => p.waitForFunction(`(() => { const g = ${G}; return g && g.raceObj().state === 'racing' })()`, null, { timeout: 60000 })))
+// (HUNT: each pilot flies a scripted pattern of turns, rolls, climbs and boosts — different on each machine.)
+let flying = HUNT
+const fly = async (p, seed) => { const keys = ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyQ', 'KeyE', 'ShiftLeft']; let k = seed
+  while (flying) { const a = keys[k % keys.length], b = keys[(k * 3 + 1) % keys.length]; await p.keyboard.down(a); if (k % 2) await p.keyboard.down(b); await p.waitForTimeout(700 + (k * 337) % 900); await p.keyboard.up(a); await p.keyboard.up(b); await p.waitForTimeout(200 + (k * 191) % 400); k++ } }
+const flights = HUNT ? pages.map((p, i) => fly(p, i * 5 + 1)) : []
 // Log every sim step: [clock, me.x, me.z, then each friend's puppet x, z by name order].
-await Promise.all(pages.map((p) => p.evaluate(`(() => { const g = ${G}, R = g.raceObj(); g.autopilot(true); window.__log = []; window.__names = R.racers.filter((x) => x.pilot).map((x) => x.name).sort(); const st = R.step.bind(R); R.step = (...a) => { const r = st(...a); const mp = R.racers[0].p, row = [R.clock, mp.pos.x, mp.pos.z, mp.heading, mp.bank]; for (const n of window.__names) { const o = R.racers.find((x) => x.name === n); row.push(o.p.pos.x, o.p.pos.z, o.p.heading, o.p.bank) } window.__log.push(row); return r } })()`)))
+await Promise.all(pages.map((p) => p.evaluate(`(() => { const g = ${G}, R = g.raceObj(); if (!${HUNT}) g.autopilot(true); window.__log = []; window.__names = R.racers.filter((x) => x.pilot).map((x) => x.name).sort(); g.setStepHook(() => { const fq = (p, me) => { const q = me ? g.flight.quat : p.flyQ; return q ? [q.x, q.y, q.z, q.w] : [0, 0, 0, 1] }; const ws = g.worldShift || { x: 0, y: 0 }, mp = R.racers[0].p, row = [${HUNT} ? g.netStepTime() : R.clock, mp.pos.x - ws.x, mp.pos.y, mp.pos.z - ws.y, mp.heading, mp.bank]; for (const n of window.__names) { const o = R.racers.find((x) => x.name === n); row.push(o.p.pos.x - ws.x, o.p.pos.y, o.p.pos.z - ws.y, o.p.heading, o.p.bank) } row.push(...fq(mp, true)); for (const n of window.__names) row.push(...fq(R.racers.find((x) => x.name === n).p, false)); window.__log.push(row); const st = window.__st || (window.__st = { dead: 0, shifts: 0, ws: '' }); if (mp.dead || mp.crashing) st.dead++; { const o = R.racers.find((x) => x.pilot); if (o && o.net && o.net.last) { (st.ah || (st.ah = [])).push(+((row[0] - o.net.last.t) * 1000).toFixed(0)) } const P = g.party(); st.off = [P.offset, P.offTarget, P.rtt].map((v) => +v.toFixed(1)) } const k = ws.x + ',' + ws.y; if (k !== st.ws) { st.shifts++; st.ws = k } }) })()`)))
 await A.waitForTimeout(+secs * 1000)
-const logs = await Promise.all(pages.map((p) => p.evaluate('({ log: window.__log, names: window.__names })')))
+flying = false; await Promise.all(flights)
+const logs = await Promise.all(pages.map((p) => p.evaluate('({ log: window.__log, names: window.__names, st: window.__st })')))
+if (process.env.DUMP) for (const [n, L] of [['host', logs[0]], ['guest', logs[1]]]) { const g = L.log; let s = ''; for (let i = 600; i < 640; i++) s += `${((g[i][0] - g[i - 1][0]) * 1000).toFixed(1)}ms:${Math.hypot(g[i][1] - g[i - 1][1], g[i][2] - g[i - 1][2], g[i][3] - g[i - 1][3]).toFixed(1)}m  `; console.log(n, 'own steps:', s); const pv = L.log; s = ''; for (let i = 600; i < 640; i++) s += `${Math.hypot(pv[i][6] - pv[i - 1][6], pv[i][7] - pv[i - 1][7], pv[i][8] - pv[i - 1][8]).toFixed(1)}  `; console.log(n, 'its puppet steps (m):', s) }
+if (process.env.DUMP) for (const [n, L] of [['host', logs[0]], ['guest', logs[1]]]) { const ah = L.st.ah || []; const s = [...ah].sort((x, y) => x - y); console.log(n, 'ahead of the newest state (ms): p5', s[Math.floor(s.length * 0.05)], 'median', s[s.length >> 1], 'p95', s[Math.floor(s.length * 0.95)], '| offset, target, rtt', JSON.stringify(L.st.off), '| a run:', ah.slice(600, 630).join(' ')) }
+console.log('steps dead or crashing / world shifts:', logs.map((L) => `${L.st.dead} / ${L.st.shifts}`).join(' · '))
 await Promise.all([ba, bb, bc].filter(Boolean).map((b) => b.close()))
 // A view: the viewer's puppet of `name`, as rows [clock, -, -, x, z], against that player's own log.
-const col = (L, name) => { const i = L.names.indexOf(name); return L.log.map((r) => [r[0], r[1], r[2], r[5 + 4 * i], r[6 + 4 * i], r[7 + 4 * i], r[8 + 4 * i]]) }
+// A view as rows [clock, puppet x, y, z, heading, bank]; a log of one's own rows is [clock, x, y, z, heading, bank] too.
+const col = (L, name) => { const i = L.names.indexOf(name), o = 6 + 5 * i, nq = 6 + 5 * L.names.length + 4 * (i + 1); return L.log.map((r) => [r[0], r[o], r[o + 1], r[o + 2], r[o + 3], r[o + 4], ...(HUNT ? r.slice(nq, nq + 4) : [])]) }
+const own = (L) => { const nq = 6 + 5 * L.names.length; return L.log.map((r) => [...r.slice(0, 6), ...(HUNT ? r.slice(nq, nq + 4) : [])]) }
 const la = logs[0].log, lb = logs[1].log
 const dt = 1 / 60
 const truthAt = (log, t) => { // where this side really was at race time t (interpolated)
@@ -38,29 +52,35 @@ const truthAt = (log, t) => { // where this side really was at race time t (inte
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (log[m][0] <= t) lo = m; else hi = m }
   const a = log[lo], b = log[hi], k = (t - a[0]) / (b[0] - a[0] || 1)
   const wr = (x) => Math.atan2(Math.sin(x), Math.cos(x))
-  return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + wr(b[3] - a[3]) * k, a[4] + (b[4] - a[4]) * k]
+  return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k, a[4] + wr(b[4] - a[4]) * k, a[5] + (b[5] - a[5]) * k]
 }
+const truthAtQ = (log, t) => { let lo = 0, hi = log.length - 1; if (t <= log[0][0] || t >= log[hi][0]) return null; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (log[m][0] <= t) lo = m; else hi = m } return log[lo].slice(6, 10) }
 const q = (arr, p) => { const s = [...arr].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? 0 }
 const view = (viewer, other, name) => {
-  const err = [], acc = []
+  // viewer: [clock, puppet x, y, z, heading, bank] a step; other: the same player's own [clock, x, y, z, heading, bank].
   const skip = 120 // (the first 2 s: the grid and the launch)
-  const herr = [], berr = [], hjerk = []
-  for (let i = skip; i < viewer.length; i++) { const tr = truthAt(other, viewer[i][0]); if (tr) { err.push(Math.hypot(viewer[i][3] - tr[0], viewer[i][4] - tr[1])); herr.push(Math.abs(Math.atan2(Math.sin(viewer[i][5] - tr[2]), Math.cos(viewer[i][5] - tr[2]))) * 57.3); berr.push(Math.abs(viewer[i][6] - tr[3]) * 57.3) } }
-  // (The puppet's bank, step to step: a 30 Hz staircase shows as a big second difference every other step.)
-  for (let i = skip + 1; i < viewer.length - 1; i++) hjerk.push(Math.abs(viewer[i + 1][6] - 2 * viewer[i][6] + viewer[i - 1][6]) * 57.3)
-  for (let i = skip + 1; i < viewer.length - 1; i++) {
-    const h0 = viewer[i][0] - viewer[i - 1][0], h1 = viewer[i + 1][0] - viewer[i][0]
-    if (Math.abs(h0 - dt) > 0.002 || Math.abs(h1 - dt) > 0.002) continue // (only even steps)
-    const ax = (viewer[i + 1][3] - 2 * viewer[i][3] + viewer[i - 1][3]) / (dt * dt), az = (viewer[i + 1][4] - 2 * viewer[i][4] + viewer[i - 1][4]) / (dt * dt)
-    acc.push(Math.hypot(ax, az))
+  const err = [], herr = [], berr = [], acc = [], real = [], jerk = [], rjerk = []
+  const wr = (x) => Math.atan2(Math.sin(x), Math.cos(x))
+  for (let i = skip; i < viewer.length; i++) {
+    const tr = truthAt(other, viewer[i][0]); if (!tr) continue
+    err.push(Math.hypot(viewer[i][1] - tr[0], viewer[i][2] - tr[1], viewer[i][3] - tr[2]))
+    herr.push(Math.abs(wr(viewer[i][4] - tr[3])) * 57.3); berr.push(Math.abs(wr(viewer[i][5] - tr[4])) * 57.3)
   }
-  const real = [], rjerk = []
-  for (let i = skip + 1; i < other.length - 1; i++) rjerk.push(Math.abs(other[i + 1][4] - 2 * other[i][4] + other[i - 1][4]) * 57.3)
-  for (let i = skip + 1; i < other.length - 1; i++) { const ax = (other[i + 1][1] - 2 * other[i][1] + other[i - 1][1]) / (dt * dt), az = (other[i + 1][2] - 2 * other[i][2] + other[i - 1][2]) / (dt * dt); real.push(Math.hypot(ax, az)) }
+  const a3 = (L, i) => Math.hypot(...[1, 2, 3].map((c) => (L[i + 1][c] - 2 * L[i][c] + L[i - 1][c]) / (dt * dt)))
+  const even = (L, i) => Math.abs(L[i][0] - L[i - 1][0] - dt) < 0.004 && Math.abs(L[i + 1][0] - L[i][0] - dt) < 0.004
+  // (The bank, step to step: a 30 Hz staircase shows as a big second difference every other step.)
+  for (let i = skip + 1; i < viewer.length - 1; i++) { if (!even(viewer, i)) continue; acc.push(a3(viewer, i)); jerk.push(Math.abs(wr(viewer[i + 1][5] - viewer[i][5]) - wr(viewer[i][5] - viewer[i - 1][5])) * 57.3) }
+  for (let i = skip + 1; i < other.length - 1; i++) { if (!even(other, i)) continue; real.push(a3(other, i)); rjerk.push(Math.abs(wr(other[i + 1][5] - other[i][5]) - wr(other[i][5] - other[i - 1][5])) * 57.3) }
+  if (viewer[0].length > 6) { // (HUNT: the attitude, puppet vs real, as the angle between the two quaternions)
+    const qe = []
+    for (let i = skip; i < viewer.length; i++) { const tr = truthAtQ(other, viewer[i][0]); if (!tr) continue; const v = viewer[i]; const d = Math.abs(v[6] * tr[0] + v[7] * tr[1] + v[8] * tr[2] + v[9] * tr[3]); qe.push(2 * Math.acos(Math.min(1, d)) * 57.3) }
+    console.log(`    attitude off median ${q(qe, 0.5).toFixed(1)}° p95 ${q(qe, 0.95).toFixed(1)}°`)
+  }
   const snaps = acc.filter((a) => a > 1500).length, realSnaps = real.filter((a) => a > 1500).length
-  console.log(`${name}: error median ${q(err, 0.5).toFixed(1)} · p95 ${q(err, 0.95).toFixed(1)} · max ${q(err, 1).toFixed(0)} m | puppet accel p99 ${q(acc, 0.99).toFixed(0)} m/s² (the real craft's ${q(real, 0.99).toFixed(0)}) · snaps ${snaps} (the real craft ${realSnaps}) of ${acc.length}\n    heading off median ${q(herr, 0.5).toFixed(1)}° p95 ${q(herr, 0.95).toFixed(1)}° · bank off median ${q(berr, 0.5).toFixed(1)}° p95 ${q(berr, 0.95).toFixed(1)}° · bank step-jerk p99 ${q(hjerk, 0.99).toFixed(2)}° (real ${q(rjerk, 0.99).toFixed(2)}°)`)
+  console.log(`${name}: error median ${q(err, 0.5).toFixed(1)} · p95 ${q(err, 0.95).toFixed(1)} · max ${q(err, 1).toFixed(0)} m | puppet accel p99 ${q(acc, 0.99).toFixed(0)} m/s² (the real craft's ${q(real, 0.99).toFixed(0)}) · snaps ${snaps} (the real craft ${realSnaps}) of ${acc.length}`)
+  console.log(`    heading off median ${q(herr, 0.5).toFixed(1)}° p95 ${q(herr, 0.95).toFixed(1)}° · bank off median ${q(berr, 0.5).toFixed(1)}° p95 ${q(berr, 0.95).toFixed(1)}° · bank step-jerk p99 ${q(jerk, 0.99).toFixed(2)}° (real ${q(rjerk, 0.99).toFixed(2)}°)`)
 }
 console.log(T(), `${course}${NS ? ' netsim ' + process.env.NETSIM : ''}: ${la.length} / ${lb.length} steps logged`)
-view(col(logs[1], 'HOSTY'), la, 'guest sees host')
-view(col(logs[0], 'GUESTY'), lb, 'host sees guest')
-if (C) view(col(logs[1], 'GUESTC'), logs[2].log, 'guest sees guest (relayed)')
+view(col(logs[1], 'HOSTY'), own(logs[0]), 'guest sees host')
+view(col(logs[0], 'GUESTY'), own(logs[1]), 'host sees guest')
+if (C) view(col(logs[1], 'GUESTC'), own(logs[2]), 'guest sees guest (relayed)')
