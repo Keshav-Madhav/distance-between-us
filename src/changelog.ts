@@ -7,9 +7,13 @@ export interface ChangeEntry { date: string; title: string; items: string[] }
 export const CHANGELOG: ChangeEntry[] = [
   {
     date: '2026-12-14',
-    title: 'A flight HUD, and party fixes',
+    title: 'A flight HUD, and smoother parties',
     items: [
-      'Flying now has a flight HUD: a pitch ladder that rolls with you, a bank scale, your heading, where you\u2019re really going, and an altitude tape with the minimum height marked (MIN ALT under it). SETTINGS → FLIGHT HUD turns it off.',
+      'Flying now has a small flight HUD: the horizon with faint 10\u00b0 and 20\u00b0 lines, a bank scale, your heading, where you\u2019re really going, and your height and climb (amber with MIN close to the ground). SETTINGS \u2192 FLIGHT HUD turns it off.',
+      'A roll now holds: let go of Q or E and you stay banked until you turn, instead of being rolled back level.',
+      'Party: friends\u2019 ships move smoothly \u2014 no more rubber-banding when an update arrives \u2014 turn and roll on time, and hug the ground over crests and dips.',
+      'Party, flying: you now see friends loop and roll (they were drawn level), and in FREE ROAM and HUNT they no longer stutter.',
+      'Dogfight: shots that hit on the shooter\u2019s screen now land over Wi-Fi too.',
       'END PARTY ends the party for everyone; leaving no longer leaves you hosting one of your own.',
       'A browser that can\u2019t draw 3D now says so, instead of a white screen.',
       'MONSOON\u2019s day courses under their own darker, greener sky.',
