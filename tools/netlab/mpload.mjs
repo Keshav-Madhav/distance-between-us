@@ -10,7 +10,7 @@ const bh = await chromium.launch({ channel: 'chrome', headless: true, args: ['--
 const ctx = await bh.newContext({ viewport: { width: 1280, height: 720 } })
 await ctx.addInitScript(() => { localStorage.setItem('dbu-tips', JSON.stringify({ off: true })); localStorage.setItem('dbu-name', 'HOST') })
 const H = await ctx.newPage(); H.on('pageerror', (e) => console.log('HOST PAGEERROR', String(e).slice(0, 200)))
-await H.goto(`http://localhost:${port}/?course=${course}&q=${q}&fixed=1&relay=dev`)
+await H.goto(`http://localhost:${port}/?course=${course}&q=${q}&fixed=1&relay=dev${process.env.PROF ? '&prof' : ''}`)
 await H.waitForFunction('window.__g && window.__g.ready', null, { timeout: 300000 })
 await H.waitForFunction('window.__dbuParty && window.__dbuParty.finder && window.__dbuParty.finder.up() > 0', null, { timeout: 30000 })
 await H.evaluate(() => document.getElementById('pt-btn').click()); await H.waitForTimeout(300); await H.evaluate(() => document.querySelector('#pt-drawer [data-h]').click())
@@ -25,6 +25,12 @@ const cost = () => H.evaluate(`(() => { const g = ${G}, gl = g.renderer.getConte
 await H.evaluate(() => document.getElementById('start').click())
 await H.waitForFunction(`(() => { const g = ${G}; return g.mode === 'race' && g.raceObj().state === 'racing' })()`, null, { timeout: 90000 })
 await H.evaluate(`${G}.autopilot(true)`)
+// (PROF=1 THROTTLE=4: the host's own JS a frame, sections, its CPU slowed — a modest laptop hosting the crowd.)
+if (process.env.PROF) {
+  if (process.env.THROTTLE) { const cdp = await H.context().newCDPSession(H); await cdp.send('Emulation.setCPUThrottlingRate', { rate: +process.env.THROTTLE }) }
+  await H.waitForTimeout(2000); await H.evaluate(`${G}.profReset()`); await H.waitForTimeout(6000)
+  console.log(T(), 'host frame JS:\n' + (await H.evaluate(`${G}.prof()`)).split('\n').slice(0, 13).join('\n'))
+}
 console.log(T(), 'racing; host field', await H.evaluate(`${G}.raceObj().racers.length`), 'racers (', await H.evaluate(`${G}.raceObj().racers.filter((r) => r.net).length`), 'puppets )')
 for (let k = 0; k < 3; k++) {
   await H.waitForTimeout(4000)

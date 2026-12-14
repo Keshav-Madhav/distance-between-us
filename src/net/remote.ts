@@ -109,6 +109,11 @@ export class NetTrack {
   /** How fast the gap itself is closing (m/s): the gap is a critically damped spring, so a correction eases in and out
    *  — an exponential set off at full speed the instant a state arrived, a jolt every time (the rubber band). */
   private vx = 0; private vy = 0; private vz = 0
+  /** Turn, roll and pitch rates from the last two states (rad/s), and the angle gaps with their own springs: set straight
+   *  from each 30 Hz state, the puppet's roll moved in steps (measured 40× the real craft's step-to-step change) and its
+   *  heading trailed the turn by ~5°. */
+  private hr = 0; private br = 0; private pr = 0
+  private ohv = 0; private ob = 0; private obv = 0; private op = 0; private opv = 0
 
   feed(w: CraftWire): void {
     const o = this.last
@@ -120,8 +125,12 @@ export class NetTrack {
         const m = Math.hypot(gx, gy, gz), cap = 900
         if (m > cap) { gx *= cap / m; gy *= cap / m; gz *= cap / m }
         this.ax += (gx - this.ax) * 0.5; this.ay += (gy - this.ay) * 0.5; this.az += (gz - this.az) * 0.5
+        const cl = (x: number, m: number) => Math.max(-m, Math.min(m, x))
+        this.hr += (cl(wrap(w.heading - o.heading) / h, 6) - this.hr) * 0.5
+        this.br += (cl(wrap(w.bank - o.bank) / h, 8) - this.br) * 0.5
+        this.pr += (cl(wrap(w.pitch - o.pitch) / h, 8) - this.pr) * 0.5
       }
-    } else { this.ax = this.ay = this.az = 0 }
+    } else { this.ax = this.ay = this.az = 0; this.hr = this.br = this.pr = 0 }
     this.last = w
     this.at = performance.now()
   }
@@ -143,14 +152,17 @@ export class NetTrack {
     const ahead = Math.max(-0.05, Math.min(0.25, t - w.t)), ha = 0.5 * Math.max(0, ahead) * Math.max(0, ahead)
     const tx = w.x + sx + w.vx * ahead + this.ax * ha, ty = w.y + sy + w.vy * ahead + this.ay * ha, tz = w.z + sz + w.vz * ahead + this.az * ha
     p.prev.copy(p.pos); p.prevHeading = p.heading; p.prevBank = p.bank; p.prevPitch = p.pitch
-    if (!this.placed) { this.placed = true; this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; p.prev.set(tx, ty, tz) }
+    // (Angles carried forward too, but less far: a turn's rate changes faster than a speed.)
+    const ra = Math.max(0, Math.min(0.15, ahead))
+    const th = wrap(w.heading + this.hr * ra), tb = wrap(w.bank + this.br * ra), tp = wrap(w.pitch + this.pr * ra)
+    if (!this.placed) { this.placed = true; this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; this.zeroAngles(); p.prev.set(tx, ty, tz) }
     else {
       // Where the puppet would be moving on its old course, against where the newest state puts it: the gap is eased.
       const px = p.pos.x + p.vel.x * dt, py = p.pos.y + p.vel.y * dt, pz = p.pos.z + p.vel.z * dt
       this.ox = px - tx; this.oy = py - ty; this.oz = pz - tz
-      this.oh = wrap(p.heading - w.heading)
+      this.oh = wrap(p.heading + this.hr * dt - th); this.ob = wrap(p.bank + this.br * dt - tb); this.op = wrap(p.pitch + this.pr * dt - tp)
       // (A teleport — respawn, back to the gate, a new race: snap.)
-      if (this.ox * this.ox + this.oz * this.oz > 400 * 400) { this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; p.prev.set(tx, ty, tz) }
+      if (this.ox * this.ox + this.oz * this.oz > 400 * 400) { this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; this.zeroAngles(); p.prev.set(tx, ty, tz) }
     }
     // The gap closes as a critically damped spring (ω 18/s: most of it in ~0.15 s, no overshoot, no jolt at the start; tuned on mpsmooth.mjs — 9 laggy, 22 jolty).
     // (Closed by an exponential over 0.06 s, every correction was a lurch: puppets measured at 3–4× the acceleration any
@@ -159,11 +171,15 @@ export class NetTrack {
     this.vx += (-w2 * this.ox - w2d * this.vx) * dt; this.ox += this.vx * dt
     this.vy += (-w2 * this.oy - w2d * this.vy) * dt; this.oy += this.vy * dt
     this.vz += (-w2 * this.oz - w2d * this.vz) * dt; this.oz += this.vz * dt
-    this.oh *= Math.exp(-dt / 0.1)
+    // The angles: the same spring, a little stiffer (a late turn reads worse than a small wobble).
+    const A = W * 1.2, a2 = A * A, a2d = 2 * A
+    this.ohv += (-a2 * this.oh - a2d * this.ohv) * dt; this.oh += this.ohv * dt
+    this.obv += (-a2 * this.ob - a2d * this.obv) * dt; this.ob += this.obv * dt
+    this.opv += (-a2 * this.op - a2d * this.opv) * dt; this.op += this.opv * dt
     p.pos.set(tx + this.ox, ty + this.oy, tz + this.oz)
     p.vel.set(w.vx + this.ax * Math.max(0, ahead), w.vy + this.ay * Math.max(0, ahead), w.vz + this.az * Math.max(0, ahead))
-    p.heading = wrap(w.heading + this.oh)
-    p.bank = w.bank; p.pitch = w.pitch
+    p.heading = wrap(th + this.oh)
+    p.bank = wrap(tb + this.ob); p.pitch = wrap(tp + this.op)
     p.speed = w.speed
     p.fwd.set(Math.sin(p.heading), 0, Math.cos(p.heading))
     p.right.set(-Math.cos(p.heading), 0, Math.sin(p.heading))
@@ -171,7 +187,8 @@ export class NetTrack {
     p.dead = !!(w.flags & F_DEAD); p.crashing = !!(w.flags & F_CRASH); p.ghost = w.flags & F_GHOST ? 1 : 0
     p.hull = w.hull; p.throttle = w.throttle; p.boost = w.boost; p.drift = w.drift
   }
-  reset(): void { this.last = null; this.placed = false; this.fx = this.fy = this.fz = NaN; this.ax = this.ay = this.az = 0 }
+  private zeroAngles(): void { this.oh = this.ohv = this.ob = this.obv = this.op = this.opv = 0 }
+  reset(): void { this.last = null; this.placed = false; this.fx = this.fy = this.fz = NaN; this.ax = this.ay = this.az = 0; this.hr = this.br = this.pr = 0; this.zeroAngles() }
   finished(): boolean { return !!this.last && !!(this.last.flags & F_FIN) }
   waiting(): boolean { return !!this.last && !!(this.last.flags & F_WAIT) }
 }
