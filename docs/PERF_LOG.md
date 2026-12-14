@@ -774,3 +774,13 @@ Whole build against main (d04b4ff, served from a worktree on :5618), FLASH FLOOD
 960×540 `nonet`, alternated, two pairs: main 163.9 / 165.6 ms, this branch 153.5 / 154.5 ms — −10.7 ms (−6.5%). (Less
 than the two same-page results added up, −17.6 ms from 170.7: separate pages don't freeze the same frame — among other
 things the minimap redraws on every other frame, so a frozen page either times it on every draw or never.)
+
+## 2026-12-14 — HUNT on Retina HIGH (M5, frozen frame, 1512×900 @2, `nonet`; tools/ablate.mjs MODE=hunt)
+Frame 11.5–12 ms (GPU timer, drifts with the GPU's clock over a run — re-read the "on" column, not the first line).
+The final post pass is about half of it: the whole scene off −5.9 ms, the final shader made trivial −5.9 ms. Inside it
+(POST=1, same page, A-B-A): sharpen −2.2 to −2.4 ms (a race: −2.2), the motion blur −0.7 to −1.0, everything else
+within noise; a no-op recompile (`noop`, one space added) 0.07 — an earlier run where every toggle read −2 to −4 ms was
+the GPU clock settling, not the toggles. Not changed: sharpen's four reads are the look (and a user slider); a cheaper
+kernel (bilinear corner taps) would change it — critics first if ever. The CPU side with 24 bots at 4× throttle
+(mpload.mjs CPUPROF=1) is spread thin: updateMatrixWorld, draw submission, updateHud, world.update each ~0.1–0.15 ms a
+frame at 1×. SwiftShader runs today were unusable (load 9–12 from other processes: base frame 115–224 ms).
