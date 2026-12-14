@@ -49,7 +49,9 @@ export class BigWrecks {
   /** The wind the columns lean on (m/s). */
   wind = new THREE.Vector2(9, 4)
 
-  constructor(private fx: Fx, private dust: [number, number, number]) {
+  /** `dustK`: how much dust wall (YAKOU's paved streets: none — even a third filled the street like fog). `domeK`: the
+   *  shock bubble's size (YAKOU: a third — from a street between the towers a full one spanned the whole view). */
+  constructor(private fx: Fx, private dust: [number, number, number], private dustK = 1, private domeK = 1) {
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
@@ -60,9 +62,15 @@ export class BigWrecks {
     }
   }
 
+  /** Seconds since the last big wreck. */
+  since = 1e9
+  /** A big wreck's fire and smoke still hang about (~20 s). */
+  busy(): boolean { return this.since < 20 }
+
   /** A wreck of size `H` at (x, y, z), going (dx, dz) (any length; zero: no way). */
   add(x: number, y: number, z: number, H: number, dx = 0, dz = 0): void {
     if (H <= 0.02) return
+    this.since = 0
     const dl = Math.hypot(dx, dz) || 1, fx = dx / dl, fz = dz / dl
     const g = groundH(x, z), low = y - g < 150
     // (High in the air — shot down, into a mountainside — no column from the ground under it, no dust wall: the
@@ -74,7 +82,7 @@ export class BigWrecks {
       this.rings.push({ x, z, t: 0, H, acc: 0, R: 220 + 700 * H })
     }
     const d = this.domes.find((m) => !m.on) ?? this.domes[0]
-    d.on = true; d.t = 0; d.R = 90 + 520 * H; d.life = 0.45 + 0.35 * H
+    d.on = true; d.t = 0; d.R = (90 + 520 * H) * this.domeK; d.life = 0.45 + 0.35 * H
     d.mesh.position.set(x, y, z); d.mesh.visible = true
     // The flash: one glow, gone in a blink (slow motion stretches it — kept short and short of white).
     const R = Math.random
@@ -181,7 +189,8 @@ export class BigWrecks {
   private later: { t: number; x: number; y: number; z: number; H: number; k: number }[] = []
   private streams: Streamer[] = []
 
-  update(dt: number): void {
+  update(dt: number, cam?: THREE.Vector3): void {
+    this.since += dt
     const R = Math.random, sd = this.fx.smoke.density
     for (let i = this.later.length - 1; i >= 0; i--) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); this.fireball(l.x, l.y, l.z, l.H, l.k) } }
     for (let i = this.streams.length - 1; i >= 0; i--) {
@@ -289,7 +298,7 @@ export class BigWrecks {
           this.fx.smoke.emit(e)
         }
       }
-      q.acc += dt * (60 + 220 * q.H) * sd
+      q.acc += dt * (60 + 220 * q.H) * sd * this.dustK
       while (q.acc >= 1) {
         q.acc--
         const a = R() * 6.283, x = q.x + Math.cos(a) * rad, z = q.z + Math.sin(a) * rad, gy = groundH(x, z)
@@ -310,7 +319,10 @@ export class BigWrecks {
       if (d.t > d.life) { d.on = false; d.mesh.visible = false; continue }
       const u = d.t / d.life
       d.mesh.scale.setScalar(Math.max(1, d.R * (1 - Math.exp(-u * 4.5))))
-      d.mat.uniforms.uA.value = (1 - u) * (1 - u) * 0.55
+      // (Gone before it comes near the camera: near and from inside, its rim ran round the edge of the whole view — a white
+      //  veil, worst at night in YAKOU's streets.)
+      const near = cam ? THREE.MathUtils.smoothstep(cam.distanceTo(d.mesh.position) / Math.max(1, d.mesh.scale.x), 1.25, 1.9) : 1
+      d.mat.uniforms.uA.value = (1 - u) * (1 - u) * 0.55 * near
     }
   }
 

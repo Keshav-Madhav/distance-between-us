@@ -772,6 +772,9 @@ export class Player {
     this.airborne = true
     this.hull -= Math.min(65, 18 + sev * 40)
     this.sinceHurt = 0
+    // (Not from a scrape — a racer's bump, FREE ROAM's hit on the ground: the last scrape point is stale, anywhere; the
+    //  blast went off there, kilometres away. Where the craft is.)
+    if (this.scrapeAt.distanceToSquared(this.pos) > 30 * 30) this.scrapeAt.set(this.pos.x, this.pos.y - 0.5, this.pos.z)
     this.onCrashStart?.(sev, this.hull <= 0, this.scrapeAt.x, this.scrapeAt.y, this.scrapeAt.z, nx, nz)
   }
 

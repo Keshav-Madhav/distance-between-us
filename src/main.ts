@@ -1374,7 +1374,7 @@ const fx = new Fx()
 scene.add(fx.group)
 const shock = new Shock()
 scene.add(shock.group)
-const bigWrecks = new BigWrecks(fx, DUST)
+const bigWrecks = new BigWrecks(fx, DUST, BIOME === 'city' ? 0 : 1, BIOME === 'city' ? 0.35 : 1)
 scene.add(bigWrecks.group)
 const wreckage = new Debris(env)
 scene.add(wreckage.mesh)
@@ -2214,23 +2214,55 @@ $('#tags').appendChild(ghostTag)
 /** A big wreck of yours (src/bigwreck.ts): through the slow motion the camera swings out wide — beside the impact and
  *  above it, the fireball, the wreck cartwheeling on and the column climbing all in frame — then eases back. */
 let bigCamHud = false
+const _losBuf: import('./world').Obstacle[] = []
+/** Nothing in the way from a to b — the ground, a spire, a tower — but for its last stretch (the wreck's own smoke and
+ *  the rock it hit). */
+function losClear(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  for (let i = 1; i < 22; i++) {
+    const u = i / 25, x = ax + (bx - ax) * u, y = ay + (by - ay) * u, z = az + (bz - az) * u
+    if (y < groundH(x, z) + 6) return false
+    const n = world.near(x, z, y, 6, _losBuf)
+    for (let k = 0; k < n; k++) { const o = _losBuf[k]; if (Math.hypot(x - o.x, z - o.z) < o.cr + 6) return false }
+  }
+  return true
+}
 const bigWreckCam = {
   t: -1, dur: 0, H: 0, side: 1,
   at: new THREE.Vector3(), dir: new THREE.Vector3(), pos: new THREE.Vector3(), look: new THREE.Vector3(),
   q: new THREE.Quaternion(), m: new THREE.Matrix4(), up: new THREE.Vector3(0, 1, 0),
+  /** Where the camera sits for this one, from the impact (m). */
+  off: new THREE.Vector3(),
   start(x: number, y: number, z: number, v: THREE.Vector3, H: number): void {
     this.t = 0; this.dur = 2.6 + 1.6 * H; this.H = H; this.at.set(x, y, z)
     this.dir.set(v.x, 0, v.z); if (this.dir.lengthSq() < 1) this.dir.set(0, 0, 1)
     this.dir.normalize(); this.side = Math.random() < 0.5 ? -1 : 1
+    // The first place with a clear view of it — off to either side, behind, high above; then the same nearer. (A fixed
+    // place beside the impact sat behind a ridge in CINDER and among the towers in YAKOU: the wreck out of sight.)
+    // In the city the street it came down first: low behind it, between the towers.
+    const D = 220 + 480 * H, lx = x, ly = y + 60 + 160 * H, lz = z
+    const rx = this.dir.z * this.side, rz = -this.dir.x * this.side
+    // (Higher before nearer: in CINDER's canyon the near places put the camera inside the fireball.)
+    const kinds: [number, number, number][] = BIOME === 'city'
+      ? [[0, 1, 0.16], [0, 1, 0.4], [1, 0.35, 0.42], [-1, 0.35, 0.42], [0, 0.4, 1.1], [0, 0.25, 1.8]]
+      : [[1, 0.35, 0.42], [-1, 0.35, 0.42], [0, 1, 0.45], [1, 0.3, 1.0], [-1, 0.3, 1.0], [0, 0.4, 1.1], [0, 0.25, 1.8], [0, 0.15, 2.6]]
+    let found = false
+    for (const s of [1, 0.7]) {
+      for (const [r, bk, up] of kinds) {
+        const px = x + (rx * r - this.dir.x * bk) * D * s, pz = z + (rz * r - this.dir.z * bk) * D * s
+        const py = Math.max(groundH(px, pz) + 25, y + up * D * s)
+        if (losClear(px, py, pz, lx, ly, lz)) { this.off.set(px - x, py - y, pz - z); found = true; break }
+      }
+      if (found) break
+    }
+    if (!found) this.off.set(-this.dir.x * D * 0.3, D * 1.3, -this.dir.z * D * 0.3)
   },
   stop(): void { this.t = -1; this.k = 0 },
   apply(dt: number, wreck: THREE.Vector3): void {
     if (this.t < 0) return
     this.t += dt
     if (this.t > this.dur) { this.t = -1; this.k = 0; return }
-    const D = 220 + 480 * this.H, rx = this.dir.z * this.side, rz = -this.dir.x * this.side
-    this.pos.set(this.at.x - this.dir.x * D * 0.35 + rx * D, 0, this.at.z - this.dir.z * D * 0.35 + rz * D)
-    this.pos.y = Math.max(groundH(this.pos.x, this.pos.z) + 25, this.at.y + D * 0.42)
+    this.pos.copy(this.at).add(this.off)
+    this.pos.y = Math.max(groundH(this.pos.x, this.pos.z) + 25, this.pos.y)
     this.look.copy(this.at).lerp(wreck, 0.22); this.look.y += 60 + 160 * this.H
     this.m.lookAt(this.pos, this.look, this.up); this.q.setFromRotationMatrix(this.m)
     const k = THREE.MathUtils.smoothstep(this.t, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(this.t, this.dur - 0.7, this.dur))
@@ -8539,7 +8571,7 @@ function frame(now: number): void {
   updateCrater(dt, time)
   updateRepair(realDt, alpha)
   shock.update(dt)
-  bigWrecks.update(dt)
+  bigWrecks.update(dt, camera.position)
   bigWrecks.warm(camera)
   trails.update()
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
@@ -8802,7 +8834,13 @@ function frame(now: number): void {
   // YAKOU's wet streets: the city mirrored first (src/cityreflect.ts; off on LOW and MEDIUM).
   // (BLACK ICE: only over its lake, and racing or roaming low over it.)
   if (FLOOD && cityMirror) cityMirror.planeY = floodLevel(camera.position.z, FLOOD_T.t)
+  // (A big wreck's fire and smoke left out of YAKOU's street mirror while they hang about: mirrored, blurred and laid over
+  //  the wet streets and glass, the fireball became a white veil over the whole view.)
+  const bwHide = !!cityMirror && bigWrecks.busy() && !FLOOD && !BLACKI
+  const bwVis = bwHide ? [fx.smoke.mesh.visible, fx.glow.mesh.visible, bigWrecks.group.visible] : null
+  if (bwHide) { fx.smoke.mesh.visible = false; fx.glow.mesh.visible = false; bigWrecks.group.visible = false }
   cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD || BLACKI ? mirrorOnly() : undefined)
+  if (bwVis) { fx.smoke.mesh.visible = bwVis[0]; fx.glow.mesh.visible = bwVis[1]; bigWrecks.group.visible = bwVis[2] }
   post.render(realDt)
   if (photo.on && photo.scanning) photoScanColumn()
   if (photo.on && photo.wantStill) photoStill()
