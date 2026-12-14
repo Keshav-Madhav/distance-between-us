@@ -21,7 +21,7 @@ interface Column { x: number; y: number; z: number; t: number; H: number; acc: n
 interface DustRing { x: number; z: number; t: number; H: number; acc: number; R: number; fire?: number }
 interface Dome { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; on: boolean; t: number; R: number; life: number }
 /** A burning streamer: a chunk flung out on its arc, trailing fire that turns to smoke. */
-interface Streamer { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; H: number; acc: number }
+interface Streamer { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; H: number; acc: number; vac: boolean }
 
 const DOME_VS = /* glsl */ `
   varying vec3 vN; varying vec3 vV;
@@ -67,10 +67,19 @@ export class BigWrecks {
   /** A big wreck's fire and smoke still hang about (~20 s). */
   busy(): boolean { return this.since < 20 }
 
-  /** A wreck of size `H` at (x, y, z), going (dx, dz) (any length; zero: no way). */
-  add(x: number, y: number, z: number, H: number, dx = 0, dz = 0): void {
+  /** Velocity the fire and smoke set off with (m/s) — an air burst carries its craft's way, slowing (ground: none). */
+  private iv = new THREE.Vector3()
+  private dragK = 1
+
+  /** A wreck of size `H` at (x, y, z), going (dx, dz) (any length; zero: no way). `iv`: the velocity its fire carries
+   *  (a craft blown apart in the air: a share of its own, so the fireball streaks on along its path as it slows). */
+  add(x: number, y: number, z: number, H: number, dx = 0, dz = 0, iv?: THREE.Vector3, vac = false): void {
     if (H <= 0.02) return
     this.since = 0
+    this.iv.set(0, 0, 0); if (iv) this.iv.copy(iv)
+    // (In vacuum — an ORBIT race up at 250 km — nothing slows it: the fireball goes on with the wreck at its 9 km/s. With
+    //  air's drag it was left behind in a blink and seen by nobody.)
+    this.dragK = vac ? 0.03 : 1
     const dl = Math.hypot(dx, dz) || 1, fx = dx / dl, fz = dz / dl
     const g = groundH(x, z), low = y - g < 150
     // (High in the air — shot down, into a mountainside — no column from the ground under it, no dust wall: the
@@ -89,8 +98,9 @@ export class BigWrecks {
     {
       const e = resetE()
       e.x = x; e.y = y + 10; e.z = z
+      e.vx = this.iv.x; e.vy = this.iv.y; e.vz = this.iv.z
       e.life = 0.16; e.size0 = 60 + 60 * H; e.size1 = 200 + 220 * H
-      e.r = 8; e.g = 5.5; e.b = 3.2; e.a = 1; e.drag = 1
+      e.r = 8; e.g = 5.5; e.b = 3.2; e.a = 1; e.drag = this.dragK
       this.fx.glow.emit(e, true)
     }
     // The fireball, and a chain more as the fuel goes — strung out down the way it was going, each a beat later and higher.
@@ -99,7 +109,10 @@ export class BigWrecks {
     for (let i = 1; i <= nChain; i++) {
       const u = i / nChain, along = (40 + 260 * H) * u * (0.7 + R() * 0.6), side = (R() - 0.5) * 80 * H
       const cx = x + fx * along - fz * side, cz = z + fz * along + fx * side
-      this.later.push({ t: 0.1 + 1.0 * u * (0.8 + R() * 0.4), x: cx, y: Math.max(groundH(cx, cz), y) + 10 + (40 + 140 * H) * u * R(), z: cz, H, k: 0.75 - 0.3 * u })
+      const tl = 0.1 + 1.0 * u * (0.8 + R() * 0.4)
+      // (An air burst's chain goes off where its fire has got to: on along the path, slowing.)
+      const ax = this.iv.x * tl * 0.5, ay = this.iv.y * tl * 0.5, az = this.iv.z * tl * 0.5
+      this.later.push({ t: tl, x: cx + ax, y: (low ? Math.max(groundH(cx, cz), y) : y) + ay + 10 + (40 + 140 * H) * u * R(), z: cz + az, H, k: 0.75 - 0.3 * u, ivx: this.iv.x * (vac ? 1 : 0.4), ivy: this.iv.y * (vac ? 1 : 0.4), ivz: this.iv.z * (vac ? 1 : 0.4), dk: this.dragK })
     }
     // Burning streamers: chunks flung up and out (more of them forward), each trailing fire.
     const nS = Math.round((4 + 10 * H) * Math.min(1, this.fx.smoke.density + 0.3))
@@ -107,7 +120,7 @@ export class BigWrecks {
       const a = R() * 6.283, up = 0.25 + R() * 0.65, sp = (140 + 300 * H) * (0.5 + R() * 0.7)
       const hx = Math.cos(a) * 0.7 + fx * 0.6, hz = Math.sin(a) * 0.7 + fz * 0.6, hl = Math.hypot(hx, hz) || 1
       if (this.streams.length >= 40) this.streams.shift()
-      this.streams.push({ x, y: y + 5, z, vx: (hx / hl) * sp * (1 - up), vy: sp * up + 40, vz: (hz / hl) * sp * (1 - up), t: 0, life: 1.4 + R() * 1.4, H, acc: 0 })
+      this.streams.push({ x, y: y + 5, z, vx: (hx / hl) * sp * (1 - up) + this.iv.x, vy: sp * up + 40 + this.iv.y, vz: (hz / hl) * sp * (1 - up) + this.iv.z, t: 0, life: 1.4 + R() * 1.4, H, acc: 0, vac })
     }
     // The column already standing: a stalk of smoke the length of its first climb, rising faster the higher it is.
     const tall = 120 + 380 * H, nC = low ? Math.round((30 + 70 * H) * this.fx.smoke.density) : 0
@@ -135,6 +148,7 @@ export class BigWrecks {
       const q = R(), e = resetE(), a = R() * 6.283, b = R() * 0.9 + 0.1, sp = (70 + 300 * H) * k * (0.35 + q * 0.85), c = Math.sqrt(1 - b * b)
       e.x = x + (R() - 0.5) * 20 * H; e.y = y + 6; e.z = z + (R() - 0.5) * 20 * H
       e.vx = Math.cos(a) * c * sp; e.vz = Math.sin(a) * c * sp; e.vy = b * sp + 40 + 90 * H
+      e.vx += this.iv.x; e.vy += this.iv.y; e.vz += this.iv.z
       e.life = 1.4 + R() * 1.6 + 1.4 * H
       e.size0 = (32 + 70 * H) * k; e.size1 = (110 + 360 * H) * k * (0.6 + R() * 0.7)
       // (Its end colour less dark than a smoke's: through most of its life it stays fire, then goes brown.)
@@ -142,7 +156,7 @@ export class BigWrecks {
       const hot = (1 - q) * (0.7 + R() * 0.3)
       e.r = 2.0 + hot * 2.6; e.g = 0.36 + hot * 1.2; e.b = 0.06 + hot * 0.18; e.a = 0.95
       e.r1 = 0.07; e.g1 = 0.075; e.b1 = 0.16
-      e.drag = 1.35; e.grav = -26
+      e.drag = 1.35 * this.dragK; e.grav = -26 * this.dragK
       this.fx.smoke.emit(e)
     }
     const nH = Math.round((8 + 18 * H) * k * this.fx.glow.density)
@@ -150,10 +164,11 @@ export class BigWrecks {
       const e = resetE(), a = R() * 6.283, sp = (30 + 90 * H) * k * R()
       e.x = x; e.y = y + 10; e.z = z
       e.vx = Math.cos(a) * sp; e.vz = Math.sin(a) * sp; e.vy = 30 + 60 * H
+      e.vx += this.iv.x; e.vy += this.iv.y; e.vz += this.iv.z
       e.life = 0.8 + R() * 0.8
       e.size0 = (30 + 60 * H) * k; e.size1 = (90 + 180 * H) * k
       e.r = 1.4; e.g = 0.45; e.b = 0.1; e.a = 1; e.r1 = 0.3; e.g1 = 0.15; e.b1 = 0.1
-      e.drag = 1.2; e.grav = -18
+      e.drag = 1.2 * this.dragK; e.grav = -18 * this.dragK
       this.fx.glow.emit(e)
     }
     const nB = Math.round((50 + 130 * H) * k * this.fx.smoke.density)
@@ -161,12 +176,13 @@ export class BigWrecks {
       const e = resetE(), a = R() * 6.283, b = R() * 0.8 + 0.2, sp = (50 + 190 * H) * k * (0.4 + R() * 0.8), c = Math.sqrt(1 - b * b)
       e.x = x; e.y = y + 6; e.z = z
       e.vx = Math.cos(a) * c * sp; e.vz = Math.sin(a) * c * sp; e.vy = b * sp + 30 + 60 * H
+      e.vx += this.iv.x; e.vy += this.iv.y; e.vz += this.iv.z
       e.life = 6 + R() * 6 + 5 * H
       e.size0 = (30 + 60 * H) * k; e.size1 = (120 + 320 * H) * k * (0.6 + R() * 0.7)
       const g = 0.035 + R() * 0.04
       e.r = g * 1.2; e.g = g; e.b = g * 0.9; e.a = 0.9
       e.r1 = 2.2; e.g1 = 2.1; e.b1 = 2.0
-      e.drag = 1.0; e.grav = -6
+      e.drag = 1.0 * this.dragK; e.grav = -6 * this.dragK
       this.fx.smoke.emit(e)
     }
   }
@@ -186,13 +202,13 @@ export class BigWrecks {
       this.fx.smoke.emit(e)
     }
   }
-  private later: { t: number; x: number; y: number; z: number; H: number; k: number }[] = []
+  private later: { t: number; x: number; y: number; z: number; H: number; k: number; ivx: number; ivy: number; ivz: number; dk: number }[] = []
   private streams: Streamer[] = []
 
   update(dt: number, cam?: THREE.Vector3): void {
     this.since += dt
     const R = Math.random, sd = this.fx.smoke.density
-    for (let i = this.later.length - 1; i >= 0; i--) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); this.fireball(l.x, l.y, l.z, l.H, l.k) } }
+    for (let i = this.later.length - 1; i >= 0; i--) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); this.iv.set(l.ivx, l.ivy, l.ivz); this.dragK = l.dk; this.fireball(l.x, l.y, l.z, l.H, l.k); this.iv.set(0, 0, 0); this.dragK = 1 } }
     for (let i = this.streams.length - 1; i >= 0; i--) {
       const s = this.streams[i]
       s.t += dt
@@ -202,8 +218,8 @@ export class BigWrecks {
         if (s.y < gy + 30) this.puffs(s.x, gy + 4, s.z, 6, 20 + 40 * s.H, 0.6)
         this.streams.splice(i, 1); continue
       }
-      const f = 1 / (1 + 0.6 * dt)
-      s.vx *= f; s.vz *= f; s.vy = s.vy * f - 34 * dt
+      const f = s.vac ? 1 : 1 / (1 + 0.6 * dt)
+      s.vx *= f; s.vz *= f; s.vy = s.vy * f - (s.vac ? 0 : 34) * dt
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt
       s.acc += dt * 55 * sd * (1 - 0.5 * s.t / s.life)
       while (s.acc >= 1) {

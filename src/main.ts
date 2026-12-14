@@ -1908,6 +1908,9 @@ const race = new Race(course, player, {
     const mine = r.p === player, near = mine || camera.position.distanceToSquared(r.p.pos) < 60000 * 60000
     if (near) {
       fx.explosion(r.p.pos.x, r.p.pos.y, r.p.pos.z, r.p.vel.x * 0.5, r.p.vel.y * 0.5, r.p.vel.z * 0.5, mine ? 1.6 : 1.1)
+      // (And a big wreck's fireball and bubble — up there, no column; burnt up in the air, a smaller one.)
+      { const vac = r.p.pos.y - groundH(r.p.pos.x, r.p.pos.z) > 40000
+        bigWrecks.add(r.p.pos.x, r.p.pos.y, r.p.pos.z, kind === 'heat' ? 0.4 : 0.7, r.p.vel.x, r.p.vel.z, tmp3.copy(r.p.vel).multiplyScalar(vac ? 1 : 0.7), vac) }
       const craft = visuals.get(r.p)!.craft
       for (const m of [PIECE.NOSE, PIECE.TIP_L, PIECE.TIP_R, PIECE.TAIL]) pieces.tear(craft, m, r.p.vel, 40)
       sound.wreck(1.2, mine ? 0 : camera.position.distanceTo(r.p.pos))
@@ -2232,14 +2235,16 @@ const bigWreckCam = {
   q: new THREE.Quaternion(), m: new THREE.Matrix4(), up: new THREE.Vector3(0, 1, 0),
   /** Where the camera sits for this one, from the impact (m). */
   off: new THREE.Vector3(),
-  start(x: number, y: number, z: number, v: THREE.Vector3, H: number): void {
-    this.t = 0; this.dur = 2.6 + 1.6 * H; this.H = H; this.at.set(x, y, z)
+  /** In the air (a craft blown apart flying): no column to frame — the fire streaking on along its path. */
+  air: false, vel: new THREE.Vector3(),
+  start(x: number, y: number, z: number, v: THREE.Vector3, H: number, air = false): void {
+    this.t = 0; this.dur = 2.6 + 1.6 * H; this.H = H; this.at.set(x, y, z); this.air = air; this.vel.copy(v)
     this.dir.set(v.x, 0, v.z); if (this.dir.lengthSq() < 1) this.dir.set(0, 0, 1)
     this.dir.normalize(); this.side = Math.random() < 0.5 ? -1 : 1
     // The first place with a clear view of it — off to either side, behind, high above; then the same nearer. (A fixed
     // place beside the impact sat behind a ridge in CINDER and among the towers in YAKOU: the wreck out of sight.)
     // In the city the street it came down first: low behind it, between the towers.
-    const D = 220 + 480 * H, lx = x, ly = y + 60 + 160 * H, lz = z
+    const D = 220 + 480 * H, lx = x, ly = y + (air ? 0 : 60 + 160 * H), lz = z
     const rx = this.dir.z * this.side, rz = -this.dir.x * this.side
     // (Higher before nearer: in CINDER's canyon the near places put the camera inside the fireball.)
     const kinds: [number, number, number][] = BIOME === 'city'
@@ -2263,7 +2268,8 @@ const bigWreckCam = {
     if (this.t > this.dur) { this.t = -1; this.k = 0; return }
     this.pos.copy(this.at).add(this.off)
     this.pos.y = Math.max(groundH(this.pos.x, this.pos.z) + 25, this.pos.y)
-    this.look.copy(this.at).lerp(wreck, 0.22); this.look.y += 60 + 160 * this.H
+    if (this.air) this.look.copy(this.at).addScaledVector(this.vel, 0.25 * Math.min(1, this.t / 1.2))
+    else { this.look.copy(this.at).lerp(wreck, 0.22); this.look.y += 60 + 160 * this.H }
     this.m.lookAt(this.pos, this.look, this.up); this.q.setFromRotationMatrix(this.m)
     const k = THREE.MathUtils.smoothstep(this.t, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(this.t, this.dur - 0.7, this.dur))
     camera.position.lerp(this.pos, k); camera.quaternion.slerp(this.q, k)
@@ -7066,6 +7072,14 @@ function simStep(): void {
       // and falling — the camera follows its core down for a moment (the next craft spawns kilometres off:
       // straight there, you never saw your own go).
       huntWreck = pieces.shatter(myCraft, flight.vel, 26, 7)
+      // A big wreck's fireball (src/bigwreck.ts): its size from the speed, and never small — a craft blown apart in the air.
+      // (High up: the fireball and bubble only; into the ground: its column and dust too.)
+      {
+        const Hh = Math.max(0.45, hugeOf(flight.speed)), air = flight.agl > 150
+        bigWrecks.add(flight.pos.x, flight.pos.y, flight.pos.z, Hh, flight.vel.x, flight.vel.z, air ? tmp3.copy(flight.vel).multiplyScalar(0.7) : undefined)
+        // (The wide shot — the camera following the core away, the fireball was left behind it, never seen.)
+        bigWreckCam.start(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel, Hh, air)
+      }
       wreckage.burst(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.5, flight.vel.y * 0.5, flight.vel.z * 0.5, 22, 70, PAINTS[0].body, PAINTS[0].trim)
       // Into the ground: a crater where it went in (gone with the next craft).
       if (flight.lethal?.kind === 'ground') addCrater(flight.pos.x, flight.pos.z, 12 + Math.min(4, flight.lethal.speed / 150) * 4)
@@ -7882,6 +7896,8 @@ function frame(now: number): void {
     // (It used to vanish in the fireball.)
     if (r.p.dead && !v.wasDead && camera.position.distanceTo(r.p.pos) < 3000) {
       fx.explosion(r.p.pos.x, r.p.pos.y + 1, r.p.pos.z, r.p.vel.x * 0.6, 8, r.p.vel.z * 0.6, r.ai ? 1.6 : 0.6)
+      // (A friend shot down in the dogfight: as big a fireball as yours.)
+      if (mode === 'hunt' && r.net) bigWrecks.add(r.p.pos.x, r.p.pos.y, r.p.pos.z, Math.max(0.45, hugeOf(r.p.vel.length())), r.p.vel.x, r.p.vel.z)
       sound.explosion(camera.position.distanceTo(r.p.pos), 1.5)
       addFire(r.p.pos.x, groundH(r.p.pos.x, r.p.pos.z), r.p.pos.z, 8, 1)
       if (camera.position.distanceTo(r.p.pos) < 1500) for (const m of [PIECE.NOSE, PIECE.WING_L, PIECE.WING_R, PIECE.TIP_L, PIECE.TIP_R, PIECE.ROOT_L, PIECE.ROOT_R, PIECE.TAIL]) pieces.tear(v.craft, m, r.p.vel, 22)
@@ -8111,7 +8127,7 @@ function frame(now: number): void {
   avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
   if (avIntro) avalIntroCam()
   if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
-  if ((mode === 'race' || mode === 'free') && !photo.on) bigWreckCam.apply(realDt, renderPos); else bigWreckCam.stop()
+  if ((mode === 'race' || mode === 'free' || mode === 'hunt') && !photo.on) bigWreckCam.apply(realDt, renderPos); else bigWreckCam.stop()
   { const on = bigWreckCam.k > 0.5; if (on !== bigCamHud) { bigCamHud = on; document.body.classList.toggle('bigwreck', on) } }
   if (photo.on && photo.tReal >= 0.35) photoCam()
   shock.group.visible = !photo.on
