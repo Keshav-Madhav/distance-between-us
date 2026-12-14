@@ -88,6 +88,13 @@ traces and how far ahead of the newest state each side is.
 
 HUNT, clean: host's view of the guest error median 1.3 → 0.4 m, p95 90 → 7 m; attitude now sent (was flat), off 2.2°
 median on 40±20 ms Wi-Fi. FREE ROAM's two machines agree on their distance apart within 1 m (was 57).
+On the ground a friend's height is eased as height over the ground and put over the ground where the puppet is drawn
+(`Player.ground`; in FREE ROAM the world's surface at the puppet's height): AVALANCHE at 40±20 ms, the gap between a
+friend and the ground under it vs the real craft's, median 2.1–2.6 → 1.3–1.6 m, p95 10.6–12.4 → 4.7–5.9 m.
+Dogfight rounds carry the step's party time: on arrival each is moved on by its age and the stretch it flew is swept
+against where you were (`mphunt.mjs CROSS=1 NETSIM=60`: unstamped, half a hull and no kill; stamped, the kill).
+Tried and dropped: carrying the puppet's velocity across a new state (the spring's speed taking the difference) — no
+gain beyond run-to-run noise.
 Left: what remains of the position jolt is mostly the real prediction error on new states (a craft at Mach 6 cornering
 at 2,700 m/s²) and local bumps against puppets (the owner sees its own version); a friend over 15 km away is relayed
 every 8th tick, so its p95 error is large — unseen at that range.
