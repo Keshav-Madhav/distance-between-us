@@ -10590,7 +10590,15 @@ if (party) {
     if (e.hf !== undefined && e.hf >= 0) spireBroken(e.hf, r.p)
     r.p.onCrashStart?.(...e.a)
   }
-  const offs = [P.changed.on(netSync), P.notes.on(netSync), P.states.on(netRecv), P.events.on(onEvent)]
+  // (Tests: ?netsim=latency,jitter,loss — incoming craft states held back latency ± jitter ms and some % dropped, as a
+  //  busy Wi-Fi would: tools/netlab/mpsmooth.mjs measures the puppets' error and snaps under it.)
+  const NETSIM = (params.get('netsim') ?? '').split(',').map(Number)
+  const recv = NETSIM[0] >= 0 && params.has('netsim') ? (buf: ArrayBuffer) => {
+    if (Math.random() * 100 < (NETSIM[2] || 0)) return
+    const copy = buf.slice(0)
+    setTimeout(() => netRecv(copy), Math.max(0, NETSIM[0] + (Math.random() * 2 - 1) * (NETSIM[1] || 0)))
+  } : netRecv
+  const offs = [P.changed.on(netSync), P.notes.on(netSync), P.states.on(recv), P.events.on(onEvent)]
   window.addEventListener('pagehide', () => offs.forEach((f) => f()))
   window.setInterval(() => { netSync(); netHostSync() }, 400)
   // Start looking once the menu is up and idle (one STUN probe, two broker sockets).
