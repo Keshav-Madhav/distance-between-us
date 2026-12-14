@@ -5283,6 +5283,7 @@ function avalIntroCam(): void {
 function freeOff(): void {
   freeAir = false
   player.ground = groundH; player.cliffs = false
+  for (const r of race.racers) if (r.p !== player) r.p.ground = groundH
   flight.ground = groundH; flight.invincible = false; flight.cushionOn = true; flight.sandbox = false
   flight.onRock = null; player.onRockFree = null
   freeWreckT = 0
@@ -5318,6 +5319,9 @@ function startFree(): void {
   for (const id of ['#aimring', '#velmark', '#gmark', '#foldmark']) $(id).style.display = 'none'
   world.courseOn = false; course.group.visible = false
   player.ground = surf; player.cliffs = true
+  // (A friend's puppet stands on the same landforms you do — at its own height, under an arch or over it: src/net/remote.ts
+  //  puts a grounded friend over this.)
+  for (const r of race.racers) if (r.p !== player) { const q = r.p; q.ground = (x, z) => world.surfaceAt(x, z, q.pos.y) }
   // (The flight's own HUNT damage stays off — invincible — and FREE ROAM's model below takes the hits.)
   flight.ground = surf; flight.invincible = true; flight.cushionOn = false; flight.sandbox = true
   // (The small stuff — boulders, stubs — only knocks you about, as in a race: no hull. Landforms and the
