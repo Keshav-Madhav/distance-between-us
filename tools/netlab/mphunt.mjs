@@ -9,7 +9,7 @@ const mk = async (name) => {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 0.5 })
   await ctx.addInitScript((n) => { localStorage.setItem('dbu-tips', JSON.stringify({ off: true })); localStorage.setItem('dbu-name', n) }, name)
   const p = await ctx.newPage(); p.on('pageerror', (e) => console.log(name, 'PAGEERROR', String(e).slice(0, 200)))
-  await p.goto(`http://localhost:${port}/?course=${course}&q=low&relay=dev`)
+  await p.goto(`http://localhost:${port}/?course=${course}&q=low&relay=dev${process.env.NETSIM ? '&netsim=' + process.env.NETSIM : ''}`)
   return [b, p]
 }
 const [[ba, A], [bb, B]] = await Promise.all([mk('HOSTY'), mk('GUESTY')])
@@ -27,8 +27,14 @@ const st = await Promise.all([A, B].map((p) => p.evaluate(`(() => { const R = ${
 console.log(T(), 'A at', st[0].me, 'sees B at', st[0].other, '| B at', st[1].me, 'sees A at', st[1].other)
 console.log(T(), 'board on A:', st[0].board)
 // B fires: rounds from 200 m behind A (as B sees A), straight at A, 12 a second for 3 s (absolute places = local here).
+// (CROSS=1: from 200 m off A's side, square across its path, timed to meet it — a shot that misses if it's spawned late;
+//  NOT=1 sends them unstamped, as before 2026-12-14. Run with NETSIM=60 to see the difference.)
 const hull0 = await A.evaluate(`${G}.flight.hull`)
-await B.evaluate(`(async () => { const g = ${G}, P = g.party(), n = g.netObj(), R = g.raceObj(), o = R.racers.find((r) => r.pilot); const ws = g.worldShift ?? { x: 0, y: 0 };
+if (process.env.CROSS) await B.evaluate(`(async () => { const g = ${G}, P = g.party(), n = g.netObj(), R = g.raceObj(), o = R.racers.find((r) => r.pilot); const ws = g.worldShift ?? { x: 0, y: 0 };
+  let sent = 0; for (let k = 0; k < 36; k++) { const a = o.p.pos, v = o.p.vel, sp = Math.hypot(v.x, v.z) || 1; const side = [v.z / sp, 0, -v.x / sp], tt = 200 / 2600;
+    const at = [a.x + v.x * tt, a.y + v.y * tt, a.z + v.z * tt]; const from = [at[0] + side[0] * 200 - ws.x, at[1], at[2] + side[2] * 200 - ws.y]; const vel = [-side[0] * 2600, 0, -side[2] * 2600];
+    const ev = { k: 'gun', race: n.race, s: n.mySlot, r: [...from, ...vel] }; if (!${!!process.env.NOT}) ev.t = g.netStepTime(); P.sendEvent(ev); sent++; await new Promise((r) => setTimeout(r, 83)) } })()`)
+else await B.evaluate(`(async () => { const g = ${G}, P = g.party(), n = g.netObj(), R = g.raceObj(), o = R.racers.find((r) => r.pilot); const ws = g.worldShift ?? { x: 0, y: 0 };
   for (let k = 0; k < 36; k++) { const a = o.p.pos, v = o.p.vel, sp = Math.hypot(v.x, v.y, v.z) || 1; const f = [v.x / sp, v.y / sp, v.z / sp];
     const from = [a.x - f[0] * 200 - ws.x, a.y - f[1] * 200, a.z - f[2] * 200 - ws.y]; const vel = [v.x + f[0] * 2600, v.y + f[1] * 2600, v.z + f[2] * 2600];
     P.sendEvent({ k: 'gun', race: n.race, s: n.mySlot, r: [...from, ...vel] }); await new Promise((r) => setTimeout(r, 83)) } })()`)

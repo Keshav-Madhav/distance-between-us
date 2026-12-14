@@ -2477,12 +2477,13 @@ function huntCombatStep(): void {
   lockBeepT -= STEP
   if (darts.lockWarn > 0.05 && lockBeepT <= 0) { sound.beep(darts.lockWarn > 0.7); lockBeepT = 0.32 - darts.lockWarn * 0.22 }
   rounds.step(STEP, (r) => {
+    // (A round from a party friend that hit before it got here is judged on arrival: pvpEvent, 'gun'.)
     if (r.pos.y < groundH(r.pos.x, r.pos.z)) return true
     if (r.mine) {
       for (const d of darts.list) if (d.alive && segDist(r.prev, r.pos, d.pos) < d.radius) { d.hit(r.dmg, tmp3.copy(r.vel).normalize()); sound.hit(false); hitMark(false); return true }
       return false
     }
-    if (!player.dead && flight.ghost <= 0 && segDist(r.prev, r.pos, flight.pos) < 9) { if (r.from >= 0) pvpHitBy(r.from); flight.damage(r.dmg); damageFlash = Math.min(1, damageFlash + 0.35); shake(0.25); sound.hit(true); dmgFrom(r.vel); return true }
+    if (!player.dead && flight.ghost <= 0 && segDist(r.prev, r.pos, flight.pos) < 9) { roundHitMe(r.from, r.dmg, r.vel); return true }
     return false
   })
   for (const d of darts.list) {
@@ -10382,10 +10383,15 @@ function pvpKill(killer: number, victim: number): void {
     pvpEnd(killer)
   }
 }
-/** My rounds fired this step, to everyone (absolute places). */
+/** A round struck me (an enemy's, or a party friend's: `from` its slot). */
+function roundHitMe(from: number, dmg: number, vel: THREE.Vector3): void {
+  if (from >= 0) pvpHitBy(from)
+  flight.damage(dmg); damageFlash = Math.min(1, damageFlash + 0.35); shake(0.25); sound.hit(true); dmgFrom(vel)
+}
+/** My rounds fired this step, to everyone (absolute places), stamped with the step's party time. */
 function pvpFlush(): void {
   if (!pvpGun.length || !pvpOn()) { pvpGun.length = 0; return }
-  party?.sendEvent({ k: 'gun', race: net!.race, s: net!.mySlot, r: pvpGun.map((v) => Math.round(v * 10) / 10) })
+  party?.sendEvent({ k: 'gun', race: net!.race, s: net!.mySlot, t: Math.round(netStepTime() * 1000) / 1000, r: pvpGun.map((v) => Math.round(v * 10) / 10) })
   pvpGun.length = 0
 }
 rounds.onMine = (r) => { if (pvpOn()) pvpGun.push(r.pos.x - worldShift.x, r.pos.y, r.pos.z - worldShift.y, r.vel.x, r.vel.y, r.vel.z) }
@@ -10560,10 +10566,28 @@ function chatShow(id: string, i: number): void {
   if (r) chatTag.set(r, { text: CHAT[i], until: performance.now() + 3000 })
 }
 /** PvP's messages: others' rounds, missile hits on me, kills, locks on me, the match's end. */
-function pvpEvent(e: { k?: string; race?: number; s?: number; r?: number[]; to?: number; from?: number; dmg?: number; killer?: number; victim?: number; winner?: number }): void {
+function pvpEvent(e: { k?: string; race?: number; s?: number; t?: number; r?: number[]; to?: number; from?: number; dmg?: number; killer?: number; victim?: number; winner?: number }): void {
   if (!net || e.race !== net.race || mode !== 'hunt') return
   if (e.k === 'gun' && e.r) {
-    for (let i = 0; i + 5 < e.r.length; i += 6) rounds.spawn(tmp.set(e.r[i] + worldShift.x, e.r[i + 1], e.r[i + 2] + worldShift.y), tmp2.set(e.r[i + 3], e.r[i + 4], e.r[i + 5]), CANNON.life, false, PVP_GUN_DMG, e.s ?? -1)
+    // Fired `age` ago on the shooter's machine: each round is put where it is now, not where it left the gun. (Spawned
+    // late at the muzzle, a round crossing your path at Mach 5 passed ~50 m behind you per 30 ms of Wi-Fi: the shooter
+    // saw a hit, you took none.) The stretch it flew meanwhile is swept against where you were over it (you, carried
+    // back along your velocity): a close shot that landed before it arrived still lands.
+    const age = typeof e.t === 'number' ? THREE.MathUtils.clamp(netTime() - e.t, 0, 0.3) : 0
+    for (let i = 0; i + 5 < e.r.length; i += 6) {
+      tmp.set(e.r[i] + worldShift.x, e.r[i + 1], e.r[i + 2] + worldShift.y); tmp2.set(e.r[i + 3], e.r[i + 4], e.r[i + 5])
+      if (age > 0) {
+        if (!player.dead && flight.ghost <= 0) {
+          // d(s) = round(s) − me(s), s in [0, age]: me(s) = me now − my velocity · (age − s).
+          tmp3.copy(tmp).sub(flight.pos).addScaledVector(flight.vel, age)
+          const rx = tmp2.x - flight.vel.x, ry = tmp2.y - flight.vel.y, rz = tmp2.z - flight.vel.z, rr = rx * rx + ry * ry + rz * rz
+          const s = rr > 1e-6 ? THREE.MathUtils.clamp(-(tmp3.x * rx + tmp3.y * ry + tmp3.z * rz) / rr, 0, age) : 0
+          if (Math.hypot(tmp3.x + rx * s, tmp3.y + ry * s, tmp3.z + rz * s) < 9) { roundHitMe(e.s ?? -1, PVP_GUN_DMG, tmp2); continue }
+        }
+        tmp.addScaledVector(tmp2, age)
+      }
+      if (CANNON.life - age > 0) rounds.spawn(tmp, tmp2, CANNON.life - age, false, PVP_GUN_DMG, e.s ?? -1)
+    }
   } else if (e.k === 'mhit' && e.to === net.mySlot && !player.dead && flight.ghost <= 0) {
     pvpHitBy(e.from ?? -1); flight.damage(PVP_MSL_DMG); damageFlash = 1; shake(0.6); sound.hit(true)
     fx.explosion(flight.pos.x, flight.pos.y, flight.pos.z, flight.vel.x * 0.5, flight.vel.y * 0.5, flight.vel.z * 0.5, 0.9)
@@ -10618,7 +10642,8 @@ if (party) {
     const copy = buf.slice(0)
     setTimeout(() => netRecv(copy), Math.max(0, NETSIM[0] + (Math.random() * 2 - 1) * (NETSIM[1] || 0)))
   } : netRecv
-  const offs = [P.changed.on(netSync), P.notes.on(netSync), P.states.on(recv), P.events.on(onEvent)]
+  const evRecv = NETSIM[0] > 0 && params.has('netsim') ? (from: string, ev: unknown) => { setTimeout(() => onEvent(from, ev), NETSIM[0]) } : onEvent
+  const offs = [P.changed.on(netSync), P.notes.on(netSync), P.states.on(recv), P.events.on(evRecv)]
   window.addEventListener('pagehide', () => offs.forEach((f) => f()))
   window.setInterval(() => { netSync(); netHostSync() }, 400)
   // Start looking once the menu is up and idle (one STUN probe, two broker sockets).
