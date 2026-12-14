@@ -1,6 +1,6 @@
 // What a frame's drawing pays for: one page, the game loop stopped at a fixed race moment, each feature
 // switched off in turn and the frozen frame re-timed (GPU-synced, best of batches, toggled A-B-A).
-//   node tools/ablate.mjs 4495 sprint        (Q=low|medium|high  DPR=1  W=1920 H=1080)
+//   node tools/ablate.mjs 4495 sprint        (Q=low|medium|high  DPR=1  W=1920 H=1080  MODE=hunt: HUNT, 6 s in)
 import { chromium } from 'playwright-core'
 import { calm } from './loadguard.mjs'
 const port = process.argv[2] ?? '4495', c = process.argv[3] ?? 'sprint'
@@ -17,7 +17,8 @@ await p.addInitScript(() => { const raf = window.requestAnimationFrame.bind(wind
 // (EXTRA='nonet' etc.: more URL parameters — the party's discovery runs unless nonet is given.)
 await p.goto(`http://localhost:${port}/?course=${c}&q=${Q}&fixed=1${process.env.EXTRA ? '&' + process.env.EXTRA : ''}`)
 await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 })
-await p.evaluate(async () => { const g = window.__g; g.start(); g.skipCountdown(); g.autopilot(true); g.hold(true); g.fastSim(+(window.__T ?? 8)); g.snapCam(); g.hold(false); await new Promise((r) => setTimeout(r, 2500)); g.hold(true); await new Promise((r) => setTimeout(r, 300)); window.__freeze = true })
+if (process.env.MODE === 'hunt') await p.evaluate(async () => { const g = window.__g; g.startHunt(); await new Promise((r) => setTimeout(r, 6000)); window.__freeze = true; await new Promise((r) => setTimeout(r, 300)) })
+else await p.evaluate(async () => { const g = window.__g; g.start(); g.skipCountdown(); g.autopilot(true); g.hold(true); g.fastSim(+(window.__T ?? 8)); g.snapCam(); g.hold(false); await new Promise((r) => setTimeout(r, 2500)); g.hold(true); await new Promise((r) => setTimeout(r, 300)); window.__freeze = true })
 // GPU time per frame from timer queries (EXT_disjoint_timer_query_webgl2), median of 40 frames after a
 // warm-up (the GPU clocks up under load) — CPU noise and clock idling stay out of it.
 const meas = () => p.evaluate(([N, R]) => {
@@ -37,6 +38,8 @@ const T = process.env.POST ? {
   noHaze: rep('float haze = (1.0', 'float haze = 0.0 * (1.0'),
   noGrain: rep('c += (hash(gl_FragCoord.xy', 'c += 0.0 * (hash(gl_FragCoord.xy'),
   uniforms: 'return () => {}',
+  // (The same shader, one space added: what a recompile alone does to the timing.)
+  noop: rep('void main()', 'void main() '),
 } : {
   shadows: 'const s = g.sunShadow.enabled; g.sunShadow.enabled = false; return () => { g.sunShadow.enabled = s }',
   scatter: 'const v = g.scatter.group.visible; g.scatter.group.visible = false; return () => { g.scatter.group.visible = v }',

@@ -30,6 +30,19 @@ if (process.env.PROF) {
   if (process.env.THROTTLE) { const cdp = await H.context().newCDPSession(H); await cdp.send('Emulation.setCPUThrottlingRate', { rate: +process.env.THROTTLE }) }
   await H.waitForTimeout(2000); await H.evaluate(`${G}.profReset()`); await H.waitForTimeout(6000)
   console.log(T(), 'host frame JS:\n' + (await H.evaluate(`${G}.prof()`)).split('\n').slice(0, 13).join('\n'))
+  // (CPUPROF=1: a 5 s CPU profile of the host — the functions with the most self time.)
+  if (process.env.CPUPROF) {
+    const cdp = await H.context().newCDPSession(H)
+    await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start')
+    await H.waitForTimeout(5000)
+    const { profile } = await cdp.send('Profiler.stop')
+    const self = new Map(), byId = new Map(profile.nodes.map((n) => [n.id, n]))
+    const dts = profile.timeDeltas; let total = 0
+    profile.samples.forEach((id, i) => { const n = byId.get(id), f = n.callFrame; const k = `${f.functionName || '(anon)'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`; const d = (dts[i] ?? 0) / 1000; self.set(k, (self.get(k) ?? 0) + d); total += d })
+    const top = [...self].filter(([k]) => !/^\(idle\)|^\(program\)|^\(garbage/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 28)
+    console.log(T(), `CPU profile, ${total.toFixed(0)} ms sampled; idle ${(self.get('(idle) :0') ?? 0).toFixed(0)}, program ${(self.get('(program) :0') ?? 0).toFixed(0)}, GC ${(self.get('(garbage collector) :0') ?? 0).toFixed(0)}`)
+    for (const [k, v] of top) console.log(`  ${v.toFixed(1).padStart(7)} ms  ${k}`)
+  }
 }
 console.log(T(), 'racing; host field', await H.evaluate(`${G}.raceObj().racers.length`), 'racers (', await H.evaluate(`${G}.raceObj().racers.filter((r) => r.net).length`), 'puppets )')
 for (let k = 0; k < 3; k++) {

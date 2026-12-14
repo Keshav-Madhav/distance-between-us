@@ -212,6 +212,8 @@ export class Party {
     })()
   }
   list(): Note[] { return this.finder ? [...this.finder.notes.values()] : [] }
+  /** The party's clock at a given moment of this machine's (performance.now() ms) — a simulation step's own moment. */
+  at(perfMs: number): number { this.now(); return performance.timeOrigin + perfMs + (this.role === 'guest' ? this.offset : 0) }
   now(): number {
     if (this.role !== 'guest') return now()
     const t = now(), d = this.offTarget - this.offset
