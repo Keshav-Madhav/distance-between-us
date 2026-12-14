@@ -80,6 +80,7 @@ import { NetTrack, packCraft, packSys, PK_CRAFT, PK_SYS, readCraft, readSys, SNA
 import { partyColor, PartyUI } from './partyui'
 import { FlightHud } from './flighthud'
 import { BigWrecks, hugeOf } from './bigwreck'
+import { ReplayBuffer, ReplayCam } from './replay'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -2229,6 +2230,29 @@ function losClear(ax: number, ay: number, az: number, bx: number, by: number, bz
   }
   return true
 }
+/** Where a wide shot of a wreck at (x, y, z) sits, from it (into `out`): the first place with a clear view — the big
+ *  wreck's camera and the replay's. (dx, dz) the way it was going, `side` which side first. */
+function widePlace(x: number, y: number, z: number, dx: number, dz: number, side: number, H: number, air: boolean, out: THREE.Vector3): void {
+  // The first place with a clear view of it — off to either side, behind, high above; then the same nearer. (A fixed
+  // place beside the impact sat behind a ridge in CINDER and among the towers in YAKOU: the wreck out of sight.)
+  // In the city the street it came down first: low behind it, between the towers.
+  const D = 220 + 480 * H, lx = x, ly = y + (air ? 0 : 60 + 160 * H), lz = z
+  const rx = dz * side, rz = -dx * side
+  // (Higher before nearer: in CINDER's canyon the near places put the camera inside the fireball.)
+  const kinds: [number, number, number][] = BIOME === 'city'
+    ? [[0, 1, 0.16], [0, 1, 0.4], [1, 0.35, 0.42], [-1, 0.35, 0.42], [0, 0.4, 1.1], [0, 0.25, 1.8]]
+    : [[1, 0.35, 0.42], [-1, 0.35, 0.42], [0, 1, 0.45], [1, 0.3, 1.0], [-1, 0.3, 1.0], [0, 0.4, 1.1], [0, 0.25, 1.8], [0, 0.15, 2.6]]
+  let found = false
+  for (const s of [1, 0.7]) {
+    for (const [r, bk, up] of kinds) {
+      const px = x + (rx * r - dx * bk) * D * s, pz = z + (rz * r - dz * bk) * D * s
+      const py = Math.max(groundH(px, pz) + 25, y + up * D * s)
+      if (losClear(px, py, pz, lx, ly, lz)) { out.set(px - x, py - y, pz - z); found = true; break }
+    }
+    if (found) break
+  }
+  if (!found) out.set(-dx * D * 0.3, D * 1.3, -dz * D * 0.3)
+}
 const bigWreckCam = {
   t: -1, dur: 0, H: 0, side: 1,
   at: new THREE.Vector3(), dir: new THREE.Vector3(), pos: new THREE.Vector3(), look: new THREE.Vector3(),
@@ -2241,25 +2265,7 @@ const bigWreckCam = {
     this.t = 0; this.dur = 2.6 + 1.6 * H; this.H = H; this.at.set(x, y, z); this.air = air; this.vel.copy(v)
     this.dir.set(v.x, 0, v.z); if (this.dir.lengthSq() < 1) this.dir.set(0, 0, 1)
     this.dir.normalize(); this.side = Math.random() < 0.5 ? -1 : 1
-    // The first place with a clear view of it — off to either side, behind, high above; then the same nearer. (A fixed
-    // place beside the impact sat behind a ridge in CINDER and among the towers in YAKOU: the wreck out of sight.)
-    // In the city the street it came down first: low behind it, between the towers.
-    const D = 220 + 480 * H, lx = x, ly = y + (air ? 0 : 60 + 160 * H), lz = z
-    const rx = this.dir.z * this.side, rz = -this.dir.x * this.side
-    // (Higher before nearer: in CINDER's canyon the near places put the camera inside the fireball.)
-    const kinds: [number, number, number][] = BIOME === 'city'
-      ? [[0, 1, 0.16], [0, 1, 0.4], [1, 0.35, 0.42], [-1, 0.35, 0.42], [0, 0.4, 1.1], [0, 0.25, 1.8]]
-      : [[1, 0.35, 0.42], [-1, 0.35, 0.42], [0, 1, 0.45], [1, 0.3, 1.0], [-1, 0.3, 1.0], [0, 0.4, 1.1], [0, 0.25, 1.8], [0, 0.15, 2.6]]
-    let found = false
-    for (const s of [1, 0.7]) {
-      for (const [r, bk, up] of kinds) {
-        const px = x + (rx * r - this.dir.x * bk) * D * s, pz = z + (rz * r - this.dir.z * bk) * D * s
-        const py = Math.max(groundH(px, pz) + 25, y + up * D * s)
-        if (losClear(px, py, pz, lx, ly, lz)) { this.off.set(px - x, py - y, pz - z); found = true; break }
-      }
-      if (found) break
-    }
-    if (!found) this.off.set(-this.dir.x * D * 0.3, D * 1.3, -this.dir.z * D * 0.3)
+    widePlace(x, y, z, this.dir.x, this.dir.z, this.side, H, air, this.off)
   },
   stop(): void { this.t = -1; this.k = 0 },
   apply(dt: number, wreck: THREE.Vector3): void {
@@ -2279,44 +2285,120 @@ const bigWreckCam = {
   k: 0,
 }
 
+// ── instant replay (T in a race): the last seconds again, through cinematic cameras (src/replay.ts) ──
+const rbuf = new ReplayBuffer(), rcam = new ReplayCam()
+let replayOn = false, rbufPs: Player[] = []
+const rp = { s: 0, start: 0, end: 0, hold: false, evI: 0, endT: 0, sub: 0, cued: -1, fovWas: 70, overWas: false, live: [] as Record<string, unknown>[], rec: null as MediaRecorder | null, chunks: [] as Blob[], clipBytes: 0 }
+/** Each racing step, every racer's state into the record (from the grid on, a fresh record). */
+function recordStep(): void {
+  if (replayOn) return
+  // (Held 3 s past your finish: T on the results shows the finish, not you cruising on after it.)
+  const me = race.racers[0]
+  if (me.finished && race.clock - me.finishTime > 3) return
+  if (race.state === 'grid' || rbufPs.length !== race.racers.length) { rbuf.reset(race.racers.length); rbufPs = race.racers.map((r) => r.p); if (race.state === 'grid') return }
+  rbuf.record(rbufPs)
+}
+/** A ground race of your own, with something to show. (Not a party's: its clock runs on for everyone.) */
+function replayCan(): boolean { return mode === 'race' && !race.isAir && !net && rbuf.count > 120 && !photo.on && rbufPs.length === race.racers.length }
+/** How fast the replay runs: slow round a crash, held when paused. */
+function replayRate(): number {
+  if (rp.hold) return 0
+  let k = 1
+  for (const e of rbuf.events) if (e.kind === 'crash') { const d = (rp.s - e.step) * STEP; if (d > -0.5 && d < 1.8) k = Math.min(k, THREE.MathUtils.lerp(0.3, 1, THREE.MathUtils.smoothstep(Math.abs(d - 0.5), 0.6, 1.3))) }
+  return k
+}
+/** The replay from its first moment: the fire there was cleared, every crash's to come again. */
+function replayRewind(): void {
+  fx.clear(); bigWrecks.clear(); wreckage.clear(); blasts.length = 0
+  for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1)
+  rp.s = rp.start; rp.endT = 0; rp.cued = -1; rp.evI = rbuf.events.findIndex((e) => e.step >= rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
+  race.racers.forEach((r, k) => { rbuf.apply(k, rp.s, r.p); const v = visuals.get(r.p); if (v) { pieces.clear(v.craft); v.craft.setGone(0); for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
+  rcam.cut('chase')
+}
+function instantReplay(): void {
+  if (replayOn || !replayCan()) return
+  bigWreckCam.stop()
+  rp.live = race.racers.map((r) => snapObj(r.p))
+  rp.end = rbuf.stepNo - 1; rp.start = Math.max(rbuf.oldest(), rp.end - 600)
+  rp.hold = false; rp.sub = 0; rcam.auto = true
+  rp.overWas = !$('#over').classList.contains('hide'); if (rp.overWas) $('#over').classList.add('hide')
+  rp.fovWas = camera.fov; camera.fov = 62; camera.updateProjectionMatrix()
+  replayOn = true
+  document.body.classList.add('replay'); replayBar()
+  replayRewind()
+}
+function endInstantReplay(): void {
+  if (!replayOn) return
+  if (rp.rec) { rp.rec.stop(); rp.rec = null }
+  replayOn = false
+  race.racers.forEach((r, k) => { restoreObj(r.p, rp.live[k]); const v = visuals.get(r.p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
+  camera.fov = rp.fovWas; camera.updateProjectionMatrix(); cam.snap(player.heading)
+  document.body.classList.remove('replay'); $('#replaybar').classList.add('hide')
+  if (rp.overWas) $('#over').classList.remove('hide')
+  input.consume()
+}
+function replayBar(): void {
+  const who = race.racers[rp.sub]?.name ?? ''
+  $('#replaybar').classList.remove('hide')
+  $('#replaybar').innerHTML = `<b>${rp.rec ? '● REC' : 'REPLAY'}</b><span>${who === 'YOU' || rp.sub === 0 ? 'YOU' : who}</span><i>C CAMERA · TAB WHO · SPACE ${rp.hold ? 'PLAY' : 'PAUSE'} · S SAVE CLIP · T BACK</i>`
+}
+/** Each frame of the replay: the racers where they were, the crashes' fire at their moments. */
+function replayFrame(rate: number): void {
+  rp.s = Math.min(rp.end, rp.s + rate)
+  // The director: a crash coming (within ~0.4 s) — the wide shot of it, on the one crashing, from a place that sees it.
+  for (const e of rbuf.events) {
+    if (e.kind !== 'crash' || e.step <= rp.cued || e.step < rp.s || e.step > rp.s + 26) continue
+    rp.cued = e.step
+    const a = e.a, H = hugeOf(a[10]), dl = Math.hypot(a[7], a[9]) || 1
+    widePlace(a[2], a[3], a[4], a[7] / dl, a[9] / dl, Math.random() < 0.5 ? -1 : 1, H, false, tmp2)
+    rp.sub = e.ri; rcam.wide(tmp.set(a[2], a[3], a[4]), tmp2.add(tmp), H); replayBar()
+    break
+  }
+  race.racers.forEach((r, k) => rbuf.apply(k, rp.s, r.p))
+  const ev = rbuf.events
+  while (rp.evI < ev.length && ev[rp.evI].step <= rp.s) {
+    const e = ev[rp.evI++], r = race.racers[e.ri]
+    if (!r) continue
+    if (e.kind === 'crash') { const a = e.a; r.p.crashVel.set(a[7], a[8], a[9]); r.p.crashSpeed = a[10]; crashFx(r, e.ri, false, a[0], !!a[1], a[2], a[3], a[4], a[5], a[6]) }
+    else bounceFx(r, e.ri, false, e.a[0])
+  }
+}
+/** S in the replay: from its start again, recorded (the canvas only — no HUD), saved as a video at its end. */
+function replaySave(): void {
+  if (rp.rec || typeof MediaRecorder === 'undefined') return
+  const stream = canvas.captureStream(60)
+  const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) ?? ''
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 16e6 } : undefined)
+  rp.chunks = []
+  rec.ondataavailable = (e) => { if (e.data.size) rp.chunks.push(e.data) }
+  rec.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop())
+    const blob = new Blob(rp.chunks, { type: mime || 'video/webm' }); rp.clipBytes = blob.size
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    const d = new Date(), two = (n: number) => String(n).padStart(2, '0')
+    a.download = `dbu-${course.def.id}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.${mime.includes('mp4') ? 'mp4' : 'webm'}`
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  }
+  rp.hold = false
+  replayRewind()
+  rec.start(250); rp.rec = rec
+  replayBar()
+}
+
 // ── wrecks: every racer's crash and every bounce of it ──
 function wireRacer(r: Racer, i: number): void {
-  const paint = PAINTS[i]
   const mine = r.p === player
   r.p.onCrashStart = (sev, destroyed, x, y, z, nx, nz) => {
     // (A tip about sliding or slipstreams over a wreck: gone.)
     if (!r.ai) tips.hide()
     // A spire it broke goes for everyone, seen or not (the race goes on without it).
     if (r.p.hitFixed >= 0) spireBroken(r.p.hitFixed, r.p)
-    const dist = camera.position.distanceTo(r.p.pos)
-    // How big (0–1, Mach 2.5 → 10): a fast one is an event seen from far off — its column, dust wall, shock bubble and
-    // crater (src/bigwreck.ts), a fireball sized to it, debris flung for a kilometre, a fire trail, the boom arriving late.
+    // (Instant replay: the crash kept, its fire set off again at its moment — src/replay.ts.)
+    if (!replayOn) rbuf.event(i, 'crash', [sev, destroyed ? 1 : 0, x, y, z, nx, nz, r.p.crashVel.x, r.p.crashVel.y, r.p.crashVel.z, r.p.crashSpeed])
+    crashFx(r, i, mine, sev, destroyed, x, y, z, nx, nz)
     const H = hugeOf(r.p.crashSpeed)
-    if (H > 0.02 && dist < 3000 + 12000 * H) {
-      bigWrecks.add(x, y, z, H, r.p.crashVel.x, r.p.crashVel.z)
-      if (dist > 400) { const vol = Math.min(1.5, sev) + H; setTimeout(() => sound.wreck(vol, dist), dist / 0.34) }
-      if (dist < 6000) addCrater(x, z, 18 + 42 * H)
-    }
-    if (dist > 3000) return
-    if (dist < 1500) tearHull(r.p, sev, nx, nz, destroyed)
-    // Everything goes the way the wreck goes: its pieces, sparks and fire carry its velocity after the hit (they
-    // carried the speed before it — a Mach 10 hit sent the debris off at Mach 10 while the wreck stopped short).
-    const v = r.p.crashVel
-    sparks(x, y, z, v, Math.round(40 + sev * 60), 1.4)
-    wreckage.burst(r.p.pos.x, r.p.pos.y, r.p.pos.z, v.x, v.y, v.z, Math.round(12 + sev * 12 + H * 80), 60 + sev * 40 + H * 260, paint.body, paint.trim)
-    fx.dust(x, y - 2, z, nx * 50 + v.x * 0.3, nz * 50 + v.z * 0.3, Math.round(18 + sev * 20), 14 + sev * 10, 40)
-    // (Your own: smaller — right in front of the chase camera it whited the whole screen out.)
-    // (A big one gets the wide shot — bigWreckCam — so yours can be as big as anyone's.)
-    const ek = mine ? THREE.MathUtils.lerp(0.28, 0.55, Math.min(1, H * 2.5)) : 1
-    fx.explosion(x, y, z, v.x * 0.5, 10, v.z * 0.5, (destroyed ? 2.4 : 1 + sev * 0.5) * ek * (1 + H * 0.8))
-    fx.explosion(x + nx * 6, y + 4, z + nz * 6, v.x * 0.7, 20, v.z * 0.7, 0.8 * ek)
-    // Not one blast: the fuel goes up in a few more over the next second and a half, on the wreck as it goes,
-    // and where it hit keeps burning.
-    for (let k = 0; k < 1 + Math.min(3, Math.round(sev)) + Math.round(H * 4); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: (0.55 + Math.random() * 0.35) * (mine ? 1 : 1 + H * 1.5) })
-    addFire(x, groundH(x, z), z, 6 + sev * 1.5, 0.8 + Math.min(0.6, sev * 0.15))
-    shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1) * (1 + H * 2), 1.2, true)
-    shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)
-    if (H <= 0.02 || dist <= 400) sound.wreck(Math.min(1.5, sev) + H, mine ? 0 : dist)
     if (!mine) return
     hitstop = 0.09 + H * 0.05
     slowmoT = 1.1 + H * 1.6
@@ -2332,20 +2414,59 @@ function wireRacer(r: Racer, i: number): void {
     input.rumble(1, 1, 700)
   }
   r.p.onBounce = (impact) => {
-    const dist = camera.position.distanceTo(r.p.pos)
-    if (dist > 2500 || impact < 8) return
-    const g = groundH(r.p.pos.x, r.p.pos.z)
-    fx.dust(r.p.pos.x, g, r.p.pos.z, r.p.vel.x * 0.3, r.p.vel.z * 0.3, Math.round(6 + impact / 4), 8 + impact * 0.2, 20 + impact * 0.3)
-    sparks(r.p.pos.x, g + 0.5, r.p.pos.z, r.p.vel, Math.round(impact / 2), 0.8)
-    if (impact > 25) wreckage.burst(r.p.pos.x, g + 1, r.p.pos.z, r.p.vel.x, 5, r.p.vel.z, 3, 35, paint.body, paint.trim)
-    if (impact > 30 && r.p.crashing && dist < 1500 && Math.random() < 0.4) tearMore(r.p)
-    // Each hard bounce: a fresh burst of fire and a ring in the sand.
-    // (Yours smaller, as its other blasts: a fast wreck lands hard — every bounce a full-size blast in the chase camera's
-    //  face whited the screen out.)
-    if (impact > 18) { fx.explosion(r.p.pos.x, g + 2, r.p.pos.z, r.p.vel.x * 0.4, 6, r.p.vel.z * 0.4, Math.min(1.2, 0.35 + impact / 120) * (mine ? 0.3 : 1)); shock.ground(r.p.pos.x, r.p.pos.z, Math.min(0.8, 0.25 + impact / 200), 0.7, true) }
-    sound.bounce(Math.min(1, impact / 60), mine ? 0 : dist)
-    if (mine) { shake(Math.min(0.6, impact / 80)); input.rumble(0.8, 0.6, 140) }
+    if (!replayOn) rbuf.event(i, 'bounce', [impact])
+    bounceFx(r, i, mine, impact)
   }
+}
+/** What a crash looks like and sounds like — the live one and the replay's (`mine`: yours, from the chase camera). */
+function crashFx(r: Racer, i: number, mine: boolean, sev: number, destroyed: boolean, x: number, y: number, z: number, nx: number, nz: number): void {
+  const paint = PAINTS[i]
+  const dist = camera.position.distanceTo(r.p.pos)
+  // How big (0–1, Mach 2.5 → 10): a fast one is an event seen from far off — its column, dust wall, shock bubble and
+  // crater (src/bigwreck.ts), a fireball sized to it, debris flung for a kilometre, a fire trail, the boom arriving late.
+  const H = hugeOf(r.p.crashSpeed)
+  if (H > 0.02 && dist < 3000 + 12000 * H) {
+    bigWrecks.add(x, y, z, H, r.p.crashVel.x, r.p.crashVel.z)
+    if (dist > 400) { const vol = Math.min(1.5, sev) + H; setTimeout(() => sound.wreck(vol, dist), dist / 0.34) }
+    if (dist < 6000) addCrater(x, z, 18 + 42 * H)
+  }
+  if (dist > 3000) return
+  if (dist < 1500) tearHull(r.p, sev, nx, nz, destroyed)
+  // Everything goes the way the wreck goes: its pieces, sparks and fire carry its velocity after the hit (they
+  // carried the speed before it — a Mach 10 hit sent the debris off at Mach 10 while the wreck stopped short).
+  const v = r.p.crashVel
+  sparks(x, y, z, v, Math.round(40 + sev * 60), 1.4)
+  wreckage.burst(r.p.pos.x, r.p.pos.y, r.p.pos.z, v.x, v.y, v.z, Math.round(12 + sev * 12 + H * 80), 60 + sev * 40 + H * 260, paint.body, paint.trim)
+  fx.dust(x, y - 2, z, nx * 50 + v.x * 0.3, nz * 50 + v.z * 0.3, Math.round(18 + sev * 20), 14 + sev * 10, 40)
+  // (Your own: smaller — right in front of the chase camera it whited the whole screen out.)
+  // (A big one gets the wide shot — bigWreckCam — so yours can be as big as anyone's.)
+  const ek = mine ? THREE.MathUtils.lerp(0.28, 0.55, Math.min(1, H * 2.5)) : 1
+  fx.explosion(x, y, z, v.x * 0.5, 10, v.z * 0.5, (destroyed ? 2.4 : 1 + sev * 0.5) * ek * (1 + H * 0.8))
+  fx.explosion(x + nx * 6, y + 4, z + nz * 6, v.x * 0.7, 20, v.z * 0.7, 0.8 * ek)
+  // Not one blast: the fuel goes up in a few more over the next second and a half, on the wreck as it goes,
+  // and where it hit keeps burning.
+  for (let k = 0; k < 1 + Math.min(3, Math.round(sev)) + Math.round(H * 4); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: (0.55 + Math.random() * 0.35) * (mine ? 1 : 1 + H * 1.5) })
+  addFire(x, groundH(x, z), z, 6 + sev * 1.5, 0.8 + Math.min(0.6, sev * 0.15))
+  shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1) * (1 + H * 2), 1.2, true)
+  shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)
+  if (H <= 0.02 || dist <= 400) sound.wreck(Math.min(1.5, sev) + H, mine ? 0 : dist)
+}
+/** A wreck's bounce: its dust, sparks and fire (the live one and the replay's). */
+function bounceFx(r: Racer, i: number, mine: boolean, impact: number): void {
+  const paint = PAINTS[i]
+  const dist = camera.position.distanceTo(r.p.pos)
+  if (dist > 2500 || impact < 8) return
+  const g = groundH(r.p.pos.x, r.p.pos.z)
+  fx.dust(r.p.pos.x, g, r.p.pos.z, r.p.vel.x * 0.3, r.p.vel.z * 0.3, Math.round(6 + impact / 4), 8 + impact * 0.2, 20 + impact * 0.3)
+  sparks(r.p.pos.x, g + 0.5, r.p.pos.z, r.p.vel, Math.round(impact / 2), 0.8)
+  if (impact > 25) wreckage.burst(r.p.pos.x, g + 1, r.p.pos.z, r.p.vel.x, 5, r.p.vel.z, 3, 35, paint.body, paint.trim)
+  if (impact > 30 && r.p.crashing && dist < 1500 && Math.random() < 0.4) tearMore(r.p)
+  // Each hard bounce: a fresh burst of fire and a ring in the sand.
+  // (Yours smaller, as its other blasts: a fast wreck lands hard — every bounce a full-size blast in the chase camera's
+  //  face whited the screen out.)
+  if (impact > 18) { fx.explosion(r.p.pos.x, g + 2, r.p.pos.z, r.p.vel.x * 0.4, 6, r.p.vel.z * 0.4, Math.min(1.2, 0.35 + impact / 120) * (mine ? 0.3 : 1)); shock.ground(r.p.pos.x, r.p.pos.z, Math.min(0.8, 0.25 + impact / 200), 0.7, true) }
+  sound.bounce(Math.min(1, impact / 60), mine ? 0 : dist)
+  if (mine) { shake(Math.min(0.6, impact / 80)); input.rumble(0.8, 0.6, 140) }
 }
 race.racers.forEach(wireRacer)
 const rivalCols = new Map(race.racers.map((r) => [r.p, new THREE.Color(r.color)]))
@@ -3458,7 +3579,7 @@ const ctlHintEl = $('#ctlhint')
 const rows = (a: string[]): string => a.map((h) => `<div>${h}</div>`).join('')
 const HINTS = {
   // (Each a line: worded long, they wrapped in two and three — "STEERING / LOCKS".)
-  race: rows(['<b>W</b>THROTTLE · OFF IT, YOU COAST', '<b>SHIFT</b>AFTERBURNER · STEERING LOCKS', '<b>A D · Q E</b>STEER · STRAFE', '<b>S + STEER</b>DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP</b>PAST THE LINE YOU SLIDE · RED: STEER BACK', '<b>IN THE AIR</b>S DIVES · STEER TO LAND STRAIGHT', '<b>R</b>BACK TO THE LAST GATE · REPAIRS']),
+  race: rows(['<b>W</b>THROTTLE · OFF IT, YOU COAST', '<b>SHIFT</b>AFTERBURNER · STEERING LOCKS', '<b>A D · Q E</b>STEER · STRAFE', '<b>S + STEER</b>DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP</b>PAST THE LINE YOU SLIDE · RED: STEER BACK', '<b>IN THE AIR</b>S DIVES · STEER TO LAND STRAIGHT', '<b>R</b>BACK TO THE LAST GATE · REPAIRS', '<b>T</b>INSTANT REPLAY · S SAVES A CLIP']),
   racePad: rows(['<b>RT</b>THROTTLE · OFF IT, YOU COAST', '<b>X</b>AFTERBURNER · STEERING LOCKS', '<b>STICKS</b>STEER · STRAFE', '<b>LT + STEER</b>DRIFT · STRAIGHTEN TO BOOST', '<b>GRIP</b>PAST THE LINE YOU SLIDE · RED: STEER BACK', '<b>IN THE AIR</b>LT DIVES · STEER TO LAND STRAIGHT', '<b>Y</b>BACK TO THE LAST GATE · REPAIRS']),
   hunt: rows(['<b>MOUSE · J</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>F (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>A D</b>TURN (THE CRAFT BANKS ITSELF)', '<b>SPACE · C</b>NOSE UP · NOSE DOWN', '<b>Q E</b>ROLL', '<b>W · S</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>SHIFT</b>BURNER (SPENDS THE ENERGY BAR)', '<b>R</b>CRAFT LOST: LAUNCH THE NEXT', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
   huntPad: rows(['<b>RB</b>CANNON · SHORT BURSTS (IT OVERHEATS)', '<b>GOLD RING</b>AIM THERE · RED: YOUR ROUNDS WILL HIT', '<b>LB (HOLD)</b>PAINT UP TO 4 LOCKS · RELEASE: MISSILES', '<b>LEFT STICK</b>TURN · NOSE UP / DOWN (A / B TOO)', '<b>RIGHT STICK</b>ROLL', '<b>RT · LT</b>THROTTLE · AIR BRAKE (SHAKES A TAIL)', '<b>X</b>BURNER (SPENDS THE ENERGY BAR)', '<b>Y</b>CRAFT LOST: LAUNCH THE NEXT', '<b>HIGH UP</b>THE AIR THINS AND ICES YOU · COME DOWN TO THAW']),
@@ -5096,6 +5217,8 @@ void (async () => {
 })()
 
 function startRace(): void {
+  // (A fresh replay record for the new race.)
+  rbuf.reset(race.racers.length); rbufPs = race.racers.map((r) => r.p)
   watchCine = null
   if (netWatching) { netWatching = false; document.body.classList.remove('watching'); if (forced === NO_CONTROL) forced = null }
   restoreAfterReplay()
@@ -7037,6 +7160,7 @@ function simStep(): void {
     backStep(me, rb)
     race.step(STEP, stepCtl, world)
     repairStep(rq)
+    recordStep()
     if (net) netSend()
     if (race.state === 'racing' && !me.finished) {
       if ((ghostStep & 1) === 0) ghostRec.push(player.pos.x, player.pos.y, player.pos.z, player.heading, player.bank, player.pitch)
@@ -7829,10 +7953,14 @@ function frame(now: number): void {
   timeScale = Math.min(timeScale, photoScale(realDt))
   // (A party race: no slow motion, hit-stop or photo slow-mo — every machine's race runs on the same clock.)
   if (netOn) { timeScale = 1; hitstop = 0; slowmoT = 0 }
+  // (The instant replay: the world's clock at the replay's speed — slow round a crash, still when paused.)
+  if (replayOn && mode !== 'race') endInstantReplay()
+  if (replayOn) { hitstop = 0; slowmoT = 0; timeScale = replayRate() }
   const dt = realDt * timeScale
   time += dt
 
-  {
+  if (replayOn) replayFrame(dt / STEP)
+  else {
     acc += dt
     // A party race: as many steps as the party's clock asks for (GO at the same instant everywhere).
     // (A machine more than a second behind — slow frames, a tab that was hidden — catches up faster: up to 150 steps a
@@ -7859,7 +7987,7 @@ function frame(now: number): void {
     if (steps >= 6 && !netOn) acc = 0
     if (netOn) acc = Math.min(acc, STEP * 0.999)
   }
-  const alpha = acc / STEP
+  const alpha = replayOn ? 1 : acc / STEP
   photoDrawT = race.clock - (1 - alpha) * STEP
 
   // Your best run's ghost: placed from the recording at this step (between two samples), drawn like a racer.
@@ -8129,6 +8257,11 @@ function frame(now: number): void {
   if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
   if ((mode === 'race' || mode === 'free' || mode === 'hunt') && !photo.on) bigWreckCam.apply(realDt, renderPos); else bigWreckCam.stop()
   { const on = bigWreckCam.k > 0.5; if (on !== bigCamHud) { bigCamHud = on; document.body.classList.toggle('bigwreck', on) } }
+  if (replayOn) {
+    const sp = race.racers[rp.sub]?.p ?? player
+    rcam.update(realDt, camera, sp.pos, sp.vel, rbuf.pos(rp.sub, Math.min(rp.end, rp.s + 100), tmp3), groundH)
+    if (rp.s >= rp.end) { rp.endT += realDt; if (rp.endT > 1) endInstantReplay() }
+  }
   if (photo.on && photo.tReal >= 0.35) photoCam()
   shock.group.visible = !photo.on
   // (LAST TRAIN: its horn as it pulls out, in the intro's first shot.)
@@ -8689,6 +8822,7 @@ function frame(now: number): void {
   if (photo.on) { P.uStreak.value = 0; P.uBlur.value = 0; P.uSpeed.value *= 0.2; P.uAberr.value *= 0.25 }
   // (A big wreck's wide shot: a still camera — no speed streaks or radial blur on it.)
   if (bigWreckCam.k > 0) { const q = 1 - bigWreckCam.k; P.uStreak.value *= q; P.uBlur.value *= q; P.uSpeed.value *= q }
+  if (replayOn) { P.uStreak.value = 0; P.uBlur.value = 0; P.uSpeed.value *= 0.3 }
   // (THUNDERHEAD: a fifth of it — at night the barrier's white edges read as milky fog and a broken lightning flash.)
   P.uWhite.value = white * (STORM ? 0.09 : 0.45)
   // (RE-ENTRY: your sheath's heat at the frame's edges.)
@@ -9652,7 +9786,7 @@ function renderMap(): void {
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
   // (Nor while watching a party race from outside it: centred on your own parked craft, it showed nowhere.)
   // (Nor through a big wreck's wide shot: bigWreckCam.)
-  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro || photo.on || netWatching || bigCamHud) return
+  if (mode !== 'race' || !mini.classList.contains('on') || !overEl.classList.contains('hide') || !pauseEl.classList.contains('hide') || avIntro || photo.on || netWatching || bigCamHud || replayOn) return
   mapViewStep()
   // (Not in an ORBIT race: the ground at that scale, from 4 km up, is nothing.)
   if (settings.map && !race.isAir) renderMapImage()
@@ -9838,6 +9972,16 @@ function drawMini(): void {
 // ───────────────────────── keys ─────────────────────────
 addEventListener('keydown', (e) => {
   sound.start()
+  // The instant replay's keys (the race held still meanwhile: nothing else reads them).
+  if (replayOn) {
+    if (e.code === 'KeyT' || e.code === 'Escape') endInstantReplay()
+    else if (e.code === 'KeyC') { rcam.auto = false; rcam.cut() }
+    else if (e.code === 'Tab') { e.preventDefault(); rp.sub = (rp.sub + 1) % race.racers.length; rcam.cut(rcam.kind); replayBar() }
+    else if (e.code === 'Space') { e.preventDefault(); rp.hold = !rp.hold; replayBar() }
+    else if (e.code === 'KeyS') replaySave()
+    return
+  }
+  if (e.code === 'KeyT' && mode === 'race' && (overlay || !paused) && replayCan()) { instantReplay(); return }
   // LAN party quick chat: 1–4 in play or in the lobby.
   if (party?.lobby && /^Digit[1-4]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) { netChat(+e.code.slice(5) - 1); return }
   if (e.code === 'Tab' && watchTarget()) { e.preventDefault(); watchIdx++; return }
@@ -10800,6 +10944,9 @@ function restoreObj(o: object, st: Record<string, unknown>): void {
 }
 const g = {
   ready: true,
+  /** Tests: the instant replay (T), its state, its clip (S). */
+  replay: () => instantReplay(), replayEnd: () => endInstantReplay(), replaySave: () => replaySave(),
+  get replayState() { return { on: replayOn, s: rp.s, start: rp.start, end: rp.end, events: rbuf.events.length, count: rbuf.count, clipBytes: rp.clipBytes, shot: rcam.kind, rec: !!rp.rec } },
   freeWarmed: () => freeWarm.done,
   /** FLASH FLOOD's water level at z and race time t (null elsewhere): for the solver's water term. */
   floodLevel: FLOOD ? (z: number, t: number) => floodLevel(z, t) : null,
