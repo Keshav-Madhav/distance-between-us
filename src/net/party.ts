@@ -86,8 +86,12 @@ export class Party {
   rooms: Room[] = []
   finder: Finder | null = null
   lobby: Lobby | null = null
-  /** Host clock − my clock (ms), from the fastest of the recent pings. */
+  /** Host clock − my clock (ms), from the fastest of the recent pings — as applied: it glides to `offTarget` (below). */
   offset = 0
+  /** The newest estimate. (Set straight, a new best ping moved a guest's party clock a few ms at once — its race,
+   *  which runs to that clock, then took an extra step in a frame or none: its own ship hitched.) */
+  private offTarget = 0
+  private slewAt = 0
   rtt = 0
   error = ''
   /** A join under way (or just failed): the menu says so — a failed join used to show nothing at all. */
@@ -208,7 +212,15 @@ export class Party {
     })()
   }
   list(): Note[] { return this.finder ? [...this.finder.notes.values()] : [] }
-  now(): number { return this.role === 'guest' ? now() + this.offset : now() }
+  now(): number {
+    if (this.role !== 'guest') return now()
+    const t = now(), d = this.offTarget - this.offset
+    // (Up to 5% fast or slow while it closes — 1 ms in each 20: unseen; a gap over 250 ms is a new host, jumped.)
+    const m = (t - this.slewAt) * 0.05
+    if (d) this.offset = Math.abs(d) > 250 ? this.offTarget : this.offset + Math.max(-m, Math.min(m, d))
+    this.slewAt = t
+    return t + this.offset
+  }
 
   // ── hosting ──
   async hostParty(base: Omit<Lobby, 'members' | 'state' | 'race' | 'goAt' | 'grid'>): Promise<void> {
@@ -366,7 +378,8 @@ export class Party {
     this.samples.push({ rtt, off: h - (a + b) / 2 })
     if (this.samples.length > 10) this.samples.shift()
     const best = this.samples.reduce((x, y) => (y.rtt < x.rtt ? y : x))
-    this.offset = best.off
+    this.offTarget = best.off
+    if (this.samples.length === 1) { this.offset = best.off; this.slewAt = now() }
     this.rtt = rtt
     // (Tell the host now and then: it shows everyone's ping on the grid.)
     const me = this.lobby?.members.find((m) => m.id === this.id)
