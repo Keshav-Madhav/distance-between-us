@@ -121,6 +121,8 @@ export class NetTrack {
    *  from each 30 Hz state, the puppet's roll moved in steps (measured 40× the real craft's step-to-step change) and its
    *  heading trailed the turn by ~5°. */
   private hr = 0; private br = 0; private pr = 0
+  /** The ground under the newest state (m), and for which state. */
+  private gw = 0; private gwFor: CraftWire | null = null
   private ohv = 0; private ob = 0; private obv = 0; private op = 0; private opv = 0
   /** Flying: the attitude it's eased toward, and its spin from the last two states (rad/s, world axis × rate). */
   private qW = new THREE.Quaternion(); private spin = new THREE.Vector3(); private qHas = false
@@ -171,19 +173,30 @@ export class NetTrack {
     // Carried forward along its motion and its turn — at most 0.4 s (a longer gap is a stall, not latency; the host
     // relays a friend over 15 km away every 8th tick, 264 ms: capped at 0.25 s, such a puppet stopped dead each time).
     const ahead = Math.max(-0.05, Math.min(0.4, t - w.t)), ha = 0.5 * Math.max(0, ahead) * Math.max(0, ahead)
-    const tx = w.x + sx + w.vx * ahead + this.ax * ha, ty = w.y + sy + w.vy * ahead + this.ay * ha, tz = w.z + sz + w.vz * ahead + this.az * ha
+    const tx = w.x + sx + w.vx * ahead + this.ax * ha, tz = w.z + sz + w.vz * ahead + this.az * ha
+    const ty = w.y + sy + w.vy * ahead + this.ay * ha
+    // On the ground the height is eased as height over the ground, and put over the ground where the puppet is drawn:
+    // carried along its climb, a friend sank into crests and floated off dips (AVALANCHE: p95 9–12 m off at 40 ms Wi-Fi).
+    const grounded = !w.fly && !(w.flags & (F_AIR | F_CRASH | F_DEAD))
+    let hovT = 0
+    if (grounded) {
+      if (this.gwFor !== w) { this.gwFor = w; this.gw = p.ground(w.x + sx, w.z + sz) }
+      hovT = w.y + sy - this.gw
+    }
     p.prev.copy(p.pos); p.prevHeading = p.heading; p.prevBank = p.bank; p.prevPitch = p.pitch
     // (Angles carried forward too, but less far: a turn's rate changes faster than a speed.)
     const ra = Math.max(0, Math.min(0.15, ahead))
     const th = wrap(w.heading + this.hr * ra), tb = wrap(w.bank + this.br * ra), tp = wrap(w.pitch + this.pr * ra)
-    if (!this.placed) { this.placed = true; this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; this.zeroAngles(); p.prev.set(tx, ty, tz) }
+    let snap = false
+    if (!this.placed) { this.placed = true; this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; this.zeroAngles(); snap = true }
     else {
       // Where the puppet would be moving on its old course, against where the newest state puts it: the gap is eased.
       const px = p.pos.x + p.vel.x * dt, py = p.pos.y + p.vel.y * dt, pz = p.pos.z + p.vel.z * dt
-      this.ox = px - tx; this.oy = py - ty; this.oz = pz - tz
+      this.ox = px - tx; this.oz = pz - tz
+      this.oy = grounded ? p.pos.y - p.ground(p.pos.x, p.pos.z) - hovT : py - ty
       this.oh = wrap(p.heading + this.hr * dt - th); this.ob = wrap(p.bank + this.br * dt - tb); this.op = wrap(p.pitch + this.pr * dt - tp)
       // (A teleport — respawn, back to the gate, a new race: snap.)
-      if (this.ox * this.ox + this.oz * this.oz > 400 * 400) { this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; this.zeroAngles(); p.prev.set(tx, ty, tz) }
+      if (this.ox * this.ox + this.oz * this.oz > 400 * 400) { this.ox = this.oy = this.oz = this.oh = 0; this.vx = this.vy = this.vz = 0; this.zeroAngles(); snap = true }
     }
     // The gap closes as a critically damped spring (ω 18/s: most of it in ~0.15 s, no overshoot, no jolt at the start; tuned on mpsmooth.mjs — 9 laggy, 22 jolty).
     // (Closed by an exponential over 0.06 s, every correction was a lurch: puppets measured at 3–4× the acceleration any
@@ -197,7 +210,9 @@ export class NetTrack {
     this.ohv += (-a2 * this.oh - a2d * this.ohv) * dt; this.oh += this.ohv * dt
     this.obv += (-a2 * this.ob - a2d * this.obv) * dt; this.ob += this.obv * dt
     this.opv += (-a2 * this.op - a2d * this.opv) * dt; this.op += this.opv * dt
-    p.pos.set(tx + this.ox, ty + this.oy, tz + this.oz)
+    p.pos.set(tx + this.ox, 0, tz + this.oz)
+    p.pos.y = grounded ? p.ground(p.pos.x, p.pos.z) + hovT + this.oy : ty + this.oy
+    if (snap) p.prev.copy(p.pos)
     p.vel.set(w.vx + this.ax * Math.max(0, ahead), w.vy + this.ay * Math.max(0, ahead), w.vz + this.az * Math.max(0, ahead))
     p.heading = wrap(th + this.oh)
     p.bank = wrap(tb + this.ob); p.pitch = wrap(tp + this.op)
