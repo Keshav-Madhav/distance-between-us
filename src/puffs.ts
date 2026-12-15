@@ -52,7 +52,8 @@ export class Puffs {
           float r = sqrt(r2), e0 = mix(0.62 + 0.26 * n, 0.42 + 0.38 * n, uSoft), e1 = mix(0.8 + 0.16 * n, 0.98, uSoft);
           float a = (1.0 - smoothstep(e0, e1, r)) * vK.x * vNear;
           // Cut flat beneath (a storm's base: round puffs gave it a round bottom — a fair-weather cloud).
-          a *= smoothstep(uFloor - 20.0, uFloor + 140.0, vWp.y + (n - 0.5) * 120.0);
+          // (A puff with warm < 0 hangs below it — the base's lobes and scud.)
+          if (vK.z > -0.5) a *= smoothstep(uFloor - 20.0, uFloor + 140.0, vWp.y + (n - 0.5) * 120.0);
           if (a < 0.004) discard;
           // Shaded as a ball: its normal from where on the disc, into the world.
           vec3 nv = vec3(vQ, sqrt(max(0.0, 1.0 - r2)));
@@ -63,7 +64,7 @@ export class Puffs {
           // A brighter rim where the sun grazes its edge.
           col += uLit * vK.y * 0.35 * pow(r, 4.0) * smoothstep(0.55, 0.95, lit);
           // A glow from below (fire, lava): on the undersides.
-          col += uWarm * vK.z * (0.55 + 0.45 * n) * clamp(0.6 - nw.y * 0.6, 0.0, 1.0);
+          col += uWarm * max(vK.z, 0.0) * (0.55 + 0.45 * n) * clamp(0.6 - nw.y * 0.6, 0.0, 1.0);
           // A flash (lightning) lighting the nearby ones from inside.
           col += vec3(0.85, 0.88, 1.0) * uFlash.w * exp(-distance(vW, uFlash.xyz) / 2600.0) * (0.4 + 0.6 * n);
           gl_FragColor = vec4(mix(col, applyFog(col, vW), uFog), a);

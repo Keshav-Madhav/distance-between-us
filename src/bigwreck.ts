@@ -55,11 +55,11 @@ export class BigWrecks {
    *  shock bubble's size (YAKOU: a third — from a street between the towers a full one spanned the whole view). */
   /** The column's smoke: lit 3D puffs (src/puffs.ts) billowing and widening as they climb — particles went up as a
    *  string of same-size beads (the critics, three rounds). */
-  private smokeP = new Puffs(300)
+  private smokeP = new Puffs(420)
   private smoke: { x: number; y: number; z: number; vx: number; vy: number; vz: number; s0: number; s1: number; age: number; life: number; seed: number; cap: boolean; H: number }[] = []
   constructor(private fx: Fx, private dust: [number, number, number], private dustK = 1, private domeK = 1) {
     this.group.add(this.smokeP.mesh)
-    this.smokeP.look({ dark: new THREE.Color(0.035, 0.033, 0.031), lit: new THREE.Color(0.4, 0.38, 0.36), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.35, soft: 0.38, contrast: 0.35, near: 1.3 })
+    this.smokeP.look({ dark: new THREE.Color(0.03, 0.028, 0.026), lit: new THREE.Color(0.24, 0.225, 0.21), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.3, soft: 0.35, contrast: 0.35, near: 1.3 })
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
@@ -135,19 +135,13 @@ export class BigWrecks {
       if (this.streams.length >= 40) this.streams.shift()
       this.streams.push({ x, y: y + 5, z, vx: (hx / hl) * sp * (1 - up) + this.iv.x, vy: sp * up + 40 + this.iv.y, vz: (hz / hl) * sp * (1 - up) + this.iv.z, t: 0, life: 1.4 + R() * 1.4, H, acc: 0, vac })
     }
-    // The column already standing: a stalk of smoke the length of its first climb, rising faster the higher it is.
-    const tall = 120 + 380 * H, nC = low ? Math.round((30 + 70 * H) * this.fx.smoke.density) : 0
-    for (let i = 0; i < nC; i++) {
-      const e = resetE(), u = R(), a = R() * 6.283, r = R() * (6 + 22 * H) * (0.5 + u)
-      e.x = x + Math.cos(a) * r; e.y = y + 10 + u * tall; e.z = z + Math.sin(a) * r
-      e.vx = this.wind.x * 0.3; e.vz = this.wind.y * 0.3; e.vy = (60 + 200 * H) * (0.4 + u)
-      e.life = 10 + R() * 8 + 6 * H
-      e.size0 = (18 + 30 * H) * (0.6 + u); e.size1 = (60 + 150 * H) * (0.7 + u * 0.6)
-      const k = 0.045 + R() * 0.045
-      e.r = k * 1.15; e.g = k; e.b = k * 0.92; e.a = 0.85
-      e.r1 = 2.6; e.g1 = 2.5; e.b1 = 2.45
-      e.drag = 0.8; e.grav = -2
-      this.fx.smoke.emit(e)
+    // The column already standing: a stalk of smoke the length of its first climb, rising faster the higher it is — as
+    // overlapping puffs (particles here were the beads at the start of the shot — the critic).
+    const tall = 120 + 380 * H, nC = low ? Math.round((14 + 30 * H) * Math.max(0.4, this.fx.smoke.density)) : 0
+    for (let i = 0; i < nC && this.smoke.length < 420; i++) {
+      const u = (i + R()) / nC, a = R() * 6.283, r = R() * (6 + 22 * H) * (0.5 + u)
+      this.smoke.push({ x: x + Math.cos(a) * r, y: y + 10 + u * tall, z: z + Math.sin(a) * r, vx: this.wind.x * 0.3, vz: this.wind.y * 0.3, vy: (60 + 200 * H) * (0.4 + u) * 0.7,
+        s0: (50 + 110 * H) * (0.6 + u), s1: (180 + 460 * H) * (0.7 + 0.6 * u), age: R() * 0.3, life: 12 + R() * 8 + 6 * H, seed: R(), cap: H > 0.45 && u > 0.7, H })
     }
   }
 
@@ -260,12 +254,13 @@ export class BigWrecks {
       if (c.t > T) { this.cols.splice(i, 1); continue }
       // The column: dark smoke puffs pushed up hard from the impact, slowing as they climb so they pile into billows,
       // growing, lit by the fire at the foot at first; the biggest roll out into a cap at the top.
-      c.acc += dt * (7 + 12 * c.H) * Math.max(0.3, sd) * Math.max(0.2, 1 - c.t / 2.2)
-      while (c.acc >= 1 && this.smoke.length < 300) {
+      // (Three times as many, and longer: sparse ones climbing apart were beads on a string — the critic.)
+      c.acc += dt * (20 + 36 * c.H) * Math.max(0.3, sd) * Math.max(0.4, 1 - c.t / 3)
+      while (c.acc >= 1 && this.smoke.length < 420) {
         c.acc--
         const a = R() * 6.283, r = R() * (10 + 40 * c.H)
         this.smoke.push({ x: c.x + Math.cos(a) * r, y: c.y + R() * 10, z: c.z + Math.sin(a) * r, vx: Math.cos(a) * (6 + 14 * R()) + this.wind.x * 0.3, vz: Math.sin(a) * (6 + 14 * R()) + this.wind.y * 0.3,
-          vy: (90 + 230 * c.H) * (0.7 + R() * 0.55) * (1 - 0.5 * Math.min(1, c.t / T)), s0: (24 + 50 * c.H) * (0.7 + R() * 0.6), s1: (110 + 330 * c.H) * (0.6 + R() * 0.8), age: 0, life: 14 + R() * 10 + 6 * c.H, seed: R(), cap: c.H > 0.45 && R() < 0.5, H: c.H })
+          vy: (90 + 230 * c.H) * (0.7 + R() * 0.55) * (1 - 0.5 * Math.min(1, c.t / T)), s0: (50 + 90 * c.H) * (0.7 + R() * 0.6), s1: (200 + 520 * c.H) * (0.6 + R() * 0.8), age: 0, life: 14 + R() * 10 + 6 * c.H, seed: R(), cap: c.H > 0.45 && R() < 0.5, H: c.H })
       }
       // Fire at its foot and climbing it, for the first two seconds.
       if (c.t < 2) {
@@ -361,13 +356,16 @@ export class BigWrecks {
       const p = this.smoke[i]
       p.age += dt
       if (p.age > p.life) { this.smoke.splice(i, 1); continue }
-      p.vy *= kv; p.vx = p.vx * kh + this.wind.x * 0.25 * (1 - kh); p.vz = p.vz * kh + this.wind.y * 0.25 * (1 - kh)
+      // The wind leans it more the higher it climbs (shear), spreading the top.
+      const shear = 1 + Math.max(0, p.y - this.last.y) / 120
+      p.vy *= kv; p.vx = p.vx * kh + this.wind.x * shear * (1 - kh); p.vz = p.vz * kh + this.wind.y * shear * (1 - kh)
       // The cap: the slowing ones near the top roll outward.
       if (p.cap && p.vy < 40 && p.age > 1.2) { const ox = p.x - (this.last.x), oz = p.z - (this.last.z), ol = Math.hypot(ox, oz) || 1; p.vx += (ox / ol) * 18 * p.H * dt; p.vz += (oz / ol) * 18 * p.H * dt }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
       const g = 1 - Math.exp(-p.age / 3.5), size = p.s0 + (p.s1 - p.s0) * g * (p.cap && p.age > 2 ? 1.3 : 1)
       const a = Math.min(1, p.age / 0.4) * Math.min(1, (p.life - p.age) / 5) * 0.9
-      this.smokeP.add(p.x, p.y, p.z, size, a, 0.8 + p.seed * 0.4, Math.max(0, 1.3 - p.age / 2.2), p.seed)
+      // (Fire-lit only at the column's foot: lit all the way up it was a pale cream pillar.)
+      this.smokeP.add(p.x, p.y, p.z, size, a, 0.8 + p.seed * 0.4, Math.max(0, 1.3 - p.age / 2.5) * Math.exp(-Math.max(0, p.y - this.last.y) / 90), p.seed)
     }
     if (cam) this.smokeP.end(cam); else this.smokeP.hide()
   }
