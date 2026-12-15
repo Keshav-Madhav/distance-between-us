@@ -287,8 +287,11 @@ export class WorldEvents {
     else this.auroraStorm(dt, fade)
     this.ribbons.end(); this.bright.end(); this.glows.end()
   }
+  /** Counts the events begun (one's identity: the sandstorm's front moves). */
+  serial = 0
   private begin(kind: EventKind, x: number, z: number, dirAng: number): void {
     this.stop()
+    this.serial++
     this.kind = kind; this.x = x; this.z = z; this.marked = false; this.spawnT = 0
     if (kind === 'sandstorm') { this.wallDir.set(Math.sin(dirAng), Math.cos(dirAng)); for (const w of this.walls) w.mesh.visible = true }
     if (kind === 'lightning') { this.cloud.visible = true; this.rain.visible = true }

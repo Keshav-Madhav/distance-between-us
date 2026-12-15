@@ -314,11 +314,11 @@ const SU_BASIN = new Set(['sulphur', 'pumice', 'flag'])
 const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'heap', 'clod', 'pillar', 'ash', 'giantbush', 'snowman', 'chip'])
 /** The soft growth a fast craft's wake presses flat (rocks and the like stand). */
 const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
-export const WAKE_N = 24
+export const WAKE_N = 48
 /** Your wake low over the ground (main.ts updates it each frame): the path's points (x, z, seconds since, half-width m)
  *  and how many. The soft growth in the corridor lies flat as you pass and springs back over a few seconds. (The user
  *  picked "your wake wrecks the world" from the fun slate, 2026-12-14.) */
-export const WAKE_U = { uWakeP: { value: Array.from({ length: WAKE_N }, () => new THREE.Vector4()) }, uWakeN: { value: 0 } }
+export const WAKE_U = { uWakeP: { value: Array.from({ length: WAKE_N }, () => new THREE.Vector4()) }, uWakeN: { value: 0 }, uWakeBox: { value: new THREE.Vector4() } }
 const NEAR_MAX = 70
 
 export class Scatter {
@@ -429,7 +429,8 @@ export class Scatter {
       if (SOFT.has(k.name)) Object.assign(s.uniforms, WAKE_U)
       const head = `${TERRAIN_GLSL}
 ${SOFT.has(k.name) ? `uniform vec4 uWakeP[${WAKE_N}];
-uniform float uWakeN;` : ''}
+uniform float uWakeN;
+uniform vec4 uWakeBox;` : ''}
 attribute vec2 aCell;
 uniform vec2 uScatCam;
 uniform float uScatOn;
@@ -573,7 +574,9 @@ float scClear(vec2 p) {
           transformed += scPos;
         }${SOFT.has(k.name) ? `
         // The wake: pressed flat and pushed out from the path, springing back over a few seconds.
-        if (uWakeN > 0.5) {
+        // (Only inside the wake's bounds, its half-width round: the loop ran on every soft prop in view through a whole
+        //  ground race — the code critic.)
+        if (uWakeN > 0.5 && scPos.x > uWakeBox.x && scPos.x < uWakeBox.z && scPos.z > uWakeBox.y && scPos.z < uWakeBox.w) {
           float wk = 0.0; vec2 wd = vec2(0.0);
           for (int i = 0; i < ${WAKE_N - 1}; i++) {
             if (float(i) >= uWakeN - 1.0) break;
@@ -584,6 +587,8 @@ float scClear(vec2 p) {
             float d = length(off), hw = mix(a.w, b.w, t), age = mix(a.z, b.z, t);
             // (Flat close to the path, bent less and less out to the swath's edge.)
             float k = (1.0 - smoothstep(hw * 0.3, hw, d)) * smoothstep(0.0, 0.06, age) * exp(-max(0.0, age - 0.35) * 0.85);
+            // (Eased in at the oldest end: a point dropping off had props there snap upright.)
+            k *= min(1.0, (float(i) + t) / 3.0);
             if (k > wk) { wk = k; wd = off / max(d, 0.01); }
           }
           float hgt = transformed.y - scPos.y;

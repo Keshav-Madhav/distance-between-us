@@ -114,7 +114,10 @@ export class ReplayCam {
     this.t = 0; this.fresh = true
   }
   /** Place the camera on `subj` (its place now, its velocity, and where it will be `ahead` from now). */
-  update(dt: number, cam: THREE.PerspectiveCamera, subj: THREE.Vector3, vel: THREE.Vector3, ahead: THREE.Vector3, ground: (x: number, z: number) => number): void {
+  /** Seconds the subject has been hidden from a trackside camera. */
+  private hid = 0
+  update(dt: number, cam: THREE.PerspectiveCamera, subj: THREE.Vector3, vel: THREE.Vector3, ahead: THREE.Vector3, ground: (x: number, z: number) => number,
+    clear?: (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean): void {
     this.t += dt
     if (this.t > (this.kind === 'wide' ? 4.5 : 1e9) || (this.auto && this.kind !== 'wide' && this.t > (this.kind === 'trackside' ? 4.5 : 3.5))) this.cut()
     const sp = Math.hypot(vel.x, vel.z) || 1, fx = vel.x / sp, fz = vel.z / sp, rx = -fz, rz = fx
@@ -135,10 +138,17 @@ export class ReplayCam {
       this.look.copy(this.wideAt).lerp(subj, 0.22); this.look.y += (60 + 160 * this.wideH) * Math.min(1, this.t / 1.5)
     } else {
       // Trackside: a fixed camera ahead on its path, a little off it, panning as it goes by; moved on once it's past.
-      if (this.fresh || this.fix.distanceToSquared(subj) > 1400 * 1400 || ((subj.x - this.fix.x) * fx + (subj.z - this.fix.z) * fz > 600)) {
-        this.fix.set(ahead.x + rx * 70, 0, ahead.z + rz * 70)
-        this.fix.y = ground(this.fix.x, this.fix.z) + 14
-        this.fresh = true
+      // (Its subject lost — behind a tower, a spire, or a dot 1.4 km off — the shot moves on: a frame of a tower and no ship
+      //  was the art critic's. Nearer re-placing, and a place that sees both the ship and where it's going.)
+      if (clear && !this.fresh) this.hid = clear(this.fix.x, this.fix.y, this.fix.z, subj.x, subj.y + 2, subj.z) ? 0 : this.hid + dt
+      if (this.fresh || this.hid > 0.35 || this.fix.distanceToSquared(subj) > 750 * 750 || ((subj.x - this.fix.x) * fx + (subj.z - this.fix.z) * fz > 400)) {
+        let ok = false
+        for (const [lat, up] of [[70, 14], [-70, 14], [140, 30], [-140, 30], [60, 60]]) {
+          const x = ahead.x + rx * lat, z = ahead.z + rz * lat, y = ground(x, z) + up
+          if (!clear || (clear(x, y, z, subj.x, subj.y + 2, subj.z) && clear(x, y, z, ahead.x, ahead.y + 2, ahead.z))) { this.fix.set(x, y, z); ok = true; break }
+        }
+        if (!ok) { this.cut('chase'); return this.update(0, cam, subj, vel, ahead, ground, clear) }
+        this.fresh = true; this.hid = 0
       }
       this.pos.copy(this.fix)
       this.look.copy(subj)

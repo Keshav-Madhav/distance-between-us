@@ -106,7 +106,19 @@ export class Shock {
       r.mesh.scale.setScalar(r.r0 + (r.r1 - r.r0) * e)
       r.mesh.position.addScaledVector(r.vel, dt)
       r.mat.uniforms.uA.value = (1 - u) * (1 - u)
+      if (r.ground) this.conform(r)
     }
+  }
+  /** A ground ring laid over the ground under it, not flat at its centre's height: on dunes the ground came up through
+   *  a flat one and cut it — a wedge out of a bright disc (the art critic's "Pac-Man"). */
+  private conform(r: Ring): void {
+    const g = r.mesh.geometry, pos = g.attributes.position as THREE.BufferAttribute, sc = r.mesh.scale.x, m = r.mesh.position
+    for (let k = 0; k < pos.count; k++) {
+      // (Laid flat by a −90° turn about x: local (x, y, z) is world (x, z, −y).)
+      const lx = pos.getX(k), ly = pos.getY(k), wx = m.x + lx * sc, wz = m.z - ly * sc
+      pos.setZ(k, (groundH(wx, wz) + 1.2 - m.y) / sc)
+    }
+    pos.needsUpdate = true
   }
 
   shift(dx: number, dz: number): void { for (const r of this.rings) { r.mesh.position.x += dx; r.mesh.position.z += dz } }

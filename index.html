@@ -182,7 +182,13 @@
   /* Watching a party race from outside it: your own numbers and the field board are about no one. */
   /* The instant replay (T): the race HUD gone, a quiet bar at the foot of the view (src/main.ts instantReplay). */
   body.replay #stand, body.replay #gaps, body.replay #race, body.replay #mini, body.replay #hull, body.replay #mach, body.replay #ctlhint, body.replay #hints, body.replay #tip, body.replay #flash, body.replay #pops, body.replay #align, body.replay #watch, body.replay #warn, body.replay #velmark, body.replay #gmark { visibility: hidden !important; }
+  /* (Race markers, tags and prompts leaked into the replay and its clips — the art critic.) */
+  body.replay #tags, body.replay #arrow, body.replay #arrowlbl, body.replay #burn, body.replay #reticle, body.replay #lock, body.replay #aimring, body.replay #pipper, body.replay #hitmark, body.replay #lockwarn, body.replay #dmgarc, body.replay #gmark2, body.replay #foldmark, body.replay #score, body.replay #event, body.replay #style, body.replay #dare, body.replay #dash, body.replay #beamtag, body.replay #grip, body.replay #bar, body.replay #drift, body.replay #fl, body.replay #count { visibility: hidden !important; }
   #replaybar { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 16px; background: rgba(8, 10, 14, 0.66); border-radius: 6px; color: #e8edf2; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 6; white-space: nowrap; }
+  #replaybar .tl { position: relative; width: 150px; height: 6px; background: rgba(255,255,255,0.14); border-radius: 3px; cursor: pointer; }
+  #replaybar .tl .fill { position: absolute; inset: 0; background: rgba(255, 210, 160, 0.85); border-radius: 3px; transform-origin: left center; transform: scaleX(0); }
+  #replaybar .tl i { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px; background: #ff6a3d; border-radius: 1px; }
+  #replaybar .camname { min-width: 74px; color: rgba(232, 237, 242, 0.6); font-size: 11px; }
   #replaybar button { font: 600 11px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; color: #e8edf2; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 4px; padding: 7px 10px; cursor: pointer; }
   #replaybar button:hover { background: rgba(255, 255, 255, 0.18); }
   #replaybar button kbd { font: inherit; opacity: 0.5; margin-left: 6px; }
@@ -201,13 +207,31 @@
   #dare button kbd, #dash button kbd { font: inherit; opacity: 0.5; margin-left: 6px; }
   #dare button[data-d=race] { border-color: rgba(255, 179, 107, 0.6); color: #ffd7ae; }
   /* Style runs' chain meter (FREE ROAM, src/style.ts): under the top, out of the way of the craft. */
-  #style { position: fixed; left: 50%; top: 17vh; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; color: #f2eee7; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.1em; z-index: 5; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
+  #style { position: fixed; left: 50%; top: 17vh; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; background: rgba(8, 10, 14, 0.55); padding: 7px 14px; border-radius: 6px; color: #f2eee7; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.1em; z-index: 5; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
   #style.hide { display: none; }
   #style i { font-style: normal; color: rgba(242, 238, 231, 0.75); font-size: 11px; }
   #style b { font-size: 22px; letter-spacing: 0.04em; }
   #style em { font-style: normal; color: #ffb36b; font-size: 16px; }
-  #style .bar { width: 120px; height: 3px; background: rgba(255,255,255,0.18); border-radius: 2px; overflow: hidden; }
-  #style .bar span { display: block; height: 100%; background: #ffb36b; }
+  #style.live { padding: 9px 18px 10px; background: rgba(8, 10, 14, 0.66); }
+  #style.live em { font-size: 20px; font-weight: 700; }
+  #style .bar { width: 170px; height: 5px; background: rgba(255,255,255,0.16); border-radius: 3px; overflow: hidden; }
+  #style .bar span { display: block; height: 100%; width: 100%; background: #ffb36b; transform-origin: left center; }
+  /* The dare's time to answer, draining. */
+  #dare .tbar { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: #ffb36b; transform-origin: left center; animation: dareT 7s linear forwards; border-radius: 0 0 6px 6px; }
+  @keyframes dareT { to { transform: scaleX(0); } }
+  #dash em { font-style: normal; font-weight: 700; }
+  #dash .gap.up { color: #8dffbc; } #dash .gap.down { color: #ff9a86; }
+  #dash .clk { opacity: 0.55; font-variant-numeric: tabular-nums; }
+  /* Pilots' tags (and the dash's beam): white on a dark chip, a bar in the pilot's colour. */
+  .tag.ptag { font-size: 10px; letter-spacing: 0.14em; }
+  .tag.ptag span, .tag.ptag b { display: inline-block; background: rgba(8, 10, 14, 0.72); color: #f2eee7; padding: 4px 7px; }
+  .tag.ptag span { border-left: 3px solid var(--c); border-radius: 3px 0 0 3px; }
+  .tag.ptag b { color: rgba(242, 238, 231, 0.6); font-weight: 600; border-radius: 0 3px 3px 0; padding-left: 0; }
+  .tag.ptag i { border-top-color: var(--c); }
+  #beamtag { position: fixed; z-index: 5; }
+  #beamtag span { font-weight: 700; color: var(--c); }
+  /* Words over a big wreck's fire: on a backing (white on yellow flame was unreadable — the art critic). */
+  body.bigwreck #flash { background: rgba(8, 10, 14, 0.6); padding: 10px 20px; border-radius: 6px; }
   body.replay #style { display: none !important; }
   /* A living-world event's chip (FREE ROAM, src/events.ts): what, which way, how far, how long; MARK puts a beam on it. */
   #event { position: fixed; right: 3vw; top: calc(12px + 150px); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: rgba(8, 10, 14, 0.62); border-radius: 6px; color: #e8edf2; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 5; white-space: nowrap; }
@@ -219,8 +243,25 @@
   #event button:hover { background: rgba(255, 255, 255, 0.18); }
   #event button kbd { font: inherit; opacity: 0.5; margin-left: 6px; }
   body.replay #event { display: none !important; }
+  /* FREE ROAM's pilots: a quiet chip (how many near, WAVE, PILOTS) and the PILOTS card (src/main.ts pilotsCard). */
+  #pchip { position: fixed; right: 3vw; top: calc(12px + 196px); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: rgba(8, 10, 14, 0.5); border-radius: 6px; color: rgba(232, 237, 242, 0.75); font: 600 11px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 5; white-space: nowrap; }
+  #pchip.hide, #pcard.hide { display: none; }
+  #pchip button, #pcard button { font: 600 10px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; color: #e8edf2; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 4px; padding: 5px 8px; cursor: pointer; }
+  #pchip button:hover, #pcard button:hover { background: rgba(255, 255, 255, 0.18); }
+  #pchip button kbd, #pcard button kbd { font: inherit; opacity: 0.5; margin-left: 5px; }
+  #pcard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 520px; max-width: 86vw; padding: 16px 18px 14px; background: rgba(8, 10, 14, 0.86); border-radius: 8px; color: #e8edf2; font: 600 12px/1.25 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.06em; z-index: 9; }
+  #pcard .head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  #pcard .head b { font-size: 16px; letter-spacing: 0.18em; color: #ffb36b; }
+  #pcard .head span { flex: 1; color: rgba(232, 237, 242, 0.5); }
+  #pcard .trophy { margin: 0 0 10px; padding: 6px 10px; border-left: 3px solid #f4d26a; color: #f4d26a; background: rgba(244, 210, 106, 0.08); }
+  #pcard table { width: 100%; border-collapse: collapse; }
+  #pcard td { padding: 5px 10px 5px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); white-space: nowrap; }
+  #pcard td.n { color: #fff; } #pcard td.mood { color: #ffd7ae; } #pcard td.ago { color: rgba(232, 237, 242, 0.45); text-align: right; padding-right: 0; }
+  #pcard p { margin: 4px 0 2px; color: rgba(232, 237, 242, 0.65); max-width: 460px; }
+  body.replay #pchip, body.replay #pcard, body.bigwreck #pchip, body.bigwreck #pcard { display: none !important; }
   /* (A big wreck's wide shot: the race HUD steps aside for it, src/main.ts bigWreckCam.) */
-  body.bigwreck #stand, body.bigwreck #gaps, body.bigwreck #race, body.bigwreck #mini, body.bigwreck #hull, body.bigwreck #mach, body.bigwreck #ctlhint, body.bigwreck #hints, body.bigwreck #tip, body.bigwreck #fl { visibility: hidden !important; }
+  /* (Everything but the wreck and its words: markers, tags, prompts and the flight reticle leaked into the shot — the art critic.) */
+  body.bigwreck #stand, body.bigwreck #gaps, body.bigwreck #race, body.bigwreck #mini, body.bigwreck #hull, body.bigwreck #mach, body.bigwreck #ctlhint, body.bigwreck #hints, body.bigwreck #tip, body.bigwreck #fl, body.bigwreck #tags, body.bigwreck #arrow, body.bigwreck #arrowlbl, body.bigwreck #burn, body.bigwreck #pops, body.bigwreck #warn, body.bigwreck #reticle, body.bigwreck #lock, body.bigwreck #aimring, body.bigwreck #velmark, body.bigwreck #pipper, body.bigwreck #hitmark, body.bigwreck #lockwarn, body.bigwreck #dmgarc, body.bigwreck #gmark, body.bigwreck #gmark2, body.bigwreck #foldmark, body.bigwreck #align, body.bigwreck #hhud, body.bigwreck #score, body.bigwreck #event, body.bigwreck #style, body.bigwreck #dare, body.bigwreck #dash, body.bigwreck #beamtag, body.bigwreck #grip, body.bigwreck #bar, body.bigwreck #drift { visibility: hidden !important; }
   body.watching #stand, body.watching #gaps, body.watching #race, body.watching #mini, body.watching #hull, body.watching #mach, body.watching #ctlhint, body.watching #hints, body.watching #tip { visibility: hidden !important; }
   /* A party race, you over the line: who the finish camera is watching, above the results. */
   #watch { display: none; position: fixed; left: 50%; top: 4.5vh; transform: translateX(-50%); z-index: 5; padding: 7px 16px; font-size: 11px; font-weight: 700; letter-spacing: 0.22em; white-space: nowrap; color: #f4ece4; background: rgba(12,8,6,0.78); border-top: 2px solid var(--hot, #ff6a1a); pointer-events: none; }
@@ -1193,8 +1234,11 @@
   <canvas id="mini" width="440" height="700"></canvas>
   <div id="replaybar" class="hide"></div>
   <div id="dare" class="hide"></div>
+  <div id="beamtag" class="tag ptag beamtag" style="display:none"><span>BEAM</span><b></b><i></i></div>
   <div id="style" class="hide"></div>
   <div id="event" class="hide"></div>
+  <div id="pchip" class="hide"></div>
+  <div id="pcard" class="hide"></div>
   <div id="dash" class="hide"></div>
   <div id="score"><div class="lab">SCORE</div><div class="num">0</div><div class="sub">0 DOWN · 0:00</div></div>
   <div id="pops"></div>

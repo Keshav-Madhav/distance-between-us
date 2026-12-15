@@ -35,9 +35,10 @@ const DOME_FS = /* glsl */ `
   uniform float uA;
   varying vec3 vN; varying vec3 vV;
   void main() {
-    // A bright rim and a faint face: a thin shell of condensed air seen edge-on.
+    // A soft rim and a faint face: a thin shell of condensed air seen edge-on. (Its rim was hard and glassy — "a glass
+    // paperweight", the art critic: softer, dimmer.)
     float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-    float a = (0.08 + 0.92 * pow(f, 3.0)) * uA;
+    float a = (0.05 + 0.45 * pow(f, 2.0) * (1.0 - smoothstep(0.92, 1.0, f))) * uA;
     gl_FragColor = vec4(vec3(1.6, 1.65, 1.75) * a, a);
   }`
 
@@ -64,6 +65,8 @@ export class BigWrecks {
 
   /** Seconds since the last big wreck. */
   since = 1e9
+  /** How much hotter and whiter the fire's heart (0–1; CINDER 1). */
+  coreK = 0
   /** A big wreck's fire and smoke still hang about (~20 s). */
   busy(): boolean { return this.since < 20 }
 
@@ -75,7 +78,7 @@ export class BigWrecks {
    *  (a craft blown apart in the air: a share of its own, so the fireball streaks on along its path as it slows). */
   add(x: number, y: number, z: number, H: number, dx = 0, dz = 0, iv?: THREE.Vector3, vac = false): void {
     if (H <= 0.02) return
-    this.since = 0
+    this.since = 0; this.last.set(x, y, z)
     this.iv.set(0, 0, 0); if (iv) this.iv.copy(iv)
     // (In vacuum — an ORBIT race up at 250 km — nothing slows it: the fireball goes on with the wreck at its 9 km/s. With
     //  air's drag it was left behind in a blink and seen by nobody.)
@@ -90,9 +93,12 @@ export class BigWrecks {
       if (this.rings.length >= 4) this.rings.shift()
       this.rings.push({ x, z, t: 0, H, acc: 0, R: 220 + 700 * H })
     }
-    const d = this.domes.find((m) => !m.on) ?? this.domes[0]
-    d.on = true; d.t = 0; d.R = (90 + 520 * H) * this.domeK; d.life = 0.45 + 0.35 * H
-    d.mesh.position.set(x, y, z); d.mesh.visible = true
+    // One shock bubble at a time: a bounce's own blast beside the crash's stood a small half-dome next to the big one.
+    if (!this.domes.some((m) => m.on && m.t < m.life * 0.8)) {
+      const d = this.domes.find((m) => !m.on) ?? this.domes[0]
+      d.on = true; d.t = 0; d.R = (90 + 520 * H) * this.domeK; d.life = 0.35 + 0.25 * H
+      d.mesh.position.set(x, y, z); d.mesh.visible = true
+    }
     // The flash: one glow, gone in a blink (slow motion stretches it — kept short and short of white).
     const R = Math.random
     {
@@ -153,9 +159,12 @@ export class BigWrecks {
       e.size0 = (32 + 70 * H) * k; e.size1 = (110 + 360 * H) * k * (0.6 + R() * 0.7)
       // (Its end colour less dark than a smoke's: through most of its life it stays fire, then goes brown.)
       // (Hot at its heart — the slow puffs, yellow — redder out at its edge, where the fast ones go.)
-      const hot = (1 - q) * (0.7 + R() * 0.3)
-      e.r = 2.0 + hot * 2.6; e.g = 0.36 + hot * 1.2; e.b = 0.06 + hot * 0.18; e.a = 0.95
+      const hot = (1 - q) * (0.7 + R() * 0.3), ck = this.coreK
+      // (coreK: a hotter, whiter heart — CINDER's fire was the lava's own orange.)
+      e.r = 2.0 + hot * 2.6; e.g = 0.36 + hot * 1.2 * (1 + 0.7 * ck); e.b = 0.06 + hot * (0.18 + 0.9 * ck); e.a = 0.95
       e.r1 = 0.07; e.g1 = 0.075; e.b1 = 0.16
+      // (In vacuum no smoke: it burns out to embers — black smoke billowing at Mach 28 in near-space looked wrong.)
+      if (this.dragK < 0.1) { e.r1 = e.r * 0.25; e.g1 = e.g * 0.18; e.b1 = e.b * 0.1; e.life *= 0.6 }
       e.drag = 1.35 * this.dragK; e.grav = -26 * this.dragK
       this.fx.smoke.emit(e)
     }
@@ -171,7 +180,7 @@ export class BigWrecks {
       e.drag = 1.2 * this.dragK; e.grav = -18 * this.dragK
       this.fx.glow.emit(e)
     }
-    const nB = Math.round((50 + 130 * H) * k * this.fx.smoke.density)
+    const nB = this.dragK < 0.1 ? 0 : Math.round((50 + 130 * H) * k * this.fx.smoke.density)
     for (let i = 0; i < nB; i++) {
       const e = resetE(), a = R() * 6.283, b = R() * 0.8 + 0.2, sp = (50 + 190 * H) * k * (0.4 + R() * 0.8), c = Math.sqrt(1 - b * b)
       e.x = x; e.y = y + 6; e.z = z
@@ -242,15 +251,16 @@ export class BigWrecks {
       const T = 3 + 3 * c.H
       if (c.t > T) { this.cols.splice(i, 1); continue }
       // The column: dark smoke pushed up hard from the impact, slowing as it climbs, lit paler as it spreads.
-      c.acc += dt * (34 + 90 * c.H) * sd * Math.max(0.15, 1 - c.t / 1.6)
+      // (Fuller and overlapping: thin and fast, it went up as a string of separate beads — the art critic.)
+      c.acc += dt * (48 + 130 * c.H) * sd * Math.max(0.15, 1 - c.t / 1.6)
       while (c.acc >= 1) {
         c.acc--
-        const e = resetE(), a = R() * 6.283, r = R() * (8 + 30 * c.H)
+        const e = resetE(), a = R() * 6.283, r = R() * (12 + 44 * c.H)
         e.x = c.x + Math.cos(a) * r; e.y = c.y + R() * 10; e.z = c.z + Math.sin(a) * r
-        e.vx = Math.cos(a) * 6 + this.wind.x * 0.3; e.vz = Math.sin(a) * 6 + this.wind.y * 0.3
-        e.vy = (110 + 260 * c.H) * (0.6 + R() * 0.6) * (1 - 0.5 * Math.min(1, c.t / T))
+        e.vx = Math.cos(a) * 9 + this.wind.x * 0.3; e.vz = Math.sin(a) * 9 + this.wind.y * 0.3
+        e.vy = (110 + 260 * c.H) * (0.75 + R() * 0.4) * (1 - 0.5 * Math.min(1, c.t / T))
         e.life = 9 + R() * 7 + 8 * c.H
-        e.size0 = 14 + 26 * c.H; e.size1 = (60 + 170 * c.H) * (0.8 + R() * 0.5)
+        e.size0 = 26 + 44 * c.H; e.size1 = (100 + 260 * c.H) * (0.8 + R() * 0.5)
         const k = 0.05 + R() * 0.05
         e.r = k * 1.15; e.g = k; e.b = k * 0.92; e.a = 0.82
         e.r1 = 2.6; e.g1 = 2.5; e.b1 = 2.45
@@ -361,7 +371,13 @@ export class BigWrecks {
     for (const q of this.rings) { q.x += dx; q.z += dz }
     for (const d of this.domes) { d.mesh.position.x += dx; d.mesh.position.z += dz }
   }
+  /** Your repair: the burning streamers and the chain still to go off stop — a streak and a glow hung across the view
+   *  as you were handed back (the art critic). The smoke stays. */
+  calm(): void { this.streams.length = 0; this.later.length = 0 }
+  /** Where the last one was (for the near fade). */
+  readonly last = new THREE.Vector3(1e9, 0, 0)
   clear(): void {
+    this.since = 1e9
     this.cols.length = 0; this.rings.length = 0; this.later.length = 0; this.streams.length = 0
     for (const d of this.domes) { d.on = false; d.mesh.visible = false }
   }
