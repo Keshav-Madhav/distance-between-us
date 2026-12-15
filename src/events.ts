@@ -294,6 +294,8 @@ export class WorldEvents {
     this.veil.visible = this.veilMat.uniforms.uA.value > 0.01
     if (this.veil.visible) this.veil.position.copy(c.cam)
   }
+  /** The running event's slot on the wall clock (the same on every machine of a party — its identity there). */
+  get clockIndex(): number { return this.index }
   /** How deep in the sandstorm's dust you are (0 outside … 1): everything heard through it, muffled. */
   get inDust(): number { return this.kind === 'sandstorm' ? this.veilMat.uniforms.uA.value / 0.9 : 0 }
   /** A strike's flash now (0 between them): the lens rain lit by it. */

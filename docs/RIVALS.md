@@ -81,8 +81,12 @@ dares, memory, the PILOTS card, storm chasers, scavengers, wardens).
 - Memory: `dbu-pilots` keyed `<world>:<cell id>` (pilots of the moment are not remembered); `dbu-trophies` for the
   Legend.
 - Party: pilots run on the host's clock (`party.at()`), so every machine has the same pilots in the same places (tested
-  0 m apart); events are placed from a shared 30 km grid point. Still per machine: chases, escorts, the meet's run,
-  bumps, dares, storm chasers and scavengers.
+  0 m apart); events are placed from a shared 30 km grid point. Shared since 2026-12-16: a chase, an escort or a meet's
+  run started on one machine (a `pilot` event: pilot id, mode, the sender's grid slot; the others aim it at that
+  player's craft — `PilotSlot.tgt` — and pick it up when the pilot comes into view, `pRemote`); storm chasers (the host
+  sends `chasers` with the event's clock index; every machine makes the same three from a generator seeded by it).
+  Tested: tools/netlab mppilots (scratchpad) — same pilot chasing A at 3,806 m from A on both screens; the same three
+  chasers by name and number. Still per machine: the bump itself, dare offers, scavengers, chatter, dodges.
 - Living with them (later the same day): heard near — their engines take the race's three rival voices in FREE ROAM
   (`rivalVoices`), a whoosh and a small camera nudge when one passes close and fast (`prevD`/`heard` per slot); they
   talk now and then while you ride with them (`PILOT_CHAT`, one line per crew ~once a minute on the tag), react to

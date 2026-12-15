@@ -2227,6 +2227,8 @@ interface PilotSlot {
   /** The chase's own place and velocity (absolute: world minus worldShift). */
   dx: number; dz: number; dvx: number; dvz: number
   runS0: number; runT0: number
+  /** Whose craft it chases or escorts: −1 you, else a party member's grid slot (their machine said so: a 'pilot' event). */
+  tgt: number
   /** Its tag's state word, and timers: waving back, bump cooldown. */
   label: string; waveT: number; bumpCool: number; side: number
   /** A line it says, on its own tag (not stacked in the pops at the screen's edge — "a chat log", the art critic). */
@@ -2276,7 +2278,7 @@ function pilotPool(): void {
     // (A chip of its own — name, then distance, a bar in its colour: the race tags' coloured text was unreadable on the
     //  sand, and the distance was written into the arrow.)
     const tag = document.createElement('div'); tag.className = 'tag ptag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><b></b><i></i>'; $('#tags').appendChild(tag)
-    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '', tw: 0, jinkT: 0, jx: 0, jz: 0, nearT: 0, chatAt: 0 })
+    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '', tw: 0, tgt: -1, jinkT: 0, jx: 0, jz: 0, nearT: 0, chatAt: 0 })
   }
 }
 // (Candidates pooled, not a tuple each a frame.)
@@ -2292,9 +2294,34 @@ const pcSort = (a: { d: number }, b: { d: number }) => a.d - b.d
 /** Pilots let go after a chase or an escort ended far from their route: not taken again until (pilot clock). */
 const pCool = new Map<string, number>()
 /** A slot off its route: after you, or with you, for `T` s (from where it's drawn now). */
-function slotMode(s: PilotSlot, mode: 'chase' | 'escort', T: number): void {
+function slotMode(s: PilotSlot, mode: 'chase' | 'escort', T: number, tgt = -1): void {
   if (s.mode !== 'chase' && s.mode !== 'escort') { s.dx = s.p.pos.x - worldShift.x; s.dz = s.p.pos.z - worldShift.y; s.dvx = s.p.vel.x; s.dvz = s.p.vel.z }
-  s.mode = mode; s.modeT = T
+  s.mode = mode; s.modeT = T; s.tgt = tgt
+  // (Yours, in a party: the others' machines are told, so they see it after you too.)
+  if (tgt === -1) pilotTell(s, { mode, T })
+}
+// ── LAN party: pilots' moods shared — a chase, an escort, a meet's run started on one machine shown on every machine ──
+interface PilotNote { mode: 'chase' | 'escort' | 'run'; T?: number; s0?: number; t0?: number; slot: number; until: number }
+/** Notes from party members about pilots, by pilot id (applied when that pilot is or comes into view here). */
+const pRemote = new Map<string, PilotNote>()
+function partyFree(): boolean { return !!party && party.role !== 'none' && !!net && net.mySlot >= 0 }
+function pilotTell(s: PilotSlot, n: { mode: 'chase' | 'escort' | 'run'; T?: number; s0?: number; t0?: number }): void {
+  if (!partyFree() || !s.pilot || s.pilot.id.startsWith('m')) return
+  party!.sendEvent({ k: 'pilot', race: net!.race, slot: net!.mySlot, id: s.pilot.id, at: pilotClock(), ...n })
+}
+function pilotApply(s: PilotSlot, n: PilotNote, t: number): void {
+  if (!net?.bySlot.get(n.slot)) return
+  if (n.mode === 'run') { s.mode = 'run'; s.runS0 = n.s0 ?? s.pilot!.phase; s.runT0 = n.t0 ?? t; s.tgt = n.slot; return }
+  slotMode(s, n.mode, Math.max(0.5, n.until - t), n.slot)
+}
+/** A party member's note: shown now if that pilot is here, else kept till its time is up. */
+function pilotHeard(e: { id?: string; slot?: number; mode?: string; T?: number; s0?: number; t0?: number; at?: number; race?: number }): void {
+  if (!net || !e.id || e.slot === undefined || e.slot === net.mySlot || (e.mode !== 'chase' && e.mode !== 'escort' && e.mode !== 'run')) return
+  const t = pilotClock(), until = e.mode === 'run' ? t + 600 : (e.at ?? t) + (e.T ?? 20)
+  if (until <= t) return
+  const n: PilotNote = { mode: e.mode, T: e.T, s0: e.s0, t0: e.t0, slot: e.slot, until }
+  pRemote.set(e.id, n)
+  for (const s of pslots) if (s.pilot?.id === e.id) pilotApply(s, n, t)
 }
 /** Where the free-roam you are (ground or air), and your velocity. */
 const freeMe = () => (freeAir ? flight.pos : player.pos), freeVel = () => (freeAir ? flight.vel : player.vel)
@@ -2329,15 +2356,18 @@ function pilotsStep(dt: number): void {
     const q = pcand[ci].q
     if (pslots.some((s) => s.pilot === q)) continue
     const s = pslots.find((x) => !x.pilot); if (!s) break
-    s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0; s.mode = 'route'; s.w = 0; s.label = ''; s.waveT = 0; s.bumpCool = 0; s.prevD = 1e9; s.heard = false; s.nearT = 0; s.chatAt = t + 8 + Math.random() * 10
+    s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0; s.mode = 'route'; s.w = 0; s.label = ''; s.waveT = 0; s.bumpCool = 0; s.prevD = 1e9; s.heard = false; s.nearT = 0; s.chatAt = t + 8 + Math.random() * 10; s.tgt = -1
+    // (A party member's chase or escort of it still running: picked up as it comes into view here.)
+    { const pr = pRemote.get(q.id); if (pr && pr.until > t) pilotApply(s, pr, t); else if (pr) pRemote.delete(q.id) }
     // (Its colour for the far engine glow — drawRacer reads every craft's from rivalCols.)
     { const c = rivalCols.get(s.p); if (c) c.setHex(q.paint.trim); else rivalCols.set(s.p, new THREE.Color(q.paint.trim)) }
     const v = visuals.get(s.p)!; v.lastDust.set(NaN, 0, 0); for (const tr of v.trail) { tr.reset(); tr.color.setHex(q.paint.trim).multiplyScalar(2.2) }
     s.tag.style.setProperty('--c', '#' + q.paint.trim.toString(16).padStart(6, '0'))
   }
-  const mv = freeVel()
+  const mv0 = freeVel(), ax0 = ax, az0 = az
   for (const s of pslots) {
     const q = s.pilot; if (!q) { s.craft.root.visible = false; continue }
+    const mv = mv0
     // Its place on its route — or, racing the meet, round it from where it set off.
     if (s.mode === 'run') { q.route.at(s.runS0 + (t - s.runT0) * q.speed - q.back, pwhere); const hx = pwhere.hx, hz = pwhere.hz; pwhere.x += hz * q.side; pwhere.z -= hx * q.side }
     else pilotAt(q, t, pwhere)
@@ -2353,7 +2383,11 @@ function pilotsStep(dt: number): void {
     const wantW = s.mode === 'chase' || s.mode === 'escort' ? 1 : 0
     s.w += (wantW - s.w) * (1 - Math.exp(-dt * (wantW ? 3 : 0.7)))
     if (s.w > 0.002) {
-      const chase = s.mode === 'chase', fx = freeAir ? flight.fwd.x : player.fwd.x, fz = freeAir ? flight.fwd.z : player.fwd.z
+      // (Whose: yours, or a party member's craft here — their machine started it.)
+      const tr = s.tgt >= 0 ? net?.bySlot.get(s.tgt)?.p : undefined
+      if (s.tgt >= 0 && !tr && s.mode !== 'route' && s.mode !== 'run') { s.mode = 'route'; s.tgt = -1 }
+      const chase = s.mode === 'chase', fx = tr ? Math.sin(tr.heading) : freeAir ? flight.fwd.x : player.fwd.x, fz = tr ? Math.cos(tr.heading) : freeAir ? flight.fwd.z : player.fwd.z
+      const ax = tr ? tr.pos.x - worldShift.x : ax0, az = tr ? tr.pos.z - worldShift.y : az0, mv = tr ? tr.vel : mv0
       // (Alongside, a little behind — 40 m straight behind you is the chase camera's place: their trails swept the lens as
       //  see-through sheets.) Each crew's top speed: outrun wardens past ~Mach 5, outriders past ~Mach 3.6.
       const tx = chase ? ax - fz * s.side * 32 - fx * 8 : ax + -fz * s.side * 45 - fx * 12, tz = chase ? az + fx * s.side * 32 - fz * 8 : az + fx * s.side * 45 - fz * 12
@@ -2375,7 +2409,8 @@ function pilotsStep(dt: number): void {
     // (Two looks ahead, 300 and 900 m — an indexed loop: a literal and its iterator per flying pilot per frame was garbage.)
     if (q.air) for (let k = 300; k <= 900; k += 600) gy = Math.max(gy, world.surfaceAt(x + hx * k, z + hz * k, 1e9))
     // (With you: at your height — a scout "beside you" stayed 2 km up.)
-    const ty = s.mode === 'escort' && s.w > 0.3 ? Math.max(gy + 2, me.y + (gy + q.agl - me.y) * (1 - s.w)) : gy + q.agl, py = Number.isFinite(s.y) ? s.y : ty
+    const ey = s.tgt >= 0 ? net?.bySlot.get(s.tgt)?.p.pos.y ?? me.y : me.y
+    const ty = s.mode === 'escort' && s.w > 0.3 ? Math.max(gy + 2, ey + (gy + q.agl - ey) * (1 - s.w)) : gy + q.agl, py = Number.isFinite(s.y) ? s.y : ty
     s.y = q.air ? py + (ty - py) * (1 - Math.exp(-dt * 1.5)) : Math.max(gy + 1.2, py + (ty - py) * (1 - Math.exp(-dt * 12)))
     const vy = Number.isFinite(py) && dt > 0 ? (s.y - py) / dt : 0
     // Banked into its turns (more for the faster), its nose with the climb.
@@ -2451,12 +2486,12 @@ function wardensStep(dt: number): void {
   }
   warden.t += dt
   let near = Infinity, any = false
-  for (const s of pslots) if (s.pilot?.crew === 'warden' && s.mode === 'chase') { any = true; near = Math.min(near, s.p.pos.distanceTo(me)) }
+  for (const s of pslots) if (s.pilot?.crew === 'warden' && s.mode === 'chase' && s.tgt === -1) { any = true; near = Math.min(near, s.p.pos.distanceTo(me)) }
   warden.caught = near < 50 ? warden.caught + dt : Math.max(0, warden.caught - dt * 0.5)
   const end = (caught: boolean) => {
     warden.on = false; warden.cool = 20
     // (Your record: caught is your loss.)
-    for (const s of pslots) if (s.pilot?.crew === 'warden') { if (s.mode === 'chase') s.mode = 'route'; const m = memOf(s.pilot); if (caught) m.lost++; else m.won++ }
+    for (const s of pslots) if (s.pilot?.crew === 'warden' && s.tgt === -1) { if (s.mode === 'chase') s.mode = 'route'; const m = memOf(s.pilot); if (caught) m.lost++; else m.won++ }
     memSave()
     if (caught) { const v = freeVel(); v.multiplyScalar(0.35); flash('CAUGHT · WARDENS', 'sect'); shake(0.4) } else flash('LOST THEM', 'sect')
   }
@@ -2576,7 +2611,7 @@ function dareTake(): void {
   }
   if (dare.kind === 'meet') {
     // The ring sets off from the meet together, now — off their schedule, round their loop.
-    for (const o of dare.ring) { o.mode = 'run'; o.runS0 = o.pilot!.phase; o.runT0 = t }
+    for (const o of dare.ring) { o.mode = 'run'; o.runS0 = o.pilot!.phase; o.runT0 = t; o.tgt = -1; pilotTell(o, { mode: 'run', s0: o.runS0, t0: t }) }
     Object.assign(dash, { slot: s, kind: 'meet', ring: [...dare.ring], tx: dare.tx, tz: dare.tz, sEnd: dare.sEnd, t: 0, shown: '', runT0: t })
     el.innerHTML = `<b>THE MEET</b><span>PLACE <em data-k="it"></em></span><span>TO THE BEAM <em data-k="me"></em></span><span class="gap" data-k="gap"></span><span class="clk" data-k="t"></span><button data-d="quit">QUIT<kbd>N</kbd></button>`
   } else {
@@ -2683,12 +2718,31 @@ function chasersStep(): void {
   const key = String(wevents.serial)
   if (key === chasedEvent || wevents.age > wevents.dur - 30) return
   chasedEvent = key
-  const me = freeMe(), t = pilotClock(), ex = wevents.x - worldShift.x, ez = wevents.z - worldShift.y, air = k === 'lightning' || k === 'meteors' || k === 'aurora'
+  const me = freeMe()
+  // In a party the host sends them, from round its craft, made from the event's own number — every machine the same three.
+  if (partyFree()) { if (party!.role === 'host') { const x = me.x - worldShift.x, z = me.z - worldShift.y; party!.sendEvent({ k: 'chasers', idx: wevents.clockIndex, x, z }); chasersSpawn(x, z, wevents.clockIndex) } return }
+  chasersSpawn(me.x - worldShift.x, me.z - worldShift.y, null)
+}
+let chasersFor = ''
+/** The host's chasers for event idx, from round (x, z) (absolute). */
+function chasersHeard(e: { idx?: number; x?: number; z?: number }): void {
+  if (mode !== 'free' || IN_SYSTEM || !wevents.kind || e.idx === undefined || e.idx !== wevents.clockIndex || e.x === undefined || e.z === undefined) return
+  chasersSpawn(e.x, e.z, e.idx)
+}
+/** Three storm chasers from round (cx, cz) (absolute) to the running event; seed: the event's number in a party (every
+ *  machine the same three), null alone. Once per event here (by this machine's own serial for it). */
+function chasersSpawn(cx: number, cz: number, seed: number | null): void {
+  const k = wevents.kind, key = String(wevents.serial)
+  if (!k || chasersFor === key) return
+  chasersFor = key
+  let sd = ((seed ?? 0) * 2654435761 + 12345) >>> 0
+  const R = seed !== null ? () => { sd = (sd + 0x6d2b79f5) >>> 0; let x = sd; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296 } : Math.random
+  const t = pilotClock(), ex = wevents.x - worldShift.x, ez = wevents.z - worldShift.y, air = k === 'lightning' || k === 'meteors' || k === 'aurora'
   for (let i = 0; i < 3; i++) {
-    const a = Math.random() * 6.283, sx = me.x - worldShift.x + Math.cos(a) * (2200 + Math.random() * 1800), sz = me.z - worldShift.y + Math.sin(a) * (2200 + Math.random() * 1800)
-    const pts: [number, number][] = [[sx, sz], [(sx + ex) / 2 + (Math.random() - 0.5) * 1500, (sz + ez) / 2 + (Math.random() - 0.5) * 1500]]
+    const a = R() * 6.283, sx = cx + Math.cos(a) * (2200 + R() * 1800), sz = cz + Math.sin(a) * (2200 + R() * 1800)
+    const pts: [number, number][] = [[sx, sz], [(sx + ex) / 2 + (R() - 0.5) * 1500, (sz + ez) / 2 + (R() - 0.5) * 1500]]
     for (let j = 0; j < 5; j++) { const b = (j / 5) * 6.283 + i; pts.push([ex + Math.cos(b) * 2600, ez + Math.sin(b) * 2600]) }
-    pmoment.push({ q: momentPilot('chaser', new Route(pts), 0, t, 340 * (3 + Math.random() * 1.5), air, air ? 350 + Math.random() * 400 : 3, MODELS.length), until: t + (wevents.dur - wevents.age), from: t })
+    pmoment.push({ q: momentPilot('chaser', new Route(pts), 0, t, 340 * (3 + R() * 1.5), air, air ? 350 + R() * 400 : 3, MODELS.length, R), until: t + (wevents.dur - wevents.age), from: t })
   }
   pop(`STORM CHASERS · HEADING FOR THE ${EVENT_WORD[k]}`)
 }
@@ -11837,6 +11891,7 @@ if (party) {
   const onEvent = (_from: string, ev: unknown) => {
     if (dormant || retired || !woken) return
     { const c = ev as { k?: string; id?: string; i?: number }; if (c.k === 'chat' && c.id && c.i !== undefined) { chatShow(c.id, c.i); return } }
+    { const c = ev as { k?: string }; if (c.k === 'pilot') { pilotHeard(ev as Parameters<typeof pilotHeard>[0]); return } if (c.k === 'chasers') { chasersHeard(ev as Parameters<typeof chasersHeard>[0]); return } }
     pvpEvent(ev as Parameters<typeof pvpEvent>[0])
     const e = ev as { k?: string; race?: number; slot?: number; a?: [number, boolean, number, number, number, number, number]; hf?: number }
     if (!net || dormant || retired || !woken || e.k !== 'crash' || e.race !== net.race || !e.a) return
@@ -11918,6 +11973,12 @@ const g = {
   /** Tests: every pilot of `crew` near you out now. */
   crewNow: (crew: string) => { pilotPool(); const t = pilotClock(), me = freeMe(); let n = 0; for (const q of pworld!.near(me.x - worldShift.x, me.z - worldShift.y, [])) if (q.crew === crew) { q.at = t - 1; n++ } return n },
   get pilotState() { return { slots: pslots.filter((s) => s.pilot).map((s) => ({ n: s.pilot!.name, c: s.pilot!.crew, m: s.mode, w: +s.w.toFixed(2), d: Math.round(s.p.pos.distanceTo(freeMe())) })), warden: { ...warden }, moment: pmoment.length, chip: $('#pchip').textContent, card: !$('#pcard').classList.contains('hide') } },
+  /** Tests (party): each slotted pilot's id, mode, whose craft it follows (−1 you, else a grid slot), and how far it is from that craft. */
+  get pilotSync() { return pslots.filter((s) => s.pilot).map((s) => { const tp = s.tgt >= 0 ? net?.bySlot.get(s.tgt)?.p.pos : freeMe(); return { id: s.pilot!.id, n: s.pilot!.name, c: s.pilot!.crew, m: s.mode, tgt: s.tgt, d: tp ? Math.round(s.p.pos.distanceTo(tp)) : -1 } }) },
+  get chaserNames() { return pmoment.filter((x) => x.q.crew === 'chaser').map((x) => `${x.q.name}#${x.q.paint.number}`) },
+  get mySlot() { return net?.mySlot ?? -1 },
+  /** Tests (party): the nearest regular pilot into chase or escort of you, as a bump or a wave would (and told to the party). */
+  pilotModeNearest: (md: 'chase' | 'escort') => { const me = freeMe(); let b: PilotSlot | null = null, bd = Infinity; for (const s of pslots) if (s.pilot && !s.pilot.id.startsWith('m')) { const d = s.p.pos.distanceTo(me); if (d < bd) { bd = d; b = s } } if (b) slotMode(b, md, 20); return b?.pilot?.name ?? null },
   pilotBumpNearest: () => { const me = freeMe(); let b: PilotSlot | null = null, bd = Infinity; for (const s of pslots) if (s.pilot) { const d = s.p.pos.distanceTo(me); if (d < bd) { bd = d; b = s } } if (b) pilotBump(b, 1, 0); return b?.pilot?.name ?? null },
   /** Tests: you to (x, z) in FREE ROAM, on the ground or flying as you are. */
   freeTo: (x: number, z: number, h = 0, mach = 3) => { if (freeAir) { flight.pos.set(x, flight.pos.y, z); flight.prev.copy(flight.pos) } else player.reset(x, z, h, mach) },

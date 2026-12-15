@@ -192,8 +192,9 @@ export function holding(p: Pilot, t: number): number {
 }
 let freeK = 0
 /** A pilot of the moment (storm chasers, scavengers): on `route` from `s0` at wall-clock `t0`, always out. */
-export function momentPilot(crew: Crew, route: Route, s0: number, t0: number, speed: number, air: boolean, agl: number, models: number): Pilot {
-  const R = Math.random, p = PAINTS[Math.floor(R() * PAINTS.length)]
+export function momentPilot(crew: Crew, route: Route, s0: number, t0: number, speed: number, air: boolean, agl: number, models: number, R: () => number = Math.random): Pilot {
+  // (R: a seeded one in a party, so every machine makes the same pilot.)
+  const p = PAINTS[Math.floor(R() * PAINTS.length)]
   return { id: `m${freeK++}`, name: FIRST[Math.floor(R() * FIRST.length)], crew, model: Math.floor(R() * models), paint: { body: p[0], trim: p[1], number: String(10 + Math.floor(R() * 89)) },
     route, phase: s0 - t0 * speed, speed, air, agl, cycle: 1e9, on: 1e9, at: -1e8, back: 0, side: 0 }
 }
