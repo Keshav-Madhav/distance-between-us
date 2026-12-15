@@ -354,7 +354,8 @@ export class WorldEvents {
         this.cloudP.push({ ox: Math.cos(an) * rr, oy: B + 200 + dy, oz: Math.sin(an) * rr, s: (500 + R() * 1100) * (0.6 + 0.6 * core), sh: 0.2 + 0.12 * (1 - core), a: 0.82, seed: -1 - R(), ph: R() * 6.283 })
       }
       this.puffs.look({ dark: new THREE.Color(0.2, 0.21, 0.25), lit: new THREE.Color(1.05, 1.05, 1.08), warm: new THREE.Color(0, 0, 0), fog: 0.3, soft: 0.22, contrast: 0.1, near: 1.2 })
-      for (const sh of this.shafts) { const an = R() * 6.283, rr = Math.sqrt(R()) * 3800; sh.ox = Math.cos(an) * rr; sh.oz = Math.sin(an) * rr; sh.mesh.visible = true }
+      // (LOW: 5 shafts of the 8.)
+      this.shafts.forEach((sh, k) => { const an = R() * 6.283, rr = Math.sqrt(R()) * 3800; sh.ox = Math.cos(an) * rr; sh.oz = Math.sin(an) * rr; sh.mesh.visible = !this.lite || k < 5 })
     }
     if (kind === 'eruption') {
       this.ash.length = 0
@@ -364,7 +365,8 @@ export class WorldEvents {
       this.ashWarm = false
     }
     if (kind === 'meteors') { const b = R() * 6.283; this.radiant.set(Math.cos(b) * 0.7, -0.7, Math.sin(b) * 0.7).normalize() }
-    if (kind === 'aurora') for (const m of this.aurora) m.visible = true
+    // (LOW: 3 curtains of the 5 — big additive sheets across the sky.)
+    if (kind === 'aurora') this.aurora.forEach((m, k) => { m.visible = !this.lite || k % 2 === 0 })
   }
   stop(): void {
     this.kind = null
@@ -476,8 +478,9 @@ export class WorldEvents {
     // lines — the critic.)
     const night = NIGHT_SKY
     this.spawnT -= dt
-    if (this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < 46) {
-      this.spawnT = 0.35 + Math.random() * 0.6
+    if (this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < (this.lite ? 28 : 46)) {
+      // (LOW: ~60% as many.)
+      this.spawnT = (0.35 + Math.random() * 0.6) * (this.lite ? 1.6 : 1)
       const R = Math.random, tmx = c.cam.x - this.x, tmz = c.cam.z - this.z, tl = Math.hypot(tmx, tmz) || 1
       // Where it comes down: near the shower, in a cone ahead of you, 10-20 km out (overhead they fell above the view's
       // top edge — the critic saw 2 of 12 frames); far from it, over it on your side.
