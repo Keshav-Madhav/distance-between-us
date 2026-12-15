@@ -869,3 +869,7 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
 - Ground-shader candidate: three per-pixel reads of a texture's 1×1 mean (texture2D(t, vec2(0.5), 20.0) for sand,
   gravel, clay) → uniforms read back from the GPU once: 3.5–9.6 ms in a 136–170 ms frame on a loaded machine (control
   ±3) — re-measure when calm before doing it.
+- Done (e9b5698): the ground's three per-pixel 1×1-mean reads → uniforms read back once from the GPU at load (`texMean`
+  in world.ts: the same texture2D call into a float target). LOW free roam, SwiftShader 960×540: −6.0 / −7.2 ms of
+  ~140 (same-page A/B, old reads restored at runtime, no-op control −0.4). Frames: frostline 0 values differ; sprint
+  0.2% of values by ≤5/255 (two of the old reads sat in branches, where derivatives — and so the mip — are undefined).
