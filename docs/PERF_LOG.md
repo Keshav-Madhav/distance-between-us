@@ -841,3 +841,23 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   84% of it in `World.surfaceAt` — a closure (`rad`) declared in its loop over every landform gave each iteration a
   context of its own, boxing the doubles it captured. As a module function (`skirtRad`): 69 MB (−81%), same heights
   (checksum over 77,763 points equal to the old build). Pilots made it worse: 2–3 calls each per frame.
+
+## 2026-12-16 (night) — perf-only pass: program swaps, GC, CPU ×4, the ground on LOW
+- Program re-checks (three getParameters + cache key) every frame: the crystal beams (transparent + DoubleSide: three
+  draws them twice, flipping needsUpdate each pass) and the gorge walls / LOST CITY ruins (plain meshes on the
+  instanced landforms' material: the program swapped at every instanced↔plain switch, interleaved by depth). Beams
+  forceSinglePass; walls and ruins on `World.mesaTwin()` (same programs, nothing new compiles: 102 = 102, 105 = 105).
+  Re-checks 600 → 0 per 5 s; CPU small (~0.05 ms a frame on LOST CITY). Find them: hook Material.needsUpdate and
+  customProgramCacheKey through the vite deps URL (scratchpad needsupd.mjs, progcheck.mjs, passkey.mjs, plainscan.mjs).
+- GC (Chrome trace, free roam, M5): ~3 ms per 10 s both before and after the surfaceAt fix; minor GCs 10–11 → 3 per
+  10 s; longest pause 2 ms. No leak: +0.4 MB retained over 70 s; heap sawtooth 134–157 → 131–139 MB.
+- CPU ×4, LOW race: p50 5.2–5.5 ms, p99 8.1 (= 12-12). Its one 22 ms "sim" frame is the autopilot crashing through a
+  spire at t 4.67 (startCrash 21 ms ×4), inside the crash's hitstop — a test artifact.
+- V8 never optimizes `frame` or `simStep` (12 s of racing, --trace-opt: no marking at all — too big); their callees get
+  Maglev. `frame`'s own body is ~4% of the busy JS and 4–7 MB/s of garbage (27% of a GREENWAY race's). Lead: carve
+  self-contained blocks out of `frame` so it and they optimize.
+- GPU, FREE ROAM LOW (SwiftShader 960×540, ~147 ms): pilots 0%, wake 0%, crystals 2%. The ground's near (129²) and mid
+  (201², 1.5–24 km) rings: 32 + 35 ms, ~49 ms of it per pixel (480×270 split). Ground-shader ablation (runtime source
+  edits): a flat ground saves 59.5 ms; fbmT 7.9, vnoise 5.0, applyFog 1.9, skyColor 1.5, sunShadow 1.3; ~40 ms in
+  main's own texture reads and math. Lead — any cut changes the look, so it needs side-by-side frames per biome.
+- Tried, no gain: the sky drawn after the opaques with its depth at the far plane (early-Z): 139.9 vs 140.7 ms.
