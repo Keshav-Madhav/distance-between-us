@@ -2222,6 +2222,21 @@ interface PilotSlot {
   dtxt: string
   /** Bumped: jinking away (s left, direction). */
   jinkT: number; jx: number; jz: number
+  /** Seconds you've ridden near it; when it may next speak unprompted (pilot clock). */
+  nearT: number; chatAt: number
+}
+/** What each crew says, riding alongside a while (on its own tag, now and then). */
+const PILOT_CHAT: Record<string, string[]> = {
+  courier: ['ON THE CLOCK', 'CAN\'T STOP', 'DROP IN 4 KM', 'KEEP UP'],
+  wanderer: ['NICE DAY FOR IT', 'SEEN THE ARCHES?', 'JUST LOOKING', 'GOOD VIEW UP THERE'],
+  convoy: ['KEEP CLEAR', 'HEAVY LOAD', 'MIND THE GAP', 'CONVOY ROLLING'],
+  scout: ['QUIET UP HERE', 'FOUND A CAVE', 'MAPPING', 'LONG WAY OUT'],
+  stunt: ['WATCH THIS', 'AGAIN!', 'BET YOU CAN\'T', 'CLEAN LINE'],
+  street: ['READY WHEN YOU ARE', 'NICE PAINT', 'SAW YOU RUN', 'THE MEET\'S SOON'],
+  warden: ['OUR STREETS', 'EASY NOW', 'WE SEE YOU', 'SLOW IT DOWN'],
+  chaser: ['HERE IT COMES', 'CLOSER!', 'LOOK AT IT', 'DON\'T LOSE IT'],
+  scavenger: ['ANYTHING LEFT?', 'SALVAGE', 'STILL WARM', 'MINE'],
+  legend: ['…', 'TOO SLOW', 'CATCH ME'],
 }
 let pworld: PilotWorld | null = null
 const pslots: PilotSlot[] = [], pnear: Pilot[] = [], pwhere: Where = { x: 0, z: 0, hx: 0, hz: 0, curv: 0, out: false }
@@ -2246,7 +2261,7 @@ function pilotPool(): void {
     // (A chip of its own — name, then distance, a bar in its colour: the race tags' coloured text was unreadable on the
     //  sand, and the distance was written into the arrow.)
     const tag = document.createElement('div'); tag.className = 'tag ptag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><b></b><i></i>'; $('#tags').appendChild(tag)
-    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '', jinkT: 0, jx: 0, jz: 0 })
+    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '', jinkT: 0, jx: 0, jz: 0, nearT: 0, chatAt: 0 })
   }
 }
 // (Candidates pooled, not a tuple each a frame.)
@@ -2299,7 +2314,7 @@ function pilotsStep(dt: number): void {
     const q = pcand[ci].q
     if (pslots.some((s) => s.pilot === q)) continue
     const s = pslots.find((x) => !x.pilot); if (!s) break
-    s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0; s.mode = 'route'; s.w = 0; s.label = ''; s.waveT = 0; s.bumpCool = 0; s.prevD = 1e9; s.heard = false
+    s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0; s.mode = 'route'; s.w = 0; s.label = ''; s.waveT = 0; s.bumpCool = 0; s.prevD = 1e9; s.heard = false; s.nearT = 0; s.chatAt = t + 8 + Math.random() * 10
     // (Its colour for the far engine glow — drawRacer reads every craft's from rivalCols.)
     { const c = rivalCols.get(s.p); if (c) c.setHex(q.paint.trim); else rivalCols.set(s.p, new THREE.Color(q.paint.trim)) }
     const v = visuals.get(s.p)!; v.lastDust.set(NaN, 0, 0); for (const tr of v.trail) { tr.reset(); tr.color.setHex(q.paint.trim).multiplyScalar(2.2) }
@@ -2368,9 +2383,12 @@ function pilotsStep(dt: number): void {
       else if (!s.heard && cd > s.prevD && s.prevD < 110) {
         s.heard = true
         const rel = Math.hypot(mv.x - p.vel.x, mv.z - p.vel.z)
-        if (rel > 120) { camera.getWorldDirection(tmp3); const rx = s.p.pos.x - camera.position.x, rz = s.p.pos.z - camera.position.z, rl = Math.hypot(rx, rz) || 1; sound.whoosh(Math.min(1, rel / 900) * (1 - s.prevD / 140), (rx * -tmp3.z + rz * tmp3.x) / rl) }
+        if (rel > 120) { camera.getWorldDirection(tmp3); const rx = s.p.pos.x - camera.position.x, rz = s.p.pos.z - camera.position.z, rl = Math.hypot(rx, rz) || 1; sound.whoosh(Math.min(1, rel / 900) * (1 - s.prevD / 140), (rx * -tmp3.z + rz * tmp3.x) / rl); shake(0.06 * Math.min(1, rel / 900)) }
       }
       s.prevD = cd
+      // Ridden alongside a while, it says something now and then (its crew's way of putting it).
+      s.nearT = cd < 450 ? s.nearT + dt : 0
+      if (s.nearT > 3 && t > s.chatAt && s.sayT <= 0 && (s.mode === 'route' || s.mode === 'escort') && !dare.slot && !dash.slot) { const lines = PILOT_CHAT[q.crew] ?? PILOT_CHAT.wanderer; s.say = lines[Math.floor(Math.random() * lines.length)]; s.sayT = 3; s.chatAt = t + 35 + Math.random() * 30 }
     }
     // A bump: close enough to touch, going differently enough to hit.
     const ddx = me.x - x, ddz = me.z - z, dh = Math.hypot(ddx, ddz)
