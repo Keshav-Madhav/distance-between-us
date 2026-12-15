@@ -2689,11 +2689,12 @@ const eventBeam = (() => {
 })()
 let eventShown = ''
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
-const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0) }
+const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0) }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
   if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
   evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos; wevents.lite = tier === 'low'
+  camera.getWorldDirection(evCtx.fwd)
   // Where an event is placed from: you — or, in a party, a 30 km grid point (absolute) everyone near shares, so friends
   // flying together see the same event in the same place.
   if (party && party.role !== 'none') { const G = 30000; evCtx.anchor.set(Math.round((evCtx.me.x - worldShift.x) / G) * G + worldShift.x, Math.round((evCtx.me.z - worldShift.y) / G) * G + worldShift.y) }
@@ -2860,6 +2861,7 @@ const riverCraft = [{ pos: player.pos, fwd: player.fwd, speed: 0, water: 0, airb
 const wakeIn = { dt: 0, time: 0, on: false, pos: player.pos, fwd: player.fwd, right: player.right, vel: player.vel, mach: 0, agl: 0, w: 0, ground: (x: number, z: number) => groundH(x, z) }
 /** Tests (ablation): ?nowalls — no sand walls off your wake. */
 const NO_WALLS = new URLSearchParams(location.search).has('nowalls')
+const STREAKS = false
 let wakeLastT = 0, fxWarmed = false, repairBtnOn = false
 const myWakeCol = new THREE.Color(1, 0.55, 0.25)
 function wakeStep(): void {
@@ -2873,7 +2875,8 @@ function wakeStep(): void {
     wakeFx.update(wakeIn)
     // Streaks: yours and the nearest of the field's low and fast (racers in a race; pilots on the ground in FREE ROAM).
     wakeFx.begin()
-    if (BIOME !== 'city') {
+    // (Streaks off: two critic rounds found them invisible from the chase camera or "tape" on the ground.)
+    if (STREAKS && BIOME !== 'city') {
       wakeFx.feed(player, wakeIn.on, player.pos, player.right, wakeIn.w, time, groundH, myWakeCol)
       // (No arrays a frame: the field walked in place.)
       let fed = 0
@@ -2999,7 +3002,7 @@ function replayBar(): void {
   const marks = rbuf.events.filter((e) => e.kind === 'crash' && e.step >= rp.start && e.step <= rp.end).map((e) => `<i style="left:${(((e.step - rp.start) / span) * 100).toFixed(1)}%"></i>`).join('')
   bar.innerHTML = `<b>${rp.rec ? '● REC' : 'REPLAY'}</b><span class="who">${who === 'YOU' || rp.sub === 0 ? 'YOU' : who}</span>`
     + `<span class="tl"><span class="fill"></span>${marks}<span class="head"></span></span><span class="tt"></span>`
-    + `<button data-r="back2">⏪ 2 S<kbd>←</kbd></button><button data-r="cam">CAMERA · <span class="camname">${SHOT_WORD[rcam.kind]}</span><kbd>C</kbd></button><button data-r="who">NEXT SHIP<kbd>TAB</kbd></button>`
+    + `<button data-r="back2">« 2 S<kbd>←</kbd></button><button data-r="cam">CAMERA · <span class="camname">${SHOT_WORD[rcam.kind]}</span><kbd>C</kbd></button><button data-r="who">NEXT SHIP<kbd>TAB</kbd></button>`
     + `<button data-r="hold">${rp.hold ? 'PLAY' : 'PAUSE'}<kbd>SPACE</kbd></button>`
     + `<button data-r="save"${rp.rec ? ' class="rec"' : ''}>${rp.rec ? 'RECORDING…' : 'SAVE CLIP'}<kbd>S</kbd></button><button data-r="back">BACK TO RACE<kbd>T</kbd></button>`
 }
@@ -3147,7 +3150,9 @@ function crashFx(r: Racer, i: number, mine: boolean, sev: number, destroyed: boo
   for (let k = 0; k < 1 + Math.min(3, Math.round(sev)) + Math.round(H * 4); k++) blasts.push({ t: 0.22 + k * 0.38 + Math.random() * 0.2, p: r.p, k: (0.55 + Math.random() * 0.35) * (mine ? 1 : 1 + H * 1.5) })
   addFire(x, groundH(x, z), z, 6 + sev * 1.5, 0.8 + Math.min(0.6, sev * 0.15))
   // (Dimmer the bigger: a bright gold disc under the fireball read as a target — the art critic.)
-  shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1) * (1 + H * 2), 1.2 * (1 - 0.5 * H), true)
+  // (Not under a big one: a bright disc under the fireball read as a dinner plate on the sand — the critics, twice. The
+  //  dust wall is its ground shock.)
+  if (H < 0.3) shock.ground(x, z, (0.7 + sev * 0.3) * (mine ? 0.5 : 1) * (1 + H * 2), 1.2 * (1 - 0.5 * H), true)
   // (Not on a big one: carried on at the wreck's own Mach 10, it stood a stray half-dome beside the column; the shock
   //  bubble is its blast.)
   if (H < 0.12) shock.air(r.p.pos, r.p.fwd, r.p.vel, 0.8 + sev * 0.2, 1)

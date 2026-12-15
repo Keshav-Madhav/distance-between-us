@@ -7,7 +7,12 @@ import { CITY_GLSL, DECK_Y, hillH, onDeck, onTrunk, TRUNK_Y } from './citylayout
  *  (0 = off), y how much of all of it is gone (0…1), z climbing (0…1: the haze thins, the ground bends
  *  to the planet's curvature), w the far
  *  mountain ring gone (0…1). Zero (a material without it) = nothing changes. */
-export const WORLD_FADE = { uWorldFade: { value: new Vector4() } }
+export const WORLD_FADE = { uWorldFade: { value: new Vector4() }, ...EV_U_DEF() }
+/** A living-world event's touch on the world (src/events.ts), through applyFog: a storm's shadow (x, z, radius, how dark)
+ *  under `uEvBase` m; the ground behind a sandstorm's front darkened (its way x, z; the front's place along it; how dark);
+ *  a haze round the camera (inside the storm: colour, density). Zero: nothing. */
+function EV_U_DEF() { return { uEvShade: { value: new Vector4() }, uEvBase: { value: 0 }, uEvLine: { value: new Vector4() }, uEvFog: { value: new Vector4() } } }
+export const EV_U = { uEvShade: WORLD_FADE.uEvShade, uEvBase: WORLD_FADE.uEvBase, uEvLine: WORLD_FADE.uEvLine, uEvFog: WORLD_FADE.uEvFog }
 /** Your crash's crater (main.ts): x, z, the radius of the hole in the ground, on (1). The ground is cut away
  *  there (its bowl, a mesh of its own, drawn in its place) and the scatter cleared round it. */
 export const CRATER_U = { uCrater: { value: new Vector4() } }
@@ -60,6 +65,8 @@ export const FREE_MTN = BIOME === 'ice' && !MOUNTAIN_PAGE
 /** THUNDERHEAD's storm (docs/THUNDERHEAD.md): night, a total overcast, and the lightning (uFlash) lighting everything. */
 export const STORM = COURSE_ID === 'thunderhead'
 const NIGHT_DEF = ((SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === 'city' || STORM || COURSE_ID === 'blackice' ? '#ifndef NIGHT_SKY\n#define NIGHT_SKY\n#endif\n' : '') + (STORM ? '#ifndef STORM\n#define STORM\n#endif\n' : '') + (COURSE_ID === 'flashflood' ? '#ifndef FLOOD\n#define FLOOD\n#endif\n' : '') + (COURSE_ID === 'lostcity' ? '#ifndef LOSTC\n#define LOSTC\n#endif\n' : '') + (COURSE_ID === 'cloudforest' ? '#ifndef CFOREST\n#define CFOREST\n#endif\n' : '') + (COURSE_ID === 'ejecta' ? '#ifndef EJECTA\n#define EJECTA\n#endif\n' : '') + (COURSE_ID === 'sulphur' ? '#ifndef SULPH\n#define SULPH\n#endif\n' : '') + (COURSE_ID === 'giants' ? '#ifndef GIANTS\n#define GIANTS\n#endif\n' : '') + (COURSE_ID === 'balloons' ? '#ifndef BALLOONS\n#define BALLOONS\n#endif\n' : '') + (COURSE_ID === 'blackice' ? '#ifndef BLACKI\n#define BLACKI\n#endif\n' : '') + (COURSE_ID === 'crossing' ? '#ifndef CROSS\n#define CROSS\n#endif\n' : '') + (COURSE_ID === 'reentry' ? '#ifndef REENTRY\n#define REENTRY\n#endif\n' : '')
+/** The sky is a night's (the events' meteors glow; by day they smoke). */
+export const NIGHT_SKY = (SUN_EL !== null && SUN_EL < 10) || COURSE_BIOME[COURSE_ID] === "city" || STORM || COURSE_ID === "blackice"
 const BIOME_DEF = NIGHT_DEF + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'cloudforest' ? '#ifndef CF_FREE\n#define CF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'lostcity' ? '#ifndef LC_FREE\n#define LC_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'jungle' && COURSE_ID !== 'flashflood' ? '#ifndef FF_FREE\n#define FF_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'ice' && COURSE_ID !== 'blackice' ? '#ifndef BI_FREE\n#define BI_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'ejecta' ? '#ifndef EJ_FREE\n#define EJ_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'lava' && COURSE_ID !== 'sulphur' ? '#ifndef SU_FREE\n#define SU_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'forest' && COURSE_ID !== 'balloons' ? '#ifndef BV_FREE\n#define BV_FREE\n#endif\n' : '') + ((COURSE_BIOME[COURSE_ID] ?? 'desert') === 'desert' && COURSE_ID !== 'crossing' ? '#ifndef CR_FREE\n#define CR_FREE\n#endif\n' : '') + (COURSE_BIOME[COURSE_ID] === 'forest' ? '#ifndef GI_FREE\n#define GI_FREE\n#endif\n' : '') + (MOUNTAIN_PAGE ? '#ifndef MOUNTAIN\n#define MOUNTAIN\n#endif\n' : '') + (FREE_MTN || MOUNTAIN_PAGE ? '#ifndef LAND2\n#define LAND2\n#endif\n' : '') + (BIOME === 'ice' ? '#ifndef BIOME_ICE\n#define BIOME_ICE\n#endif' : BIOME === 'lava' ? '#ifndef BIOME_LAVA\n#define BIOME_LAVA\n#endif' : BIOME === 'forest' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif' : BIOME === 'jungle' ? '#ifndef BIOME_FOREST\n#define BIOME_FOREST\n#endif\n#ifndef BIOME_JUNGLE\n#define BIOME_JUNGLE\n#endif' : BIOME === 'city' ? '#ifndef BIOME_CITY\n#define BIOME_CITY\n#endif' : '')
 // The ground, as one formula run in two places: here in JS (the craft hovers on it, rocks and mesas
 // sit on it) and in GLSL (the terrain mesh is displaced by it). The two must stay identical.
@@ -2250,6 +2257,7 @@ vec3 skyColor(vec3 d) {
   return c * 1.3;
 }
 uniform vec4 uWorldFade;
+uniform vec4 uEvShade; uniform float uEvBase; uniform vec4 uEvLine; uniform vec4 uEvFog;
 /** Interleaved-gradient dither (a per-pixel threshold for dissolving geometry). */
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float wfHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -2357,6 +2365,9 @@ float cfDepth(vec3 w) {
 #define SUNK 1.0
 #endif
 vec3 applyFog(vec3 col, vec3 wpos) {
+  // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
+  if (uEvShade.w > 0.0 && wpos.y < uEvBase) col *= 1.0 - uEvShade.w * (1.0 - smoothstep(uEvShade.z * 0.55, uEvShade.z, length(wpos.xz - uEvShade.xy)));
+  if (uEvLine.w > 0.0 && wpos.y < uEvBase) { float bh = uEvLine.z - dot(wpos.xz, uEvLine.xy); col *= 1.0 - uEvLine.w * smoothstep(0.0, 2500.0, bh) * (1.0 - smoothstep(6000.0, 11000.0, bh)); }
   vec3 d = wpos - cameraPosition;
   float dist = length(d);
   float k = dist * ${SKY.fogK.toFixed(7)};
@@ -2439,6 +2450,8 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   //  sees everything white.)
   res = mix(res, cfCloudCol(cameraPosition.y, d / max(dist, 1e-3)), (1.0 - exp(-cfDepth(wpos) * cfKAt(cfLZ(wpos)))) * (1.0 - uMapView) * max(cfRegW(wpos), cfRegW(cameraPosition)));
   #endif
+  // Inside a sandstorm: everything goes to its dust within a few hundred metres.
+  if (uEvFog.w > 0.0) res = mix(res, uEvFog.rgb, 1.0 - exp(-dist * uEvFog.w));
   return res;
 }
 `

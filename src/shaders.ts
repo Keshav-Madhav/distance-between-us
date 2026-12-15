@@ -1,6 +1,6 @@
 // Shared shader helpers: fog patching for three's standard materials, and small noise functions.
 import * as THREE from 'three'
-import { DAYK, MOUND_U, SKY_GLSL, STORM, TERRAIN_GLSL, WORLD_FADE } from './terrain'
+import { DAYK, EV_U, MOUND_U, SKY_GLSL, STORM, TERRAIN_GLSL, WORLD_FADE } from './terrain'
 import { NOISE_DATA, NOISE_S } from './noisedata'
 /** Daylight's fills, by night a glimmer (arriving by night: src/terrain.ts DAYK; 1 on every course). */
 const NIGHT_F = (lo: number) => (lo + (1 - lo) * DAYK).toFixed(3)
@@ -158,6 +158,8 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
       Object.assign(s.uniforms, FIRE_U)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uFireP;\nuniform vec3 uFireC;').replace('#include <lights_fragment_end>', FIRE_GLSL)
     }
+    // (The living-world events' touch: every patched prop, rock and tree shaded with the ground.)
+    Object.assign(s.uniforms, EV_U)
     if (opts.strata) { s.uniforms.tRock = TEX.tRock; s.uniforms.tSand = TEX.tSand }
     if (opts.aur) s.uniforms.uAurT = opts.aur
     if (opts.shadow) {
