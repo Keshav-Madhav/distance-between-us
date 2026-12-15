@@ -2216,6 +2216,10 @@ interface PilotSlot {
   label: string; waveT: number; bumpCool: number; side: number
   /** A line it says, on its own tag (not stacked in the pops at the screen's edge — "a chat log", the art critic). */
   say: string; sayT: number
+  /** Its distance from the camera last frame, and whether its pass has been heard (a flyby whoosh). */
+  prevD: number; heard: boolean
+  /** The distance on its tag as last written. */
+  dtxt: string
 }
 let pworld: PilotWorld | null = null
 const pslots: PilotSlot[] = [], pnear: Pilot[] = [], pwhere: Where = { x: 0, z: 0, hx: 0, hz: 0, curv: 0, out: false }
@@ -2240,7 +2244,7 @@ function pilotPool(): void {
     // (A chip of its own — name, then distance, a bar in its colour: the race tags' coloured text was unreadable on the
     //  sand, and the distance was written into the arrow.)
     const tag = document.createElement('div'); tag.className = 'tag ptag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><b></b><i></i>'; $('#tags').appendChild(tag)
-    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0 })
+    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '' })
   }
 }
 // (Candidates pooled, not a tuple each a frame.)
@@ -2293,7 +2297,7 @@ function pilotsStep(dt: number): void {
     const q = pcand[ci].q
     if (pslots.some((s) => s.pilot === q)) continue
     const s = pslots.find((x) => !x.pilot); if (!s) break
-    s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0; s.mode = 'route'; s.w = 0; s.label = ''; s.waveT = 0; s.bumpCool = 0
+    s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0; s.mode = 'route'; s.w = 0; s.label = ''; s.waveT = 0; s.bumpCool = 0; s.prevD = 1e9; s.heard = false
     // (Its colour for the far engine glow — drawRacer reads every craft's from rivalCols.)
     { const c = rivalCols.get(s.p); if (c) c.setHex(q.paint.trim); else rivalCols.set(s.p, new THREE.Color(q.paint.trim)) }
     const v = visuals.get(s.p)!; v.lastDust.set(NaN, 0, 0); for (const tr of v.trail) { tr.reset(); tr.color.setHex(q.paint.trim).multiplyScalar(2.2) }
@@ -2351,6 +2355,17 @@ function pilotsStep(dt: number): void {
     if (q.air) { pEul.set(-Math.atan2(vy, Math.max(sp, 1)) * 0.8, h, s.bank * 1.2); (p.flyQ ??= new THREE.Quaternion()).setFromEuler(pEul); (p.flyPrevQ ??= new THREE.Quaternion()).copy(p.flyQ) } else p.flyQ = p.flyPrevQ = null
     s.craft.root.visible = true
     s.waveT = Math.max(0, s.waveT - dt); s.bumpCool = Math.max(0, s.bumpCool - dt); s.sayT = Math.max(0, s.sayT - dt)
+    // Its pass heard: closest to the camera, near and fast going by — a whoosh from its side (they were silent).
+    {
+      const cd = s.p.pos.distanceTo(camera.position)
+      if (cd > 400) s.heard = false
+      else if (!s.heard && cd > s.prevD && s.prevD < 110) {
+        s.heard = true
+        const rel = Math.hypot(mv.x - p.vel.x, mv.z - p.vel.z)
+        if (rel > 120) { camera.getWorldDirection(tmp3); const rx = s.p.pos.x - camera.position.x, rz = s.p.pos.z - camera.position.z, rl = Math.hypot(rx, rz) || 1; sound.whoosh(Math.min(1, rel / 900) * (1 - s.prevD / 140), (rx * -tmp3.z + rz * tmp3.x) / rl) }
+      }
+      s.prevD = cd
+    }
     // A bump: close enough to touch, going differently enough to hit.
     const ddx = me.x - x, ddz = me.z - z, dh = Math.hypot(ddx, ddz)
     if (s.bumpCool <= 0 && dh < 20 && Math.abs(me.y - s.y) < 9 && !player.crashing && freeWreckT <= 0 && Math.hypot(mv.x - p.vel.x, mv.z - p.vel.z) > 60) pilotBump(s, ddx / (dh || 1), ddz / (dh || 1))
@@ -2692,7 +2707,7 @@ let eventShown = '', evArrived = -1
 const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', meteors: 'UNDER THE SHOWER', lightning: 'UNDER THE STORM', eruption: 'IN THE ASHFALL', aurora: 'BENEATH THE AURORA' }
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
 const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0),
-  amb: (r: number, h: number) => sound.eventAmb(r, h), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
+  amb: (r: number, h: number) => sound.eventAmb(r, h), whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
   if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
@@ -2752,7 +2767,9 @@ function pilotsDraw(dt: number): void {
     const q = s.pilot, st = s.sayT > 0 ? `“${s.say}”` : s.mode === 'chase' ? 'AFTER YOU' : s.mode === 'escort' ? 'WITH YOU' : s.waveT > 0 ? 'WAVES' : s.mode !== 'run' && holding(q, pilotClock()) > 0 ? 'AT THE MEET' : crewWord(q.crew)
     const lbl = `${q.name} · ${st}`
     if (show && lbl !== s.label) { s.label = lbl; (s.tag.firstChild as HTMLElement).textContent = lbl }
-    if (show) { (s.tag.children[1] as HTMLElement).textContent = d < 1000 ? `${Math.round(d)} M` : `${(d / 1000).toFixed(1)} KM`; moveTag(s.tag, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
+    // (Its distance written only when the shown figure changes — to 10 m, 0.1 km: a text write a frame per tag restyles
+    //  the page every frame, the costly thing on Firefox.)
+    if (show) { const dt2 = d < 1000 ? `${Math.round(d / 10) * 10} M` : `${(d / 1000).toFixed(1)} KM`; if (dt2 !== s.dtxt) { s.dtxt = dt2; (s.tag.children[1] as HTMLElement).textContent = dt2 } moveTag(s.tag, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
   }
 }
 

@@ -41,6 +41,8 @@ export interface EventCtx {
   amb: (rum: number, hiss: number) => void
   /** A jolt felt (camera shake, the pad's rumble), 0–1. */
   jolt: (k: number) => void
+  /** Something rushing past (level 0–1, pan −1…1). */
+  whoosh: (level: number, pan: number) => void
 }
 
 const hashI = (n: number) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296 }
@@ -158,7 +160,7 @@ class Glows {
   }
 }
 
-interface Meteor { pts: Float32Array; n: number; ages: Float32Array; head: V3; v: V3; hit: boolean; dead: number; burn: number; sample: number; big: boolean; frag: boolean; col: [number, number, number]; seed: number }
+interface Meteor { pts: Float32Array; n: number; ages: Float32Array; head: V3; v: V3; hit: boolean; dead: number; burn: number; sample: number; big: boolean; frag: boolean; col: [number, number, number]; seed: number; heard?: boolean }
 interface Bolt { pts: Float32Array; fork: Float32Array; t: number }
 interface LavaBomb { p: V3; v: V3; acc: number; pts: Float32Array; n: number; sample: number; clot?: boolean }
 const TRAIL = 40
@@ -495,6 +497,8 @@ export class WorldEvents {
         }
         m.pts[0] = m.head.x; m.pts[1] = m.head.y; m.pts[2] = m.head.z; m.ages[0] = 0
         const gy = c.ground(m.head.x, m.head.z), d = m.head.distanceTo(c.cam)
+        // One rushing close overhead: heard, from its side.
+        if (!m.heard && !m.frag && d < 2600) { m.heard = true; const rx = m.head.x - c.cam.x, rz = m.head.z - c.cam.z, rl = Math.hypot(rx, rz) || 1; c.whoosh(Math.min(1, (2600 - d) / 1800) * (m.big ? 1 : 0.7), (rx * -c.fwd.z + rz * c.fwd.x) / rl) }
         // (Smaller by night: big soft heads read as discs.)
         this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(m.frag ? 60 : night ? 90 : 160, d * (m.big ? 0.04 : m.frag ? 0.01 : night ? 0.013 : 0.024)), m.col[0], m.col[1], m.col[2], 1)
         if (m.hit && !m.frag && m.head.y <= gy + 5) {
