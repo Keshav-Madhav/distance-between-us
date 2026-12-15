@@ -99,7 +99,10 @@ function material(additive: boolean): THREE.ShaderMaterial {
         float r = length(p);
         ${
           additive
-            ? `float a = pow(max(1.0 - r, 0.0), 1.8); // (a softer edge than a²: a² beaded the fire trails)
+            ? `// (The quad's corners and the faintest pixels discarded: they added nothing but still paid the blend — exact.)
+               if (r > 1.0) discard;
+               float a = pow(1.0 - r, 1.8); // (a softer edge than a²: a² beaded the fire trails)
+               if (a * vCol.a * max(vCol.r, max(vCol.g, vCol.b)) < 0.0015) discard;
                gl_FragColor = vec4(vCol.rgb * a * vCol.a, 1.0);`
             : `// A lumpy puff, not a disc (one baked-noise read for the lumps).
                if (r > 1.0) discard;
