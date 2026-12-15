@@ -2223,6 +2223,8 @@ function pilotsStep(dt: number): void {
   for (const q of pworld!.near(ax, az, pnear)) { pilotAt(q, t, pwhere); if (!pwhere.out) continue; const d2 = (pwhere.x - ax) ** 2 + (pwhere.z - az) ** 2; if (d2 < 6000 * 6000) cand.push([q, d2]) }
   cand.sort((a, b) => a[1] - b[1]); cand.length = Math.min(cand.length, pslots.length)
   const want = new Set(cand.map((c) => c[0]))
+  // (The one you're racing stays held however far it gets.)
+  if (dash.slot?.pilot) { want.add(dash.slot.pilot); if (!cand.some((c) => c[0] === dash.slot!.pilot)) { cand.pop(); cand.push([dash.slot.pilot, 0]) } }
   for (const s of pslots) if (s.pilot && !want.has(s.pilot)) { s.pilot = null; s.craft.root.visible = false; s.tag.style.display = 'none' }
   for (const [q] of cand) {
     if (pslots.some((s) => s.pilot === q)) continue
@@ -2238,7 +2240,8 @@ function pilotsStep(dt: number): void {
     pilotAt(q, t, pwhere)
     const x = pwhere.x + worldShift.x, z = pwhere.z + worldShift.y, sp = q.speed
     // Its height: on the ground (riding the landforms as you do), or over it — over the highest ground just ahead.
-    let gy = world.surfaceAt(x, z, Number.isFinite(s.y) ? s.y : 1e9)
+    // (First placed: from the ground up, as you ride — asked from up high, the surface was the top of a mesa, 800 m up.)
+    let gy = world.surfaceAt(x, z, Number.isFinite(s.y) ? s.y + 5 : groundH(x, z) + 30)
     if (q.air) for (const k of [300, 900]) gy = Math.max(gy, world.surfaceAt(x + pwhere.hx * k, z + pwhere.hz * k, 1e9))
     const ty = gy + q.agl, py = Number.isFinite(s.y) ? s.y : ty
     s.y = q.air ? py + (ty - py) * (1 - Math.exp(-dt * 1.5)) : Math.max(gy + 1.2, py + (ty - py) * (1 - Math.exp(-dt * 12)))
@@ -2256,6 +2259,88 @@ function pilotsStep(dt: number): void {
     s.craft.root.visible = true
   }
 }
+// ── meeting them: a dare, and a dash to a beam (docs/RIVALS.md "meeting them") ──
+interface PilotMem { met: number; won: number; lost: number; last: number }
+const pmem: Record<string, PilotMem> = (() => { try { return JSON.parse(localStorage.getItem('dbu-pilots') ?? '{}') } catch { return {} } })()
+const memOf = (id: string): PilotMem => (pmem[id] ??= { met: 0, won: 0, lost: 0, last: 0 })
+function memSave(): void { try { localStorage.setItem('dbu-pilots', JSON.stringify(pmem)) } catch { /* full or blocked */ } }
+/** A dare on offer (who, to where) or a dash on (who, where, the pilot's start along its route, when it began). */
+const dare = { slot: null as PilotSlot | null, until: 0, tx: 0, tz: 0, dist: 0, cool: new Map<string, number>() }
+const dash = { slot: null as PilotSlot | null, tx: 0, tz: 0, sEnd: 0, sNow: 0, t: 0, done: 0 }
+const beam = (() => {
+  const g = new THREE.CylinderGeometry(26, 26, 4000, 24, 1, true); g.translate(0, 2000, 0)
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uC: { value: new THREE.Color(1, 0.6, 0.3) }, uT: { value: 0 } },
+    vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 uC; uniform float uT; varying float vY; void main(){ float a = (1.0 - vY) * (0.55 + 0.45 * sin(uT * 3.0 + vY * 40.0)); gl_FragColor = vec4(uC * a * 1.6, a); }' })
+  const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh)
+  return { mesh, mat }
+})()
+/** Close alongside a courier, a wanderer or the Legend, fast: it dares you — to a point ~8 km on along its route. */
+function dareStep(): void {
+  if (dash.slot || mode !== 'free') return
+  if (dare.slot && (performance.now() > dare.until || !dare.slot.pilot)) dareOff()
+  if (dare.slot || player.mach < 1.5 || player.crashing) return
+  for (const s of pslots) {
+    const q = s.pilot
+    // (Ground or air, either dares you: a race to a beam is fair flown or driven.)
+    if (!q || (q.crew !== 'courier' && q.crew !== 'wanderer' && q.crew !== 'legend')) continue
+    // (Near across the ground and not far above or below — a pilot riding a mesa's top while you skim its foot counts.)
+    if ((dare.cool.get(q.id) ?? 0) > performance.now() || Math.hypot(s.p.pos.x - player.pos.x, s.p.pos.z - player.pos.z) > 600 || Math.abs(s.p.pos.y - player.pos.y) > 700) continue
+    // Alongside: going much the same way.
+    if (s.p.fwd.x * player.fwd.x + s.p.fwd.z * player.fwd.z < 0.6) continue
+    const t = Date.now() / 1000, sNow = q.phase + t * q.speed - q.back, sEnd = sNow + 8000 + (q.id.length % 4) * 1000
+    q.route.at(sEnd, pwhere)
+    dare.slot = s; dare.until = performance.now() + 7000; dare.tx = pwhere.x + worldShift.x; dare.tz = pwhere.z + worldShift.y
+    dare.dist = Math.hypot(dare.tx - player.pos.x, dare.tz - player.pos.z)
+    dare.cool.set(q.id, performance.now() + 120000)
+    const mem = memOf(q.id); mem.met++; mem.last = Date.now(); memSave()
+    const grudge = mem.lost > mem.won ? ' · AGAIN?' : mem.won > mem.lost ? ' · REMATCH' : ''
+    $('#dare').innerHTML = `<b>${q.name} · ${crewWord(q.crew)}</b><span>RACE YOU TO THE BEAM · ${(dare.dist / 1000).toFixed(1)} KM${grudge}</span><button data-d="race">RACE<kbd>Y</kbd></button><button data-d="no">IGNORE<kbd>N</kbd></button>`
+    $('#dare').classList.remove('hide')
+    sound.beep(false)
+    return
+  }
+}
+function dareOff(): void { dare.slot = null; $('#dare').classList.add('hide') }
+function dareTake(): void {
+  const s = dare.slot, q = s?.pilot
+  if (!s || !q) return dareOff()
+  const t = Date.now() / 1000
+  Object.assign(dash, { slot: s, tx: dare.tx, tz: dare.tz, sNow: q.phase + t * q.speed - q.back, t: 0, done: 0 })
+  dash.sEnd = dash.sNow + Math.max(4000, dare.dist * 1.15)
+  dareOff()
+  beam.mesh.visible = true; beam.mat.uniforms.uC.value.setHex(q.paint.trim)
+  $('#dash').classList.remove('hide')
+  flash('GO', 'sect')
+}
+/** The dash: you against it to the beam. It runs its route — no faster for you, no slower. */
+function dashStep(dt: number): void {
+  const s = dash.slot
+  if (!s) return
+  const q = s.pilot
+  if (!q || mode !== 'free') return dashEnd(null)
+  dash.t += dt
+  beam.mesh.position.set(dash.tx, world.surfaceAt(dash.tx, dash.tz, 1e9) - 40, dash.tz); beam.mat.uniforms.uT.value = dash.t
+  const t = Date.now() / 1000, sP = q.phase + t * q.speed - q.back
+  const mine = Math.hypot(dash.tx - player.pos.x, dash.tz - player.pos.z), its = Math.max(0, dash.sEnd - sP)
+  $('#dash').innerHTML = `<b>DASH</b><span>YOU ${(mine / 1000).toFixed(1)} KM</span><span style="color:#${q.paint.trim.toString(16).padStart(6, '0')}">${q.name} ${(its / 1000).toFixed(1)} KM</span><span>${dash.t.toFixed(1)} S</span><button data-d="quit">QUIT<kbd>N</kbd></button>`
+  if (mine < 180) return dashEnd(true)
+  if (its <= 0) return dashEnd(false)
+  if (dash.t > 120 || player.crashing) return dashEnd(false)
+}
+function dashEnd(won: boolean | null): void {
+  const q = dash.slot?.pilot
+  if (q && won !== null) {
+    const mem = memOf(q.id); if (won) mem.won++; else mem.lost++; memSave()
+    flash(won ? `YOU BEAT ${q.name}` : `${q.name} WINS`, 'sect')
+    if (won) sound.boostKick()
+  }
+  dash.slot = null; beam.mesh.visible = false; $('#dash').classList.add('hide')
+}
+$('#dare').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.blur(); if (b.dataset.d === 'race') dareTake(); else { if (dare.slot?.pilot) dare.cool.set(dare.slot.pilot.id, performance.now() + 300000); dareOff() } })
+$('#dash').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.d === 'quit') { b.blur(); dashEnd(false) } })
+
 /** Drawn with the field: each held pilot's craft, and its tag within ~2 km. */
 function pilotsDraw(dt: number): void {
   for (const s of pslots) {
@@ -8181,7 +8266,7 @@ function frame(now: number): void {
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
   }
-  pilotsStep(realDt); pilotsDraw(dt)
+  pilotsStep(realDt); dareStep(); dashStep(realDt); pilotsDraw(dt)
   // (A rival's head: gone within ~400 m — the ship shows — and while it's a wreck.)
   if (heads) {
     heads.points.visible = mode === 'race'
@@ -10127,6 +10212,9 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'KeyT' && mode === 'race' && (overlay || !paused) && replayCan()) { instantReplay(); return }
+  // (A pilot's dare: Y to race, N to let it go; N in a dash gives it up.)
+  if (dare.slot && !paused) { if (e.code === 'KeyY') { dareTake(); return } if (e.code === 'KeyN') { if (dare.slot.pilot) dare.cool.set(dare.slot.pilot.id, performance.now() + 300000); dareOff(); return } }
+  if (dash.slot && e.code === 'KeyN' && !paused) { dashEnd(false); return }
   // LAN party quick chat: 1–4 in play or in the lobby.
   if (party?.lobby && /^Digit[1-4]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) { netChat(+e.code.slice(5) - 1); return }
   if (e.code === 'Tab' && watchTarget()) { e.preventDefault(); watchIdx++; return }
@@ -11093,6 +11181,18 @@ const g = {
   replay: () => instantReplay(), replayEnd: () => endInstantReplay(), replaySave: () => replaySave(),
   /** Tests: the wake's uniforms (src/scatter.ts). */
   wakeU: WAKE_U, set wakeHold(v: boolean) { wakeHold = v },
+  /** Tests: put you `back` m behind the held pilot `name`, its way, at `mach` — on the ground or flying, as you are. */
+  pilotMeet: (name: string, back = 250, mach = 4) => {
+    const s = pslots.find((x) => x.pilot?.name === name); if (!s) return false
+    const h = s.p.heading, x = s.p.pos.x - Math.sin(h) * back, z = s.p.pos.z - Math.cos(h) * back
+    if (freeAir) { flight.setAttitude(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h), mach * MACH); flight.pos.set(x, s.p.pos.y + 40, z); flight.prev.copy(flight.pos) }
+    else player.reset(x, z, h, mach)
+    return true
+  },
+  /** Tests: you to (x, z) in FREE ROAM, on the ground or flying as you are. */
+  freeTo: (x: number, z: number, h = 0, mach = 3) => { if (freeAir) { flight.pos.set(x, flight.pos.y, z); flight.prev.copy(flight.pos) } else player.reset(x, z, h, mach) },
+  /** Tests: the dare on offer and the dash on. */
+  get dareState() { return { dare: dare.slot?.pilot?.name ?? null, dash: dash.slot?.pilot?.name ?? null, tx: dash.tx || dare.tx, tz: dash.tz || dare.tz, mem: pmem } },
   /** Tests: every pilot of the cells round you — out or not, how far. */
   pilotsAll: () => { pilotPool(); const ax = player.pos.x - worldShift.x, az = player.pos.z - worldShift.y, t = Date.now() / 1000; return pworld!.near(ax, az, []).map((q) => { pilotAt(q, t, pwhere); return { name: q.name, crew: q.crew, out: pwhere.out, d: Math.round(Math.hypot(pwhere.x - ax, pwhere.z - az)) } }) },
   /** Tests: the free-roam pilots held near you (src/pilots.ts). */

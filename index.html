@@ -191,6 +191,15 @@
   #replaybar b { color: #ff5a3c; font-weight: 700; letter-spacing: 0.14em; }
   #replaybar span { color: #fff; }
   #replaybar .who { min-width: 64px; }
+  /* A free-roam pilot's dare and the dash it starts (src/main.ts dareStep, dashStep). */
+  #dare, #dash { position: fixed; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 16px; background: rgba(8, 10, 14, 0.7); border-radius: 6px; color: #e8edf2; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 6; white-space: nowrap; }
+  #dare { top: 22vh; } #dash { top: 12vh; }
+  #dare.hide, #dash.hide { display: none; }
+  #dare b, #dash b { color: #ffb36b; font-weight: 700; letter-spacing: 0.12em; }
+  #dare button, #dash button { font: 600 11px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; color: #e8edf2; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 4px; padding: 7px 10px; cursor: pointer; }
+  #dare button:hover, #dash button:hover { background: rgba(255, 255, 255, 0.18); }
+  #dare button kbd, #dash button kbd { font: inherit; opacity: 0.5; margin-left: 6px; }
+  #dare button[data-d=race] { border-color: rgba(255, 179, 107, 0.6); color: #ffd7ae; }
   /* (A big wreck's wide shot: the race HUD steps aside for it, src/main.ts bigWreckCam.) */
   body.bigwreck #stand, body.bigwreck #gaps, body.bigwreck #race, body.bigwreck #mini, body.bigwreck #hull, body.bigwreck #mach, body.bigwreck #ctlhint, body.bigwreck #hints, body.bigwreck #tip, body.bigwreck #fl { visibility: hidden !important; }
   body.watching #stand, body.watching #gaps, body.watching #race, body.watching #mini, body.watching #hull, body.watching #mach, body.watching #ctlhint, body.watching #hints, body.watching #tip { visibility: hidden !important; }
@@ -1164,6 +1173,8 @@
   <div id="tags"></div>
   <canvas id="mini" width="440" height="700"></canvas>
   <div id="replaybar" class="hide"></div>
+  <div id="dare" class="hide"></div>
+  <div id="dash" class="hide"></div>
   <div id="score"><div class="lab">SCORE</div><div class="num">0</div><div class="sub">0 DOWN · 0:00</div></div>
   <div id="pops"></div>
   <div id="flash"></div>
