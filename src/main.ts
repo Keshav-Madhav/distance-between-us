@@ -2311,7 +2311,7 @@ function wakeStep(): void {
 
 // ── instant replay (T in a race): the last seconds again, through cinematic cameras (src/replay.ts) ──
 const rbuf = new ReplayBuffer(), rcam = new ReplayCam()
-let replayOn = false, rbufPs: Player[] = []
+let replayOn = false, rbufPs: Player[] = [], canRep = true
 const rp = { s: 0, start: 0, end: 0, hold: false, evI: 0, endT: 0, sub: 0, cued: -1, fovWas: 70, overWas: false, live: [] as Record<string, unknown>[], rec: null as MediaRecorder | null, chunks: [] as Blob[], clipBytes: 0 }
 /** Each racing step, every racer's state into the record (from the grid on, a fresh record). */
 function recordStep(): void {
@@ -2361,11 +2361,28 @@ function endInstantReplay(): void {
   if (rp.overWas) $('#over').classList.remove('hide')
   input.consume()
 }
+/** The bar at the foot of the replay: what it is, whom it follows, and its controls as buttons (the keys beside them). */
 function replayBar(): void {
   const who = race.racers[rp.sub]?.name ?? ''
-  $('#replaybar').classList.remove('hide')
-  $('#replaybar').innerHTML = `<b>${rp.rec ? '● REC' : 'REPLAY'}</b><span>${who === 'YOU' || rp.sub === 0 ? 'YOU' : who}</span><i>C CAMERA · TAB WHO · SPACE ${rp.hold ? 'PLAY' : 'PAUSE'} · S SAVE CLIP · T BACK</i>`
+  const bar = $('#replaybar')
+  bar.classList.remove('hide')
+  bar.innerHTML = `<b>${rp.rec ? '● REC' : 'REPLAY'}</b><span class="who">${who === 'YOU' || rp.sub === 0 ? 'YOU' : who}</span>`
+    + `<button data-r="cam">CAMERA<kbd>C</kbd></button><button data-r="who">NEXT SHIP<kbd>TAB</kbd></button>`
+    + `<button data-r="hold">${rp.hold ? 'PLAY' : 'PAUSE'}<kbd>SPACE</kbd></button>`
+    + `<button data-r="save"${rp.rec ? ' class="rec"' : ''}>${rp.rec ? 'RECORDING…' : 'SAVE CLIP'}<kbd>S</kbd></button><button data-r="back">BACK TO RACE<kbd>T</kbd></button>`
 }
+/** The replay's controls, by key or by its bar's buttons. */
+function replayDo(what: string): void {
+  if (!replayOn) return
+  if (what === 'back') endInstantReplay()
+  else if (what === 'cam') { rcam.auto = false; rcam.cut() }
+  else if (what === 'who') { rp.sub = (rp.sub + 1) % race.racers.length; rcam.cut(rcam.kind); replayBar() }
+  else if (what === 'hold') { rp.hold = !rp.hold; replayBar() }
+  else if (what === 'save') replaySave()
+}
+$('#replaybar').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.r) { b.blur(); replayDo(b.dataset.r) } })
+$('#replaybtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); if (mode === 'race' && !paused) instantReplay() })
+$('#b-replay').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); instantReplay() })
 /** Each frame of the replay: the racers where they were, the crashes' fire at their moments. */
 function replayFrame(rate: number): void {
   rp.s = Math.min(rp.end, rp.s + rate)
@@ -8305,6 +8322,8 @@ function frame(now: number): void {
   if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
   if ((mode === 'race' || mode === 'free' || mode === 'hunt') && !photo.on) bigWreckCam.apply(realDt, renderPos); else bigWreckCam.stop()
   { const on = bigWreckCam.k > 0.5; if (on !== bigCamHud) { bigCamHud = on; document.body.classList.toggle('bigwreck', on) } }
+  // (The REPLAY buttons — beside pause, on the results — only where a replay can be shown.)
+  { const c = !replayOn && replayCan(); if (c !== canRep) { canRep = c; document.body.classList.toggle('canreplay', c); ($('#b-replay') as HTMLElement).hidden = !c } }
   if (replayOn) {
     const sp = race.racers[rp.sub]?.p ?? player
     rcam.update(realDt, camera, sp.pos, sp.vel, rbuf.pos(rp.sub, Math.min(rp.end, rp.s + 100), tmp3), groundH)
@@ -10023,11 +10042,8 @@ addEventListener('keydown', (e) => {
   sound.start()
   // The instant replay's keys (the race held still meanwhile: nothing else reads them).
   if (replayOn) {
-    if (e.code === 'KeyT' || e.code === 'Escape') endInstantReplay()
-    else if (e.code === 'KeyC') { rcam.auto = false; rcam.cut() }
-    else if (e.code === 'Tab') { e.preventDefault(); rp.sub = (rp.sub + 1) % race.racers.length; rcam.cut(rcam.kind); replayBar() }
-    else if (e.code === 'Space') { e.preventDefault(); rp.hold = !rp.hold; replayBar() }
-    else if (e.code === 'KeyS') replaySave()
+    const what = e.code === 'KeyT' || e.code === 'Escape' ? 'back' : e.code === 'KeyC' ? 'cam' : e.code === 'Tab' ? 'who' : e.code === 'Space' ? 'hold' : e.code === 'KeyS' ? 'save' : ''
+    if (what) { e.preventDefault(); replayDo(what) }
     return
   }
   if (e.code === 'KeyT' && mode === 'race' && (overlay || !paused) && replayCan()) { instantReplay(); return }

@@ -182,11 +182,15 @@
   /* Watching a party race from outside it: your own numbers and the field board are about no one. */
   /* The instant replay (T): the race HUD gone, a quiet bar at the foot of the view (src/main.ts instantReplay). */
   body.replay #stand, body.replay #gaps, body.replay #race, body.replay #mini, body.replay #hull, body.replay #mach, body.replay #ctlhint, body.replay #hints, body.replay #tip, body.replay #flash, body.replay #pops, body.replay #align, body.replay #watch, body.replay #warn, body.replay #velmark, body.replay #gmark { visibility: hidden !important; }
-  #replaybar { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: baseline; gap: 14px; padding: 9px 16px; background: rgba(8, 10, 14, 0.62); border-radius: 6px; color: #e8edf2; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 6; pointer-events: none; white-space: nowrap; }
+  #replaybar { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 16px; background: rgba(8, 10, 14, 0.66); border-radius: 6px; color: #e8edf2; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 6; white-space: nowrap; }
+  #replaybar button { font: 600 11px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; color: #e8edf2; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 4px; padding: 7px 10px; cursor: pointer; }
+  #replaybar button:hover { background: rgba(255, 255, 255, 0.18); }
+  #replaybar button kbd { font: inherit; opacity: 0.5; margin-left: 6px; }
+  #replaybar button.rec { color: #ff8a72; border-color: rgba(255, 90, 60, 0.5); }
   #replaybar.hide { display: none; }
   #replaybar b { color: #ff5a3c; font-weight: 700; letter-spacing: 0.14em; }
   #replaybar span { color: #fff; }
-  #replaybar i { font-style: normal; color: rgba(232, 237, 242, 0.6); font-weight: 500; letter-spacing: 0.06em; }
+  #replaybar .who { min-width: 64px; }
   /* (A big wreck's wide shot: the race HUD steps aside for it, src/main.ts bigWreckCam.) */
   body.bigwreck #stand, body.bigwreck #gaps, body.bigwreck #race, body.bigwreck #mini, body.bigwreck #hull, body.bigwreck #mach, body.bigwreck #ctlhint, body.bigwreck #hints, body.bigwreck #tip, body.bigwreck #fl { visibility: hidden !important; }
   body.watching #stand, body.watching #gaps, body.watching #race, body.watching #mini, body.watching #hull, body.watching #mach, body.watching #ctlhint, body.watching #hints, body.watching #tip { visibility: hidden !important; }
@@ -309,6 +313,12 @@
   #pausebtn { position: fixed; right: 3vw; bottom: 3.5vh; padding: 8px 12px; font-size: 12px; letter-spacing: 0.1em; opacity: 0.55; display: none; z-index: 5; }
   #pausebtn:hover { opacity: 1; }
   body.playing #pausebtn { display: block; }
+  /* The instant replay's button, beside the pause button: in a race where one can be shown (src/main.ts replayCan). */
+  #replaybtn { position: fixed; right: calc(3vw + 58px); bottom: 3.5vh; padding: 8px 12px; font-size: 12px; letter-spacing: 0.1em; opacity: 0.55; display: none; z-index: 5; }
+  #replaybtn:hover, #pausebtn:hover { opacity: 0.95; }
+  body.playing.canreplay #replaybtn { display: block; }
+  body.replay #replaybtn, body.replay #pausebtn { display: none !important; }
+  body:has(#over:not(.hide)) #replaybtn { opacity: 0 !important; }
   #gaps { position: absolute; right: 3vw; top: calc(4vh + 228px); font-size: 12px; letter-spacing: 0.16em; text-align: right; line-height: 1.7; text-shadow: 0 1px 8px rgba(0,0,0,0.6); display: none; }
   body.playing.racing #gaps { display: block; }
   body.counting #gaps, body.counting #stand, body.counting #tags, body.counting #race > div:first-child { visibility: hidden; }
@@ -1204,7 +1214,7 @@
   <h2 id="over-h">SIGNAL LOST</h2>
   <div class="stats" id="over-stats"></div>
   <table id="res"></table>
-  <div class="btns"><button id="b-again" class="big">RACE AGAIN</button><button id="b-next">NEXT COURSE</button><button id="b-menu">MENU</button></div>
+  <div class="btns"><button id="b-again" class="big">RACE AGAIN</button><button id="b-replay" title="Instant replay (T)">⟲ REPLAY</button><button id="b-next">NEXT COURSE</button><button id="b-menu">MENU</button></div>
   <div class="go">R AGAIN · ESC KEEP FLYING</div>
   <a id="dl-inputs" href="#" hidden>⤓ SAVE INPUTS</a>
   </div>
@@ -1251,6 +1261,7 @@
   <div class="go">ESC TO RESUME</div>
 </div>
 <button id="pausebtn" aria-label="pause">❚❚</button>
+<button id="replaybtn" aria-label="instant replay" title="Instant replay (T)">⟲ REPLAY</button>
 <div id="gaps"><div id="gap-a"></div><div id="gap-b"></div></div>
 <div id="loading" class="screen"><div class="t">SPOOLING THRUSTERS</div><div class="b"><i></i></div></div>
 <div id="debug"></div>
