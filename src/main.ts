@@ -2636,6 +2636,8 @@ function dashStep(dt: number): void {
 }
 function dashEnd(won: boolean | null, place = 0): void {
   const q = dash.slot?.pilot
+  // The one you raced has its say about it.
+  if (q && won !== null && dash.slot) { const L = won ? ['NOT BAD', 'REMATCH SOON', 'LUCKY', 'FAIR ENOUGH'] : ['TOO SLOW', 'NEXT TIME', 'SEE YOU THERE', 'KEEP PRACTISING']; dash.slot.say = L[Math.floor(Math.random() * L.length)]; dash.slot.sayT = 3.5 }
   if (q && won !== null) {
     if (dash.kind === 'meet') {
       for (const o of dash.ring) if (o.pilot) { const m = memOf(o.pilot); if (won) m.won++; else m.lost++ }
@@ -2676,6 +2678,8 @@ function chasersStep(): void {
 /** A big wreck in FREE ROAM: a few scavengers come (from ~6 s), circle it and pick it over for a minute. */
 function scavengersAt(x: number, z: number): void {
   if (mode !== 'free' || IN_SYSTEM) return
+  // The pilots who saw it react (on their tags).
+  for (const s of pslots) if (s.pilot && s.sayT <= 0 && Math.hypot(s.p.pos.x - x, s.p.pos.z - z) < 2500) { const L = ['WHOA', 'YOU OK?', 'OUCH', 'THAT WAS BIG', 'NICE CRATER']; s.say = L[Math.floor(Math.random() * L.length)]; s.sayT = 3 }
   const t = pilotClock(), cx = x - worldShift.x, cz = z - worldShift.y
   for (let i = 0; i < 3; i++) {
     const r = 350 + Math.random() * 250, pts: [number, number][] = []
