@@ -87,7 +87,11 @@ dares, memory, the PILOTS card, storm chasers, scavengers, wardens).
   sends `chasers` with the event's clock index; every machine makes the same three from a generator seeded by it).
   Tested: tools/netlab mppilots (scratchpad) — same pilot chasing A at 3,806 m from A on both screens; the same three
   chasers by name and number; scavengers at a member's big wreck (`scav`: place + seed) the same three everywhere.
-  Still per machine: the bump itself, dare offers, chatter, dodges.
+  Events' impacts too: lightning strikes and lava bombs on a schedule hashed from the event's clock slot (events.ts
+  `sched`, `strikeGap`, `bombGap` — the same moments and places everywhere, run on to "now" when picked up mid-way); a
+  strike for you and every meteor that will land are sent (`evx`) and shown on the others' machines. Tested
+  (tools/netlab/mpevents.mjs): strikes 14/14, bombs 6/6, meteor landings 15/15 matched on both. Still per machine: the
+  bump itself, dare offers, chatter, dodges, and the look-only parts (puffs, ash, rain, bolt shapes).
 - Living with them (later the same day): heard near — their engines take the race's three rival voices in FREE ROAM
   (`rivalVoices`), a whoosh and a small camera nudge when one passes close and fast (`prevD`/`heard` per slot); they
   talk now and then while you ride with them (`PILOT_CHAT`, one line per crew ~once a minute on the tag), react to

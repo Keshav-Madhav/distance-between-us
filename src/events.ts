@@ -46,6 +46,8 @@ export interface EventCtx {
   whoosh: (level: number, pan: number) => void
   /** A strike or a landing at (x, z): the pilots near it react. */
   impact: (x: number, z: number) => void
+  /** In a party: something of this machine's own (a strike for you, a meteor coming down near you) told to the others. */
+  share?: (kind: 'strike' | 'meteor', data: number[]) => void
 }
 
 const hashI = (n: number) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296 }
@@ -167,6 +169,13 @@ interface Meteor { pts: Float32Array; n: number; ages: Float32Array; head: V3; v
 interface Bolt { pts: Float32Array; fork: Float32Array; t: number }
 interface LavaBomb { p: V3; v: V3; acc: number; pts: Float32Array; n: number; sample: number; clot?: boolean }
 const TRAIL = 40
+/** The n-th scheduled thing of an event (stream 1 strikes, 2 lava bombs): draw k, in [0, 1) — a hash of the event's clock
+ *  slot, so every machine of a party has the same strikes and bombs at the same moments in the same places. */
+const sched = (idx: number, stream: number, n: number, k: number): number => hashI(((idx + 64) * 7919 + stream * 104729 + n * 31 + k) | 0)
+/** Gaps (s) between scheduled strikes and bombs. (Strikes: the old rate's 82% — the rest, one for you now and then, is
+ *  yours alone; bombs: ~2.2 a second, what the old 40 cap let fly — never skipped now, or machines would differ.) */
+const strikeGap = (idx: number, n: number): number => (0.22 + sched(idx, 1, n, 0) * 0.8) / 0.82
+const bombGap = (idx: number, n: number): number => 0.25 + sched(idx, 2, n, 0) * 0.4
 
 export class WorldEvents {
   readonly group = new THREE.Group()
@@ -279,6 +288,12 @@ export class WorldEvents {
     if (!on && this.kind) this.stop()
     if (!this.kind) return
     this.age = into; this.dur = LEN
+    // (A new event, or picked up mid-way — joined late, back from a race: the schedules run on to now without effects.)
+    if (this.schedOf !== this.index) {
+      this.schedOf = this.index; this.sN = 0; this.nextS = strikeGap(this.index, 0); this.bN = 0; this.nextB = bombGap(this.index, 0); this.mineT = 3
+      while (this.nextS < into) this.nextS += strikeGap(this.index, ++this.sN)
+      while (this.nextB < into) this.nextB += bombGap(this.index, ++this.bN)
+    }
     const fade = Math.min(1, into / 12) * Math.min(1, (LEN - into) / 12), dt = c.dt
     this.ribbons.begin(); this.bright.begin(); this.glows.begin(); this.puffs.begin()
     this.puffT += dt; this.tick++; this.puffs.u.uT.value = this.puffT
@@ -293,6 +308,15 @@ export class WorldEvents {
     this.veilMat.uniforms.uT.value = this.puffT
     this.veil.visible = this.veilMat.uniforms.uA.value > 0.01
     if (this.veil.visible) this.veil.position.copy(c.cam)
+  }
+  /** A party member's strike for them, here too (it can hurt you if you're by them). */
+  remoteStrike(x: number, z: number, c: EventCtx): void { if (this.kind === 'lightning') this.strike(x, z, c) }
+  /** A party member's landing meteor, falling here too. */
+  remoteMeteor(d: number[], c: EventCtx): void {
+    if (this.kind !== 'meteors' || d.length < 10 || this.meteors.length > 60) return
+    const night = NIGHT_SKY, cols: [number, number, number][] = night ? [[2.6, 4.6, 2.2], [4.6, 2.8, 1.2], [3.6, 3.8, 4.8]] : [[5.4, 3.2, 1.5]]
+    this.meteors.push({ pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head: new THREE.Vector3(d[0], d[1], d[2]), v: new THREE.Vector3(d[3], d[4], d[5]), hit: true, dead: -1, burn: d[6], sample: 0, big: d[7] > 0.5, frag: false, col: cols[Math.min(cols.length - 1, d[8] | 0)], seed: d[9] })
+    void c
   }
   /** The running event's slot on the wall clock (the same on every machine of a party — its identity there). */
   get clockIndex(): number { return this.index }
@@ -309,6 +333,13 @@ export class WorldEvents {
     return this.nx
   }
   private readonly nx: { kind: EventKind; inS: number } = { kind: 'sandstorm', inS: 0 }
+  /** The schedules: the next strike's and bomb's number and moment (event age, s), and whose event they are for. */
+  private sN = 0; private nextS = 0; private bN = 0; private nextB = 0; private schedOf = -1e9
+  /** Tests: the last impacts — [kind (1 strike, 2 bomb, 3 meteor), x, z] in this world's coordinates. */
+  readonly impLog: number[][] = []
+  private logImp(k: number, x: number, z: number): void { this.impLog.push([k, x, z]); if (this.impLog.length > 60) this.impLog.shift() }
+  /** Strikes for you: this machine's own timer. */
+  private mineT = 0
   /** Counts the events begun (one's identity: the sandstorm's front moves). */
   serial = 0
   private begin(kind: EventKind, x: number, z: number, dirAng: number): void {
@@ -503,7 +534,10 @@ export class WorldEvents {
       const v = this.radiant.clone(); v.x += (R() - 0.5) * 0.25; v.z += (R() - 0.5) * 0.25; v.normalize().multiplyScalar(sp)
       const gy = c.ground(tx, tz), y0 = gy + 6500 + R() * 2500, T = (y0 - gy) / -v.y
       const cols: [number, number, number][] = night ? [[2.6, 4.6, 2.2], [4.6, 2.8, 1.2], [3.6, 3.8, 4.8]] : [[5.4, 3.2, 1.5]]
-      this.meteors.push({ pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head: new THREE.Vector3(tx - v.x * T, y0, tz - v.z * T), v, hit: big ? R() < 0.6 : R() < 0.15, dead: -1, burn: gy + 900 + R() * 2200, sample: 0, big, frag: false, col: cols[Math.floor(R() * cols.length)], seed: R() * 6.283 })
+      const ci = Math.floor(R() * cols.length), mt: Meteor = { pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head: new THREE.Vector3(tx - v.x * T, y0, tz - v.z * T), v, hit: big ? R() < 0.6 : R() < 0.15, dead: -1, burn: gy + 900 + R() * 2200, sample: 0, big, frag: false, col: cols[ci], seed: R() * 6.283 }
+      this.meteors.push(mt)
+      // (One that will come down: in a party the others see it fall and land too.)
+      if (mt.hit) c.share?.('meteor', [mt.head.x, mt.head.y, mt.head.z, v.x, v.y, v.z, mt.burn, big ? 1 : 0, ci, mt.seed])
     }
     for (let k = this.meteors.length - 1; k >= 0; k--) {
       const m = this.meteors[k]
@@ -527,12 +561,13 @@ export class WorldEvents {
           if (d < 6000) this.bw.blast(m.head.x, gy + 2, m.head.z, (m.big ? 0.5 : 0.32) + Math.random() * 0.2, m.v.x, m.v.z)
           this.glows.add(m.head.x, gy + 30, m.head.z, Math.max(m.big ? 400 : 220, d * (m.big ? 0.08 : 0.04)), 6, 4, 2.4, 1)
           this.after.push({ x: m.head.x, y: gy + 20, z: m.head.z, s: Math.max(m.big ? 260 : 140, d * 0.025), t: 3 })
-          c.boom(d, m.big ? 2.2 : 1.6, m.head.x, m.head.z); c.impact(m.head.x, m.head.z)
+          c.boom(d, m.big ? 2.2 : 1.6, m.head.x, m.head.z); c.impact(m.head.x, m.head.z); this.logImp(3, m.head.x, m.head.z)
           if (d < 2600) c.jolt((m.big ? 0.45 : 0.3) * (1 - d / 2600))
           if (Math.hypot(m.head.x - c.me.x, gy - c.me.y, m.head.z - c.me.z) < 260) c.hurt(0.6)
           m.dead = 0
-        } else if (m.head.y < m.burn) {
-          // Burnt out: a last flash — and a fireball breaks apart.
+        } else if ((!m.hit || m.frag) && m.head.y < m.burn) {
+          // Burnt out: a last flash — and a fireball breaks apart. (Not one that is to come down: its burn height, 0.9–3 km
+          //  up, came before the ground, so not one meteor ever landed.)
           this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(200, d * (m.big ? 0.06 : 0.03)), m.col[0] * 1.2, m.col[1] * 1.2, m.col[2] * 1.2, 1)
           if (!m.frag) for (let f = 0; f < (m.big ? 4 : 2) && this.meteors.length < 60; f++) {
             const v = m.v.clone(); v.x += (Math.random() - 0.5) * 700; v.z += (Math.random() - 0.5) * 700; v.y *= 0.85
@@ -602,14 +637,17 @@ export class WorldEvents {
     for (let k = this.after.length - 1; k >= 0; k--) { const g = this.after[k]; g.t -= dt; if (g.t <= 0) { this.after.splice(k, 1); continue } this.glows.add(g.x, g.y, g.z, g.s, 1.6, 1.7, 2.4, g.t / 0.9) }
     const su = this.shafts[0].mat.uniforms; su.uT.value += dt; su.uA.value = fade
     for (const sh of this.shafts) { const sx = this.x + sh.ox, sz = this.z + sh.oz, sg = c.ground(sx, sz); (sh.mat.uniforms.uBase.value as THREE.Vector3).set(sx, sg - 60, sz); (sh.mat.uniforms.uSize.value as THREE.Vector2).y = this.cloudBase - sg + 300 }
-    this.spawnT -= dt
-    if (this.spawnT <= 0 && fade > 0.5) {
-      this.spawnT = 0.22 + Math.random() * 0.8
-      // Sometimes it comes for you, if you're under it.
-      const under = Math.hypot(c.me.x - this.x, c.me.z - this.z) < 5000
-      const nearYou = under && Math.random() < 0.18
-      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 3800
-      this.strike(nearYou ? c.me.x + (Math.random() - 0.5) * 220 : this.x + Math.cos(a) * r, nearYou ? c.me.z + (Math.random() - 0.5) * 220 : this.z + Math.sin(a) * r, c)
+    // Its strikes, on the schedule (the same on every machine of a party).
+    while (this.age >= this.nextS) {
+      const n = this.sN, a = sched(this.index, 1, n, 1) * 6.283, r = Math.sqrt(sched(this.index, 1, n, 2)) * 3800
+      this.nextS += strikeGap(this.index, ++this.sN)
+      if (fade > 0.5) this.strike(this.x + Math.cos(a) * r, this.z + Math.sin(a) * r, c)
+    }
+    // And now and then one comes for you, if you're under it — yours (in a party the others see it land by you).
+    this.mineT -= dt
+    if (this.mineT <= 0 && fade > 0.5) {
+      this.mineT = (0.22 + Math.random() * 0.8) / 0.18
+      if (Math.hypot(c.me.x - this.x, c.me.z - this.z) < 5000) { const x = c.me.x + (Math.random() - 0.5) * 220, z = c.me.z + (Math.random() - 0.5) * 220; this.strike(x, z, c); c.share?.('strike', [x, z]) }
     }
     for (let k = this.bolts.length - 1; k >= 0; k--) {
       const b = this.bolts[k]
@@ -637,7 +675,7 @@ export class WorldEvents {
     const f0 = 4 + Math.floor(Math.random() * 5), fa = Math.random() * 6.283
     let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
     for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); fx += Math.cos(fa) * 140 + (Math.random() - 0.5) * 160; fz += Math.sin(fa) * 140 + (Math.random() - 0.5) * 160; fy -= 150 + Math.random() * 120 }
-    this.bolts.push({ pts, fork, t: 0.55 })
+    this.bolts.push({ pts, fork, t: 0.55 }); this.logImp(1, x, z)
     this.puffs.u.uPuffFlash.value.set(x, top + 400, z, 1.4)
     // Where it lands: a burst of light and an afterglow, the thunder after it.
     const e = resetE(); e.x = x; e.y = gy + 6; e.z = z; e.life = 0.3; e.size0 = 60; e.size1 = 180; e.r = 6; e.g = 6.5; e.b = 9; e.a = 1; this.fx.glow.emit(e, true)
@@ -717,11 +755,14 @@ export class WorldEvents {
     }
     this.bolts2(dt, c)
     // Lava bombs flung out: glowing heads with dark smoke behind, landing as blasts.
-    this.spawnT -= dt
-    if (this.spawnT <= 0 && fade > 0.3 && this.bombs.length < 40) {
-      this.spawnT = 0.15 + Math.random() * 0.35
-      const a = Math.random() * 6.283, sp = 300 + Math.random() * 500
-      this.bombs.push({ p: new THREE.Vector3(this.x, gy + 150, this.z), v: new THREE.Vector3(Math.cos(a) * sp * 0.5, sp, Math.sin(a) * sp * 0.5), acc: 0, pts: new Float32Array(10 * 3), n: 0, sample: 0 })
+    // On the schedule (the same bombs on every machine of a party), each set off at its own moment within the frame.
+    while (this.age >= this.nextB) {
+      const n = this.bN, t0 = this.nextB, a = sched(this.index, 2, n, 1) * 6.283, sp = 300 + sched(this.index, 2, n, 2) * 500
+      this.nextB += bombGap(this.index, ++this.bN)
+      if (fade <= 0.3) continue
+      const b: LavaBomb = { p: new THREE.Vector3(this.x, gy + 150, this.z), v: new THREE.Vector3(Math.cos(a) * sp * 0.5, sp, Math.sin(a) * sp * 0.5), acc: 0, pts: new Float32Array(10 * 3), n: 0, sample: 0 }
+      const late = this.age - t0; b.p.addScaledVector(b.v, late); b.p.y -= 30 * late * late; b.v.y -= 60 * late
+      this.bombs.push(b)
     }
     for (let k = this.bombs.length - 1; k >= 0; k--) {
       const b = this.bombs[k]
@@ -746,7 +787,7 @@ export class WorldEvents {
       if (b.p.y <= g + 3 && b.clot) { this.bombs.splice(k, 1); continue }
       if (b.p.y <= g + 3) {
         if (d < 6000) this.bw.blast(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
-        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z)
+        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z); this.logImp(2, b.p.x, b.p.z)
         if (d < 1500) c.jolt(0.25 * (1 - d / 1500))
         if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
         this.bombs.splice(k, 1)

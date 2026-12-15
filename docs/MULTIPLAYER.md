@@ -133,6 +133,10 @@ every 8th tick, so its p95 error is large — unseen at that range.
   - Not a party bug: the start-line hull loss in tests is the test autopilot hitting a rock near gate 2 of THE
     SPRINT (solo too).
 
+- FREE ROAM's living world shared (2026-12-16): pilots' chases/escorts/meet runs, storm chasers, scavengers, and the
+  events' strikes, lava bombs and meteor landings — see docs/RIVALS.md (party). Tests: tools/netlab/mppilots.mjs,
+  tools/netlab/mpevents.mjs.
+
 ## Open (in order)
 1. (Done 2026-12-13 evening: finished first → the finish camera on friends still racing, TAB the next; joined late
    → WATCH THE RACE (`tools/netlab/mpwatch.mjs`), on the grid for the next one.) Left: a free camera, chase-cam view.

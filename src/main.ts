@@ -2767,6 +2767,12 @@ function scavengersSpawn(cx: number, cz: number, seed: number | null, t: number)
     pmoment.push({ q: momentPilot('scavenger', route, R() * route.length, t, 340 * (0.45 + R() * 0.3), true, 60 + R() * 120, MODELS.length, R), until: t + 75, from: t + 6 + i * 1.5 })
   }
 }
+/** A party member's own strike or landing meteor, for the same event: shown here (absolute places → this world's). */
+function evxHeard(e: { kind?: string; idx?: number; d?: number[] }): void {
+  if (mode !== 'free' || IN_SYSTEM || !e.d || e.idx !== wevents.clockIndex) return
+  if (e.kind === 'strike') wevents.remoteStrike(e.d[0] + worldShift.x, e.d[1] + worldShift.y, evCtx)
+  else if (e.kind === 'meteor') wevents.remoteMeteor([e.d[0] + worldShift.x, e.d[1], e.d[2] + worldShift.y, ...e.d.slice(3)], evCtx)
+}
 /** A party member's big wreck: its scavengers here too (the same three, the same moment). */
 function scavHeard(e: { x?: number; z?: number; seed?: number; at?: number }): void {
   if (mode !== 'free' || IN_SYSTEM || e.x === undefined || e.z === undefined || e.seed === undefined) return
@@ -2838,6 +2844,12 @@ const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', met
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
 const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean, x: number, z: number) => sound.thunder(d, evPan(x, z), d < 600, big), boom: (d: number, s: number, x: number, z: number) => sound.explosion(d, s, evPan(x, z)),
   impact: (x: number, z: number) => pilotsDodge(x, z),
+  // (In a party: a strike for you and a meteor coming down near you shown on the others' machines — absolute places.)
+  share: (kind: 'strike' | 'meteor', d: number[]) => {
+    if (!partyFree()) return
+    const a = kind === 'strike' ? [d[0] - worldShift.x, d[1] - worldShift.y] : [d[0] - worldShift.x, d[1], d[2] - worldShift.y, ...d.slice(3)]
+    party!.sendEvent({ k: 'evx', kind, idx: wevents.clockIndex, d: a.map((v) => Math.round(v * 100) / 100) })
+  },
   amb: (r: number, h: number) => { sound.eventAmb(r, h); sound.dust(wevents.inDust) }, whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
@@ -11904,7 +11916,7 @@ if (party) {
   const onEvent = (_from: string, ev: unknown) => {
     if (dormant || retired || !woken) return
     { const c = ev as { k?: string; id?: string; i?: number }; if (c.k === 'chat' && c.id && c.i !== undefined) { chatShow(c.id, c.i); return } }
-    { const c = ev as { k?: string }; if (c.k === 'pilot') { pilotHeard(ev as Parameters<typeof pilotHeard>[0]); return } if (c.k === 'chasers') { chasersHeard(ev as Parameters<typeof chasersHeard>[0]); return } if (c.k === 'scav') { scavHeard(ev as Parameters<typeof scavHeard>[0]); return } }
+    { const c = ev as { k?: string }; if (c.k === 'pilot') { pilotHeard(ev as Parameters<typeof pilotHeard>[0]); return } if (c.k === 'chasers') { chasersHeard(ev as Parameters<typeof chasersHeard>[0]); return } if (c.k === 'scav') { scavHeard(ev as Parameters<typeof scavHeard>[0]); return } if (c.k === 'evx') { evxHeard(ev as Parameters<typeof evxHeard>[0]); return } }
     pvpEvent(ev as Parameters<typeof pvpEvent>[0])
     const e = ev as { k?: string; race?: number; slot?: number; a?: [number, boolean, number, number, number, number, number]; hf?: number }
     if (!net || dormant || retired || !woken || e.k !== 'crash' || e.race !== net.race || !e.a) return
@@ -11991,6 +12003,8 @@ const g = {
   get scavNames() { return pmoment.filter((x) => x.q.crew === 'scavenger').map((x) => `${x.q.name}#${x.q.paint.number}`) },
   /** Tests: a big wreck's scavengers summoned at you (as a big crash would). */
   scavHere: () => { const me = freeMe(); scavengersAt(me.x, me.z) },
+  /** Tests (party): the event's scheduled strikes/bombs so far (number, next moment) — equal on every machine. */
+  get evSched() { const w = wevents as unknown as { sN: number; nextS: number; bN: number; nextB: number }; return { idx: wevents.clockIndex, kind: wevents.kind, age: +wevents.age.toFixed(2), sN: w.sN, nextS: +w.nextS.toFixed(3), bN: w.bN, nextB: +w.nextB.toFixed(3) } },
   get chaserNames() { return pmoment.filter((x) => x.q.crew === 'chaser').map((x) => `${x.q.name}#${x.q.paint.number}`) },
   get mySlot() { return net?.mySlot ?? -1 },
   /** Tests (party): the nearest regular pilot into chase or escort of you, as a bump or a wave would (and told to the party). */
@@ -11999,6 +12013,10 @@ const g = {
   /** Tests: you to (x, z) in FREE ROAM, on the ground or flying as you are. */
   freeTo: (x: number, z: number, h = 0, mach = 3) => { if (freeAir) { flight.pos.set(x, flight.pos.y, z); flight.prev.copy(flight.pos) } else player.reset(x, z, h, mach) },
   /** Tests: a living-world event now, `dist` m ahead of where the camera looks. */
+  /** Tests (party): an event forced at an absolute place (world minus shift) — the same on every machine. */
+  eventForceAt: (kind: import('./events').EventKind, ax: number, az: number) => { wevents.force(kind, new THREE.Vector3(ax + worldShift.x, 0, az + worldShift.y), 0, 0) },
+  get impLog() { return wevents.impLog.map(([k, x, z]) => [k, Math.round(x - worldShift.x), Math.round(z - worldShift.y)]) },
+  get meAbs() { const p = freeMe(); return [p.x - worldShift.x, p.z - worldShift.y] },
   eventForce: (kind: import('./events').EventKind, dist = 6000) => { camera.getWorldDirection(tmp3); wevents.force(kind, freeAir ? flight.pos : player.pos, dist, Math.atan2(tmp3.x, tmp3.z)) },
   get eventNext() { return wevents.next(pilotClock()) },
   get eventState() { return { kind: wevents.kind, x: Math.round(wevents.x), z: Math.round(wevents.z), age: wevents.age } },
