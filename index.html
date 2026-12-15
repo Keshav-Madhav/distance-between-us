@@ -200,6 +200,15 @@
   #dare button:hover, #dash button:hover { background: rgba(255, 255, 255, 0.18); }
   #dare button kbd, #dash button kbd { font: inherit; opacity: 0.5; margin-left: 6px; }
   #dare button[data-d=race] { border-color: rgba(255, 179, 107, 0.6); color: #ffd7ae; }
+  /* Style runs' chain meter (FREE ROAM, src/style.ts): under the top, out of the way of the craft. */
+  #style { position: fixed; left: 50%; top: 17vh; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; color: #f2eee7; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.1em; z-index: 5; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
+  #style.hide { display: none; }
+  #style i { font-style: normal; color: rgba(242, 238, 231, 0.75); font-size: 11px; }
+  #style b { font-size: 22px; letter-spacing: 0.04em; }
+  #style em { font-style: normal; color: #ffb36b; font-size: 16px; }
+  #style .bar { width: 120px; height: 3px; background: rgba(255,255,255,0.18); border-radius: 2px; overflow: hidden; }
+  #style .bar span { display: block; height: 100%; background: #ffb36b; }
+  body.replay #style { display: none !important; }
   /* (A big wreck's wide shot: the race HUD steps aside for it, src/main.ts bigWreckCam.) */
   body.bigwreck #stand, body.bigwreck #gaps, body.bigwreck #race, body.bigwreck #mini, body.bigwreck #hull, body.bigwreck #mach, body.bigwreck #ctlhint, body.bigwreck #hints, body.bigwreck #tip, body.bigwreck #fl { visibility: hidden !important; }
   body.watching #stand, body.watching #gaps, body.watching #race, body.watching #mini, body.watching #hull, body.watching #mach, body.watching #ctlhint, body.watching #hints, body.watching #tip { visibility: hidden !important; }
@@ -1174,6 +1183,7 @@
   <canvas id="mini" width="440" height="700"></canvas>
   <div id="replaybar" class="hide"></div>
   <div id="dare" class="hide"></div>
+  <div id="style" class="hide"></div>
   <div id="dash" class="hide"></div>
   <div id="score"><div class="lab">SCORE</div><div class="num">0</div><div class="sub">0 DOWN · 0:00</div></div>
   <div id="pops"></div>

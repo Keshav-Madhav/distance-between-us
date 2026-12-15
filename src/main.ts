@@ -82,6 +82,7 @@ import { FlightHud } from './flighthud'
 import { BigWrecks, hugeOf } from './bigwreck'
 import { ReplayBuffer, ReplayCam } from './replay'
 import { PilotWorld, pilotAt, crewWord, type Pilot, type Where } from './pilots'
+import { StyleRun, type StyleEvent } from './style'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -5852,6 +5853,7 @@ function freeCrash(ground = false): void {
   flash('WRECKED')
   freeHull = 0
   freeWreckT = 3
+  styleEv.length = 0; style.wreck(styleEv); for (const e of styleEv) pop(`${e.name} · ${e.pts.toLocaleString('en')}`)
   // Into the ground hard enough: a crater where it hit (gone again after the respawn).
   const sp = Math.hypot(v.x, v.y, v.z)
   if (ground && sp > 350) addCrater(player.pos.x, player.pos.z, 10 + Math.min(4, sp / 600) * 5)
@@ -5937,8 +5939,37 @@ function freeRock(imp: number, at: THREE.Vector3, auto = false): void {
     shake(Math.min(0.9, 0.3 + imp / 2000))
   } else shake(Math.min(0.3, imp / 1200))
 }
+// ── style runs (src/style.ts): tricks in FREE ROAM, chained, banked; the best chain kept per world ──
+const style = new StyleRun('dbu-style-' + BIOME), styleEv: StyleEvent[] = [], styleUp = new THREE.Vector3(0, 1, 0)
+function styleStep(): void {
+  if (IN_SYSTEM || player.dead) return
+  const air = freeAir, c = air ? flight.pos : player.pos
+  let gap = Infinity
+  const n = world.near(c.x, c.z, c.y, 30, huntObs)
+  for (let i = 0; i < n; i++) { const o = huntObs[i]; gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z) - o.cr) }
+  styleEv.length = 0
+  style.step({ dt: STEP, air, agl: air ? flight.agl : player.agl, mach: air ? flight.mach : player.mach, vy: air ? flight.vel.y : player.vel.y, fwd: air ? flight.fwd : player.fwd, up: air ? flight.up : styleUp, hop: !air && player.airborne, hopT: player.airTime, rockGap: gap }, styleEv)
+  for (const e of styleEv) {
+    if (e.kind === 'trick') pop(`${e.name} +${e.pts.toLocaleString('en')}`)
+    else if (e.kind === 'bank') { flash(`+${e.pts.toLocaleString('en')} STYLE`, 'sect'); pop(e.name) }
+    else pop(`${e.name} · ${e.pts.toLocaleString('en')}`)
+  }
+}
+/** The chain meter (FREE ROAM): its tricks, points × multiplier, the time left; and the session's and the best. */
+let styleShown = false
+function styleHud(): void {
+  const el = $('#style'), on = mode === 'free' && !IN_SYSTEM && (style.chain > 0 || style.total > 0)
+  if (on !== styleShown) { styleShown = on; el.classList.toggle('hide', !on) }
+  if (!on) return
+  const live = style.chain > 0
+  el.innerHTML = live
+    ? `<i>${style.recent.join(' · ')}</i><b>${Math.round(style.chain).toLocaleString('en')} <em>× ${style.mult.toFixed(1)}</em></b><span class="bar"><span style="width:${Math.round((style.left / 3) * 100)}%"></span></span>`
+    : `<i>STYLE ${style.total.toLocaleString('en')} · BEST ${style.best.toLocaleString('en')}</i>`
+}
+
 /** Each FREE ROAM step: healing, the safe point, the near misses. */
 function freeTick(): void {
+  styleStep()
   freeSinceHit += STEP
   freeGhost = Math.max(0, freeGhost - STEP)
   freeGrindCool -= STEP
@@ -5965,7 +5996,7 @@ function freeTick(): void {
   const nearRock = rockGap < 20
   if (freeCloseCool <= 0 && ((low && !freeLow) || (nearRock && !freeNearRock))) {
     freeCloseCool = 1.2
-    pop('CLOSE CALL')
+    // (Its words now style runs' — CLOSE CALL +points, SKIM: two pops for one moment read as a stutter.)
     sound.whoosh(1, nearRock ? (rockLat > 0 ? 0.9 : -0.9) : 0)
     shake(0.15); cam.punch += 2
   }
@@ -8266,7 +8297,7 @@ function frame(now: number): void {
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
   }
-  pilotsStep(realDt); dareStep(); dashStep(realDt); pilotsDraw(dt)
+  pilotsStep(realDt); dareStep(); dashStep(realDt); pilotsDraw(dt); styleHud()
   // (A rival's head: gone within ~400 m — the ship shows — and while it's a wreck.)
   if (heads) {
     heads.points.visible = mode === 'race'
@@ -11191,6 +11222,8 @@ const g = {
   },
   /** Tests: you to (x, z) in FREE ROAM, on the ground or flying as you are. */
   freeTo: (x: number, z: number, h = 0, mach = 3) => { if (freeAir) { flight.pos.set(x, flight.pos.y, z); flight.prev.copy(flight.pos) } else player.reset(x, z, h, mach) },
+  /** Tests: style runs' state. */
+  get styleState() { return { chain: Math.round(style.chain), tricks: style.tricks, mult: style.mult, total: style.total, best: style.best, recent: [...style.recent] } },
   /** Tests: the dare on offer and the dash on. */
   get dareState() { return { dare: dare.slot?.pilot?.name ?? null, dash: dash.slot?.pilot?.name ?? null, tx: dash.tx || dare.tx, tz: dash.tz || dare.tz, mem: pmem } },
   /** Tests: every pilot of the cells round you — out or not, how far. */
