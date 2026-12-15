@@ -1893,6 +1893,12 @@ const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), f
 let fhud: FlightHud | null = null
 let crashBreak = 0
 const rivalVoices: import('./audio').RivalVoice[] = []
+/** The voices' objects, refilled each frame (an object per rival or pilot per frame was garbage). */
+const rvPool: import('./audio').RivalVoice[] = []
+function pushVoice(dist: number, closing: number, pan: number, mach: number): void {
+  const i = rivalVoices.length, v = rvPool[i] ?? (rvPool[i] = { dist: 0, closing: 0, pan: 0, mach: 0 })
+  v.dist = dist; v.closing = closing; v.pan = pan; v.mach = mach; rivalVoices.push(v)
+}
 const camRight = new THREE.Vector3()
 const passSide = new Map<object, number>()
 let whooshCool = 0
@@ -9804,7 +9810,7 @@ function frame(now: number): void {
       if (dist > 900) continue
       tmp.multiplyScalar(1 / (dist || 1))
       const closing = -((s.p.vel.x - mvv.x) * tmp.x + (s.p.vel.z - mvv.z) * tmp.z)
-      rivalVoices.push({ dist, closing, pan: tmp.dot(camRight), mach: s.p.speed / MACH })
+      pushVoice(dist, closing, tmp.dot(camRight), s.p.speed / MACH)
     }
     rivalVoices.sort((a, b) => a.dist - b.dist)
   }
@@ -9817,7 +9823,7 @@ function frame(now: number): void {
       if (dist > 900) continue
       tmp.multiplyScalar(1 / (dist || 1))
       const closing = -((r.p.vel.x - player.vel.x) * tmp.x + (r.p.vel.z - player.vel.z) * tmp.z)
-      rivalVoices.push({ dist, closing, pan: tmp.dot(camRight), mach: r.p.mach })
+      pushVoice(dist, closing, tmp.dot(camRight), r.p.mach)
     }
     rivalVoices.sort((a, b) => a.dist - b.dist)
     // Passing things: a whoosh as a spire or a rival goes by.
