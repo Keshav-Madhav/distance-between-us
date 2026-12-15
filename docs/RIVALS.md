@@ -80,5 +80,6 @@ dares, memory, the PILOTS card, storm chasers, scavengers, wardens).
   meet is called off on pause or when the tab hides (pilots run on the wall clock).
 - Memory: `dbu-pilots` keyed `<world>:<cell id>` (pilots of the moment are not remembered); `dbu-trophies` for the
   Legend.
-- Known limits: in a LAN party, pilots and events are per machine (each machine's wall clock and its own player's
-  position). Moving them onto the party clock and a shared anchor is the next step for party play.
+- Party: pilots run on the host's clock (`party.at()`), so every machine has the same pilots in the same places (tested
+  0 m apart); events are placed from a shared 30 km grid point. Still per machine: chases, escorts, the meet's run,
+  bumps, dares, storm chasers and scavengers.
