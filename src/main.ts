@@ -1769,6 +1769,10 @@ if (rain) { rain.mesh.layers.set(7); camera.layers.enable(7) }
 const STORM_NONE = new Float64Array(6).fill(-1), stormLanded: boolean[] = []
 const stormSee = { clock: 0, cam: camera.position, px: 0, pz: 0, tx: 0, tz: 1 }
 const camPrev = new THREE.Vector3(), camVel = new THREE.Vector3()
+// Under an event's thunderstorm in the other worlds: the same rain at the lens (drawn only under it; streaks grow in
+// as you fly in and thin out as the storm passes).
+const evRain = rain ? null : new Rain(scene, 1000)
+if (evRain) { evRain.mesh.layers.set(7); camera.layers.enable(7); evRain.mesh.visible = false; evRain.setLen(9, 0.04); evRain.setBeam(0) }
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
 bootMark('sound')
 const input = new Input()
@@ -9605,8 +9609,19 @@ function frame(now: number): void {
     fxWarmed = true
     const vis: [THREE.Object3D, boolean][] = []
     for (const g of [wevents.group, wakeFx.group]) g.traverse((o) => { vis.push([o, o.visible]); o.visible = true })
-    try { renderer.compile(wevents.group, camera, scene); renderer.compile(wakeFx.group, camera, scene) } catch { /* older three: drawn on first use */ }
+    if (evRain) vis.push([evRain.mesh, evRain.mesh.visible]), (evRain.mesh.visible = true)
+    try { renderer.compile(wevents.group, camera, scene); renderer.compile(wakeFx.group, camera, scene); if (evRain) renderer.compile(evRain.mesh, camera, scene) } catch { /* older three: drawn on first use */ }
     for (const [o, v] of vis) o.visible = v
+  }
+  if (evRain) {
+    const ek = wevents.kind === 'lightning' && mode === 'free' && !IN_SYSTEM ? (1 - THREE.MathUtils.smoothstep(wevents.edgeDist(camera.position.x, camera.position.z), 0, 1500)) * Math.min(1, wevents.age / 12, (wevents.dur - wevents.age) / 12) : 0
+    evRain.mesh.visible = ek > 0.01
+    if (evRain.mesh.visible) {
+      evRain.setCount(Math.round((tier === 'low' ? 400 : tier === 'medium' ? 700 : 1000) * ek)); evRain.setBase(0.03 * ek)
+      camVel.copy(camera.position).sub(camPrev).divideScalar(Math.max(1e-3, realDt)); if (camVel.lengthSq() > 5000 * 5000) camVel.set(0, 0, 0)
+      evRain.update(camera.position, camVel, time)
+    }
+    camPrev.copy(camera.position)
   }
   wakeStep()
   trails.update()
