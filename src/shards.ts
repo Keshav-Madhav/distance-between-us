@@ -28,7 +28,9 @@ export class Shards {
     this.gem = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color, toneMapped: false }), N)
     const bg = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true)
     bg.translate(0, 0.5, 0)
-    this.beam = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), N)
+    this.beam = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, forceSinglePass: true }), N)
+    // (forceSinglePass: three draws a transparent two-sided material twice, back faces then front, re-checking its
+    //  program each time — every frame in FREE ROAM. Additive and not writing depth, the order changes nothing.)
     for (const m of [this.gem, this.beam]) { m.frustumCulled = false; this.group.add(m) }
     this.group.visible = false
     try { this.total = +(localStorage.getItem('dbu-shards') ?? 0) || 0 } catch { /* blocked */ }

@@ -4075,6 +4075,19 @@ export class World {
   }
   private spireGeo: THREE.BufferGeometry | null = null
   mesaMat: THREE.Material | null = null
+  /** The landforms' material, made the same way each time: a twin of mesaMat for plain meshes (the gorge's walls) —
+   *  one material drawn on both instanced and plain meshes swaps its program twice every frame (three re-derives and
+   *  re-keys it each swap). The twin shares the compiled programs (same key), so nothing new compiles. */
+  static landformMat(): THREE.MeshStandardMaterial {
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, flatShading: true })
+    if (BIOME === 'ice') { m.roughness = 0.3; patchStandard(m, { ice: true, shadow: true, detail: true }) }
+    else if (BIOME === 'lava') { m.roughness = 0.85; patchStandard(m, { lava: true, shadow: true, detail: true }) }
+    else if (BIOME === 'forest' || BIOME === 'jungle') { m.roughness = 0.8; m.flatShading = true; patchStandard(m, { forest: true, aur: AUR_T, shadow: true, detail: true }) }
+    else patchStandard(m, { strata: true, shadow: true, detail: true })
+    return m
+  }
+  /** A twin of mesaMat (patched the same, lod dither included) for plain meshes. */
+  mesaTwin(): THREE.Material { const m = World.landformMat(); patchLodDither(m); return m }
   readonly sunLight: THREE.DirectionalLight
   /** The far ring for the gorge's land (on only with it). */
   private farLand: THREE.Mesh | null = null
@@ -4214,12 +4227,8 @@ export class World {
     if (this.cityTrain) this.group.add(this.cityTrain.group)
     if (this.city) { this.group.add(this.city.group); this.hills.visible = false; this.pebbles.visible = false }
 
-    const mesaMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, flatShading: true })
+    const mesaMat = World.landformMat()
     const ICE = BIOME === 'ice', LAVA = BIOME === 'lava', FOREST = BIOME === 'forest' || BIOME === 'jungle', JUNGLE = BIOME === 'jungle'
-    if (ICE) { mesaMat.roughness = 0.3; patchStandard(mesaMat, { ice: true, shadow: true, detail: true }) }
-    else if (LAVA) { mesaMat.roughness = 0.85; patchStandard(mesaMat, { lava: true, shadow: true, detail: true }) }
-    else if (FOREST) { mesaMat.roughness = 0.8; mesaMat.flatShading = true; patchStandard(mesaMat, { forest: true, aur: AUR_T, shadow: true, detail: true }) }
-    else patchStandard(mesaMat, { strata: true, shadow: true, detail: true })
     const spikeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0, flatShading: true })
     patchStandard(spikeMat, { ice: true, spike: true, aur: AUR_T, shadow: true, detail: true })
     this.spikeMat = spikeMat

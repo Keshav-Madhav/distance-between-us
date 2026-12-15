@@ -772,7 +772,11 @@ await world.populate(breathe)
 // light, the only one, added on the first frame made every lit program compiled at boot stale (a 100 ms hitch mid-race
 // as the hidden ones met it).
 // LOST CITY's ruins (src/lostcity.ts): the city laid out from the course, drawn and solid from boot (before the compile).
-if (LOSTC && world.mesaMat) new RuinsView(scene, world.mesaMat, ruins, (x, z) => groundH(x, z))
+// (On a twin of the landforms' material: the ruins are plain meshes, the landforms instanced — one material on both swapped
+//  its program at every switch, dozens of times a frame as the draws interleave by depth. World.mesaTwin.)
+let ruinsMat: THREE.Material | null = null
+const ruinsMatOf = (): THREE.Material => (ruinsMat ??= world.mesaTwin())
+if (LOSTC && world.mesaMat) new RuinsView(scene, ruinsMatOf(), ruins, (x, z) => groundH(x, z))
 const ruinClr = LOSTC ? new RuinClearings(ruins, MOUND_U.uClr.value) : null
 if (LOSTC) world.ruinsNear = (x, z, y, range, out, n) => ruinsNear(ruins, x, z, y, range, out, n)
 // LOST CITY in MONSOON's open world (docs/FREE-PLACES.md): its ruins at LC_AT, laid from a stand-in of its line (openLine:
@@ -785,7 +789,7 @@ const lcFreeBuild = (): void => {
   const was = LCR.on
   LCR.on = true
   const rs = layoutRuins(openLine(LOST_CITY), LOST_CITY.seed, LC_AT)
-  const view = new RuinsView(scene, world.mesaMat, rs, (x, z) => groundH(x, z))
+  const view = new RuinsView(scene, ruinsMatOf(), rs, (x, z) => groundH(x, z))
   LCR.on = was
   lcFree = { rs, view, clr: new RuinClearings(rs, MOUND_U.uClr.value) }
 }
@@ -1113,7 +1117,7 @@ function gorgeWall(base: number, glow: [number, number, number], emissive = 0x00
 }
 // (The basalt with a little light of its own — the lava's glow bouncing about the gorge: faces turned from
 // the sun were pure black.)
-const wallMat = !canyon ? null : canyon.style === 'ice' ? gorgeWall(0x5b86b8, [0.3, 0.7, 1.4], 0x0a1c33) : canyon.style === 'lava' ? gorgeWall(0x3c3029, [4.5, 1.4, 0.25], 0x3a281e) : world.mesaMat!
+const wallMat = !canyon ? null : canyon.style === 'ice' ? gorgeWall(0x5b86b8, [0.3, 0.7, 1.4], 0x0a1c33) : canyon.style === 'lava' ? gorgeWall(0x3c3029, [4.5, 1.4, 0.25], 0x3a281e) : world.mesaTwin()
 // CANYON RUN's gentlest wall faces in its strata, smooth-shaded (the world's landforms are faceted: across
 // km of ground, facets read as card).
 function smoothTop(): THREE.Material {
