@@ -2362,7 +2362,8 @@ function pilotsStep(dt: number): void {
     // Its height: on the ground (riding the landforms as you do), or over it — over the highest ground just ahead.
     // (First placed: from the ground up, as you ride — asked from up high, the surface was the top of a mesa, 800 m up.)
     let gy = world.surfaceAt(x, z, Number.isFinite(s.y) ? s.y + 5 : groundH(x, z) + 30)
-    if (q.air) for (const k of [300, 900]) gy = Math.max(gy, world.surfaceAt(x + hx * k, z + hz * k, 1e9))
+    // (Two looks ahead, 300 and 900 m — an indexed loop: a literal and its iterator per flying pilot per frame was garbage.)
+    if (q.air) for (let k = 300; k <= 900; k += 600) gy = Math.max(gy, world.surfaceAt(x + hx * k, z + hz * k, 1e9))
     // (With you: at your height — a scout "beside you" stayed 2 km up.)
     const ty = s.mode === 'escort' && s.w > 0.3 ? Math.max(gy + 2, me.y + (gy + q.agl - me.y) * (1 - s.w)) : gy + q.agl, py = Number.isFinite(s.y) ? s.y : ty
     s.y = q.air ? py + (ty - py) * (1 - Math.exp(-dt * 1.5)) : Math.max(gy + 1.2, py + (ty - py) * (1 - Math.exp(-dt * 12)))
