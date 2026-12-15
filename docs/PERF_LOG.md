@@ -823,3 +823,17 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   the title; the wreck's smoke shares the puff program).
 - Lesson: in-scene ablations on a loaded machine swing ±10–20 ms; for a shader change, a deterministic draw-alone
   microbenchmark built into both builds (old worktree + the same hook) is what settles it.
+
+## 2026-12-15 (evening) — the feel pass: what the new touches cost
+- Event draw cost on LOW, old (63f6016, start of the pass) vs new build, SwiftShader 960×540, meshes off/on ×5, medians:
+  aurora 4.2 ms (1.8%) → within noise; meteors 4.2 (2.4%) → within noise; lightning 7.0 (1.8%) → 6.4 (1.6%). LOW now
+  draws 3/5 aurora curtains, 5/8 rain shafts, ~60% of the meteors.
+- Additive particles and the events' glows discard the quad's corners and their invisible pixels (exact, ~a fifth of
+  every quad's fill). Not timed alone: the particle pools sit outside the events' draw-alone hook.
+- Lens rain under event storms (Rain reused, 400–1000 streaks), pilots' engine voices, chatter, dodges: no frame over
+  16.8 ms on first appearance (M5, rAF gaps; the rain's program compiled in the early warm-up).
+- A race's JS: 1.8 ms median a frame, p95 2.4; nothing from the batch among the top functions. Free roam with pilots and
+  an event: 1.23 style recalcs (0.17 ms) and 0.67 layouts (0.07 ms) a frame. Pilot tags write their distance only when
+  the shown figure changes and measure their width only when their words do.
+- Trap: `__g.pilotGo` teleports you; in YAKOU that rebuilds the blocks around you (an 80–150 ms frame). Not a pilot
+  cost — traced, pilots make 0 blocks in 6 s of normal play.
