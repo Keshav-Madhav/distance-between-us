@@ -861,3 +861,11 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   edits): a flat ground saves 59.5 ms; fbmT 7.9, vnoise 5.0, applyFog 1.9, skyColor 1.5, sunShadow 1.3; ~40 ms in
   main's own texture reads and math. Lead — any cut changes the look, so it needs side-by-side frames per biome.
 - Tried, no gain: the sky drawn after the opaques with its depth at the far plane (early-Z): 139.9 vs 140.7 ms.
+- Forcing V8 to optimize `frame` (Chrome --js-flags --max-optimized-bytecode-size / --max-maglev-optimized-bytecode-size
+  raised: frame then Maglev-optimized) left frame JS unchanged (CPU ×4: 5.70 vs 5.60 / 6.10 ms) — splitting `frame` is
+  not worth it. No deopt loops (production build: no function deoptimized more than once in a race).
+- HIGH / MEDIUM: the sun shadow's depth override material swaps its instanced/plain programs ~7× a frame in a race
+  (~0.05 ms): inherent to one overrideMaterial for both kinds; left.
+- Ground-shader candidate: three per-pixel reads of a texture's 1×1 mean (texture2D(t, vec2(0.5), 20.0) for sand,
+  gravel, clay) → uniforms read back from the GPU once: 3.5–9.6 ms in a 136–170 ms frame on a loaded machine (control
+  ±3) — re-measure when calm before doing it.
