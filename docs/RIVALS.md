@@ -83,3 +83,10 @@ dares, memory, the PILOTS card, storm chasers, scavengers, wardens).
 - Party: pilots run on the host's clock (`party.at()`), so every machine has the same pilots in the same places (tested
   0 m apart); events are placed from a shared 30 km grid point. Still per machine: chases, escorts, the meet's run,
   bumps, dares, storm chasers and scavengers.
+- Living with them (later the same day): heard near — their engines take the race's three rival voices in FREE ROAM
+  (`rivalVoices`), a whoosh and a small camera nudge when one passes close and fast (`prevD`/`heard` per slot); they
+  talk now and then while you ride with them (`PILOT_CHAT`, one line per crew ~once a minute on the tag), react to
+  your big crash (`scavengersAt`) and to the result of a dash (`dashEnd`); an event's strike or landing within 600 m
+  makes them jink away and shout (`pilotsDodge`, from the events' `impact` hook); waved at, they waggle and toot
+  (`sound.toot`); bumped, they jink away. Their tags are kept fully on screen (measured width `tw` on each new label —
+  an escort's line ran half off the side) and write their distance only when the shown figure changes.

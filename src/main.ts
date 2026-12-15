@@ -2223,8 +2223,8 @@ interface PilotSlot {
   say: string; sayT: number
   /** Its distance from the camera last frame, and whether its pass has been heard (a flyby whoosh). */
   prevD: number; heard: boolean
-  /** The distance on its tag as last written. */
-  dtxt: string
+  /** The distance on its tag as last written; its width (px), measured when its words change. */
+  dtxt: string; tw: number
   /** Bumped: jinking away (s left, direction). */
   jinkT: number; jx: number; jz: number
   /** Seconds you've ridden near it; when it may next speak unprompted (pilot clock). */
@@ -2266,7 +2266,7 @@ function pilotPool(): void {
     // (A chip of its own — name, then distance, a bar in its colour: the race tags' coloured text was unreadable on the
     //  sand, and the distance was written into the arrow.)
     const tag = document.createElement('div'); tag.className = 'tag ptag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><b></b><i></i>'; $('#tags').appendChild(tag)
-    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '', jinkT: 0, jx: 0, jz: 0, nearT: 0, chatAt: 0 })
+    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '', tw: 0, jinkT: 0, jx: 0, jz: 0, nearT: 0, chatAt: 0 })
   }
 }
 // (Candidates pooled, not a tuple each a frame.)
@@ -2388,7 +2388,7 @@ function pilotsStep(dt: number): void {
       else if (!s.heard && cd > s.prevD && s.prevD < 110) {
         s.heard = true
         const rel = Math.hypot(mv.x - p.vel.x, mv.z - p.vel.z)
-        if (rel > 120) { camera.getWorldDirection(tmp3); const rx = s.p.pos.x - camera.position.x, rz = s.p.pos.z - camera.position.z, rl = Math.hypot(rx, rz) || 1; sound.whoosh(Math.min(1, rel / 900) * (1 - s.prevD / 140), (rx * -tmp3.z + rz * tmp3.x) / rl); shake(0.06 * Math.min(1, rel / 900)) }
+        if (rel > 120) { camera.getWorldDirection(tmp3); const rx = s.p.pos.x - camera.position.x, rz = s.p.pos.z - camera.position.z, rl = Math.hypot(rx, rz) || 1; sound.whoosh(Math.min(1, rel / 900) * (1 - s.prevD / 140), (rx * -tmp3.z + rz * tmp3.x) / rl); shake(0.06 * Math.min(1, rel / 900)); input.rumble(0.15, 0.45 * Math.min(1, rel / 900), 140) }
       }
       s.prevD = cd
       // Ridden alongside a while, it says something now and then (its crew's way of putting it).
@@ -2824,17 +2824,22 @@ function pilotsDraw(dt: number): void {
     // chaser behind you none either — the art critic); a chaser's tag in red.
     const keep = (s.mode === 'chase' || s.mode === 'escort') && !photo.on
     let onScr = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1
-    if (keep && !onScr) { let sx = proj.x, sy = proj.y; if (proj.z > 1) { sx = -sx; sy = -Math.abs(sy) - 0.5 } const k = Math.max(Math.abs(sx) / 0.9, Math.abs(sy) / 0.8, 1); proj.x = sx / k; proj.y = sy / k; onScr = true }
+    // (Off to a side: kept in the screen's middle band — at 10% from the top an escort's line sat on the event and pilots
+    //  chips.)
+    if (keep && !onScr) { let sx = proj.x, sy = proj.y; const behind = proj.z > 1; if (behind) { sx = -sx; sy = -Math.abs(sy) - 0.5 } const k = Math.max(Math.abs(sx) / 0.9, Math.abs(sy) / 0.8, 1); proj.x = sx / k; proj.y = behind ? sy / k : THREE.MathUtils.clamp(sy / k, -0.3, 0.3); onScr = true }
     const show = onScr && (keep || (d > 30 && d < 2200)) && !photo.on
     s.tag.style.display = show ? 'block' : 'none'
     s.tag.classList.toggle('hot', s.mode === 'chase')
     // Its state on its tag: after you, with you, waving, waiting at the meet — or its crew.
     const q = s.pilot, st = s.sayT > 0 ? `“${s.say}”` : s.mode === 'chase' ? 'AFTER YOU' : s.mode === 'escort' ? 'WITH YOU' : s.waveT > 0 ? 'WAVES' : s.mode !== 'run' && holding(q, pilotClock()) > 0 ? 'AT THE MEET' : crewWord(q.crew)
     const lbl = `${q.name} · ${st}`
-    if (show && lbl !== s.label) { s.label = lbl; (s.tag.firstChild as HTMLElement).textContent = lbl }
+    if (show && lbl !== s.label) { s.label = lbl; (s.tag.firstChild as HTMLElement).textContent = lbl; s.tw = s.tag.offsetWidth }
     // (Its distance written only when the shown figure changes — to 10 m, 0.1 km: a text write a frame per tag restyles
     //  the page every frame, the costly thing on Firefox.)
-    if (show) { const dt2 = d < 1000 ? `${Math.round(d / 10) * 10} M` : `${(d / 1000).toFixed(1)} KM`; if (dt2 !== s.dtxt) { s.dtxt = dt2; (s.tag.children[1] as HTMLElement).textContent = dt2 } moveTag(s.tag, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
+    if (show) { const dt2 = d < 1000 ? `${Math.round(d / 10) * 10} M` : `${(d / 1000).toFixed(1)} KM`; if (dt2 !== s.dtxt) { s.dtxt = dt2; (s.tag.children[1] as HTMLElement).textContent = dt2 }
+      // (All of it on screen: centred on an escort's edge point, a line it said ran half off the side.)
+      const hw = s.tw * 0.5 + 10
+      moveTag(s.tag, THREE.MathUtils.clamp((proj.x * 0.5 + 0.5) * innerWidth, hw, innerWidth - hw), (-proj.y * 0.5 + 0.5) * innerHeight) }
   }
 }
 

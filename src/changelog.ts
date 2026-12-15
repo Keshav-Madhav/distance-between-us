@@ -17,6 +17,9 @@ export const CHANGELOG: ChangeEntry[] = [
       'Living-world events: sandstorm fronts, eruptions, lightning storms, meteor showers and aurora storms happen somewhere in the world. A chip says what, which way and how long; MARK (M) puts a beam on it. Storm chasers race there; scavengers circle big wrecks.',
       'Style runs in FREE ROAM: skims, close calls, rolls, loops, inverted runs and big air chain into a multiplier up to \u00d78. Your best is kept per world.',
       'Your wake: low and fast, the grass lies flat behind you, a streak is pressed into the ground, birds go up ahead, and rivers throw a rooster tail.',
+      'Between events a quiet chip says what\u2019s next and when (NEXT \u00b7 SANDSTORM \u00b7 IN 3:00); a new one is announced as it starts, and a line marks the moment you\u2019re in it.',
+      'Under a storm it rains on you, every strike lighting the downpour; inside a sandstorm everything sounds muffled; thunder and blasts are heard from where they are.',
+      'Pilots are heard (their engines, a whoosh as one passes close), talk now and then as you ride together, react to your crashes and to strikes landing near them, waggle back when you wave and toot.',
     ],
   },
   {
