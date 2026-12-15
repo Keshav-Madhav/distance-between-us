@@ -62,7 +62,7 @@ export class BigWrecks {
   constructor(private fx: Fx, private dust: [number, number, number], private dustK = 1, private domeK = 1) {
     this.group.add(this.smokeP.mesh)
     // (Crisper billows, a harder turn from shade to light: soft, it was a smooth grey funnel.)
-    this.smokeP.look({ dark: new THREE.Color(0.026, 0.024, 0.022), lit: new THREE.Color(0.26, 0.24, 0.22), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.3, soft: 0.22, contrast: 0.2, near: 1.3 })
+    this.smokeP.look({ dark: new THREE.Color(0.022, 0.02, 0.019), lit: new THREE.Color(0.22, 0.2, 0.185), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.12, soft: 0.22, contrast: 0.2, near: 1.3 })
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
@@ -368,7 +368,9 @@ export class BigWrecks {
       const g = 1 - Math.exp(-p.age / 3.5), size = p.s0 + (p.s1 - p.s0) * g * (p.cap && p.age > 2 ? 1.3 : 1)
       const a = Math.min(1, p.age / 0.4) * Math.min(1, (p.life - p.age) / 5) * 0.9
       // (Fire-lit only at the column's foot: lit all the way up it was a pale cream pillar.)
-      this.smokeP.add(p.x, p.y, p.z, size, a, 0.65 + p.seed * 0.7, Math.max(0, 1.3 - p.age / 2.5) * Math.exp(-Math.max(0, p.y - this.last.y) / 90), p.seed)
+      // (Sooty black at the foot, greyer higher up: an even pale grey read as steam.)
+      const hk = Math.min(1, Math.max(0, p.y - this.last.y) / 700)
+      this.smokeP.add(p.x, p.y, p.z, size, a, (0.4 + 0.75 * hk) * (0.75 + p.seed * 0.5), Math.max(0, 1.3 - p.age / 2.5) * Math.exp(-Math.max(0, p.y - this.last.y) / 90), p.seed)
     }
     if (cam) this.smokeP.end(cam); else this.smokeP.hide()
   }

@@ -22,14 +22,14 @@ export class Puffs {
   // CPU side, before sorting: x y z size | alpha shade warm seed
   private P: Float32Array; private K: Float32Array; private n = 0
   private order: number[] = []; private dist: Float32Array
-  readonly u: { uDark: { value: THREE.Color }; uLit: { value: THREE.Color }; uWarm: { value: THREE.Color }; uFlash: { value: THREE.Vector4 }; uT: { value: number }; uFog: { value: number }; uSoft: { value: number }; uCon: { value: number }; uFloor: { value: number }; uNear: { value: number } }
+  readonly u: { uDark: { value: THREE.Color }; uLit: { value: THREE.Color }; uWarm: { value: THREE.Color }; uPuffFlash: { value: THREE.Vector4 }; uT: { value: number }; uFog: { value: number }; uSoft: { value: number }; uCon: { value: number }; uFloor: { value: number }; uNear: { value: number } }
   constructor(private max: number) {
     const g = new THREE.InstancedBufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
     this.A = new Float32Array(max * 4); this.B = new Float32Array(max * 4); this.P = new Float32Array(max * 4); this.K = new Float32Array(max * 4); this.dist = new Float32Array(max)
     this.aa = new THREE.InstancedBufferAttribute(this.A, 4).setUsage(THREE.DynamicDrawUsage); this.ba = new THREE.InstancedBufferAttribute(this.B, 4).setUsage(THREE.DynamicDrawUsage)
     g.setAttribute('aP', this.aa); g.setAttribute('aK', this.ba)
-    this.u = { uDark: { value: new THREE.Color() }, uLit: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uFlash: { value: new THREE.Vector4(0, -1e9, 0, 0) }, uT: { value: 0 }, uFog: { value: 0.4 }, uSoft: { value: 0.5 }, uCon: { value: 0.5 }, uFloor: { value: -1e9 }, uNear: { value: 1 } }
+    this.u = { uDark: { value: new THREE.Color() }, uLit: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uPuffFlash: { value: new THREE.Vector4(0, -1e9, 0, 0) }, uT: { value: 0 }, uFog: { value: 0.4 }, uSoft: { value: 0.5 }, uCon: { value: 0.5 }, uFloor: { value: -1e9 }, uNear: { value: 1 } }
     // (Perf, 2026-12-15: the world's fog per puff, not per pixel — applyFog is affine in the colour (col·A + B), so two
     //  calls at a corner give it exactly; and one lookup of the baked fbm texture for the noise, not 12 hashes. Both ran
     //  on every pixel of every overlapping puff.)
@@ -51,7 +51,7 @@ export class Puffs {
           vSunV = vec3(dot(cr, uSun), dot(cu, uSun), dot(cf, uSun)); vUpV = vec3(cr.y, cu.y, cf.y);
           mv.xy += position.xy * aP.w; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uDark, uLit, uWarm, uSun; uniform vec4 uFlash; uniform float uT, uFog, uSoft, uCon, uFloor; uniform sampler2D tNoise;
+        uniform vec3 uDark, uLit, uWarm, uSun; uniform vec4 uPuffFlash; uniform float uT, uFog, uSoft, uCon, uFloor; uniform sampler2D tNoise;
         varying vec2 vQ; varying vec4 vK; varying vec3 vW; varying vec3 vWp; varying float vNear; varying vec3 vFA; varying vec3 vFB;
         varying vec3 vSunV; varying vec3 vUpV;
         void main(){
@@ -65,7 +65,8 @@ export class Puffs {
           float a = (1.0 - smoothstep(e0, e1, r)) * vK.x * vNear;
           // Cut flat beneath (a storm's base: round puffs gave it a round bottom — a fair-weather cloud).
           // (A puff with warm < 0 hangs below it — the base's lobes and scud.)
-          if (vK.z > -0.5) a *= smoothstep(uFloor - 20.0, uFloor + 140.0, vWp.y + (n - 0.5) * 120.0);
+          // (Its line ragged by the noise ±300 m: an even cut stair-stepped across overlapping puffs — the critic.)
+          if (vK.z > -0.5) a *= smoothstep(uFloor - 80.0, uFloor + 260.0, vWp.y + (n - 0.5) * 600.0);
           if (a < 0.004) discard;
           // Shaded as a ball: its normal from where on the disc, into the world.
           vec3 nv = vec3(vQ, sqrt(max(0.0, 1.0 - r2)));
@@ -77,7 +78,7 @@ export class Puffs {
           // A glow from below (fire, lava): on the undersides.
           col += uWarm * max(vK.z, 0.0) * (0.55 + 0.45 * n) * clamp(0.6 - ny * 0.6, 0.0, 1.0);
           // A flash (lightning) lighting the nearby ones from inside.
-          col += vec3(0.85, 0.88, 1.0) * uFlash.w * exp(-distance(vW, uFlash.xyz) / 2600.0) * (0.4 + 0.6 * n);
+          col += vec3(0.85, 0.88, 1.0) * uPuffFlash.w * 2.0 * exp(-distance(vW, uPuffFlash.xyz) / 3500.0) * (0.4 + 0.6 * n);
           gl_FragColor = vec4(mix(col, vFA * col + vFB, uFog), a);
         }` })
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
