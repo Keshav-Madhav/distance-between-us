@@ -83,6 +83,7 @@ import { BigWrecks, hugeOf } from './bigwreck'
 import { ReplayBuffer, ReplayCam } from './replay'
 import { PilotWorld, pilotAt, crewWord, type Pilot, type Where } from './pilots'
 import { StyleRun, type StyleEvent } from './style'
+import { WorldEvents, EVENT_WORD } from './events'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -1379,6 +1380,9 @@ const shock = new Shock()
 scene.add(shock.group)
 const bigWrecks = new BigWrecks(fx, DUST, BIOME === 'city' ? 0 : 1, BIOME === 'city' ? 0.35 : 1)
 scene.add(bigWrecks.group)
+// Living-world events (src/events.ts): in FREE ROAM, one at a time, by the wall clock.
+const wevents = new WorldEvents(BIOME, fx, bigWrecks, DUST)
+scene.add(wevents.group)
 const wreckage = new Debris(env)
 scene.add(wreckage.mesh)
 wreckage.onSmoke = (x, y, z, vx, vz) => {
@@ -2341,6 +2345,35 @@ function dashEnd(won: boolean | null): void {
 }
 $('#dare').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.blur(); if (b.dataset.d === 'race') dareTake(); else { if (dare.slot?.pilot) dare.cool.set(dare.slot.pilot.id, performance.now() + 300000); dareOff() } })
 $('#dash').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.d === 'quit') { b.blur(); dashEnd(false) } })
+
+// ── living-world events: the event on, its chip (what, how far, which way, how long), its beam when marked ──
+const eventBeam = (() => {
+  const g = new THREE.CylinderGeometry(60, 60, 9000, 24, 1, true); g.translate(0, 4500, 0)
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uT: { value: 0 } },
+    vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float uT; varying float vY; void main(){ float a = (1.0 - vY) * (0.5 + 0.5 * sin(uT * 2.0 + vY * 30.0)); gl_FragColor = vec4(vec3(1.0, 0.85, 0.5) * a * 1.4, a); }' })
+  const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh)
+  return { mesh, mat }
+})()
+let eventShown = ''
+const evCtx = { dt: 0, cam: camera.position, me: player.pos, ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0) }
+function eventsStep(dt: number): void {
+  const on = mode === 'free' && !IN_SYSTEM && !replayOn
+  if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
+  evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos
+  wevents.update(Date.now() / 1000, evCtx)
+  const k = wevents.kind
+  if (!k) { eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
+  const me = evCtx.me, dx = wevents.x - me.x, dz = wevents.z - me.z, d = Math.hypot(dx, dz)
+  // Which way, against where the camera looks.
+  camera.getWorldDirection(tmp3); const rel = Math.atan2(dx, dz) - Math.atan2(tmp3.x, tmp3.z)
+  const left = Math.max(0, wevents.dur - wevents.age), mm = Math.floor(left / 60), ss = Math.floor(left % 60)
+  const html = `<b>${EVENT_WORD[k]}</b><span class="arr" style="transform:rotate(${(-rel * 180 / Math.PI).toFixed(0)}deg)">▲</span><span>${d < 1000 ? Math.round(d) + ' M' : (d / 1000).toFixed(1) + ' KM'}</span><i>${mm}:${String(ss).padStart(2, '0')}</i><button data-e="mark">${wevents.marked ? 'UNMARK' : 'MARK'}<kbd>M</kbd></button>`
+  if (html !== eventShown) { eventShown = html; const el = $('#event'); el.innerHTML = html; el.classList.remove('hide') }
+  eventBeam.mesh.visible = wevents.marked && d > 1500
+  if (eventBeam.mesh.visible) { eventBeam.mesh.position.set(wevents.x, groundH(wevents.x, wevents.z) - 60, wevents.z); eventBeam.mat.uniforms.uT.value += dt }
+}
+$('#event').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.e === 'mark') { b.blur(); wevents.marked = !wevents.marked; eventShown = '' } })
 
 /** Drawn with the field: each held pilot's craft, and its tag within ~2 km. */
 function pilotsDraw(dt: number): void {
@@ -7288,6 +7321,7 @@ function rebase(): void {
   for (const f of fires) { f.x += dx; f.z += dz }
   shock.shift(dx, dz)
   bigWrecks.shift(dx, dz)
+  wevents.shift(dx, dz)
   for (const q of wakePts) { q.x += dx; q.z += dz }
   freeSafe.x += dx; freeSafe.z += dz
   for (const v of visuals.values()) { for (const t of [...v.trail, ...v.vapour]) t.shift(dx, dz); v.lastDust.x += dx; v.lastDust.z += dz; if (v.rep) { v.rep.pos.x += dx; v.rep.pos.z += dz } }
@@ -8297,7 +8331,7 @@ function frame(now: number): void {
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
   }
-  pilotsStep(realDt); dareStep(); dashStep(realDt); pilotsDraw(dt); styleHud()
+  pilotsStep(realDt); dareStep(); dashStep(realDt); pilotsDraw(dt); styleHud(); eventsStep(dt)
   // (A rival's head: gone within ~400 m — the ship shows — and while it's a wreck.)
   if (heads) {
     heads.points.visible = mode === 'race'
@@ -10246,6 +10280,7 @@ addEventListener('keydown', (e) => {
   // (A pilot's dare: Y to race, N to let it go; N in a dash gives it up.)
   if (dare.slot && !paused) { if (e.code === 'KeyY') { dareTake(); return } if (e.code === 'KeyN') { if (dare.slot.pilot) dare.cool.set(dare.slot.pilot.id, performance.now() + 300000); dareOff(); return } }
   if (dash.slot && e.code === 'KeyN' && !paused) { dashEnd(false); return }
+  if (e.code === 'KeyM' && mode === 'free' && wevents.kind && !paused) { wevents.marked = !wevents.marked; eventShown = ''; return }
   // LAN party quick chat: 1–4 in play or in the lobby.
   if (party?.lobby && /^Digit[1-4]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) { netChat(+e.code.slice(5) - 1); return }
   if (e.code === 'Tab' && watchTarget()) { e.preventDefault(); watchIdx++; return }
@@ -11222,6 +11257,9 @@ const g = {
   },
   /** Tests: you to (x, z) in FREE ROAM, on the ground or flying as you are. */
   freeTo: (x: number, z: number, h = 0, mach = 3) => { if (freeAir) { flight.pos.set(x, flight.pos.y, z); flight.prev.copy(flight.pos) } else player.reset(x, z, h, mach) },
+  /** Tests: a living-world event now, `dist` m ahead of where the camera looks. */
+  eventForce: (kind: import('./events').EventKind, dist = 6000) => { camera.getWorldDirection(tmp3); wevents.force(kind, freeAir ? flight.pos : player.pos, dist, Math.atan2(tmp3.x, tmp3.z)) },
+  get eventState() { return { kind: wevents.kind, x: Math.round(wevents.x), z: Math.round(wevents.z), age: wevents.age } },
   /** Tests: style runs' state. */
   get styleState() { return { chain: Math.round(style.chain), tricks: style.tricks, mult: style.mult, total: style.total, best: style.best, recent: [...style.recent] } },
   /** Tests: the dare on offer and the dash on. */

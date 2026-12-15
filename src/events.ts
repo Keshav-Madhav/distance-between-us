@@ -1,0 +1,496 @@
+// Living-world events (free roam): things happen in a world whether or not you go and see — a sandstorm front rolling
+// across RED MESA, a meteor shower anywhere, a lightning storm over VERDANT and MONSOON, an eruption in CINDER, an
+// aurora storm over POLAR SHELF. One at a time, on the wall clock (a few minutes of every seven), somewhere 14–26 km off;
+// a chip says what and how far (src/main.ts eventsStep). From the user's fun slate (2026-12-14).
+//
+// Seen from kilometres off, so drawn as meshes of their own — the particle pools fade with distance (smoke into the
+// fog, glow into the haze), and a first cut built from them showed nothing past ~3 km. Each takes the world's haze only
+// in part (FOG_K), so it sits in the air without vanishing into it. Particles are kept for up close.
+import * as THREE from 'three'
+import { type Fx, resetE } from './particles'
+import type { BigWrecks } from './bigwreck'
+import { SKY_GLSL, WORLD_FADE, type Biome } from './terrain'
+
+export type EventKind = 'sandstorm' | 'meteors' | 'lightning' | 'eruption' | 'aurora'
+const KINDS: Record<Biome, EventKind[]> = {
+  desert: ['sandstorm', 'meteors'], ice: ['aurora', 'meteors'], lava: ['eruption', 'meteors'], forest: ['lightning', 'meteors'],
+  jungle: ['lightning', 'lightning', 'meteors'], city: ['meteors'], space: [],
+}
+export const EVENT_WORD: Record<EventKind, string> = { sandstorm: 'SANDSTORM', meteors: 'METEOR SHOWER', lightning: 'LIGHTNING STORM', eruption: 'ERUPTION', aurora: 'AURORA STORM' }
+const PERIOD = 420, LEN = 170
+/** How much of the world's haze an event takes (0–1). */
+const FOG_K = '0.45'
+
+export interface EventCtx {
+  dt: number
+  cam: THREE.Vector3
+  /** You (where the events are placed from, and what they can hit). */
+  me: THREE.Vector3
+  ground: (x: number, z: number) => number
+  /** A strike or a bomb near you: how hard (0–1). */
+  hurt: (k: number) => void
+  thunder: (dist: number, big: boolean) => void
+  boom: (dist: number, size: number) => void
+}
+
+const hashI = (n: number) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296 }
+
+const NOISE = /* glsl */ `float evH(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float evN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(evH(i), evH(i + vec2(1.0, 0.0)), f.x), mix(evH(i + vec2(0.0, 1.0)), evH(i + vec2(1.0, 1.0)), f.x), f.y); }
+float evF(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * evN(p); p *= 2.03; a *= 0.5; } return s; }`
+/** Fragment header: the sky's fog (in part), the noise. Needs varying vW (world position). */
+const FRAG_HEAD = /* glsl */ `${SKY_GLSL}
+${NOISE}
+varying vec3 vW;
+vec3 evFog(vec3 c) { return mix(c, applyFog(c, vW), ${FOG_K}); }
+float evHaze() { float d = length(vW - cameraPosition) * 0.00002; return exp(-d * d); }`
+/** A plane turned about the vertical to face the camera, standing on uBase, uSize wide × tall (geometry x −0.5…0.5, y 0…1). */
+const BILLBOARD_VS = /* glsl */ `uniform vec3 uBase; uniform vec2 uSize; varying vec2 vUv; varying vec3 vW;
+void main(){ vUv = uv; vec2 d = cameraPosition.xz - uBase.xz; d = length(d) > 1.0 ? normalize(d) : vec2(0.0, 1.0);
+  vec3 w = uBase + vec3(d.y, 0.0, -d.x) * position.x * uSize.x + vec3(0.0, position.y * uSize.y, 0.0); vW = w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`
+const WORLD_VS = /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
+
+type V3 = THREE.Vector3
+/** Ribbons: strips of points, each laid square to the camera and to its own way, a width and a colour (rgba) per
+ *  point — rebuilt each frame (a few hundred points). Soft across their width. */
+class Ribbons {
+  readonly mesh: THREE.Mesh
+  private P: Float32Array; private C: Float32Array; private I: Uint32Array
+  private pa: THREE.BufferAttribute; private ca: THREE.BufferAttribute; private ia: THREE.BufferAttribute
+  private v = 0; private i = 0
+  private t = new THREE.Vector3(); private s = new THREE.Vector3(); private w = new THREE.Vector3()
+  private a = new THREE.Vector3(); private b = new THREE.Vector3(); private q = new THREE.Vector3()
+  private col: [number, number, number, number] = [0, 0, 0, 0]
+  constructor(private max: number, additive: boolean) {
+    const g = new THREE.BufferGeometry()
+    this.P = new Float32Array(max * 2 * 3); this.C = new Float32Array(max * 2 * 4); this.I = new Uint32Array(max * 6)
+    const S = new Float32Array(max * 2); for (let k = 0; k < max * 2; k++) S[k] = k & 1 ? 1 : -1
+    this.pa = new THREE.BufferAttribute(this.P, 3).setUsage(THREE.DynamicDrawUsage)
+    this.ca = new THREE.BufferAttribute(this.C, 4).setUsage(THREE.DynamicDrawUsage)
+    this.ia = new THREE.BufferAttribute(this.I, 1).setUsage(THREE.DynamicDrawUsage)
+    g.setAttribute('position', this.pa); g.setAttribute('aCol', this.ca); g.setAttribute('aSide', new THREE.BufferAttribute(S, 1)); g.setIndex(this.ia)
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: { ...WORLD_FADE },
+      vertexShader: 'attribute vec4 aCol; attribute float aSide; varying vec4 vCol; varying float vS; varying vec3 vW; void main(){ vCol = aCol; vS = aSide; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `${FRAG_HEAD}
+        varying vec4 vCol; varying float vS;
+        void main(){ float e = 1.0 - vS * vS; ${additive ? 'float a = vCol.a * e * evHaze(); gl_FragColor = vec4(vCol.rgb * a, a);' : 'gl_FragColor = vec4(evFog(vCol.rgb), vCol.a * e);'} }` })
+    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
+  }
+  begin(): void { this.v = 0; this.i = 0 }
+  /** A strip of n points read from a flat xyz array; half-width and colour per point (col writes into the array given). */
+  strip(n: number, cam: V3, A: Float32Array, wid: (k: number, d: number) => number, col: (k: number, out: [number, number, number, number]) => void): void {
+    if (n < 2 || this.v + n > this.max) return
+    const base = this.v, P = this.P, C = this.C, a = this.a, b = this.b, q = this.q, c = this.col
+    for (let k = 0; k < n; k++) {
+      const k0 = Math.max(0, k - 1) * 3, k1 = Math.min(n - 1, k + 1) * 3
+      q.set(A[k * 3], A[k * 3 + 1], A[k * 3 + 2]); a.set(A[k0], A[k0 + 1], A[k0 + 2]); b.set(A[k1], A[k1 + 1], A[k1 + 2])
+      this.t.subVectors(b, a); this.w.subVectors(cam, q)
+      const d = this.w.length()
+      this.s.crossVectors(this.t, this.w); const sl = this.s.length()
+      if (sl < 1e-6) this.s.set(1, 0, 0); else this.s.multiplyScalar(1 / sl)
+      const h = wid(k, d), o = (base + k) * 6
+      P[o] = q.x - this.s.x * h; P[o + 1] = q.y - this.s.y * h; P[o + 2] = q.z - this.s.z * h
+      P[o + 3] = q.x + this.s.x * h; P[o + 4] = q.y + this.s.y * h; P[o + 5] = q.z + this.s.z * h
+      col(k, c); const oc = (base + k) * 8
+      C[oc] = C[oc + 4] = c[0]; C[oc + 1] = C[oc + 5] = c[1]; C[oc + 2] = C[oc + 6] = c[2]; C[oc + 3] = C[oc + 7] = c[3]
+      if (k < n - 1) { const v0 = (base + k) * 2, I = this.I, ii = this.i; I[ii] = v0; I[ii + 1] = v0 + 1; I[ii + 2] = v0 + 2; I[ii + 3] = v0 + 1; I[ii + 4] = v0 + 3; I[ii + 5] = v0 + 2; this.i += 6 }
+    }
+    this.v += n
+  }
+  end(): void {
+    this.mesh.visible = this.i > 0
+    if (!this.i) return
+    this.pa.clearUpdateRanges(); this.pa.addUpdateRange(0, this.v * 6); this.pa.needsUpdate = true
+    this.ca.clearUpdateRanges(); this.ca.addUpdateRange(0, this.v * 8); this.ca.needsUpdate = true
+    this.ia.clearUpdateRanges(); this.ia.addUpdateRange(0, this.i); this.ia.needsUpdate = true
+    this.mesh.geometry.setDrawRange(0, this.i)
+  }
+}
+
+/** Glows: camera-facing soft discs (additive), a centre, a size, a colour each — rebuilt each frame. */
+class Glows {
+  readonly mesh: THREE.Mesh
+  private A: Float32Array; private aa: THREE.InstancedBufferAttribute; private n = 0
+  private B: Float32Array; private ba: THREE.InstancedBufferAttribute
+  constructor(private max: number) {
+    const g = new THREE.InstancedBufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
+    this.A = new Float32Array(max * 4); this.B = new Float32Array(max * 4)
+    this.aa = new THREE.InstancedBufferAttribute(this.A, 4).setUsage(THREE.DynamicDrawUsage); this.ba = new THREE.InstancedBufferAttribute(this.B, 4).setUsage(THREE.DynamicDrawUsage)
+    g.setAttribute('aC', this.aa); g.setAttribute('aK', this.ba)
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...WORLD_FADE },
+      vertexShader: 'attribute vec4 aC; attribute vec4 aK; varying vec2 vP; varying vec4 vK; varying vec3 vW; void main(){ vP = position.xy; vK = aK; vW = aC.xyz; vec4 mv = viewMatrix * vec4(aC.xyz, 1.0); mv.xy += position.xy * aC.w; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: `${FRAG_HEAD}
+        varying vec2 vP; varying vec4 vK;
+        void main(){ float r = dot(vP, vP); float a = (exp(-r * 5.0) + 0.6 * exp(-r * 40.0)) * (1.0 - smoothstep(0.7, 1.0, r)) * vK.a * evHaze(); gl_FragColor = vec4(vK.rgb * a, a); }` })
+    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
+  }
+  begin(): void { this.n = 0 }
+  add(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a = 1): void {
+    if (this.n >= this.max) return
+    const o = this.n++ * 4
+    this.A[o] = x; this.A[o + 1] = y; this.A[o + 2] = z; this.A[o + 3] = size
+    this.B[o] = r; this.B[o + 1] = g; this.B[o + 2] = b; this.B[o + 3] = a
+  }
+  end(): void {
+    const g = this.mesh.geometry as THREE.InstancedBufferGeometry
+    g.instanceCount = this.n; this.mesh.visible = this.n > 0
+    if (this.n) {
+      this.aa.clearUpdateRanges(); this.aa.addUpdateRange(0, this.n * 4); this.aa.needsUpdate = true
+      this.ba.clearUpdateRanges(); this.ba.addUpdateRange(0, this.n * 4); this.ba.needsUpdate = true
+    }
+  }
+}
+
+interface Meteor { pts: Float32Array; n: number; ages: Float32Array; head: V3; v: V3; hit: boolean; dead: number; burn: number; sample: number }
+interface Bolt { pts: Float32Array; fork: Float32Array; t: number }
+interface LavaBomb { p: V3; v: V3; acc: number }
+const TRAIL = 40
+
+export class WorldEvents {
+  readonly group = new THREE.Group()
+  /** The event on: what, where (this machine's frame), how long it's been on, until when. */
+  kind: EventKind | null = null
+  x = 0; z = 0; age = 0; dur = 0
+  /** Marked (the beam at it). */
+  marked = false
+  /** Tests: forced on (its own clock), or −1. */
+  forced = -1
+  private index = -1
+  private kinds: EventKind[]
+  private ribbons = new Ribbons(1400, false)
+  private bright = new Ribbons(400, true)
+  private glows = new Glows(64)
+  // The sandstorm's two walls; the storm cell's cloud and rain; the aurora's curtains; the eruption's plume.
+  private walls: { mesh: THREE.Mesh; pos: THREE.BufferAttribute; back: number; H: number }[] = []
+  private wallMat: THREE.ShaderMaterial; private wallDir = new THREE.Vector2(1, 0)
+  private cloud: THREE.Mesh; private cloudMat: THREE.ShaderMaterial
+  private rain: THREE.Mesh; private rainMat: THREE.ShaderMaterial
+  private aurora: THREE.Mesh[] = []; private auroraMat: THREE.ShaderMaterial
+  private plume: THREE.Mesh; private plumeMat: THREE.ShaderMaterial
+  private bolts: Bolt[] = []
+  private meteors: Meteor[] = []
+  private bombs: LavaBomb[] = []
+  private spawnT = 0; private ashAcc = 0
+
+  constructor(biome: Biome, private fx: Fx, private bw: BigWrecks, dust: [number, number, number]) {
+    this.kinds = KINDS[biome] ?? []
+    this.group.add(this.ribbons.mesh, this.bright.mesh, this.glows.mesh)
+    // The sandstorm: a front 30 km long, 3 km tall — dark at its foot, lit where it billows over, its foot laid along the
+    // ground; a second, paler wall behind for depth.
+    this.wallMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uC: { value: new THREE.Color(dust[0], dust[1], dust[2]) }, uA: { value: 0 } },
+      vertexShader: 'attribute float aBack; varying float vB; varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vB = aBack; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `${FRAG_HEAD}
+        uniform float uT, uA; uniform vec3 uC; varying vec2 vUv; varying float vB;
+        void main(){
+          float s = vB * 7.0, n = evF(vec2(vUv.x * 70.0 + uT * 0.03 + s, vUv.y * 5.0 - uT * 0.16)), m = evF(vec2(vUv.x * 14.0 - uT * 0.012 + s, uT * 0.02));
+          float edge = 0.5 + 0.42 * m, top = 1.0 - smoothstep(edge - 0.28, edge, vUv.y + 0.18 * (n - 0.5));
+          float ends = smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.9, vUv.x);
+          vec3 col = mix(uC * 0.42, uC * 1.25, smoothstep(0.05, edge, vUv.y)) * (0.8 + 0.4 * n);
+          col = mix(col, uC * 1.1, vB * 0.4);
+          gl_FragColor = vec4(evFog(col), top * ends * uA * mix(0.97, 0.6, vB) * (0.85 + 0.15 * n)); }` })
+    for (const [back, H] of [[1, 3600], [0, 3000]] as const) {
+      const N = 96, g = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array((N + 1) * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage)
+      const uv = new Float32Array((N + 1) * 4), B = new Float32Array((N + 1) * 2).fill(back), idx: number[] = []
+      for (let i = 0; i <= N; i++) { uv.set([i / N, 0, i / N, 1], i * 4); if (i < N) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) } }
+      g.setAttribute('position', pos); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aBack', new THREE.BufferAttribute(B, 1)); g.setIndex(idx)
+      const mesh = new THREE.Mesh(g, this.wallMat); mesh.visible = false; mesh.frustumCulled = false; this.group.add(mesh)
+      this.walls.push({ mesh, pos, back, H })
+    }
+    // The storm cell: a dark disc of cloud 18 km across, 3.5 km up, lit from inside by the strikes; under it the rain, a
+    // curtain of grey streaks facing you.
+    this.cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uFlashE: { value: 0 } },
+      vertexShader: WORLD_VS,
+      fragmentShader: `${FRAG_HEAD}
+        uniform float uT, uA, uFlashE; varying vec2 vUv;
+        void main(){ vec2 c = vUv - 0.5; float r = length(c) * 2.0, n = evF(c * 6.0 + vec2(uT * 0.01, uT * 0.006)), m = evF(c * 18.0 - uT * 0.02);
+          float a = (1.0 - smoothstep(0.5 + 0.35 * n, 1.0, r)) * (0.8 + 0.2 * m) * uA;
+          vec3 col = mix(vec3(0.06, 0.065, 0.08), vec3(0.16, 0.17, 0.2), m) + vec3(0.75, 0.8, 1.0) * uFlashE * (1.0 - r) * n * 1.6;
+          gl_FragColor = vec4(evFog(col), a); }` })
+    this.cloud = new THREE.Mesh(new THREE.PlaneGeometry(18000, 18000), this.cloudMat); this.cloud.rotation.x = -Math.PI / 2
+    this.cloud.visible = false; this.cloud.frustumCulled = false; this.group.add(this.cloud)
+    const bb = new THREE.PlaneGeometry(1, 1, 1, 1); bb.translate(0, 0.5, 0)
+    this.rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(12000, 3500) } },
+      vertexShader: BILLBOARD_VS,
+      fragmentShader: `${FRAG_HEAD}
+        uniform float uT, uA; varying vec2 vUv;
+        void main(){ float x = vUv.x, n = evF(vec2(x * 9.0, uT * 0.05)), streak = evN(vec2(x * 900.0, vUv.y * 6.0 + uT * 3.0));
+          float shafts = smoothstep(0.35, 0.75, evF(vec2(x * 5.0 + uT * 0.01, 0.0)));
+          float a = shafts * (0.55 + 0.45 * streak) * smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x) * smoothstep(1.0, 0.85, vUv.y) * uA * 0.5;
+          a *= smoothstep(400.0, 2500.0, length(cameraPosition.xz - vW.xz));
+          gl_FragColor = vec4(evFog(vec3(0.22, 0.24, 0.28) * (0.8 + 0.4 * n)), a); }` })
+    this.rain = new THREE.Mesh(bb, this.rainMat); this.rain.visible = false; this.rain.frustumCulled = false; this.group.add(this.rain)
+    // The aurora: three curtains, 100 km long, 14 km tall, far up — green to magenta, rippling.
+    this.auroraMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uT: { value: 0 }, uA: { value: 0 } },
+      vertexShader: `uniform float uT; varying vec2 vUv; void main(){ vUv = uv; vec3 p = position; p.z += sin(p.x * 0.00012 + uT * 0.15) * 4000.0 + sin(p.x * 0.00041 - uT * 0.3) * 1200.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
+      fragmentShader: `uniform float uT, uA; varying vec2 vUv; ${NOISE}
+        void main(){ float rays = evF(vec2(vUv.x * 160.0 + uT * 0.4, uT * 0.05)), band = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y));
+          vec3 col = mix(vec3(0.15, 1.0, 0.45), vec3(0.9, 0.25, 0.85), smoothstep(0.35, 0.95, vUv.y));
+          float a = band * (0.35 + 0.9 * rays) * smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.9, vUv.x) * uA; gl_FragColor = vec4(col * a * 1.4, a); }` })
+    for (let i = 0; i < 3; i++) {
+      const g = new THREE.PlaneGeometry(100000, 14000, 96, 1); g.translate(0, 7000, 0)
+      const m = new THREE.Mesh(g, this.auroraMat); m.visible = false; m.frustumCulled = false; this.aurora.push(m); this.group.add(m)
+    }
+    // The eruption's plume: 12 km of ash climbing out of a red-lit root, widening, spreading flat at the top — facing you.
+    this.plumeMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(13000, 14000) } },
+      vertexShader: BILLBOARD_VS,
+      fragmentShader: `${FRAG_HEAD}
+        uniform float uT, uA; uniform vec3 uBase; varying vec2 vUv;
+        void main(){ float y = vUv.y, x = (vUv.x - 0.5) * 2.0;
+          float n = evF(vec2(x * 2.6, y * 5.0 - uT * 0.06)), m = evF(vec2(x * 7.0 + 3.1, y * 14.0 - uT * 0.15));
+          float w = 0.1 + 0.42 * pow(y, 0.7) + 0.45 * smoothstep(0.55, 0.88, y);
+          float edge = abs(x + 0.08 * (n - 0.5) * y) / max(w * (0.75 + 0.55 * n), 1e-3);
+          float a = (1.0 - smoothstep(0.55, 1.0, edge)) * (1.0 - smoothstep(0.86 + 0.1 * n, 1.0, y)) * uA * (0.9 + 0.1 * m);
+          vec3 ash = mix(vec3(0.06, 0.055, 0.055), vec3(0.2, 0.19, 0.18), smoothstep(0.3, 0.9, m) * smoothstep(-0.6, 0.6, x));
+          vec3 col = ash * (0.75 + 0.5 * n) + vec3(3.2, 0.9, 0.22) * pow(1.0 - smoothstep(0.0, 0.22, y), 2.0) * (0.5 + 0.7 * m);
+          // (Near, the picture gives way to the puffs: flown into, a flat plane at the lens.)
+          a *= smoothstep(700.0, 2200.0, length(cameraPosition.xz - uBase.xz));
+          gl_FragColor = vec4(evFog(col), a); }` })
+    this.plume = new THREE.Mesh(bb, this.plumeMat); this.plume.visible = false; this.plume.frustumCulled = false; this.group.add(this.plume)
+  }
+
+  /** Tests: an event of `kind` now, `dist` m off in direction `ang` from you, held for its length. */
+  force(kind: EventKind, me: V3, dist: number, ang: number): void {
+    this.stop(); if (!this.kinds.includes(kind)) this.kinds = [...this.kinds, kind]
+    this.index = -2; this.forced = 0
+    this.begin(kind, me.x + Math.sin(ang) * dist, me.z + Math.cos(ang) * dist, ang + Math.PI)
+  }
+  /** Each frame in FREE ROAM. `t`: the wall clock (s). */
+  update(t: number, c: EventCtx): void {
+    if (!this.kinds.length) return
+    let i = Math.floor(t / PERIOD), into = t - i * PERIOD
+    // (Forced: its own clock, from 20 s in — past the fade-in.)
+    if (this.forced >= 0) { this.forced += c.dt; i = -2; into = 20 + this.forced; if (into >= LEN) { this.forced = -1; this.stop(); return } }
+    const on = into < LEN
+    // (Back in FREE ROAM mid-event: picked up again, not lost till the next.)
+    if (on && (i !== this.index || !this.kind)) {
+      this.index = i
+      const a = hashI(i * 13 + 1) * Math.PI * 2, d = 14000 + hashI(i * 17 + 5) * 12000
+      this.begin(this.kinds[Math.floor(hashI(i * 7 + 3) * this.kinds.length)], c.me.x + Math.sin(a) * d, c.me.z + Math.cos(a) * d, a + Math.PI + (hashI(i) - 0.5) * 0.8)
+    }
+    if (!on && this.kind) this.stop()
+    if (!this.kind) return
+    this.age = into; this.dur = LEN
+    const fade = Math.min(1, into / 12) * Math.min(1, (LEN - into) / 12), dt = c.dt
+    this.ribbons.begin(); this.bright.begin(); this.glows.begin()
+    if (this.kind === 'sandstorm') this.sandstorm(dt, fade, c)
+    else if (this.kind === 'meteors') this.meteorShower(dt, c)
+    else if (this.kind === 'lightning') this.lightning(dt, fade, c)
+    else if (this.kind === 'eruption') this.eruption(dt, fade, c)
+    else this.auroraStorm(dt, fade)
+    this.ribbons.end(); this.bright.end(); this.glows.end()
+  }
+  private begin(kind: EventKind, x: number, z: number, dirAng: number): void {
+    this.stop()
+    this.kind = kind; this.x = x; this.z = z; this.marked = false; this.spawnT = 0
+    if (kind === 'sandstorm') { this.wallDir.set(Math.sin(dirAng), Math.cos(dirAng)); for (const w of this.walls) w.mesh.visible = true }
+    if (kind === 'lightning') { this.cloud.visible = true; this.rain.visible = true }
+    if (kind === 'aurora') for (const m of this.aurora) m.visible = true
+    if (kind === 'eruption') this.plume.visible = true
+  }
+  stop(): void {
+    this.kind = null
+    for (const w of this.walls) w.mesh.visible = false
+    this.cloud.visible = false; this.rain.visible = false; this.plume.visible = false; for (const m of this.aurora) m.visible = false
+    this.ribbons.mesh.visible = false; this.bright.mesh.visible = false; this.glows.mesh.visible = false
+    this.meteors.length = 0; this.bombs.length = 0; this.bolts.length = 0
+  }
+
+  // ── each kind ──
+  private sandstorm(dt: number, fade: number, c: EventCtx): void {
+    // The front advances (130 m/s) — toward where you were when it rose; its foot follows the ground along its length.
+    this.x += this.wallDir.x * 130 * dt; this.z += this.wallDir.y * 130 * dt
+    this.wallMat.uniforms.uT.value += dt; this.wallMat.uniforms.uA.value = fade
+    const L = 30000, px = -this.wallDir.y, pz = this.wallDir.x
+    for (const w of this.walls) {
+      const P = w.pos.array as Float32Array, N = P.length / 6 - 1, ox = this.x - this.wallDir.x * 700 * w.back, oz = this.z - this.wallDir.y * 700 * w.back
+      for (let i = 0; i <= N; i++) {
+        const s = (i / N - 0.5) * L, x = ox + px * s, z = oz + pz * s, gy = c.ground(x, z), o = i * 6
+        P[o] = x; P[o + 1] = gy - 200; P[o + 2] = z; P[o + 3] = x; P[o + 4] = gy + w.H; P[o + 5] = z
+      }
+      w.pos.needsUpdate = true
+    }
+    // Through it: dust all round you for the moment you're in it.
+    const dx = c.me.x - this.x, dz = c.me.z - this.z, across = dx * this.wallDir.x + dz * this.wallDir.y, along = Math.abs(-dx * this.wallDir.y + dz * this.wallDir.x)
+    if (across < 150 && across > -900 && along < L * 0.45 && c.me.y < c.ground(c.me.x, c.me.z) + 3000) {
+      const u = this.wallMat.uniforms.uC.value as THREE.Color
+      for (let k = 0; k < 5; k++) {
+        const e = resetE(), a = Math.random() * 6.283, r = 40 + Math.random() * 160
+        e.x = c.cam.x + Math.cos(a) * r; e.y = c.cam.y + (Math.random() - 0.3) * 80; e.z = c.cam.z + Math.sin(a) * r
+        e.vx = this.wallDir.x * 60; e.vz = this.wallDir.y * 60; e.vy = 6
+        e.life = 1.2 + Math.random(); e.size0 = 40; e.size1 = 110
+        e.r = u.r * 0.8; e.g = u.g * 0.8; e.b = u.b * 0.8; e.a = 0.35; e.drag = 0.6
+        this.fx.smoke.emit(e)
+      }
+    }
+  }
+  private meteorShower(dt: number, c: EventCtx): void {
+    // A meteor every 0.5–1.5 s over a 14 km round: in from 9–12 km up (higher, they crossed above a level view's top
+    // edge), a bright head and a smoke trail that lingers (seen against a day sky); most burn out 2–5 km up, a fifth
+    // come down — a blast where they land.
+    this.spawnT -= dt
+    if (this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < 14) {
+      this.spawnT = 0.35 + Math.random() * 0.8
+      const a = Math.random() * 6.283, r = Math.random() * 14000, tx = this.x + Math.cos(a) * r, tz = this.z + Math.sin(a) * r
+      const hit = Math.random() < 0.22, b = Math.random() * 6.283, sp = 2600 + Math.random() * 2400
+      const v = new THREE.Vector3(Math.cos(b) * 0.75, -0.66, Math.sin(b) * 0.75).normalize().multiplyScalar(sp)
+      const gy = c.ground(tx, tz), y0 = gy + 9000 + Math.random() * 3000, T = (y0 - gy) / -v.y
+      const head = new THREE.Vector3(tx - v.x * T, y0, tz - v.z * T)
+      this.meteors.push({ pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head, v, hit, dead: -1, burn: hit ? -1e9 : gy + 1800 + Math.random() * 3000, sample: 0 })
+    }
+    for (let k = this.meteors.length - 1; k >= 0; k--) {
+      const m = this.meteors[k]
+      for (let q = 0; q < m.n; q++) m.ages[q] += dt
+      if (m.dead < 0) {
+        m.head.addScaledVector(m.v, dt)
+        m.sample -= dt
+        if (m.sample <= 0) {
+          m.sample = 0.06
+          m.pts.copyWithin(3, 0, (TRAIL - 1) * 3); m.ages.copyWithin(1, 0, TRAIL - 1)
+          m.n = Math.min(TRAIL, m.n + 1)
+        }
+        m.pts[0] = m.head.x; m.pts[1] = m.head.y; m.pts[2] = m.head.z; m.ages[0] = 0
+        const gy = c.ground(m.head.x, m.head.z), d = m.head.distanceTo(c.cam)
+        this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(140, d * 0.022), 5, 3.6, 2.2, 1)
+        if (m.hit && m.head.y <= gy + 5) {
+          this.bw.add(m.head.x, gy + 2, m.head.z, 0.32 + Math.random() * 0.25, m.v.x, m.v.z)
+          c.boom(d, 1.6)
+          if (Math.hypot(m.head.x - c.me.x, gy - c.me.y, m.head.z - c.me.z) < 260) c.hurt(0.6)
+          m.dead = 0
+        } else if (m.head.y < m.burn) {
+          // Burnt out: a last flash.
+          this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(200, d * 0.03), 6, 4.4, 2.8, 1)
+          m.dead = 0
+        }
+      } else m.dead += dt
+      if (m.dead > 5) { this.meteors.splice(k, 1); continue }
+      // The trail: hot near the head, then smoke, widening and thinning as it ages.
+      const n = m.n, live = m.dead < 0, fadeAll = live ? 1 : Math.max(0, 1 - m.dead / 5)
+      this.ribbons.strip(n, c.cam, m.pts, (q, d) => Math.max(18, d * 0.005) * (1 + m.ages[q] * 1.4),
+        (q, o) => { const hot = live ? Math.max(0, 1 - m.ages[q] * 2.2) : 0, a = (1 - q / (n - 1)) * fadeAll * 0.75
+          o[0] = 0.82 + hot * 3.2; o[1] = 0.8 + hot * 2.2; o[2] = 0.8 + hot * 1.2; o[3] = a * (0.5 + 0.5 * hot) })
+      if (live && n > 1) {
+        const hn = Math.min(n, 6)
+        this.bright.strip(hn, c.cam, m.pts, (q, d) => Math.max(12, d * 0.003) * (1 - (q / hn) * 0.6), (q, o) => { o[0] = 4; o[1] = 2.8; o[2] = 1.8; o[3] = 1 - q / hn })
+      }
+    }
+  }
+  private lightning(dt: number, fade: number, c: EventCtx): void {
+    const gy = c.ground(this.x, this.z)
+    this.cloud.position.set(this.x, gy + 3500, this.z)
+    this.cloudMat.uniforms.uT.value += dt; this.cloudMat.uniforms.uA.value = fade * 0.95
+    this.cloudMat.uniforms.uFlashE.value = Math.max(0, this.cloudMat.uniforms.uFlashE.value - dt * 5)
+    this.rainMat.uniforms.uT.value += dt; this.rainMat.uniforms.uA.value = fade
+    ;(this.rainMat.uniforms.uBase.value as THREE.Vector3).set(this.x, gy - 100, this.z)
+    this.spawnT -= dt
+    if (this.spawnT <= 0 && fade > 0.5) {
+      this.spawnT = 0.35 + Math.random() * 1.6
+      // Sometimes it comes for you, if you're under it.
+      const under = Math.hypot(c.me.x - this.x, c.me.z - this.z) < 8000
+      const nearYou = under && Math.random() < 0.18
+      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 7000
+      this.strike(nearYou ? c.me.x + (Math.random() - 0.5) * 220 : this.x + Math.cos(a) * r, nearYou ? c.me.z + (Math.random() - 0.5) * 220 : this.z + Math.sin(a) * r, c)
+    }
+    for (let k = this.bolts.length - 1; k >= 0; k--) {
+      const b = this.bolts[k]
+      b.t -= dt
+      if (b.t <= 0) { this.bolts.splice(k, 1); continue }
+      const fl = Math.min(1, b.t / 0.12) * (0.65 + 0.35 * Math.random())
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.002), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl })
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(30, d * 0.012), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
+      this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(4, d * 0.0009) * (1 - q / 9), (_q, o) => { o[0] = 2; o[1] = 2.2; o[2] = 3; o[3] = fl * 0.8 })
+    }
+  }
+  private strike(x: number, z: number, c: EventCtx): void {
+    if (this.bolts.length >= 4) this.bolts.shift()
+    const gy = c.ground(x, z), top = this.cloud.position.y
+    const pts = new Float32Array(19 * 3), fork = new Float32Array(7 * 3)
+    // A jagged way down: wandering sideways more in the middle; a fork off its upper half.
+    let px = x + (Math.random() - 0.5) * 900, pz = z + (Math.random() - 0.5) * 900
+    for (let k = 0; k <= 18; k++) {
+      const u = k / 18, y = top + (gy - top) * u
+      if (k > 0 && k < 18) { px += (Math.random() - 0.5) * 260; pz += (Math.random() - 0.5) * 260 } else if (k === 18) { px = x; pz = z }
+      pts.set([px + (x - px) * u * u, y, pz + (z - pz) * u * u], k * 3)
+    }
+    const f0 = 4 + Math.floor(Math.random() * 5), fa = Math.random() * 6.283
+    let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
+    for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); fx += Math.cos(fa) * 140 + (Math.random() - 0.5) * 160; fz += Math.sin(fa) * 140 + (Math.random() - 0.5) * 160; fy -= 150 + Math.random() * 120 }
+    this.bolts.push({ pts, fork, t: 0.3 })
+    this.cloudMat.uniforms.uFlashE.value = 1
+    // Where it lands: a burst of light, the thunder after it.
+    const e = resetE(); e.x = x; e.y = gy + 6; e.z = z; e.life = 0.3; e.size0 = 60; e.size1 = 180; e.r = 6; e.g = 6.5; e.b = 9; e.a = 1; this.fx.glow.emit(e, true)
+    const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500)
+    // (In three dimensions: 1.5 km up over a strike, the old flat test hurt you.)
+    if (Math.hypot(x - c.me.x, Math.max(0, c.me.y - gy - 60), z - c.me.z) < 120) c.hurt(0.45)
+  }
+  private eruption(dt: number, fade: number, c: EventCtx): void {
+    const gy = c.ground(this.x, this.z)
+    this.plumeMat.uniforms.uT.value += dt; this.plumeMat.uniforms.uA.value = fade
+    ;(this.plumeMat.uniforms.uBase.value as THREE.Vector3).set(this.x, gy - 60, this.z)
+    const dv = Math.hypot(c.cam.x - this.x, c.cam.z - this.z)
+    // The vent's glow, seen from far off.
+    // (Gone within ~2 km — at 800 m the old one flooded the screen orange.)
+    this.glows.add(this.x, gy + 120, this.z, Math.max(260, dv * 0.025), 3.4, 1.0, 0.25, fade * Math.min(1, Math.max(0, (dv - 900) / 1800)))
+    // Up close: ash puffs climbing round you (the plume's a picture; near, it wants volume).
+    if (dv < 7000) {
+      this.ashAcc += dt * 14 * fade * this.fx.smoke.density
+      while (this.ashAcc >= 1) {
+        this.ashAcc--
+        const e = resetE(), a = Math.random() * 6.283, r = Math.random() * 260
+        e.x = this.x + Math.cos(a) * r; e.y = gy + 60 + Math.random() * 300; e.z = this.z + Math.sin(a) * r
+        e.vx = Math.cos(a) * 25; e.vz = Math.sin(a) * 25; e.vy = 180 + Math.random() * 140
+        e.life = 12 + Math.random() * 8; e.size0 = 220; e.size1 = 900 + Math.random() * 500
+        const k = 0.05 + Math.random() * 0.04; e.r = k * 1.3; e.g = k; e.b = k * 0.9; e.a = 0.8; e.drag = 0.2; e.grav = -2
+        this.fx.smoke.emit(e)
+      }
+    }
+    // Lava bombs flung out: glowing heads with dark smoke behind, landing as blasts.
+    this.spawnT -= dt
+    if (this.spawnT <= 0 && fade > 0.3 && this.bombs.length < 24) {
+      this.spawnT = 0.35 + Math.random() * 0.7
+      const a = Math.random() * 6.283, sp = 300 + Math.random() * 500
+      this.bombs.push({ p: new THREE.Vector3(this.x, gy + 150, this.z), v: new THREE.Vector3(Math.cos(a) * sp * 0.5, sp, Math.sin(a) * sp * 0.5), acc: 0 })
+    }
+    for (let k = this.bombs.length - 1; k >= 0; k--) {
+      const b = this.bombs[k]
+      b.v.y -= 60 * dt; b.p.addScaledVector(b.v, dt)
+      const d = b.p.distanceTo(c.cam)
+      this.glows.add(b.p.x, b.p.y, b.p.z, Math.max(24, d * 0.006), 4, 1.5, 0.4, 1)
+      if (d < 5000) {
+        b.acc += dt * 18
+        while (b.acc >= 1) {
+          b.acc--
+          const e = resetE(); e.x = b.p.x; e.y = b.p.y; e.z = b.p.z; e.life = 1.6 + Math.random(); e.size0 = 14; e.size1 = 70
+          e.r = 0.08; e.g = 0.07; e.b = 0.07; e.a = 0.7; e.drag = 1; e.grav = -4
+          this.fx.smoke.emit(e)
+        }
+      }
+      const g = c.ground(b.p.x, b.p.z)
+      if (b.p.y <= g + 3) {
+        this.bw.add(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
+        c.boom(d, 1.2)
+        if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
+        this.bombs.splice(k, 1)
+      }
+    }
+  }
+  private auroraStorm(dt: number, fade: number): void {
+    this.auroraMat.uniforms.uT.value += dt; this.auroraMat.uniforms.uA.value = fade
+    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 1) * 9000, 60000 + k * 6000, this.z + (k - 1) * 14000); m.rotation.y = 0.4 + k * 0.35 })
+  }
+
+  /** FREE ROAM's world shift. */
+  shift(dx: number, dz: number): void {
+    this.x += dx; this.z += dz
+    for (const m of this.meteors) { m.head.x += dx; m.head.z += dz; for (let q = 0; q < TRAIL; q++) { m.pts[q * 3] += dx; m.pts[q * 3 + 2] += dz } }
+    for (const b of this.bombs) { b.p.x += dx; b.p.z += dz }
+    for (const b of this.bolts) for (const A of [b.pts, b.fork]) for (let q = 0; q < A.length; q += 3) { A[q] += dx; A[q + 2] += dz }
+  }
+}
