@@ -1610,6 +1610,18 @@ export class Sound {
     this.burst(t, 2.4, 'lowpass', 3000, 60, 1.1)
   }
 
+  /** A pilot's horn, dist m off at pan: two quick bright notes (waving back). */
+  toot(dist: number, pan = 0): void {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime + 0.12, v = 0.07 * this.fall(dist * 0.5), out = this.panned(pan)
+    for (const [dt, f] of [[0, 587], [0.16, 740]] as const) {
+      for (const mul of [1, 1.005]) {
+        const o = this.ctx.createOscillator(); o.type = 'square'; o.frequency.value = f * mul
+        const g = this.ctx.createGain(); this.env(g, t + dt, v, 0.01, 0.13)
+        o.connect(g).connect(out); o.start(t + dt); o.stop(t + dt + 0.2)
+      }
+    }
+  }
   /** Deep in a sandstorm's dust (0…1): the world heard through it, muffled. */
   dust(k: number): void {
     if (!this.ctx || !this.dustF || Math.abs(k - this.dustK) < 0.02) return

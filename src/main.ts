@@ -2460,6 +2460,7 @@ function pilotWave(): void {
   for (const s of pslots) if (s.pilot) { const d = s.p.pos.distanceTo(me); if (d < bd) { bd = d; best = s } }
   if (!best) { pop('NO ONE NEAR TO WAVE TO'); return }
   const q = best.pilot!; best.waveT = 3
+  sound.toot(bd, evPan(best.p.pos.x, best.p.pos.z))
   const mem = memOf(q); mem.waves++; mem.last = Date.now(); memSave()
   if ((q.crew === 'wanderer' || q.crew === 'scout') && best.mode === 'route') { slotMode(best, 'escort', 30); pop(`${q.name} FALLS IN WITH YOU`) }
   else pop(`${q.name} WAVES BACK`)
