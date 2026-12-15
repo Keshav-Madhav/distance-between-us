@@ -873,3 +873,5 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   in world.ts: the same texture2D call into a float target). LOW free roam, SwiftShader 960×540: −6.0 / −7.2 ms of
   ~140 (same-page A/B, old reads restored at runtime, no-op control −0.4). Frames: frostline 0 values differ; sprint
   0.2% of values by ≤5/255 (two of the old reads sat in branches, where derivatives — and so the mip — are undefined).
+- GREENWAY free roam, LOW SwiftShader: ~298 ms a frame (2× SPRINT); its ground only 42 ms (14%) — the props/trees
+  dominate there, the next pass's place to look in the forest worlds.
