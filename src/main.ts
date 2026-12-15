@@ -2734,7 +2734,8 @@ const eventBeam = (() => {
   const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh)
   return { mesh, mat }
 })()
-let eventShown = '', evArrived = -1
+let eventShown = '', evArrived = -1, evAnnounced = -1
+const EV_RISE: Record<string, string> = { sandstorm: 'A SANDSTORM IS RISING', meteors: 'A METEOR SHOWER IS STARTING', lightning: 'A STORM IS BREAKING', eruption: 'AN ERUPTION HAS BEGUN', aurora: 'AN AURORA STORM IS UP' }
 const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', meteors: 'UNDER THE SHOWER', lightning: 'UNDER THE STORM', eruption: 'IN THE ASHFALL', aurora: 'BENEATH THE AURORA' }
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
 const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0),
@@ -2761,6 +2762,8 @@ function eventsStep(dt: number): void {
     return
   }
   $('#event').classList.remove('soon')
+  // Begun: said once, in the feed with a soft cue (the chip alone could appear unnoticed).
+  if (evAnnounced !== wevents.serial) { evAnnounced = wevents.serial; const dd = wevents.edgeDist(evCtx.me.x, evCtx.me.z); if (dd > 0) { pop(`${EV_RISE[k]} · ${(dd / 1000).toFixed(0)} KM`); sound.beep(false) } }
   const me = evCtx.me, dx = wevents.x - me.x, dz = wevents.z - me.z, d = wevents.edgeDist(me.x, me.z)
   // Arriving: a line, once an event (the moment you're in it).
   if (d <= 0 && evArrived !== wevents.serial) { evArrived = wevents.serial; flash(EV_ARRIVE[k], 'sect') }
