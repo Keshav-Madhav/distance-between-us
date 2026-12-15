@@ -10,6 +10,7 @@ import * as THREE from 'three'
 import { type Fx, resetE } from './particles'
 import type { BigWrecks } from './bigwreck'
 import { SKY_GLSL, WORLD_FADE, type Biome } from './terrain'
+import { Puffs } from './puffs'
 
 export type EventKind = 'sandstorm' | 'meteors' | 'lightning' | 'eruption' | 'aurora'
 const KINDS: Record<Biome, EventKind[]> = {
@@ -51,7 +52,6 @@ const BILLBOARD_VS = /* glsl */ `uniform vec3 uBase; uniform vec2 uSize; varying
 void main(){ vUv = uv; vec2 d = cameraPosition.xz - uBase.xz; d = length(d) > 1.0 ? normalize(d) : vec2(0.0, 1.0);
   vec3 w = uBase + vec3(d.y, 0.0, -d.x) * position.x * uSize.x + vec3(0.0, position.y * uSize.y, 0.0); vW = w;
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`
-const WORLD_VS = /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
 
 type V3 = THREE.Vector3
 /** Ribbons: strips of points, each laid square to the camera and to its own way, a width and a colour (rgba) per
@@ -165,70 +165,44 @@ export class WorldEvents {
   private ribbons = new Ribbons(2600, false)
   private bright = new Ribbons(700, true)
   private glows = new Glows(96)
-  // The sandstorm's two walls; the storm cell's cloud and rain; the aurora's curtains; the eruption's plume.
-  private walls: { mesh: THREE.Mesh; pos: THREE.BufferAttribute; back: number; H: number }[] = []
-  private wallMat: THREE.ShaderMaterial; private wallDir = new THREE.Vector2(1, 0)
-  private cloud: THREE.Mesh; private cloudMat: THREE.ShaderMaterial
-  private rain: THREE.Mesh; private rainMat: THREE.ShaderMaterial
+  // The plume, the storm cloud and the dust wall: puffs in 3D (src/puffs.ts); the storm's rain shafts; the aurora's curtains.
+  private puffs = new Puffs(420)
+  private ash: { x: number; y: number; z: number; vx: number; vy: number; vz: number; s0: number; age: number; life: number; seed: number }[] = []
+  private cloudP: { ox: number; oy: number; oz: number; s: number; sh: number; a: number; seed: number; ph: number }[] = []
+  private wallP: { along: number; across: number; h: number; s: number; sh: number; a: number; seed: number; ph: number; gy: number }[] = []
+  private wallDir = new THREE.Vector2(1, 0)
+  private dust: THREE.Color
+  private shafts: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; ox: number; oz: number }[] = []
   private aurora: THREE.Mesh[] = []; private auroraMat: THREE.ShaderMaterial
-  private plume: THREE.Mesh; private plumeMat: THREE.ShaderMaterial
+  private puffT = 0; private tick = 0
   private bolts: Bolt[] = []
   private meteors: Meteor[] = []
   private bombs: LavaBomb[] = []
-  private spawnT = 0; private ashAcc = 0; private dustAcc = 0
+  private spawnT = 0; private ashAcc = 0; private dustAcc = 0; private cloudBase = 0; private ashSpawn = 0; private ashWarm = true; private ashLean = new THREE.Vector2(1, 0)
 
+  /** LOW: ~60% of the puffs (measured on SwiftShader: crossing the dust wall cost +17% with all of them). */
+  lite = false
   constructor(biome: Biome, private fx: Fx, private bw: BigWrecks, dust: [number, number, number]) {
     this.kinds = KINDS[biome] ?? []
     this.group.add(this.ribbons.mesh, this.bright.mesh, this.glows.mesh)
-    // The sandstorm: a front 30 km long, 3 km tall — dark at its foot, lit where it billows over, its foot laid along the
-    // ground; a second, paler wall behind for depth.
-    this.wallMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uC: { value: new THREE.Color(dust[0], dust[1], dust[2]) }, uA: { value: 0 } },
-      vertexShader: 'attribute float aBack; varying float vB; varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vB = aBack; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `${FRAG_HEAD}
-        uniform float uT, uA; uniform vec3 uC; varying vec2 vUv; varying float vB;
-        void main(){
-          float s = vB * 7.0, n = evF(vec2(vUv.x * 70.0 + uT * 0.03 + s, vUv.y * 5.0 - uT * 0.16)), m = evF(vec2(vUv.x * 14.0 - uT * 0.012 + s, uT * 0.02));
-          float edge = 0.5 + 0.42 * m, top = 1.0 - smoothstep(edge - 0.28, edge, vUv.y + 0.18 * (n - 0.5));
-          float ends = smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.9, vUv.x);
-          vec3 col = mix(uC * 0.3, uC * 1.25, smoothstep(0.08, edge, vUv.y)) * (0.75 + 0.5 * n);
-          col = mix(col, uC * 1.1, vB * 0.4);
-          // (Less of the haze than the rest: with it, it read as a fog band on the horizon, not a wall — the art critic.)
-          col = mix(col, applyFog(col, vW), 0.22);
-          gl_FragColor = vec4(col, top * ends * uA * mix(0.98, 0.65, vB) * (0.88 + 0.12 * n)); }` })
-    for (const [back, H] of [[1, 3600], [0, 3000]] as const) {
-      const N = 96, g = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array((N + 1) * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage)
-      const uv = new Float32Array((N + 1) * 4), B = new Float32Array((N + 1) * 2).fill(back), idx: number[] = []
-      for (let i = 0; i <= N; i++) { uv.set([i / N, 0, i / N, 1], i * 4); if (i < N) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) } }
-      g.setAttribute('position', pos); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aBack', new THREE.BufferAttribute(B, 1)); g.setIndex(idx)
-      const mesh = new THREE.Mesh(g, this.wallMat); mesh.visible = false; mesh.frustumCulled = false; this.group.add(mesh)
-      this.walls.push({ mesh, pos, back, H })
-    }
-    // The storm cell: a dark disc of cloud 18 km across, 3.5 km up, lit from inside by the strikes; under it the rain, a
-    // curtain of grey streaks facing you.
-    this.cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uFlashE: { value: 0 } },
-      vertexShader: WORLD_VS,
-      fragmentShader: `${FRAG_HEAD}
-        uniform float uT, uA, uFlashE; varying vec2 vUv;
-        void main(){ vec2 c = vUv - 0.5; float r = length(c) * 2.0, n = evF(c * 6.0 + vec2(uT * 0.01, uT * 0.006)), m = evF(c * 18.0 - uT * 0.02);
-          float a = (1.0 - smoothstep(0.5 + 0.35 * n, 1.0, r)) * (0.8 + 0.2 * m) * uA;
-          vec3 col = mix(vec3(0.06, 0.065, 0.08), vec3(0.16, 0.17, 0.2), m) + vec3(0.75, 0.8, 1.0) * uFlashE * (1.0 - r) * n * 1.6;
-          gl_FragColor = vec4(evFog(col), a); }` })
-    this.cloud = new THREE.Mesh(new THREE.PlaneGeometry(18000, 18000), this.cloudMat); this.cloud.rotation.x = -Math.PI / 2
-    this.cloud.visible = false; this.cloud.frustumCulled = false; this.group.add(this.cloud)
+    this.dust = new THREE.Color(dust[0], dust[1], dust[2])
+    this.group.add(this.puffs.mesh)
+    // Rain: narrow shafts of grey streaks under the storm cloud, each turned to face you — several at different depths.
     const bb = new THREE.PlaneGeometry(1, 1, 1, 1); bb.translate(0, 0.5, 0)
-    this.rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(12000, 3500) } },
+    const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(1000, 2600) } },
       vertexShader: BILLBOARD_VS,
       fragmentShader: `${FRAG_HEAD}
         uniform float uT, uA; varying vec2 vUv;
-        void main(){ float x = vUv.x, n = evF(vec2(x * 9.0, uT * 0.05)), streak = evN(vec2(x * 900.0, vUv.y * 6.0 + uT * 3.0));
-          float shafts = smoothstep(0.35, 0.75, evF(vec2(x * 5.0 + uT * 0.01, 0.0)));
-          float a = shafts * (0.55 + 0.45 * streak) * smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x) * smoothstep(1.0, 0.85, vUv.y) * uA * 0.5;
-          a *= smoothstep(400.0, 2500.0, length(cameraPosition.xz - vW.xz));
-          gl_FragColor = vec4(evFog(vec3(0.22, 0.24, 0.28) * (0.8 + 0.4 * n)), a); }` })
-    this.rain = new THREE.Mesh(bb, this.rainMat); this.rain.visible = false; this.rain.frustumCulled = false; this.group.add(this.rain)
+        void main(){ float x = vUv.x, streak = evN(vec2(x * 160.0, vUv.y * 5.0 + uT * 3.0)), n = evF(vec2(x * 4.0 + uT * 0.02, vUv.y * 2.0));
+          float a = (0.45 + 0.55 * streak) * (0.6 + 0.4 * n) * smoothstep(0.0, 0.3, x) * smoothstep(1.0, 0.7, x) * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.8, vUv.y) * uA * 0.42;
+          a *= smoothstep(300.0, 1800.0, length(cameraPosition.xz - vW.xz));
+          gl_FragColor = vec4(evFog(vec3(0.24, 0.26, 0.3) * (0.85 + 0.3 * n)), a); }` })
+    for (let i = 0; i < 8; i++) {
+      const mat = rainMat.clone(); mat.uniforms = { ...WORLD_FADE, uT: rainMat.uniforms.uT, uA: rainMat.uniforms.uA, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(700 + Math.random() * 900, 2600) } }
+      const mesh = new THREE.Mesh(bb, mat); mesh.visible = false; mesh.frustumCulled = false; this.group.add(mesh)
+      this.shafts.push({ mesh, mat, ox: 0, oz: 0 })
+    }
     // The aurora: three curtains, 100 km long, 14 km tall, far up — green to magenta, rippling.
     this.auroraMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       uniforms: { uT: { value: 0 }, uA: { value: 0 } },
@@ -241,23 +215,6 @@ export class WorldEvents {
       const g = new THREE.PlaneGeometry(70000, 12000, 96, 1); g.translate(0, 6000, 0)
       const m = new THREE.Mesh(g, this.auroraMat); m.visible = false; m.frustumCulled = false; this.aurora.push(m); this.group.add(m)
     }
-    // The eruption's plume: 12 km of ash climbing out of a red-lit root, widening, spreading flat at the top — facing you.
-    this.plumeMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(13000, 14000) } },
-      vertexShader: BILLBOARD_VS,
-      fragmentShader: `${FRAG_HEAD}
-        uniform float uT, uA; uniform vec3 uBase; varying vec2 vUv;
-        void main(){ float y = vUv.y, x = (vUv.x - 0.5) * 2.0;
-          float n = evF(vec2(x * 2.6, y * 5.0 - uT * 0.06)), m = evF(vec2(x * 7.0 + 3.1, y * 14.0 - uT * 0.15));
-          float w = 0.12 + 0.36 * pow(y, 0.6) + 0.7 * smoothstep(0.6, 0.86, y) * (0.8 + 0.4 * n);
-          float edge = abs(x + 0.12 * (n - 0.5) * y) / max(w * (0.65 + 0.7 * n), 1e-3);
-          float a = (1.0 - smoothstep(0.55, 1.0, edge)) * (1.0 - smoothstep(0.86 + 0.1 * n, 1.0, y)) * uA * (0.9 + 0.1 * m);
-          vec3 ash = mix(vec3(0.06, 0.055, 0.055), vec3(0.2, 0.19, 0.18), smoothstep(0.3, 0.9, m) * smoothstep(-0.6, 0.6, x));
-          vec3 col = ash * (0.75 + 0.5 * n) + vec3(3.2, 0.9, 0.22) * pow(1.0 - smoothstep(0.0, 0.22, y), 2.0) * (0.5 + 0.7 * m);
-          // (Near, the picture gives way to the puffs: flown into, a flat plane at the lens.)
-          a *= smoothstep(700.0, 2200.0, length(cameraPosition.xz - uBase.xz));
-          gl_FragColor = vec4(evFog(col), a); }` })
-    this.plume = new THREE.Mesh(bb, this.plumeMat); this.plume.visible = false; this.plume.frustumCulled = false; this.group.add(this.plume)
   }
 
   /** Tests: an event of `kind` now, `dist` m off in direction `ang` from you, held for its length. */
@@ -283,13 +240,15 @@ export class WorldEvents {
     if (!this.kind) return
     this.age = into; this.dur = LEN
     const fade = Math.min(1, into / 12) * Math.min(1, (LEN - into) / 12), dt = c.dt
-    this.ribbons.begin(); this.bright.begin(); this.glows.begin()
+    this.ribbons.begin(); this.bright.begin(); this.glows.begin(); this.puffs.begin()
+    this.puffT += dt; this.tick++; this.puffs.u.uT.value = this.puffT
+    const fl = this.puffs.u.uFlash.value; fl.w = Math.max(0, fl.w - dt * 4)
     if (this.kind === 'sandstorm') this.sandstorm(dt, fade, c)
     else if (this.kind === 'meteors') this.meteorShower(dt, c)
     else if (this.kind === 'lightning') this.lightning(dt, fade, c)
     else if (this.kind === 'eruption') this.eruption(dt, fade, c)
     else this.auroraStorm(dt, fade)
-    this.ribbons.end(); this.bright.end(); this.glows.end()
+    this.ribbons.end(); this.bright.end(); this.glows.end(); this.puffs.end(c.cam)
   }
   /** Counts the events begun (one's identity: the sandstorm's front moves). */
   serial = 0
@@ -297,15 +256,50 @@ export class WorldEvents {
     this.stop()
     this.serial++
     this.kind = kind; this.x = x; this.z = z; this.marked = false; this.spawnT = 0
-    if (kind === 'sandstorm') { this.wallDir.set(Math.sin(dirAng), Math.cos(dirAng)); for (const w of this.walls) w.mesh.visible = true }
-    if (kind === 'lightning') { this.cloud.visible = true; this.rain.visible = true }
+    const R = Math.random
+    if (kind === 'sandstorm') {
+      this.wallDir.set(Math.sin(dirAng), Math.cos(dirAng))
+      // The front: a ragged foot, a churning body, billows over the top — 30 km long, its ends lower and thinner.
+      this.wallP.length = 0
+      const add = (n: number, acr0: number, acr1: number, h0: number, h1: number, s0: number, s1: number, sh: number, a: number) => {
+        n = Math.round(n * (this.lite ? 0.6 : 1))
+        for (let i = 0; i < n; i++) this.wallP.push({ along: ((i + R()) / n - 0.5) * 30000, across: -(acr0 + R() * (acr1 - acr0)), h: h0 + R() * (h1 - h0), s: s0 + R() * (s1 - s0), sh: sh * (0.9 + R() * 0.2), a, seed: R(), ph: R() * 6.283, gy: NaN })
+      }
+      add(64, 0, 450, 80, 500, 800, 1300, 0.7, 0.95)
+      add(52, 150, 800, 650, 1600, 1150, 1800, 0.95, 0.9)
+      add(40, 350, 1100, 1700, 2900, 1000, 1900, 1.1, 0.75)
+      this.puffs.look({ dark: this.dust.clone().multiplyScalar(0.36), lit: this.dust.clone().multiplyScalar(1.3), warm: new THREE.Color(0, 0, 0), fog: 0.3, soft: 0.55, contrast: 0.7 })
+    }
+    if (kind === 'lightning') {
+      // The storm: a cumulonimbus — a dark flat base, a white tower boiling up out of it, a wide anvil downwind on top.
+      this.cloudP.length = 0
+      const add = (n: number, rIn: number, rOut: number, y0: number, y1: number, s0: number, s1: number, sh: number, a: number, dx = 0, dz = 0) => {
+        n = Math.round(n * (this.lite ? 0.6 : 1))
+        for (let i = 0; i < n; i++) { const u = R(), an = R() * 6.283, rr = rIn + Math.sqrt(R()) * (rOut - rIn); this.cloudP.push({ ox: Math.cos(an) * rr + dx, oy: y0 + u * (y1 - y0), oz: Math.sin(an) * rr + dz, s: s0 + R() * (s1 - s0), sh: sh * (0.9 + R() * 0.2), a, seed: R(), ph: R() * 6.283 }) }
+      }
+      // (No ragged skirt under the base: its small dark puffs hung there as floating cotton balls. A thick flat base of
+      //  many big overlapping ones instead.)
+      add(92, 0, 6600, 2600, 3200, 1700, 2900, 0.62, 0.9)
+      add(64, 0, 2700, 3300, 9600, 1700, 3000, 1.0, 0.92)
+      add(50, 1500, 9000, 9700, 10800, 1900, 3400, 1.0, 0.85, 3500, 1500)
+      // (Crisp edges and a hard turn from shadow to sun: soft and grey it read as smoke, not a thunderhead.)
+      this.puffs.look({ dark: new THREE.Color(0.2, 0.21, 0.25), lit: new THREE.Color(1.05, 1.05, 1.08), warm: new THREE.Color(0, 0, 0), fog: 0.3, soft: 0.15, contrast: 0.1 })
+      for (const sh of this.shafts) { const an = R() * 6.283, rr = Math.sqrt(R()) * 5200; sh.ox = Math.cos(an) * rr; sh.oz = Math.sin(an) * rr; sh.mesh.visible = true }
+    }
+    if (kind === 'eruption') {
+      this.ash.length = 0
+      // (Dark ash: lit paler it read as a white tornado.)
+      this.puffs.look({ dark: new THREE.Color(0.026, 0.022, 0.02), lit: new THREE.Color(0.13, 0.11, 0.095), warm: new THREE.Color(2.8, 0.8, 0.18), fog: 0.12, soft: 0.25, contrast: 0.3 })
+      this.ashLean.set(Math.random() - 0.5, Math.random() - 0.5).normalize()
+      this.ashWarm = false
+    }
     if (kind === 'aurora') for (const m of this.aurora) m.visible = true
-    if (kind === 'eruption') this.plume.visible = true
   }
   stop(): void {
     this.kind = null
-    for (const w of this.walls) w.mesh.visible = false
-    this.cloud.visible = false; this.rain.visible = false; this.plume.visible = false; for (const m of this.aurora) m.visible = false
+    this.puffs.hide(); this.ash.length = 0; this.cloudP.length = 0; this.wallP.length = 0
+    for (const sh of this.shafts) sh.mesh.visible = false
+    for (const m of this.aurora) m.visible = false
     this.ribbons.mesh.visible = false; this.bright.mesh.visible = false; this.glows.mesh.visible = false
     this.meteors.length = 0; this.bombs.length = 0; this.bolts.length = 0
   }
@@ -319,6 +313,7 @@ export class WorldEvents {
     for (let k = 0; k <= 18; k++) { const u = k / 18; if (k > 0) { px += (Math.random() - 0.5) * 180; pz += (Math.random() - 0.5) * 180 } pts.set([px, top + (gy - top) * u, pz], k * 3) }
     for (let k = 0; k < 7; k++) fork.set([pts[24] + k * 90, pts[25] - k * 140, pts[26] + k * 40], k * 3)
     this.bolts.push({ pts, fork, t: 0.55 })
+    this.puffs.u.uFlash.value.set(x, top, z, 1.2)
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500)
   }
   private bolts2(dt: number, c: EventCtx): void {
@@ -337,15 +332,16 @@ export class WorldEvents {
   private sandstorm(dt: number, fade: number, c: EventCtx): void {
     // The front advances (130 m/s) — toward where you were when it rose; its foot follows the ground along its length.
     this.x += this.wallDir.x * 130 * dt; this.z += this.wallDir.y * 130 * dt
-    this.wallMat.uniforms.uT.value += dt; this.wallMat.uniforms.uA.value = fade
-    const L = 30000, px = -this.wallDir.y, pz = this.wallDir.x
-    for (const w of this.walls) {
-      const P = w.pos.array as Float32Array, N = P.length / 6 - 1, ox = this.x - this.wallDir.x * 700 * w.back, oz = this.z - this.wallDir.y * 700 * w.back
-      for (let i = 0; i <= N; i++) {
-        const s = (i / N - 0.5) * L, x = ox + px * s, z = oz + pz * s, gy = c.ground(x, z), o = i * 6
-        P[o] = x; P[o + 1] = gy - 200; P[o + 2] = z; P[o + 3] = x; P[o + 4] = gy + w.H; P[o + 5] = z
-      }
-      w.pos.needsUpdate = true
+    const L = 30000, px = -this.wallDir.y, pz = this.wallDir.x, t = this.puffT
+    for (let k = 0; k < this.wallP.length; k++) {
+      const w = this.wallP[k], along = w.along + Math.sin(t * 0.05 + w.ph) * 120, across = w.across + Math.sin(t * 0.09 + w.ph) * 140
+      const x = this.x + px * along + this.wallDir.x * across, z = this.z + pz * along + this.wallDir.y * across
+      // (Its ground read now and then, not every frame: ~150 reads.)
+      if (!Number.isFinite(w.gy) || (this.tick + k) % 10 === 0) w.gy = c.ground(x, z)
+      const taper = 1 - THREE.MathUtils.smoothstep(Math.abs(w.along), 11000, 15000)
+      // Rolling: each rises and sinks a little on its own beat.
+      const h = w.h * (0.45 + 0.55 * taper) + Math.sin(t * 0.13 + w.ph * 2) * 120
+      this.puffs.add(x, w.gy + h, z, w.s * (0.7 + 0.3 * taper), w.a * fade * (0.35 + 0.65 * taper), w.sh, 0, w.seed)
     }
     // Lightning inside the dust now and then.
     this.innerT -= dt
@@ -358,7 +354,7 @@ export class WorldEvents {
     // Through it: dust all round you for the moment you're in it.
     const dx = c.me.x - this.x, dz = c.me.z - this.z, across = dx * this.wallDir.x + dz * this.wallDir.y, along = Math.abs(-dx * this.wallDir.y + dz * this.wallDir.x)
     if (across < 150 && across > -900 && along < L * 0.45 && c.me.y < c.ground(c.me.x, c.me.z) + 3000) {
-      const u = this.wallMat.uniforms.uC.value as THREE.Color
+      const u = this.dust
       this.dustAcc += dt * 300 * this.fx.smoke.density
       for (; this.dustAcc >= 1; this.dustAcc--) {
         const e = resetE(), a = Math.random() * 6.283, r = 40 + Math.random() * 160
@@ -424,12 +420,11 @@ export class WorldEvents {
     }
   }
   private lightning(dt: number, fade: number, c: EventCtx): void {
-    const gy = c.ground(this.x, this.z)
-    this.cloud.position.set(this.x, gy + 3500, this.z)
-    this.cloudMat.uniforms.uT.value += dt; this.cloudMat.uniforms.uA.value = fade * 0.95
-    this.cloudMat.uniforms.uFlashE.value = Math.max(0, this.cloudMat.uniforms.uFlashE.value - dt * 5)
-    this.rainMat.uniforms.uT.value += dt; this.rainMat.uniforms.uA.value = fade
-    ;(this.rainMat.uniforms.uBase.value as THREE.Vector3).set(this.x, gy - 100, this.z)
+    const gy = c.ground(this.x, this.z), t = this.puffT
+    this.cloudBase = gy + 2600
+    for (const p of this.cloudP) this.puffs.add(this.x + p.ox + Math.sin(t * 0.03 + p.ph) * 90, gy + p.oy + Math.sin(t * 0.05 + p.ph * 1.7) * 70, this.z + p.oz + Math.cos(t * 0.025 + p.ph) * 90, p.s, p.a * fade, p.sh, 0, p.seed)
+    const su = this.shafts[0].mat.uniforms; su.uT.value += dt; su.uA.value = fade
+    for (const sh of this.shafts) { const sx = this.x + sh.ox, sz = this.z + sh.oz, sg = c.ground(sx, sz); (sh.mat.uniforms.uBase.value as THREE.Vector3).set(sx, sg - 60, sz); (sh.mat.uniforms.uSize.value as THREE.Vector2).y = this.cloudBase - sg + 300 }
     this.spawnT -= dt
     if (this.spawnT <= 0 && fade > 0.5) {
       this.spawnT = 0.35 + Math.random() * 1.6
@@ -453,7 +448,7 @@ export class WorldEvents {
   }
   private strike(x: number, z: number, c: EventCtx): void {
     if (this.bolts.length >= 4) this.bolts.shift()
-    const gy = c.ground(x, z), top = this.cloud.position.y
+    const gy = c.ground(x, z), top = this.cloudBase
     const pts = new Float32Array(19 * 3), fork = new Float32Array(7 * 3)
     // A jagged way down: wandering sideways more in the middle; a fork off its upper half.
     let px = x + (Math.random() - 0.5) * 900, pz = z + (Math.random() - 0.5) * 900
@@ -466,7 +461,7 @@ export class WorldEvents {
     let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
     for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); fx += Math.cos(fa) * 140 + (Math.random() - 0.5) * 160; fz += Math.sin(fa) * 140 + (Math.random() - 0.5) * 160; fy -= 150 + Math.random() * 120 }
     this.bolts.push({ pts, fork, t: 0.55 })
-    this.cloudMat.uniforms.uFlashE.value = 1
+    this.puffs.u.uFlash.value.set(x, top + 400, z, 1.4)
     // Where it lands: a burst of light, the thunder after it.
     const e = resetE(); e.x = x; e.y = gy + 6; e.z = z; e.life = 0.3; e.size0 = 60; e.size1 = 180; e.r = 6; e.g = 6.5; e.b = 9; e.a = 1; this.fx.glow.emit(e, true)
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500)
@@ -475,11 +470,17 @@ export class WorldEvents {
   }
   private eruption(dt: number, fade: number, c: EventCtx): void {
     const gy = c.ground(this.x, this.z)
-    this.plumeMat.uniforms.uT.value += dt; this.plumeMat.uniforms.uA.value = fade
-    ;(this.plumeMat.uniforms.uBase.value as THREE.Vector3).set(this.x, gy - 60, this.z)
     const dv = Math.hypot(c.cam.x - this.x, c.cam.z - this.z)
-    // (Faded to nothing within 700 m — and still shaded there, a screenful: not drawn.)
-    this.plume.visible = dv > 700
+    // (Already standing when it's found: the column simulated on for a minute and a half, from its ground.)
+    if (!this.ashWarm) { this.ashWarm = true; for (let k = 0; k < 180; k++) this.ashStep(0.5, 1, this.x, this.z, gy) }
+    this.ashStep(dt, fade, this.x, this.z, gy)
+    for (const p of this.ash) {
+      const u = p.age / p.life, a = Math.min(1, p.age / 4) * Math.min(1, (p.life - p.age) / 14) * fade * 0.92
+      const hy = p.y - gy, warm = Math.exp(-hy / 1300) * 1.3
+      // (A column of near-even width with a big cap: growing steadily with age it was a smooth funnel — a tornado.)
+      this.puffs.add(p.x, p.y, p.z, p.s0 + 650 * (1 - Math.exp(-p.age / 18)) + 2400 * THREE.MathUtils.smoothstep(hy, 7000, 10500), a, 0.8 + p.seed * 0.4, warm, p.seed)
+      void u
+    }
     // The vent's glow, seen from far off.
     // (Gone within ~2 km — at 800 m the old one flooded the screen orange.)
     this.glows.add(this.x, gy + 120, this.z, Math.max(260, dv * 0.025), 3.4, 1.0, 0.25, fade * Math.min(1, Math.max(0, (dv - 900) / 1800)))
@@ -536,6 +537,35 @@ export class WorldEvents {
       }
     }
   }
+  /** The eruption's column: puffs born at the vent, climbing fast then slower (to ~11 km), growing, spreading into an
+   *  umbrella at the top and drifting on the wind. */
+  private ashStep(dt: number, fade: number, cx: number, cz: number, gy: number): void {
+    this.ashSpawn += dt * 2.6 * Math.max(0.2, fade)
+    while (this.ashSpawn >= 1 && this.ash.length < (this.lite ? 160 : 260)) {
+      this.ashSpawn--
+      const R = Math.random, a = R() * 6.283
+      // (Uneven: some burst up faster and wider, some lag — a smooth even stream read as a vortex.)
+      const burst = R() < 0.25 ? 1.35 : 1
+      // (Thrown out sideways as well as up, and of all sizes: even births stacked into a column of beads.)
+      const side = 20 + 90 * R() * R()
+      this.ash.push({ x: cx + Math.cos(a) * 300 * R(), y: gy + 120 + R() * 400, z: cz + Math.sin(a) * 300 * R(), vx: Math.cos(a) * side, vy: (170 + R() * 190) * burst, vz: Math.sin(a) * side, s0: (300 + R() * R() * 900) * burst, age: 0, life: 80 + R() * 30, seed: R() })
+    }
+    const k = Math.exp(-0.022 * dt)
+    for (let i = this.ash.length - 1; i >= 0; i--) {
+      const p = this.ash[i]
+      p.age += dt
+      if (p.age > p.life) { this.ash.splice(i, 1); continue }
+      p.vy *= k
+      // The umbrella: out from the column once it's high, slowing.
+      const hy = p.y - gy, spread = THREE.MathUtils.smoothstep(hy, 7000, 10000)
+      const ox = p.x - cx, oz = p.z - cz, ol = Math.hypot(ox, oz) || 1
+      // The wind leans it more the higher it goes.
+      const wind = 45 * (hy / 10000)
+      p.vx += ((ox / ol) * 150 * spread + this.ashLean.x * wind - p.vx) * Math.min(1, dt * 0.3)
+      p.vz += ((oz / ol) * 150 * spread + this.ashLean.y * wind - p.vz) * Math.min(1, dt * 0.3)
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
+    }
+  }
   private auroraStorm(dt: number, fade: number): void {
     this.auroraMat.uniforms.uT.value += dt; this.auroraMat.uniforms.uA.value = fade
     // (Inside the far plane: at 60-74 km up the camera's 60 km far plane clipped all of it at a level view — the code
@@ -556,6 +586,7 @@ export class WorldEvents {
     this.x += dx; this.z += dz
     for (const m of this.meteors) { m.head.x += dx; m.head.z += dz; for (let q = 0; q < TRAIL; q++) { m.pts[q * 3] += dx; m.pts[q * 3 + 2] += dz } }
     for (const b of this.bombs) { b.p.x += dx; b.p.z += dz }
+    for (const p of this.ash) { p.x += dx; p.z += dz }
     for (const b of this.bolts) for (const A of [b.pts, b.fork]) for (let q = 0; q < A.length; q += 3) { A[q] += dx; A[q + 2] += dz }
   }
 }

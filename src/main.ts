@@ -2693,7 +2693,7 @@ const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.V
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
   if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
-  evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos
+  evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos; wevents.lite = tier === 'low'
   // Where an event is placed from: you — or, in a party, a 30 km grid point (absolute) everyone near shares, so friends
   // flying together see the same event in the same place.
   if (party && party.role !== 'none') { const G = 30000; evCtx.anchor.set(Math.round((evCtx.me.x - worldShift.x) / G) * G + worldShift.x, Math.round((evCtx.me.z - worldShift.y) / G) * G + worldShift.y) }
