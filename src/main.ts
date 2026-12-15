@@ -2759,7 +2759,7 @@ const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', met
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
 const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean, x: number, z: number) => sound.thunder(d, evPan(x, z), d < 600, big), boom: (d: number, s: number, x: number, z: number) => sound.explosion(d, s, evPan(x, z)),
   impact: (x: number, z: number) => pilotsDodge(x, z),
-  amb: (r: number, h: number) => sound.eventAmb(r, h), whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
+  amb: (r: number, h: number) => { sound.eventAmb(r, h); sound.dust(wevents.inDust) }, whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
   if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }

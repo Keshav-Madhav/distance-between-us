@@ -246,7 +246,9 @@ export class Sound {
     this.master = ctx.createGain(); this.master.gain.value = this.volume.master
     this.duck = ctx.createGain()
     this.lowpass = ctx.createBiquadFilter(); this.lowpass.type = 'lowpass'; this.lowpass.frequency.value = 20000
-    this.duck.connect(this.lowpass).connect(comp).connect(this.master).connect(ctx.destination)
+    // (In a sandstorm's dust: everything through a second lowpass of its own — slow-mo owns the first.)
+    this.dustF = ctx.createBiquadFilter(); this.dustF.type = 'lowpass'; this.dustF.frequency.value = 20000
+    this.duck.connect(this.lowpass).connect(this.dustF).connect(comp).connect(this.master).connect(ctx.destination)
 
     // The generated buffers: from the worker started at boot (prepare), else built here.
     const sr = ctx.sampleRate
@@ -1607,6 +1609,16 @@ export class Sound {
     this.thump(t, 50, 18, 2.2, 1.4)
     this.burst(t, 2.4, 'lowpass', 3000, 60, 1.1)
   }
+
+  /** Deep in a sandstorm's dust (0…1): the world heard through it, muffled. */
+  dust(k: number): void {
+    if (!this.ctx || !this.dustF || Math.abs(k - this.dustK) < 0.02) return
+    this.dustK = k
+    // (~3.5 kHz at the thickest: at 2 kHz the storm's own hiss went dull with everything else.)
+    this.dustF.frequency.setTargetAtTime(20000 * Math.pow(0.1, 0.75 * Math.min(1, Math.max(0, k))), this.ctx.currentTime, 0.25)
+  }
+  private dustF: BiquadFilterNode | null = null
+  private dustK = 0
 
   slowmo(amount: number): void {
     if (!this.ctx) return
