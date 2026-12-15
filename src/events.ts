@@ -35,14 +35,17 @@ export interface EventCtx {
   fwd: THREE.Vector3
   /** A strike or a bomb near you: how hard (0–1). */
   hurt: (k: number) => void
-  thunder: (dist: number, big: boolean) => void
-  boom: (dist: number, size: number) => void
+  /** Heard from where it is (x, z: the stereo pan from it). */
+  thunder: (dist: number, big: boolean, x: number, z: number) => void
+  boom: (dist: number, size: number, x: number, z: number) => void
   /** The event's sound round you: roar and hiss (0–1). */
   amb: (rum: number, hiss: number) => void
   /** A jolt felt (camera shake, the pad's rumble), 0–1. */
   jolt: (k: number) => void
   /** Something rushing past (level 0–1, pan −1…1). */
   whoosh: (level: number, pan: number) => void
+  /** A strike or a landing at (x, z): the pilots near it react. */
+  impact: (x: number, z: number) => void
 }
 
 const hashI = (n: number) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296 }
@@ -390,7 +393,7 @@ export class WorldEvents {
     for (let k = 0; k < 7; k++) fork.set([pts[24] + k * 90, pts[25] - k * 140, pts[26] + k * 40], k * 3)
     this.bolts.push({ pts, fork, t: 0.55 })
     this.puffs.u.uPuffFlash.value.set(x, top, z, 1.2)
-    const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500)
+    const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500, x, z)
   }
   private bolts2(dt: number, c: EventCtx): void {
     for (let k = this.bolts.length - 1; k >= 0; k--) {
@@ -515,7 +518,7 @@ export class WorldEvents {
           if (d < 6000) this.bw.blast(m.head.x, gy + 2, m.head.z, (m.big ? 0.5 : 0.32) + Math.random() * 0.2, m.v.x, m.v.z)
           this.glows.add(m.head.x, gy + 30, m.head.z, Math.max(m.big ? 400 : 220, d * (m.big ? 0.08 : 0.04)), 6, 4, 2.4, 1)
           this.after.push({ x: m.head.x, y: gy + 20, z: m.head.z, s: Math.max(m.big ? 260 : 140, d * 0.025), t: 3 })
-          c.boom(d, m.big ? 2.2 : 1.6)
+          c.boom(d, m.big ? 2.2 : 1.6, m.head.x, m.head.z); c.impact(m.head.x, m.head.z)
           if (d < 2600) c.jolt((m.big ? 0.45 : 0.3) * (1 - d / 2600))
           if (Math.hypot(m.head.x - c.me.x, gy - c.me.y, m.head.z - c.me.z) < 260) c.hurt(0.6)
           m.dead = 0
@@ -631,8 +634,9 @@ export class WorldEvents {
     const e = resetE(); e.x = x; e.y = gy + 6; e.z = z; e.life = 0.3; e.size0 = 60; e.size1 = 180; e.r = 6; e.g = 6.5; e.b = 9; e.a = 1; this.fx.glow.emit(e, true)
     // (Small and brief: a big lasting one read as a round soft disc on the ground.)
     this.after.push({ x, y: gy + 25, z, s: Math.max(70, Math.hypot(x - c.cam.x, z - c.cam.z) * 0.012), t: 0.45 })
-    const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500)
+    const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500, x, z)
     if (d < 1800) c.jolt(0.35 * (1 - d / 1800))
+    c.impact(x, z)
     // (In three dimensions: 1.5 km up over a strike, the old flat test hurt you.)
     if (Math.hypot(x - c.me.x, Math.max(0, c.me.y - gy - 60), z - c.me.z) < 120) c.hurt(0.45)
   }
@@ -733,7 +737,7 @@ export class WorldEvents {
       if (b.p.y <= g + 3 && b.clot) { this.bombs.splice(k, 1); continue }
       if (b.p.y <= g + 3) {
         if (d < 6000) this.bw.blast(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
-        c.boom(d, 1.2)
+        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z)
         if (d < 1500) c.jolt(0.25 * (1 - d / 1500))
         if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
         this.bombs.splice(k, 1)

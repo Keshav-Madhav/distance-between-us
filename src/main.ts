@@ -2734,11 +2734,26 @@ const eventBeam = (() => {
   const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh)
   return { mesh, mat }
 })()
+/** An event's strike or landing at (x, z): pilots within ~600 m jink away from it and shout (the events catch them too). */
+function pilotsDodge(x: number, z: number): void {
+  for (const s of pslots) {
+    if (!s.pilot) continue
+    const dx = s.p.pos.x - x, dz = s.p.pos.z - z, d = Math.hypot(dx, dz)
+    if (d > 600 || s.jinkT > 0) continue
+    // (jx, jz point the way it is pushed back from: it moves along −(jx, jz) — away from the hit.)
+    s.jinkT = 0.9; s.jx = -dx / (d || 1); s.jz = -dz / (d || 1)
+    if (s.sayT <= 0) { const L = ['WHOA!', 'CLOSE ONE', 'INCOMING!', 'MISSED ME']; s.say = L[Math.floor(Math.random() * L.length)]; s.sayT = 2.5 }
+  }
+}
+/** The stereo pan of a world point (x, z) from the camera: −1 left … 1 right (thunder and blasts heard from where they are). */
+const evPanDir = new THREE.Vector3()
+function evPan(x: number, z: number): number { camera.getWorldDirection(evPanDir); const rx = x - camera.position.x, rz = z - camera.position.z, rl = Math.hypot(rx, rz) || 1; return Math.max(-1, Math.min(1, (rx * -evPanDir.z + rz * evPanDir.x) / rl)) }
 let eventShown = '', evArrived = -1, evAnnounced = -1
 const EV_RISE: Record<string, string> = { sandstorm: 'A SANDSTORM IS RISING', meteors: 'A METEOR SHOWER IS STARTING', lightning: 'A STORM IS BREAKING', eruption: 'AN ERUPTION HAS BEGUN', aurora: 'AN AURORA STORM IS UP' }
 const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', meteors: 'UNDER THE SHOWER', lightning: 'UNDER THE STORM', eruption: 'IN THE ASHFALL', aurora: 'BENEATH THE AURORA' }
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
-const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0),
+const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean, x: number, z: number) => sound.thunder(d, evPan(x, z), d < 600, big), boom: (d: number, s: number, x: number, z: number) => sound.explosion(d, s, evPan(x, z)),
+  impact: (x: number, z: number) => pilotsDodge(x, z),
   amb: (r: number, h: number) => sound.eventAmb(r, h), whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
