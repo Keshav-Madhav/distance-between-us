@@ -1773,6 +1773,7 @@ const camPrev = new THREE.Vector3(), camVel = new THREE.Vector3()
 // as you fly in and thin out as the storm passes).
 const evRain = rain ? null : new Rain(scene, 1000)
 if (evRain) { evRain.mesh.layers.set(7); camera.layers.enable(7); evRain.mesh.visible = false; evRain.setLen(9, 0.04); evRain.setBeam(0) }
+const evRainFlash = evRain?.ownFlash()
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
 bootMark('sound')
 const input = new Input()
@@ -9620,6 +9621,8 @@ function frame(now: number): void {
       evRain.setCount(Math.round((tier === 'low' ? 400 : tier === 'medium' ? 700 : 1000) * ek)); evRain.setBase(0.03 * ek)
       camVel.copy(camera.position).sub(camPrev).divideScalar(Math.max(1e-3, realDt)); if (camVel.lengthSq() > 5000 * 5000) camVel.set(0, 0, 0)
       evRain.update(camera.position, camVel, time)
+      // (Each strike lights the whole downpour at once, as THUNDERHEAD's do.)
+      if (evRainFlash) evRainFlash.value = wevents.flash * 3
     }
     camPrev.copy(camera.position)
   }

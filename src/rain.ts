@@ -91,6 +91,8 @@ export class Rain {
   private readonly total: number = 0
   /** How bright a streak is with no flash and nothing near (THUNDERHEAD's night: barely; FLASH FLOOD's day: more). */
   setBase(k: number): void { this.u.uBase.value = k }
+  /** Lit by a flash other than THUNDERHEAD's (an event's strikes): its own value from here on. */
+  ownFlash(): { value: number } { const f = { value: 0 }; this.u.uFlash = f; (this.mesh.material as THREE.ShaderMaterial).uniforms.uFlash = f; return f }
   /** The streaks' width (×): FLASH FLOOD's downpour heavier than the storm's rain. */
   setWide(k: number): void { this.u.uWide.value = k }
   /** How much the rain in your headlights' cone shows (THUNDERHEAD's night: 1). */

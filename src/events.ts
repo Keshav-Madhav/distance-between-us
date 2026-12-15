@@ -294,6 +294,8 @@ export class WorldEvents {
     this.veil.visible = this.veilMat.uniforms.uA.value > 0.01
     if (this.veil.visible) this.veil.position.copy(c.cam)
   }
+  /** A strike's flash now (0 between them): the lens rain lit by it. */
+  get flash(): number { return this.puffs.u.uPuffFlash.value.w }
   /** Between events: the next one's kind and the seconds till it (the schedule is the clock's — known ahead). */
   next(t: number): { kind: EventKind; inS: number } | null {
     if (!this.kinds.length || this.forced >= 0) return null
