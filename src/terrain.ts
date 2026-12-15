@@ -11,7 +11,9 @@ export const WORLD_FADE = { uWorldFade: { value: new Vector4() }, ...EV_U_DEF() 
 /** A living-world event's touch on the world (src/events.ts), through applyFog: a storm's shadow (x, z, radius, how dark)
  *  under `uEvBase` m; the ground behind a sandstorm's front darkened (its way x, z; the front's place along it; how dark);
  *  a haze round the camera (inside the storm: colour, density). Zero: nothing. */
-function EV_U_DEF() { return { uEvShade: { value: new Vector4() }, uEvBase: { value: 0 }, uEvLine: { value: new Vector4() }, uEvFog: { value: new Vector4() } } }
+// (Zeroed in full: a Vector4's w is 1 by default — the haze's density, 1/m: everything went black within metres in every
+//  race until a free-roam event first cleared it.)
+function EV_U_DEF() { return { uEvShade: { value: new Vector4(0, 0, 0, 0) }, uEvBase: { value: 0 }, uEvLine: { value: new Vector4(0, 0, 0, 0) }, uEvFog: { value: new Vector4(0, 0, 0, 0) } } }
 export const EV_U = { uEvShade: WORLD_FADE.uEvShade, uEvBase: WORLD_FADE.uEvBase, uEvLine: WORLD_FADE.uEvLine, uEvFog: WORLD_FADE.uEvFog }
 /** Your crash's crater (main.ts): x, z, the radius of the hole in the ground, on (1). The ground is cut away
  *  there (its bowl, a mesh of its own, drawn in its place) and the scatter cleared round it. */
