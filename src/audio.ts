@@ -1610,6 +1610,40 @@ export class Sound {
     this.burst(t, 2.4, 'lowpass', 3000, 60, 1.1)
   }
 
+  /** Under an aurora storm (0…1): a faint high shimmer — three sines of a minor chord, each breathing slowly. Made on
+   *  arrival and stopped a few seconds after you leave (nothing running the rest of the time). */
+  shimmer(k: number): void {
+    if (!this.ctx) return
+    k = Math.max(0, Math.min(1, k))
+    if (Math.abs(k - this.shimK) < 0.02 && !(k === 0 && this.shimK !== 0)) return
+    this.shimK = k
+    const ctx = this.ctx, t = ctx.currentTime
+    if (!this.shimG) {
+      if (k <= 0) return
+      const g = ctx.createGain(); g.gain.value = 0
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200
+      g.connect(lp).connect(this.sfx)
+      for (const [f, rate] of [[1318.5, 0.13], [1567.98, 0.17], [1975.5, 0.21]] as const) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.detune.value = (Math.random() - 0.5) * 8
+        const amp = ctx.createGain(); amp.gain.value = 0.5
+        const lfo = ctx.createOscillator(); lfo.frequency.value = rate; const depth = ctx.createGain(); depth.gain.value = 0.5
+        lfo.connect(depth).connect(amp.gain); o.connect(amp).connect(g); o.start(t); lfo.start(t)
+        this.shimOsc.push(o, lfo)
+      }
+      this.shimG = g
+    }
+    clearTimeout(this.shimOff)
+    this.shimG.gain.setTargetAtTime(0.022 * k, t, 1.6)
+    // (Back in within the fade: the stop is cancelled above and the same voices carry on.)
+    if (k <= 0) {
+      const g = this.shimG
+      this.shimOff = window.setTimeout(() => { if (this.shimG !== g) return; for (const o of this.shimOsc) { try { o.stop() } catch { /* stopped */ } } this.shimOsc.length = 0; g.disconnect(); this.shimG = null }, 6000)
+    }
+  }
+  private shimG: GainNode | null = null
+  private shimOsc: OscillatorNode[] = []
+  private shimK = 0
+  private shimOff = 0
   /** A pilot's horn, dist m off at pan: two quick bright notes (waving back). */
   toot(dist: number, pan = 0): void {
     if (!this.ctx) return

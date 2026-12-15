@@ -2763,7 +2763,7 @@ const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.V
   amb: (r: number, h: number) => { sound.eventAmb(r, h); sound.dust(wevents.inDust) }, whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
-  if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
+  if (!on) { if (wevents.kind) wevents.stop(); sound.shimmer(0); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
   evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos; wevents.lite = tier === 'low'
   camera.getWorldDirection(evCtx.fwd)
   // Where an event is placed from: you — or, in a party, a 30 km grid point (absolute) everyone near shares, so friends
@@ -2772,6 +2772,8 @@ function eventsStep(dt: number): void {
   else evCtx.anchor.set(evCtx.me.x, evCtx.me.z)
   wevents.update(pilotClock(), evCtx)
   const k = wevents.kind
+  // Under an aurora storm: its shimmer, nearer the middle the clearer (it was the one silent event).
+  sound.shimmer(k === 'aurora' ? (1 - THREE.MathUtils.smoothstep(wevents.edgeDist(evCtx.me.x, evCtx.me.z), 0, 12000)) * Math.min(1, wevents.age / 12, (wevents.dur - wevents.age) / 12) : 0)
   if (!k) {
     eventBeam.mesh.visible = false
     // Between events: a quiet line saying what's coming and when (from 3 minutes out).
