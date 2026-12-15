@@ -2761,7 +2761,7 @@ function pilotsDodge(x: number, z: number): void {
 /** The stereo pan of a world point (x, z) from the camera: −1 left … 1 right (thunder and blasts heard from where they are). */
 const evPanDir = new THREE.Vector3()
 function evPan(x: number, z: number): number { camera.getWorldDirection(evPanDir); const rx = x - camera.position.x, rz = z - camera.position.z, rl = Math.hypot(rx, rz) || 1; return Math.max(-1, Math.min(1, (rx * -evPanDir.z + rz * evPanDir.x) / rl)) }
-let eventShown = '', evArrived = -1, evAnnounced = -1
+let eventShown = '', evArrived = -1, evAnnounced = -1, evSoon = false
 const EV_RISE: Record<string, string> = { sandstorm: 'A SANDSTORM IS RISING', meteors: 'A METEOR SHOWER IS STARTING', lightning: 'A STORM IS BREAKING', eruption: 'AN ERUPTION HAS BEGUN', aurora: 'AN AURORA STORM IS UP' }
 const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', meteors: 'UNDER THE SHOWER', lightning: 'UNDER THE STORM', eruption: 'IN THE ASHFALL', aurora: 'BENEATH THE AURORA' }
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
@@ -2787,11 +2787,11 @@ function eventsStep(dt: number): void {
     const nx = wevents.next(pilotClock())
     if (nx && nx.inS < 180) {
       const sh = `next|${nx.kind}|${Math.ceil(nx.inS / 10)}`
-      if (sh !== eventShown) { eventShown = sh; const el = $('#event'); const r10 = Math.ceil(nx.inS / 10) * 10, mm = Math.floor(r10 / 60), ss = r10 % 60; el.innerHTML = `<i>NEXT</i><b class="soon">${EVENT_WORD[nx.kind]}</b><i>IN ${mm}:${String(ss).padStart(2, '0')}</i>`; el.classList.remove('hide'); el.classList.add('soon') }
+      if (sh !== eventShown) { eventShown = sh; const el = $('#event'); const r10 = Math.ceil(nx.inS / 10) * 10, mm = Math.floor(r10 / 60), ss = r10 % 60; el.innerHTML = `<i>NEXT</i><b class="soon">${EVENT_WORD[nx.kind]}</b><i>IN ${mm}:${String(ss).padStart(2, '0')}</i>`; el.classList.remove('hide'); el.classList.add('soon'); evSoon = true }
     } else if (eventShown) { eventShown = ''; $('#event').classList.add('hide') }
     return
   }
-  $('#event').classList.remove('soon')
+  if (evSoon) { evSoon = false; $('#event').classList.remove('soon') }
   // Begun: said once, in the feed with a soft cue (the chip alone could appear unnoticed).
   if (evAnnounced !== wevents.serial) { evAnnounced = wevents.serial; const dd = wevents.edgeDist(evCtx.me.x, evCtx.me.z); if (dd > 0) { pop(`${EV_RISE[k]} · ${(dd / 1000).toFixed(0)} KM`); sound.beep(false) } }
   const me = evCtx.me, dx = wevents.x - me.x, dz = wevents.z - me.z, d = wevents.edgeDist(me.x, me.z)
