@@ -57,6 +57,7 @@ import { jungleGeometry } from './jungle'
 import { layoutRuins, RuinClearings, ruinOff, RuinsView, ruinsNear } from './lostcity'
 import { WakePlumes } from './wake'
 import { WakeFx } from './wakefx'
+import { Puffs as PuffsBench } from './puffs'
 import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, HIT_R, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
 import { riverAt as riverDepth, EV_U } from './terrain'
@@ -9509,6 +9510,7 @@ function frame(now: number): void {
   updateCrater(dt, time)
   updateRepair(realDt, alpha)
   shock.update(dt)
+  bigWrecks.lite = tier === 'low'
   bigWrecks.update(dt, camera.position)
   // Near a big wreck's fire and smoke (handed back at it, the repair, driving on through it): puffs at the lens faded —
   // the view after the wide shot was a full-frame orange-and-black smear (the art critic). The photo finish owns it else.
@@ -11789,8 +11791,36 @@ const g = {
   get eventState() { return { kind: wevents.kind, x: Math.round(wevents.x), z: Math.round(wevents.z), age: wevents.age } },
   get wakeFxState() { return wakeFx.state },
   evU: EV_U,
+  /** Tests (perf): ms to draw `count` seeded puffs in front of the camera, alone, GPU-synced. */
+  puffBench: (count = 300, n = 4) => {
+    const P = new PuffsBench(count); P.look({ dark: new THREE.Color(0.2, 0.21, 0.25), lit: new THREE.Color(1, 1, 1), warm: new THREE.Color(2, 0.7, 0.2), fog: 0.3, soft: 0.3, contrast: 0.3 })
+    const sc = new THREE.Scene(); sc.add(P.mesh)
+    let sd = 7; const R = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647 }
+    const cp = camera.position, fw = new THREE.Vector3(); camera.getWorldDirection(fw)
+    P.begin()
+    for (let i = 0; i < count; i++) { const d = 1500 + R() * 4000; P.add(cp.x + fw.x * d + (R() - 0.5) * d * 0.8, cp.y + fw.y * d + (R() - 0.4) * d * 0.4, cp.z + fw.z * d + (R() - 0.5) * d * 0.8, 400 + R() * 900, 0.9, 1, R() < 0.2 ? 1 : 0, R()) }
+    P.end(cp)
+    const gl = renderer.getContext(), px = new Uint8Array(4)
+    renderer.render(sc, camera)
+    let best = 1e9
+    for (let r = 0; r < 4; r++) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = performance.now(); for (let i = 0; i < n; i++) renderer.render(sc, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); best = Math.min(best, (performance.now() - t) / n) }
+    P.mesh.geometry.dispose(); (P.mesh.material as THREE.Material).dispose()
+    return best
+  },
+  /** Tests (perf): ms to draw only the events' meshes (and the big wrecks'), GPU-synced, best of 3 batches of n. */
+  fxDrawMs: (n = 4) => {
+    const gl = renderer.getContext(), px = new Uint8Array(4), sc = new THREE.Scene(), pe = wevents.group.parent!, pb = bigWrecks.group.parent!
+    sc.add(wevents.group); sc.add(bigWrecks.group)
+    let best = 1e9
+    for (let r = 0; r < 3; r++) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = performance.now(); for (let i = 0; i < n; i++) renderer.render(sc, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); best = Math.min(best, (performance.now() - t) / n) }
+    pe.add(wevents.group); pb.add(bigWrecks.group)
+    return best
+  },
   /** Tests (ablation): the events' meshes and the wake's streaks and birds shown or not. */
   eventsVis: (v: boolean) => { wevents.group.visible = v },
+  bigWrecksVis: (v: boolean) => { bigWrecks.group.visible = v },
+  pilotsVis: (v: boolean) => { for (const s of pslots) if (s.pilot) s.craft.root.visible = v },
+  get pilotsShown() { return pslots.filter((s) => s.pilot && s.craft.root.visible).map((s) => Math.round(s.p.pos.distanceTo(camera.position))) },
   wakeFxVis: (v: boolean) => { wakeFx.group.visible = v },
   /** Tests: style runs' state. */
   get styleState() { return { chain: Math.round(style.chain), tricks: style.tricks, mult: style.mult, total: style.total, best: style.best, recent: [...style.recent] } },

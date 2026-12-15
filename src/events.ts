@@ -11,6 +11,7 @@ import { type Fx, resetE } from './particles'
 import type { BigWrecks } from './bigwreck'
 import { EV_U, NIGHT_SKY, SKY_GLSL, WORLD_FADE, type Biome } from './terrain'
 import { Puffs } from './puffs'
+import { NOISE_TEX } from './shaders'
 
 export type EventKind = 'sandstorm' | 'meteors' | 'lightning' | 'eruption' | 'aurora'
 const KINDS: Record<Biome, EventKind[]> = {
@@ -40,19 +41,23 @@ export interface EventCtx {
 
 const hashI = (n: number) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296 }
 
-const NOISE = /* glsl */ `float evH(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float evN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(evH(i), evH(i + vec2(1.0, 0.0)), f.x), mix(evH(i + vec2(0.0, 1.0)), evH(i + vec2(1.0, 1.0)), f.x), f.y); }
-float evF(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * evN(p); p *= 2.03; a *= 0.5; } return s; }`
-/** Fragment header: the sky's fog (in part), the noise. Needs varying vW (world position). */
-const FRAG_HEAD = /* glsl */ `${SKY_GLSL}
-${NOISE}
-varying vec3 vW;
-vec3 evFog(vec3 c) { return mix(c, applyFog(c, vW), ${FOG_K}); }
+// (Perf, 2026-12-15: the noise from the baked fbm texture, one lookup, not a 4-octave hash fbm per pixel; and the world's
+//  fog worked out at the vertices — applyFog is affine in the colour (col·A + B) — not per pixel of these big
+//  see-through sheets.)
+const TN = /* glsl */ `uniform sampler2D tNoise; float tN(vec2 p){ return texture2D(tNoise, p * 0.125).r; }`
+/** Vertex: the fog's A and B at world point w (varyings vFA, vFB). Needs SKY_GLSL. */
+const FOG_VS = /* glsl */ `varying vec3 vFA; varying vec3 vFB; void evFogAt(vec3 w){ vFB = applyFog(vec3(0.0), w); vFA = applyFog(vec3(1.0), w) - vFB; }`
+/** Fragment header: the noise, the fog (from the vertices, in part), the haze for added light. Needs varying vW. */
+const FRAG_HEAD = /* glsl */ `${TN}
+varying vec3 vW; varying vec3 vFA; varying vec3 vFB;
+vec3 evFog(vec3 c) { return mix(c, vFA * c + vFB, ${FOG_K}); }
 float evHaze() { float d = length(vW - cameraPosition) * 0.00002; return exp(-d * d); }`
 /** A plane turned about the vertical to face the camera, standing on uBase, uSize wide × tall (geometry x −0.5…0.5, y 0…1). */
-const BILLBOARD_VS = /* glsl */ `uniform vec3 uBase; uniform vec2 uSize; varying vec2 vUv; varying vec3 vW;
+const BILLBOARD_VS = /* glsl */ `${SKY_GLSL}
+${FOG_VS}
+uniform vec3 uBase; uniform vec2 uSize; varying vec2 vUv; varying vec3 vW;
 void main(){ vUv = uv; vec2 d = cameraPosition.xz - uBase.xz; d = length(d) > 1.0 ? normalize(d) : vec2(0.0, 1.0);
-  vec3 w = uBase + vec3(d.y, 0.0, -d.x) * position.x * uSize.x + vec3(0.0, position.y * uSize.y, 0.0); vW = w;
+  vec3 w = uBase + vec3(d.y, 0.0, -d.x) * position.x * uSize.x + vec3(0.0, position.y * uSize.y, 0.0); vW = w; evFogAt(w);
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`
 
 type V3 = THREE.Vector3
@@ -75,8 +80,9 @@ class Ribbons {
     this.ia = new THREE.BufferAttribute(this.I, 1).setUsage(THREE.DynamicDrawUsage)
     g.setAttribute('position', this.pa); g.setAttribute('aCol', this.ca); g.setAttribute('aSide', new THREE.BufferAttribute(S, 1)); g.setIndex(this.ia)
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { ...WORLD_FADE },
-      vertexShader: 'attribute vec4 aCol; attribute float aSide; varying vec4 vCol; varying float vS; varying vec3 vW; void main(){ vCol = aCol; vS = aSide; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      uniforms: { ...WORLD_FADE, tNoise: { value: NOISE_TEX } },
+      vertexShader: additive ? 'attribute vec4 aCol; attribute float aSide; varying vec4 vCol; varying float vS; varying vec3 vW; varying vec3 vFA; varying vec3 vFB; void main(){ vCol = aCol; vS = aSide; vW = position; vFA = vec3(1.0); vFB = vec3(0.0); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }'
+        : `${SKY_GLSL}\n${FOG_VS}\nattribute vec4 aCol; attribute float aSide; varying vec4 vCol; varying float vS; varying vec3 vW; void main(){ vCol = aCol; vS = aSide; vW = position; evFogAt(position); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `${FRAG_HEAD}
         varying vec4 vCol; varying float vS;
         void main(){ float e = 1.0 - vS * vS; ${additive ? 'float a = vCol.a * e * evHaze(); gl_FragColor = vec4(vCol.rgb * a, a);' : 'gl_FragColor = vec4(evFog(vCol.rgb), vCol.a * e);'} }` })
@@ -124,8 +130,8 @@ class Glows {
     this.A = new Float32Array(max * 4); this.B = new Float32Array(max * 4)
     this.aa = new THREE.InstancedBufferAttribute(this.A, 4).setUsage(THREE.DynamicDrawUsage); this.ba = new THREE.InstancedBufferAttribute(this.B, 4).setUsage(THREE.DynamicDrawUsage)
     g.setAttribute('aC', this.aa); g.setAttribute('aK', this.ba)
-    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...WORLD_FADE },
-      vertexShader: 'attribute vec4 aC; attribute vec4 aK; varying vec2 vP; varying vec4 vK; varying vec3 vW; void main(){ vP = position.xy; vK = aK; vW = aC.xyz; vec4 mv = viewMatrix * vec4(aC.xyz, 1.0); mv.xy += position.xy * aC.w; gl_Position = projectionMatrix * mv; }',
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...WORLD_FADE, tNoise: { value: NOISE_TEX } },
+      vertexShader: 'attribute vec4 aC; attribute vec4 aK; varying vec2 vP; varying vec4 vK; varying vec3 vW; varying vec3 vFA; varying vec3 vFB; void main(){ vP = position.xy; vK = aK; vW = aC.xyz; vFA = vec3(1.0); vFB = vec3(0.0); vec4 mv = viewMatrix * vec4(aC.xyz, 1.0); mv.xy += position.xy * aC.w; gl_Position = projectionMatrix * mv; }',
       fragmentShader: `${FRAG_HEAD}
         varying vec2 vP; varying vec4 vK;
         void main(){ float r = dot(vP, vP); float a = (exp(-r * 5.0) + 0.6 * exp(-r * 40.0)) * (1.0 - smoothstep(0.7, 1.0, r)) * vK.a * evHaze(); gl_FragColor = vec4(vK.rgb * a, a); }` })
@@ -184,7 +190,7 @@ export class WorldEvents {
   private bolts: Bolt[] = []
   private meteors: Meteor[] = []
   private bombs: LavaBomb[] = []
-  private spawnT = 0; private ashAcc = 0; private dustAcc = 0; private cloudBase = 0; private ashSpawn = 0; private ashWarm = true; private rainAcc = 0; private ashFall = 0; private clotT = 0
+  private spawnT = 0; private ashAcc = 0; private dustAcc = 0; private cloudBase = 0; private ashSpawn = 0; private ashWarm = true; private rainAcc = 0; private ashFall = 0; private clotT = 0; private inside = 0
   private after: { x: number; y: number; z: number; s: number; t: number }[] = []; private ashLean = new THREE.Vector2(1, 0)
 
   /** LOW: ~60% of the puffs (measured on SwiftShader: crossing the dust wall cost +17% with all of them). */
@@ -195,10 +201,10 @@ export class WorldEvents {
     this.dust = new THREE.Color(dust[0], dust[1], dust[2])
     this.group.add(this.puffs.mesh)
     this.veilMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide,
-      uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 } },
+      uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, tNoise: { value: NOISE_TEX } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uC; uniform float uA, uT; varying vec3 vD; ${NOISE}
-        void main(){ float h = vD.y, n = evF(vec2(atan(vD.z, vD.x) * 3.0 + uT * 0.08, h * 4.0 - uT * 0.05));
+      fragmentShader: `uniform vec3 uC; uniform float uA, uT; varying vec3 vD; ${TN}
+        void main(){ float h = vD.y, n = tN(vec2(atan(vD.z, vD.x) * 3.0 + uT * 0.08, h * 4.0 - uT * 0.05));
           // Denser low down, thinner straight up; drifting sheets.
           float a = uA * (0.75 + 0.25 * n) * mix(1.0, 0.6, smoothstep(0.1, 0.9, h));
           gl_FragColor = vec4(uC * (0.85 + 0.3 * n) * (0.8 + 0.25 * smoothstep(-0.2, 0.8, h)), a); }` })
@@ -207,31 +213,31 @@ export class WorldEvents {
     // Rain: narrow shafts of grey streaks under the storm cloud, each turned to face you — several at different depths.
     const bb = new THREE.PlaneGeometry(1, 1, 1, 1); bb.translate(0, 0.5, 0)
     const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(1000, 2600) } },
+      uniforms: { ...WORLD_FADE, uT: { value: 0 }, uA: { value: 0 }, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(1000, 2600) }, tNoise: { value: NOISE_TEX } },
       vertexShader: BILLBOARD_VS,
       fragmentShader: `${FRAG_HEAD}
         uniform float uT, uA; varying vec2 vUv;
         void main(){ float y = vUv.y, x = vUv.x + (y - 0.5) * 0.18;
           // (Soft broken veils, slanting, with mist where they meet the ground — fine stripes read as a barcode.)
-          float n = evF(vec2(x * 5.0 + uT * 0.03, y * 1.5 - uT * 0.1)), streak = evN(vec2(x * 36.0, y * 2.5 + uT * 1.6));
+          float n = tN(vec2(x * 5.0 + uT * 0.03, y * 1.5 - uT * 0.1)), streak = tN(vec2(x * 36.0, y * 2.5 + uT * 1.6) + 17.0);
           float edge = smoothstep(0.0, 0.35 + 0.2 * n, x) * smoothstep(1.0, 0.65 - 0.2 * n, x);
           float a = (0.55 + 0.45 * streak) * (0.45 + 0.55 * n) * edge * smoothstep(1.0, 0.82, y) * uA * 0.4;
           a += smoothstep(0.18, 0.0, y) * (0.6 + 0.4 * n) * smoothstep(-0.1, 0.4, x) * smoothstep(1.1, 0.6, x) * uA * 0.3;
           a *= smoothstep(300.0, 1800.0, length(cameraPosition.xz - vW.xz));
           gl_FragColor = vec4(evFog(vec3(0.24, 0.26, 0.3) * (0.85 + 0.3 * n)), a); }` })
     for (let i = 0; i < 8; i++) {
-      const mat = rainMat.clone(); mat.uniforms = { ...WORLD_FADE, uT: rainMat.uniforms.uT, uA: rainMat.uniforms.uA, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(1300 + Math.random() * 1400, 2600) } }
+      const mat = rainMat.clone(); mat.uniforms = { ...WORLD_FADE, uT: rainMat.uniforms.uT, uA: rainMat.uniforms.uA, uBase: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2(1300 + Math.random() * 1400, 2600) }, tNoise: { value: NOISE_TEX } }
       const mesh = new THREE.Mesh(bb, mat); mesh.visible = false; mesh.frustumCulled = false; this.group.add(mesh)
       this.shafts.push({ mesh, mat, ox: 0, oz: 0 })
     }
     // The aurora: three curtains, 100 km long, 14 km tall, far up — green to magenta, rippling.
     this.auroraMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      uniforms: { uT: { value: 0 }, uA: { value: 0 } },
+      uniforms: { uT: { value: 0 }, uA: { value: 0 }, tNoise: { value: NOISE_TEX } },
       vertexShader: `uniform float uT; varying vec2 vUv; void main(){ vUv = uv; vec3 p = position; p.z += sin(p.x * 0.00012 + uT * 0.15) * 4000.0 + sin(p.x * 0.00041 - uT * 0.3) * 1200.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-      fragmentShader: `uniform float uT, uA; varying vec2 vUv; ${NOISE}
+      fragmentShader: `uniform float uT, uA; varying vec2 vUv; ${TN}
         // A bright crisp lower hem fading up into rays, green to a magenta top (brightest at the top, dripping down, it ran
         // the wrong way — the critic).
-        void main(){ float rays = evF(vec2(vUv.x * 160.0 + uT * 0.4, uT * 0.05)), band = smoothstep(0.0, 0.04, vUv.y) * (0.35 + 0.65 * (1.0 - smoothstep(0.02, 0.6, vUv.y))) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+        void main(){ float rays = tN(vec2(vUv.x * 160.0 + uT * 0.4, uT * 0.05)), band = smoothstep(0.0, 0.04, vUv.y) * (0.35 + 0.65 * (1.0 - smoothstep(0.02, 0.6, vUv.y))) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
           vec3 col = mix(vec3(0.2, 1.15, 0.5), vec3(0.95, 0.3, 0.85), smoothstep(0.3, 0.85, vUv.y));
           float a = band * (0.35 + 0.9 * rays) * smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x) * uA; gl_FragColor = vec4(col * a * 1.4, a); }` })
     for (let i = 0; i < 5; i++) {
@@ -385,6 +391,21 @@ export class WorldEvents {
     // The front advances (130 m/s) — toward where you were when it rose; its foot follows the ground along its length.
     this.x += this.wallDir.x * 130 * dt; this.z += this.wallDir.y * 130 * dt
     const L = 60000, px = -this.wallDir.y, pz = this.wallDir.x, t = this.puffT
+    // The ground behind its front darkened (its shadow sweeping on with it); inside it, everything goes to dust.
+    const gy0 = c.ground(this.x, this.z)
+    EV_U.uEvLine.value.set(this.wallDir.x, this.wallDir.y, this.x * this.wallDir.x + this.z * this.wallDir.y - 300, 0.55 * fade); EV_U.uEvBase.value = gy0 + 4000
+    {
+      const dx = c.cam.x - this.x, dz = c.cam.z - this.z, acr = dx * this.wallDir.x + dz * this.wallDir.y, alg = Math.abs(-dx * this.wallDir.y + dz * this.wallDir.x)
+      // (Only in the dust itself — the band a few km behind its front; the desert it has passed clears again.)
+      const bowAt = -(alg * alg) / 450000, depth = -(acr - bowAt), inside = THREE.MathUtils.smoothstep(depth, -1000, 400) * (1 - THREE.MathUtils.smoothstep(depth, 2500, 4500)) * (1 - THREE.MathUtils.smoothstep(alg, 24000, 30000)) * (1 - THREE.MathUtils.smoothstep(c.cam.y - c.ground(c.cam.x, c.cam.z), 2400, 3400))
+      const f = EV_U.uEvFog.value; f.set(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7, 0.004 * inside * fade)
+      this.veilMat.uniforms.uC.value.setRGB(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7)
+      this.veilMat.uniforms.uA.value = 0.9 * inside * fade
+      this.inside = inside * fade
+    }
+    // Deep in the dust, what's past the veil can't be seen: not drawn (SwiftShader LOW: crossing the wall cost 14%, most
+    // of it puffs kilometres off drawn under the haze).
+    const cut = this.inside > 0.4 ? 2600 + 6000 * (1 - this.inside) : Infinity, cut2 = cut * cut
     for (let k = 0; k < this.wallP.length; k++) {
       const w = this.wallP[k], out = w.across > 0
       // (The low dust ahead runs out and back on a faster beat.)
@@ -396,18 +417,8 @@ export class WorldEvents {
       const taper = 1 - THREE.MathUtils.smoothstep(Math.abs(w.along), 18000, 30000)
       // Rolling: each rises and sinks a little on its own beat; the ends thin out low.
       const h = w.h * (0.3 + 0.7 * taper) + Math.sin(t * 0.13 + w.ph * 2) * 120 * taper
+      if (cut2 < Infinity) { const ddx = x - c.cam.x, ddz = z - c.cam.z; if (ddx * ddx + ddz * ddz > cut2) continue }
       this.puffs.add(x, w.gy + h, z, w.s * (0.6 + 0.4 * taper), w.a * fade * (0.3 + 0.7 * taper), w.sh, 0, w.seed)
-    }
-    // The ground behind its front darkened (its shadow sweeping on with it); inside it, everything goes to dust.
-    const gy0 = c.ground(this.x, this.z)
-    EV_U.uEvLine.value.set(this.wallDir.x, this.wallDir.y, this.x * this.wallDir.x + this.z * this.wallDir.y - 300, 0.55 * fade); EV_U.uEvBase.value = gy0 + 4000
-    {
-      const dx = c.cam.x - this.x, dz = c.cam.z - this.z, acr = dx * this.wallDir.x + dz * this.wallDir.y, alg = Math.abs(-dx * this.wallDir.y + dz * this.wallDir.x)
-      // (Only in the dust itself — the band a few km behind its front; the desert it has passed clears again.)
-      const bowAt = -(alg * alg) / 450000, depth = -(acr - bowAt), inside = THREE.MathUtils.smoothstep(depth, -1000, 400) * (1 - THREE.MathUtils.smoothstep(depth, 2500, 4500)) * (1 - THREE.MathUtils.smoothstep(alg, 24000, 30000)) * (1 - THREE.MathUtils.smoothstep(c.cam.y - c.ground(c.cam.x, c.cam.z), 2400, 3400))
-      const f = EV_U.uEvFog.value; f.set(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7, 0.004 * inside * fade)
-      this.veilMat.uniforms.uC.value.setRGB(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7)
-      this.veilMat.uniforms.uA.value = 0.9 * inside * fade
     }
     // Lightning inside the dust now and then.
     this.innerT -= dt
@@ -421,7 +432,7 @@ export class WorldEvents {
     const dx = c.me.x - this.x, dz = c.me.z - this.z, across = dx * this.wallDir.x + dz * this.wallDir.y, along = Math.abs(-dx * this.wallDir.y + dz * this.wallDir.x)
     if (across < 150 && across > -900 && along < L * 0.45 && c.me.y < c.ground(c.me.x, c.me.z) + 3000) {
       const u = this.dust
-      this.dustAcc += dt * 300 * this.fx.smoke.density
+      this.dustAcc += dt * (this.lite ? 140 : 260) * this.fx.smoke.density
       for (; this.dustAcc >= 1; this.dustAcc--) {
         const e = resetE(), a = Math.random() * 6.283, r = 40 + Math.random() * 160
         e.x = c.cam.x + Math.cos(a) * r; e.y = c.cam.y + (Math.random() - 0.3) * 80; e.z = c.cam.z + Math.sin(a) * r

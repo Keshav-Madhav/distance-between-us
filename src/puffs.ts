@@ -4,7 +4,8 @@
 // at different depths give the parallax a single picture can't (the user, 2026-12-15, of the first plume and storm: "a
 // very flat billboard… the sky is just a circle"). Drawn back to front (sorted each frame), faded near the lens.
 import * as THREE from 'three'
-import { SKY_GLSL, WORLD_FADE } from './terrain'
+import { SKY_GLSL, SUN_DIR, WORLD_FADE } from './terrain'
+import { NOISE_TEX } from './shaders'
 
 export interface PuffLook {
   /** The shadowed colour, the sunlit colour, the glow from below (fire), and how much of the world's haze it takes. */
@@ -29,25 +30,36 @@ export class Puffs {
     this.aa = new THREE.InstancedBufferAttribute(this.A, 4).setUsage(THREE.DynamicDrawUsage); this.ba = new THREE.InstancedBufferAttribute(this.B, 4).setUsage(THREE.DynamicDrawUsage)
     g.setAttribute('aP', this.aa); g.setAttribute('aK', this.ba)
     this.u = { uDark: { value: new THREE.Color() }, uLit: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uFlash: { value: new THREE.Vector4(0, -1e9, 0, 0) }, uT: { value: 0 }, uFog: { value: 0.4 }, uSoft: { value: 0.5 }, uCon: { value: 0.5 }, uFloor: { value: -1e9 }, uNear: { value: 1 } }
-    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...WORLD_FADE, ...this.u },
-      vertexShader: /* glsl */ `attribute vec4 aP; attribute vec4 aK; uniform float uNear; varying vec2 vQ; varying vec4 vK; varying vec3 vW; varying vec3 vWp; varying float vNear;
+    // (Perf, 2026-12-15: the world's fog per puff, not per pixel — applyFog is affine in the colour (col·A + B), so two
+    //  calls at a corner give it exactly; and one lookup of the baked fbm texture for the noise, not 12 hashes. Both ran
+    //  on every pixel of every overlapping puff.)
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...WORLD_FADE, ...this.u, tNoise: { value: NOISE_TEX }, uSun: { value: new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]) } },
+      vertexShader: /* glsl */ `${SKY_GLSL}
+        attribute vec4 aP; attribute vec4 aK; uniform float uNear; uniform vec3 uSun; varying vec2 vQ; varying vec4 vK; varying vec3 vW; varying vec3 vWp; varying float vNear; varying vec3 vFA; varying vec3 vFB;
+        varying vec3 vSunV; varying vec3 vUpV;
         void main(){ vQ = position.xy; vK = aK; vW = aP.xyz;
+          vFB = applyFog(vec3(0.0), aP.xyz); vFA = applyFog(vec3(1.0), aP.xyz) - vFB;
           vec4 mv = viewMatrix * vec4(aP.xyz, 1.0); float depth = -mv.z;
           // (Faded as the lens comes into it: flown through, a cloud is not a wall of grey on the screen — nor one giant circle.)
           vNear = smoothstep(0.55 * uNear, 1.6 * uNear, depth / aP.w);
           // Where this corner is in the world (the camera's right and up): for the flat floor.
           vec3 cr = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), cu = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
           vWp = aP.xyz + (cr * position.x + cu * position.y) * aP.w;
+          // The sun and the world's up in the disc's own frame (right, up, toward the camera): the shading then needs no
+          // matrix per pixel.
+          vec3 cf = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+          vSunV = vec3(dot(cr, uSun), dot(cu, uSun), dot(cf, uSun)); vUpV = vec3(cr.y, cu.y, cf.y);
           mv.xy += position.xy * aP.w; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: /* glsl */ `${SKY_GLSL}
-        uniform vec3 uDark, uLit, uWarm; uniform vec4 uFlash; uniform float uT, uFog, uSoft, uCon, uFloor;
-        varying vec2 vQ; varying vec4 vK; varying vec3 vW; varying vec3 vWp; varying float vNear;
-        float pH(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float pN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(pH(i), pH(i + vec2(1.0, 0.0)), f.x), mix(pH(i + vec2(0.0, 1.0)), pH(i + vec2(1.0, 1.0)), f.x), f.y); }
+      fragmentShader: /* glsl */ `
+        uniform vec3 uDark, uLit, uWarm, uSun; uniform vec4 uFlash; uniform float uT, uFog, uSoft, uCon, uFloor; uniform sampler2D tNoise;
+        varying vec2 vQ; varying vec4 vK; varying vec3 vW; varying vec3 vWp; varying float vNear; varying vec3 vFA; varying vec3 vFB;
+        varying vec3 vSunV; varying vec3 vUpV;
         void main(){
           float r2 = dot(vQ, vQ); if (r2 > 1.0) discard;
+          // (The cheap ways out first: faded at the lens, cut below the floor.)
+          if (vK.x * vNear < 0.004) discard;
           vec2 s = vQ * 2.3 + vK.w * 31.7 + vec2(uT * 0.015, -uT * 0.02);
-          float n = pN(s) * 0.55 + pN(s * 2.1 + 3.7) * 0.3 + pN(s * 4.3 - 1.3) * 0.15;
+          float n = texture2D(tNoise, s * 0.125).r;
           // Its edge eaten by the noise: a billowing outline, not a disc.
           float r = sqrt(r2), e0 = mix(0.62 + 0.26 * n, 0.42 + 0.38 * n, uSoft), e1 = mix(0.8 + 0.16 * n, 0.98, uSoft);
           float a = (1.0 - smoothstep(e0, e1, r)) * vK.x * vNear;
@@ -57,17 +69,16 @@ export class Puffs {
           if (a < 0.004) discard;
           // Shaded as a ball: its normal from where on the disc, into the world.
           vec3 nv = vec3(vQ, sqrt(max(0.0, 1.0 - r2)));
-          vec3 nw = normalize(transpose(mat3(viewMatrix)) * nv);
-          float lit = clamp(dot(nw, SUN_DIR) * 0.6 + 0.4, 0.0, 1.0);
+          float lit = clamp(dot(nv, vSunV) * 0.6 + 0.4, 0.0, 1.0), ny = dot(nv, vUpV);
           float lk = mix(smoothstep(0.2, 0.75, lit), lit * lit, uCon);
           vec3 col = mix(uDark, uLit, lk) * vK.y * (0.82 + 0.36 * n);
           // A brighter rim where the sun grazes its edge.
           col += uLit * vK.y * 0.35 * pow(r, 4.0) * smoothstep(0.55, 0.95, lit);
           // A glow from below (fire, lava): on the undersides.
-          col += uWarm * max(vK.z, 0.0) * (0.55 + 0.45 * n) * clamp(0.6 - nw.y * 0.6, 0.0, 1.0);
+          col += uWarm * max(vK.z, 0.0) * (0.55 + 0.45 * n) * clamp(0.6 - ny * 0.6, 0.0, 1.0);
           // A flash (lightning) lighting the nearby ones from inside.
           col += vec3(0.85, 0.88, 1.0) * uFlash.w * exp(-distance(vW, uFlash.xyz) / 2600.0) * (0.4 + 0.6 * n);
-          gl_FragColor = vec4(mix(col, applyFog(col, vW), uFog), a);
+          gl_FragColor = vec4(mix(col, vFA * col + vFB, uFog), a);
         }` })
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
   }
