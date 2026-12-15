@@ -2443,6 +2443,7 @@ const beam = (() => {
   const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh)
   return { mesh, mat }
 })()
+let beamTf = '', beamKt = ''
 const colOf = (q: Pilot) => '#' + q.paint.trim.toString(16).padStart(6, '0')
 function dareShow(q: Pilot, line: string, yes: string, secs = 7): void {
   dare.pilots = [dare.slot!.pilot!, ...dare.ring.map((o) => o.pilot!)]
@@ -2505,6 +2506,7 @@ function dareTake(): void {
   const t = pilotClock(), el = $('#dash')
   if (dare.kind === 'style') {
     Object.assign(dash, { slot: s, kind: 'style', ring: [], t: 0, target: q.best ?? 10000, best: 0, shown: '' })
+    style.restart()
     // (One line that reads: whose score, yours against it with a bar, the time left — "BEAT X TO BEAT 7,400 YOUR BEST 0"
     //  was garbled, and its clock counted up from 0:00 — the art critic.)
     el.innerHTML = `<b style="color:${colOf(q)}">${q.name} <em>${(q.best ?? 0).toLocaleString('en')}</em></b><span>YOU <em data-k="me"></em></span><span class="pbar"><span data-k="pb"></span></span><span class="gap" data-k="gap"></span><span class="clk" data-k="t"></span><button data-d="quit">QUIT<kbd>N</kbd></button>`
@@ -2581,8 +2583,11 @@ function dashStep(dt: number): void {
   const bt = $('#beamtag'), behind = tmp.z > 1 || tmp.z < -1
   let sx = tmp.x, sy = tmp.y; if (behind) { sx = -sx; sy = -1 }
   const k = Math.max(Math.abs(sx) / 0.92, Math.abs(sy) / 0.86, 1); sx /= k; sy /= k
-  bt.style.display = 'block'; bt.style.transform = `translate(${((sx + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - sy) / 2 * innerHeight).toFixed(0)}px) translate(-50%, -100%)`
-  ;(bt.children[1] as HTMLElement).textContent = km(mine)
+  // (Written only when it moves a pixel or its distance changes.)
+  const tf = `translate(${((sx + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - sy) / 2 * innerHeight).toFixed(0)}px) translate(-50%, -100%)`, kt = km(mine)
+  if (bt.style.display !== 'block') bt.style.display = 'block'
+  if (tf !== beamTf) { beamTf = tf; bt.style.transform = tf }
+  if (kt !== beamKt) { beamKt = kt; (bt.children[1] as HTMLElement).textContent = kt }
 }
 function dashEnd(won: boolean | null, place = 0): void {
   const q = dash.slot?.pilot
@@ -2847,6 +2852,8 @@ scene.add(wakeFx.group)
 const riverPlumes = !wakes && GREEN ? new WakePlumes(scene) : null
 const riverCraft = [{ pos: player.pos, fwd: player.fwd, speed: 0, water: 0, airborne: false, dead: false }]
 const wakeIn = { dt: 0, time: 0, on: false, pos: player.pos, fwd: player.fwd, right: player.right, vel: player.vel, mach: 0, agl: 0, w: 0, ground: (x: number, z: number) => groundH(x, z) }
+/** Tests (ablation): ?nowalls — no sand walls off your wake. */
+const NO_WALLS = new URLSearchParams(location.search).has('nowalls')
 let wakeLastT = 0, fxWarmed = false, repairBtnOn = false
 const myWakeCol = new THREE.Color(1, 0.55, 0.25)
 function wakeStep(): void {
@@ -8342,7 +8349,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // The wake's walls: past Mach 2.5 skimming the ground, its shock throws sand (snow, ash) up and out in two sheets, one to
   // each side — the faster, the higher and wider. (Not YAKOU's paved streets. Yours only: the pack ahead's walls, flown
   //  into at Mach 6, filled the whole view with dust.)
-  if (isMe && p.agl < 7 && p.mach > 2.5 && !p.crashing && !p.dead && BIOME !== 'city') {
+  if (isMe && p.agl < 7 && p.mach > 2.5 && !p.crashing && !p.dead && BIOME !== 'city' && !NO_WALLS) {
     const seg = v.lastDust.distanceTo(tmp), m = Math.min(10, p.mach), k = THREE.MathUtils.smoothstep(p.mach, 2.5, 5) * (1 - 0.5 * p.agl / 7)
     const n = Math.min(6, Math.ceil(seg / 10)) * fx.smoke.density
     for (let i = 0; i < n; i++) for (const s of [-1, 1]) {

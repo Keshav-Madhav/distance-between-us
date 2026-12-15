@@ -98,6 +98,8 @@ export class StyleRun {
     this.chain = 0; this.tricks = 0; this.left = 0; this.recent.length = 0
   }
   /** A wreck: the chain on is gone. */
+  /** A fresh start without a loss (a stunt crew's dare taken: a chain begun before it doesn't count). */
+  restart(): void { this.chain = 0; this.tricks = 0; this.left = 0; this.recent.length = 0 }
   wreck(out: StyleEvent[]): void {
     if (this.chain > 0) out.push({ name: 'CHAIN LOST', pts: Math.round(this.chain * this.mult), kind: 'lost' })
     this.chain = 0; this.tricks = 0; this.left = 0; this.recent.length = 0; this.roll = this.pitch = 0
