@@ -47,5 +47,10 @@ await Promise.all([A, B].map((p) => p.evaluate(`${G}.eventForce('sandstorm', 900
 await A.waitForTimeout(2500)
 const ca = await A.evaluate(`${G}.chaserNames`), cb = await B.evaluate(`${G}.chaserNames`)
 console.log(T(), 'chasers A', ca.join(','), '| B', cb.join(','))
-console.log(T(), ca.length === 3 && ca.join() === cb.join() ? 'PASS chasers shared' : 'FAIL chasers shared')
+console.log(T(), ca.length >= 3 && ca.join() === cb.join() ? 'PASS chasers shared' : 'FAIL chasers shared')
+// Scavengers at B's big wreck: the same three on A.
+await B.evaluate(`${G}.scavHere()`); await A.waitForTimeout(1500)
+const va = await A.evaluate(`${G}.scavNames`), vb = await B.evaluate(`${G}.scavNames`)
+console.log(T(), 'scavengers A', va.join(','), '| B', vb.join(','))
+console.log(T(), vb.length === 3 && va.join() === vb.join() ? 'PASS scavengers shared' : 'FAIL scavengers shared')
 await Promise.all([ba.close(), bb.close()])

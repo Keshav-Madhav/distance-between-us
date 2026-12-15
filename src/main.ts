@@ -2751,13 +2751,26 @@ function scavengersAt(x: number, z: number): void {
   if (mode !== 'free' || IN_SYSTEM) return
   // The pilots who saw it react (on their tags).
   for (const s of pslots) if (s.pilot && s.sayT <= 0 && Math.hypot(s.p.pos.x - x, s.p.pos.z - z) < 2500) { const L = ['WHOA', 'YOU OK?', 'OUCH', 'THAT WAS BIG', 'NICE CRATER']; s.say = L[Math.floor(Math.random() * L.length)]; s.sayT = 3 }
-  const t = pilotClock(), cx = x - worldShift.x, cz = z - worldShift.y
+  const cx = x - worldShift.x, cz = z - worldShift.y
+  // In a party: the others told where (absolute) and with what seed — every machine the same three at your wreck.
+  if (partyFree()) { const seed = (Math.random() * 1e9) | 0; party!.sendEvent({ k: 'scav', x: cx, z: cz, seed, at: pilotClock() }); scavengersSpawn(cx, cz, seed, pilotClock()) }
+  else scavengersSpawn(cx, cz, null, pilotClock())
+}
+/** Three scavengers circling (cx, cz) (absolute) from t; seed: a party's (the same three everywhere), null alone. */
+function scavengersSpawn(cx: number, cz: number, seed: number | null, t: number): void {
+  let sd = ((seed ?? 0) + 0x9e3779b9) >>> 0
+  const R = seed !== null ? () => { sd = (sd + 0x6d2b79f5) >>> 0; let x = sd; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296 } : Math.random
   for (let i = 0; i < 3; i++) {
-    const r = 350 + Math.random() * 250, pts: [number, number][] = []
-    for (let j = 0; j < 6; j++) { const b = (j / 6) * 6.283; pts.push([cx + Math.cos(b) * r * (0.85 + Math.random() * 0.3), cz + Math.sin(b) * r * (0.85 + Math.random() * 0.3)]) }
+    const r = 350 + R() * 250, pts: [number, number][] = []
+    for (let j = 0; j < 6; j++) { const b = (j / 6) * 6.283; pts.push([cx + Math.cos(b) * r * (0.85 + R() * 0.3), cz + Math.sin(b) * r * (0.85 + R() * 0.3)]) }
     const route = new Route(pts)
-    pmoment.push({ q: momentPilot('scavenger', route, Math.random() * route.length, t, 340 * (0.45 + Math.random() * 0.3), true, 60 + Math.random() * 120, MODELS.length), until: t + 75, from: t + 6 + i * 1.5 })
+    pmoment.push({ q: momentPilot('scavenger', route, R() * route.length, t, 340 * (0.45 + R() * 0.3), true, 60 + R() * 120, MODELS.length, R), until: t + 75, from: t + 6 + i * 1.5 })
   }
+}
+/** A party member's big wreck: its scavengers here too (the same three, the same moment). */
+function scavHeard(e: { x?: number; z?: number; seed?: number; at?: number }): void {
+  if (mode !== 'free' || IN_SYSTEM || e.x === undefined || e.z === undefined || e.seed === undefined) return
+  scavengersSpawn(e.x, e.z, e.seed, e.at ?? pilotClock())
 }
 
 // ── the PILOTS card (P or its button): who you've met, their crew, how they feel about you, last seen ──
@@ -11891,7 +11904,7 @@ if (party) {
   const onEvent = (_from: string, ev: unknown) => {
     if (dormant || retired || !woken) return
     { const c = ev as { k?: string; id?: string; i?: number }; if (c.k === 'chat' && c.id && c.i !== undefined) { chatShow(c.id, c.i); return } }
-    { const c = ev as { k?: string }; if (c.k === 'pilot') { pilotHeard(ev as Parameters<typeof pilotHeard>[0]); return } if (c.k === 'chasers') { chasersHeard(ev as Parameters<typeof chasersHeard>[0]); return } }
+    { const c = ev as { k?: string }; if (c.k === 'pilot') { pilotHeard(ev as Parameters<typeof pilotHeard>[0]); return } if (c.k === 'chasers') { chasersHeard(ev as Parameters<typeof chasersHeard>[0]); return } if (c.k === 'scav') { scavHeard(ev as Parameters<typeof scavHeard>[0]); return } }
     pvpEvent(ev as Parameters<typeof pvpEvent>[0])
     const e = ev as { k?: string; race?: number; slot?: number; a?: [number, boolean, number, number, number, number, number]; hf?: number }
     if (!net || dormant || retired || !woken || e.k !== 'crash' || e.race !== net.race || !e.a) return
@@ -11975,6 +11988,9 @@ const g = {
   get pilotState() { return { slots: pslots.filter((s) => s.pilot).map((s) => ({ n: s.pilot!.name, c: s.pilot!.crew, m: s.mode, w: +s.w.toFixed(2), d: Math.round(s.p.pos.distanceTo(freeMe())) })), warden: { ...warden }, moment: pmoment.length, chip: $('#pchip').textContent, card: !$('#pcard').classList.contains('hide') } },
   /** Tests (party): each slotted pilot's id, mode, whose craft it follows (−1 you, else a grid slot), and how far it is from that craft. */
   get pilotSync() { return pslots.filter((s) => s.pilot).map((s) => { const tp = s.tgt >= 0 ? net?.bySlot.get(s.tgt)?.p.pos : freeMe(); return { id: s.pilot!.id, n: s.pilot!.name, c: s.pilot!.crew, m: s.mode, tgt: s.tgt, d: tp ? Math.round(s.p.pos.distanceTo(tp)) : -1 } }) },
+  get scavNames() { return pmoment.filter((x) => x.q.crew === 'scavenger').map((x) => `${x.q.name}#${x.q.paint.number}`) },
+  /** Tests: a big wreck's scavengers summoned at you (as a big crash would). */
+  scavHere: () => { const me = freeMe(); scavengersAt(me.x, me.z) },
   get chaserNames() { return pmoment.filter((x) => x.q.crew === 'chaser').map((x) => `${x.q.name}#${x.q.paint.number}`) },
   get mySlot() { return net?.mySlot ?? -1 },
   /** Tests (party): the nearest regular pilot into chase or escort of you, as a bump or a wave would (and told to the party). */
