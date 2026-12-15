@@ -312,6 +312,13 @@ const CF_BROADLEAF = new Set(['fern', 'bigfern', 'hugefern', 'bush', 'reeds'])
 /** SULPHUR SPRINGS: the kinds that belong in its basin (the rest — embers, char, cinder heaps — only outside its rim). */
 const SU_BASIN = new Set(['sulphur', 'pumice', 'flag'])
 const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'heap', 'clod', 'pillar', 'ash', 'giantbush', 'snowman', 'chip'])
+/** The soft growth a fast craft's wake presses flat (rocks and the like stand). */
+const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
+export const WAKE_N = 24
+/** Your wake low over the ground (main.ts updates it each frame): the path's points (x, z, seconds since, half-width m)
+ *  and how many. The soft growth in the corridor lies flat as you pass and springs back over a few seconds. (The user
+ *  picked "your wake wrecks the world" from the fun slate, 2026-12-14.) */
+export const WAKE_U = { uWakeP: { value: Array.from({ length: WAKE_N }, () => new THREE.Vector4()) }, uWakeN: { value: 0 } }
 const NEAR_MAX = 70
 
 export class Scatter {
@@ -419,7 +426,10 @@ export class Scatter {
       Object.assign(s.uniforms, kU)
       Object.assign(s.uniforms, MOUND_U)
       s.uniforms.uCrater = CRATER_U.uCrater
+      if (SOFT.has(k.name)) Object.assign(s.uniforms, WAKE_U)
       const head = `${TERRAIN_GLSL}
+${SOFT.has(k.name) ? `uniform vec4 uWakeP[${WAKE_N}];
+uniform float uWakeN;` : ''}
 attribute vec2 aCell;
 uniform vec2 uScatCam;
 uniform float uScatOn;
@@ -561,7 +571,25 @@ float scClear(vec2 p) {
           transformed.x += transformed.y * scT;
           transformed.xz = mat2(ca, -sa, sa, ca) * transformed.xz;
           transformed += scPos;
-        }`)
+        }${SOFT.has(k.name) ? `
+        // The wake: pressed flat and pushed out from the path, springing back over a few seconds.
+        if (uWakeN > 0.5) {
+          float wk = 0.0; vec2 wd = vec2(0.0);
+          for (int i = 0; i < ${WAKE_N - 1}; i++) {
+            if (float(i) >= uWakeN - 1.0) break;
+            vec4 a = uWakeP[i], b = uWakeP[i + 1];
+            vec2 ab = b.xy - a.xy, ap = scPos.xz - a.xy;
+            float t = clamp(dot(ap, ab) / max(dot(ab, ab), 1.0), 0.0, 1.0);
+            vec2 off = ap - ab * t;
+            float d = length(off), hw = mix(a.w, b.w, t), age = mix(a.z, b.z, t);
+            // (Flat close to the path, bent less and less out to the swath's edge.)
+            float k = (1.0 - smoothstep(hw * 0.3, hw, d)) * smoothstep(0.0, 0.06, age) * exp(-max(0.0, age - 0.35) * 0.85);
+            if (k > wk) { wk = k; wd = off / max(d, 0.01); }
+          }
+          float hgt = transformed.y - scPos.y;
+          transformed.y = scPos.y + hgt * (1.0 - 0.85 * wk);
+          transformed.xz += wd * hgt * 0.9 * wk;
+        }` : ''}`)
       if (k.glow) {
         // (Basic material has no beginnormal include before begin_vertex in every three version: place it here too.)
         s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `${this.tex ? placeTex : place}\n#include <begin_vertex>`)
@@ -578,7 +606,8 @@ float scClear(vec2 p) {
         s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${lift.toFixed(2)};`)
       }
     }
-    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}`
+    // (The soft kinds' program has the wake in it: its own key, or a rock's program ran it and a grass's lacked it.)
+    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}`
     const m = new THREE.Mesh(g, mat)
     m.name = k.name + (near ? '-near' : '')
     m.frustumCulled = false

@@ -41,7 +41,7 @@ import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
 import { Input } from './input'
 import { Post } from './post'
-import { Scatter, SCATTER_SLICES } from './scatter'
+import { Scatter, SCATTER_SLICES, WAKE_N, WAKE_U } from './scatter'
 import { LOD, drainSwaps, setLodMid, patchLodDither } from './lod'
 import { rngState, setRngState } from './rng'
 import { idbGet, idbSet } from './store'
@@ -2283,6 +2283,30 @@ const bigWreckCam = {
   },
   /** How far the wide shot is in (0–1): the speed streaks and blur fade, the HUD steps aside. */
   k: 0,
+}
+
+// ── your wake over the ground (src/scatter.ts WAKE_U): low and fast, the soft growth lies flat behind you ──
+const wakePts: { x: number; z: number; t: number; w: number }[] = []
+/** Tests: the wake's uniforms left as a test set them. */
+let wakeHold = false
+function wakeStep(): void {
+  if (wakeHold) return
+  while (wakePts.length && time - wakePts[0].t > 4.5) wakePts.shift()
+  const live = (mode === 'race' || (mode === 'free' && !freeAir)) && !player.crashing && !player.dead && !replayOn
+  if (live && player.agl < 30 && player.mach > 1.5) {
+    // (Wider the faster, narrower the higher.)
+    const w = (18 + 13 * Math.min(10, player.mach)) * (1 - 0.7 * Math.min(1, player.agl / 30))
+    const last = wakePts[wakePts.length - 1]
+    // (A respawn, back to the gate: a new path, not a line drawn across the map to it.)
+    if (last && Math.hypot(player.pos.x - last.x, player.pos.z - last.z) > 600) wakePts.length = 0
+    if (!last || wakePts.length === 0 || Math.hypot(player.pos.x - last.x, player.pos.z - last.z) > 60 || time - last.t > 0.12) {
+      wakePts.push({ x: player.pos.x, z: player.pos.z, t: time, w })
+      if (wakePts.length > WAKE_N) wakePts.shift()
+    }
+  }
+  const U = WAKE_U.uWakeP.value
+  for (let i = 0; i < wakePts.length; i++) { const q = wakePts[i]; U[i].set(q.x, q.z, time - q.t, q.w) }
+  WAKE_U.uWakeN.value = wakePts.length
 }
 
 // ── instant replay (T in a race): the last seconds again, through cinematic cameras (src/replay.ts) ──
@@ -7052,6 +7076,7 @@ function rebase(): void {
   for (const f of fires) { f.x += dx; f.z += dz }
   shock.shift(dx, dz)
   bigWrecks.shift(dx, dz)
+  for (const q of wakePts) { q.x += dx; q.z += dz }
   freeSafe.x += dx; freeSafe.z += dz
   for (const v of visuals.values()) { for (const t of [...v.trail, ...v.vapour]) t.shift(dx, dz); v.lastDust.x += dx; v.lastDust.z += dz; if (v.rep) { v.rep.pos.x += dx; v.rep.pos.z += dz } }
 }
@@ -7594,6 +7619,29 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       if (BIOME === 'lava' && !isMe) e.a *= 0.35
       // WHITEWATER: over the river it is spray — white, thrown higher, falling faster (the rooster tail).
       if (canyon && canyon.style === 'forest' && world.canyonOn && canyon.inside(x, z)) { e.r = 0.9; e.g = 0.95; e.b = 1.0; e.a *= 0.5; e.vy *= 1.4; e.grav = 26; e.size1 *= 0.45 }
+      fx.smoke.emit(e)
+    }
+  }
+  // The wake's walls: past Mach 2.5 skimming the ground, its shock throws sand (snow, ash) up and out in two sheets, one to
+  // each side — the faster, the higher and wider. (Not YAKOU's paved streets. Yours only: the pack ahead's walls, flown
+  //  into at Mach 6, filled the whole view with dust.)
+  if (isMe && p.agl < 7 && p.mach > 2.5 && !p.crashing && !p.dead && BIOME !== 'city') {
+    const seg = v.lastDust.distanceTo(tmp), m = Math.min(10, p.mach), k = THREE.MathUtils.smoothstep(p.mach, 2.5, 5) * (1 - 0.5 * p.agl / 7)
+    const n = Math.min(6, Math.ceil(seg / 10)) * fx.smoke.density
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
+      const u = Math.random(), x = v.lastDust.x + (tmp.x - v.lastDust.x) * u, z = v.lastDust.z + (tmp.z - v.lastDust.z) * u
+      const e = resetE(), out = (40 + 26 * m) * (0.6 + Math.random() * 0.6)
+      // (Thrown from well out to the side and small at first: from under the hull, the chase camera flew through them a few
+      //  metres off and the whole view went to orange fog.)
+      const side = 14 + Math.random() * 8
+      e.x = x + p.right.x * s * side; e.y = groundH(x, z) + 1; e.z = z + p.right.z * s * side
+      // (Thrown up fast, past the camera's height: low sheets sat across the chase camera's wide view as fog.)
+      e.vx = p.vel.x * 0.06 + p.right.x * s * out; e.vy = (18 + 12 * m) * (0.6 + Math.random() * 0.7); e.vz = p.vel.z * 0.06 + p.right.z * s * out
+      e.life = 1.1 + Math.random() * 1.3
+      e.size0 = 3; e.size1 = (16 + 8 * m) * (0.7 + Math.random() * 0.6)
+      e.r = DUST[0]; e.g = DUST[1]; e.b = DUST[2]; e.a = 0.36 * k
+      e.r1 = 1.08; e.g1 = 1.1; e.b1 = 1.12
+      e.drag = 2.6; e.grav = 14
       fx.smoke.emit(e)
     }
   }
@@ -8722,6 +8770,7 @@ function frame(now: number): void {
   shock.update(dt)
   bigWrecks.update(dt, camera.position)
   bigWrecks.warm(camera)
+  wakeStep()
   trails.update()
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
   // (Not in an ORBIT race: the sand's scour has no place up there — the skim's roar is the wind's, sound.update.)
@@ -10946,6 +10995,8 @@ const g = {
   ready: true,
   /** Tests: the instant replay (T), its state, its clip (S). */
   replay: () => instantReplay(), replayEnd: () => endInstantReplay(), replaySave: () => replaySave(),
+  /** Tests: the wake's uniforms (src/scatter.ts). */
+  wakeU: WAKE_U, set wakeHold(v: boolean) { wakeHold = v },
   get replayState() { return { on: replayOn, s: rp.s, start: rp.start, end: rp.end, events: rbuf.events.length, count: rbuf.count, clipBytes: rp.clipBytes, shot: rcam.kind, rec: !!rp.rec } },
   freeWarmed: () => freeWarm.done,
   /** FLASH FLOOD's water level at z and race time t (null elsewhere): for the solver's water term. */
