@@ -662,6 +662,9 @@ export interface GroundUniforms {
   tSand: { value: THREE.Texture | null }
   tClay: { value: THREE.Texture | null }
   tGravel: { value: THREE.Texture | null }
+  uMeanSand: { value: THREE.Vector4 }
+  uMeanClay: { value: THREE.Vector4 }
+  uMeanGravel: { value: THREE.Vector4 }
   tTrack: { value: THREE.Texture | null }
   uCloudOff: { value: THREE.Vector2 }
   uCloudShadow: { value: number }
@@ -1161,6 +1164,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       uniform sampler2D tSand;
       uniform sampler2D tClay;
       uniform sampler2D tGravel;
+      // Each texture's 1×1 mean, read back once from the same texture2D(t, vec2(0.5), 20.0) every pixel used to do
+      // (World.applyTextures): ~7 ms of a LOW free-roam frame on a weak GPU, the same value.
+      uniform vec4 uMeanSand, uMeanClay, uMeanGravel;
       uniform sampler2D tTrack;
       uniform vec2 uCloudOff;
       uniform float uCloudShadow;
@@ -1330,7 +1336,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           n = normalize(n + vec3(l0 - lx, 0.0, l0 - lz) * 0.8 * nearB * (1.0 - uSpeed * 0.7));
           #endif
         }
-        vec3 s2 = mix(texture2D(tSand, rot * p / 170.0 + 0.37, bias * 0.5).rgb, texture2D(tSand, vec2(0.5), 20.0).rgb, smoothstep(170.0 / 40.0, 170.0 / 12.0, mpp));
+        vec3 s2 = mix(texture2D(tSand, rot * p / 170.0 + 0.37, bias * 0.5).rgb, uMeanSand.rgb, smoothstep(170.0 / 40.0, 170.0 / 12.0, mpp));
         // (The fine tiling fades out with distance: from the air it made a moire grid.)
         // A third, much larger rotated scale mixed in by noise, and slow light/dark drifts: from the air
         // the 170 m tile still lined up into a diagonal grid to the horizon.
@@ -1349,7 +1355,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         }
         if (uDetail > 0.25) {
           gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + fbmT(p * 0.03) * 0.32);
-          grav = mix(texture2D(tGravel, rot * p / 9.0, bias).rgb, texture2D(tGravel, vec2(0.5), 20.0).rgb, smoothstep(9.0 / 40.0, 9.0 / 10.0, mpp));
+          grav = mix(texture2D(tGravel, rot * p / 9.0, bias).rgb, uMeanGravel.rgb, smoothstep(9.0 / 40.0, 9.0 / 10.0, mpp));
         } else {
           gm = smoothstep(0.58, 0.72, fbmT(p * 0.0045 + 11.0) * 0.75 + 0.16);
           grav = s2 * vec3(0.62, 0.6, 0.58);
@@ -1362,7 +1368,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         alb *= (0.84 + 0.32 * fbmT(p * 0.0065 + 2.9)) * (0.93 + 0.14 * fbmT(p * 0.033 + 6.1));
         #endif
         // (The clay only where a riverbed is: a texture read every pixel for the few that are.)
-        if (river > 0.004) alb = mix(alb, mix(texture2D(tClay, p / 13.0, bias).rgb, texture2D(tClay, vec2(0.5), 20.0).rgb, smoothstep(13.0 / 40.0, 13.0 / 10.0, mpp)) * vec3(1.0, 0.92, 0.85), river);
+        if (river > 0.004) alb = mix(alb, mix(texture2D(tClay, p / 13.0, bias).rgb, uMeanClay.rgb, smoothstep(13.0 / 40.0, 13.0 / 10.0, mpp)) * vec3(1.0, 0.92, 0.85), river);
         #if !(defined(BIOME_FOREST) && !defined(BIOME_JUNGLE))
         // The planet view's darker provinces, here on the ground too (its tone, the ground's own texture kept): from
         // orbit a region read dark, and flying down into it the land was the same as anywhere. Hundreds of km across,
@@ -3902,6 +3908,25 @@ const CITY_VEL_U = { uCityVel: { value: new THREE.Vector2() } }
 const CITY_PREV = new THREE.Vector3(), CITY_V2 = new THREE.Vector2()
 const CITY_TMP = new THREE.Vector3()
 
+/** A texture's 1×1 mean exactly as the ground's shader samples it — texture2D(t, vec2(0.5), 20.0) — drawn once into a
+ *  float target and read back (the same texture, so the same sampler and mips: the same value). Into `out`. */
+function texMean(renderer: THREE.WebGLRenderer, tex: THREE.Texture, out: THREE.Vector4): void {
+  const float = renderer.extensions.has('EXT_color_buffer_float')
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: float ? THREE.FloatType : THREE.UnsignedByteType, depthBuffer: false })
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: tex } }, depthTest: false, depthWrite: false, toneMapped: false,
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D t; void main() { gl_FragColor = texture2D(t, vec2(0.5), 20.0); }',
+  })
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), scene = new THREE.Scene(), was = renderer.getRenderTarget()
+  quad.frustumCulled = false; scene.add(quad)
+  try {
+    renderer.setRenderTarget(rt); renderer.render(scene, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)) // (a real camera: three updates its projection under reversed depth)
+    if (float) { const px = new Float32Array(4); renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, px); out.set(px[0], px[1], px[2], px[3]) }
+    else { const px = new Uint8Array(4); renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, px); out.set(px[0] / 255, px[1] / 255, px[2] / 255, px[3] / 255) }
+  } finally { renderer.setRenderTarget(was); rt.dispose(); mat.dispose(); quad.geometry.dispose() }
+}
+
 /** A landform's radius at height t (0 foot … 1 top) in direction th, with its skirt — World.surfaceAt's test. */
 function skirtRad(prof: (th: number, t: number) => number, th: number, t: number, r: number, sk: number): number { return r * prof(th, t) * 0.97 + sk * (1 - t) }
 
@@ -3921,6 +3946,10 @@ export class World {
     tSand: { value: null },
     tClay: { value: null },
     tGravel: { value: null },
+    // (Black till the textures are in: what the empty texture three binds in their place read.)
+    uMeanSand: { value: new THREE.Vector4(0, 0, 0, 1) },
+    uMeanClay: { value: new THREE.Vector4(0, 0, 0, 1) },
+    uMeanGravel: { value: new THREE.Vector4(0, 0, 0, 1) },
     tTrack: { value: null },
     uCloudOff: { value: new THREE.Vector2() },
     uCloudShadow: { value: 1 },
@@ -4673,10 +4702,11 @@ export class World {
     for (const w of this.wrapped) if (w.big) { w.sinkTo = d; w.sinkFrom = d * 0.62 }
   }
 
-  applyTextures(t: { sand: THREE.Texture; clay: THREE.Texture; gravel: THREE.Texture }): void {
+  applyTextures(t: { sand: THREE.Texture; clay: THREE.Texture; gravel: THREE.Texture }, renderer?: THREE.WebGLRenderer): void {
     this.ground.tSand.value = t.sand
     this.ground.tClay.value = t.clay
     this.ground.tGravel.value = t.gravel
+    if (renderer) { texMean(renderer, t.sand, this.ground.uMeanSand.value); texMean(renderer, t.clay, this.ground.uMeanClay.value); texMean(renderer, t.gravel, this.ground.uMeanGravel.value) }
   }
 
   /** The sky as the craft's reflections, seen from height `y` (CLOUD FOREST: one from under the cloud, one from over

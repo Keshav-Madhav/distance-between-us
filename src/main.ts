@@ -11104,7 +11104,7 @@ async function warmFreeBuild(): Promise<void> {
 // The ground's textures, collected here — just before they're uploaded — not before the race setup: decoded off the main
 // thread since the renderer was made, asked for early the boot sat waiting on them (~90 ms in Chrome, ~130 in Zen).
 // (Their uniforms only: no program depends on them.)
-world.applyTextures(await texP)
+world.applyTextures(await texP, renderer)
 bootMark('textures')
 // (Not for the screen: the scene is only ever drawn into the chain's target or the map's — compiling
 // it for the screen too built ~40 programs no frame used, in every world's boot.)
