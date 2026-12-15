@@ -37,6 +37,10 @@ export interface EventCtx {
   hurt: (k: number) => void
   thunder: (dist: number, big: boolean) => void
   boom: (dist: number, size: number) => void
+  /** The event's sound round you: roar and hiss (0–1). */
+  amb: (rum: number, hiss: number) => void
+  /** A jolt felt (camera shake, the pad's rumble), 0–1. */
+  jolt: (k: number) => void
 }
 
 const hashI = (n: number) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296 }
@@ -190,7 +194,7 @@ export class WorldEvents {
   private bolts: Bolt[] = []
   private meteors: Meteor[] = []
   private bombs: LavaBomb[] = []
-  private spawnT = 0; private ashAcc = 0; private dustAcc = 0; private cloudBase = 0; private ashSpawn = 0; private ashWarm = true; private rainAcc = 0; private ashFall = 0; private clotT = 0; private inside = 0
+  private spawnT = 0; private ashAcc = 0; private dustAcc = 0; private cloudBase = 0; private ashSpawn = 0; private ashWarm = true; private rainAcc = 0; private ashFall = 0; private clotT = 0; private inside = 0; private buffT = 0
   private after: { x: number; y: number; z: number; s: number; t: number }[] = []; private ashLean = new THREE.Vector2(1, 0)
 
   /** LOW: ~60% of the puffs (measured on SwiftShader: crossing the dust wall cost +17% with all of them). */
@@ -253,7 +257,9 @@ export class WorldEvents {
     this.begin(kind, me.x + Math.sin(ang) * dist, me.z + Math.cos(ang) * dist, ang + Math.PI)
   }
   /** Each frame in FREE ROAM. `t`: the wall clock (s). */
+  private ctxAmb: ((r: number, h: number) => void) | null = null
   update(t: number, c: EventCtx): void {
+    this.ctxAmb = c.amb
     if (!this.kinds.length) return
     let i = Math.floor(t / PERIOD), into = t - i * PERIOD
     // (Forced: its own clock, from 20 s in — past the fade-in.)
@@ -272,6 +278,7 @@ export class WorldEvents {
     this.ribbons.begin(); this.bright.begin(); this.glows.begin(); this.puffs.begin()
     this.puffT += dt; this.tick++; this.puffs.u.uT.value = this.puffT
     const fl = this.puffs.u.uPuffFlash.value; fl.w = Math.max(0, fl.w - dt * 4)
+    if (this.kind === 'meteors' || this.kind === 'aurora') c.amb(0, 0)
     if (this.kind === 'sandstorm') this.sandstorm(dt, fade, c)
     else if (this.kind === 'meteors') this.meteorShower(dt, c)
     else if (this.kind === 'lightning') this.lightning(dt, fade, c)
@@ -356,6 +363,7 @@ export class WorldEvents {
     this.puffs.hide(); this.ash.length = 0; this.cloudP.length = 0; this.wallP.length = 0
     EV_U.uEvShade.value.w = 0; EV_U.uEvLine.value.w = 0; EV_U.uEvFog.value.w = 0; EV_U.uEvTint.value.w = 0; this.after.length = 0
     this.veilMat.uniforms.uA.value = 0; this.veil.visible = false
+    this.ctxAmb?.(0, 0)
     for (const sh of this.shafts) sh.mesh.visible = false
     for (const m of this.aurora) m.visible = false
     this.ribbons.mesh.visible = false; this.bright.mesh.visible = false; this.glows.mesh.visible = false
@@ -404,6 +412,11 @@ export class WorldEvents {
       const near = THREE.MathUtils.smoothstep(depth, -1800, 300) * (1 - THREE.MathUtils.smoothstep(depth, 2500, 4500)) * (1 - THREE.MathUtils.smoothstep(alg, 24000, 30000))
       this.veilMat.uniforms.uA.value = 0.9 * Math.max(inside, near * 0.7) * fade
       this.inside = inside * fade
+      // Its roar building as you close (from ~6 km), the sand's hiss in it; buffeting in the dust.
+      const closeK = (1 - THREE.MathUtils.smoothstep(Math.max(0, -depth), 0, 6000)) * (1 - THREE.MathUtils.smoothstep(alg, 26000, 34000))
+      c.amb(Math.max(closeK * 0.75, inside) * fade, Math.max(closeK * closeK * 0.5, inside) * fade)
+      this.buffT -= dt
+      if (this.buffT <= 0 && inside > 0.3) { this.buffT = 0.25 + Math.random() * 0.5; c.jolt(0.1 * inside) }
     }
     // Deep in the dust, what's past the veil can't be seen: not drawn (SwiftShader LOW: crossing the wall cost 14%, most
     // of it puffs kilometres off drawn under the haze).
@@ -490,6 +503,7 @@ export class WorldEvents {
           this.glows.add(m.head.x, gy + 30, m.head.z, Math.max(m.big ? 400 : 220, d * (m.big ? 0.08 : 0.04)), 6, 4, 2.4, 1)
           this.after.push({ x: m.head.x, y: gy + 20, z: m.head.z, s: Math.max(m.big ? 260 : 140, d * 0.025), t: 3 })
           c.boom(d, m.big ? 2.2 : 1.6)
+          if (d < 2600) c.jolt((m.big ? 0.45 : 0.3) * (1 - d / 2600))
           if (Math.hypot(m.head.x - c.me.x, gy - c.me.y, m.head.z - c.me.z) < 260) c.hurt(0.6)
           m.dead = 0
         } else if (m.head.y < m.burn) {
@@ -547,8 +561,9 @@ export class WorldEvents {
       this.veilMat.uniforms.uC.value.setRGB(0.17, 0.2, 0.22)
       this.veilMat.uniforms.uA.value = 0.55 * uk * fade * (c.cam.y < this.cloudBase ? 1 : 0)
     }
-    // Rain round the camera when it's under the cloud: streaks falling past.
+    // Rain round the camera when it's under the cloud: streaks falling past — and heard.
     const underK = 1 - THREE.MathUtils.smoothstep(Math.hypot(c.cam.x - this.x, c.cam.z - this.z), 3800, 5200)
+    c.amb(underK * 0.25 * fade, underK * 0.9 * fade * (c.cam.y < this.cloudBase ? 1 : 0.4))
     if (underK > 0 && c.cam.y < this.cloudBase) {
       this.rainAcc += dt * 420 * underK * this.fx.smoke.density
       for (; this.rainAcc >= 1; this.rainAcc--) {
@@ -604,6 +619,7 @@ export class WorldEvents {
     // (Small and brief: a big lasting one read as a round soft disc on the ground.)
     this.after.push({ x, y: gy + 25, z, s: Math.max(70, Math.hypot(x - c.cam.x, z - c.cam.z) * 0.012), t: 0.45 })
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500)
+    if (d < 1800) c.jolt(0.35 * (1 - d / 1800))
     // (In three dimensions: 1.5 km up over a strike, the old flat test hurt you.)
     if (Math.hypot(x - c.me.x, Math.max(0, c.me.y - gy - 60), z - c.me.z) < 120) c.hurt(0.45)
   }
@@ -626,6 +642,8 @@ export class WorldEvents {
       this.puffs.add(p.x, p.y, p.z, p.s0 + 650 * (1 - Math.exp(-p.age / 18)) + 2400 * THREE.MathUtils.smoothstep(hy, 7000, 10500), a, 0.8 + p.seed * 0.4, warm, p.seed)
       void u
     }
+    // Its rumble, felt from ~10 km.
+    c.amb((1 - THREE.MathUtils.smoothstep(dv, 1200, 10000)) * 0.85 * fade, 0)
     // The vent's glow and a lava fountain, seen from far off — flickering clots thrown up out of it. (Gone within ~2 km: at
     // 800 m the old glow flooded the screen orange.)
     const nf = fade * Math.min(1, Math.max(0, (dv - 900) / 1800))
@@ -703,6 +721,7 @@ export class WorldEvents {
       if (b.p.y <= g + 3) {
         if (d < 6000) this.bw.blast(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
         c.boom(d, 1.2)
+        if (d < 1500) c.jolt(0.25 * (1 - d / 1500))
         if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
         this.bombs.splice(k, 1)
       }

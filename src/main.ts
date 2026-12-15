@@ -2688,9 +2688,11 @@ const eventBeam = (() => {
   const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh)
   return { mesh, mat }
 })()
-let eventShown = ''
+let eventShown = '', evArrived = -1
+const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', meteors: 'UNDER THE SHOWER', lightning: 'UNDER THE STORM', eruption: 'IN THE ASHFALL', aurora: 'BENEATH THE AURORA' }
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
-const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0) }
+const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0),
+  amb: (r: number, h: number) => sound.eventAmb(r, h), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
   if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
@@ -2704,6 +2706,8 @@ function eventsStep(dt: number): void {
   const k = wevents.kind
   if (!k) { eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
   const me = evCtx.me, dx = wevents.x - me.x, dz = wevents.z - me.z, d = wevents.edgeDist(me.x, me.z)
+  // Arriving: a line, once an event (the moment you're in it).
+  if (d <= 0 && evArrived !== wevents.serial) { evArrived = wevents.serial; flash(EV_ARRIVE[k], 'sect') }
   // Which way, against where the camera looks.
   camera.getWorldDirection(tmp3); const rel = Math.atan2(dx, dz) - Math.atan2(tmp3.x, tmp3.z)
   const left = Math.max(0, wevents.dur - wevents.age), mm = Math.floor(left / 60), ss = Math.floor(left % 60)

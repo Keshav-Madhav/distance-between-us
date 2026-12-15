@@ -1433,6 +1433,15 @@ export class Sound {
     this.gAvalH.level(hiss); aim(this.avalHG.gain, hiss, t, 0.15)
   }
 
+  /** A living-world event round you (FREE ROAM): a low roar (`rum`) and a hiss (`hiss`), 0–1 each — the avalanche's
+   *  own two voices, which nothing else uses outside its course: a sandstorm's roar and sand, an eruption's rumble, rain. */
+  eventAmb(rum: number, hiss: number): void {
+    if (!this.ctx || !this.gAval) return
+    const t = this.ctx.currentTime, r = 1.3 * Math.pow(Math.max(0, rum), 1.3), h = 0.28 * Math.max(0, hiss)
+    this.gAval.level(r); aim(this.avalG.gain, r, t, 0.5)
+    this.gAvalH.level(h); aim(this.avalHG.gain, h, t, 0.4)
+  }
+
   slide(level: number, charge: number, spinYaw: number): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime
