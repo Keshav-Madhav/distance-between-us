@@ -140,7 +140,7 @@ class Glows {
       vertexShader: 'attribute vec4 aC; attribute vec4 aK; varying vec2 vP; varying vec4 vK; varying vec3 vW; varying vec3 vFA; varying vec3 vFB; void main(){ vP = position.xy; vK = aK; vW = aC.xyz; vFA = vec3(1.0); vFB = vec3(0.0); vec4 mv = viewMatrix * vec4(aC.xyz, 1.0); mv.xy += position.xy * aC.w; gl_Position = projectionMatrix * mv; }',
       fragmentShader: `${FRAG_HEAD}
         varying vec2 vP; varying vec4 vK;
-        void main(){ float r = dot(vP, vP); float a = (exp(-r * 5.0) + 0.6 * exp(-r * 40.0)) * (1.0 - smoothstep(0.7, 1.0, r)) * vK.a * evHaze(); gl_FragColor = vec4(vK.rgb * a, a); }` })
+        void main(){ float r = dot(vP, vP); if (r > 1.0) discard; float a = (exp(-r * 5.0) + 0.6 * exp(-r * 40.0)) * (1.0 - smoothstep(0.7, 1.0, r)) * vK.a * evHaze(); gl_FragColor = vec4(vK.rgb * a, a); }` })
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
   }
   begin(): void { this.n = 0 }
