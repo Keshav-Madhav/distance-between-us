@@ -59,7 +59,7 @@ import { WakePlumes } from './wake'
 import { WakeFx } from './wakefx'
 import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, HIT_R, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
-import { riverAt as riverDepth } from './terrain'
+import { riverAt as riverDepth, EV_U } from './terrain'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, REENTRY_ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_R, STAR_RESPAWN, STAR_TAU_DOWN, STAR_TAU_UP, starHeatAt } from './system'
@@ -11788,6 +11788,7 @@ const g = {
   eventForce: (kind: import('./events').EventKind, dist = 6000) => { camera.getWorldDirection(tmp3); wevents.force(kind, freeAir ? flight.pos : player.pos, dist, Math.atan2(tmp3.x, tmp3.z)) },
   get eventState() { return { kind: wevents.kind, x: Math.round(wevents.x), z: Math.round(wevents.z), age: wevents.age } },
   get wakeFxState() { return wakeFx.state },
+  evU: EV_U,
   /** Tests (ablation): the events' meshes and the wake's streaks and birds shown or not. */
   eventsVis: (v: boolean) => { wevents.group.visible = v },
   wakeFxVis: (v: boolean) => { wakeFx.group.visible = v },

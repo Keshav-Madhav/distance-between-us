@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { type Fx, resetE } from './particles'
 import { groundH } from './terrain'
 import { MACH } from './config'
+import { Puffs } from './puffs'
 
 /** How big a wreck is (0–1) from its impact speed (m/s): Mach 2.5 and under → 0, Mach 10 → 1. */
 export function hugeOf(speed: number): number {
@@ -52,7 +53,13 @@ export class BigWrecks {
 
   /** `dustK`: how much dust wall (YAKOU's paved streets: none — even a third filled the street like fog). `domeK`: the
    *  shock bubble's size (YAKOU: a third — from a street between the towers a full one spanned the whole view). */
+  /** The column's smoke: lit 3D puffs (src/puffs.ts) billowing and widening as they climb — particles went up as a
+   *  string of same-size beads (the critics, three rounds). */
+  private smokeP = new Puffs(300)
+  private smoke: { x: number; y: number; z: number; vx: number; vy: number; vz: number; s0: number; s1: number; age: number; life: number; seed: number; cap: boolean; H: number }[] = []
   constructor(private fx: Fx, private dust: [number, number, number], private dustK = 1, private domeK = 1) {
+    this.group.add(this.smokeP.mesh)
+    this.smokeP.look({ dark: new THREE.Color(0.035, 0.033, 0.031), lit: new THREE.Color(0.4, 0.38, 0.36), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.35, soft: 0.38, contrast: 0.35, near: 1.3 })
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
@@ -216,6 +223,7 @@ export class BigWrecks {
 
   update(dt: number, cam?: THREE.Vector3): void {
     this.since += dt
+    this.smokeStep(dt, cam)
     const R = Math.random, sd = this.fx.smoke.density
     for (let i = this.later.length - 1; i >= 0; i--) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); this.iv.set(l.ivx, l.ivy, l.ivz); this.dragK = l.dk; this.fireball(l.x, l.y, l.z, l.H, l.k); this.iv.set(0, 0, 0); this.dragK = 1 } }
     for (let i = this.streams.length - 1; i >= 0; i--) {
@@ -250,40 +258,14 @@ export class BigWrecks {
       c.t += dt
       const T = 3 + 3 * c.H
       if (c.t > T) { this.cols.splice(i, 1); continue }
-      // The column: dark smoke pushed up hard from the impact, slowing as it climbs, lit paler as it spreads.
-      // (Fuller and overlapping: thin and fast, it went up as a string of separate beads — the art critic.)
-      c.acc += dt * (48 + 130 * c.H) * sd * Math.max(0.15, 1 - c.t / 1.6)
-      while (c.acc >= 1) {
+      // The column: dark smoke puffs pushed up hard from the impact, slowing as they climb so they pile into billows,
+      // growing, lit by the fire at the foot at first; the biggest roll out into a cap at the top.
+      c.acc += dt * (7 + 12 * c.H) * Math.max(0.3, sd) * Math.max(0.2, 1 - c.t / 2.2)
+      while (c.acc >= 1 && this.smoke.length < 300) {
         c.acc--
-        const e = resetE(), a = R() * 6.283, r = R() * (12 + 44 * c.H)
-        e.x = c.x + Math.cos(a) * r; e.y = c.y + R() * 10; e.z = c.z + Math.sin(a) * r
-        e.vx = Math.cos(a) * 9 + this.wind.x * 0.3; e.vz = Math.sin(a) * 9 + this.wind.y * 0.3
-        e.vy = (110 + 260 * c.H) * (0.75 + R() * 0.4) * (1 - 0.5 * Math.min(1, c.t / T))
-        e.life = 9 + R() * 7 + 8 * c.H
-        e.size0 = 26 + 44 * c.H; e.size1 = (100 + 260 * c.H) * (0.8 + R() * 0.5)
-        const k = 0.05 + R() * 0.05
-        e.r = k * 1.15; e.g = k; e.b = k * 0.92; e.a = 0.82
-        e.r1 = 2.6; e.g1 = 2.5; e.b1 = 2.45
-        e.drag = 0.7; e.grav = -2
-        this.fx.smoke.emit(e)
-      }
-      // The cap: the biggest roll out sideways at the top of their column from ~2 s.
-      if (c.H > 0.45 && c.t > 0.8 && c.t < 3.5) {
-        c.cap += dt * 40 * c.H * sd
-        const top = c.y + (160 + 380 * c.H) * Math.min(1, (c.t - 0.4) / 1.6)
-        while (c.cap >= 1) {
-          c.cap--
-          const e = resetE(), a = R() * 6.283, sp = 25 + R() * (40 + 50 * c.H)
-          e.x = c.x + Math.cos(a) * 20; e.y = top + (R() - 0.5) * 40; e.z = c.z + Math.sin(a) * 20
-          e.vx = Math.cos(a) * sp + this.wind.x * 0.5; e.vz = Math.sin(a) * sp + this.wind.y * 0.5; e.vy = 6 + R() * 10
-          e.life = 12 + R() * 8
-          e.size0 = 40 + 50 * c.H; e.size1 = (140 + 200 * c.H) * (0.8 + R() * 0.5)
-          const k = 0.07 + R() * 0.05
-          e.r = k * 1.12; e.g = k; e.b = k * 0.94; e.a = 0.8
-          e.r1 = 2.8; e.g1 = 2.7; e.b1 = 2.6
-          e.drag = 1.1; e.grav = -0.5
-          this.fx.smoke.emit(e)
-        }
+        const a = R() * 6.283, r = R() * (10 + 40 * c.H)
+        this.smoke.push({ x: c.x + Math.cos(a) * r, y: c.y + R() * 10, z: c.z + Math.sin(a) * r, vx: Math.cos(a) * (6 + 14 * R()) + this.wind.x * 0.3, vz: Math.sin(a) * (6 + 14 * R()) + this.wind.y * 0.3,
+          vy: (90 + 230 * c.H) * (0.7 + R() * 0.55) * (1 - 0.5 * Math.min(1, c.t / T)), s0: (24 + 50 * c.H) * (0.7 + R() * 0.6), s1: (110 + 330 * c.H) * (0.6 + R() * 0.8), age: 0, life: 14 + R() * 10 + 6 * c.H, seed: R(), cap: c.H > 0.45 && R() < 0.5, H: c.H })
       }
       // Fire at its foot and climbing it, for the first two seconds.
       if (c.t < 2) {
@@ -366,10 +348,28 @@ export class BigWrecks {
   /** FREE ROAM's world shift. */
   shift(dx: number, dz: number): void {
     for (const c of this.cols) { c.x += dx; c.z += dz }
+    for (const p of this.smoke) { p.x += dx; p.z += dz }
     for (const l of this.later) { l.x += dx; l.z += dz }
     for (const s of this.streams) { s.x += dx; s.z += dz }
     for (const q of this.rings) { q.x += dx; q.z += dz }
     for (const d of this.domes) { d.mesh.position.x += dx; d.mesh.position.z += dz }
+  }
+  private smokeStep(dt: number, cam?: THREE.Vector3): void {
+    const kv = Math.exp(-0.32 * dt), kh = Math.exp(-0.25 * dt)
+    this.smokeP.begin()
+    for (let i = this.smoke.length - 1; i >= 0; i--) {
+      const p = this.smoke[i]
+      p.age += dt
+      if (p.age > p.life) { this.smoke.splice(i, 1); continue }
+      p.vy *= kv; p.vx = p.vx * kh + this.wind.x * 0.25 * (1 - kh); p.vz = p.vz * kh + this.wind.y * 0.25 * (1 - kh)
+      // The cap: the slowing ones near the top roll outward.
+      if (p.cap && p.vy < 40 && p.age > 1.2) { const ox = p.x - (this.last.x), oz = p.z - (this.last.z), ol = Math.hypot(ox, oz) || 1; p.vx += (ox / ol) * 18 * p.H * dt; p.vz += (oz / ol) * 18 * p.H * dt }
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
+      const g = 1 - Math.exp(-p.age / 3.5), size = p.s0 + (p.s1 - p.s0) * g * (p.cap && p.age > 2 ? 1.3 : 1)
+      const a = Math.min(1, p.age / 0.4) * Math.min(1, (p.life - p.age) / 5) * 0.9
+      this.smokeP.add(p.x, p.y, p.z, size, a, 0.8 + p.seed * 0.4, Math.max(0, 1.3 - p.age / 2.2), p.seed)
+    }
+    if (cam) this.smokeP.end(cam); else this.smokeP.hide()
   }
   /** A small blast (an event's impact — a meteor, a lava bomb): its fireball only — no column, no dust wall, no shock
    *  bubble, and it leaves the big wreck's state alone (the last place, the mirror's quiet). The code critic: a shower's
@@ -385,7 +385,7 @@ export class BigWrecks {
   /** Where the last one was (for the near fade). */
   readonly last = new THREE.Vector3(1e9, 0, 0)
   clear(): void {
-    this.since = 1e9
+    this.since = 1e9; this.smoke.length = 0; this.smokeP.hide()
     this.cols.length = 0; this.rings.length = 0; this.later.length = 0; this.streams.length = 0
     for (const d of this.domes) { d.on = false; d.mesh.visible = false }
   }
