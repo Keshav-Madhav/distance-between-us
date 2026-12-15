@@ -81,6 +81,7 @@ import { partyColor, PartyUI } from './partyui'
 import { FlightHud } from './flighthud'
 import { BigWrecks, hugeOf } from './bigwreck'
 import { ReplayBuffer, ReplayCam } from './replay'
+import { PilotWorld, pilotAt, crewWord, type Pilot, type Where } from './pilots'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -2192,6 +2193,84 @@ function makeVisual(r: Racer, i: number): void {
 for (const [i, r] of race.racers.entries()) { await breathe(); makeVisual(r, i) }
 const myCraft = visuals.get(player)!.craft
 pieces.protect = myCraft
+// ── the rivals of free roam (src/pilots.ts, docs/RIVALS.md): the nearest few pilots out and about, flown along ──
+interface PilotSlot { p: Player; craft: Craft; pilot: Pilot | null; tag: HTMLDivElement; y: number; bank: number }
+let pworld: PilotWorld | null = null
+const pslots: PilotSlot[] = [], pnear: Pilot[] = [], pwhere: Where = { x: 0, z: 0, hx: 0, hz: 0, curv: 0, out: false }
+const pEul = new THREE.Euler(0, 0, 0, 'YXZ')
+/** The pool: as many crafts as the tier carries pilots near you (LOW 4, MEDIUM 6, HIGH and up 10). Made the first time. */
+function pilotPool(): void {
+  if (pworld) return
+  let seed = 7; for (const ch of BIOME) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) >>> 0
+  pworld = new PilotWorld(seed, MODELS.length, () => false)
+  const n = tier === 'low' ? 4 : tier === 'medium' ? 6 : 10
+  for (let i = 0; i < n; i++) {
+    const p = new Player(), craft = new Craft(env, { body: 0xffffff, trim: 0xff5a14, number: '00' }, 0)
+    craft.root.visible = false; scene.add(craft.root)
+    const t = trails.add(34, new THREE.Color(1, 0.6, 0.3).multiplyScalar(2.2), true, 0.9); t.width = 0.53
+    visuals.set(p, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
+    const tag = document.createElement('div'); tag.className = 'tag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><i></i>'; $('#tags').appendChild(tag)
+    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0 })
+  }
+}
+/** Each frame in FREE ROAM: who's near (out, within 6 km), each held by a craft and put where its route has it now. */
+function pilotsStep(dt: number): void {
+  const on = mode === 'free' && !IN_SYSTEM && !replayOn
+  if (!on) { for (const s of pslots) if (s.pilot) { s.pilot = null; s.craft.root.visible = false; s.tag.style.display = 'none' } return }
+  pilotPool()
+  const ax = player.pos.x - worldShift.x, az = player.pos.z - worldShift.y, t = Date.now() / 1000
+  const cand: [Pilot, number][] = []
+  for (const q of pworld!.near(ax, az, pnear)) { pilotAt(q, t, pwhere); if (!pwhere.out) continue; const d2 = (pwhere.x - ax) ** 2 + (pwhere.z - az) ** 2; if (d2 < 6000 * 6000) cand.push([q, d2]) }
+  cand.sort((a, b) => a[1] - b[1]); cand.length = Math.min(cand.length, pslots.length)
+  const want = new Set(cand.map((c) => c[0]))
+  for (const s of pslots) if (s.pilot && !want.has(s.pilot)) { s.pilot = null; s.craft.root.visible = false; s.tag.style.display = 'none' }
+  for (const [q] of cand) {
+    if (pslots.some((s) => s.pilot === q)) continue
+    const s = pslots.find((x) => !x.pilot); if (!s) break
+    s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0
+    // (Its colour for the far engine glow — drawRacer reads every craft's from rivalCols.)
+    { const c = rivalCols.get(s.p); if (c) c.setHex(q.paint.trim); else rivalCols.set(s.p, new THREE.Color(q.paint.trim)) }
+    const v = visuals.get(s.p)!; v.lastDust.set(NaN, 0, 0); for (const tr of v.trail) { tr.reset(); tr.color.setHex(q.paint.trim).multiplyScalar(2.2) }
+    ;(s.tag.firstChild as HTMLElement).textContent = `${q.name} · ${crewWord(q.crew)}`; s.tag.style.setProperty('--c', '#' + q.paint.trim.toString(16).padStart(6, '0'))
+  }
+  for (const s of pslots) {
+    const q = s.pilot; if (!q) continue
+    pilotAt(q, t, pwhere)
+    const x = pwhere.x + worldShift.x, z = pwhere.z + worldShift.y, sp = q.speed
+    // Its height: on the ground (riding the landforms as you do), or over it — over the highest ground just ahead.
+    let gy = world.surfaceAt(x, z, Number.isFinite(s.y) ? s.y : 1e9)
+    if (q.air) for (const k of [300, 900]) gy = Math.max(gy, world.surfaceAt(x + pwhere.hx * k, z + pwhere.hz * k, 1e9))
+    const ty = gy + q.agl, py = Number.isFinite(s.y) ? s.y : ty
+    s.y = q.air ? py + (ty - py) * (1 - Math.exp(-dt * 1.5)) : Math.max(gy + 1.2, py + (ty - py) * (1 - Math.exp(-dt * 12)))
+    const vy = Number.isFinite(py) && dt > 0 ? (s.y - py) / dt : 0
+    // Banked into its turns (more for the faster), its nose with the climb.
+    const lat = sp * sp * pwhere.curv, tb = THREE.MathUtils.clamp(-Math.atan(lat / (q.air ? 60 : 220)), -1.1, 1.1)
+    s.bank += (tb - s.bank) * (1 - Math.exp(-dt * 4))
+    const p = s.p, h = Math.atan2(pwhere.hx, pwhere.hz)
+    p.pos.set(x, s.y, z); p.prev.copy(p.pos)
+    p.heading = p.prevHeading = h; p.bank = p.prevBank = q.air ? 0 : s.bank; p.pitch = p.prevPitch = 0
+    p.vel.set(pwhere.hx * sp, vy, pwhere.hz * sp); p.speed = sp; p.fwd.set(pwhere.hx, 0, pwhere.hz); p.right.set(-pwhere.hz, 0, pwhere.hx)
+    p.boost = sp > 340 * 3 ? 1 : 0.6; p.throttle = 1; p.burning = sp > 340 * 4; p.airborne = q.air; p.agl = s.y - gy
+    p.crashing = false; p.dead = false; p.hull = 100; p.ghost = 0
+    if (q.air) { pEul.set(-Math.atan2(vy, sp) * 0.8, h, s.bank * 1.2); (p.flyQ ??= new THREE.Quaternion()).setFromEuler(pEul); (p.flyPrevQ ??= new THREE.Quaternion()).copy(p.flyQ) } else p.flyQ = p.flyPrevQ = null
+    s.craft.root.visible = true
+  }
+}
+/** Drawn with the field: each held pilot's craft, and its tag within ~2 km. */
+function pilotsDraw(dt: number): void {
+  for (const s of pslots) {
+    if (!s.pilot) continue
+    const v = visuals.get(s.p)!
+    if (!Number.isFinite(v.lastDust.x)) v.lastDust.copy(s.p.pos)
+    drawRacer(s.p, 1, dt, false)
+    project(proj.set(s.p.pos.x, s.p.pos.y + 5, s.p.pos.z))
+    const d = s.p.pos.distanceTo(camera.position)
+    const show = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && d > 30 && d < 2200 && !photo.on
+    s.tag.style.display = show ? 'block' : 'none'
+    if (show) { (s.tag.lastChild as HTMLElement).textContent = d < 1000 ? `${Math.round(d)} M` : `${(d / 1000).toFixed(1)} KM`; moveTag(s.tag, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
+  }
+}
+
 // Your best run's ghost (every race mode): its own craft in your ship, see-through, never simulated.
 const ghostP = new Player()
 {
@@ -8102,6 +8181,7 @@ function frame(now: number): void {
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
   }
+  pilotsStep(realDt); pilotsDraw(dt)
   // (A rival's head: gone within ~400 m — the ship shows — and while it's a wreck.)
   if (heads) {
     heads.points.visible = mode === 'race'
@@ -11013,6 +11093,10 @@ const g = {
   replay: () => instantReplay(), replayEnd: () => endInstantReplay(), replaySave: () => replaySave(),
   /** Tests: the wake's uniforms (src/scatter.ts). */
   wakeU: WAKE_U, set wakeHold(v: boolean) { wakeHold = v },
+  /** Tests: every pilot of the cells round you — out or not, how far. */
+  pilotsAll: () => { pilotPool(); const ax = player.pos.x - worldShift.x, az = player.pos.z - worldShift.y, t = Date.now() / 1000; return pworld!.near(ax, az, []).map((q) => { pilotAt(q, t, pwhere); return { name: q.name, crew: q.crew, out: pwhere.out, d: Math.round(Math.hypot(pwhere.x - ax, pwhere.z - az)) } }) },
+  /** Tests: the free-roam pilots held near you (src/pilots.ts). */
+  get pilots() { return pslots.filter((s) => s.pilot).map((s) => ({ name: s.pilot!.name, crew: s.pilot!.crew, air: s.pilot!.air, d: Math.round(s.p.pos.distanceTo(player.pos)), pos: s.p.pos.toArray().map(Math.round), h: s.p.heading })) },
   get replayState() { return { on: replayOn, s: rp.s, start: rp.start, end: rp.end, events: rbuf.events.length, count: rbuf.count, clipBytes: rp.clipBytes, shot: rcam.kind, rec: !!rp.rec } },
   freeWarmed: () => freeWarm.done,
   /** FLASH FLOOD's water level at z and race time t (null elsewhere): for the solver's water term. */
