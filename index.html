@@ -239,7 +239,9 @@
   body.dashing #arrow, body.dashing #arrowlbl, body.dashing #pchip { visibility: hidden !important; }
   #dash .pbar { width: 120px; height: 5px; background: rgba(255,255,255,0.16); border-radius: 3px; overflow: hidden; }
   #dash .pbar span { display: block; height: 100%; width: 100%; background: #ffb36b; transform-origin: left center; transform: scaleX(0); }
-  #event .here { color: #ffd27a; }
+  #event .here { color: #ffd27a; animation: evIn 1.8s ease-in-out infinite; }
+  @keyframes evIn { 50% { opacity: 0.55; } }
+  @media (prefers-reduced-motion: reduce) { #event .here { animation: none; } }
   #repairbtn { display: none; position: fixed; left: 50%; top: 31%; transform: translateX(-50%); font: 700 14px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.18em; color: #fff; background: rgba(8, 10, 14, 0.7); border: 1px solid rgba(255, 179, 107, 0.7); border-radius: 6px; padding: 10px 16px; cursor: pointer; z-index: 6; }
   #repairbtn kbd { font: inherit; opacity: 0.55; margin-left: 10px; }
   #repairbtn:hover { background: rgba(255, 179, 107, 0.25); }

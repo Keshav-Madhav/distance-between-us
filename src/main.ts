@@ -2220,6 +2220,8 @@ interface PilotSlot {
   prevD: number; heard: boolean
   /** The distance on its tag as last written. */
   dtxt: string
+  /** Bumped: jinking away (s left, direction). */
+  jinkT: number; jx: number; jz: number
 }
 let pworld: PilotWorld | null = null
 const pslots: PilotSlot[] = [], pnear: Pilot[] = [], pwhere: Where = { x: 0, z: 0, hx: 0, hz: 0, curv: 0, out: false }
@@ -2244,7 +2246,7 @@ function pilotPool(): void {
     // (A chip of its own — name, then distance, a bar in its colour: the race tags' coloured text was unreadable on the
     //  sand, and the distance was written into the arrow.)
     const tag = document.createElement('div'); tag.className = 'tag ptag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><b></b><i></i>'; $('#tags').appendChild(tag)
-    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '' })
+    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0, prevD: 1e9, heard: false, dtxt: '', jinkT: 0, jx: 0, jz: 0 })
   }
 }
 // (Candidates pooled, not a tuple each a frame.)
@@ -2334,6 +2336,8 @@ function pilotsStep(dt: number): void {
       x += (s.dx - x) * s.w; z += (s.dz - z) * s.w
       if (s.w > 0.5 && v > 1) { hx = s.dvx / v; hz = s.dvz / v; sp = v }
     } else { s.dx = x; s.dz = z; s.dvx = pwhere.hx * sp; s.dvz = pwhere.hz * sp }
+    // Bumped: it jinks away from you and back.
+    if (s.jinkT > 0) { s.jinkT = Math.max(0, s.jinkT - dt); const jk = Math.sin((1 - s.jinkT / 0.9) * Math.PI); x -= s.jx * 30 * jk; z -= s.jz * 30 * jk }
     x += worldShift.x; z += worldShift.y
     // Its height: on the ground (riding the landforms as you do), or over it — over the highest ground just ahead.
     // (First placed: from the ground up, as you ride — asked from up high, the surface was the top of a mesa, 800 m up.)
@@ -2348,11 +2352,13 @@ function pilotsStep(dt: number): void {
     s.bank += (tb - s.bank) * (1 - Math.exp(-dt * 4))
     const p = s.p, h = Math.atan2(hx, hz)
     p.pos.set(x, s.y, z); p.prev.copy(p.pos)
-    p.heading = p.prevHeading = h; p.bank = p.prevBank = q.air ? 0 : s.bank; p.pitch = p.prevPitch = 0
+    // Waved at: it waggles its wings back.
+    const wag = s.waveT > 0 ? Math.sin(s.waveT * 14) * 0.55 * Math.min(1, s.waveT) : 0
+    p.heading = p.prevHeading = h; p.bank = p.prevBank = (q.air ? 0 : s.bank) + wag; p.pitch = p.prevPitch = 0
     p.vel.set(hx * sp, vy, hz * sp); p.speed = sp; p.fwd.set(hx, 0, hz); p.right.set(-hz, 0, hx)
     p.boost = sp > 340 * 3 ? 1 : 0.6; p.throttle = sp > 0 ? 1 : 0; p.burning = sp > 340 * 4; p.airborne = q.air; p.agl = s.y - gy
     p.crashing = false; p.dead = false; p.hull = 100; p.ghost = 0
-    if (q.air) { pEul.set(-Math.atan2(vy, Math.max(sp, 1)) * 0.8, h, s.bank * 1.2); (p.flyQ ??= new THREE.Quaternion()).setFromEuler(pEul); (p.flyPrevQ ??= new THREE.Quaternion()).copy(p.flyQ) } else p.flyQ = p.flyPrevQ = null
+    if (q.air) { pEul.set(-Math.atan2(vy, Math.max(sp, 1)) * 0.8, h, s.bank * 1.2 + wag); (p.flyQ ??= new THREE.Quaternion()).setFromEuler(pEul); (p.flyPrevQ ??= new THREE.Quaternion()).copy(p.flyQ) } else p.flyQ = p.flyPrevQ = null
     s.craft.root.visible = true
     s.waveT = Math.max(0, s.waveT - dt); s.bumpCool = Math.max(0, s.bumpCool - dt); s.sayT = Math.max(0, s.sayT - dt)
     // Its pass heard: closest to the camera, near and fast going by — a whoosh from its side (they were silent).
@@ -2374,7 +2380,7 @@ function pilotsStep(dt: number): void {
 }
 // ── bumps, wardens, waves: living with them ──
 function pilotBump(s: PilotSlot, nx: number, nz: number): void {
-  const q = s.pilot!; s.bumpCool = 2.5
+  const q = s.pilot!; s.bumpCool = 2.5; s.jinkT = 0.9; s.jx = nx; s.jz = nz
   const v = freeVel(); v.x += nx * 140; v.z += nz * 140
   shake(0.45); sound.bounce(0.75); input.rumble(0.8, 0.6, 160)
   sparks(s.p.pos.x, s.p.pos.y, s.p.pos.z, s.p.vel, 18, 0.9)
@@ -6487,8 +6493,10 @@ function styleStep(): void {
   for (const e of styleEv) {
     // (A stunt crew's dare on: a banked chain past their best wins it.)
     if (e.kind === 'bank' && dash.slot && dash.kind === 'style') { dash.best = Math.max(dash.best, e.pts); if (e.pts >= dash.target) { dashEnd(true); continue } }
-    if (e.kind === 'bank') flash(`+${e.pts.toLocaleString('en')} STYLE`, 'sect')
-    else if (e.kind !== 'trick') pop(`${e.name} · ${e.pts.toLocaleString('en')}`)
+    // Heard: each trick a note up the scale as the chain grows, the bank an arpeggio, a lost chain its own low note.
+    if (e.kind === 'trick') sound.chime(Math.min(7, style.tricks), false)
+    if (e.kind === 'bank') { flash(`+${e.pts.toLocaleString('en')} STYLE`, 'sect'); sound.chime(1, true) }
+    else if (e.kind !== 'trick') { pop(`${e.name} · ${e.pts.toLocaleString('en')}`); sound.missed() }
   }
 }
 /** The chain meter (FREE ROAM): its tricks, points × multiplier, the time left; and the session's and the best. */
