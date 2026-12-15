@@ -3902,6 +3902,9 @@ const CITY_VEL_U = { uCityVel: { value: new THREE.Vector2() } }
 const CITY_PREV = new THREE.Vector3(), CITY_V2 = new THREE.Vector2()
 const CITY_TMP = new THREE.Vector3()
 
+/** A landform's radius at height t (0 foot … 1 top) in direction th, with its skirt — World.surfaceAt's test. */
+function skirtRad(prof: (th: number, t: number) => number, th: number, t: number, r: number, sk: number): number { return r * prof(th, t) * 0.97 + sk * (1 - t) }
+
 export class World {
   readonly group = new THREE.Group()
   readonly sky: THREE.Mesh
@@ -4547,13 +4550,16 @@ export class World {
         const c = Math.cos(it.yaw), s = Math.sin(it.yaw)
         const th = Math.atan2(dx * s + dz * c, dx * c - dz * s)
         const d = Math.sqrt(d2)
-        const rad = (t: number) => it.r * w.prof(th, t) * 0.97 + sk * (1 - t)
-        if (d >= rad(0)) continue
+        // (The profile's radius at height t through skirtRad, not a closure here: a closure in this loop gave every
+        //  landform tested — thousands a call, several calls a frame per pilot — a context of its own, ~50 MB/s of garbage
+        //  in FREE ROAM.)
+        const pr = w.prof, ir = it.r
+        if (d >= skirtRad(pr, th, 0, ir, sk)) continue
         let t = 1
-        if (d >= rad(1)) {
+        if (d >= skirtRad(pr, th, 1, ir, sk)) {
           // The highest t the point is still inside (profiles narrow upward): bisect.
           let lo = 0, hi = 1
-          for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (d < rad(m)) lo = m; else hi = m }
+          for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (d < skirtRad(pr, th, m, ir, sk)) lo = m; else hi = m }
           t = lo
         }
         top = Math.max(top, it.by + hh * t)
