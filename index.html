@@ -185,10 +185,14 @@
   /* (Race markers, tags and prompts leaked into the replay and its clips — the art critic.) */
   body.replay #tags, body.replay #arrow, body.replay #arrowlbl, body.replay #burn, body.replay #reticle, body.replay #lock, body.replay #aimring, body.replay #pipper, body.replay #hitmark, body.replay #lockwarn, body.replay #dmgarc, body.replay #gmark2, body.replay #foldmark, body.replay #score, body.replay #event, body.replay #style, body.replay #dare, body.replay #dash, body.replay #beamtag, body.replay #grip, body.replay #bar, body.replay #drift, body.replay #fl, body.replay #count { visibility: hidden !important; }
   #replaybar { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 16px; background: rgba(8, 10, 14, 0.66); border-radius: 6px; color: #e8edf2; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 6; white-space: nowrap; }
-  #replaybar .tl { position: relative; width: 150px; height: 6px; background: rgba(255,255,255,0.14); border-radius: 3px; cursor: pointer; }
-  #replaybar .tl .fill { position: absolute; inset: 0; background: rgba(255, 210, 160, 0.85); border-radius: 3px; transform-origin: left center; transform: scaleX(0); }
-  #replaybar .tl i { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px; background: #ff6a3d; border-radius: 1px; }
-  #replaybar .camname { min-width: 74px; color: rgba(232, 237, 242, 0.6); font-size: 11px; }
+  /* The replay's timeline: what's played, a white playhead, the crashes as red diamonds; click to go there. */
+  #replaybar .tl { position: relative; width: min(380px, 26vw); height: 6px; background: rgba(255,255,255,0.14); border-radius: 3px; cursor: pointer; }
+  #replaybar .tl::before { content: ''; position: absolute; inset: -8px 0; }
+  #replaybar .tl .fill { position: absolute; inset: 0; background: rgba(255, 210, 160, 0.55); border-radius: 3px; transform-origin: left center; transform: scaleX(0); }
+  #replaybar .tl i { position: absolute; top: -3px; width: 10px; height: 10px; margin-left: -5px; background: #ff4a3d; transform: rotate(45deg); border-radius: 1px; }
+  #replaybar .tl .head { position: absolute; top: -5px; width: 3px; height: 16px; margin-left: -1px; background: #fff; border-radius: 2px; box-shadow: 0 0 6px rgba(0,0,0,0.6); }
+  #replaybar .tt { min-width: 70px; color: rgba(232, 237, 242, 0.6); font-size: 11px; font-variant-numeric: tabular-nums; }
+  #replaybar .camname { color: #ffd7ae; }
   #replaybar button { font: 600 11px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; color: #e8edf2; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 4px; padding: 7px 10px; cursor: pointer; }
   #replaybar button:hover { background: rgba(255, 255, 255, 0.18); }
   #replaybar button kbd { font: inherit; opacity: 0.5; margin-left: 6px; }
@@ -229,6 +233,18 @@
   .tag.ptag b { color: rgba(242, 238, 231, 0.6); font-weight: 600; border-radius: 0 3px 3px 0; padding-left: 0; }
   .tag.ptag i { border-top-color: var(--c); }
   #beamtag { position: fixed; z-index: 5; }
+  .tag.ptag.hot span { background: rgba(120, 14, 20, 0.85); border-left-color: #ff4a4a; }
+  .tag.ptag.hot i { border-top-color: #ff4a4a; }
+  /* During a dare: no crystal marker, no pilots chip (the only arrow on screen pointed to a crystal, the wrong way). */
+  body.dashing #arrow, body.dashing #arrowlbl, body.dashing #pchip { visibility: hidden !important; }
+  #dash .pbar { width: 120px; height: 5px; background: rgba(255,255,255,0.16); border-radius: 3px; overflow: hidden; }
+  #dash .pbar span { display: block; height: 100%; width: 100%; background: #ffb36b; transform-origin: left center; transform: scaleX(0); }
+  #event .here { color: #ffd27a; }
+  #repairbtn { display: none; position: fixed; left: 50%; top: 31%; transform: translateX(-50%); font: 700 14px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.18em; color: #fff; background: rgba(8, 10, 14, 0.7); border: 1px solid rgba(255, 179, 107, 0.7); border-radius: 6px; padding: 10px 16px; cursor: pointer; z-index: 6; }
+  #repairbtn kbd { font: inherit; opacity: 0.55; margin-left: 10px; }
+  #repairbtn:hover { background: rgba(255, 179, 107, 0.25); }
+  body.canrepair #repairbtn { display: block; }
+  body.bigwreck #repairbtn, body.replay #repairbtn { display: none !important; }
   #beamtag span { font-weight: 700; color: var(--c); }
   /* Words over a big wreck's fire: on a backing (white on yellow flame was unreadable — the art critic). */
   body.bigwreck #flash { background: rgba(8, 10, 14, 0.6); padding: 10px 20px; border-radius: 6px; }
@@ -237,7 +253,7 @@
   #event { position: fixed; right: 3vw; top: calc(12px + 150px); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: rgba(8, 10, 14, 0.62); border-radius: 6px; color: #e8edf2; font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; z-index: 5; white-space: nowrap; }
   #event.hide { display: none; }
   #event b { color: #ffd27a; letter-spacing: 0.12em; }
-  #event .arr { display: inline-block; color: #ffd27a; font-size: 11px; }
+  #event .arr { display: inline-block; color: #ffd27a; font-size: 18px; line-height: 12px; }
   #event i { font-style: normal; color: rgba(232, 237, 242, 0.55); }
   #event button { font: 600 11px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; color: #e8edf2; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 4px; padding: 6px 9px; cursor: pointer; }
   #event button:hover { background: rgba(255, 255, 255, 0.18); }
@@ -249,14 +265,16 @@
   #pchip button, #pcard button { font: 600 10px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.08em; color: #e8edf2; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 4px; padding: 5px 8px; cursor: pointer; }
   #pchip button:hover, #pcard button:hover { background: rgba(255, 255, 255, 0.18); }
   #pchip button kbd, #pcard button kbd { font: inherit; opacity: 0.5; margin-left: 5px; }
-  #pcard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 520px; max-width: 86vw; padding: 16px 18px 14px; background: rgba(8, 10, 14, 0.86); border-radius: 8px; color: #e8edf2; font: 600 12px/1.25 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.06em; z-index: 9; }
+  #pcard { position: fixed; right: 3vw; top: 50%; transform: translateY(-50%); min-width: 520px; max-width: 86vw; padding: 16px 18px 14px; background: rgba(8, 10, 14, 0.86); border-radius: 8px; color: #e8edf2; font: 600 12px/1.25 'Chakra Petch', system-ui, sans-serif; letter-spacing: 0.06em; z-index: 9; }
   #pcard .head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
   #pcard .head b { font-size: 16px; letter-spacing: 0.18em; color: #ffb36b; }
   #pcard .head span { flex: 1; color: rgba(232, 237, 242, 0.5); }
   #pcard .trophy { margin: 0 0 10px; padding: 6px 10px; border-left: 3px solid #f4d26a; color: #f4d26a; background: rgba(244, 210, 106, 0.08); }
   #pcard table { width: 100%; border-collapse: collapse; }
   #pcard td { padding: 5px 10px 5px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); white-space: nowrap; }
-  #pcard td.n { color: #fff; } #pcard td.mood { color: #ffd7ae; } #pcard td.ago { color: rgba(232, 237, 242, 0.45); text-align: right; padding-right: 0; }
+  #pcard td.n { color: #fff; } #pcard td.mood { color: rgba(232, 237, 242, 0.75); } #pcard td.mood.good { color: #8dffbc; } #pcard td.mood.bad { color: #ff9a86; }
+  #pcard td.ago { color: rgba(232, 237, 242, 0.45); text-align: right; padding-right: 0; }
+  #pcard tr.th td { color: rgba(232, 237, 242, 0.4); font-size: 10px; letter-spacing: 0.12em; border-top: 0; padding-bottom: 6px; }
   #pcard p { margin: 4px 0 2px; color: rgba(232, 237, 242, 0.65); max-width: 460px; }
   body.replay #pchip, body.replay #pcard, body.bigwreck #pchip, body.bigwreck #pcard { display: none !important; }
   /* (A big wreck's wide shot: the race HUD steps aside for it, src/main.ts bigWreckCam.) */
@@ -1238,6 +1256,7 @@
   <div id="style" class="hide"></div>
   <div id="event" class="hide"></div>
   <div id="pchip" class="hide"></div>
+  <button id="repairbtn">REPAIR<kbd>R</kbd></button>
   <div id="pcard" class="hide"></div>
   <div id="dash" class="hide"></div>
   <div id="score"><div class="lab">SCORE</div><div class="num">0</div><div class="sub">0 DOWN · 0:00</div></div>

@@ -39,6 +39,7 @@ export class Shock {
   private readonly q = new THREE.Quaternion()
   private readonly z = new THREE.Vector3(0, 0, 1)
   private readonly d = new THREE.Vector3()
+  private tick = 0
 
   constructor() {
     for (let i = 0; i < N; i++) {
@@ -70,6 +71,8 @@ export class Shock {
   /** A ring standing across `dir` at `at`, carried by `vel`. */
   air(at: THREE.Vector3, dir: THREE.Vector3, vel: THREE.Vector3, size: number, strength: number): void {
     const r = this.take()
+    // (Flat again: a ring last laid over the ground kept that relief as a warp along its way.)
+    if (r.ground) { const pos = r.mesh.geometry.attributes.position as THREE.BufferAttribute; for (let k = 0; k < pos.count; k++) pos.setZ(k, 0); pos.needsUpdate = true }
     r.on = true; r.t = 0; r.life = 0.55; r.r0 = 4 * size; r.r1 = 70 * size; r.ground = false
     r.vel.copy(vel).multiplyScalar(0.92)
     r.mesh.position.copy(at)
@@ -106,7 +109,8 @@ export class Shock {
       r.mesh.scale.setScalar(r.r0 + (r.r1 - r.r0) * e)
       r.mesh.position.addScaledVector(r.vel, dt)
       r.mat.uniforms.uA.value = (1 - u) * (1 - u)
-      if (r.ground) this.conform(r)
+      // (Every other frame: 130 ground reads a ring.)
+      if (r.ground && (this.tick++ & 1) === 0) this.conform(r)
     }
   }
   /** A ground ring laid over the ground under it, not flat at its centre's height: on dunes the ground came up through

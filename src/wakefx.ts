@@ -8,7 +8,7 @@ import type { Biome } from './terrain'
 interface StreakPt { t: number; lx: number; ly: number; lz: number; rx: number; ry: number; rz: number }
 /** One craft's streak: its points, its mesh. (Every racer near you leaves one — the chase camera never sees its own
  *  craft's, behind it; the field's ahead carve the ground in front of you.) */
-interface Strip { key: object | null; pts: StreakPt[]; mesh: THREE.Mesh; sp: THREE.BufferAttribute; sa: THREE.BufferAttribute; fed: boolean }
+interface Strip { key: object | null; pts: StreakPt[]; mesh: THREE.Mesh; sp: THREE.BufferAttribute; sa: THREE.BufferAttribute; fed: boolean; edge: THREE.Color }
 const STRIPS = 6
 interface Bird { p: THREE.Vector3; v: THREE.Vector3; t: number; life: number; ph: number }
 
@@ -39,18 +39,21 @@ export class WakeFx {
     const side = new THREE.BufferAttribute(new Float32Array(STREAK_N * 2).map((_, i) => (i & 1 ? 1 : -1)), 1)
     const idx: number[] = []; for (let i = 0; i < STREAK_N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
     const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
-      uniforms: { uC: { value: new THREE.Color(...streakTint) } },
+      uniforms: { uC: { value: new THREE.Color(...streakTint) }, uE: { value: new THREE.Color(1, 0.6, 0.3) } },
       vertexShader: 'attribute float aA; attribute float aSide; varying float vA; varying float vS; void main(){ vA = aA; vS = aSide; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uC; varying float vA; varying float vS;
-        void main(){ float s = abs(vS); float edge = smoothstep(0.55, 0.85, s) * (1.0 - smoothstep(0.88, 1.0, s)); float mid = (1.0 - smoothstep(0.0, 0.6, s)) * 0.35;
-          gl_FragColor = vec4(uC, (edge * 0.75 + mid) * vA); }` })
+      // (A groove darker at its middle with a thin edge in its rider's colour: one look that reads as a wake, on sand,
+      //  grass or snow — the art critic found three looks, none of them a wake.)
+      fragmentShader: `uniform vec3 uC; uniform vec3 uE; varying float vA; varying float vS;
+        void main(){ float s = abs(vS); float edge = smoothstep(0.72, 0.86, s) * (1.0 - smoothstep(0.9, 1.0, s)); float mid = (1.0 - smoothstep(0.0, 0.7, s)) * 0.42;
+          gl_FragColor = vec4(mix(uC, uE, edge), (edge * 0.5 + mid) * vA); }` })
     for (let k = 0; k < STRIPS; k++) {
       const g = new THREE.BufferGeometry()
       const sp = new THREE.BufferAttribute(new Float32Array(STREAK_N * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage)
       const sa = new THREE.BufferAttribute(new Float32Array(STREAK_N * 2), 1).setUsage(THREE.DynamicDrawUsage)
       g.setAttribute('position', sp); g.setAttribute('aA', sa); g.setAttribute('aSide', side); g.setIndex(idx)
-      const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.visible = false; this.group.add(mesh)
-      this.strips.push({ key: null, pts: [], mesh, sp, sa, fed: false })
+      const m2 = mat.clone(); m2.uniforms = { uC: mat.uniforms.uC, uE: { value: new THREE.Color(1, 0.6, 0.3) } }
+      const mesh = new THREE.Mesh(g, m2); mesh.frustumCulled = false; mesh.visible = false; this.group.add(mesh)
+      this.strips.push({ key: null, pts: [], mesh, sp, sa, fed: false, edge: m2.uniforms.uE.value as THREE.Color })
     }
     // Birds: a dark V each, flapping by its own phase, climbing away as a flock.
     const bg = new THREE.BufferGeometry()
@@ -71,13 +74,14 @@ export class WakeFx {
   begin(): void { for (const s of this.strips) s.fed = false }
   /** A craft's streak this frame (`key` the craft): a point every ~half a swath — the ground under each edge read once,
    *  as it's laid. */
-  feed(key: object, on: boolean, pos: THREE.Vector3, right: THREE.Vector3, w: number, time: number, ground: (x: number, z: number) => number): void {
+  feed(key: object, on: boolean, pos: THREE.Vector3, right: THREE.Vector3, w: number, time: number, ground: (x: number, z: number) => number, col?: THREE.Color): void {
     let st = this.strips.find((s) => s.key === key)
     if (!st) {
       if (!on) return
       st = this.strips.find((s) => !s.key) ?? this.strips.find((s) => !s.fed && !s.pts.length)
       if (!st) return
       st.key = key; st.pts.length = 0
+      if (col) st.edge.copy(col).multiplyScalar(0.8)
     }
     st.fed = true
     if (!on) return
@@ -113,7 +117,8 @@ export class WakeFx {
       const gy = w.ground(fx, fz), n = 20 + Math.floor(Math.random() * 14), away = Math.sign(side), wait = Math.max(0, ahead / Math.max(sp, 1) - 0.9)
       for (let i = 0; i < n && this.birds.length < BIRDS; i++) {
         const R = Math.random
-        this.birds.push({ p: new THREE.Vector3(fx + (R() - 0.5) * 40, gy + 2 + R() * 8, fz + (R() - 0.5) * 40),
+        // (Up off the ground already, so they're seen against the sky, not lost in the meadow — the art critic.)
+        this.birds.push({ p: new THREE.Vector3(fx + (R() - 0.5) * 60, gy + 25 + R() * 50, fz + (R() - 0.5) * 60),
           v: new THREE.Vector3(w.right.x * away * (18 + R() * 14) + (R() - 0.5) * 10, 16 + R() * 14, w.right.z * away * (18 + R() * 14) + (R() - 0.5) * 10),
           t: -wait - R() * 0.3, life: 7 + R() * 3, ph: R() * 6.283 })
       }
@@ -125,7 +130,7 @@ export class WakeFx {
       if (b.t > b.life) { this.birds.splice(i, 1); continue }
       if (b.t < 0) { this.e.set(0, b.ph, 0); this.m.compose(b.p, this.q.setFromEuler(this.e), this.s.setScalar(1.2)); this.flock.setMatrixAt(n, this.m); this.phase.setX(n, 0); n++; continue }
       b.v.y *= 1 - 0.25 * dt; b.p.addScaledVector(b.v, dt)
-      const sc = 3.5 * Math.min(1, 0.4 + b.t * 3) * Math.min(1, (b.life - b.t) * 1.5)
+      const sc = 4.5 * Math.min(1, 0.4 + b.t * 3) * Math.min(1, (b.life - b.t) * 1.5)
       this.e.set(Math.atan2(b.v.y, Math.hypot(b.v.x, b.v.z)) * -0.5, Math.atan2(b.v.x, b.v.z), 0)
       this.m.compose(b.p, this.q.setFromEuler(this.e), this.s.setScalar(sc))
       this.flock.setMatrixAt(n, this.m); this.phase.setX(n, b.ph); n++

@@ -38,7 +38,7 @@ const DOME_FS = /* glsl */ `
     // A soft rim and a faint face: a thin shell of condensed air seen edge-on. (Its rim was hard and glassy — "a glass
     // paperweight", the art critic: softer, dimmer.)
     float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-    float a = (0.05 + 0.45 * pow(f, 2.0) * (1.0 - smoothstep(0.92, 1.0, f))) * uA;
+    float a = (0.04 + 0.3 * pow(f, 2.0) * (1.0 - smoothstep(0.9, 1.0, f))) * uA;
     gl_FragColor = vec4(vec3(1.6, 1.65, 1.75) * a, a);
   }`
 
@@ -370,6 +370,14 @@ export class BigWrecks {
     for (const s of this.streams) { s.x += dx; s.z += dz }
     for (const q of this.rings) { q.x += dx; q.z += dz }
     for (const d of this.domes) { d.mesh.position.x += dx; d.mesh.position.z += dz }
+  }
+  /** A small blast (an event's impact — a meteor, a lava bomb): its fireball only — no column, no dust wall, no shock
+   *  bubble, and it leaves the big wreck's state alone (the last place, the mirror's quiet). The code critic: a shower's
+   *  far impacts through add() filled the smoke pool and pushed your own crash's column out. */
+  blast(x: number, y: number, z: number, H: number, dx = 0, dz = 0): void {
+    void dx; void dz
+    this.iv.set(0, 0, 0); this.dragK = 1
+    this.fireball(x, y, z, H, 0.6)
   }
   /** Your repair: the burning streamers and the chain still to go off stop — a streak and a glow hung across the view
    *  as you were handed back (the art critic). The smoke stays. */

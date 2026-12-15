@@ -2213,6 +2213,8 @@ interface PilotSlot {
   runS0: number; runT0: number
   /** Its tag's state word, and timers: waving back, bump cooldown. */
   label: string; waveT: number; bumpCool: number; side: number
+  /** A line it says, on its own tag (not stacked in the pops at the screen's edge — "a chat log", the art critic). */
+  say: string; sayT: number
 }
 let pworld: PilotWorld | null = null
 const pslots: PilotSlot[] = [], pnear: Pilot[] = [], pwhere: Where = { x: 0, z: 0, hx: 0, hz: 0, curv: 0, out: false }
@@ -2235,10 +2237,21 @@ function pilotPool(): void {
     // (A chip of its own — name, then distance, a bar in its colour: the race tags' coloured text was unreadable on the
     //  sand, and the distance was written into the arrow.)
     const tag = document.createElement('div'); tag.className = 'tag ptag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><b></b><i></i>'; $('#tags').appendChild(tag)
-    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1 })
+    pslots.push({ p, craft, pilot: null, tag, y: 0, bank: 0, mode: 'route', modeT: 0, w: 0, dx: 0, dz: 0, dvx: 0, dvz: 0, runS0: 0, runT0: 0, label: '', waveT: 0, bumpCool: 0, side: i % 2 ? 1 : -1, say: '', sayT: 0 })
   }
 }
-const pcand: [Pilot, number][] = [], pwant = new Set<Pilot>()
+// (Candidates pooled, not a tuple each a frame.)
+const pcandPool: { q: Pilot; d: number }[] = [], pcand: { q: Pilot; d: number }[] = [], pwant = new Set<Pilot>()
+let pcAx = 0, pcAz = 0, pcT = 0
+function pcConsider(q: Pilot): void {
+  if ((pCool.get(q.id) ?? 0) > pcT) return
+  pilotAt(q, pcT, pwhere); if (!pwhere.out) return
+  const d2 = (pwhere.x - pcAx) ** 2 + (pwhere.z - pcAz) ** 2; if (d2 >= 6000 * 6000) return
+  const c = pcandPool[pcand.length] ?? (pcandPool[pcand.length] = { q, d: 0 }); c.q = q; c.d = d2; pcand.push(c)
+}
+const pcSort = (a: { d: number }, b: { d: number }) => a.d - b.d
+/** Pilots let go after a chase or an escort ended far from their route: not taken again until (pilot clock). */
+const pCool = new Map<string, number>()
 /** A slot off its route: after you, or with you, for `T` s (from where it's drawn now). */
 function slotMode(s: PilotSlot, mode: 'chase' | 'escort', T: number): void {
   if (s.mode !== 'chase' && s.mode !== 'escort') { s.dx = s.p.pos.x - worldShift.x; s.dz = s.p.pos.z - worldShift.y; s.dvx = s.p.vel.x; s.dvz = s.p.vel.z }
@@ -2253,19 +2266,28 @@ function pilotsStep(dt: number): void {
   pilotPool()
   const me = freeMe(), ax = me.x - worldShift.x, az = me.z - worldShift.y, t = pilotClock()
   for (let i = pmoment.length - 1; i >= 0; i--) if (t > pmoment[i].until) pmoment.splice(i, 1)
-  pcand.length = 0
-  const consider = (q: Pilot) => { pilotAt(q, t, pwhere); if (!pwhere.out) return; const d2 = (pwhere.x - ax) ** 2 + (pwhere.z - az) ** 2; if (d2 < 6000 * 6000) pcand.push([q, d2]) }
-  for (const q of pworld!.near(ax, az, pnear)) consider(q)
-  for (const m of pmoment) if (t > m.from) consider(m.q)
-  pcand.sort((a, b) => a[1] - b[1]); pcand.length = Math.min(pcand.length, pslots.length)
-  pwant.clear(); for (const c of pcand) pwant.add(c[0])
+  pcand.length = 0; pcAx = ax; pcAz = az; pcT = t
+  const near = pworld!.near(ax, az, pnear)
+  for (let i = 0; i < near.length; i++) pcConsider(near[i])
+  for (let i = 0; i < pmoment.length; i++) if (t > pmoment[i].from) pcConsider(pmoment[i].q)
+  pcand.sort(pcSort); pcand.length = Math.min(pcand.length, pslots.length)
+  pwant.clear(); for (let i = 0; i < pcand.length; i++) pwant.add(pcand[i].q)
   // (Held however far they get: the one you're racing, a ring's racers, those after you or with you.)
-  for (const s of pslots) if (s.pilot && (s === dash.slot || dash.ring.includes(s) || s.mode === 'chase' || s.mode === 'escort' || s.w > 0.02)) {
-    if (!pwant.has(s.pilot)) { pwant.add(s.pilot); if (pcand.length >= pslots.length) { const dropI = pcand.findIndex((c) => !pslots.some((x) => x.pilot === c[0] && (x === dash.slot || x.mode !== 'route'))); if (dropI >= 0) { pwant.delete(pcand[dropI][0]); pcand.splice(dropI, 1) } } pcand.push([s.pilot, 0]) }
+  // (And those of a dare on offer: dropped during the offer, Y raced a stranger or threw — the code critic.) The one
+  //  evicted for them is the farthest unheld, not the nearest (which vanished every frame beside an escort).
+  for (const s of pslots) if (s.pilot && (s === dash.slot || dash.ring.includes(s) || s === dare.slot || dare.ring.includes(s) || s.mode === 'chase' || s.mode === 'escort' || s.w > 0.02)) {
+    if (!pwant.has(s.pilot)) {
+      pwant.add(s.pilot)
+      if (pcand.length >= pslots.length) {
+        for (let i = pcand.length - 1; i >= 0; i--) { const c = pcand[i]; if (!pslots.some((x) => x.pilot === c.q && (x === dash.slot || x === dare.slot || x.mode !== 'route' || x.w > 0.02))) { pwant.delete(c.q); pcand.splice(i, 1); break } }
+      }
+      pcand.push({ q: s.pilot, d: 0 })
+    }
   }
   for (const s of pslots) if (s.pilot && !pwant.has(s.pilot)) { s.pilot = null; s.mode = 'route'; s.w = 0; s.craft.root.visible = false; s.tag.style.display = 'none' }
   for (const s of pslots) if (!s.pilot && s.mode === 'run') s.mode = 'route'
-  for (const [q] of pcand) {
+  for (let ci = 0; ci < pcand.length; ci++) {
+    const q = pcand[ci].q
     if (pslots.some((s) => s.pilot === q)) continue
     const s = pslots.find((x) => !x.pilot); if (!s) break
     s.pilot = q; s.craft.setPaint(q.paint); s.craft.setModel(q.model); s.y = NaN; s.bank = 0; s.mode = 'route'; s.w = 0; s.label = ''; s.waveT = 0; s.bumpCool = 0
@@ -2283,13 +2305,21 @@ function pilotsStep(dt: number): void {
     let x = pwhere.x, z = pwhere.z, hx = pwhere.hx, hz = pwhere.hz, sp = holding(q, t) > 0 && s.mode !== 'run' ? 0 : q.speed
     // Off its route: a spring to its target with your velocity fed forward (else it trailed a kilometre behind a Mach 5
     // you), its speed capped; eased in, and back onto its route after.
-    if (s.mode === 'chase' || s.mode === 'escort') { s.modeT -= dt; if (s.modeT <= 0) s.mode = 'route' }
+    if (s.mode === 'chase' || s.mode === 'escort') {
+      s.modeT -= dt
+      // Done: back onto its route — or, its route far off, it peels away out of sight (eased across km, it streaked
+      // across the sky at Mach 30 — the code critic), not taken again for a while.
+      if (s.modeT <= 0) { s.mode = 'route'; if (Math.hypot(x - s.dx, z - s.dz) > 1500) { pCool.set(q.id, t + 40); s.w = 0 } }
+    }
     const wantW = s.mode === 'chase' || s.mode === 'escort' ? 1 : 0
     s.w += (wantW - s.w) * (1 - Math.exp(-dt * (wantW ? 3 : 0.7)))
     if (s.w > 0.002) {
       const chase = s.mode === 'chase', fx = freeAir ? flight.fwd.x : player.fwd.x, fz = freeAir ? flight.fwd.z : player.fwd.z
-      const tx = chase ? ax - fx * 40 : ax + -fz * s.side * 45 - fx * 12, tz = chase ? az - fz * 40 : az + fx * s.side * 45 - fz * 12
-      const k = chase ? 1.6 : 2.4, maxV = chase ? Math.max(q.speed * 1.3, Math.hypot(mv.x, mv.z) * 1.04 + 25) : Math.hypot(mv.x, mv.z) * 1.3 + 60
+      // (Alongside, a little behind — 40 m straight behind you is the chase camera's place: their trails swept the lens as
+      //  see-through sheets.) Each crew's top speed: outrun wardens past ~Mach 5, outriders past ~Mach 3.6.
+      const tx = chase ? ax - fz * s.side * 32 - fx * 8 : ax + -fz * s.side * 45 - fx * 12, tz = chase ? az + fx * s.side * 32 - fz * 8 : az + fx * s.side * 45 - fz * 12
+      const cap = q.crew === 'warden' ? 340 * 5.2 : q.crew === 'convoy' ? 340 * 3.6 : 340 * 4.5
+      const k = chase ? 1.6 : 2.4, maxV = chase ? Math.min(cap, Math.max(q.speed * 1.3, Math.hypot(mv.x, mv.z) * 1.04 + 25)) : Math.hypot(mv.x, mv.z) * 1.3 + 60
       if (s.mode === 'route') { s.dvx += (pwhere.hx * q.speed - s.dvx) * Math.min(1, dt * 2); s.dvz += (pwhere.hz * q.speed - s.dvz) * Math.min(1, dt * 2) }
       else { s.dvx += (k * k * (tx - s.dx) + 2 * k * (mv.x - s.dvx)) * dt; s.dvz += (k * k * (tz - s.dz) + 2 * k * (mv.z - s.dvz)) * dt }
       const v = Math.hypot(s.dvx, s.dvz); if (v > maxV) { s.dvx *= maxV / v; s.dvz *= maxV / v }
@@ -2302,7 +2332,8 @@ function pilotsStep(dt: number): void {
     // (First placed: from the ground up, as you ride — asked from up high, the surface was the top of a mesa, 800 m up.)
     let gy = world.surfaceAt(x, z, Number.isFinite(s.y) ? s.y + 5 : groundH(x, z) + 30)
     if (q.air) for (const k of [300, 900]) gy = Math.max(gy, world.surfaceAt(x + hx * k, z + hz * k, 1e9))
-    const ty = gy + q.agl, py = Number.isFinite(s.y) ? s.y : ty
+    // (With you: at your height — a scout "beside you" stayed 2 km up.)
+    const ty = s.mode === 'escort' && s.w > 0.3 ? Math.max(gy + 2, me.y + (gy + q.agl - me.y) * (1 - s.w)) : gy + q.agl, py = Number.isFinite(s.y) ? s.y : ty
     s.y = q.air ? py + (ty - py) * (1 - Math.exp(-dt * 1.5)) : Math.max(gy + 1.2, py + (ty - py) * (1 - Math.exp(-dt * 12)))
     const vy = Number.isFinite(py) && dt > 0 ? (s.y - py) / dt : 0
     // Banked into its turns (more for the faster), its nose with the climb.
@@ -2316,7 +2347,7 @@ function pilotsStep(dt: number): void {
     p.crashing = false; p.dead = false; p.hull = 100; p.ghost = 0
     if (q.air) { pEul.set(-Math.atan2(vy, Math.max(sp, 1)) * 0.8, h, s.bank * 1.2); (p.flyQ ??= new THREE.Quaternion()).setFromEuler(pEul); (p.flyPrevQ ??= new THREE.Quaternion()).copy(p.flyQ) } else p.flyQ = p.flyPrevQ = null
     s.craft.root.visible = true
-    s.waveT = Math.max(0, s.waveT - dt); s.bumpCool = Math.max(0, s.bumpCool - dt)
+    s.waveT = Math.max(0, s.waveT - dt); s.bumpCool = Math.max(0, s.bumpCool - dt); s.sayT = Math.max(0, s.sayT - dt)
     // A bump: close enough to touch, going differently enough to hit.
     const ddx = me.x - x, ddz = me.z - z, dh = Math.hypot(ddx, ddz)
     if (s.bumpCool <= 0 && dh < 20 && Math.abs(me.y - s.y) < 9 && !player.crashing && freeWreckT <= 0 && Math.hypot(mv.x - p.vel.x, mv.z - p.vel.z) > 60) pilotBump(s, ddx / (dh || 1), ddz / (dh || 1))
@@ -2336,10 +2367,10 @@ function pilotBump(s: PilotSlot, nx: number, nz: number): void {
     for (const o of pslots) if (o.pilot && o.pilot.crew === 'convoy' && o.pilot.route === q.route && o.pilot.side !== 0) { slotMode(o, 'chase', 18); n++ }
     flash(n ? 'OUTRIDERS AFTER YOU' : `${q.name} SHAKES IT OFF`, 'sect')
   } else if (q.crew === 'warden') wardensOn()
-  else pop(`${q.name}: WATCH IT`)
+  else { s.say = ['WATCH IT', 'HEY!', 'EASY', 'MIND THE PAINT', 'REALLY?'][Math.floor(Math.random() * 5)]; s.sayT = 2.5 }
 }
 /** YAKOU's wardens: speed through their turf and they chase you out — caught, or lost. */
-const warden = { on: false, t: 0, caught: 0 }
+const warden = { on: false, t: 0, caught: 0, cool: 0 }
 function wardensOn(): void {
   if (warden.on) return
   let n = 0
@@ -2351,17 +2382,20 @@ function wardensOn(): void {
 function wardensStep(dt: number): void {
   if (BIOME !== 'city') return
   const me = freeMe(), mach = freeAir ? flight.mach : player.mach
+  warden.cool = Math.max(0, warden.cool - dt)
   if (!warden.on) {
-    if (mach > 2.5) for (const s of pslots) if (s.pilot?.crew === 'warden' && Math.hypot(s.p.pos.x - me.x, s.p.pos.z - me.z) < 600) { wardensOn(); break }
+    // (Within reach in three dimensions — ground wardens chased you flying 3 km over them; and a rest after each chase.)
+    if (mach > 2.5 && warden.cool <= 0) for (const s of pslots) if (s.pilot?.crew === 'warden' && s.p.pos.distanceTo(me) < 600) { wardensOn(); break }
     return
   }
   warden.t += dt
   let near = Infinity, any = false
-  for (const s of pslots) if (s.pilot?.crew === 'warden' && s.mode === 'chase') { any = true; near = Math.min(near, Math.hypot(s.p.pos.x - me.x, s.p.pos.z - me.z)) }
-  warden.caught = near < 45 ? warden.caught + dt : Math.max(0, warden.caught - dt * 0.5)
+  for (const s of pslots) if (s.pilot?.crew === 'warden' && s.mode === 'chase') { any = true; near = Math.min(near, s.p.pos.distanceTo(me)) }
+  warden.caught = near < 50 ? warden.caught + dt : Math.max(0, warden.caught - dt * 0.5)
   const end = (caught: boolean) => {
-    warden.on = false
-    for (const s of pslots) if (s.pilot?.crew === 'warden') { if (s.mode === 'chase') s.mode = 'route'; const m = memOf(s.pilot); if (caught) m.won++; else m.lost++ }
+    warden.on = false; warden.cool = 20
+    // (Your record: caught is your loss.)
+    for (const s of pslots) if (s.pilot?.crew === 'warden') { if (s.mode === 'chase') s.mode = 'route'; const m = memOf(s.pilot); if (caught) m.lost++; else m.won++ }
     memSave()
     if (caught) { const v = freeVel(); v.multiplyScalar(0.35); flash('CAUGHT · WARDENS', 'sect'); shake(0.4) } else flash('LOST THEM', 'sect')
   }
@@ -2384,7 +2418,10 @@ function pilotWave(): void {
 interface PilotMem { name: string; crew: string; met: number; won: number; lost: number; bumps: number; waves: number; last: number }
 const pmem: Record<string, PilotMem> = (() => { try { return JSON.parse(localStorage.getItem('dbu-pilots') ?? '{}') } catch { return {} } })()
 // (Per world: a cell's ids repeat world to world — strangers in another world said REMATCH.)
+const memScratch: PilotMem = { name: '', crew: '', met: 0, won: 0, lost: 0, bumps: 0, waves: 0, last: 0 }
 function memOf(q: Pilot): PilotMem {
+  // (Pilots of the moment aren't remembered: their ids repeat each session — strangers inherited their records.)
+  if (q.id.startsWith('m')) return memScratch
   const m = (pmem[BIOME + ':' + q.id] ??= { name: q.name, crew: q.crew, met: 0, won: 0, lost: 0, bumps: 0, waves: 0, last: 0 })
   m.name = q.name; m.crew = q.crew; m.bumps ??= 0; m.waves ??= 0
   return m
@@ -2395,7 +2432,7 @@ const trophies: Record<string, number> = (() => { try { return JSON.parse(localS
 type DareKind = 'dash' | 'style' | 'meet'
 /** A dare on offer, or one taken: a dash (one pilot to a beam), a stunt crew's score to beat, the meet (a ring of street
  *  racers to a beam). */
-const dare = { slot: null as PilotSlot | null, kind: 'dash' as DareKind, until: 0, tx: 0, tz: 0, dist: 0, sEnd: 0, ring: [] as PilotSlot[], cool: new Map<string, number>() }
+const dare = { slot: null as PilotSlot | null, kind: 'dash' as DareKind, until: 0, tx: 0, tz: 0, dist: 0, sEnd: 0, ring: [] as PilotSlot[], pilots: [] as Pilot[], cool: new Map<string, number>() }
 const dash = { slot: null as PilotSlot | null, kind: 'dash' as DareKind, ring: [] as PilotSlot[], tx: 0, tz: 0, sEnd: 0, sNow: 0, t: 0, done: 0, shown: '', target: 0, best: 0, runT0: 0 }
 const beam = (() => {
   const g = new THREE.CylinderGeometry(26, 26, 4000, 24, 1, true); g.translate(0, 2000, 0)
@@ -2407,10 +2444,11 @@ const beam = (() => {
   return { mesh, mat }
 })()
 const colOf = (q: Pilot) => '#' + q.paint.trim.toString(16).padStart(6, '0')
-function dareShow(q: Pilot, line: string, yes: string): void {
+function dareShow(q: Pilot, line: string, yes: string, secs = 7): void {
+  dare.pilots = [dare.slot!.pilot!, ...dare.ring.map((o) => o.pilot!)]
   const mem = memOf(q); mem.met++; mem.last = Date.now(); memSave()
   const grudge = mem.lost > mem.won ? ' · AGAIN?' : mem.won > mem.lost ? ' · REMATCH' : ''
-  $('#dare').innerHTML = `<b>${q.name} · ${crewWord(q.crew)}</b><span>${line}${grudge}</span><button data-d="race">${yes}<kbd>Y</kbd></button><button data-d="no">IGNORE<kbd>N</kbd></button><i class="tbar"></i>`
+  $('#dare').innerHTML = `<b>${q.name} · ${crewWord(q.crew)}</b><span>${line}${grudge}</span><button data-d="race">${yes}<kbd>Y</kbd></button><button data-d="no">IGNORE<kbd>N</kbd></button><i class="tbar" style="animation-duration:${secs}s"></i>`
   $('#dare').classList.remove('hide')
   sound.beep(false)
 }
@@ -2420,7 +2458,7 @@ function dareStep(): void {
   // (Left FREE ROAM with one on offer: gone, not left on screen swallowing Y and N.)
   if (mode !== 'free' || replayOn) { if (dare.slot) dareOff(); return }
   if (dash.slot) return
-  if (dare.slot && (performance.now() > dare.until || !dare.slot.pilot)) dareOff()
+  if (dare.slot && (performance.now() > dare.until || dare.slot.pilot !== dare.pilots[0] || dare.ring.some((o, i) => o.pilot !== dare.pilots[i + 1]))) dareOff()
   if (dare.slot || player.crashing || freeWreckT > 0) return
   const me = freeMe(), mach = freeAir ? flight.mach : player.mach, fwd = freeAir ? flight.fwd : player.fwd, t = pilotClock()
   for (const s of pslots) {
@@ -2429,9 +2467,9 @@ function dareStep(): void {
     // (Near across the ground and not far above or below — a pilot riding a mesa's top while you skim its foot counts.)
     const dh = Math.hypot(s.p.pos.x - me.x, s.p.pos.z - me.z), dv = Math.abs(s.p.pos.y - me.y)
     if (q.crew === 'stunt' && q.best && dh < 900 && dv < 600) {
-      Object.assign(dare, { slot: s, kind: 'style', until: performance.now() + 8000, ring: [] })
+      Object.assign(dare, { slot: s, kind: 'style', until: performance.now() + 8000, ring: [] as PilotSlot[] })
       for (const o of pslots) if (o.pilot?.crew === 'stunt' && o.pilot.best === q.best) dare.cool.set(o.pilot.id, performance.now() + 180000)
-      dareShow(q, `BEAT OUR BEST CHAIN · ${q.best.toLocaleString('en')} · 60 S`, 'TAKE IT')
+      dareShow(q, `BEAT OUR BEST CHAIN · ${q.best.toLocaleString('en')} · 60 S`, 'TAKE IT', 8)
       return
     }
     if (q.crew === 'street' && holding(q, t) > 8 && s.mode === 'route' && dh < 600 && dv < 250) {
@@ -2439,33 +2477,38 @@ function dareStep(): void {
       const lead = ring.reduce((a, b) => (a.pilot!.back <= b.pilot!.back ? a : b))
       const sEnd = lead.pilot!.phase + 9000
       q.route.at(sEnd, pwhere)
-      Object.assign(dare, { slot: lead, kind: 'meet', until: performance.now() + 9000, ring, sEnd, tx: pwhere.x + worldShift.x, tz: pwhere.z + worldShift.y })
+      // (Offered only while they'll still be waiting when it runs out: taken after the hold, the pack already gone was set
+      //  back at the meet.)
+      const offer = Math.min(9, holding(q, t) - 1)
+      Object.assign(dare, { slot: lead, kind: 'meet', until: performance.now() + offer * 1000, ring, sEnd, tx: pwhere.x + worldShift.x, tz: pwhere.z + worldShift.y })
       dare.dist = Math.hypot(dare.tx - me.x, dare.tz - me.z)
       for (const o of ring) dare.cool.set(o.pilot!.id, performance.now() + 120000)
-      dareShow(lead.pilot!, `THE MEET · ${ring.length} RACERS · TO THE BEAM ${(dare.dist / 1000).toFixed(1)} KM`, 'RACE')
+      dareShow(lead.pilot!, `THE MEET · ${ring.length} RACERS · TO THE BEAM ${(dare.dist / 1000).toFixed(1)} KM`, 'RACE', offer)
       return
     }
-    if (mach < 1.5 || (q.crew !== 'courier' && q.crew !== 'wanderer' && q.crew !== 'legend') || dh > 600 || dv > 700) continue
+    if (mach < 1.5 || s.mode !== 'route' || (q.crew !== 'courier' && q.crew !== 'wanderer' && q.crew !== 'legend') || dh > 600 || dv > 700) continue
     // Alongside: going much the same way.
     if (s.p.fwd.x * fwd.x + s.p.fwd.z * fwd.z < 0.6) continue
     const sNow = q.phase + t * q.speed - q.back, sEnd = sNow + 8000 + (q.id.length % 4) * 1000
     q.route.at(sEnd, pwhere)
-    Object.assign(dare, { slot: s, kind: 'dash', until: performance.now() + 7000, sEnd, ring: [], tx: pwhere.x + worldShift.x, tz: pwhere.z + worldShift.y })
+    Object.assign(dare, { slot: s, kind: 'dash', until: performance.now() + 7000, sEnd, ring: [] as PilotSlot[], tx: pwhere.x + worldShift.x, tz: pwhere.z + worldShift.y })
     dare.dist = Math.hypot(dare.tx - me.x, dare.tz - me.z)
     dare.cool.set(q.id, performance.now() + 120000)
     dareShow(q, q.crew === 'legend' ? `CATCH ME IF YOU CAN · THE BEAM ${(dare.dist / 1000).toFixed(1)} KM` : `RACE YOU TO THE BEAM · ${(dare.dist / 1000).toFixed(1)} KM`, 'RACE')
     return
   }
 }
-function dareOff(): void { dare.slot = null; dare.ring = []; $('#dare').classList.add('hide') }
+function dareOff(): void { dare.slot = null; dare.ring = []; dare.pilots = []; $('#dare').classList.add('hide') }
 function dareTake(): void {
   const s = dare.slot, q = s?.pilot
-  if (!s || !q) return dareOff()
+  if (!s || !q || q !== dare.pilots[0] || dare.ring.some((o, i) => o.pilot !== dare.pilots[i + 1])) return dareOff()
   const t = pilotClock(), el = $('#dash')
   if (dare.kind === 'style') {
     Object.assign(dash, { slot: s, kind: 'style', ring: [], t: 0, target: q.best ?? 10000, best: 0, shown: '' })
-    el.innerHTML = `<b>BEAT ${q.name}</b><span>TO BEAT <em>${(q.best ?? 0).toLocaleString('en')}</em></span><span>YOUR BEST <em data-k="me"></em></span><span class="gap" data-k="gap"></span><span class="clk" data-k="t"></span><button data-d="quit">QUIT<kbd>N</kbd></button>`
-    dareOff(); el.classList.remove('hide'); flash('GO'); return
+    // (One line that reads: whose score, yours against it with a bar, the time left — "BEAT X TO BEAT 7,400 YOUR BEST 0"
+    //  was garbled, and its clock counted up from 0:00 — the art critic.)
+    el.innerHTML = `<b style="color:${colOf(q)}">${q.name} <em>${(q.best ?? 0).toLocaleString('en')}</em></b><span>YOU <em data-k="me"></em></span><span class="pbar"><span data-k="pb"></span></span><span class="gap" data-k="gap"></span><span class="clk" data-k="t"></span><button data-d="quit">QUIT<kbd>N</kbd></button>`
+    dareOff(); el.classList.remove('hide'); document.body.classList.add('dashing'); flash('GO'); return
   }
   if (dare.kind === 'meet') {
     // The ring sets off from the meet together, now — off their schedule, round their loop.
@@ -2483,18 +2526,21 @@ function dareTake(): void {
   dareOff()
   beam.mesh.visible = true; beam.mat.uniforms.uC.value.setHex(q.paint.trim)
   el.classList.remove('hide'); $('#beamtag').style.setProperty('--c', colOf(q))
+  document.body.classList.add('dashing')
   flash('GO')
 }
 /** A meet racer's way left to the beam (m). */
 const ringLeft = (o: PilotSlot, t: number) => dash.sEnd - (o.runS0 + (t - o.runT0) * o.pilot!.speed - o.pilot!.back)
-function dashSet(me: string, it: string, gap: string, up: boolean): void {
-  const c = `${Math.floor(dash.t / 60)}:${String(Math.floor(dash.t % 60)).padStart(2, '0')}`, sh = `${me}|${it}|${gap}|${c}|${up}`
+function dashSet(me: string, it: string, gap: string, up: boolean, frac = -1): void {
+  const tt0 = dash.kind === 'style' ? Math.max(0, 60 - dash.t) : dash.t
+  const c = `${Math.floor(tt0 / 60)}:${String(Math.floor(tt0 % 60)).padStart(2, '0')}${dash.kind === 'style' ? ' LEFT' : ''}`, sh = `${me}|${it}|${gap}|${c}|${up}|${frac.toFixed(2)}`
   if (sh === dash.shown) return
   dash.shown = sh; const el = $('#dash'), q = (k: string) => el.querySelector(`[data-k="${k}"]`) as HTMLElement | null
   const a = q('me'); if (a) a.textContent = me
   const b = q('it'); if (b) b.textContent = it
   const g = q('gap'); if (g) { g.textContent = gap; g.className = 'gap ' + (up ? 'up' : 'down') }
   const tt = q('t'); if (tt) tt.textContent = c
+  const pb = q('pb'); if (pb && frac >= 0) pb.style.transform = `scaleX(${Math.min(1, frac).toFixed(3)})`
 }
 /** The dare on: a dash or the meet (you against them to the beam — they run their route, no faster for you, no slower),
  *  or a stunt crew's score (60 s to bank a chain past it). */
@@ -2509,8 +2555,10 @@ function dashStep(dt: number): void {
   const km = (v: number) => (v / 1000).toFixed(1) + ' KM'
   if (dash.kind === 'style') {
     const left = 60 - dash.t, now = Math.round(style.chain * style.mult)
-    dashSet(Math.max(dash.best, now).toLocaleString('en'), '', now > 0 ? 'CHAIN ' + now.toLocaleString('en') : '', now >= dash.target)
-    if (left <= 0) return dashEnd(false)
+    const top = Math.max(dash.best, now)
+    dashSet(top.toLocaleString('en'), '', now > 0 && now > dash.best ? 'CHAIN ON' : '', now >= dash.target, top / Math.max(1, dash.target))
+    // (Time up with a live chain already past it: theirs is beaten — it would only have banked 3 s later.)
+    if (left <= 0) return dashEnd(now >= dash.target)
     return
   }
   const me = freeMe(), by = world.surfaceAt(dash.tx, dash.tz, 1e9)
@@ -2533,7 +2581,7 @@ function dashStep(dt: number): void {
   const bt = $('#beamtag'), behind = tmp.z > 1 || tmp.z < -1
   let sx = tmp.x, sy = tmp.y; if (behind) { sx = -sx; sy = -1 }
   const k = Math.max(Math.abs(sx) / 0.92, Math.abs(sy) / 0.86, 1); sx /= k; sy /= k
-  bt.style.display = ''; bt.style.transform = `translate(${((sx + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - sy) / 2 * innerHeight).toFixed(0)}px) translate(-50%, -100%)`
+  bt.style.display = 'block'; bt.style.transform = `translate(${((sx + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - sy) / 2 * innerHeight).toFixed(0)}px) translate(-50%, -100%)`
   ;(bt.children[1] as HTMLElement).textContent = km(mine)
 }
 function dashEnd(won: boolean | null, place = 0): void {
@@ -2552,6 +2600,7 @@ function dashEnd(won: boolean | null, place = 0): void {
     if (won) sound.boostKick()
   }
   dash.slot = null; dash.ring = []; beam.mesh.visible = false; $('#dash').classList.add('hide'); $('#beamtag').style.display = 'none'
+  document.body.classList.remove('dashing')
 }
 $('#dare').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.blur(); if (b.dataset.d === 'race') dareTake(); else { if (dare.slot?.pilot) dare.cool.set(dare.slot.pilot.id, performance.now() + 300000); dareOff() } })
 $('#dash').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.d === 'quit') { b.blur(); dashEnd(false) } })
@@ -2587,12 +2636,13 @@ function scavengersAt(x: number, z: number): void {
 }
 
 // ── the PILOTS card (P or its button): who you've met, their crew, how they feel about you, last seen ──
-function moodOf(m: PilotMem): string {
-  if (m.bumps > m.waves + 1) return 'SORE AT YOU'
-  if (m.lost > m.won) return 'HAS YOUR NUMBER'
-  if (m.won > m.lost) return 'WANTS A REMATCH'
-  if (m.waves > 0) return 'FRIENDLY'
-  return 'MET'
+/** How a pilot feels about you, in plain words, and its colour (good / bad / neutral). */
+function moodOf(m: PilotMem): [string, string] {
+  if (m.bumps > m.waves + 1) return ['ANGRY · YOU BUMPED THEM', 'bad']
+  if (m.lost > m.won) return ['BEAT YOU · WANTS MORE', 'bad']
+  if (m.won > m.lost) return ['YOU BEAT THEM · WANTS A REMATCH', 'good']
+  if (m.waves > 0) return ['FRIENDLY', 'good']
+  return ['MET', '']
 }
 function agoOf(ms: number): string { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'JUST NOW' : m < 60 ? `${m} MIN AGO` : m < 1440 ? `${Math.round(m / 60)} H AGO` : `${Math.round(m / 1440)} D AGO` }
 function pilotsCard(open?: boolean): void {
@@ -2601,7 +2651,7 @@ function pilotsCard(open?: boolean): void {
   const rows = Object.entries(pmem).filter(([k, m]) => k.startsWith(BIOME + ':') && m.name && m.last).sort((a, b) => b[1].last - a[1].last).slice(0, 14)
   const tr = trophies[BIOME] ? `<div class="trophy">THE LEGEND · CAUGHT ${agoOf(trophies[BIOME])}</div>` : ''
   el.innerHTML = `<div class="head"><b>PILOTS</b><span>${worldName()}</span><button data-p="close">CLOSE<kbd>P</kbd></button></div>${tr}`
-    + (rows.length ? `<table>${rows.map(([, m]) => `<tr><td class="n">${m.name}</td><td>${crewWord(m.crew as Pilot['crew'])}</td><td class="mood">${moodOf(m)}</td><td>${m.won}–${m.lost}</td><td class="ago">${agoOf(m.last)}</td></tr>`).join('')}</table>`
+    + (rows.length ? `<table><tr class="th"><td>PILOT</td><td>CREW</td><td>HOW THEY FEEL</td><td>YOU WON–LOST</td><td class="ago">LAST SEEN</td></tr>${rows.map(([, m]) => { const [w, c] = moodOf(m); return `<tr><td class="n">${m.name}</td><td>${crewWord(m.crew as Pilot['crew'])}</td><td class="mood ${c}">${w}</td><td>${m.won}–${m.lost}</td><td class="ago">${agoOf(m.last)}</td></tr>` }).join('')}</table>`
       : '<p>No one yet. Pilots live out here — fly alongside one, wave (V), pull up at a meet.</p>')
   el.classList.remove('hide')
 }
@@ -2631,6 +2681,7 @@ const eventBeam = (() => {
   return { mesh, mat }
 })()
 let eventShown = ''
+const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
 const evCtx = { dt: 0, cam: camera.position, me: player.pos, ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0) }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
@@ -2639,15 +2690,28 @@ function eventsStep(dt: number): void {
   wevents.update(pilotClock(), evCtx)
   const k = wevents.kind
   if (!k) { eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
-  const me = evCtx.me, dx = wevents.x - me.x, dz = wevents.z - me.z, d = Math.hypot(dx, dz)
+  const me = evCtx.me, dx = wevents.x - me.x, dz = wevents.z - me.z, d = wevents.edgeDist(me.x, me.z)
   // Which way, against where the camera looks.
   camera.getWorldDirection(tmp3); const rel = Math.atan2(dx, dz) - Math.atan2(tmp3.x, tmp3.z)
   const left = Math.max(0, wevents.dur - wevents.age), mm = Math.floor(left / 60), ss = Math.floor(left % 60)
-  const html = `<b>${EVENT_WORD[k]}</b><span class="arr" style="transform:rotate(${(-rel * 180 / Math.PI).toFixed(0)}deg)">▲</span><span>${d < 1000 ? Math.round(d) + ' M' : (d / 1000).toFixed(1) + ' KM'}</span><i>${mm}:${String(ss).padStart(2, '0')}</i><button data-e="mark">${wevents.marked ? 'UNMARK' : 'MARK'}<kbd>M</kbd></button>`
-  if (html !== eventShown) { eventShown = html; const el = $('#event'); el.innerHTML = html; el.classList.remove('hide') }
+  // (Built once per event, mark and inside-or-out; then only its parts — rebuilt every frame, the MARK button was replaced
+  //  between press and release and mouse clicks missed — the code critic.)
+  const el = $('#event'), inside = d <= 0, shape = `${k}|${wevents.marked}|${inside}`
+  if (shape !== eventShown) {
+    eventShown = shape
+    el.innerHTML = `<b>${EVENT_WORD[k]}</b>${inside ? '<span class="here">YOU\'RE IN IT</span>' : '<span class="arr">▲</span><span class="dist"></span>'}<i class="left"></i><button data-e="mark">${wevents.marked ? 'UNMARK' : 'MARK'}<kbd>M</kbd></button>`
+    el.classList.remove('hide'); evParts.arr = el.querySelector('.arr'); evParts.dist = el.querySelector('.dist'); evParts.left = el.querySelector('.left'); evParts.deg = NaN; evParts.dt = ''; evParts.lt = ''
+  }
+  const deg = Math.round((-rel * 180 / Math.PI) / 5) * 5
+  if (evParts.arr && deg !== evParts.deg) { evParts.deg = deg; evParts.arr.style.transform = `rotate(${deg}deg)` }
+  const dtx = d < 1000 ? Math.round(d / 10) * 10 + ' M' : (d / 1000).toFixed(1) + ' KM'
+  if (evParts.dist && dtx !== evParts.dt) { evParts.dt = dtx; evParts.dist.textContent = dtx }
+  const ltx = `${mm}:${String(ss).padStart(2, '0')} LEFT`
+  if (evParts.left && ltx !== evParts.lt) { evParts.lt = ltx; evParts.left.textContent = ltx }
   eventBeam.mesh.visible = wevents.marked && d > 1500
   if (eventBeam.mesh.visible) { eventBeam.mesh.position.set(wevents.x, groundH(wevents.x, wevents.z) - 60, wevents.z); eventBeam.mat.uniforms.uT.value += dt }
 }
+$('#repairbtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); pressR() })
 $('#event').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.e === 'mark') { b.blur(); wevents.marked = !wevents.marked; eventShown = '' } })
 
 /** Drawn with the field: each held pilot's craft, and its tag within ~2 km. */
@@ -2659,10 +2723,16 @@ function pilotsDraw(dt: number): void {
     drawRacer(s.p, 1, dt, false)
     project(proj.set(s.p.pos.x, s.p.pos.y + 5, s.p.pos.z))
     const d = s.p.pos.distanceTo(camera.position)
-    const show = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && d > 30 && d < 2200 && !photo.on
+    // Those after you or with you keep their tag off screen too, at its edge (an escort out of view had no sign of it; a
+    // chaser behind you none either — the art critic); a chaser's tag in red.
+    const keep = (s.mode === 'chase' || s.mode === 'escort') && !photo.on
+    let onScr = proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1
+    if (keep && !onScr) { let sx = proj.x, sy = proj.y; if (proj.z > 1) { sx = -sx; sy = -Math.abs(sy) - 0.5 } const k = Math.max(Math.abs(sx) / 0.9, Math.abs(sy) / 0.8, 1); proj.x = sx / k; proj.y = sy / k; onScr = true }
+    const show = onScr && (keep || (d > 30 && d < 2200)) && !photo.on
     s.tag.style.display = show ? 'block' : 'none'
+    s.tag.classList.toggle('hot', s.mode === 'chase')
     // Its state on its tag: after you, with you, waving, waiting at the meet — or its crew.
-    const q = s.pilot, st = s.mode === 'chase' ? 'AFTER YOU' : s.mode === 'escort' ? 'WITH YOU' : s.waveT > 0 ? 'WAVES' : s.mode !== 'run' && holding(q, pilotClock()) > 0 ? 'AT THE MEET' : crewWord(q.crew)
+    const q = s.pilot, st = s.sayT > 0 ? `“${s.say}”` : s.mode === 'chase' ? 'AFTER YOU' : s.mode === 'escort' ? 'WITH YOU' : s.waveT > 0 ? 'WAVES' : s.mode !== 'run' && holding(q, pilotClock()) > 0 ? 'AT THE MEET' : crewWord(q.crew)
     const lbl = `${q.name} · ${st}`
     if (show && lbl !== s.label) { s.label = lbl; (s.tag.firstChild as HTMLElement).textContent = lbl }
     if (show) { (s.tag.children[1] as HTMLElement).textContent = d < 1000 ? `${Math.round(d)} M` : `${(d / 1000).toFixed(1)} KM`; moveTag(s.tag, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight) }
@@ -2777,7 +2847,8 @@ scene.add(wakeFx.group)
 const riverPlumes = !wakes && GREEN ? new WakePlumes(scene) : null
 const riverCraft = [{ pos: player.pos, fwd: player.fwd, speed: 0, water: 0, airborne: false, dead: false }]
 const wakeIn = { dt: 0, time: 0, on: false, pos: player.pos, fwd: player.fwd, right: player.right, vel: player.vel, mach: 0, agl: 0, w: 0, ground: (x: number, z: number) => groundH(x, z) }
-let wakeLastT = 0
+let wakeLastT = 0, fxWarmed = false, repairBtnOn = false
+const myWakeCol = new THREE.Color(1, 0.55, 0.25)
 function wakeStep(): void {
   if (wakeHold) { WAKE_U.uWakeBox.value.set(-1e9, -1e9, 1e9, 1e9); return }
   {
@@ -2789,15 +2860,16 @@ function wakeStep(): void {
     wakeFx.update(wakeIn)
     // Streaks: yours and the nearest of the field's low and fast (racers in a race; pilots on the ground in FREE ROAM).
     wakeFx.begin()
-    const sw = (p: Player) => (18 + 13 * Math.min(10, p.speed / 340)) * (1 - 0.7 * Math.min(1, Math.max(0, p.agl) / 30))
     if (BIOME !== 'city') {
-      wakeFx.feed(player, wakeIn.on, player.pos, player.right, wakeIn.w, time, groundH)
-      const field = mode === 'race' ? race.racers.slice(1).map((r) => r.p) : mode === 'free' ? pslots.filter((s) => s.pilot && !s.pilot.air).map((s) => s.p) : []
+      wakeFx.feed(player, wakeIn.on, player.pos, player.right, wakeIn.w, time, groundH, myWakeCol)
+      // (No arrays a frame: the field walked in place.)
       let fed = 0
-      for (const p of field) {
-        if (fed >= 5) break
+      const n = mode === 'race' ? race.racers.length : mode === 'free' ? pslots.length : 0
+      for (let i = mode === 'race' ? 1 : 0; i < n && fed < 5; i++) {
+        const p = mode === 'race' ? race.racers[i].p : pslots[i].pilot && !pslots[i].pilot!.air ? pslots[i].p : null
+        if (!p) continue
         const on = !replayOn && !p.crashing && !p.dead && p.agl < 30 && p.speed > 510 && p.pos.distanceToSquared(camera.position) < 2500 * 2500
-        wakeFx.feed(p, on, p.pos, p.right, sw(p), time, groundH)
+        wakeFx.feed(p, on, p.pos, p.right, (18 + 13 * Math.min(10, p.speed / 340)) * (1 - 0.7 * Math.min(1, Math.max(0, p.agl) / 30)), time, groundH, rivalCols.get(p))
         if (on) fed++
       }
     }
@@ -2819,7 +2891,7 @@ function wakeStep(): void {
     // (Spaced by the swath's width: every 60 m, at Mach 10 a point a frame, the 24 covered 0.4 s and the grass stood up
     //  long before its spring-back was done.)
     const gap = Math.hypot(player.pos.x - (last?.x ?? 0), player.pos.z - (last?.z ?? 0))
-    if (!last || wakePts.length === 0 || gap > Math.max(60, w * 1.2) || (time - last.t > 0.12 && gap > 8)) {
+    if (!last || wakePts.length === 0 || gap > Math.max(60, w * 1.6) || (time - last.t > 0.12 && gap > 8)) {
       wakePts.push({ x: player.pos.x, z: player.pos.z, t: time, w })
       if (wakePts.length > WAKE_N) wakePts.shift()
     }
@@ -2890,6 +2962,7 @@ function cancelReplay(): void {
 /** Every mode's start and the menu: no replay, no wide shot, no dare or dash, no big wreck's fire left behind. */
 function leaveMoment(): void {
   cancelReplay(); bigWreckCam.stop(); bigWrecks.clear(); wakeFx.clear()
+  warden.on = false
   if (dare.slot) dareOff()
   if (dash.slot) dashEnd(null)
 }
@@ -2912,8 +2985,8 @@ function replayBar(): void {
   const span = Math.max(1, rp.end - rp.start)
   const marks = rbuf.events.filter((e) => e.kind === 'crash' && e.step >= rp.start && e.step <= rp.end).map((e) => `<i style="left:${(((e.step - rp.start) / span) * 100).toFixed(1)}%"></i>`).join('')
   bar.innerHTML = `<b>${rp.rec ? '● REC' : 'REPLAY'}</b><span class="who">${who === 'YOU' || rp.sub === 0 ? 'YOU' : who}</span>`
-    + `<span class="tl"><span class="fill"></span>${marks}</span><span class="camname">${SHOT_WORD[rcam.kind]}</span>`
-    + `<button data-r="back2">−2 S<kbd>←</kbd></button><button data-r="cam">CAMERA<kbd>C</kbd></button><button data-r="who">NEXT SHIP<kbd>TAB</kbd></button>`
+    + `<span class="tl"><span class="fill"></span>${marks}<span class="head"></span></span><span class="tt"></span>`
+    + `<button data-r="back2">⏪ 2 S<kbd>←</kbd></button><button data-r="cam">CAMERA · <span class="camname">${SHOT_WORD[rcam.kind]}</span><kbd>C</kbd></button><button data-r="who">NEXT SHIP<kbd>TAB</kbd></button>`
     + `<button data-r="hold">${rp.hold ? 'PLAY' : 'PAUSE'}<kbd>SPACE</kbd></button>`
     + `<button data-r="save"${rp.rec ? ' class="rec"' : ''}>${rp.rec ? 'RECORDING…' : 'SAVE CLIP'}<kbd>S</kbd></button><button data-r="back">BACK TO RACE<kbd>T</kbd></button>`
 }
@@ -2921,6 +2994,8 @@ const SHOT_WORD: Record<string, string> = { chase: 'CHASE', trackside: 'TRACKSID
 let replayShotShown = ''
 /** The replay to step `s` (its record's): the racers there, the crashes before it taken as done. */
 function replaySeek(s: number): void {
+  // (Back: the fire and wreckage cleared as a rewind does — seeking before a crash set it off again on its own fire.)
+  if (s < rp.s) { fx.clear(); bigWrecks.clear(); wreckage.clear(); blasts.length = 0; for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1) }
   rp.s = Math.max(rp.start, Math.min(rp.end, s)); rp.cued = rp.s; rp.endT = 0
   rp.evI = rbuf.events.findIndex((e) => e.step > rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
   race.racers.forEach((r, k) => { rbuf.apply(k, rp.s, r.p); const v = visuals.get(r.p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
@@ -2947,8 +3022,12 @@ $('#b-replay').addEventListener('click', (e) => { (e.currentTarget as HTMLElemen
 function replayFrame(rate: number): void {
   rp.s = Math.min(rp.end, rp.s + rate)
   {
-    const fill = $('#replaybar').querySelector('.fill') as HTMLElement | null
-    if (fill) fill.style.transform = `scaleX(${((rp.s - rp.start) / Math.max(1, rp.end - rp.start)).toFixed(4)})`
+    const bar = $('#replaybar'), u = (rp.s - rp.start) / Math.max(1, rp.end - rp.start)
+    const fill = bar.querySelector('.fill') as HTMLElement | null, head = bar.querySelector('.head') as HTMLElement | null, tt = bar.querySelector('.tt') as HTMLElement | null
+    if (fill) fill.style.transform = `scaleX(${u.toFixed(4)})`
+    if (head) head.style.left = `${(u * 100).toFixed(2)}%`
+    // (The seconds into it, of how many.)
+    if (tt) { const tx = `${((rp.s - rp.start) * STEP).toFixed(1)} / ${((rp.end - rp.start) * STEP).toFixed(0)} S`; if (tt.textContent !== tx) tt.textContent = tx }
     if (rcam.kind !== replayShotShown) { replayShotShown = rcam.kind; const cn = $('#replaybar').querySelector('.camname'); if (cn) cn.textContent = SHOT_WORD[rcam.kind] }
   }
   // The director: a crash coming (within ~0.4 s) — the wide shot of it, on the one crashing, from a place that sees it.
@@ -4860,6 +4939,9 @@ function menuStart(): void {
 }
 function setPaused(on: boolean): void {
   paused = on
+  // (A dash or the meet called off: its pilots run on the wall clock while you're frozen. dashStep never sees the pause —
+  //  the frame returns before it — the code critic.)
+  if (on && dash.slot && dash.kind !== 'style') { dashEnd(null); flash('DARE CALLED OFF', 'sect') }
   // (Its controls let go of the keyboard on resume: a dropdown kept focus, and D, S, H, A picked from it mid-race.)
   if (!on) { const a = document.activeElement as HTMLElement | null; if (a && $('#pause').contains(a)) a.blur() }
   $('#pause').classList.toggle('hide', !on)
@@ -7710,6 +7792,7 @@ function rebase(): void {
   for (const q of wakePts) { q.x += dx; q.z += dz }
   dare.tx += dx; dare.tz += dz; dash.tx += dx; dash.tz += dz; bigWreckCam.at.x += dx; bigWreckCam.at.z += dz
   wakeFx.shift(dx, dz)
+  bigWrecks.last.x += dx; bigWrecks.last.z += dz
   freeSafe.x += dx; freeSafe.z += dz
   for (const v of visuals.values()) { for (const t of [...v.trail, ...v.vapour]) t.shift(dx, dz); v.lastDust.x += dx; v.lastDust.z += dz; if (v.rep) { v.rep.pos.x += dx; v.rep.pos.z += dz } }
 }
@@ -8720,6 +8803,9 @@ function frame(now: number): void {
     drawRacer(r.p, alpha, dt, r.p === player)
   }
   pilotsStep(realDt); dareStep(); dashStep(realDt); pilotsDraw(dt); styleHud(); eventsStep(dt); chasersStep(); pchipStep()
+  // REPAIR as a button too, while it's on offer (the art critic: the key alone).
+  { const me = race.racers[0], can = mode === 'race' && race.state === 'racing' && !replayOn && !paused && !!me && !me.finished && (player.crashing || !!me.waitRepair) && repairLock <= 0
+    if (can !== repairBtnOn) { repairBtnOn = can; document.body.classList.toggle('canrepair', can) } }
   // (A rival's head: gone within ~400 m — the ship shows — and while it's a wreck.)
   if (heads) {
     heads.points.visible = mode === 'race'
@@ -9410,6 +9496,15 @@ function frame(now: number): void {
   // the view after the wide shot was a full-frame orange-and-black smear (the art critic). The photo finish owns it else.
   if (!photo.on) NEAR_FADE.value = bigWrecks.busy() && bigWreckCam.t < 0 && bigWrecks.last.distanceTo(camera.position) < 900 ? 60 : 0
   bigWrecks.warm(camera)
+  // The events' and the wake's programs compiled once, early (each event's meshes first shown compiled ~6 programs
+  // carrying the sky's GLSL mid-flight — the code critic).
+  if (!fxWarmed && time > 3) {
+    fxWarmed = true
+    const vis: [THREE.Object3D, boolean][] = []
+    for (const g of [wevents.group, wakeFx.group]) g.traverse((o) => { vis.push([o, o.visible]); o.visible = true })
+    try { renderer.compile(wevents.group, camera, scene); renderer.compile(wakeFx.group, camera, scene) } catch { /* older three: drawn on first use */ }
+    for (const [o, v] of vis) o.visible = v
+  }
   wakeStep()
   trails.update()
   sound.scrape(mode === 'title' ? 0 : Math.max(player.scrape, player.drifting || player.spin > 0 ? 0.25 + Math.abs(player.slip) * 0.35 : 0))
@@ -10725,7 +10820,7 @@ addEventListener('keydown', (e) => {
 // too — the menu stayed silent for anyone who never clicked.
 for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) addEventListener(ev, () => sound.start(), { passive: true })
 // (Back from another tab while paused: still paused, still quiet.)
-document.addEventListener('visibilitychange', () => { sound.suspend(document.hidden || paused || dormant || sleeping || retired); last = performance.now() })
+document.addEventListener('visibilitychange', () => { if (document.hidden && dash.slot && dash.kind !== 'style') dashEnd(null); sound.suspend(document.hidden || paused || dormant || sleeping || retired); last = performance.now() })
 let glLostT = 0
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true; clearTimeout(glLostT); glLostT = window.setTimeout(() => glFail(true), 3000) })
 canvas.addEventListener('webglcontextrestored', () => { paused = false; last = performance.now(); clearTimeout(glLostT); document.getElementById('glfail')?.remove() })
@@ -11672,6 +11767,9 @@ const g = {
   eventForce: (kind: import('./events').EventKind, dist = 6000) => { camera.getWorldDirection(tmp3); wevents.force(kind, freeAir ? flight.pos : player.pos, dist, Math.atan2(tmp3.x, tmp3.z)) },
   get eventState() { return { kind: wevents.kind, x: Math.round(wevents.x), z: Math.round(wevents.z), age: wevents.age } },
   get wakeFxState() { return wakeFx.state },
+  /** Tests (ablation): the events' meshes and the wake's streaks and birds shown or not. */
+  eventsVis: (v: boolean) => { wevents.group.visible = v },
+  wakeFxVis: (v: boolean) => { wakeFx.group.visible = v },
   /** Tests: style runs' state. */
   get styleState() { return { chain: Math.round(style.chain), tricks: style.tricks, mult: style.mult, total: style.total, best: style.best, recent: [...style.recent] } },
   /** Tests: the dare on offer and the dash on. */

@@ -160,9 +160,9 @@ export class WorldEvents {
   forced = -1
   private index = -1
   private kinds: EventKind[]
-  private ribbons = new Ribbons(1400, false)
-  private bright = new Ribbons(400, true)
-  private glows = new Glows(64)
+  private ribbons = new Ribbons(2600, false)
+  private bright = new Ribbons(700, true)
+  private glows = new Glows(96)
   // The sandstorm's two walls; the storm cell's cloud and rain; the aurora's curtains; the eruption's plume.
   private walls: { mesh: THREE.Mesh; pos: THREE.BufferAttribute; back: number; H: number }[] = []
   private wallMat: THREE.ShaderMaterial; private wallDir = new THREE.Vector2(1, 0)
@@ -173,7 +173,7 @@ export class WorldEvents {
   private bolts: Bolt[] = []
   private meteors: Meteor[] = []
   private bombs: LavaBomb[] = []
-  private spawnT = 0; private ashAcc = 0
+  private spawnT = 0; private ashAcc = 0; private dustAcc = 0
 
   constructor(biome: Biome, private fx: Fx, private bw: BigWrecks, dust: [number, number, number]) {
     this.kinds = KINDS[biome] ?? []
@@ -189,9 +189,11 @@ export class WorldEvents {
           float s = vB * 7.0, n = evF(vec2(vUv.x * 70.0 + uT * 0.03 + s, vUv.y * 5.0 - uT * 0.16)), m = evF(vec2(vUv.x * 14.0 - uT * 0.012 + s, uT * 0.02));
           float edge = 0.5 + 0.42 * m, top = 1.0 - smoothstep(edge - 0.28, edge, vUv.y + 0.18 * (n - 0.5));
           float ends = smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.9, vUv.x);
-          vec3 col = mix(uC * 0.42, uC * 1.25, smoothstep(0.05, edge, vUv.y)) * (0.8 + 0.4 * n);
+          vec3 col = mix(uC * 0.3, uC * 1.25, smoothstep(0.08, edge, vUv.y)) * (0.75 + 0.5 * n);
           col = mix(col, uC * 1.1, vB * 0.4);
-          gl_FragColor = vec4(evFog(col), top * ends * uA * mix(0.97, 0.6, vB) * (0.85 + 0.15 * n)); }` })
+          // (Less of the haze than the rest: with it, it read as a fog band on the horizon, not a wall — the art critic.)
+          col = mix(col, applyFog(col, vW), 0.22);
+          gl_FragColor = vec4(col, top * ends * uA * mix(0.98, 0.65, vB) * (0.88 + 0.12 * n)); }` })
     for (const [back, H] of [[1, 3600], [0, 3000]] as const) {
       const N = 96, g = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array((N + 1) * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage)
       const uv = new Float32Array((N + 1) * 4), B = new Float32Array((N + 1) * 2).fill(back), idx: number[] = []
@@ -234,7 +236,7 @@ export class WorldEvents {
           vec3 col = mix(vec3(0.15, 1.0, 0.45), vec3(0.9, 0.25, 0.85), smoothstep(0.35, 0.95, vUv.y));
           float a = band * (0.35 + 0.9 * rays) * smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.9, vUv.x) * uA; gl_FragColor = vec4(col * a * 1.4, a); }` })
     for (let i = 0; i < 3; i++) {
-      const g = new THREE.PlaneGeometry(100000, 14000, 96, 1); g.translate(0, 7000, 0)
+      const g = new THREE.PlaneGeometry(70000, 12000, 96, 1); g.translate(0, 6000, 0)
       const m = new THREE.Mesh(g, this.auroraMat); m.visible = false; m.frustumCulled = false; this.aurora.push(m); this.group.add(m)
     }
     // The eruption's plume: 12 km of ash climbing out of a red-lit root, widening, spreading flat at the top — facing you.
@@ -245,8 +247,8 @@ export class WorldEvents {
         uniform float uT, uA; uniform vec3 uBase; varying vec2 vUv;
         void main(){ float y = vUv.y, x = (vUv.x - 0.5) * 2.0;
           float n = evF(vec2(x * 2.6, y * 5.0 - uT * 0.06)), m = evF(vec2(x * 7.0 + 3.1, y * 14.0 - uT * 0.15));
-          float w = 0.1 + 0.42 * pow(y, 0.7) + 0.45 * smoothstep(0.55, 0.88, y);
-          float edge = abs(x + 0.08 * (n - 0.5) * y) / max(w * (0.75 + 0.55 * n), 1e-3);
+          float w = 0.12 + 0.36 * pow(y, 0.6) + 0.7 * smoothstep(0.6, 0.86, y) * (0.8 + 0.4 * n);
+          float edge = abs(x + 0.12 * (n - 0.5) * y) / max(w * (0.65 + 0.7 * n), 1e-3);
           float a = (1.0 - smoothstep(0.55, 1.0, edge)) * (1.0 - smoothstep(0.86 + 0.1 * n, 1.0, y)) * uA * (0.9 + 0.1 * m);
           vec3 ash = mix(vec3(0.06, 0.055, 0.055), vec3(0.2, 0.19, 0.18), smoothstep(0.3, 0.9, m) * smoothstep(-0.6, 0.6, x));
           vec3 col = ash * (0.75 + 0.5 * n) + vec3(3.2, 0.9, 0.22) * pow(1.0 - smoothstep(0.0, 0.22, y), 2.0) * (0.5 + 0.7 * m);
@@ -306,6 +308,29 @@ export class WorldEvents {
     this.meteors.length = 0; this.bombs.length = 0; this.bolts.length = 0
   }
 
+  /** A bolt inside a sandstorm's wall or an eruption's ash: from up in it down to the ground under it. */
+  private innerT = 0
+  private innerBolt(x: number, z: number, top: number, c: EventCtx): void {
+    if (this.bolts.length >= 4) this.bolts.shift()
+    const gy = c.ground(x, z), pts = new Float32Array(19 * 3), fork = new Float32Array(7 * 3)
+    let px = x, pz = z
+    for (let k = 0; k <= 18; k++) { const u = k / 18; if (k > 0) { px += (Math.random() - 0.5) * 180; pz += (Math.random() - 0.5) * 180 } pts.set([px, top + (gy - top) * u, pz], k * 3) }
+    for (let k = 0; k < 7; k++) fork.set([pts[24] + k * 90, pts[25] - k * 140, pts[26] + k * 40], k * 3)
+    this.bolts.push({ pts, fork, t: 0.55 })
+    const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500)
+  }
+  private bolts2(dt: number, c: EventCtx): void {
+    for (let k = this.bolts.length - 1; k >= 0; k--) {
+      const b = this.bolts[k]
+      b.t -= dt
+      if (b.t <= 0) { this.bolts.splice(k, 1); continue }
+      const ph = (0.55 - b.t) / 0.55, pulse = ph < 0.25 ? 1 : ph < 0.4 ? 0.15 : ph < 0.55 ? 1 : ph < 0.7 ? 0.2 : 0.8 * (1 - (ph - 0.7) / 0.3)
+      const fl = Math.max(0, pulse) * (0.75 + 0.25 * Math.random())
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(4, d * 0.003), (_q, o) => { o[0] = 2.6; o[1] = 2.6; o[2] = 3.2; o[3] = fl })
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(25, d * 0.016), (_q, o) => { o[0] = 0.6; o[1] = 0.55; o[2] = 0.8; o[3] = fl * 0.4 })
+    }
+  }
+
   // ── each kind ──
   private sandstorm(dt: number, fade: number, c: EventCtx): void {
     // The front advances (130 m/s) — toward where you were when it rose; its foot follows the ground along its length.
@@ -320,11 +345,20 @@ export class WorldEvents {
       }
       w.pos.needsUpdate = true
     }
+    // Lightning inside the dust now and then.
+    this.innerT -= dt
+    if (this.innerT <= 0 && fade > 0.5) {
+      this.innerT = 1.5 + Math.random() * 3.5
+      const s = (Math.random() - 0.5) * L * 0.7, bx = this.x + px * s - this.wallDir.x * 150, bz = this.z + pz * s - this.wallDir.y * 150
+      this.innerBolt(bx, bz, c.ground(bx, bz) + 2200 + Math.random() * 600, c)
+    }
+    this.bolts2(dt, c)
     // Through it: dust all round you for the moment you're in it.
     const dx = c.me.x - this.x, dz = c.me.z - this.z, across = dx * this.wallDir.x + dz * this.wallDir.y, along = Math.abs(-dx * this.wallDir.y + dz * this.wallDir.x)
     if (across < 150 && across > -900 && along < L * 0.45 && c.me.y < c.ground(c.me.x, c.me.z) + 3000) {
       const u = this.wallMat.uniforms.uC.value as THREE.Color
-      for (let k = 0; k < 5; k++) {
+      this.dustAcc += dt * 300 * this.fx.smoke.density
+      for (; this.dustAcc >= 1; this.dustAcc--) {
         const e = resetE(), a = Math.random() * 6.283, r = 40 + Math.random() * 160
         e.x = c.cam.x + Math.cos(a) * r; e.y = c.cam.y + (Math.random() - 0.3) * 80; e.z = c.cam.z + Math.sin(a) * r
         e.vx = this.wallDir.x * 60; e.vz = this.wallDir.y * 60; e.vy = 6
@@ -339,8 +373,8 @@ export class WorldEvents {
     // edge), a bright head and a smoke trail that lingers (seen against a day sky); most burn out 2–5 km up, a fifth
     // come down — a blast where they land.
     this.spawnT -= dt
-    if (this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < 14) {
-      this.spawnT = 0.35 + Math.random() * 0.8
+    if (this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < 40) {
+      this.spawnT = 0.12 + Math.random() * 0.3
       const a = Math.random() * 6.283, r = Math.random() * 14000, tx = this.x + Math.cos(a) * r, tz = this.z + Math.sin(a) * r
       const hit = Math.random() < 0.22, b = Math.random() * 6.283, sp = 2600 + Math.random() * 2400
       const v = new THREE.Vector3(Math.cos(b) * 0.75, -0.66, Math.sin(b) * 0.75).normalize().multiplyScalar(sp)
@@ -363,7 +397,9 @@ export class WorldEvents {
         const gy = c.ground(m.head.x, m.head.z), d = m.head.distanceTo(c.cam)
         this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(140, d * 0.022), 5, 3.6, 2.2, 1)
         if (m.hit && m.head.y <= gy + 5) {
-          this.bw.add(m.head.x, gy + 2, m.head.z, 0.32 + Math.random() * 0.25, m.v.x, m.v.z)
+          // (Near: a small blast; far: its flash alone — the smoke pool is shared with your own crash.)
+          if (d < 6000) this.bw.blast(m.head.x, gy + 2, m.head.z, 0.32 + Math.random() * 0.25, m.v.x, m.v.z)
+          this.glows.add(m.head.x, gy + 30, m.head.z, Math.max(220, d * 0.04), 6, 4, 2.4, 1)
           c.boom(d, 1.6)
           if (Math.hypot(m.head.x - c.me.x, gy - c.me.y, m.head.z - c.me.z) < 260) c.hurt(0.6)
           m.dead = 0
@@ -398,17 +434,19 @@ export class WorldEvents {
       // Sometimes it comes for you, if you're under it.
       const under = Math.hypot(c.me.x - this.x, c.me.z - this.z) < 8000
       const nearYou = under && Math.random() < 0.18
-      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 7000
+      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 5000
       this.strike(nearYou ? c.me.x + (Math.random() - 0.5) * 220 : this.x + Math.cos(a) * r, nearYou ? c.me.z + (Math.random() - 0.5) * 220 : this.z + Math.sin(a) * r, c)
     }
     for (let k = this.bolts.length - 1; k >= 0; k--) {
       const b = this.bolts[k]
       b.t -= dt
       if (b.t <= 0) { this.bolts.splice(k, 1); continue }
-      const fl = Math.min(1, b.t / 0.12) * (0.65 + 0.35 * Math.random())
-      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.002), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl })
-      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(30, d * 0.012), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
-      this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(4, d * 0.0009) * (1 - q / 9), (_q, o) => { o[0] = 2; o[1] = 2.2; o[2] = 3; o[3] = fl * 0.8 })
+      // (Restrikes: two or three pulses over half a second, not one frame — the art critic; and 3-4 px wide far off.)
+      const ph = (0.55 - b.t) / 0.55, pulse = ph < 0.25 ? 1 : ph < 0.4 ? 0.15 : ph < 0.55 ? 1 : ph < 0.7 ? 0.2 : 0.8 * (1 - (ph - 0.7) / 0.3)
+      const fl = Math.max(0, pulse) * (0.75 + 0.25 * Math.random())
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.0034), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl })
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(30, d * 0.02), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
+      this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(4, d * 0.0018) * (1 - q / 9), (_q, o) => { o[0] = 2; o[1] = 2.2; o[2] = 3; o[3] = fl * 0.8 })
     }
   }
   private strike(x: number, z: number, c: EventCtx): void {
@@ -425,7 +463,7 @@ export class WorldEvents {
     const f0 = 4 + Math.floor(Math.random() * 5), fa = Math.random() * 6.283
     let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
     for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); fx += Math.cos(fa) * 140 + (Math.random() - 0.5) * 160; fz += Math.sin(fa) * 140 + (Math.random() - 0.5) * 160; fy -= 150 + Math.random() * 120 }
-    this.bolts.push({ pts, fork, t: 0.3 })
+    this.bolts.push({ pts, fork, t: 0.55 })
     this.cloudMat.uniforms.uFlashE.value = 1
     // Where it lands: a burst of light, the thunder after it.
     const e = resetE(); e.x = x; e.y = gy + 6; e.z = z; e.life = 0.3; e.size0 = 60; e.size1 = 180; e.r = 6; e.g = 6.5; e.b = 9; e.a = 1; this.fx.glow.emit(e, true)
@@ -438,6 +476,8 @@ export class WorldEvents {
     this.plumeMat.uniforms.uT.value += dt; this.plumeMat.uniforms.uA.value = fade
     ;(this.plumeMat.uniforms.uBase.value as THREE.Vector3).set(this.x, gy - 60, this.z)
     const dv = Math.hypot(c.cam.x - this.x, c.cam.z - this.z)
+    // (Faded to nothing within 700 m — and still shaded there, a screenful: not drawn.)
+    this.plume.visible = dv > 700
     // The vent's glow, seen from far off.
     // (Gone within ~2 km — at 800 m the old one flooded the screen orange.)
     this.glows.add(this.x, gy + 120, this.z, Math.max(260, dv * 0.025), 3.4, 1.0, 0.25, fade * Math.min(1, Math.max(0, (dv - 900) / 1800)))
@@ -454,10 +494,20 @@ export class WorldEvents {
         this.fx.smoke.emit(e)
       }
     }
+    // Lightning in the ash.
+    this.innerT -= dt
+    if (this.innerT <= 0 && fade > 0.5) {
+      this.innerT = 0.8 + Math.random() * 2.2
+      const h = 3000 + Math.random() * 6000, a = Math.random() * 6.283, r = 300 + Math.random() * 900 * (h / 6000)
+      this.innerBolt(this.x + Math.cos(a) * r, this.z + Math.sin(a) * r, gy + h, c)
+      // (A short one in the cloud, not to the ground: its foot raised.)
+      const b = this.bolts[this.bolts.length - 1]; for (let k = 0; k <= 18; k++) b.pts[k * 3 + 1] = gy + h - (k / 18) * Math.min(h - 400, 1800 + Math.random() * 1200)
+    }
+    this.bolts2(dt, c)
     // Lava bombs flung out: glowing heads with dark smoke behind, landing as blasts.
     this.spawnT -= dt
-    if (this.spawnT <= 0 && fade > 0.3 && this.bombs.length < 24) {
-      this.spawnT = 0.35 + Math.random() * 0.7
+    if (this.spawnT <= 0 && fade > 0.3 && this.bombs.length < 40) {
+      this.spawnT = 0.15 + Math.random() * 0.35
       const a = Math.random() * 6.283, sp = 300 + Math.random() * 500
       this.bombs.push({ p: new THREE.Vector3(this.x, gy + 150, this.z), v: new THREE.Vector3(Math.cos(a) * sp * 0.5, sp, Math.sin(a) * sp * 0.5), acc: 0 })
     }
@@ -465,7 +515,7 @@ export class WorldEvents {
       const b = this.bombs[k]
       b.v.y -= 60 * dt; b.p.addScaledVector(b.v, dt)
       const d = b.p.distanceTo(c.cam)
-      this.glows.add(b.p.x, b.p.y, b.p.z, Math.max(24, d * 0.006), 4, 1.5, 0.4, 1)
+      this.glows.add(b.p.x, b.p.y, b.p.z, Math.max(40, d * 0.012), 4.4, 1.6, 0.4, 1)
       if (d < 5000) {
         b.acc += dt * 18
         while (b.acc >= 1) {
@@ -477,7 +527,7 @@ export class WorldEvents {
       }
       const g = c.ground(b.p.x, b.p.z)
       if (b.p.y <= g + 3) {
-        this.bw.add(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
+        if (d < 6000) this.bw.blast(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
         c.boom(d, 1.2)
         if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
         this.bombs.splice(k, 1)
@@ -486,9 +536,19 @@ export class WorldEvents {
   }
   private auroraStorm(dt: number, fade: number): void {
     this.auroraMat.uniforms.uT.value += dt; this.auroraMat.uniforms.uA.value = fade
-    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 1) * 9000, 60000 + k * 6000, this.z + (k - 1) * 14000); m.rotation.y = 0.4 + k * 0.35 })
+    // (Inside the far plane: at 60-74 km up the camera's 60 km far plane clipped all of it at a level view — the code
+    //  critic; POLAR SHELF's own sky aurora had hidden it.)
+    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 1) * 7000, 16000 + k * 4000, this.z + (k - 1) * 9000); m.rotation.y = 0.4 + k * 0.35 })
   }
 
+  /** How far from `p` to the event's edge (m): the sandstorm's front line, a storm's or a shower's rim; 0 inside. (To its
+   *  centre, the chip read 2 km while you were in it — the art critic.) */
+  edgeDist(px: number, pz: number): number {
+    const dx = px - this.x, dz = pz - this.z
+    if (this.kind === 'sandstorm') { const across = dx * this.wallDir.x + dz * this.wallDir.y, along = Math.abs(-dx * this.wallDir.y + dz * this.wallDir.x); return Math.max(0, Math.hypot(Math.max(0, Math.abs(across) - 100), Math.max(0, along - 15000))) }
+    const R = this.kind === 'lightning' ? 7000 : this.kind === 'meteors' ? 12000 : this.kind === 'eruption' ? 600 : 20000
+    return Math.max(0, Math.hypot(dx, dz) - R)
+  }
   /** FREE ROAM's world shift. */
   shift(dx: number, dz: number): void {
     this.x += dx; this.z += dz

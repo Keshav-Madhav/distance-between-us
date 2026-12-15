@@ -314,7 +314,8 @@ const SU_BASIN = new Set(['sulphur', 'pumice', 'flag'])
 const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'heap', 'clod', 'pillar', 'ash', 'giantbush', 'snowman', 'chip'])
 /** The soft growth a fast craft's wake presses flat (rocks and the like stand). */
 const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
-export const WAKE_N = 48
+// (32: with the scatter's other uniform arrays, 48 neared WebGL2's 256-vector minimum — the code critic.)
+export const WAKE_N = 32
 /** Your wake low over the ground (main.ts updates it each frame): the path's points (x, z, seconds since, half-width m)
  *  and how many. The soft growth in the corridor lies flat as you pass and springs back over a few seconds. (The user
  *  picked "your wake wrecks the world" from the fun slate, 2026-12-14.) */
