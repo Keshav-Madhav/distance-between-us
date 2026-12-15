@@ -9781,6 +9781,21 @@ function frame(now: number): void {
   const heat = mode === 'race' ? Math.min(1, (Math.max(0, me.passed - 1) / course.cps.length) * 1.5 * LAPS) : 0
   // Rivals' engines: the three nearest, with their closing speed (Doppler) and side (pan).
   rivalVoices.length = 0
+  // FREE ROAM: the pilots out there heard the same way — their engines, near (they flew by in silence).
+  if (mode === 'free' && !IN_SYSTEM && !replayOn) {
+    camRight.set(1, 0, 0).applyQuaternion(camera.quaternion)
+    const mvv = freeVel()
+    for (const s of pslots) {
+      if (!s.pilot || !s.craft.root.visible) continue
+      tmp.subVectors(s.p.pos, camera.position)
+      const dist = tmp.length()
+      if (dist > 900) continue
+      tmp.multiplyScalar(1 / (dist || 1))
+      const closing = -((s.p.vel.x - mvv.x) * tmp.x + (s.p.vel.z - mvv.z) * tmp.z)
+      rivalVoices.push({ dist, closing, pan: tmp.dot(camRight), mach: s.p.speed / MACH })
+    }
+    rivalVoices.sort((a, b) => a.dist - b.dist)
+  }
   if (mode === 'race') {
     camRight.set(1, 0, 0).applyQuaternion(camera.quaternion)
     for (const r of race.racers) {
