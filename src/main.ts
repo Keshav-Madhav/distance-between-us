@@ -2395,7 +2395,10 @@ function pilotsStep(dt: number): void {
     if (s.bumpCool <= 0 && dh < 20 && Math.abs(me.y - s.y) < 9 && !player.crashing && freeWreckT <= 0 && Math.hypot(mv.x - p.vel.x, mv.z - p.vel.z) > 60) pilotBump(s, ddx / (dh || 1), ddz / (dh || 1))
   }
   wardensStep(dt)
+  // The Legend out within 6 km: said once (it's rare — one cell in ~30, out a sixth of the time).
+  for (let i = 0; i < pcand.length; i++) { const q = pcand[i].q; if (q.crew === 'legend' && !legendSeen.has(q.id)) { legendSeen.add(q.id); flash(`THE LEGEND IS OUT · ${(Math.sqrt(pcand[i].d) / 1000).toFixed(1)} KM`, 'sect'); sound.beep(true) } }
 }
+const legendSeen = new Set<string>()
 // ── bumps, wardens, waves: living with them ──
 function pilotBump(s: PilotSlot, nx: number, nz: number): void {
   const q = s.pilot!; s.bumpCool = 2.5; s.jinkT = 0.9; s.jx = nx; s.jz = nz
@@ -2743,7 +2746,17 @@ function eventsStep(dt: number): void {
   else evCtx.anchor.set(evCtx.me.x, evCtx.me.z)
   wevents.update(pilotClock(), evCtx)
   const k = wevents.kind
-  if (!k) { eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
+  if (!k) {
+    eventBeam.mesh.visible = false
+    // Between events: a quiet line saying what's coming and when (from 3 minutes out).
+    const nx = wevents.next(pilotClock())
+    if (nx && nx.inS < 180) {
+      const sh = `next|${nx.kind}|${Math.ceil(nx.inS / 10)}`
+      if (sh !== eventShown) { eventShown = sh; const el = $('#event'); const r10 = Math.ceil(nx.inS / 10) * 10, mm = Math.floor(r10 / 60), ss = r10 % 60; el.innerHTML = `<i>NEXT</i><b class="soon">${EVENT_WORD[nx.kind]}</b><i>IN ${mm}:${String(ss).padStart(2, '0')}</i>`; el.classList.remove('hide'); el.classList.add('soon') }
+    } else if (eventShown) { eventShown = ''; $('#event').classList.add('hide') }
+    return
+  }
+  $('#event').classList.remove('soon')
   const me = evCtx.me, dx = wevents.x - me.x, dz = wevents.z - me.z, d = wevents.edgeDist(me.x, me.z)
   // Arriving: a line, once an event (the moment you're in it).
   if (d <= 0 && evArrived !== wevents.serial) { evArrived = wevents.serial; flash(EV_ARRIVE[k], 'sect') }
@@ -6506,6 +6519,7 @@ function styleStep(): void {
   const n = world.near(c.x, c.z, c.y, 30, huntObs)
   for (let i = 0; i < n; i++) { const o = huntObs[i]; gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z) - o.cr) }
   styleEv.length = 0
+  const bestWas = style.best
   style.step({ dt: STEP, air, agl: air ? flight.agl : player.agl, mach: air ? flight.mach : player.mach, vy: air ? flight.vel.y : player.vel.y, fwd: air ? flight.fwd : player.fwd, up: air ? flight.up : styleUp, hop: !air && player.airborne, hopT: player.airTime, rockGap: gap }, styleEv)
   // (The tricks are listed on the meter: popped on the left too, every trick showed twice — the art critic.)
   for (const e of styleEv) {
@@ -6513,7 +6527,7 @@ function styleStep(): void {
     if (e.kind === 'bank' && dash.slot && dash.kind === 'style') { dash.best = Math.max(dash.best, e.pts); if (e.pts >= dash.target) { dashEnd(true); continue } }
     // Heard: each trick a note up the scale as the chain grows, the bank an arpeggio, a lost chain its own low note.
     if (e.kind === 'trick') sound.chime(Math.min(7, style.tricks), false)
-    if (e.kind === 'bank') { flash(`+${e.pts.toLocaleString('en')} STYLE`, 'sect'); sound.chime(1, true) }
+    if (e.kind === 'bank') { flash(style.best > bestWas && bestWas > 0 ? `NEW BEST · ${style.best.toLocaleString('en')}` : `+${e.pts.toLocaleString('en')} STYLE`, 'sect'); sound.chime(1, true) }
     else if (e.kind !== 'trick') { pop(`${e.name} · ${e.pts.toLocaleString('en')}`); sound.missed() }
   }
 }
@@ -11835,6 +11849,7 @@ const g = {
   freeTo: (x: number, z: number, h = 0, mach = 3) => { if (freeAir) { flight.pos.set(x, flight.pos.y, z); flight.prev.copy(flight.pos) } else player.reset(x, z, h, mach) },
   /** Tests: a living-world event now, `dist` m ahead of where the camera looks. */
   eventForce: (kind: import('./events').EventKind, dist = 6000) => { camera.getWorldDirection(tmp3); wevents.force(kind, freeAir ? flight.pos : player.pos, dist, Math.atan2(tmp3.x, tmp3.z)) },
+  get eventNext() { return wevents.next(pilotClock()) },
   get eventState() { return { kind: wevents.kind, x: Math.round(wevents.x), z: Math.round(wevents.z), age: wevents.age } },
   get wakeFxState() { return wakeFx.state },
   evU: EV_U,

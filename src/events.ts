@@ -291,6 +291,12 @@ export class WorldEvents {
     this.veil.visible = this.veilMat.uniforms.uA.value > 0.01
     if (this.veil.visible) this.veil.position.copy(c.cam)
   }
+  /** Between events: the next one's kind and the seconds till it (the schedule is the clock's — known ahead). */
+  next(t: number): { kind: EventKind; inS: number } | null {
+    if (!this.kinds.length || this.forced >= 0) return null
+    const i = Math.floor(t / PERIOD), into = t - i * PERIOD, n = into < LEN ? i + 1 : i + 1
+    return { kind: this.kinds[Math.floor(hashI(n * 7 + 3) * this.kinds.length)], inS: n * PERIOD - t }
+  }
   /** Counts the events begun (one's identity: the sandstorm's front moves). */
   serial = 0
   private begin(kind: EventKind, x: number, z: number, dirAng: number): void {
