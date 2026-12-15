@@ -837,3 +837,7 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   the shown figure changes and measure their width only when their words do.
 - Trap: `__g.pilotGo` teleports you; in YAKOU that rebuilds the blocks around you (an 80–150 ms frame). Not a pilot
   cost — traced, pilots make 0 blocks in 6 s of normal play.
+- Garbage (CDP sampling heap profiler incl. GC'd objects, free roam LOW with pilots out and a storm on, 6 s): 368 MB,
+  84% of it in `World.surfaceAt` — a closure (`rad`) declared in its loop over every landform gave each iteration a
+  context of its own, boxing the doubles it captured. As a module function (`skirtRad`): 69 MB (−81%), same heights
+  (checksum over 77,763 points equal to the old build). Pilots made it worse: 2–3 calls each per frame.
