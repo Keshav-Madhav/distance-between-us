@@ -1083,6 +1083,10 @@ export class Canyon {
       trunk.setMatrixAt(k++, m.compose(v, q, s))
     }
     for (const x of [crown, trunk]) { x.count = k; x.frustumCulled = false; g.add(x) }
+    // (Only those the camera can see: thousands down the whole course, drawn every frame wherever they stood — on a
+    //  software GPU each one costs, a speck as much as a giant: 52% of GREENWAY's FREE ROAM frame on LOW. No distance
+    //  limit — behind the camera only, past 300 m (shadows), so nothing in view changes.)
+    this.culled.push(new CulledSet(crown, 1e6), new CulledSet(trunk, 1e6))
     return g
   }
 
@@ -1202,6 +1206,8 @@ export class Canyon {
       trunk.setMatrixAt(k, m.compose(v.set(x, y - 2, z), q, sc.set(H * 0.3, H * 0.35, H * 0.3)))
     }
     for (const x of [crown, trunk]) { x.frustumCulled = false; g.add(x) }
+    // (Culled to the view, as the tree line's — see treeLine.)
+    this.culled.push(new CulledSet(crown, 1e6), new CulledSet(trunk, 1e6))
     return g
   }
 
