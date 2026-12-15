@@ -807,3 +807,19 @@ bubble) is drawn unseen on the title (bigWrecks.warm); before that warm-up the f
   `add()` a shower filled the 4800-puff smoke pool.
 - The soft scatter's wake loop runs only inside the wake's bounding box (`uWakeBox`); WAKE_N 32 (uniform budget).
 - Per-frame garbage removed from the pilot and wake loops (pooled candidates, no slice/map/filter).
+
+## 2026-12-15 (later) — the puffs pass
+All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things toggled alternately; the M5 for hitches.
+- Puff shader (src/puffs.ts): fog per puff, not per pixel (applyFog is affine in the colour: col·A + B from two calls at a
+  corner — exact); the noise one lookup of the baked fbm texture (NOISE_TEX) instead of 12 hashes; sun and up in the
+  disc's frame per puff (no matrix per pixel); cheap discards first. 300 seeded big puffs drawn alone (`puffBench`),
+  old vs new build: 194 → 123 ms (−37%).
+- Rain shafts, aurora, the camera veil, smoke trails: fog at the vertices, texture noise.
+- Crossing a sandstorm's wall: 14% → 10% of a frame (puffs past the veil not drawn deep in the dust; fewer lens sheets
+  on LOW). Under a storm: ~1%. An eruption: within noise.
+- Big wreck, 3.5 s in, LOW: 12% → 2% (half the column's puffs, 20% bigger).
+- Unchanged and measured: pilots' crafts (within noise), a meteor shower's JS (+0.3 ms a frame), GC 0.1%.
+- M5, first appearance of each event and the first Mach 10 crash: no frame over 17 ms (the event programs compile on
+  the title; the wreck's smoke shares the puff program).
+- Lesson: in-scene ablations on a loaded machine swing ±10–20 ms; for a shader change, a deterministic draw-alone
+  microbenchmark built into both builds (old worktree + the same hook) is what settles it.
