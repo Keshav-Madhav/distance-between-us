@@ -24,8 +24,10 @@ const FOG_K = '0.45'
 export interface EventCtx {
   dt: number
   cam: THREE.Vector3
-  /** You (where the events are placed from, and what they can hit). */
+  /** You (what they can hit). */
   me: THREE.Vector3
+  /** Where an event is placed from (you; in a party, a grid point all share). */
+  anchor: THREE.Vector2
   ground: (x: number, z: number) => number
   /** A strike or a bomb near you: how hard (0–1). */
   hurt: (k: number) => void
@@ -275,7 +277,7 @@ export class WorldEvents {
     if (on && (i !== this.index || !this.kind)) {
       this.index = i
       const a = hashI(i * 13 + 1) * Math.PI * 2, d = 14000 + hashI(i * 17 + 5) * 12000
-      this.begin(this.kinds[Math.floor(hashI(i * 7 + 3) * this.kinds.length)], c.me.x + Math.sin(a) * d, c.me.z + Math.cos(a) * d, a + Math.PI + (hashI(i) - 0.5) * 0.8)
+      this.begin(this.kinds[Math.floor(hashI(i * 7 + 3) * this.kinds.length)], c.anchor.x + Math.sin(a) * d, c.anchor.y + Math.cos(a) * d, a + Math.PI + (hashI(i) - 0.5) * 0.8)
     }
     if (!on && this.kind) this.stop()
     if (!this.kind) return

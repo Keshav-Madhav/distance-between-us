@@ -2223,7 +2223,9 @@ const pEul = new THREE.Euler(0, 0, 0, 'YXZ')
 const pmoment: { q: Pilot; until: number; from: number }[] = []
 /** The pilots' clock (s): the wall clock, but monotonic and finer than Date.now()'s 1 ms steps — at 1-4 km/s those were
  *  metres of jitter a frame, seen best flying alongside (a dare's whole point). The code critic. */
-const pilotClock = (): number => (performance.timeOrigin + performance.now()) / 1000
+// (In a party, the host's: pilots are a function of the time and the world's seed, so every machine has them in the
+//  same places — on each machine's own wall clock, seconds of skew put them km apart at Mach 5.)
+const pilotClock = (): number => (party && party.role !== 'none' ? party.at(performance.now()) : performance.timeOrigin + performance.now()) / 1000
 function pilotPool(): void {
   if (pworld) return
   let seed = 7; for (const ch of BIOME) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) >>> 0
@@ -2687,11 +2689,15 @@ const eventBeam = (() => {
 })()
 let eventShown = ''
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
-const evCtx = { dt: 0, cam: camera.position, me: player.pos, ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0) }
+const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean) => sound.thunder(d, 0, d < 600, big), boom: (d: number, s: number) => sound.explosion(d, s, 0) }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
   if (!on) { if (wevents.kind) wevents.stop(); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
   evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos
+  // Where an event is placed from: you — or, in a party, a 30 km grid point (absolute) everyone near shares, so friends
+  // flying together see the same event in the same place.
+  if (party && party.role !== 'none') { const G = 30000; evCtx.anchor.set(Math.round((evCtx.me.x - worldShift.x) / G) * G + worldShift.x, Math.round((evCtx.me.z - worldShift.y) / G) * G + worldShift.y) }
+  else evCtx.anchor.set(evCtx.me.x, evCtx.me.z)
   wevents.update(pilotClock(), evCtx)
   const k = wevents.kind
   if (!k) { eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
@@ -11762,6 +11768,9 @@ const g = {
     if (freeAir) { flight.setAttitude(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), best.h), mach * MACH); flight.pos.set(best.x, groundH(best.x, best.z) + 120, best.z); flight.prev.copy(flight.pos) } else player.reset(best.x, best.z, best.h, mach)
     return best.n
   },
+  /** Tests (party): the pilot clock, and where a named pilot is now in absolute coordinates (world minus shift). */
+  pilotAbs: (id: string) => { pilotPool(); const t = pilotClock(), [cx, cz] = id.split(',').map(Number); for (const q of pworld!.near((cx + 0.5) * 18000, (cz + 0.5) * 18000, [])) if (q.id === id) { pilotAt(q, t, pwhere); return { t, x: Math.round(pwhere.x), z: Math.round(pwhere.z) } } return null },
+  get pilotIds() { pilotPool(); const me = freeMe(); return pworld!.near(me.x - worldShift.x, me.z - worldShift.y, []).filter((q) => q.speed > 1000).map((q) => q.id) },
   /** Tests: every street meet near you starts waiting now. */
   meetNow: () => { pilotPool(); const t = pilotClock(), me = freeMe(); let n = 0; for (const q of pworld!.near(me.x - worldShift.x, me.z - worldShift.y, [])) if (q.crew === 'street') { q.at = t - 1; n++ } return n },
   /** Tests: every pilot of `crew` near you out now. */
