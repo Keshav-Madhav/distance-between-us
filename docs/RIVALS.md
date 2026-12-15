@@ -66,3 +66,19 @@ across them by chance, can join in or leave them be, and they remember what you 
 2. Convoys (formation), street racers (dash + dare card), stunt crews (with style runs).
 3. Scouts, storm chasers (with events), scavengers (with wrecks), wardens (YAKOU pursuit), the Legend.
 4. Memory and the PILOTS card. Then performance passes over the whole batch.
+
+## Built (2026-12-15)
+All of the above except replay in free roam and the party's shared pilots. In `src/pilots.ts` (the cast, cells,
+routes, schedules, `holding()` for meets, `momentPilot()`) and `src/main.ts` (pilot slots and their modes,
+dares, memory, the PILOTS card, storm chasers, scavengers, wardens).
+- Slot modes: `route` (on the wall clock), `chase` (outriders bumped, wardens), `escort` (a waved wanderer or scout),
+  `run` (the meet's ring racing from where it waited). Chase and escort use a spring with your velocity fed forward,
+  speed-capped per crew (wardens ~Mach 5.2, outriders ~3.6), and ease back onto the route. One that ends far from
+  its route peels away and isn't taken again for 40 s.
+- Dares: `dash` (one pilot to a beam on its own route), `style` (a stunt crew's best chain in 60 s), `meet` (the
+  street racers' ring to a beam, your place live). An offered dare holds its pilots and checks them on Y. A dash or
+  meet is called off on pause or when the tab hides (pilots run on the wall clock).
+- Memory: `dbu-pilots` keyed `<world>:<cell id>` (pilots of the moment are not remembered); `dbu-trophies` for the
+  Legend.
+- Known limits: in a LAN party, pilots and events are per machine (each machine's wall clock and its own player's
+  position). Moving them onto the party clock and a shared anchor is the next step for party play.

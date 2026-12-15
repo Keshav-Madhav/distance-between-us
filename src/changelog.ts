@@ -6,6 +6,20 @@ export interface ChangeEntry { date: string; title: string; items: string[] }
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    date: '2026-12-15',
+    title: 'Huge wrecks, instant replay, and a world that lives without you',
+    items: [
+      'Crash at Mach 5 and up and it\u2019s an event: a rolling fireball, a column of smoke, a dust wall and a shock bubble, filmed in slow motion from a camera that can see it. Repair with R, the new REPAIR button, or wait \u2014 it repairs itself after 5 seconds.',
+      'Instant replay in a race: T or the REPLAY button. The last 10 seconds through chase, trackside, drone, side and wide cameras, a timeline with your crashes marked (click to jump), PAUSE, \u23ea 2 S, and SAVE CLIP to keep a video.',
+      'FREE ROAM has pilots now \u2014 couriers, wanderers, convoys, scouts, stunt crews, street racers, YAKOU\u2019s wardens and, rarely, the golden Legend \u2014 going about their routes whether you\u2019re there or not.',
+      'Fly alongside one and they dare you: race to a beam, beat a stunt crew\u2019s best chain, or pull up at a street meet and race the whole ring. RACE / IGNORE as buttons or Y / N.',
+      'Wave (V or WAVE) and a wanderer rides with you. Bump a convoy and its outriders come after you. Speed through YAKOU\u2019s streets and the wardens give chase \u2014 outrun them past Mach 5. PILOTS (P) lists who you\u2019ve met and how they feel about you; catch the Legend for a trophy that stays.',
+      'Living-world events: sandstorm fronts, eruptions, lightning storms, meteor showers and aurora storms happen somewhere in the world. A chip says what, which way and how long; MARK (M) puts a beam on it. Storm chasers race there; scavengers circle big wrecks.',
+      'Style runs in FREE ROAM: skims, close calls, rolls, loops, inverted runs and big air chain into a multiplier up to \u00d78. Your best is kept per world.',
+      'Your wake: low and fast, the grass lies flat behind you, a streak is pressed into the ground, birds go up ahead, and rivers throw a rooster tail.',
+    ],
+  },
+  {
     date: '2026-12-14',
     title: 'A flight HUD, and smoother parties',
     items: [

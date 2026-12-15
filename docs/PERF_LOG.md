@@ -798,3 +798,12 @@ The same staged crash (the ship ~4 km short of THE SPRINT's rock 3, burner on), 
 The worst frame on SwiftShader is the first crash's first draws, already ~2 s before; its extra second could not be
 pinned (camera off: 3.7 s; effects off: 2.8 s — inside SwiftShader's run-to-run spread). The one new program (the shock
 bubble) is drawn unseen on the title (bigWrecks.warm); before that warm-up the first wreck read 4.1 s.
+
+## 2026-12-15 — living-world events, wake streaks, pilots
+- Events are meshes (the particle pools fade with distance). Frozen frame, SwiftShader LOW 960×540, the event's
+  meshes off/on ×5: sandstorm (4 km) +4.6%, eruption (6 km) +4.0%, aurora +0.9%, lightning and meteors within noise.
+  Plume and rain stop drawing within 700 m (faded to nothing there); event programs compile on the title.
+- Events' impacts (meteors, lava bombs) are `BigWrecks.blast` (a fireball only) within 6 km and a glow beyond: through
+  `add()` a shower filled the 4800-puff smoke pool.
+- The soft scatter's wake loop runs only inside the wake's bounding box (`uWakeBox`); WAKE_N 32 (uniform budget).
+- Per-frame garbage removed from the pilot and wake loops (pooled candidates, no slice/map/filter).
