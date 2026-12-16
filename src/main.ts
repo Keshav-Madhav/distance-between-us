@@ -2844,9 +2844,25 @@ let evLightOn = false
 /** The events' own update, ms per frame (the last 120 frames) — the evCpu test hook. */
 const evMs: number[] = []
 const evHemiC = new THREE.Color()
+/** The craft's materials' own sky reflection (each its envMapIntensity), as built — dimmed with an event's light. */
+const evEnvBase = new Map<THREE.Material, number>()
+function craftEnvK(k: number): void {
+  myCraft.root.traverse((o) => {
+    const ms = (o as THREE.Mesh).material; if (!ms) return
+    for (const mt of Array.isArray(ms) ? ms : [ms]) {
+      const sm = mt as THREE.MeshStandardMaterial; if (sm.envMapIntensity === undefined) continue
+      let b = evEnvBase.get(mt); if (b === undefined) { b = sm.envMapIntensity; evEnvBase.set(mt, b) }
+      sm.envMapIntensity = b * k
+    }
+  })
+  if (k >= 1) evEnvBase.clear()
+}
 function eventLight(): void {
-  const L = wevents.light, active = mode === 'free' && !IN_SYSTEM && !replayOn && (L.sun < 0.999 || L.k > 0.001)
+  const L = wevents.light, active = mode === 'free' && !IN_SYSTEM && !replayOn && (L.sun < 0.999 || L.k > 0.001 || L.env < 0.999)
   if (!active && !evLightOn) return
+  // (The craft's sky reflection too: in the dust it kept the lavender day sky's sheen — "the hull reads cool lavender
+  //  against ochre dust", the art critic; "crisp white highlights, pasted on", a first-time viewer.)
+  craftEnvK(active ? L.env : 1)
   if (sunBase < 0) sunBase = world.sunLight.intensity
   if (!hemiBase) hemiBase = world.hemi.color.clone()
   const own = BLACKI || !!groveShafts || CFOREST
@@ -12109,6 +12125,9 @@ const g = {
   },
   /** Tests (ablation): the events' meshes and the wake's streaks and birds shown or not. */
   eventsVis: (v: boolean) => { wevents.group.visible = v },
+  testStreaks: (mode: number) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); for (let i = 0; i < 300; i++) { const e = resetE(), d = 20 + Math.random() * 60, s = (Math.random() - 0.5) * 40; e.x = camera.position.x + f.x * d - f.z * s; e.y = camera.position.y + f.y * d + (Math.random() - 0.5) * 20; e.z = camera.position.z + f.z * d + f.x * s; e.vx = 250; e.vz = 0; e.vy = 0; e.life = 3; e.size0 = 4; e.size1 = 3; e.streak = mode; e.r = 2; e.g = 1.5; e.b = 0.8; e.a = 1; e.drag = 0; fx.smoke.emit(e) } },
+  get smokeAlive() { return (fx.smoke as unknown as { alive: number }).alive },
+  get evInside() { return (wevents as unknown as { inside: number }).inside },
   get evCpu() { const s = [...evMs].sort((a, b) => a - b); return { med: +(s[s.length >> 1] ?? 0).toFixed(2), p95: +(s[Math.floor(s.length * 0.95)] ?? 0).toFixed(2), n: s.length } },
   get drawInfo() { const r = renderer.info.render; return { calls: r.calls, tris: r.triangles } },
   bigWrecksVis: (v: boolean) => { bigWrecks.group.visible = v },

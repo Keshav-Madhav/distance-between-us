@@ -13,8 +13,8 @@ export const WORLD_FADE = { uWorldFade: { value: new Vector4() }, ...EV_U_DEF() 
  *  a haze round the camera (inside the storm: colour, density). Zero: nothing. */
 // (Zeroed in full: a Vector4's w is 1 by default — the haze's density, 1/m: everything went black within metres in every
 //  race until a free-roam event first cleared it.)
-function EV_U_DEF() { return { uEvShade: { value: new Vector4(0, 0, 0, 0) }, uEvBase: { value: 0 }, uEvLine: { value: new Vector4(0, 0, 0, 0) }, uEvFog: { value: new Vector4(0, 0, 0, 0) }, uEvTint: { value: new Vector4(0, 0, 0, 0) } } }
-export const EV_U = { uEvShade: WORLD_FADE.uEvShade, uEvBase: WORLD_FADE.uEvBase, uEvLine: WORLD_FADE.uEvLine, uEvFog: WORLD_FADE.uEvFog, uEvTint: WORLD_FADE.uEvTint }
+function EV_U_DEF() { return { uEvShade: { value: new Vector4(0, 0, 0, 0) }, uEvBase: { value: 0 }, uEvLine: { value: new Vector4(0, 0, 0, 0) }, uEvFog: { value: new Vector4(0, 0, 0, 0) }, uEvTint: { value: new Vector4(0, 0, 0, 0) }, uEvGlow: { value: new Vector4(0, 0, 0, 0) }, uEvGlowC: { value: new Vector4(0, 0, 0, 1000) } } }
+export const EV_U = { uEvShade: WORLD_FADE.uEvShade, uEvBase: WORLD_FADE.uEvBase, uEvLine: WORLD_FADE.uEvLine, uEvFog: WORLD_FADE.uEvFog, uEvTint: WORLD_FADE.uEvTint, uEvGlow: WORLD_FADE.uEvGlow, uEvGlowC: WORLD_FADE.uEvGlowC }
 /** Your crash's crater (main.ts): x, z, the radius of the hole in the ground, on (1). The ground is cut away
  *  there (its bowl, a mesh of its own, drawn in its place) and the scatter cleared round it. */
 export const CRATER_U = { uCrater: { value: new Vector4() } }
@@ -2259,7 +2259,7 @@ vec3 skyColor(vec3 d) {
   return c * 1.3;
 }
 uniform vec4 uWorldFade;
-uniform vec4 uEvShade; uniform float uEvBase; uniform vec4 uEvLine; uniform vec4 uEvFog; uniform vec4 uEvTint;
+uniform vec4 uEvShade; uniform float uEvBase; uniform vec4 uEvLine; uniform vec4 uEvFog; uniform vec4 uEvTint; uniform vec4 uEvGlow; uniform vec4 uEvGlowC;
 /** Interleaved-gradient dither (a per-pixel threshold for dissolving geometry). */
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float wfHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -2367,10 +2367,15 @@ float cfDepth(vec3 w) {
 #define SUNK 1.0
 #endif
 vec3 applyFog(vec3 col, vec3 wpos) {
+  // An event's light thrown on the land (the aurora's green on the snow): by the colour's own brightness, as lit before
+  // its shade (under the aurora's night the shade darkened the green away with the snow).
+  vec3 evT = uEvTint.w > 0.0 ? uEvTint.rgb * uEvTint.w * dot(col, vec3(0.3, 0.5, 0.2)) : vec3(0.0);
   // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
   if (uEvShade.w > 0.0 && wpos.y < uEvBase) col *= 1.0 - uEvShade.w * (1.0 - smoothstep(uEvShade.z * 0.55, uEvShade.z, length(wpos.xz - uEvShade.xy)));
-  // An event's light thrown on the land (the aurora's green on the snow): by the colour's own brightness.
-  if (uEvTint.w > 0.0) col += uEvTint.rgb * uEvTint.w * dot(col, vec3(0.3, 0.5, 0.2));
+  col += evT;
+  // A flash's light on the land round it (an impact's, a strike's): uEvGlow xyz where, w how bright; uEvGlowC its colour
+  // and reach. (The flash lit the sky and nothing on the ground — the art critic; "lights nothing".)
+  if (uEvGlow.w > 0.0) col += uEvGlowC.rgb * uEvGlow.w * dot(col, vec3(0.3, 0.5, 0.2)) * exp(-distance(wpos, uEvGlow.xyz) / uEvGlowC.w);
   if (uEvLine.w > 0.0 && wpos.y < uEvBase) { float bh = uEvLine.z - dot(wpos.xz, uEvLine.xy); col *= 1.0 - uEvLine.w * smoothstep(0.0, 2500.0, bh) * (1.0 - smoothstep(6000.0, 11000.0, bh)); }
   vec3 d = wpos - cameraPosition;
   float dist = length(d);

@@ -58,7 +58,7 @@ export class Puffs {
           float r2 = dot(vQ, vQ); if (r2 > 1.0) discard;
           // (The cheap ways out first: faded at the lens, cut below the floor.)
           if (vK.x * vNear < 0.004) discard;
-          vec2 s = vQ * 2.3 + vK.w * 31.7 + vec2(uT * 0.015, -uT * 0.02);
+          vec2 s = vQ * 2.3 + fract(vK.w) * 31.7 + vec2(uT * 0.015, -uT * 0.02);
           float n = texture2D(tNoise, s * 0.125).r;
           // Its edge eaten by the noise: a billowing outline, not a disc.
           float r = sqrt(r2), e0 = mix(0.62 + 0.26 * n, 0.42 + 0.38 * n, uSoft), e1 = mix(0.8 + 0.16 * n, 0.98, uSoft);
@@ -67,6 +67,8 @@ export class Puffs {
           // (A puff with warm < 0 hangs below it — the base's lobes and scud.)
           // (Its line ragged by the noise ±300 m: an even cut stair-stepped across overlapping puffs — the critic.)
           if (vK.z > -0.5) a *= smoothstep(uFloor - 80.0, uFloor + 260.0, vWp.y + (n - 0.5) * 600.0);
+          // (seed ≥ 2: one sunk in the ground — its lower part faded, so the terrain doesn't cut it in a hard flat line.)
+          if (vK.w >= 2.0) a *= smoothstep(-0.95 + 0.3 * n, -0.15, vQ.y);
           if (a < 0.004) discard;
           // Shaded as a ball: its normal from where on the disc, into the world.
           vec3 nv = vec3(vQ, sqrt(max(0.0, 1.0 - r2)));

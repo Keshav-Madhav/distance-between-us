@@ -169,7 +169,7 @@ class Glows {
 
 interface Meteor { pts: Float32Array; n: number; ages: Float32Array; head: V3; v: V3; hit: boolean; dead: number; burn: number; sample: number; big: boolean; frag: boolean; col: [number, number, number]; seed: number; heard?: boolean; age?: number }
 /** A meteor's impact, playing out: where (ground), its age (s), big or not, a seed for its shape. */
-interface Blast { x: number; y: number; z: number; t: number; big: boolean; seed: number; deb: Float32Array; kicked?: boolean }
+interface Blast { x: number; y: number; z: number; t: number; big: boolean; seed: number; deb: Float32Array; kicked?: boolean; dAcc: number }
 interface Bolt { pts: Float32Array; fork: Float32Array; t: number }
 interface LavaBomb { p: V3; v: V3; acc: number; pts: Float32Array; n: number; sample: number; clot?: boolean }
 const TRAIL = 40
@@ -196,7 +196,8 @@ export class WorldEvents {
   private bright = new Ribbons(2400, true)
   private glows = new Glows(140)
   // The plume, the storm cloud and the dust wall: puffs in 3D (src/puffs.ts); the storm's rain shafts; the aurora's curtains.
-  private puffs = new Puffs(520)
+  // (640: the sandstorm's continuous skirt puts it at ~530 — past the cap, the last added drop silently, frame by frame.)
+  private puffs = new Puffs(640)
   private ash: { x: number; y: number; z: number; vx: number; vy: number; vz: number; s0: number; age: number; life: number; seed: number }[] = []
   private cloudP: { ox: number; oy: number; oz: number; s: number; sh: number; a: number; seed: number; ph: number }[] = []
   private wallP: { along: number; across: number; h: number; s: number; sh: number; a: number; seed: number; ph: number; gy: number }[] = []
@@ -223,9 +224,9 @@ export class WorldEvents {
     this.dust = new THREE.Color(dust[0], dust[1], dust[2])
     this.group.add(this.puffs.mesh)
     this.veilMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide,
-      uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uIn: { value: new THREE.Vector3() }, tNoise: { value: NOISE_TEX } },
+      uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uIn: { value: new THREE.Vector3() }, uSky: { value: 0 }, tNoise: { value: NOISE_TEX } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uC, uIn; uniform float uA, uT; varying vec3 vD; ${TN}
+      fragmentShader: `uniform vec3 uC, uIn; uniform float uA, uT, uSky; varying vec3 vD; ${TN}
         void main(){ float h = vD.y, n = tN(vec2(atan(vD.z, vD.x) * 3.0 + uT * 0.08, h * 4.0 - uT * 0.05));
           // Denser low down, a little thinner straight up; drifting sheets. (At full strength it closes the sky: at 0.47 up
           //  and 0.8 at the horizon, the brown-out showed a lavender sky and the far mountains through it.)
@@ -234,7 +235,20 @@ export class WorldEvents {
           // edge, looking in, a strip of blue sky showed under the deck — the user. Looking out it opens up.
           vec2 hz = vD.xz / max(length(vD.xz), 1e-3);
           a = max(a, min(1.0, uIn.z * smoothstep(-0.35, 0.6, dot(hz, uIn.xy)) * (1.0 - smoothstep(0.35, 0.95, h))));
-          gl_FragColor = vec4(uC * (0.85 + 0.3 * n) * (0.8 + 0.25 * smoothstep(-0.2, 0.8, h)), a); }` })
+          vec3 col = uC * (0.85 + 0.3 * n) * (0.8 + 0.25 * smoothstep(-0.2, 0.8, h));
+          // Night under an aurora (uSky): the sky navy to near-black overhead, a twilight band low down, and stars — an
+          // aurora in a bright day sky read as a decal on it (the art critic and a first-time viewer, 2026-12-16).
+          if (uSky > 0.001) {
+            float sk = uSky * smoothstep(-0.06, 0.3, h);
+            vec3 night = mix(vec3(0.035, 0.05, 0.085), vec3(0.004, 0.008, 0.02), smoothstep(0.0, 0.6, h));
+            vec3 q = vD * 110.0, ce = floor(q), f = fract(q) - 0.5;
+            float hs = fract(sin(dot(ce, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+            float st = step(0.988, hs) * smoothstep(0.24, 0.04, length(f)) * (0.55 + 0.45 * sin(uT * 2.3 + hs * 90.0)) * (0.4 + 50.0 * (hs - 0.988));
+            night += vec3(0.8, 0.85, 1.0) * st * smoothstep(0.04, 0.25, h);
+            col = mix(col, night, sk / max(max(a, sk), 1e-4));
+            a = max(a, sk);
+          }
+          gl_FragColor = vec4(col, a); }` })
     // A storm's cloud base: one unbroken dark ceiling under its puffs (between them you saw blue sky and fair-weather
     // clouds overhead — "a hole in the ceiling", the art critic), mottled, fading out at its rim; seen from below only.
     {
@@ -280,7 +294,8 @@ export class WorldEvents {
           vec3 col = mix(vec3(0.2, 1.15, 0.5), vec3(0.95, 0.3, 0.85), smoothstep(0.3, 0.85, vUv.y));
           float a = band * (0.35 + 0.9 * rays) * smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x) * uA; gl_FragColor = vec4(col * a * 1.4, a); }` })
     for (let i = 0; i < 5; i++) {
-      const g = new THREE.PlaneGeometry(70000, 12000, 96, 1); g.translate(0, 6000, 0)
+      // (32 km, over the event: 70 km long they filled the sky the same from 8 km outside as from under them.)
+      const g = new THREE.PlaneGeometry(32000, 10000, 64, 1); g.translate(0, 5000, 0)
       const m = new THREE.Mesh(g, this.auroraMat); m.visible = false; m.frustumCulled = false; this.aurora.push(m); this.group.add(m)
     }
   }
@@ -295,6 +310,7 @@ export class WorldEvents {
   private ctxAmb: ((r: number, h: number) => void) | null = null
   update(t: number, c: EventCtx): void {
     this.ctxAmb = c.amb
+    EV_U.uEvGlow.value.w = 0
     if (!this.kinds.length) return
     let i = Math.floor(t / PERIOD), into = t - i * PERIOD
     // (Forced: its own clock, from 20 s in — past the fade-in.)
@@ -316,7 +332,7 @@ export class WorldEvents {
       while (this.nextB < into) this.nextB += bombGap(this.index, ++this.bN)
     }
     const fade = Math.min(1, into / 12) * Math.min(1, (LEN - into) / 12), dt = c.dt
-    { const P = this.push; P.ax = 0; P.az = 0; P.turb = 0; P.drag = 0; P.wx = 0; P.wz = 0; this.light.sun = 1; this.light.k = 0 }
+    { const P = this.push; P.ax = 0; P.az = 0; P.turb = 0; P.drag = 0; P.wx = 0; P.wz = 0; this.light.sun = 1; this.light.k = 0; this.light.env = 1 }
     this.ribbons.begin(); this.bright.begin(); this.glows.begin(); this.puffs.begin()
     this.puffT += dt; this.tick++; this.puffs.u.uT.value = this.puffT
     const fl = this.puffs.u.uPuffFlash.value; fl.w = Math.max(0, fl.w - dt * 4)
@@ -325,10 +341,10 @@ export class WorldEvents {
     else if (this.kind === 'meteors') this.meteorShower(dt, c)
     else if (this.kind === 'lightning') this.lightning(dt, fade, c)
     else if (this.kind === 'eruption') this.eruption(dt, fade, c)
-    else this.auroraStorm(dt, fade)
+    else this.auroraStorm(dt, fade, c)
     this.ribbons.end(); this.bright.end(); this.glows.end(); this.puffs.end(c.cam)
     this.veilMat.uniforms.uT.value = this.puffT
-    this.veil.visible = this.veilMat.uniforms.uA.value > 0.01 || this.veilMat.uniforms.uIn.value.z > 0.01
+    this.veil.visible = this.veilMat.uniforms.uA.value > 0.01 || this.veilMat.uniforms.uIn.value.z > 0.01 || this.veilMat.uniforms.uSky.value > 0.01
     if (this.veil.visible) this.veil.position.copy(c.cam)
   }
   /** A party member's strike for them, here too (it can hurt you if you're by them). */
@@ -371,7 +387,7 @@ export class WorldEvents {
   readonly push = { ax: 0, az: 0, turb: 0, drag: 0, kx: 0, kz: 0, wx: 0, wz: 0 }
   /** Its light on things (main.ts eventLight): the sun's share (1 full), and the ambient's tint (colour, 0–1 amount) —
    *  in the dust or under the deck the craft stayed sunlit, pasted over the fog (the art critic). */
-  readonly light = { sun: 1, r: 1, g: 1, b: 1, k: 0 }
+  readonly light = { sun: 1, r: 1, g: 1, b: 1, k: 0, env: 1 }
   /** A blast at (x, z) within reach R of you: its shockwave kicks your craft away from it and shakes the view. */
   private shock(x: number, z: number, R: number, v: number, c: EventCtx): void {
     // (In three dimensions: 4 km up over an impact you felt the whole blow — the code critic; a strike's hurt the same.)
@@ -383,9 +399,14 @@ export class WorldEvents {
   }
   /** Strikes for you: this machine's own timer. */
   private mineT = 0
+  private wasUnder = false
   private deck!: THREE.Mesh
   private deckMat!: THREE.ShaderMaterial
-  private streakAcc = 0
+
+  private readonly ssPts = new Float32Array(6)
+  private ssK = 0; private ssLt = 1; private ssA = 1
+  private readonly ssW = (_q: number, d: number): number => Math.max(0.3, d * 0.006)
+  private readonly ssC = (q: number, o: [number, number, number, number]): void => { const u = this.dust; o[0] = u.r * this.ssLt * 1.05; o[1] = u.g * this.ssLt; o[2] = u.b * this.ssLt * 0.9; o[3] = this.ssA * this.ssK * (q === 0 ? 1 : 0) }
   /** Meteor impacts playing out (fireball, column, shockwave, debris). */
   private blasts: Blast[] = []
   private heatT = 0
@@ -408,7 +429,8 @@ export class WorldEvents {
       add(70, -900, -100, 20, 160, 350, 750, 0.95, 0.5)
       // Its skirt: dense dark dust hugging the ground along the front, swallowing what stands in front of it (from far
       // off it was lit domes sitting behind the mesas, its foot hidden — the art critic).
-      add(90, -350, 250, 0, 160, 300, 1400, 0.12, 0.97)
+      // (Many and big, overlapping: 90 of 300–1400 m read as a row of dark round domes — the art critic, a first viewer.)
+      add(150, -450, 300, 0, 120, 800, 1900, 0.12, 0.97)
       add(84, 0, 450, 60, 500, 500, 2000, 0.55, 0.95)
       add(64, 150, 850, 650, 1700, 1000, 2000, 0.85, 0.9)
       add(48, 350, 1150, 1700, 3200, 600, 3000, 1.15, 0.75)
@@ -471,10 +493,10 @@ export class WorldEvents {
   }
   stop(): void {
     this.kind = null
-    { const P = this.push; P.ax = P.az = P.turb = P.drag = P.kx = P.kz = P.wx = P.wz = 0; this.light.sun = 1; this.light.k = 0 }
+    { const P = this.push; P.ax = P.az = P.turb = P.drag = P.kx = P.kz = P.wx = P.wz = 0; this.light.sun = 1; this.light.k = 0; this.light.env = 1 }
     this.puffs.hide(); this.ash.length = 0; this.cloudP.length = 0; this.wallP.length = 0
-    EV_U.uEvShade.value.w = 0; EV_U.uEvLine.value.w = 0; EV_U.uEvFog.value.w = 0; EV_U.uEvTint.value.w = 0; this.after.length = 0
-    this.veilMat.uniforms.uA.value = 0; this.veilMat.uniforms.uIn.value.z = 0; this.veil.visible = false; this.deck.visible = false
+    EV_U.uEvShade.value.w = 0; EV_U.uEvLine.value.w = 0; EV_U.uEvFog.value.w = 0; EV_U.uEvTint.value.w = 0; EV_U.uEvGlow.value.w = 0; this.after.length = 0
+    this.veilMat.uniforms.uA.value = 0; this.veilMat.uniforms.uIn.value.z = 0; this.veilMat.uniforms.uSky.value = 0; this.veil.visible = false; this.deck.visible = false
     this.ctxAmb?.(0, 0)
     for (const sh of this.shafts) sh.mesh.visible = false
     for (const m of this.aurora) m.visible = false
@@ -491,7 +513,8 @@ export class WorldEvents {
     for (let k = 0; k <= 18; k++) { const u = k / 18; if (k > 0) { px += (Math.random() - 0.5) * 180; pz += (Math.random() - 0.5) * 180 } pts.set([px, top + (gy - top) * u, pz], k * 3) }
     for (let k = 0; k < 7; k++) fork.set([pts[24] + k * 90, pts[25] - k * 140, pts[26] + k * 40], k * 3)
     this.bolts.push({ pts, fork, t: 0.55 })
-    this.puffs.u.uPuffFlash.value.set(x, top, z, 1.2)
+    // (Half a storm strike's: at 1.2 it lit the whole plume lavender for a frame — read as the picture flickering.)
+    this.puffs.u.uPuffFlash.value.set(x, top, z, 0.55)
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500, x, z)
   }
   private bolts2(dt: number, c: EventCtx): void {
@@ -524,7 +547,7 @@ export class WorldEvents {
       const f = EV_U.uEvFog.value; f.set(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7, thick * inside * fade)
       // And it pushes: the wind it rides on, across you the way it travels; buffeting; a headwind's drag.
       { const P = this.push, k = inside * fade, gst = 0.6 + 0.4 * Math.sin(t * 1.3) * Math.sin(t * 0.47 + 1.1); P.ax += this.wallDir.x * 34 * k * gst; P.az += this.wallDir.y * 34 * k * gst; P.wx += this.wallDir.x * 75 * k * gst; P.wz += this.wallDir.y * 75 * k * gst; P.turb = Math.max(P.turb, k); P.drag += 0.14 * k
-        const Lt = this.light; Lt.sun = 1 - 0.75 * k; Lt.r = this.dust.r * 0.9; Lt.g = this.dust.g * 0.82; Lt.b = this.dust.b * 0.72; Lt.k = 0.65 * k }
+        const Lt = this.light; Lt.sun = 1 - 0.75 * k; Lt.r = this.dust.r * 0.9; Lt.g = this.dust.g * 0.82; Lt.b = this.dust.b * 0.72; Lt.k = 0.65 * k; Lt.env = 1 - 0.75 * k }
       this.veilMat.uniforms.uC.value.setRGB(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7)
       // (The sky dims to dust from ~1.5 km out, so clear blue never sits right beside the wall.)
       const near = THREE.MathUtils.smoothstep(depth, -1800, 300) * (1 - THREE.MathUtils.smoothstep(depth, 2500, 4500)) * (1 - THREE.MathUtils.smoothstep(alg, 24000, 30000))
@@ -578,15 +601,24 @@ export class WorldEvents {
     // Deep in it (the front's own puffs end ~1 km in): sand streaking past on the wind, and banks of dust drifting by at
     // different depths — the brown-out moves and has depth (a flat ochre fill was the "video playing" again).
     if (this.inside > 0.05) {
-      const u = this.dust, k = this.inside
-      this.streakAcc += dt * (this.lite ? 300 : 650) * k * this.fx.smoke.density
-      for (; this.streakAcc >= 1; this.streakAcc--) {
-        const e = resetE(), a = Math.random() * 6.283, r = 8 + Math.random() * Math.random() * 220, sp = 200 + Math.random() * 120
-        e.x = c.cam.x + Math.cos(a) * r; e.y = c.cam.y + (Math.random() - 0.4) * 50; e.z = c.cam.z + Math.sin(a) * r
-        e.vx = this.wallDir.x * sp; e.vz = this.wallDir.y * sp; e.vy = (Math.random() - 0.5) * 20
-        e.life = 0.5 + Math.random() * 0.4; e.size0 = 2.6 + r * 0.02; e.size1 = 1.8 + r * 0.015; e.streak = 2
-        e.r = u.r * 1.45; e.g = u.g * 1.32; e.b = u.b * 1.15; e.a = 0.95; e.drag = 0
-        this.fx.smoke.emit(e)
+      const k = this.inside
+      // Sand streaking past on the wind: short lines in a box round you, carried at the wind's speed and wrapping, half
+      // lighter and half darker than the dust. (As streak particles they drew as near-invisible hairlines — "a colour
+      // filter, not moving air", a first viewer; "streaks still invisible", the critic, three rounds.)
+      {
+        const SB = 260, wv = this.puffT * 240, nS = this.lite ? 60 : 130
+        this.ssK = k
+        for (let i = 0; i < nS; i++) {
+          const h1 = hashI(i * 11 + 3), h2 = hashI(i * 19 + 7), h3 = hashI(i * 23 + 11), h4 = hashI(i * 29 + 13)
+          const sx = c.cam.x + ((((h1 * SB + this.wallDir.x * wv * (0.8 + 0.4 * h4) - c.cam.x) % SB) + SB) % SB) - SB / 2
+          const sz = c.cam.z + ((((h2 * SB + this.wallDir.y * wv * (0.8 + 0.4 * h4) - c.cam.z) % SB) + SB) % SB) - SB / 2
+          const ex = Math.min(1, (SB / 2 - Math.abs(sx - c.cam.x)) / 40) * Math.min(1, (SB / 2 - Math.abs(sz - c.cam.z)) / 40)
+          if (ex <= 0) continue
+          const sy = c.cam.y + (h3 - 0.45) * 70, L = 14 + 26 * h4, P2 = this.ssPts
+          P2[0] = sx; P2[1] = sy; P2[2] = sz; P2[3] = sx - this.wallDir.x * L; P2[4] = sy - 0.6; P2[5] = sz - this.wallDir.y * L
+          this.ssLt = i % 2 === 0 ? 1.9 : 0.45; this.ssA = 0.75 * ex
+          this.ribbons.strip(2, c.cam, P2, this.ssW, this.ssC)
+        }
       }
       const B = 1500, w = this.puffT * 150
       for (let i = 0; i < (this.lite ? 9 : 18); i++) {
@@ -650,9 +682,10 @@ export class WorldEvents {
         // (Smaller by night: big soft heads read as discs.) Ignition: it lights up high — a flash, then the head brightening
         // over its first moments as it bites into the air (it was simply there, already burning).
         m.age = (m.age ?? 0) + dt
-        const ig = m.frag ? 1 : THREE.MathUtils.smoothstep(m.age, 0, 0.9), fl = m.frag ? 0 : Math.max(0, 1 - m.age / 0.35)
+        const ig = m.frag ? 1 : THREE.MathUtils.smoothstep(m.age, 0, 0.9), fl = m.frag ? 0 : Math.max(0, 1 - m.age / 0.22)
         this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(m.frag ? 60 : night ? 90 : 160, d * (m.big ? 0.04 : m.frag ? 0.01 : night ? 0.013 : 0.024)) * (0.35 + 0.65 * ig), m.col[0], m.col[1], m.col[2], 0.25 + 0.75 * ig)
-        if (fl > 0) this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(260, d * (m.big ? 0.07 : 0.045)) * (1.2 - fl * 0.4), m.col[0] * 1.6, m.col[1] * 1.6, m.col[2] * 1.6, fl * 0.9)
+        // (Half the size, 0.22 s: ~900 m across at 20 km before its tail grew, it read as "a second sun" — the art critic.)
+        if (fl > 0) this.glows.add(m.head.x, m.head.y, m.head.z, Math.max(140, d * (m.big ? 0.035 : 0.022)) * (1.2 - fl * 0.4), m.col[0] * 1.6, m.col[1] * 1.6, m.col[2] * 1.6, fl * 0.9)
         if (m.hit && !m.frag && m.head.y <= gy + 5) {
           // (Back to where it met the ground — the head steps past it by a frame: 60–400 m off by frame rate, the code critic.)
           if (m.v.y < -1) m.head.addScaledVector(m.v, Math.min(dt, (m.head.y - gy - 5) / m.v.y))
@@ -662,8 +695,8 @@ export class WorldEvents {
           c.boom(d, m.big ? 2.2 : 1.6, m.head.x, m.head.z); c.impact(m.head.x, m.head.z); this.logImp(3, m.head.x, m.head.z)
           // An explosion to see from far off — puffs, not particles (those fade with distance: far impacts were a flash).
           if (this.blasts.length >= 8) this.blasts.shift()
-          { const deb = new Float32Array(12 * 4); for (let q = 0; q < 12; q++) { const a = (q / 12) * 6.283 + Math.random() * 0.5, sp = (m.big ? 380 : 260) * (0.55 + Math.random() * 0.7); deb.set([Math.cos(a) * sp, 220 + Math.random() * 320, Math.sin(a) * sp, Math.random()], q * 4) }
-            this.blasts.push({ x: m.head.x, y: gy, z: m.head.z, t: 0, big: m.big, seed: Math.random(), deb }) }
+          { const deb = new Float32Array(12 * 4); for (let q = 0; q < 12; q++) { const a = (q / 12) * 6.283 + Math.random() * 0.5, sp = (m.big ? 380 : 260) * (0.35 + Math.random() * 0.9); deb.set([Math.cos(a) * sp, 110 + Math.random() * 230, Math.sin(a) * sp, Math.random()], q * 4) }
+            this.blasts.push({ x: m.head.x, y: gy, z: m.head.z, t: 0, big: m.big, seed: Math.random(), deb, dAcc: 0 }) }
           if (Math.hypot(m.head.x - c.me.x, gy - c.me.y, m.head.z - c.me.z) < 260) c.hurt(0.6)
           m.dead = 0
         } else if ((!m.hit || m.frag) && m.head.y < m.burn) {
@@ -711,10 +744,13 @@ export class WorldEvents {
   /** The impacts: a flash, a fireball rising and darkening into a column with a cap, a shockwave racing out along the
    *  ground, glowing debris arcing out — puffs and lines, readable from 20 km. */
   private blastStep(dt: number, c: EventCtx): void {
+    let gw = EV_U.uEvGlow.value.w
     for (let k = this.blasts.length - 1; k >= 0; k--) {
       const b = this.blasts[k]; b.t += dt
       if (b.t > 26) { this.blasts.splice(k, 1); continue }
       const t = b.t, S = b.big ? 1.5 : 1, lite = this.lite
+      // Its light on the land round it: the flash, then the fireball's orange for ~2.5 s.
+      { const w = t < 0.5 ? 4 * (1 - t / 0.5) + 1.4 : Math.max(0, 1.4 * (1 - (t - 0.5) / 2.2)); if (w > gw) { gw = w; EV_U.uEvGlow.value.set(b.x, b.y + 150, b.z, w); EV_U.uEvGlowC.value.set(1.0, 0.72, 0.42, 1400 * S) } }
       // Fireball → smoke: rising, swelling, its fire dying into brown-grey.
       // (A lumpy ball: a hot core and smaller lumps round it, each its own size; the fire dies from the outside in, in ~2 s.)
       const nF = lite ? 4 : 7
@@ -743,11 +779,14 @@ export class WorldEvents {
       const R = 500 * t
       if (t < 4.5) {
         // (Overlapping into one wall — each puff about as wide as the gap to the next: separate grey balls before.)
-        const n = this.lite ? 18 : 30, al = (1 - t / 4.5), ps = Math.max(45 * S, (R * 6.283 / n) * 0.75)
-        for (let q = 0; q < n; q++) { const a = (q / n) * 6.283 + b.seed * 2, rr = R * (0.95 + 0.1 * hashI(q * 31 + Math.floor(b.seed * 1000))), x = b.x + Math.cos(a) * rr, z = b.z + Math.sin(a) * rr
-          // (Sand-coloured — a little of the fire's warm in its light, grey on the red desert before — and lifted clear of
-          //  the ground: cut by it, its bottoms were hard and flat.)
-          this.puffs.add(x, c.ground(x, z) + ps * 0.55, z, ps * (0.75 + 0.5 * hashI(q * 7 + 3)), al * 0.75, 0.95, 0.22 + (t < 0.8 ? (0.8 - t) * 0.8 : 0), (q * 0.13 + b.seed) % 1) }
+        // A dense base hugging the ground — sunk into it, its lower part faded (seed + 2) so the terrain doesn't cut it in a
+        // flat line — sizes ~3× apart and overlapping; and a billowing band rolling up on top of it. (Lifted clear of the
+        // ground, even-sized and even-spaced, it was "a floating necklace" — the art critic.)
+        const n = this.lite ? 18 : 30, al = (1 - t / 4.5), ps = Math.max(45 * S, (R * 6.283 / n) * 0.8), sd = Math.floor(b.seed * 1000)
+        for (let q = 0; q < n; q++) { const a = (q / n + 0.4 * (hashI(q * 13 + sd) - 0.5) / n) * 6.283 + b.seed * 2, rr = R * (0.9 + 0.16 * hashI(q * 31 + sd)), x = b.x + Math.cos(a) * rr, z = b.z + Math.sin(a) * rr
+          const sz = ps * (0.55 + 1.1 * hashI(q * 7 + 3 + sd))
+          this.puffs.add(x, c.ground(x, z) + sz * 0.3, z, sz, al * 0.85, 0.9, 0.22 + (t < 0.8 ? (0.8 - t) * 0.8 : 0), 2 + (q * 0.13 + b.seed) % 1)
+          if (q % 2 === 0) { const sz2 = ps * (0.9 + 0.8 * hashI(q * 17 + 5 + sd)), rr2 = rr * 0.96; this.puffs.add(b.x + Math.cos(a + 0.5 / n * 6.283) * rr2, c.ground(x, z) + sz * 0.45 + sz2 * 0.35 + t * 25, b.z + Math.sin(a + 0.5 / n * 6.283) * rr2, sz2, al * 0.5, 1.05, 0.1, (q * 0.29 + b.seed) % 1) } }
         if (t < 1.2) {
           const ring = this.ringPts, nn = 24
           for (let q = 0; q <= nn; q++) { const a = (q / nn) * 6.283, x = b.x + Math.cos(a) * R, z = b.z + Math.sin(a) * R; ring[q * 3] = x; ring[q * 3 + 1] = c.ground(x, z) + 8; ring[q * 3 + 2] = z }
@@ -757,12 +796,20 @@ export class WorldEvents {
       }
       if (!b.kicked) { const dm = Math.hypot(c.me.x - b.x, c.me.z - b.z); if (dm <= R) { b.kicked = true; this.shock(b.x, b.z, b.big ? 2600 : 1700, b.big ? 260 : 170, c) } else if (R > (b.big ? 2600 : 1700)) b.kicked = true }
       // Debris: glowing pieces arcing out and falling, trailing.
+      // Debris: rocks thrown out on arcs — a small glowing core each, trailing dark smoke (bright strips read as "white
+      // sticks and paper arrowheads" — the art critic).
       if (t > 0.35 && t < 4.2) {
-        for (let q = 0; q < 12; q++) {
-          const vx = b.deb[q * 4], vy = b.deb[q * 4 + 1], vz = b.deb[q * 4 + 2], pts = this.debPts
-          for (let s2 = 0; s2 < 5; s2++) { const tt = Math.max(0, t - s2 * 0.07); pts[s2 * 3] = b.x + vx * tt; pts[s2 * 3 + 1] = Math.max(b.y, b.y + 20 + vy * tt - 60 * tt * tt); pts[s2 * 3 + 2] = b.z + vz * tt }
-          this.bS = S; this.bA = 1 - t / 4.2
-          this.bright.strip(5, c.cam, pts, this.debW, this.debC)
+        const dd = Math.hypot(b.x - c.cam.x, b.z - c.cam.z), nq = this.lite ? 6 : 12
+        b.dAcc += Math.min(dt, 0.05) * (dd < 9000 ? 22 : 0) * this.fx.smoke.density
+        const emit = b.dAcc >= 1; if (emit) b.dAcc -= Math.floor(b.dAcc)
+        for (let q = 0; q < nq; q++) {
+          // (Arcs that come back down in ~1.5–3.5 s: thrown 220–540 m/s up they climbed straight for all 4 s — a sea urchin
+          //  of dark spikes round the ball.)
+          const vx = b.deb[q * 4], vy = b.deb[q * 4 + 1], vz = b.deb[q * 4 + 2], hx = b.x + vx * t, hz = b.z + vz * t, hy = b.y + 20 + vy * t - 95 * t * t
+          if (hy < c.ground(hx, hz)) continue
+          const cool = Math.max(0, 1 - t / 3.2)
+          this.glows.add(hx, hy, hz, Math.max(7, dd * 0.0035) * S, 3.6 * cool, 1.4 * cool, 0.35 * cool, cool)
+          if (emit) { const e = resetE(); e.x = hx; e.y = hy; e.z = hz; e.vx = vx * 0.05; e.vy = 6; e.vz = vz * 0.05; e.life = 0.8 + Math.random() * 0.7; e.size0 = 16 * S; e.size1 = 110 * S; e.r = 0.08; e.g = 0.07; e.b = 0.06; e.a = 0.5; e.drag = 1.5; e.grav = -3; this.fx.smoke.emit(e) }
         }
       }
     }
@@ -772,16 +819,14 @@ export class WorldEvents {
   private bS = 1; private bA = 1
   private readonly ringW = (_q: number, d: number): number => Math.max(14, d * 0.007) * this.bS
   private readonly ringC = (_q: number, o: [number, number, number, number]): void => { o[0] = 3.4; o[1] = 2.6; o[2] = 1.8; o[3] = this.bA }
-  private readonly debW = (qq: number, d: number): number => Math.max(6, d * 0.005) * (1 - qq / 6) * this.bS
-  private readonly debC = (qq: number, o: [number, number, number, number]): void => { const u = 1 - qq / 6; o[0] = 5.2 * u; o[1] = 2.6 * u; o[2] = 0.8 * u; o[3] = this.bA * u }
-  private readonly debPts = new Float32Array(5 * 3)
   private lightning(dt: number, fade: number, c: EventCtx): void {
     const gy = c.ground(this.x, this.z), t = this.puffT
     this.cloudBase = gy + 2400
     this.puffs.u.uFloor.value = this.cloudBase
     for (const p of this.cloudP) { const hang = p.seed < 0; this.puffs.add(this.x + p.ox + Math.sin(t * 0.03 + p.ph) * 90, gy + p.oy + Math.sin(t * 0.05 + p.ph * 1.7) * 70, this.z + p.oz + Math.cos(t * 0.025 + p.ph) * 90, p.s, p.a * fade, p.sh, hang ? -1 : 0, hang ? -p.seed - 1 : p.seed) }
     // Under it the ground darkens (a storm's shade, not sunlit neon grass — the critic).
-    EV_U.uEvShade.value.set(this.x, this.z, 6200, 0.62 * fade); EV_U.uEvBase.value = this.cloudBase - 100
+    // (Out to the deck's edge: at 6.2 km the hills under its rim stayed in bright sun — the art critic, a first viewer.)
+    EV_U.uEvShade.value.set(this.x, this.z, 7400, 0.66 * fade); EV_U.uEvBase.value = this.cloudBase - 100
     this.deck.visible = true; this.deck.position.set(this.x, this.cloudBase + 30, this.z); this.deck.scale.setScalar(9000); this.deckMat.uniforms.uA.value = 0.97 * fade; this.deckMat.uniforms.uT.value = this.puffT
     // Under it, a blue-grey murk closing in to a few km (flying under it looked like a sunny day — the critic).
     {
@@ -794,9 +839,14 @@ export class WorldEvents {
       EV_U.uEvFog.value.set(0.13, 0.16, 0.16, 0.0014 * uk * fade * (c.cam.y < this.cloudBase ? 1 : 0.3 * (1 - above)))
       // Gusts under it, wandering in direction and strength; some buffeting.
       { const P = this.push, k = uk * fade * (1 - above), a = this.puffT * 0.21 + Math.sin(this.puffT * 0.37) * 2.2, gg = 0.5 + 0.5 * Math.sin(this.puffT * 0.9) * Math.sin(this.puffT * 0.31 + 2), g = 22 * k * gg; P.ax += Math.cos(a) * g; P.az += Math.sin(a) * g; P.wx += Math.cos(a) * 40 * k * gg; P.wz += Math.sin(a) * 40 * k * gg; P.turb = Math.max(P.turb, 0.45 * k); P.drag += 0.03 * k
-        const Lt = this.light, kb = k * (c.cam.y < this.cloudBase ? 1 : 0.2); Lt.sun = 1 - 0.72 * kb; Lt.r = 0.3; Lt.g = 0.34; Lt.b = 0.42; Lt.k = 0.5 * kb }
+        const deckK = (1 - THREE.MathUtils.smoothstep(Math.hypot(c.cam.x - this.x, c.cam.z - this.z), 6000, 7600)) * fade * (1 - above)
+        const Lt = this.light, kb = Math.max(k, deckK) * (c.cam.y < this.cloudBase ? 1 : 0.2); Lt.sun = 1 - 0.72 * kb; Lt.r = 0.3; Lt.g = 0.34; Lt.b = 0.42; Lt.k = 0.5 * kb; Lt.env = 1 - 0.6 * kb }
       // (A neutral dark slate, opaque under it: at 0.88 and bluish, blue sky still showed through the murk — the user.)
-      this.veilMat.uniforms.uC.value.setRGB(0.15, 0.16, 0.175)
+      // (A strike lights the rain round you: the murk flashes with the bolt — bright near, faint far.)
+      const pf = this.puffs.u.uPuffFlash.value, fk = 1 + 3 * pf.w * Math.exp(-Math.hypot(pf.x - c.cam.x, pf.z - c.cam.z) / 2500)
+      // (And the land round it lit blue-white for the flash.)
+      if (pf.w > 0.01) { EV_U.uEvGlow.value.set(pf.x, c.ground(pf.x, pf.z) + 300, pf.z, pf.w * 2.2); EV_U.uEvGlowC.value.set(0.75, 0.82, 1.0, 1800) }
+      this.veilMat.uniforms.uC.value.setRGB(0.15 * fk, 0.16 * fk, 0.175 * fk)
       this.veilMat.uniforms.uA.value = 1.15 * uk * fade * (c.cam.y < this.cloudBase ? 1 : 0)
       { const dx = this.x - c.cam.x, dz = this.z - c.cam.z, dl = Math.max(1, Math.hypot(dx, dz)), inK = (1 - THREE.MathUtils.smoothstep(dl, 6000, 6600)) * fade * (c.cam.y < this.cloudBase ? 1 : 0)
         this.veilMat.uniforms.uIn.value.set(dx / dl, dz / dl, 1.1 * inK * THREE.MathUtils.smoothstep(dl, 400, 1500)) }
@@ -805,7 +855,8 @@ export class WorldEvents {
     const underK = 1 - THREE.MathUtils.smoothstep(Math.hypot(c.cam.x - this.x, c.cam.z - this.z), 4800, 6200)
     c.amb(underK * 0.25 * fade, underK * 0.9 * fade * (c.cam.y < this.cloudBase ? 1 : 0.4))
     if (underK > 0 && c.cam.y < this.cloudBase) {
-      this.rainAcc += dt * 420 * underK * this.fx.smoke.density
+      // (Its dt capped: after a hitch a frame's worth of rain at once came as a burst, a cluster of warp lines.)
+      this.rainAcc += Math.min(dt, 0.05) * 420 * underK * this.fx.smoke.density
       for (; this.rainAcc >= 1; this.rainAcc--) {
         const e = resetE(), a = Math.random() * 6.283, r = 15 + Math.random() * 120
         e.x = c.cam.x + Math.cos(a) * r; e.y = c.cam.y + 20 + Math.random() * 60; e.z = c.cam.z + Math.sin(a) * r
@@ -824,10 +875,22 @@ export class WorldEvents {
       if (fade > 0.5) this.strike(this.x + Math.cos(a) * r, this.z + Math.sin(a) * r, c)
     }
     // And now and then one comes for you, if you're under it — yours (in a party the others see it land by you).
+    // (Mostly ahead of you, in view, 0.4–2 km off; a third right by you. The storm's own land anywhere in it, and a bolt
+    //  ~3 px wide caught in one view in five: "a lightning storm with no lightning" — the art critic, three rounds; "a
+    //  flash with no bolt reads as the screen brightness pulsed" — a first-time viewer. The first within ~1.5 s of
+    //  coming under it.)
+    const under = Math.hypot(c.me.x - this.x, c.me.z - this.z) < 5800
+    if (under && !this.wasUnder) this.mineT = Math.min(this.mineT, 0.8 + Math.random() * 0.7)
+    this.wasUnder = under
     this.mineT -= dt
     if (this.mineT <= 0 && fade > 0.5) {
-      this.mineT = (0.22 + Math.random() * 0.8) / 0.18
-      if (Math.hypot(c.me.x - this.x, c.me.z - this.z) < 5000) { const x = c.me.x + (Math.random() - 0.5) * 220, z = c.me.z + (Math.random() - 0.5) * 220; this.strike(x, z, c); c.share?.('strike', [x, z]) }
+      this.mineT = 1.6 + Math.random() * 2.6
+      if (under) {
+        let x: number, z: number
+        if (Math.random() < 0.67) { const h = Math.atan2(c.fwd.x, c.fwd.z) + (Math.random() - 0.5) * 1.1, dd = 400 + Math.random() * 1600; x = c.cam.x + Math.sin(h) * dd; z = c.cam.z + Math.cos(h) * dd }
+        else { x = c.me.x + (Math.random() - 0.5) * 220; z = c.me.z + (Math.random() - 0.5) * 220 }
+        this.strike(x, z, c); c.share?.('strike', [x, z])
+      }
     }
     for (let k = this.bolts.length - 1; k >= 0; k--) {
       const b = this.bolts[k]
@@ -836,9 +899,10 @@ export class WorldEvents {
       // (Restrikes: two or three pulses over half a second, not one frame — the art critic; and 3-4 px wide far off.)
       const ph = (0.55 - b.t) / 0.55, pulse = ph < 0.25 ? 1 : ph < 0.4 ? 0.15 : ph < 0.55 ? 1 : ph < 0.7 ? 0.2 : 0.8 * (1 - (ph - 0.7) / 0.3)
       const fl = Math.max(0, pulse) * (0.75 + 0.25 * Math.random())
-      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.0034), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl })
-      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(30, d * 0.02), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
-      this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(4, d * 0.0018) * (1 - q / 9), (_q, o) => { o[0] = 2; o[1] = 2.2; o[2] = 3; o[3] = fl * 0.8 })
+      // (~6 px core and a wide glow at any range: at ~3 px it was no thicker than a rain streak.)
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(6, d * 0.0062), (_q, o) => { o[0] = 3.2; o[1] = 3.4; o[2] = 4.2; o[3] = fl })
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(45, d * 0.036), (_q, o) => { o[0] = 0.55; o[1] = 0.65; o[2] = 1.1; o[3] = fl * 0.5 })
+      this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(5, d * 0.0035) * (1 - q / 9), (_q, o) => { o[0] = 2.4; o[1] = 2.6; o[2] = 3.4; o[3] = fl * 0.85 })
     }
   }
   private strike(x: number, z: number, c: EventCtx): void {
@@ -879,7 +943,7 @@ export class WorldEvents {
         const dl = Math.max(1, dv); this.veilMat.uniforms.uIn.value.set((this.x - c.cam.x) / dl, (this.z - c.cam.z) / dl, 0.9 * fade * (1 - THREE.MathUtils.smoothstep(dv, 2200, 3000)) * (1 - THREE.MathUtils.smoothstep(c.cam.y - gy, 9000, 14000))) }
       else { EV_U.uEvFog.value.w = 0; this.veilMat.uniforms.uA.value = 0; this.veilMat.uniforms.uIn.value.z = 0 }
       const P = this.push; P.turb = Math.max(P.turb, 0.5 * ashK); P.drag += 0.05 * ashK
-      { const Lt = this.light; Lt.sun = 1 - 0.6 * ashK; Lt.r = 0.42; Lt.g = 0.28; Lt.b = 0.2; Lt.k = 0.45 * ashK }
+      { const Lt = this.light; Lt.sun = 1 - 0.6 * ashK; Lt.r = 0.42; Lt.g = 0.28; Lt.b = 0.2; Lt.k = 0.45 * ashK; Lt.env = 1 - 0.6 * ashK }
       // Over the vent: the heat — your hull takes it.
       // (A few hull points a second, nearer the hotter — through c.hurt it was 18 a tick: dead in ~22 s, the code critic.)
       { const dm = Math.hypot(c.me.x - this.x, c.me.z - this.z); if (dm < 700 && c.me.y - gy < 1500 && fade > 0.3) { this.heatT -= dt; if (this.heatT <= 0) { this.heatT = 1; c.scorch?.(Math.round(2 + 4 * (1 - dm / 700))) } } } }
@@ -970,14 +1034,21 @@ export class WorldEvents {
       if (b.sample <= 0) { b.sample = 0.07; b.pts.copyWithin(3, 0, 27); b.n = Math.min(10, b.n + 1) }
       b.pts[0] = b.p.x; b.pts[1] = b.p.y; b.pts[2] = b.p.z
       if (b.n > 1) this.bright.strip(b.n, c.cam, b.pts, (q, dd) => Math.max(6, dd * 0.004) * (1 - 0.7 * q / (b.n - 1)), (q, o) => { const u = 1 - q / (b.n - 1); o[0] = 4.2 * u; o[1] = 1.4 * u; o[2] = 0.3 * u; o[3] = u })
+      // Its smoke: by the distance it flies, overlapping along its path, so a trail, not beads (18 a second at 300–800 m/s
+      // fell 20–40 m apart: "evenly spaced dots on straight diagonals, like tracer dashes" — the art critic).
       if (d < 5000 && !b.clot) {
-        b.acc += dt * 18
-        while (b.acc >= 1) {
-          b.acc--
-          const e = resetE(); e.x = b.p.x; e.y = b.p.y; e.z = b.p.z; e.life = 1.6 + Math.random(); e.size0 = 14; e.size1 = 70
-          e.r = 0.08; e.g = 0.07; e.b = 0.07; e.a = 0.7; e.drag = 1; e.grav = -4
+        // (22 m apart with puffs 40 m across and growing: overlapping, and about as many as the old beads — ~29 bombs fly.)
+        const sp = b.v.length(), gap = (this.lite ? 36 : 22) / Math.max(0.35, this.fx.smoke.density)
+        b.acc += sp * dt / gap
+        let q = 0
+        while (b.acc >= 1 && q < 40) {
+          b.acc--; q++
+          const back = b.acc * gap / Math.max(1, sp)
+          const e = resetE(); e.x = b.p.x - b.v.x * back; e.y = b.p.y - b.v.y * back; e.z = b.p.z - b.v.z * back; e.life = 1.6 + Math.random() * 0.8; e.size0 = 40; e.size1 = 150
+          e.r = 0.08; e.g = 0.07; e.b = 0.07; e.a = 0.32; e.drag = 1; e.grav = -4
           this.fx.smoke.emit(e)
         }
+        b.acc = Math.min(b.acc, 1)
       }
       const g = c.ground(b.p.x, b.p.z)
       if (b.p.y <= g + 3 && b.clot) { this.bombs.splice(k, 1); continue }
@@ -1021,17 +1092,28 @@ export class WorldEvents {
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
     }
   }
-  private auroraStorm(dt: number, fade: number): void {
+  private auroraStorm(dt: number, fade: number, c: EventCtx): void {
     this.auroraMat.uniforms.uT.value += dt; this.auroraMat.uniforms.uA.value = fade
+    // Under it, night: the sky to navy and stars, the sun gone, the far snow into the dark — from ~4 km outside its rim
+    // to full ~3 km in. (A daytime sky over it, from inside the same as from 8 km out: "a sky decal".)
+    const dk = (1 - THREE.MathUtils.smoothstep(this.edgeDist(c.cam.x, c.cam.z), 0, 4000)) * fade
+    this.veilMat.uniforms.uC.value.setRGB(0.03, 0.045, 0.075); this.veilMat.uniforms.uA.value = 0; this.veilMat.uniforms.uIn.value.z = 0
+    this.veilMat.uniforms.uSky.value = 0.98 * dk; this.veilMat.uniforms.uT.value = this.auroraMat.uniforms.uT.value
+    EV_U.uEvFog.value.set(0.02, 0.035, 0.06, 0.00016 * dk)
+    // The land under it in its night (the terrain takes no sun scale outside three worlds; its event shade does): full to
+    // ~16 km from its middle, gone by 30 — from far off a dark country under the curtains.
+    EV_U.uEvShade.value.set(this.x, this.z, 30000, 0.8 * fade); EV_U.uEvBase.value = 1e9
     // Its green on the snow and ice, pulsing with it (nothing on the ground showed it was lit — the critic).
-    EV_U.uEvTint.value.set(0.25, 1.0, 0.55, 0.14 * fade * (0.8 + 0.2 * Math.sin(this.auroraMat.uniforms.uT.value * 0.7)))
-    // Its green on the craft too (the hull stayed white under a sky-filling aurora — the art critic).
-    { const Lt = this.light; Lt.r = 0.3; Lt.g = 1.0; Lt.b = 0.6; Lt.k = 0.35 * fade }
+    EV_U.uEvTint.value.set(0.25, 1.0, 0.55, (0.14 + 0.12 * dk) * fade * (0.8 + 0.2 * Math.sin(this.auroraMat.uniforms.uT.value * 0.7)))
+    // Its green on the craft too (the hull stayed white under a sky-filling aurora — the art critic); the sun down.
+    // (Not a black silhouette: at a seventh of the sun and a dim green the craft went near black — its light the curtains'.)
+    { const Lt = this.light; Lt.sun = 1 - 0.72 * dk; Lt.r = 0.24; Lt.g = 0.72; Lt.b = 0.5; Lt.k = 0.35 * fade + 0.5 * dk; Lt.env = 1 - 0.65 * dk }
     // (Inside the far plane: at 60-74 km up the camera's 60 km far plane clipped all of it at a level view — the code
     //  critic; POLAR SHELF's own sky aurora had hidden it.)
     // (Drifting and turning slowly, each on its own beat — fixed they read as a backdrop painted on the sky.)
     const tA = this.auroraMat.uniforms.uT.value
-    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 2) * 6000 + Math.sin(tA * 0.021 + k * 1.7) * 3000, 14000 + (k % 3) * 3500 + Math.sin(tA * 0.033 + k) * 600, this.z + (k - 2) * 8000 + (k % 2) * 5000 + Math.cos(tA * 0.017 + k * 2.3) * 2500); m.rotation.y = 0.3 + k * 0.28 + Math.sin(tA * 0.012 + k) * 0.25 })
+    // (Spread over it, ~14 km about its middle, so from anywhere in it some hang in view, not all straight overhead.)
+    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 2) * 7000 + Math.sin(tA * 0.021 + k * 1.7) * 2000, 10000 + (k % 3) * 2000 + Math.sin(tA * 0.033 + k) * 500, this.z + ((k * 3) % 5 - 2) * 7000 + Math.cos(tA * 0.017 + k * 2.3) * 1800); m.rotation.y = 0.3 + k * 0.28 + Math.sin(tA * 0.012 + k) * 0.25 })
   }
 
   /** How far from `p` to the event's edge (m): the sandstorm's front line, a storm's or a shower's rim; 0 inside. (To its
