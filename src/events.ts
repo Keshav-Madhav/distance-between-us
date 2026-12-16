@@ -196,7 +196,7 @@ export class WorldEvents {
   private bright = new Ribbons(2400, true)
   private glows = new Glows(140)
   // The plume, the storm cloud and the dust wall: puffs in 3D (src/puffs.ts); the storm's rain shafts; the aurora's curtains.
-  private puffs = new Puffs(420)
+  private puffs = new Puffs(520)
   private ash: { x: number; y: number; z: number; vx: number; vy: number; vz: number; s0: number; age: number; life: number; seed: number }[] = []
   private cloudP: { ox: number; oy: number; oz: number; s: number; sh: number; a: number; seed: number; ph: number }[] = []
   private wallP: { along: number; across: number; h: number; s: number; sh: number; a: number; seed: number; ph: number; gy: number }[] = []
@@ -385,6 +385,9 @@ export class WorldEvents {
         for (let i = 0; i < n; i++) this.wallP.push({ along: ((i + R()) / n - 0.5) * 60000, across: -(acr0 + R() * (acr1 - acr0)), h: h0 + R() * (h1 - h0), s: s0 * Math.pow(s1 / s0, R()), sh: sh * (0.9 + R() * 0.2), a, seed: R(), ph: R() * 6.283, gy: NaN })
       }
       add(70, -900, -100, 20, 160, 350, 750, 0.95, 0.5)
+      // Its skirt: dense dark dust hugging the ground along the front, swallowing what stands in front of it (from far
+      // off it was lit domes sitting behind the mesas, its foot hidden — the art critic).
+      add(90, -350, 250, 0, 110, 500, 1100, 0.4, 0.95)
       add(84, 0, 450, 60, 500, 500, 2000, 0.55, 0.95)
       add(64, 150, 850, 650, 1700, 1000, 2000, 0.85, 0.9)
       add(48, 350, 1150, 1700, 3200, 600, 3000, 1.15, 0.75)
@@ -564,14 +567,15 @@ export class WorldEvents {
         this.fx.smoke.emit(e)
       }
       const B = 1500, w = this.puffT * 150
-      for (let i = 0; i < (this.lite ? 6 : 10); i++) {
+      for (let i = 0; i < (this.lite ? 9 : 18); i++) {
         const h1 = hashI(i * 7 + 1), h2 = hashI(i * 13 + 5), h3 = hashI(i * 17 + 9)
         const bx = c.cam.x + ((((h1 * B + this.wallDir.x * w - c.cam.x) % B) + B) % B) - B / 2, bz = c.cam.z + ((((h2 * B + this.wallDir.y * w - c.cam.z) % B) + B) % B) - B / 2
         // (Faded in and out at the box's edges, so none pops as it wraps.)
         const ex = Math.min(1, (B / 2 - Math.abs(bx - c.cam.x)) / 200) * Math.min(1, (B / 2 - Math.abs(bz - c.cam.z)) / 200)
         // (Each its own shade — darker cores, paler edges of the gusts — so they read against the fog, not into it; 50–140 m:
         //  bigger ones were mostly discarded by the near fade, and full-screen on LOW — the code critic.)
-        this.puffs.add(bx, c.cam.y + (h3 - 0.5) * 220, bz, 50 + h3 * 90, 0.7 * k * Math.max(0, ex), 0.45 + 0.55 * h2, 0, h1)
+        // (Faint, many, close to the fog's own shade: fewer and stronger they read as balls floating in it — the critic.)
+        this.puffs.add(bx, c.cam.y + (h3 - 0.5) * 260, bz, 60 + h3 * 110, 0.34 * k * Math.max(0, ex), 0.62 + 0.3 * h2, 0, h1)
       }
     }
   }
@@ -982,7 +986,9 @@ export class WorldEvents {
     EV_U.uEvTint.value.set(0.25, 1.0, 0.55, 0.14 * fade * (0.8 + 0.2 * Math.sin(this.auroraMat.uniforms.uT.value * 0.7)))
     // (Inside the far plane: at 60-74 km up the camera's 60 km far plane clipped all of it at a level view — the code
     //  critic; POLAR SHELF's own sky aurora had hidden it.)
-    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 2) * 6000, 14000 + (k % 3) * 3500, this.z + (k - 2) * 8000 + (k % 2) * 5000); m.rotation.y = 0.3 + k * 0.28 })
+    // (Drifting and turning slowly, each on its own beat — fixed they read as a backdrop painted on the sky.)
+    const tA = this.auroraMat.uniforms.uT.value
+    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 2) * 6000 + Math.sin(tA * 0.021 + k * 1.7) * 3000, 14000 + (k % 3) * 3500 + Math.sin(tA * 0.033 + k) * 600, this.z + (k - 2) * 8000 + (k % 2) * 5000 + Math.cos(tA * 0.017 + k * 2.3) * 2500); m.rotation.y = 0.3 + k * 0.28 + Math.sin(tA * 0.012 + k) * 0.25 })
   }
 
   /** How far from `p` to the event's edge (m): the sandstorm's front line, a storm's or a shower's rim; 0 inside. (To its
