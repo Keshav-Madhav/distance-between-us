@@ -147,7 +147,7 @@ class Glows {
       vertexShader: 'attribute vec4 aC; attribute vec4 aK; varying vec2 vP; varying vec4 vK; varying vec3 vW; varying vec3 vFA; varying vec3 vFB; void main(){ vP = position.xy; vK = aK; vW = aC.xyz; vFA = vec3(1.0); vFB = vec3(0.0); vec4 mv = viewMatrix * vec4(aC.xyz, 1.0); mv.xy += position.xy * aC.w; gl_Position = projectionMatrix * mv; }',
       fragmentShader: `${FRAG_HEAD}
         varying vec2 vP; varying vec4 vK;
-        void main(){ float r = dot(vP, vP); if (r > 1.0) discard; float a = (exp(-r * 5.0) + 0.6 * exp(-r * 40.0)) * (1.0 - smoothstep(0.7, 1.0, r)) * vK.a * evHaze(); gl_FragColor = vec4(vK.rgb * a, a); }` })
+        void main(){ float r = dot(vP, vP); if (r > 1.0) discard; float a = (vK.a < 0.0 ? exp(-r * 3.5) : exp(-r * 5.0) + 0.6 * exp(-r * 40.0)) * (1.0 - smoothstep(0.7, 1.0, r)) * abs(vK.a) * evHaze(); gl_FragColor = vec4(vK.rgb * a, a); }` })
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
   }
   begin(): void { this.n = 0 }
@@ -279,7 +279,7 @@ export class WorldEvents {
             float sk = uSky * smoothstep(-0.12, -0.01, h);
             // (Its horizon the night fog's own shade, brightening a little just above it and darkening up: a lighter strip
             //  at the horizon read as "a dead-straight seam" — the art critic.)
-            vec3 night = mix(mix(vec3(0.03, 0.042, 0.07), vec3(0.04, 0.051, 0.085), smoothstep(-0.04, 0.14, h)), vec3(0.004, 0.008, 0.02), smoothstep(0.1, 0.55, h));
+            vec3 night = mix(mix(vec3(0.022, 0.033, 0.058), vec3(0.04, 0.051, 0.085), smoothstep(-0.02, 0.16, h)), vec3(0.004, 0.008, 0.02), smoothstep(0.1, 0.55, h));
             vec3 q = vD * 110.0, ce = floor(q), f = fract(q) - 0.5;
             float hs = fract(sin(dot(ce, vec3(127.1, 311.7, 74.7))) * 43758.5453);
             // (Only once it's dark: at dusk from outside stars showed in a day sky — a first viewer.)
@@ -632,10 +632,11 @@ export class WorldEvents {
       RB.strip(BOLT_N, c.cam, b.pts, (q, d) => Math.max(1.2, d * 0.0055) * (1 - 0.45 * q / 72), (q, o) => { const tk = fd * Math.min(1, q / 16); o[0] = 3.6 * tk; o[1] = 3.3 * tk; o[2] = 4.3 * tk; o[3] = fl * tk })
       const gn = decim(b.pts, BOLT_N, GDEC)
       RB.strip(gn, c.cam, GDEC, (q, d) => Math.max(4, d * 0.028) * (1 - 0.4 * q / 18), (q, o) => { const tk = fd * Math.min(1, q / 4); o[0] = 0.85 * tk; o[1] = 0.68 * tk; o[2] = 1.35 * tk; o[3] = fl * 0.6 * tk })
-      RB.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(1.4, d * 0.0068) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd })
-      RB.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.9, d * 0.0046) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd })
+      RB.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(1.4, d * 0.0068) * (1 - 0.6 * q / 24), (q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd * (1 - THREE.MathUtils.smoothstep(q, 12, 24)) })
+      RB.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.9, d * 0.0046) * (1 - 0.6 * q / 24), (q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd * (1 - THREE.MathUtils.smoothstep(q, 12, 24)) })
       // (A glow at its middle and a flash on the ash round it.)
-      { const mx = b.pts[108], my = b.pts[109], mz = b.pts[110], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(500, dd * 0.12), 0.7, 0.62, 1.1, fl * 0.75) }
+      { const mx = b.pts[108], my = b.pts[109], mz = b.pts[110], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(600, dd * 0.14), 0.7, 0.62, 1.1, -fl * 0.55) }
+      // (Soft — negative alpha, no tight core: its core read as "a lamp or lens flare" floating on the bolt, both critics.)
     }
   }
 
@@ -1120,9 +1121,9 @@ export class WorldEvents {
       const gn = decim(b.pts, BOLT_N, GDEC)
       this.bright.strip(gn, c.cam, GDEC, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = (1 - THREE.MathUtils.smoothstep(q, 12, 18)) * THREE.MathUtils.smoothstep(q, 0, 2.5); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })
       // (Thicker, with a thin glow: a 1-px straight wire before — the art critic.)
-      this.bright.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(0.9, d * 0.0048) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl * 0.9 })
+      this.bright.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(0.9, d * 0.0048) * (1 - 0.6 * q / 24), (q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl * 0.9 * (1 - THREE.MathUtils.smoothstep(q, 12, 24)) })
       { const fn = decim(b.fork, FORK_N, GDEC); this.bright.strip(fn, c.cam, GDEC, (q, d) => Math.max(3, d * 0.02) * Math.max(0, 1 - q / 5.5), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 }) }
-      this.bright.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.8, d * 0.0042) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.4; o[1] = 2.6; o[2] = 3.4; o[3] = fl * 0.8 })
+      this.bright.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.8, d * 0.0042) * (1 - 0.6 * q / 24), (q, o) => { o[0] = 2.4; o[1] = 2.6; o[2] = 3.4; o[3] = fl * 0.8 * (1 - THREE.MathUtils.smoothstep(q, 12, 24)) })
       { const fn = decim(b.fork2, FORK_N, GDEC); this.bright.strip(fn, c.cam, GDEC, (q, d) => Math.max(3, d * 0.018) * Math.max(0, 1 - q / 5.5), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.4 }) }
       // (No glow sprite where it leaves the cloud — an orb at a branch tip; the murk's flash lights the base.)
     }
@@ -1143,7 +1144,7 @@ export class WorldEvents {
     const f0 = 4 + Math.floor(Math.random() * 5), fa = Math.random() * 6.283
     let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
     // (Jogging side to side as it goes, as the main stroke: "a long, straight, thin wire" — the art critic.)
-    for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); const kk = k % 2 ? 1 : -1, jg = 60 + Math.random() * 120; fx += Math.cos(fa) * 80 + kk * jg * Math.sin(fa); fz += Math.sin(fa) * 80 - kk * jg * Math.cos(fa); fy -= 170 + Math.random() * 130 }
+    for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); const kk = k % 2 ? 1 : -1, jg = 60 + Math.random() * 120; fx += Math.cos(fa) * 80 + kk * jg * Math.sin(fa); fz += Math.sin(fa) * 80 - kk * jg * Math.cos(fa); fy -= 105 + Math.random() * 85 }
     // A second, shorter branch lower down (one fork read as "no branches" — the art critic).
     const fork2 = new Float32Array(7 * 3), f1 = 9 + Math.floor(Math.random() * 5), fa2 = fa + 2 + Math.random() * 2.3
     fx = pts[f1 * 3]; fy = pts[f1 * 3 + 1]; fz = pts[f1 * 3 + 2]
