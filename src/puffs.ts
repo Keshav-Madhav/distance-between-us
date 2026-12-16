@@ -73,9 +73,10 @@ export class Puffs {
           // (Its line ragged by the noise ±300 m: an even cut stair-stepped across overlapping puffs — the critic.)
           if (vK.z > -0.5) a *= smoothstep(uFloor - 80.0, uFloor + 260.0, vWp.y + (n - 0.5) * 600.0);
           // (seed ≥ 2: one sunk in the ground — its lower part faded, so the terrain doesn't cut it in a hard flat line.)
-          if (vK.w >= 2.0) a *= smoothstep(-0.95 + 0.3 * n, -0.15, vQ.y);
-          // (≥ 4: soft at the top too — a band of low dust, not a row of domes.)
-          if (vK.w >= 4.0) a *= 1.0 - smoothstep(0.05, 0.8 + 0.15 * n, vQ.y);
+          // (2–4: faded to nothing by where the ground cuts it — a 'straight horizontal edge at its foot' while the fade
+          //  stopped short of the cut. ≥ 4: the old softer fade, soft at the top too — a band of low dust.)
+          if (vK.w >= 4.0) a *= smoothstep(-0.95 + 0.3 * n, -0.15, vQ.y) * (1.0 - smoothstep(0.05, 0.8 + 0.15 * n, vQ.y));
+          else if (vK.w >= 2.0) a *= smoothstep(-0.38 + 0.15 * n, 0.22, vQ.y);
           if (a < 0.004) discard;
           // Shaded as a ball: its normal from where on the disc, into the world.
           // (uFlat: the normal bent toward the lens — a heap shaded as a whole; each ball's own rim went dark, ringing it.)
@@ -94,7 +95,7 @@ export class Puffs {
           // A flash (lightning) lighting the nearby ones from inside.
           col += vec3(0.85, 0.88, 1.0) * uPuffFlash.w * 2.0 * exp(-distance(vW, uPuffFlash.xyz) / uPuffFlashR) * (0.4 + 0.6 * n);
           vec3 fc = mix(col, vFA * col + vFB, uFog);
-          fc = mix(fc, uEvFog.rgb, vEvF * uEvPF * (1.0 - 0.65 * smoothstep(1.2, 4.0, dot(col, vec3(0.3, 0.59, 0.11)))));
+          fc = mix(fc, uEvFog.rgb, vEvF * uEvPF * (1.0 - 0.65 * smoothstep(1.2, 4.0, dot(col, vec3(0.3, 0.59, 0.11)))) * (1.0 - 0.55 * clamp(vK.z, 0.0, 1.0)));
           gl_FragColor = vec4(fc, a);
         }` })
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
