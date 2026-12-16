@@ -920,11 +920,13 @@ export class WorldEvents {
         const dcb = Math.hypot(b.x - c.cam.x, b.z - c.cam.z), nearH = (0.68 + 0.32 * THREE.MathUtils.smoothstep(dcb, 500, 2200)) * (1 - 0.24 * THREE.MathUtils.smoothstep(dcb, 3500, 9000))
         const wc = (t < 1.2 ? 1.9 : Math.max(0, 1.9 - (t - 1.2) / 0.75)) * nearH, warm = Math.max(0.09, i ? Math.min(wc, 1.22) : wc), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
         // (Lobes of all sizes: even ones read as round balls — "cotton wool", both critics.)
-        const yr = y + (i ? -0.18 * size * ring : 0.22 * size * ring), sz = size * (i ? (1 - 0.3 * ring) * (0.5 + 1.1 * ((i * 0.61 + b.seed * 3.1) % 1)) : 1 + 0.1 * ring)
+        // (Its lobes no darker than its core and none small: darker ones at 0.88× read as eyes in a face on a far cap, small
+        //  ones as a stack of clean discs on a near one — the art critic, round 27.)
+        const yr = y + (i ? -0.18 * size * ring : 0.22 * size * ring), sz = size * (i ? (1 - 0.3 * ring) * (0.75 + 0.8 * ((i * 0.61 + b.seed * 3.1) % 1)) : 1 + 0.1 * ring)
         // (Leaning off on the wind as it climbs.)
         const dw = Math.max(0, t - 2) * 2.4
         const sunk = yr - sz * 0.45 < b.y ? 2 : 0
-        this.puffs.add(b.x + Math.cos(a) * rr + this.mWind.x * dw, yr, b.z + Math.sin(a) * rr + this.mWind.y * dw, sz, al, (0.5 + 0.45 * Math.min(1, t / 3)) * (i ? 1 - 0.12 * ring : 1 + 0.12 * ring), warm, sunk + (b.seed + i * 0.17) % 1)
+        this.puffs.add(b.x + Math.cos(a) * rr + this.mWind.x * dw, yr, b.z + Math.sin(a) * rr + this.mWind.y * dw, sz, al, (0.5 + 0.45 * Math.min(1, t / 3)) * (1 + 0.12 * ring), warm, sunk + (b.seed + i * 0.17) % 1)
       }
       // Small billows boiling on the cooling ball's outline (a smooth heart-shaped pillow — the art critic).
       if (t > 0.9 && t < 6) { const ry = b.y + 60 * S + Math.min(t, 6) * 70 * S, rb = (80 + 190 * Math.min(1, t / 2.5)) * S, ab = Math.min(1, (t - 0.9) / 0.6) * Math.min(1, (6 - t) / 1.5) * 0.85, nb = lite ? 4 : 8
