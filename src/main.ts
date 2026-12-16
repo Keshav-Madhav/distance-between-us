@@ -1776,7 +1776,9 @@ const camPrev = new THREE.Vector3(), camVel = new THREE.Vector3()
 // Under an event's thunderstorm in the other worlds: the same rain at the lens (drawn only under it; streaks grow in
 // as you fly in and thin out as the storm passes).
 const evRain = rain ? null : new Rain(scene, 1000)
-if (evRain) { evRain.mesh.layers.set(7); camera.layers.enable(7); evRain.mesh.visible = false; evRain.setLen(9, 0.04); evRain.setBeam(0) }
+// (Short streaks, as FLASH FLOOD's: stretched long by your speed they fanned out from the screen's middle — "warp-speed
+//  lines", the critics; the event's own falling lines carry the rain now.)
+if (evRain) { evRain.mesh.layers.set(7); camera.layers.enable(7); evRain.mesh.visible = false; evRain.setLen(2.5, 0.012); evRain.setBeam(0) }
 const evRainFlash = evRain?.ownFlash()
 sound.prepare() // (its generated buffers built in a worker now, not when it starts: src/audiogen.ts)
 bootMark('sound')
@@ -2876,7 +2878,9 @@ function eventLight(): void {
   // (The sun's colour and the light off the ground take its tint too: with the sky's alone the hull still read cool
   //  lavender in the ochre dust — the art critic.)
   // (A strike's flash on the craft too — 'the hills, trees and craft barely change', a first viewer.)
-  if (active) { const kk = evDbg.k ?? L.k; world.sunLight.intensity *= L.sun * (1 + 2.5 * L.flash); world.hemi.color.lerp(evHemiC.setRGB(L.r, L.g, L.b), kk); world.sunLight.color.lerp(evHemiC, kk * 0.6); world.hemi.groundColor.lerp(evHemiC, kk) }
+  // (Mostly through the sky light — the whole upper hull — and a little sun: the sun alone lit one white glint at the
+  //  tail, read as engine glow — the art critic.)
+  if (active) { const kk = evDbg.k ?? L.k; world.sunLight.intensity *= L.sun * (1 + 0.7 * L.flash); world.hemi.color.lerp(evHemiC.setRGB(L.r, L.g, L.b), kk); world.sunLight.color.lerp(evHemiC, kk * 0.6); world.hemi.groundColor.lerp(evHemiC, kk); if (L.flash > 0.001) world.hemi.color.multiplyScalar(1 + 2.6 * L.flash) }
   evLightOn = active
 }
 /** An event's hold on your craft this frame (wevents.push): its wind, buffeting and drag — on the ground through the craft's
@@ -9790,7 +9794,7 @@ function frame(now: number): void {
     const ek = wevents.kind === 'lightning' && mode === 'free' && !IN_SYSTEM ? (1 - THREE.MathUtils.smoothstep(wevents.edgeDist(camera.position.x, camera.position.z), 0, 1500)) * Math.min(1, wevents.age / 12, (wevents.dur - wevents.age) / 12) : 0
     evRain.mesh.visible = ek > 0.01
     if (evRain.mesh.visible) {
-      evRain.setCount(Math.round((tier === 'low' ? 400 : tier === 'medium' ? 700 : 1000) * ek)); evRain.setBase(0.03 * ek)
+      evRain.setCount(Math.round((tier === 'low' ? 220 : tier === 'medium' ? 380 : 520) * ek)); evRain.setBase(0.03 * ek)
       camVel.copy(camera.position).sub(camPrev).divideScalar(Math.max(1e-3, realDt)); if (camVel.lengthSq() > 5000 * 5000) camVel.set(0, 0, 0)
       evRain.update(camera.position, camVel, time)
       // (Each strike lights the whole downpour at once, as THUNDERHEAD's do.)
