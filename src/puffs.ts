@@ -69,6 +69,8 @@ export class Puffs {
           if (vK.z > -0.5) a *= smoothstep(uFloor - 80.0, uFloor + 260.0, vWp.y + (n - 0.5) * 600.0);
           // (seed ≥ 2: one sunk in the ground — its lower part faded, so the terrain doesn't cut it in a hard flat line.)
           if (vK.w >= 2.0) a *= smoothstep(-0.95 + 0.3 * n, -0.15, vQ.y);
+          // (≥ 4: soft at the top too — a band of low dust, not a row of domes.)
+          if (vK.w >= 4.0) a *= 1.0 - smoothstep(0.05, 0.8 + 0.15 * n, vQ.y);
           if (a < 0.004) discard;
           // Shaded as a ball: its normal from where on the disc, into the world.
           vec3 nv = vec3(vQ, sqrt(max(0.0, 1.0 - r2)));
@@ -78,7 +80,9 @@ export class Puffs {
           // A brighter rim where the sun grazes its edge.
           col += uLit * vK.y * 0.35 * pow(r, 4.0) * smoothstep(0.55, 0.95, lit);
           // A glow from below (fire, lava): on the undersides.
-          col += uWarm * max(vK.z, 0.0) * (0.55 + 0.45 * n) * clamp(0.6 - ny * 0.6, 0.0, 1.0);
+          // (Past 1 the fire fills the whole ball, its heart white-hot: lit only beneath, a fireball read pale peach.)
+          col += uWarm * max(vK.z, 0.0) * (0.55 + 0.45 * n) * mix(clamp(0.6 - ny * 0.6, 0.0, 1.0), 1.0, clamp(vK.z - 1.0, 0.0, 1.0));
+          col += vec3(1.0, 0.86, 0.6) * max(vK.z - 1.4, 0.0) * 3.0 * (1.0 - r);
           // A flash (lightning) lighting the nearby ones from inside.
           col += vec3(0.85, 0.88, 1.0) * uPuffFlash.w * 2.0 * exp(-distance(vW, uPuffFlash.xyz) / 3500.0) * (0.4 + 0.6 * n);
           gl_FragColor = vec4(mix(col, vFA * col + vFB, uFog), a);

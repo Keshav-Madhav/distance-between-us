@@ -2844,6 +2844,7 @@ let evLightOn = false
 /** The events' own update, ms per frame (the last 120 frames) — the evCpu test hook. */
 const evMs: number[] = []
 const evHemiC = new THREE.Color()
+let evSunC0: THREE.Color | null = null, evGndC0: THREE.Color | null = null
 /** The craft's materials' own sky reflection (each its envMapIntensity), as built — dimmed with an event's light. */
 const evEnvBase = new Map<THREE.Material, number>()
 function craftEnvK(k: number): void {
@@ -2868,7 +2869,11 @@ function eventLight(): void {
   const own = BLACKI || !!groveShafts || CFOREST
   if (!own) world.sunLight.intensity = sunBase
   if (!BLACKI) world.hemi.color.copy(hemiBase)
-  if (active) { world.sunLight.intensity *= L.sun; world.hemi.color.lerp(evHemiC.setRGB(L.r, L.g, L.b), L.k) }
+  if (!evSunC0) { evSunC0 = world.sunLight.color.clone(); evGndC0 = world.hemi.groundColor.clone() }
+  world.sunLight.color.copy(evSunC0); world.hemi.groundColor.copy(evGndC0!)
+  // (The sun's colour and the light off the ground take its tint too: with the sky's alone the hull still read cool
+  //  lavender in the ochre dust — the art critic.)
+  if (active) { world.sunLight.intensity *= L.sun; world.hemi.color.lerp(evHemiC.setRGB(L.r, L.g, L.b), L.k); world.sunLight.color.lerp(evHemiC, L.k * 0.6); world.hemi.groundColor.lerp(evHemiC, L.k) }
   evLightOn = active
 }
 /** An event's hold on your craft this frame (wevents.push): its wind, buffeting and drag — on the ground through the craft's
