@@ -2410,8 +2410,10 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     float rim = smoothstep(0.95, 1.05, q) * (1.0 - smoothstep(1.05, 1.3, q)) * big;
     float rr2 = sin(ang * 19.0 + S.x * 0.007) * sin(ang * 7.0 - S.y * 0.005) * 0.5 + 0.5, rl = sin(ang * 13.0 + S.y * 0.003) * 0.5 + 0.5, mot = sin(ang * 31.0 + dd * 0.06) * 0.5 + 0.5;
     float rays = smoothstep(0.5, 0.95, rr2) * smoothstep(0.95, 1.2, q) * (1.0 - smoothstep(1.2, 1.3 + 1.1 * rl, q)) * (0.6 + 0.4 * mot) * big;
-    col *= (1.0 - 0.82 * w1 * core) * (1.0 + 0.18 * w1 * rim) * (1.0 - 0.42 * w1 * rays);
-    col += vec3(1.0, 0.5, 0.16) * hot * hk * 2.4 * (1.0 - smoothstep(0.0, 0.8, q));
+    // (And a small darker crisp centre — from 900 m the graded mark alone read as a soft smudge.)
+    float pit = 1.0 - smoothstep(0.22, 0.36, q);
+    col *= (1.0 - 0.82 * w1 * core) * (1.0 - 0.55 * w1 * pit) * (1.0 + 0.18 * w1 * rim) * (1.0 - 0.42 * w1 * rays);
+    col += vec3(1.0, 0.42, 0.1) * hot * hk * 2.2 * (1.0 - smoothstep(0.0, 0.8, q));
   }
   // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
   if (uEvShade.w > 0.0 && wpos.y < uEvBase) col *= 1.0 - uEvShade.w * (1.0 - smoothstep(uEvShade.z * 0.55, uEvShade.z, length(wpos.xz - uEvShade.xy)));

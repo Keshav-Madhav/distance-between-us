@@ -14,6 +14,8 @@ export interface PuffLook {
   soft: number; contrast: number
   /** Where it's cut flat beneath (a storm's base), or none; how far out it starts fading as the lens nears (× its size). */
   floor?: number; near?: number
+  /** 0 each puff shaded as a ball, toward 1 a heap shaded as a whole. */
+  flat?: number
 }
 
 export class Puffs {
@@ -22,14 +24,14 @@ export class Puffs {
   // CPU side, before sorting: x y z size | alpha shade warm seed
   private P: Float32Array; private K: Float32Array; private n = 0
   private order: number[] = []; private dist: Float32Array
-  readonly u: { uDark: { value: THREE.Color }; uLit: { value: THREE.Color }; uWarm: { value: THREE.Color }; uPuffFlash: { value: THREE.Vector4 }; uPuffFlashR: { value: number }; uT: { value: number }; uFog: { value: number }; uSoft: { value: number }; uCon: { value: number }; uFloor: { value: number }; uNear: { value: number } }
+  readonly u: { uDark: { value: THREE.Color }; uLit: { value: THREE.Color }; uWarm: { value: THREE.Color }; uPuffFlash: { value: THREE.Vector4 }; uPuffFlashR: { value: number }; uFlat: { value: number }; uT: { value: number }; uFog: { value: number }; uSoft: { value: number }; uCon: { value: number }; uFloor: { value: number }; uNear: { value: number } }
   constructor(private max: number) {
     const g = new THREE.InstancedBufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
     this.A = new Float32Array(max * 4); this.B = new Float32Array(max * 4); this.P = new Float32Array(max * 4); this.K = new Float32Array(max * 4); this.dist = new Float32Array(max)
     this.aa = new THREE.InstancedBufferAttribute(this.A, 4).setUsage(THREE.DynamicDrawUsage); this.ba = new THREE.InstancedBufferAttribute(this.B, 4).setUsage(THREE.DynamicDrawUsage)
     g.setAttribute('aP', this.aa); g.setAttribute('aK', this.ba)
-    this.u = { uDark: { value: new THREE.Color() }, uLit: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uPuffFlash: { value: new THREE.Vector4(0, -1e9, 0, 0) }, uPuffFlashR: { value: 3500 }, uT: { value: 0 }, uFog: { value: 0.4 }, uSoft: { value: 0.5 }, uCon: { value: 0.5 }, uFloor: { value: -1e9 }, uNear: { value: 1 } }
+    this.u = { uDark: { value: new THREE.Color() }, uLit: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uPuffFlash: { value: new THREE.Vector4(0, -1e9, 0, 0) }, uPuffFlashR: { value: 3500 }, uFlat: { value: 0 }, uT: { value: 0 }, uFog: { value: 0.4 }, uSoft: { value: 0.5 }, uCon: { value: 0.5 }, uFloor: { value: -1e9 }, uNear: { value: 1 } }
     // (Perf, 2026-12-15: the world's fog per puff, not per pixel — applyFog is affine in the colour (col·A + B), so two
     //  calls at a corner give it exactly; and one lookup of the baked fbm texture for the noise, not 12 hashes. Both ran
     //  on every pixel of every overlapping puff.)
@@ -51,7 +53,7 @@ export class Puffs {
           vSunV = vec3(dot(cr, uSun), dot(cu, uSun), dot(cf, uSun)); vUpV = vec3(cr.y, cu.y, cf.y);
           mv.xy += position.xy * aP.w; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uDark, uLit, uWarm, uSun; uniform vec4 uPuffFlash; uniform float uPuffFlashR, uT, uFog, uSoft, uCon, uFloor; uniform sampler2D tNoise;
+        uniform vec3 uDark, uLit, uWarm, uSun; uniform vec4 uPuffFlash; uniform float uPuffFlashR, uFlat, uT, uFog, uSoft, uCon, uFloor; uniform sampler2D tNoise;
         varying vec2 vQ; varying vec4 vK; varying vec3 vW; varying vec3 vWp; varying float vNear; varying vec3 vFA; varying vec3 vFB;
         varying vec3 vSunV; varying vec3 vUpV;
         void main(){
@@ -73,7 +75,8 @@ export class Puffs {
           if (vK.w >= 4.0) a *= 1.0 - smoothstep(0.05, 0.8 + 0.15 * n, vQ.y);
           if (a < 0.004) discard;
           // Shaded as a ball: its normal from where on the disc, into the world.
-          vec3 nv = vec3(vQ, sqrt(max(0.0, 1.0 - r2)));
+          // (uFlat: the normal bent toward the lens — a heap shaded as a whole; each ball's own rim went dark, ringing it.)
+          vec3 nv = normalize(vec3(vQ * (1.0 - 0.65 * uFlat), sqrt(max(0.0, 1.0 - r2)) + 0.8 * uFlat));
           float lit = clamp(dot(nv, vSunV) * 0.6 + 0.4, 0.0, 1.0), ny = dot(nv, vUpV);
           float lk = mix(smoothstep(0.2, 0.75, lit), lit * lit, uCon);
           vec3 col = mix(uDark, uLit, lk) * vK.y * (0.82 + 0.36 * n);
@@ -89,7 +92,7 @@ export class Puffs {
         }` })
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
   }
-  look(l: PuffLook): void { this.u.uDark.value.copy(l.dark); this.u.uLit.value.copy(l.lit); this.u.uWarm.value.copy(l.warm); this.u.uFog.value = l.fog; this.u.uSoft.value = l.soft; this.u.uCon.value = l.contrast; this.u.uFloor.value = l.floor ?? -1e9; this.u.uNear.value = l.near ?? 1 }
+  look(l: PuffLook): void { this.u.uFlat.value = l.flat ?? 0; this.u.uDark.value.copy(l.dark); this.u.uLit.value.copy(l.lit); this.u.uWarm.value.copy(l.warm); this.u.uFog.value = l.fog; this.u.uSoft.value = l.soft; this.u.uCon.value = l.contrast; this.u.uFloor.value = l.floor ?? -1e9; this.u.uNear.value = l.near ?? 1 }
   begin(): void { this.n = 0 }
   add(x: number, y: number, z: number, size: number, alpha: number, shade = 1, warm = 0, seed = 0): void {
     if (this.n >= this.max || alpha <= 0.003) return

@@ -417,10 +417,10 @@ export class WorldEvents {
   private readonly scorch: { x: number; y: number; z: number; r: number; w: number }[] = []
   // (Only within ~12 km of the lens, and when full the farthest goes: a shower landing 25–31 km off filled all eight and
   //  pushed out the one you'd watched land 1.6 km ahead.)
-  private scorchAt(x: number, y: number, z: number, r: number, c: EventCtx): void {
+  private scorchAt(x: number, y: number, z: number, r: number, c: EventCtx, w0 = 1.6): void {
     const dc = Math.hypot(x - c.cam.x, z - c.cam.z); if (dc > 12000) return
     if (this.scorch.length >= 8) { let wk = 0, wd = -1; for (let i = 0; i < this.scorch.length; i++) { const q = this.scorch[i], d = Math.hypot(q.x - c.cam.x, q.z - c.cam.z); if (d > wd) { wd = d; wk = i } } if (wd < dc) return; this.scorch.splice(wk, 1) }
-    this.scorch.push({ x, y, z, r, w: 1.6 })
+    this.scorch.push({ x, y, z, r, w: w0 })
   }
   /** Off free roam: no marks left on the land (their places are free roam's — a race's course could run over them). */
   clearScorch(): void { if (this.scorch.length) { this.scorch.length = 0; EV_U.uScorchN.value = 0 } }
@@ -533,7 +533,7 @@ export class WorldEvents {
       // (A deep orange, not the pale yellow it burnt out to at first: a balloon of light, not fire.)
       // (A brighter sunlit side and a harder turn into shadow: the column read flat clay-grey.)
       // (Warm greys, softer edges: uniform light grey on the red desert read as cotton — the art critic.)
-      this.puffs.look({ dark: new THREE.Color(0.05, 0.038, 0.03), lit: new THREE.Color(0.56, 0.47, 0.39), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.22, soft: 0.82, contrast: 0.2 })
+      this.puffs.look({ dark: new THREE.Color(0.05, 0.038, 0.03), lit: new THREE.Color(0.56, 0.47, 0.39), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.22, soft: 0.82, contrast: 0.3, flat: 0.6 })
       this.blasts.length = 0
     }
     // (LOW: 3 curtains of the 5 — big additive sheets across the sky.)
@@ -569,7 +569,8 @@ export class WorldEvents {
     //  flickering. In the dust stronger, lighting the wall round it: "lights none of the dust", a first viewer.)
     // (A patch ~650 m round it in the dust — reaching 3.5 km it turned the whole wall pale cream, "fair-weather cumulus",
     //  the art critic.)
-    this.puffs.u.uPuffFlash.value.set(x, top - 600, z, dust ? 1.4 : 0.55); this.puffs.u.uPuffFlashR.value = dust ? 650 : 3500
+    // (In the ash a local flash ~1.2 km round it, stronger than the old plume-wide one that read as flicker.)
+    this.puffs.u.uPuffFlash.value.set(x, (top + gy) * 0.5, z, dust ? 1.5 : 1.0); this.puffs.u.uPuffFlashR.value = dust ? 1000 : 1200
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500, x, z)
   }
   private bolts2(dt: number, c: EventCtx): void {
@@ -583,14 +584,15 @@ export class WorldEvents {
       // (In the dust: drawn before its puffs, so the wall hides it where it's inside, faded by distance through the dust and
       //  in at its top — crisp and unfogged at 7 km, cut flat at the top, it "hung in front of the dust wall", the art
       //  critic. In the ash: after the puffs, as before.)
-      const RB = b.dust ? this.bright : this.boltR, fd = b.dust ? Math.exp(-Math.hypot(b.pts[27] - c.cam.x, b.pts[29] - c.cam.z) / 5000) : 1
+      // (In the ash veiled by distance too: crisp and full-contrast at 700 m it read as drawn on top — the art critic.)
+      const RB = b.dust ? this.bright : this.boltR, fd = Math.exp(-Math.hypot(b.pts[27] - c.cam.x, b.pts[29] - c.cam.z) / (b.dust ? 5000 : 2600))
       // (Tapered toward its foot, the glow narrower, the branches drawn too.)
       RB.strip(19, c.cam, b.pts, (q, d) => Math.max(1.2, d * 0.0055) * (1 - 0.45 * q / 18), (q, o) => { const tk = fd * Math.min(1, q / 4); o[0] = 3.6 * tk; o[1] = 3.3 * tk; o[2] = 4.3 * tk; o[3] = fl * tk })
       RB.strip(19, c.cam, b.pts, (q, d) => Math.max(4, d * 0.028) * (1 - 0.4 * q / 18), (q, o) => { const tk = fd * Math.min(1, q / 4); o[0] = 0.85 * tk; o[1] = 0.68 * tk; o[2] = 1.35 * tk; o[3] = fl * 0.6 * tk })
       RB.strip(7, c.cam, b.fork, (q, d) => Math.max(0.8, d * 0.0038) * (1 - q / 9), (_q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd })
       RB.strip(7, c.cam, b.fork2, (q, d) => Math.max(0.7, d * 0.0032) * (1 - q / 9), (_q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd })
       // (A glow at its middle and a flash on the ash round it.)
-      { const mx = b.pts[27], my = b.pts[28], mz = b.pts[29], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(150, dd * 0.06), 0.9, 0.8, 1.4, fl * 0.6) }
+      { const mx = b.pts[27], my = b.pts[28], mz = b.pts[29], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(500, dd * 0.12), 0.7, 0.62, 1.1, fl * 0.75) }
     }
   }
 
@@ -868,7 +870,7 @@ export class WorldEvents {
       }
       // Small billows boiling on the cooling ball's outline (a smooth heart-shaped pillow — the art critic).
       if (t > 0.9 && t < 6) { const ry = b.y + 60 * S + Math.min(t, 6) * 70 * S, rb = (80 + 190 * Math.min(1, t / 2.5)) * S, ab = Math.min(1, (t - 0.9) / 0.6) * Math.min(1, (6 - t) / 1.5) * 0.85, nb = lite ? 4 : 8
-        for (let i = 0; i < nb; i++) { const th = i * 2.4 + b.seed * 9 + t * 0.15, ph = (i * 0.37 + b.seed) % 1 * 2.2 - 0.6, sr = rb * (0.85 + 0.15 * Math.sin(t * 1.3 + i)); this.puffs.add(b.x + Math.cos(th) * Math.cos(ph) * sr, ry + Math.sin(ph) * sr, b.z + Math.sin(th) * Math.cos(ph) * sr, rb * (0.32 + 0.22 * ((i * 0.53 + b.seed * 2) % 1)), ab, 0.55 + 0.4 * Math.min(1, t / 3), Math.max(0.07, 1.05 - (t - 1.5) / 0.9), (b.seed + i * 0.29) % 1) } }
+        for (let i = 0; i < nb; i++) { const th = i * 2.4 + b.seed * 9 + t * 0.15, ph = (i * 0.37 + b.seed) % 1 * 2.2 - 0.6, sr = rb * (0.85 + 0.15 * Math.sin(t * 1.3 + i)), by = ry + Math.sin(ph) * sr, bs = rb * (0.32 + 0.22 * ((i * 0.53 + b.seed * 2) % 1)); this.puffs.add(b.x + Math.cos(th) * Math.cos(ph) * sr, by, b.z + Math.sin(th) * Math.cos(ph) * sr, bs, ab, 0.55 + 0.4 * Math.min(1, t / 3), Math.max(0.07, 1.05 - (t - 1.5) / 0.9), (by - bs * 0.45 < b.y ? 2 : 0) + (b.seed + i * 0.29) % 1) } }
       // The dust left lying round its foot once the surge has passed: low, sunk, fading in.
       if (t > 3) { const nb = lite ? 3 : 5, ab = Math.min(1, (t - 3) / 2) * Math.min(1, (26 - t) / 10) * 0.7
         for (let i = 0; i < nb; i++) { const a = i * 2.513 + b.seed * 4, rb = (160 + 60 * i) * S, x = b.x + Math.cos(a) * rb, z = b.z + Math.sin(a) * rb, sb = (230 + 40 * i + 6 * t) * S; this.puffs.add(x, c.ground(x, z) + sb * 0.25, z, sb, ab, 0.75, 0, 2 + ((b.seed + i * 0.23) % 1)) } }
@@ -919,15 +921,14 @@ export class WorldEvents {
           //  of dark spikes round the ball.)
           const vx = b.deb[q * 4], vy = b.deb[q * 4 + 1], vz = b.deb[q * 4 + 2], hx = b.x + vx * t, hz = b.z + vz * t, hy = b.y + 20 + vy * t - 95 * t * t
           if (hy < c.ground(hx, hz)) continue
-          const cool = Math.max(0, 1 - t / 3.2)
+          const cool = Math.max(0, 1 - t / 3.2), dr = Math.hypot(hx - c.cam.x, hy - c.cam.y, hz - c.cam.z)
           const inBall = Math.hypot(hx - b.x, hy - (b.y + 60 * S + Math.min(t, 6) * 70 * S), hz - b.z) < (80 + 190 * Math.min(1, t / 2.5)) * S * 1.15
           // (Sized by its own distance and faded near the lens: by the blast's, one flying past the lens drew a 7 m
           //  white-hot sprite over the craft — "a near landing turns the craft into a white silhouette".)
-          const dr = Math.hypot(hx - c.cam.x, hy - c.cam.y, hz - c.cam.z)
           if (!inBall) this.glows.add(hx, hy, hz, Math.max(1.5, dr * 0.0035) * S, 3.6 * cool, 1.4 * cool, 0.35 * cool, cool * THREE.MathUtils.smoothstep(dr, 25, 90))
           // (No smoke while it's still in the fireball: dark trails across the hot core read as a dark asterisk in it.)
           const rf = (80 + 190 * Math.min(1, t / 2.5)) * S * 1.15, fcy = b.y + 60 * S + Math.min(t, 6) * 70 * S
-          if (emit && Math.hypot(hx - b.x, hy - fcy, hz - b.z) > rf) { const e = resetE(); e.x = hx; e.y = hy; e.z = hz; e.vx = vx * 0.05; e.vy = 6; e.vz = vz * 0.05; e.life = 0.6 + Math.random() * 0.5; e.size0 = 20 * S; e.size1 = 150 * S; e.r = 0.2; e.g = 0.17; e.b = 0.14; e.a = 0.22; e.drag = 1.5; e.grav = -3; this.fx.smoke.emit(e) }
+          if (emit && dr > 250 && Math.hypot(hx - b.x, hy - fcy, hz - b.z) > rf) { const e = resetE(); e.x = hx; e.y = hy; e.z = hz; e.vx = vx * 0.05; e.vy = 6; e.vz = vz * 0.05; e.life = 0.6 + Math.random() * 0.5; e.size0 = 20 * S; e.size1 = 150 * S; e.r = 0.2; e.g = 0.17; e.b = 0.14; e.a = 0.22; e.drag = 1.5; e.grav = -3; this.fx.smoke.emit(e) }
         }
       }
     }
@@ -1055,7 +1056,8 @@ export class WorldEvents {
       //  glow: at 45 m a close one was a straight pillar of light — the art critic.)
       // (Its width dims with it: at full width and low brightness a fading stroke drew as grey scratches.)
       this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(1.2, d * 0.0062) * (0.35 + 0.65 * fl), (_q, o) => { o[0] = 3.4; o[1] = 3.6; o[2] = 4.4; o[3] = fl })
-      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.04), (_q, o) => { o[0] = 0.7; o[1] = 0.8; o[2] = 1.35; o[3] = fl * 0.75 })
+      // (The wide glow fading out over the stroke's last stretch: cut by a ridge it ended in a hard edge.)
+      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = 1 - THREE.MathUtils.smoothstep(q, 12, 18); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })
       // (Thicker, with a thin glow: a 1-px straight wire before — the art critic.)
       this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(0.9, d * 0.0048) * (1 - q / 9), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl * 0.9 })
       this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(3, d * 0.02) * (1 - q / 9), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
@@ -1086,13 +1088,14 @@ export class WorldEvents {
     fx = pts[f1 * 3]; fy = pts[f1 * 3 + 1]; fz = pts[f1 * 3 + 2]
     // (Jagged and short — a long thin dead-straight wire before.)
     for (let k = 0; k < 7; k++) { fork2.set([fx, fy, fz], k * 3); const kk = k % 2 ? -1 : 1, jg = 60 + Math.random() * 110; fx += Math.cos(fa2) * 40 + kk * jg * Math.sin(fa2); fz += Math.sin(fa2) * 40 - kk * jg * Math.cos(fa2); fy -= 50 + Math.random() * 60 }
-    this.bolts.push({ pts, fork, fork2, t: 0.55 }); this.logImp(1, x, z); this.scorchAt(x, gy, z, 32, c)
+    this.bolts.push({ pts, fork, fork2, t: 0.55 }); this.logImp(1, x, z); this.scorchAt(x, gy, z, 32, c, 1.1)
     this.puffs.u.uPuffFlash.value.set(x, top + 400, z, 1.4); this.puffs.u.uPuffFlashR.value = 3500
     // Where it lands: a burst of light and an afterglow, the thunder after it.
     // (Small and on the ground: big round bursts read as "white orbs floating in mid-air" — the art critic.)
     const e = resetE(); e.x = x; e.y = gy + 3; e.z = z; e.life = 0.25; e.size0 = 18; e.size1 = 45; e.r = 5; e.g = 5.5; e.b = 7.5; e.a = 1; this.fx.glow.emit(e, true)
     // (Small and brief: a big lasting one read as a round soft disc on the ground.)
-    this.after.push({ x, y: gy + 6, z, s: Math.max(20, Math.hypot(x - c.cam.x, z - c.cam.z) * 0.005), t: 0.4 })
+    // (No lingering glow sprite at the foot: it hung as a stray orb beside the contact — the art critic. The burst, the
+    //  scorch's brief heat and the land's flash mark it.)
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500, x, z)
     if (d < 1800) c.jolt(0.35 * (1 - d / 1800))
     c.impact(x, z)
@@ -1257,7 +1260,7 @@ export class WorldEvents {
       if (b.p.y <= g + 3) {
         if (b.v.y < -1) b.p.addScaledVector(b.v, Math.min(dt, (b.p.y - g - 3) / b.v.y))
         if (d < 6000) this.bw.blast(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
-        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z); this.logImp(2, b.p.x, b.p.z); this.scorchAt(b.p.x, g, b.p.z, 90, c)
+        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z); this.logImp(2, b.p.x, b.p.z); this.scorchAt(b.p.x, g, b.p.z, 90, c, 1.35)
         this.shock(b.p.x, b.p.z, 500, 90, c)
         if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
         this.bombs.splice(k, 1)
