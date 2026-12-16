@@ -131,6 +131,8 @@ export class Player {
   /** FLASH FLOOD: how deep the floodwater under you is (m; terrain.ts floodDepth). */
   water = 0
   wake = 0
+  /** An event's wind on you (FREE ROAM, set each frame by main.ts): a push (m/s², world x/z), buffeting (0–1), drag (/s). */
+  extAx = 0; extAz = 0; extTurb = 0; extDrag = 0
   /** A mountain course (CourseDef.mountain): the slope's pull along the ground (m/s² per unit grade — downhill
    *  you gain, uphill you pay), and a steep face drops you off its edge (as FREE ROAM's cliffs) instead of riding
    *  down it. */
@@ -430,9 +432,15 @@ export class Player {
       const fast = THREE.MathUtils.clamp((m - 2) / 4, 0, 1)
       const n1 = Math.sin(this.windT * 0.83 + this.windPh) * 0.55 + Math.sin(this.windT * 2.1 + this.windPh * 2) * 0.3 + Math.sin(this.windT * 4.7 + this.windPh * 3) * 0.15
       const n2 = Math.sin(this.windT * 1.37 + this.windPh * 5) * 0.6 + Math.sin(this.windT * 3.3 + this.windPh) * 0.4
-      const rough = this.wake > 0 ? Math.sin(this.windT * 23 + this.windPh) * 0.6 + Math.sin(this.windT * 37) * 0.4 : 0
-      this.side += (n1 * H.gust * fast + rough * 140 * this.wake) * dt * (this.airborne ? 1.5 : 1)
-      const gustYaw = (n2 * H.gustYaw * fast + rough * 0.9 * this.wake) * (this.airborne ? 1.5 : 1)
+      const wk = Math.max(this.wake, this.extTurb)
+      const rough = wk > 0 ? Math.sin(this.windT * 23 + this.windPh) * 0.6 + Math.sin(this.windT * 37) * 0.4 : 0
+      this.side += (n1 * H.gust * fast + rough * 140 * wk) * dt * (this.airborne ? 1.5 : 1)
+      const gustYaw = (n2 * H.gustYaw * fast + rough * 0.9 * wk) * (this.airborne ? 1.5 : 1)
+      // An event's wind: across you it drifts you, along you it slows or speeds you; the dust drags.
+      if (this.extAx || this.extAz || this.extDrag) {
+        this.side += (this.extAx * this.right.x + this.extAz * this.right.z) * dt
+        this.speed = Math.max(0, this.speed + (this.extAx * this.fwd.x + this.extAz * this.fwd.z) * dt - this.speed * this.extDrag * dt)
+      }
       // Track the asked-for rate (yawDamp: ~0.2 s to settle; in the air, slower).
       // (Unwinding — asking for less turn than there is — goes faster than winding up: the turn stops
       //  where you let go.)

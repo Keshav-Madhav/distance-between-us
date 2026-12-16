@@ -2837,6 +2837,25 @@ function pilotsDodge(x: number, z: number): void {
     if (s.sayT <= 0) { const L = ['WHOA!', 'CLOSE ONE', 'INCOMING!', 'MISSED ME']; s.say = L[Math.floor(Math.random() * L.length)]; s.sayT = 2.5 }
   }
 }
+/** An event's hold on your craft this frame (wevents.push): its wind, buffeting and drag — on the ground through the craft's
+ *  own physics (Player.ext*), in the air on its velocity — and a blast's kick once. (They were scenery: "a video playing,
+ *  not a thing", the user.) */
+function eventPush(dt: number): void {
+  const P = wevents.push
+  if (freeAir) {
+    const v = flight.vel
+    // (The flight keeps its own speed and bends its travel toward the nose: a push across you is a drift that the craft
+    //  works back from; along you and the drag act on its speed.)
+    if (P.ax || P.az || P.drag) { v.x += P.ax * dt; v.z += P.az * dt; flight.speed = Math.max(0, flight.speed + (P.ax * flight.fwd.x + P.az * flight.fwd.z) * dt - flight.speed * P.drag * dt) }
+    // (Buffeting in the air: the nose and the craft knocked about — a shake and a jitter in its course.)
+    if (P.turb > 0.02) { const tt = performance.now() / 1000, j = P.turb * 70 * dt; v.x += (Math.sin(tt * 23.1) + Math.sin(tt * 37.7) * 0.6) * j; v.y += Math.sin(tt * 29.3) * j * 0.6; v.z += (Math.cos(tt * 19.7) + Math.sin(tt * 41.3) * 0.6) * j; if (Math.random() < dt * 6) shake(0.05 + 0.12 * P.turb) }
+    if (P.kx || P.kz) { v.x += P.kx; v.z += P.kz; v.y += Math.hypot(P.kx, P.kz) * 0.25 }
+  } else {
+    player.extAx = P.ax; player.extAz = P.az; player.extTurb = P.turb; player.extDrag = P.drag
+    if (P.kx || P.kz) player.setHorizontal(player.vel.x + P.kx, player.vel.z + P.kz)
+  }
+  P.kx = 0; P.kz = 0
+}
 /** The stereo pan of a world point (x, z) from the camera: −1 left … 1 right (thunder and blasts heard from where they are). */
 const evPanDir = new THREE.Vector3()
 function evPan(x: number, z: number): number { camera.getWorldDirection(evPanDir); const rx = x - camera.position.x, rz = z - camera.position.z, rl = Math.hypot(rx, rz) || 1; return Math.max(-1, Math.min(1, (rx * -evPanDir.z + rz * evPanDir.x) / rl)) }
@@ -2855,7 +2874,7 @@ const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.V
   amb: (r: number, h: number) => { sound.eventAmb(r, h); sound.dust(wevents.inDust) }, whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
-  if (!on) { if (wevents.kind) wevents.stop(); sound.shimmer(0); eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
+  if (!on) { if (wevents.kind) wevents.stop(); sound.shimmer(0); player.extAx = player.extAz = player.extTurb = player.extDrag = 0; eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
   evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos; wevents.lite = tier === 'low'
   camera.getWorldDirection(evCtx.fwd)
   // Where an event is placed from: you — or, in a party, a 30 km grid point (absolute) everyone near shares, so friends
@@ -2863,6 +2882,7 @@ function eventsStep(dt: number): void {
   if (party && party.role !== 'none') { const G = 30000; evCtx.anchor.set(Math.round((evCtx.me.x - worldShift.x) / G) * G + worldShift.x, Math.round((evCtx.me.z - worldShift.y) / G) * G + worldShift.y) }
   else evCtx.anchor.set(evCtx.me.x, evCtx.me.z)
   wevents.update(pilotClock(), evCtx)
+  eventPush(dt)
   const k = wevents.kind
   // Under an aurora storm: its shimmer, nearer the middle the clearer (it was the one silent event).
   sound.shimmer(k === 'aurora' ? (1 - THREE.MathUtils.smoothstep(wevents.edgeDist(evCtx.me.x, evCtx.me.z), 0, 12000)) * Math.min(1, wevents.age / 12, (wevents.dur - wevents.age) / 12) : 0)
@@ -12015,6 +12035,11 @@ const g = {
   /** Tests (party): the event's scheduled strikes/bombs so far (number, next moment) — equal on every machine. */
   /** Tests: how far the gorge's pines are drawn (m). */
   treeReach: (d: number) => { canyon?.setTreeReach(d) },
+  /** Tests: the event's hold on you now — its push, and whose velocity it acts on. */
+  get evPush() { const P = wevents.push; return { ax: +P.ax.toFixed(1), az: +P.az.toFixed(1), turb: +P.turb.toFixed(2), drag: +P.drag.toFixed(3), air: freeAir, v: freeVel().toArray().map((x) => +x.toFixed(0)), inside: +((wevents as unknown as { inside?: number }).inside ?? 0).toFixed(2), fog: +EV_U.uEvFog.value.w.toFixed(4) } },
+  /** Tests: a landing meteor `ahead` m in front of the camera (big or not). */
+  meteorAhead: (ahead: number, big = true) => { camera.getWorldDirection(tmp3); const x = camera.position.x + tmp3.x * ahead, z = camera.position.z + tmp3.z * ahead; wevents.testMeteor(x, z, big, evCtx) },
+  get evDebug() { const w = wevents as unknown as { blasts: { t: number; x: number; z: number }[]; puffs: { n: number; mesh: THREE.Mesh } }; return { blasts: w.blasts.map((b) => [+b.t.toFixed(1), Math.round(b.x - camera.position.x), Math.round(b.z - camera.position.z)]), puffN: w.puffs.n, puffVis: w.puffs.mesh.visible } },
   get evSched() { const w = wevents as unknown as { sN: number; nextS: number; bN: number; nextB: number }; return { idx: wevents.clockIndex, kind: wevents.kind, age: +wevents.age.toFixed(2), sN: w.sN, nextS: +w.nextS.toFixed(3), bN: w.bN, nextB: +w.nextB.toFixed(3) } },
   get chaserNames() { return pmoment.filter((x) => x.q.crew === 'chaser').map((x) => `${x.q.name}#${x.q.paint.number}`) },
   get mySlot() { return net?.mySlot ?? -1 },
