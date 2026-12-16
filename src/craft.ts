@@ -8,6 +8,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { NOISE_TEX, patchStandard } from './shaders'
+import { EV_U } from './terrain'
 import { CASTER_LAYER } from './shadow'
 import { buildModelArrays, type ModelArrays } from './shipbuild'
 import { GLB_MODELS, loadShipGlb } from './glbship'
@@ -394,7 +395,7 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
       uThrottle: { value: 0 }, uBoost: { value: 0 }, uTime: { value: 0 }, uFlow: { value: 0 },
       uLen: { value: 1 }, uWid: { value: 1 }, uNz: { value: NOZZLE_Z }, uLag: { value: new THREE.Vector2() },
       uCore: { value: core }, uEdge: { value: edge }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uTintA: { value: 0 },
-      tNoise: { value: NOISE_TEX },
+      tNoise: { value: NOISE_TEX }, uEvFog: EV_U.uEvFog,
     },
     vertexShader: /* glsl */ `
       attribute vec2 aCenter;
@@ -429,6 +430,7 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
       uniform vec3 uCore, uEdge, uTint;
       uniform float uTintA;
       uniform sampler2D tNoise;
+      uniform vec4 uEvFog;
       varying vec2 vUv;
       varying vec3 vN;
       varying vec3 vV;
@@ -477,7 +479,9 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
         c = mix(c, uTint * br * body * 1.1, uTintA);
         // (Faded out within a few metres of the camera: a low view behind a long plume looked along its shell — flat
         //  see-through sheets across the frame, the critic.)
-        gl_FragColor = vec4(c * power * smoothstep(1.5, 5.0, vDepth), 1.0);
+        // (Dimmed by an event's fog like light through it: a rival kilometres off in a storm or the ash had its hull fogged
+        //  away and its flame left at full strength — bloomed into "a lamp / a second sun" in the cloud, both critics.)
+        gl_FragColor = vec4(c * power * smoothstep(1.5, 5.0, vDepth) * (uEvFog.w > 0.0 ? exp(-vDepth * uEvFog.w) : 1.0), 1.0);
       }`,
   })
 }

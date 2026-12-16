@@ -635,7 +635,7 @@ export class WorldEvents {
       RB.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(1.4, d * 0.0068) * (1 - 0.6 * q / 24), (q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd * (1 - THREE.MathUtils.smoothstep(q, 12, 24)) })
       RB.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.9, d * 0.0046) * (1 - 0.6 * q / 24), (q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd * (1 - THREE.MathUtils.smoothstep(q, 12, 24)) })
       // (A glow at its middle and a flash on the ash round it.)
-      { const mx = b.pts[108], my = b.pts[109], mz = b.pts[110], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(600, dd * 0.14), 0.7, 0.62, 1.1, -fl * 0.55) }
+      { const mx = b.pts[108], my = b.pts[109], mz = b.pts[110], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(600, dd * 0.14), 0.7, 0.62, 1.1, -fl * 0.42) }
       // (Soft — negative alpha, no tight core: its core read as "a lamp or lens flare" floating on the bolt, both critics.)
     }
   }
@@ -1144,7 +1144,7 @@ export class WorldEvents {
     const f0 = 4 + Math.floor(Math.random() * 5), fa = Math.random() * 6.283
     let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
     // (Jogging side to side as it goes, as the main stroke: "a long, straight, thin wire" — the art critic.)
-    for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); const kk = k % 2 ? 1 : -1, jg = 60 + Math.random() * 120; fx += Math.cos(fa) * 80 + kk * jg * Math.sin(fa); fz += Math.sin(fa) * 80 - kk * jg * Math.cos(fa); fy -= 105 + Math.random() * 85 }
+    for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); const kk = k % 2 ? 1 : -1, jg = 60 + Math.random() * 120; fx += Math.cos(fa) * 80 + kk * jg * Math.sin(fa); fz += Math.sin(fa) * 80 - kk * jg * Math.cos(fa); fy -= 80 + Math.random() * 70 }
     // A second, shorter branch lower down (one fork read as "no branches" — the art critic).
     const fork2 = new Float32Array(7 * 3), f1 = 9 + Math.floor(Math.random() * 5), fa2 = fa + 2 + Math.random() * 2.3
     fx = pts[f1 * 3]; fy = pts[f1 * 3 + 1]; fz = pts[f1 * 3 + 2]
@@ -1268,7 +1268,8 @@ export class WorldEvents {
         e.vx = Math.cos(a) * 25; e.vz = Math.sin(a) * 25; e.vy = 180 + Math.random() * 140
         // (Smaller and more: at up to 1.4 km one read as "one smooth orange-brown mass over the left half".)
         e.life = 12 + Math.random() * 8; e.size0 = 120 + Math.random() * 140; e.size1 = 520 + Math.random() * 380
-        const k = 0.05 + Math.random() * 0.04; e.r = k * 1.3; e.g = k; e.b = k * 0.9; e.a = 0.8; e.drag = 0.2; e.grav = -2
+        const k = 0.022 + Math.random() * 0.016; e.r = k * 1.4; e.g = k; e.b = k * 0.8; e.a = 0.8; e.drag = 0.2; e.grav = -2
+        // (Darker and browner: at k 0.05–0.09, grey, they stood as "pale grey bubbles over the dark brown" — the art critic.)
         this.fx.smoke.emit(e)
       }
     }
@@ -1315,7 +1316,7 @@ export class WorldEvents {
           b.acc--; q++
           const back = b.acc * gap / Math.max(1, sp)
           const e = resetE(); e.x = b.p.x - b.v.x * back; e.y = b.p.y - b.v.y * back; e.z = b.p.z - b.v.z * back; e.life = 1.6 + Math.random() * 0.8; e.size0 = 40; e.size1 = 150
-          e.r = 0.08; e.g = 0.07; e.b = 0.07; e.a = 0.32; e.drag = 1; e.grav = -4
+          e.r = 0.06; e.g = 0.045; e.b = 0.036; e.a = 0.32; e.drag = 1; e.grav = -4
           this.fx.smoke.emit(e)
         }
         b.acc = Math.min(b.acc, 1)

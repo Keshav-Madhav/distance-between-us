@@ -8648,7 +8648,11 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // the distance to its cameras, a km off down a long lens, it was a 12 m pink ball over the rival — the critic.)
   if (!isMe && p !== ghostP && !photo.on) {
     const d = Math.sqrt(camera.position.distanceToSquared(tmp))
-    if (d > 120) {
+    // (Dimmed through an event's fog like light through it, and at 2× its colour, not 3×: bright, the fog's bright-light
+    //  exception left it at full strength — a rival kilometres off in a storm or the ash showed as "a lamp / a second sun"
+    //  in the cloud, and one ahead of you as "a white glow at your own nozzles", both critics; at 3× it blew out to white.)
+    const evW = EV_U.uEvFog.value.w, tr = evW > 0 ? Math.exp(-d * evW) : 1
+    if (d > 120 && tr > 0.03) {
       nozzleW.copy(craft.nozzles[1]).applyMatrix4(craft.body.matrixWorld)
       const e = resetE()
       e.x = nozzleW.x; e.y = nozzleW.y; e.z = nozzleW.z
@@ -8656,7 +8660,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       const sz = Math.min(60, d * 0.012)
       e.life = 0.04; e.size0 = sz; e.size1 = sz
       const col = rivalColor(p)
-      e.r = col.r * 3; e.g = col.g * 3; e.b = col.b * 3; e.a = 1
+      e.r = col.r * 2 * tr; e.g = col.g * 2 * tr; e.b = col.b * 2 * tr; e.a = 1
       fx.glow.emit(e, true)
     }
   }
@@ -12127,6 +12131,7 @@ const g = {
     return best
   },
   /** Tests (perf): ms to draw only the events' meshes (and the big wrecks'), GPU-synced, best of 3 batches of n. */
+  fxPool: (k: string, v: boolean) => { const o = (fx as unknown as Record<string, { mesh?: THREE.Object3D }>)[k]; if (o?.mesh) o.mesh.visible = v },
   fxDrawMs: (n = 4) => {
     const gl = renderer.getContext(), px = new Uint8Array(4), sc = new THREE.Scene(), pe = wevents.group.parent!, pb = bigWrecks.group.parent!
     sc.add(wevents.group); sc.add(bigWrecks.group)
