@@ -62,7 +62,9 @@ export class BigWrecks {
   constructor(private fx: Fx, private dust: [number, number, number], private dustK = 1, private domeK = 1) {
     this.group.add(this.smokeP.mesh)
     // (Crisper billows, a harder turn from shade to light: soft, it was a smooth grey funnel.)
-    this.smokeP.look({ dark: new THREE.Color(0.022, 0.02, 0.019), lit: new THREE.Color(0.22, 0.2, 0.185), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.12, soft: 0.22, contrast: 0.2, near: 1.3 })
+    // (Softer-edged and flatter-shaded, its shadow side a brown-grey: crisp rims on near-black read as "an opaque black balloon
+    //  with a banded rim" — the art critic, the replay, 2026-12-17; backlit it was pitch black. Still sooty at the foot.)
+    this.smokeP.look({ dark: new THREE.Color(0.085, 0.074, 0.062), lit: new THREE.Color(0.34, 0.31, 0.27), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.12, soft: 0.5, contrast: 0.2, near: 1.3, flat: 0.35 })
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
@@ -192,9 +194,11 @@ export class BigWrecks {
       e.vx += this.iv.x; e.vy += this.iv.y; e.vz += this.iv.z
       e.life = 6 + R() * 6 + 5 * H
       e.size0 = (30 + 60 * H) * k; e.size1 = (120 + 320 * H) * k * (0.6 + R() * 0.7)
-      const g = 0.035 + R() * 0.04
-      e.r = g * 1.2; e.g = g; e.b = g * 0.9; e.a = 0.9
-      e.r1 = 2.2; e.g1 = 2.1; e.b1 = 2.0
+      // (Dark grey-brown greying to a light grey, a little thinner: near-black going to 2.2 (white) it read as "an opaque
+      //  black balloon with a grey disc inside" — the art critic, in the replay, 2026-12-17.)
+      const g = 0.06 + R() * 0.045
+      e.r = g * 1.18; e.g = g; e.b = g * 0.84; e.a = 0.8
+      e.r1 = 0.5; e.g1 = 0.47; e.b1 = 0.43
       e.drag = 1.0 * this.dragK; e.grav = -6 * this.dragK
       this.fx.smoke.emit(e)
     }

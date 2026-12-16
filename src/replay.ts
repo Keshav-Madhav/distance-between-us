@@ -86,78 +86,111 @@ export class ReplayBuffer {
   }
 }
 
-/** The replay's cameras. Each holds a shot a few seconds; C picks the next. */
-export type ShotKind = 'chase' | 'trackside' | 'drone' | 'side' | 'wide'
-export const SHOTS: ShotKind[] = ['chase', 'trackside', 'drone', 'side']
+/** The replay's cameras. Each holds a shot a few seconds; C picks the next.
+ *  (Rebuilt 2026-12-16 — the user: "replay is EXTREMELY BAD". The moving shots smoothed the camera's place in the world:
+ *  at Mach 5 (1.7 km/s) that trailed ~280 m behind, the ship a speck; trackside waited 2.8 km ahead — a dot, then a blur;
+ *  and the race's own camera ran under it every frame. Now every moving shot rides the ship — its offset from the ship is
+ *  what eases — the flyby stands just off the path under a second ahead, in slow motion as it passes.) */
+export type ShotKind = 'chase' | 'low' | 'side' | 'front' | 'drone' | 'flyby' | 'wide'
+export const SHOTS: ShotKind[] = ['chase', 'side', 'flyby', 'low', 'front', 'drone']
+/** Each shot's length (s of real time; the flyby ends when the ship is past) and lens. */
+const LEN: Record<ShotKind, number> = { chase: 3, low: 2.6, side: 2.8, front: 2.4, drone: 3.4, flyby: 4, wide: 4 }
+const FOV: Record<ShotKind, number> = { chase: 62, low: 74, side: 52, front: 48, drone: 58, flyby: 42, wide: 50 }
 
 export class ReplayCam {
   kind: ShotKind = 'chase'
   t = 0
   /** Auto: cut to the next shot every few seconds. */
   auto = true
-  private pos = new THREE.Vector3()
-  private look = new THREE.Vector3()
+  private off = new THREE.Vector3()
+  private lookOff = new THREE.Vector3()
+  private tOff = new THREE.Vector3()
+  private tLook = new THREE.Vector3()
   private fix = new THREE.Vector3()
+  private dir = new THREE.Vector2(0, 1)
   private fresh = true
   private m = new THREE.Matrix4()
   private q = new THREE.Quaternion()
   private up = new THREE.Vector3(0, 1, 0)
+  private look = new THREE.Vector3()
   private spin = Math.random() * 6.283
+  private side = 1
+  private passed = -1
   private wideAt = new THREE.Vector3()
   private wideH = 0
-  /** A wide shot of a crash about to happen at `at`, from `camPos` (the replay's director picks it: src/main.ts). */
-  wide(at: THREE.Vector3, camPos: THREE.Vector3, H: number): void {
-    this.kind = 'wide'; this.t = 0; this.fresh = true; this.fix.copy(camPos); this.wideAt.copy(at); this.wideH = H
+  /** The replay's speed for this shot: the flyby slows as the ship goes by (src/main.ts replayRate). */
+  slow = 1
+  private pend: { at: THREE.Vector3; dx: number; dz: number; H: number; t: number; hit: boolean } | null = null
+  /** A crash coming: ride it in from behind (from a fixed camera at Mach 5 the ship was a streak, then a white sun), and the
+   *  wide shot of the wreck and its fire ~1 s after, once the wreck has slowed by it. */
+  crash(at: THREE.Vector3, dx: number, dz: number, H: number): void {
+    if (this.kind !== 'chase' && this.kind !== 'low') this.cut('chase')
+    this.pend = { at: at.clone(), dx, dz, H, t: 1.1, hit: false }
+  }
+  /** The followed ship's crash happening now: the wide shot's wait starts here (from the cue, slowed round the crash, it
+   *  came at the impact itself — the riding camera should have that moment). */
+  crashHit(): void { if (this.pend) this.pend.hit = true }
+  /** A wide shot of a crash about to happen at `at`, going (dx, dz): from behind it and off to a side, near enough that
+   *  the ship is more than a speck (placed ~1 km off by the big-wreck rule, the crash read as empty desert). */
+  wide(at: THREE.Vector3, dx: number, dz: number, H: number, ground: (x: number, z: number) => number): void {
+    this.kind = 'wide'; this.t = 0; this.fresh = true; this.wideAt.copy(at); this.wideH = H
+    const sd = Math.random() < 0.5 ? -1 : 1, back = 260 + 480 * H, lat = 180 + 320 * H
+    const x = at.x - dx * back - dz * lat * sd, z = at.z - dz * back + dx * lat * sd
+    this.fix.set(x, Math.max(at.y, ground(x, z)) + 35 + 110 * H, z)
   }
   cut(kind?: ShotKind): void {
-    this.kind = kind ?? SHOTS[(SHOTS.indexOf(this.kind) + 1) % SHOTS.length]
-    this.t = 0; this.fresh = true
+    if (kind !== 'chase' && kind !== 'low') this.pend = null
+    this.kind = kind ?? SHOTS[(SHOTS.indexOf(this.kind as ShotKind) + 1) % SHOTS.length]
+    this.t = 0; this.fresh = true; this.passed = -1; this.side = Math.random() < 0.5 ? -1 : 1
   }
-  /** Place the camera on `subj` (its place now, its velocity, and where it will be `ahead` from now). */
-  /** Seconds the subject has been hidden from a trackside camera. */
-  private hid = 0
+  /** Place the camera on `subj` (its place now, its velocity, and where it will be `ahead` — ~0.4 s on). */
   update(dt: number, cam: THREE.PerspectiveCamera, subj: THREE.Vector3, vel: THREE.Vector3, ahead: THREE.Vector3, ground: (x: number, z: number) => number,
     clear?: (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean): void {
     this.t += dt
-    if (this.t > (this.kind === 'wide' ? 4.5 : 1e9) || (this.auto && this.kind !== 'wide' && this.t > (this.kind === 'trackside' ? 4.5 : 3.5))) this.cut()
-    const sp = Math.hypot(vel.x, vel.z) || 1, fx = vel.x / sp, fz = vel.z / sp, rx = -fz, rz = fx
-    const k = this.fresh ? 1 : 1 - Math.exp(-dt * 6)
-    if (this.kind === 'chase') {
-      this.pos.set(subj.x - fx * 26, subj.y + 7, subj.z - fz * 26)
-      this.look.set(subj.x + fx * 30, subj.y + 2, subj.z + fz * 30)
-    } else if (this.kind === 'side') {
-      this.pos.set(subj.x + rx * 22 - fx * 4, subj.y + 3, subj.z + rz * 22 - fz * 4)
-      this.look.set(subj.x + fx * 6, subj.y + 1.5, subj.z + fz * 6)
-    } else if (this.kind === 'drone') {
-      this.spin += dt * 0.35
-      const r = 70
-      this.pos.set(subj.x + Math.cos(this.spin) * r, subj.y + 38, subj.z + Math.sin(this.spin) * r)
-      this.look.copy(subj)
-    } else if (this.kind === 'wide') {
-      this.pos.copy(this.fix)
-      this.look.copy(this.wideAt).lerp(subj, 0.22); this.look.y += (60 + 160 * this.wideH) * Math.min(1, this.t / 1.5)
+    if (this.pend && this.pend.hit && (this.pend.t -= dt) <= 0) { const w = this.pend; this.pend = null; this.wide(w.at, w.dx, w.dz, w.H, ground) }
+    if (this.t > LEN[this.kind] && (this.auto || this.kind === 'wide' || this.kind === 'flyby')) this.cut(this.kind === 'wide' ? 'chase' : undefined)
+    // Its way: the velocity's, eased (a crash's tumble or a stop doesn't whip the camera round).
+    const sp = Math.hypot(vel.x, vel.z)
+    if (sp > 40) { const k = this.fresh ? 1 : 1 - Math.exp(-dt * 4); this.dir.x += (vel.x / sp - this.dir.x) * k; this.dir.y += (vel.z / sp - this.dir.y) * k; this.dir.normalize() }
+    const fx = this.dir.x, fz = this.dir.y, rx = -fz, rz = fx, sd = this.side
+    this.slow = 1
+    let ride = true
+    if (this.kind === 'chase') { const cr = this.pend ? 1 : 0; this.tOff.set(-fx * (24 + 22 * cr), 6.5 + 6 * cr, -fz * (24 + 22 * cr)); this.tLook.set(fx * 40, 1.5, fz * 40) }
+    else if (this.kind === 'low') { this.tOff.set(-fx * 13 + rx * 4 * sd, 1.4, -fz * 13 + rz * 4 * sd); this.tLook.set(fx * 30, 1.2, fz * 30) }
+    else if (this.kind === 'side') { this.tOff.set(rx * 16 * sd + fx * 1.5, 2.2, rz * 16 * sd + fz * 1.5); this.tLook.set(fx * 2.5, 0.9, fz * 2.5) }
+    else if (this.kind === 'front') { this.tOff.set(fx * 19 + rx * 5 * sd, 2.6, fz * 19 + rz * 5 * sd); this.tLook.set(0, 0.8, 0) }
+    else if (this.kind === 'drone') { this.spin += dt * 0.55 * sd; this.tOff.set(Math.cos(this.spin) * 26, 9, Math.sin(this.spin) * 26); this.tLook.set(fx * 6, 0, fz * 6) }
+    else if (this.kind === 'flyby') {
+      // Standing just off the path under a second ahead, low; slow motion as the ship goes by; on once it's well past.
+      ride = false
+      // (No line-of-sight test: the one the wide shots use wants the line above the treetops all the way, and from 6 m up to
+      //  a ship skimming the ground every flyby failed it and fell back to the chase.)
+      if (this.fresh) { const x = ahead.x + rx * 16 * sd, z = ahead.z + rz * 16 * sd; this.fix.set(x, Math.max(ground(x, z) + 2.5, ahead.y + 1.5), z) }
+      const along = (subj.x - this.fix.x) * fx + (subj.z - this.fix.z) * fz, dist = Math.hypot(subj.x - this.fix.x, subj.z - this.fix.z)
+      // (Slowest at the pass itself, eased either side: the frames missed the ship — a streak far off, then only its trail.)
+      this.slow = THREE.MathUtils.lerp(0.18, 1, THREE.MathUtils.smoothstep(dist, 25, 520))
+      if (along > 0 && this.passed < 0) this.passed = this.t
+      if (this.passed >= 0 && this.t - this.passed > 1.1) { this.cut(); return this.update(0, cam, subj, vel, ahead, ground, clear) }
+      cam.position.copy(this.fix); this.look.copy(subj); this.look.y += 1
     } else {
-      // Trackside: a fixed camera ahead on its path, a little off it, panning as it goes by; moved on once it's past.
-      // (Its subject lost — behind a tower, a spire, or a dot 1.4 km off — the shot moves on: a frame of a tower and no ship
-      //  was the art critic's. Nearer re-placing, and a place that sees both the ship and where it's going.)
-      if (clear && !this.fresh) this.hid = clear(this.fix.x, this.fix.y, this.fix.z, subj.x, subj.y + 2, subj.z) ? 0 : this.hid + dt
-      if (this.fresh || this.hid > 0.35 || this.fix.distanceToSquared(subj) > 750 * 750 || ((subj.x - this.fix.x) * fx + (subj.z - this.fix.z) * fz > 400)) {
-        let ok = false
-        for (const [lat, up] of [[70, 14], [-70, 14], [140, 30], [-140, 30], [60, 60]]) {
-          const x = ahead.x + rx * lat, z = ahead.z + rz * lat, y = ground(x, z) + up
-          if (!clear || (clear(x, y, z, subj.x, subj.y + 2, subj.z) && clear(x, y, z, ahead.x, ahead.y + 2, ahead.z))) { this.fix.set(x, y, z); ok = true; break }
-        }
-        if (!ok) { this.cut('chase'); return this.update(0, cam, subj, vel, ahead, ground, clear) }
-        this.fresh = true; this.hid = 0
-      }
-      this.pos.copy(this.fix)
-      this.look.copy(subj)
+      ride = false
+      cam.position.copy(this.fix)
+      this.look.copy(subj).lerp(this.wideAt, 0.4); this.look.y += (10 + 120 * this.wideH) * Math.min(1, this.t / 1.5)
     }
-    this.pos.y = Math.max(this.pos.y, ground(this.pos.x, this.pos.z) + 3)
-    if (this.fresh || this.kind === 'trackside' || this.kind === 'wide') cam.position.copy(this.pos)
-    else cam.position.lerp(this.pos, k)
+    if (ride) {
+      // The offset from the ship eases — never the place in the world (that trailed hundreds of metres at Mach 5).
+      const k = this.fresh ? 1 : 1 - Math.exp(-dt * 5)
+      this.off.lerp(this.tOff, k); this.lookOff.lerp(this.tLook, k)
+      cam.position.copy(subj).add(this.off)
+      // (A little shake by speed: alongside at Mach 5 read as parked — the art critic.)
+      if (this.kind !== 'drone') { const sk = 0.06 * Math.min(1, sp / 1200), tt = performance.now() * 0.001; cam.position.x += Math.sin(tt * 37.1) * sk; cam.position.y += Math.sin(tt * 43.7 + 1.3) * sk; cam.position.z += Math.sin(tt * 31.3 + 2.1) * sk }
+      cam.position.y = Math.max(cam.position.y, ground(cam.position.x, cam.position.z) + 1.2)
+      this.look.copy(subj).add(this.lookOff)
+    }
+    const fov = FOV[this.kind]
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = this.fresh ? fov : cam.fov + (fov - cam.fov) * (1 - Math.exp(-dt * 6)); cam.updateProjectionMatrix() }
     this.m.lookAt(cam.position, this.look, this.up); this.q.setFromRotationMatrix(this.m)
-    if (this.fresh) cam.quaternion.copy(this.q); else cam.quaternion.slerp(this.q, this.kind === 'trackside' ? 1 : this.kind === 'wide' ? 1 - Math.exp(-dt * 3) : k)
+    if (this.fresh || !ride) cam.quaternion.copy(this.q); else cam.quaternion.slerp(this.q, 1 - Math.exp(-dt * 10))
     this.fresh = false
   }
 }

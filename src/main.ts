@@ -3125,7 +3125,8 @@ const myWakeCol = new THREE.Color(1, 0.55, 0.25)
 function wakeStep(): void {
   if (wakeHold) { WAKE_U.uWakeBox.value.set(-1e9, -1e9, 1e9, 1e9); return }
   {
-    const live = (mode === 'race' || (mode === 'free' && !freeAir)) && !player.crashing && !player.dead && !replayOn && !IN_SYSTEM
+    // (The replay too: visual only — the grass pressed and the sand thrown — and most of its sense of speed.)
+    const live = (mode === 'race' || (mode === 'free' && !freeAir)) && !player.crashing && !player.dead && !IN_SYSTEM
     const low = live && player.agl < 30 && player.mach > 1.5
     Object.assign(wakeIn, { dt: Math.min(0.1, Math.max(0, time - wakeLastT)), time, on: low && BIOME !== 'city', mach: player.mach, agl: player.agl,
       w: (18 + 13 * Math.min(10, player.mach)) * (1 - 0.7 * Math.min(1, player.agl / 30)) })
@@ -3142,7 +3143,8 @@ function wakeStep(): void {
       for (let i = mode === 'race' ? 1 : 0; i < n && fed < 5; i++) {
         const p = mode === 'race' ? race.racers[i].p : pslots[i].pilot && !pslots[i].pilot!.air ? pslots[i].p : null
         if (!p) continue
-        const on = !replayOn && !p.crashing && !p.dead && p.agl < 30 && p.speed > 510 && p.pos.distanceToSquared(camera.position) < 2500 * 2500
+        // (In the replay too — its dust wake is most of the sense of speed: "parked at Mach 5", the art critic.)
+        const on = !p.crashing && !p.dead && p.agl < 30 && p.speed > 510 && p.pos.distanceToSquared(camera.position) < 2500 * 2500
         wakeFx.feed(p, on, p.pos, p.right, (18 + 13 * Math.min(10, p.speed / 340)) * (1 - 0.7 * Math.min(1, Math.max(0, p.agl) / 30)), time, groundH, rivalCols.get(p))
         if (on) fed++
       }
@@ -3155,7 +3157,7 @@ function wakeStep(): void {
     }
   }
   while (wakePts.length && time - wakePts[0].t > 4.5) wakePts.shift()
-  const live = (mode === 'race' || (mode === 'free' && !freeAir)) && !player.crashing && !player.dead && !replayOn
+  const live = (mode === 'race' || (mode === 'free' && !freeAir)) && !player.crashing && !player.dead
   if (live && player.agl < 30 && player.mach > 1.5) {
     // (Wider the faster, narrower the higher.)
     const w = (18 + 13 * Math.min(10, player.mach)) * (1 - 0.7 * Math.min(1, player.agl / 30))
@@ -3198,13 +3200,13 @@ function replayCan(): boolean { return mode === 'race' && !race.isAir && !net &&
 /** How fast the replay runs: slow round a crash, held when paused. */
 function replayRate(): number {
   if (rp.hold) return 0
-  let k = 1
+  let k = rcam.slow
   for (const e of rbuf.events) if (e.kind === 'crash') { const d = (rp.s - e.step) * STEP; if (d > -0.5 && d < 1.8) k = Math.min(k, THREE.MathUtils.lerp(0.3, 1, THREE.MathUtils.smoothstep(Math.abs(d - 0.5), 0.6, 1.3))) }
   return k
 }
 /** The replay from its first moment: the fire there was cleared, every crash's to come again. */
 function replayRewind(): void {
-  fx.clear(); bigWrecks.clear(); wreckage.clear(); blasts.length = 0
+  fx.clear(); bigWrecks.clear(); wreckage.clear(); wakeFx.clear(); blasts.length = 0
   for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1)
   rp.s = rp.start; rp.endT = 0; rp.cued = -1; rp.evI = rbuf.events.findIndex((e) => e.step >= rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
   race.racers.forEach((r, k) => { rbuf.apply(k, rp.s, r.p); const v = visuals.get(r.p); if (v) { pieces.clear(v.craft); v.craft.setGone(0); for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
@@ -3264,12 +3266,13 @@ function replayBar(): void {
     + `<button data-r="hold">${rp.hold ? 'PLAY' : 'PAUSE'}<kbd>SPACE</kbd></button>`
     + `<button data-r="save"${rp.rec ? ' class="rec"' : ''}>${rp.rec ? 'RECORDING…' : 'SAVE CLIP'}<kbd>S</kbd></button><button data-r="back">BACK TO RACE<kbd>T</kbd></button>`
 }
-const SHOT_WORD: Record<string, string> = { chase: 'CHASE', trackside: 'TRACKSIDE', drone: 'DRONE', side: 'SIDE', wide: 'WIDE' }
+// (Five letters at most, in a fixed slot: ALONGSIDE pushed the bar past both edges of the screen — the art critic.)
+const SHOT_WORD: Record<string, string> = { chase: 'CHASE', low: 'LOW', side: 'SIDE', front: 'AHEAD', drone: 'DRONE', flyby: 'FLYBY', wide: 'WIDE' }
 let replayShotShown = ''
 /** The replay to step `s` (its record's): the racers there, the crashes before it taken as done. */
 function replaySeek(s: number): void {
   // (Back: the fire and wreckage cleared as a rewind does — seeking before a crash set it off again on its own fire.)
-  if (s < rp.s) { fx.clear(); bigWrecks.clear(); wreckage.clear(); blasts.length = 0; for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1) }
+  if (s < rp.s) { fx.clear(); bigWrecks.clear(); wreckage.clear(); wakeFx.clear(); blasts.length = 0; for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1) }
   rp.s = Math.max(rp.start, Math.min(rp.end, s)); rp.cued = rp.s; rp.endT = 0
   rp.evI = rbuf.events.findIndex((e) => e.step > rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
   race.racers.forEach((r, k) => { rbuf.apply(k, rp.s, r.p); const v = visuals.get(r.p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
@@ -3305,12 +3308,17 @@ function replayFrame(rate: number): void {
     if (rcam.kind !== replayShotShown) { replayShotShown = rcam.kind; const cn = $('#replaybar').querySelector('.camname'); if (cn) cn.textContent = SHOT_WORD[rcam.kind] }
   }
   // The director: a crash coming (within ~0.4 s) — the wide shot of it, on the one crashing, from a place that sees it.
+  // (Only the ship followed, or one crashing near it — every rival's crash took the replay off to a stranger's wreck
+  //  kilometres away, and the wide shot, placed by the big-wreck rule ~1 km off, showed empty desert: the user, "EXTREMELY
+  //  BAD".)
   for (const e of rbuf.events) {
-    if (e.kind !== 'crash' || e.step <= rp.cued || e.step < rp.s || e.step > rp.s + 26) continue
+    // (A camera you picked (C) is kept: the director only cuts on auto.)
+    if (!rcam.auto || e.kind !== 'crash' || e.step <= rp.cued || e.step < rp.s || e.step > rp.s + 26) continue
+    const a = e.a, sp0 = race.racers[rp.sub]?.p
+    if (e.ri !== rp.sub && (!sp0 || Math.hypot(a[2] - sp0.pos.x, a[4] - sp0.pos.z) > 500)) continue
     rp.cued = e.step
-    const a = e.a, H = hugeOf(a[10]), dl = Math.hypot(a[7], a[9]) || 1
-    widePlace(a[2], a[3], a[4], a[7] / dl, a[9] / dl, Math.random() < 0.5 ? -1 : 1, H, false, tmp2)
-    rp.sub = e.ri; rcam.wide(tmp.set(a[2], a[3], a[4]), tmp2.add(tmp), H); replayBar()
+    const H = hugeOf(a[10]), dl = Math.hypot(a[7], a[9]) || 1
+    rp.sub = e.ri; rcam.crash(tmp.set(a[2], a[3], a[4]), a[7] / dl, a[9] / dl, H); replayBar()
     break
   }
   race.racers.forEach((r, k) => rbuf.apply(k, rp.s, r.p))
@@ -3318,7 +3326,7 @@ function replayFrame(rate: number): void {
   while (rp.evI < ev.length && ev[rp.evI].step <= rp.s) {
     const e = ev[rp.evI++], r = race.racers[e.ri]
     if (!r) continue
-    if (e.kind === 'crash') { const a = e.a; r.p.crashVel.set(a[7], a[8], a[9]); r.p.crashSpeed = a[10]; crashFx(r, e.ri, false, a[0], !!a[1], a[2], a[3], a[4], a[5], a[6]) }
+    if (e.kind === 'crash') { const a = e.a; r.p.crashVel.set(a[7], a[8], a[9]); r.p.crashSpeed = a[10]; crashFx(r, e.ri, false, a[0], !!a[1], a[2], a[3], a[4], a[5], a[6]); if (e.ri === rp.sub) rcam.crashHit() }
     else bounceFx(r, e.ri, false, e.a[0])
   }
 }
@@ -8585,6 +8593,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     //  gone 60 m, so parked, a ribbon reached from the engines back to the last point laid: three orange bands over the
     //  runway in the rest camera's shot.)
     v.trail[i].strength = (isMe ? 0.2 + p.boost * 0.8 : airR ? 0.6 + p.boost * 0.4 : 0.16 + p.boost * 0.18) * wetK * (parked ? THREE.MathUtils.smoothstep(p.speed, 30, 600) : 1)
+      * (replayOn && rcam.kind === 'wide' && p !== race.racers[rp.sub]?.p ? 0 : 1)
   }
   if (isMe) {
     // (Flying: from the nose's swing — the Player's yaw rate is the ground model's, never set in the air,
@@ -8799,7 +8808,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // On the ground too, motes hanging low in the air to either side, drawn as streaks of their motion past the camera
   // (streak 2, as flying has) — perspective-true, they run outward from ahead; none in a 6 m lane round the path, so the
   // view ahead stays clear. Per second × dt, as the flying motes. (Trials 2026-12-10, kept by the user.)
-  if (isMe && speedFx && !photo.on && !flyingNow() && p.mach > 0.8 && !p.dead) {
+  // (Not in the replay: drawn as streaks along the race camera's motion, under its cameras they were dots — "dirt on the lens".)
+  if (isMe && speedFx && !photo.on && !replayOn && !flyingNow() && p.mach > 0.8 && !p.dead) {
     groundMoteAcc = Math.min(groundMoteAcc + Math.min(22, (p.mach - 0.8) * 3.5) * 60 * dt, 64)
     const n = Math.floor(groundMoteAcc)
     groundMoteAcc -= n
@@ -9205,6 +9215,9 @@ function frame(now: number): void {
     camera.lookAt(renderPos.x - tmp.x * 0.4, renderPos.y + 1.6, renderPos.z - tmp.z * 0.4)
     camera.fov = 42
     camera.updateProjectionMatrix()
+  } else if (replayOn) {
+    // (The replay's own cameras only (rcam, below): the race camera ran under it every frame — it framed your ship with its
+    //  speed lens and shake, and the replay's eased ~10% of the way from there.)
   } else if (mode === 'race' && spectate && race.racers[0].finished && !race.isAir && !course.def.chase && !race.aval) {
     // (Not on a chase: LAST TRAIN and AVALANCHE run on at full speed past the line, and the fixed shots lost the craft or
     //  sat inside the snow — the chase camera stays on.)
@@ -9310,13 +9323,13 @@ function frame(now: number): void {
   avIntro = mode === 'race' && !!race.aval && race.state === 'grid' && race.countdown > 3 && !IN_SYSTEM
   if (avIntro) avalIntroCam()
   if (mode === 'race' && course.def.chase && race.racers[0].buried !== undefined && !caughtSeen && caughtT < 3.4) chaseDeathCam()
-  if ((mode === 'race' || mode === 'free' || mode === 'hunt') && !photo.on) bigWreckCam.apply(realDt, renderPos); else bigWreckCam.stop()
+  if ((mode === 'race' || mode === 'free' || mode === 'hunt') && !photo.on && !replayOn) bigWreckCam.apply(realDt, renderPos); else bigWreckCam.stop()
   { const on = bigWreckCam.k > 0.5; if (on !== bigCamHud) { bigCamHud = on; document.body.classList.toggle('bigwreck', on) } }
   // (The REPLAY buttons — beside pause, on the results — only where a replay can be shown.)
   { const c = !replayOn && replayCan(); if (c !== canRep) { canRep = c; document.body.classList.toggle('canreplay', c); ($('#b-replay') as HTMLElement).hidden = !c } }
   if (replayOn) {
     const sp = race.racers[rp.sub]?.p ?? player
-    rcam.update(realDt, camera, sp.pos, sp.vel, rbuf.pos(rp.sub, Math.min(rp.end, rp.s + 100), tmp3), groundH, losClear)
+    rcam.update(realDt, camera, sp.pos, sp.vel, rbuf.pos(rp.sub, Math.min(rp.end, rp.s + 24), tmp3), groundH, losClear)
     if (rp.s >= rp.end) { rp.endT += realDt; if (rp.endT > 1) endInstantReplay() }
   }
   if (photo.on && photo.tReal >= 0.35) photoCam()
@@ -9782,7 +9795,7 @@ function frame(now: number): void {
   bigWrecks.update(dt, camera.position)
   // Near a big wreck's fire and smoke (handed back at it, the repair, driving on through it): puffs at the lens faded —
   // the view after the wide shot was a full-frame orange-and-black smear (the art critic). The photo finish owns it else.
-  if (!photo.on) NEAR_FADE.value = bigWrecks.busy() && bigWreckCam.t < 0 && bigWrecks.last.distanceTo(camera.position) < 900 ? 60 : 0
+  if (!photo.on) NEAR_FADE.value = Math.max(replayOn ? 9 : 0, bigWrecks.busy() && bigWreckCam.t < 0 && !replayOn && bigWrecks.last.distanceTo(camera.position) < 900 ? 60 : 0)
   bigWrecks.warm(camera)
   // The events' and the wake's programs compiled once, early (each event's meshes first shown compiled ~6 programs
   // carrying the sky's GLSL mid-flight — the code critic).
@@ -12056,6 +12069,8 @@ const g = {
   ready: true,
   /** Tests: the instant replay (T), its state, its clip (S). */
   replay: () => instantReplay(), replayEnd: () => endInstantReplay(), replaySave: () => replaySave(),
+  replayShot: (k: string) => { rcam.auto = false; rcam.cut(k as Parameters<typeof rcam.cut>[0]) },
+  replayAt: (u: number) => replaySeek(rp.start + u * (rp.end - rp.start)),
   /** Tests: the wake's uniforms (src/scatter.ts). */
   wakeU: WAKE_U, set wakeHold(v: boolean) { wakeHold = v },
   /** Tests: put you `back` m behind the held pilot `name`, its way, at `mach` — on the ground or flying, as you are. */
