@@ -12125,6 +12125,10 @@ const g = {
   },
   /** Tests (ablation): the events' meshes and the wake's streaks and birds shown or not. */
   eventsVis: (v: boolean) => { wevents.group.visible = v },
+  /** One layer of the events on/off (perf tests): puffs, veil, deck, shafts, bright, glows, ribbons, aurora. */
+  evPart: (k: string, v: boolean) => { const w = wevents as unknown as Record<string, unknown>; const o = w[k] as { mesh?: THREE.Object3D } | THREE.Object3D | { mesh: THREE.Object3D }[]; const objs: THREE.Object3D[] = Array.isArray(o) ? o.map((x) => ((x as { mesh?: THREE.Object3D }).mesh ?? (x as unknown as THREE.Object3D))) : [((o as { mesh?: THREE.Object3D }).mesh ?? (o as THREE.Object3D))]; for (const ob of objs) ob.layers.set(v ? 0 : 31) },
+  evCull: (v: boolean) => { wevents.murkCull = v },
+  get evPuffN() { return (wevents as unknown as { puffs: { n: number } }).puffs.n },
   testStreaks: (mode: number) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); for (let i = 0; i < 300; i++) { const e = resetE(), d = 20 + Math.random() * 60, s = (Math.random() - 0.5) * 40; e.x = camera.position.x + f.x * d - f.z * s; e.y = camera.position.y + f.y * d + (Math.random() - 0.5) * 20; e.z = camera.position.z + f.z * d + f.x * s; e.vx = 250; e.vz = 0; e.vy = 0; e.life = 3; e.size0 = 4; e.size1 = 3; e.streak = mode; e.r = 2; e.g = 1.5; e.b = 0.8; e.a = 1; e.drag = 0; fx.smoke.emit(e) } },
   get smokeAlive() { return (fx.smoke as unknown as { alive: number }).alive },
   get evInside() { return (wevents as unknown as { inside: number }).inside },
