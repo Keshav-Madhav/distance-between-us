@@ -167,10 +167,22 @@ class Glows {
   }
 }
 
-interface Meteor { pts: Float32Array; n: number; ages: Float32Array; head: V3; v: V3; hit: boolean; dead: number; burn: number; sample: number; big: boolean; frag: boolean; col: [number, number, number]; seed: number; heard?: boolean; age?: number }
+interface Meteor { gyL?: number; pts: Float32Array; n: number; ages: Float32Array; head: V3; v: V3; hit: boolean; dead: number; burn: number; sample: number; big: boolean; frag: boolean; col: [number, number, number]; seed: number; heard?: boolean; age?: number }
 /** A meteor's impact, playing out: where (ground), its age (s), big or not, a seed for its shape. */
 interface Blast { x: number; y: number; z: number; t: number; big: boolean; seed: number; deb: Float32Array; kicked?: boolean; dAcc: number }
 interface Bolt { pts: Float32Array; fork: Float32Array; fork2: Float32Array; t: number; dust?: boolean }
+/** A bolt's 19-point path → 37: a midpoint on each stretch knocked aside — ~130 m straight stretches read as "mostly long
+ *  straight segments with few small kinks", a first viewer. */
+const BOLT_N = 37
+function boltSubdiv(p: Float32Array, jit: number): Float32Array {
+  const o = new Float32Array(BOLT_N * 3)
+  for (let i = 0; i < 18; i++) {
+    o.set([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], i * 6)
+    o.set([(p[i * 3] + p[i * 3 + 3]) * 0.5 + (Math.random() - 0.5) * jit, (p[i * 3 + 1] + p[i * 3 + 4]) * 0.5 + (Math.random() - 0.5) * jit * 0.3, (p[i * 3 + 2] + p[i * 3 + 5]) * 0.5 + (Math.random() - 0.5) * jit], i * 6 + 3)
+  }
+  o.set([p[54], p[55], p[56]], 108)
+  return o
+}
 interface LavaBomb { p: V3; v: V3; acc: number; pts: Float32Array; n: number; sample: number; clot?: boolean }
 const TRAIL = 40
 /** The n-th scheduled thing of an event (stream 1 strikes, 2 lava bombs): draw k, in [0, 1) — a hash of the event's clock
@@ -523,7 +535,8 @@ export class WorldEvents {
       // (Dark ash: lit paler it read as a white tornado.)
       // (Lit a little warm: cool blue-grey from far it took nothing of the lava or the low sun — a first viewer.)
       // (Softer edges: hard-edged they read as "a chain of round balls", the art critic, three rounds.)
-      this.puffs.look({ dark: new THREE.Color(0.028, 0.021, 0.017), lit: new THREE.Color(0.15, 0.115, 0.09), warm: new THREE.Color(2.8, 0.8, 0.18), fog: 0.12, soft: 0.5, contrast: 0.35 })
+      // (Lit darker and warmer: softened, from far it went "cool white-grey, like steam" — a first viewer.)
+      this.puffs.look({ dark: new THREE.Color(0.026, 0.019, 0.015), lit: new THREE.Color(0.125, 0.092, 0.07), warm: new THREE.Color(2.8, 0.8, 0.18), fog: 0.12, soft: 0.5, contrast: 0.3 })
       this.ashLean.set(Math.random() - 0.5, Math.random() - 0.5).normalize()
       this.ashWarm = false
     }
@@ -564,13 +577,15 @@ export class WorldEvents {
     for (let k = 0; k <= 18; k++) { const u = k / 18; if (k > 0) { const big = k === j1 || k === j2 || k === j3 ? 3.4 : 1; px += (Math.random() - 0.5) * 220 * big; pz += (Math.random() - 0.5) * 220 * big } pts.set([px, top + (gy - top) * u, pz], k * 3) }
     const br = (out: Float32Array, at: number, len: number): void => { const fa = Math.random() * 6.283; let fx = pts[at * 3], fy = pts[at * 3 + 1], fz = pts[at * 3 + 2]; for (let k = 0; k < 7; k++) { out.set([fx, fy, fz], k * 3); const kk = k % 2 ? 1 : -1, jg = (40 + Math.random() * 90) * len; fx += Math.cos(fa) * 70 * len + kk * jg * Math.sin(fa); fz += Math.sin(fa) * 70 * len - kk * jg * Math.cos(fa); fy -= (90 + Math.random() * 80) * len } }
     br(fork, 4 + Math.floor(Math.random() * 4), 1); br(fork2, 9 + Math.floor(Math.random() * 4), 0.7)
-    this.bolts.push({ pts, fork, fork2, t: 0.55, dust })
+    const pts37 = boltSubdiv(pts, 120)
+    this.bolts.push({ pts: pts37, fork, fork2, t: 0.55, dust })
     // (Half a storm strike's in the ash: at 1.2 it lit the whole plume lavender for a frame — read as the picture
     //  flickering. In the dust stronger, lighting the wall round it: "lights none of the dust", a first viewer.)
     // (A patch ~650 m round it in the dust — reaching 3.5 km it turned the whole wall pale cream, "fair-weather cumulus",
     //  the art critic.)
     // (In the ash a local flash ~1.2 km round it, stronger than the old plume-wide one that read as flicker.)
-    this.puffs.u.uPuffFlash.value.set(x, (top + gy) * 0.5, z, dust ? 1.5 : 1.0); this.puffs.u.uPuffFlashR.value = dust ? 1000 : 1200
+    // (In the ash gentler again: at 1.0 it lit the plume pale lavender with ring arcs from 8 km — the art critic.)
+    this.puffs.u.uPuffFlash.value.set(x, (top + gy) * 0.5, z, dust ? 1.5 : 0.45); this.puffs.u.uPuffFlashR.value = 1000
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500, x, z)
   }
   private bolts2(dt: number, c: EventCtx): void {
@@ -585,14 +600,14 @@ export class WorldEvents {
       //  in at its top — crisp and unfogged at 7 km, cut flat at the top, it "hung in front of the dust wall", the art
       //  critic. In the ash: after the puffs, as before.)
       // (In the ash veiled by distance too: crisp and full-contrast at 700 m it read as drawn on top — the art critic.)
-      const RB = b.dust ? this.bright : this.boltR, fd = Math.exp(-Math.hypot(b.pts[27] - c.cam.x, b.pts[29] - c.cam.z) / (b.dust ? 5000 : 2600))
+      const RB = b.dust ? this.bright : this.boltR, fd = Math.exp(-Math.hypot(b.pts[54] - c.cam.x, b.pts[56] - c.cam.z) / (b.dust ? 5000 : 2600))
       // (Tapered toward its foot, the glow narrower, the branches drawn too.)
-      RB.strip(19, c.cam, b.pts, (q, d) => Math.max(1.2, d * 0.0055) * (1 - 0.45 * q / 18), (q, o) => { const tk = fd * Math.min(1, q / 4); o[0] = 3.6 * tk; o[1] = 3.3 * tk; o[2] = 4.3 * tk; o[3] = fl * tk })
-      RB.strip(19, c.cam, b.pts, (q, d) => Math.max(4, d * 0.028) * (1 - 0.4 * q / 18), (q, o) => { const tk = fd * Math.min(1, q / 4); o[0] = 0.85 * tk; o[1] = 0.68 * tk; o[2] = 1.35 * tk; o[3] = fl * 0.6 * tk })
+      RB.strip(BOLT_N, c.cam, b.pts, (q, d) => Math.max(1.2, d * 0.0055) * (1 - 0.45 * q / 36), (q, o) => { const tk = fd * Math.min(1, q / 8); o[0] = 3.6 * tk; o[1] = 3.3 * tk; o[2] = 4.3 * tk; o[3] = fl * tk })
+      RB.strip(BOLT_N, c.cam, b.pts, (q, d) => Math.max(4, d * 0.028) * (1 - 0.4 * q / 36), (q, o) => { const tk = fd * Math.min(1, q / 8); o[0] = 0.85 * tk; o[1] = 0.68 * tk; o[2] = 1.35 * tk; o[3] = fl * 0.6 * tk })
       RB.strip(7, c.cam, b.fork, (q, d) => Math.max(0.8, d * 0.0038) * (1 - q / 9), (_q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd })
       RB.strip(7, c.cam, b.fork2, (q, d) => Math.max(0.7, d * 0.0032) * (1 - q / 9), (_q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd })
       // (A glow at its middle and a flash on the ash round it.)
-      { const mx = b.pts[27], my = b.pts[28], mz = b.pts[29], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(500, dd * 0.12), 0.7, 0.62, 1.1, fl * 0.75) }
+      { const mx = b.pts[54], my = b.pts[55], mz = b.pts[56], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(500, dd * 0.12), 0.7, 0.62, 1.1, fl * 0.75) }
     }
   }
 
@@ -760,7 +775,7 @@ export class WorldEvents {
           m.n = Math.min(m.frag ? 10 : TRAIL, m.n + 1)
         }
         m.pts[0] = m.head.x; m.pts[1] = m.head.y; m.pts[2] = m.head.z; m.ages[0] = 0
-        const gy = c.ground(m.head.x, m.head.z), d = m.head.distanceTo(c.cam)
+        const gy = c.ground(m.head.x, m.head.z), d = m.head.distanceTo(c.cam); m.gyL = gy
         // One rushing close overhead: heard, from its side.
         if (!m.heard && !m.frag && d < 2600) { m.heard = true; const rx = m.head.x - c.cam.x, rz = m.head.z - c.cam.z, rl = Math.hypot(rx, rz) || 1; c.whoosh(Math.min(1, (2600 - d) / 1800) * (m.big ? 1 : 0.7), (rx * -c.fwd.z + rz * c.fwd.x) / rl) }
         // (Smaller by night: big soft heads read as discs.) Ignition: it lights up high — a flash, then the head brightening
@@ -816,7 +831,9 @@ export class WorldEvents {
         this.ribbons.strip(n, c.cam, m.pts, (q, d) => Math.min(d * 0.12, Math.max(m.frag ? 12 : 26, d * (m.big ? 0.012 : 0.008))) * (1 + m.ages[q] * 1.6),
           (q, o) => { const hot = live ? Math.max(0, 1 - m.ages[q] * 1.6) : 0, a = Math.min(1, (n - 1 - q) / 3 + 0.2) * fadeAll * 0.62, tn = 0.9 + 0.2 * Math.sin(m.seed * 3.1)
             const dq = Math.hypot(m.pts[q * 3] - c.cam.x, m.pts[q * 3 + 1] - c.cam.y, m.pts[q * 3 + 2] - c.cam.z)
-            o[0] = (0.3 + hot * 3.8) * tn; o[1] = 0.27 + hot * 2.3; o[2] = (0.25 + hot * 1.0) / tn; o[3] = a * (0.65 + 0.35 * hot) * THREE.MathUtils.smoothstep(dq, 50, 220) })
+            // (And out near the ground: its wide last quads, cut by the ground, drew a pale patch with square corners.)
+            const gk = THREE.MathUtils.smoothstep(m.pts[q * 3 + 1] - (m.gyL ?? -1e9), 30, 260)
+            o[0] = (0.3 + hot * 3.8) * tn; o[1] = 0.27 + hot * 2.3; o[2] = (0.25 + hot * 1.0) / tn; o[3] = a * (0.65 + 0.35 * hot) * THREE.MathUtils.smoothstep(dq, 50, 220) * gk })
       }
       // Always a short glowing streak behind the head, even coming at you (bare discs read as "circles in the sky").
       if (live) {
@@ -949,7 +966,9 @@ export class WorldEvents {
     // Flashes inside the cloud now and then, between the strikes — lit from within, seen from far off ("no distant
     // flash" — the art critic).
     this.icT -= dt
-    if (this.icT <= 0 && fade > 0.5) { this.icT = 0.7 + Math.random() * 2.2; const a = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * 4500; if (this.puffs.u.uPuffFlash.value.w < 0.3) this.puffs.u.uPuffFlash.value.set(this.x + Math.cos(a) * rr, this.cloudBase + 1500 + Math.random() * 4000, this.z + Math.sin(a) * rr, 0.9 + Math.random() * 0.5) }
+    if (this.icT <= 0 && fade > 0.5) { this.icT = 0.7 + Math.random() * 2.2; const a = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * 4500; // (Wide and gentle: lit by their centres' distance, one small puff in front stayed dark against its glowing neighbours —
+    //  "a dark ring with a light rim, like a hole", the art critic.)
+    if (this.puffs.u.uPuffFlash.value.w < 0.3) { this.puffs.u.uPuffFlash.value.set(this.x + Math.cos(a) * rr, this.cloudBase + 1500 + Math.random() * 4000, this.z + Math.sin(a) * rr, 0.5 + Math.random() * 0.3); this.puffs.u.uPuffFlashR.value = 6500 } }
     const dC = Math.hypot(c.cam.x - this.x, c.cam.z - this.z), ukP = 1 - THREE.MathUtils.smoothstep(dC, 5000, 6300)
     const cutL = this.murkCull && c.cam.y < this.cloudBase && ukP > 0.4 ? 2600 + 6000 * (1 - ukP) : Infinity
     for (const p of this.cloudP) {
@@ -1051,13 +1070,13 @@ export class WorldEvents {
       //  showed in — "the frame with the bolt is no brighter", the art critic.)
       // (Any strike in the storm lights its base and murk somewhat, the near ones most: "the frames with a bolt are no brighter
       //  than the one without", both critics, every round.)
-      { const bd = Math.hypot(b.pts[54] - c.cam.x, b.pts[56] - c.cam.z); this.boltFlash = Math.max(this.boltFlash, fl * (0.45 + 0.55 * Math.exp(-bd / 3000))) }
+      { const bd = Math.hypot(b.pts[108] - c.cam.x, b.pts[110] - c.cam.z); this.boltFlash = Math.max(this.boltFlash, fl * (0.45 + 0.55 * Math.exp(-bd / 3000))) }
       // (~6 px core and a wide glow at any range: at ~3 px it was no thicker than a rain streak. No metre floor on the
       //  glow: at 45 m a close one was a straight pillar of light — the art critic.)
       // (Its width dims with it: at full width and low brightness a fading stroke drew as grey scratches.)
-      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(1.2, d * 0.0062) * (0.35 + 0.65 * fl), (_q, o) => { o[0] = 3.4; o[1] = 3.6; o[2] = 4.4; o[3] = fl })
+      this.bright.strip(BOLT_N, c.cam, b.pts, (_q, d) => Math.max(1.2, d * 0.0062) * (0.35 + 0.65 * fl), (_q, o) => { o[0] = 3.4; o[1] = 3.6; o[2] = 4.4; o[3] = fl })
       // (The wide glow fading out over the stroke's last stretch: cut by a ridge it ended in a hard edge.)
-      this.bright.strip(19, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = 1 - THREE.MathUtils.smoothstep(q, 12, 18); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })
+      this.bright.strip(BOLT_N, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = 1 - THREE.MathUtils.smoothstep(q, 24, 36); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })
       // (Thicker, with a thin glow: a 1-px straight wire before — the art critic.)
       this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(0.9, d * 0.0048) * (1 - q / 9), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl * 0.9 })
       this.bright.strip(7, c.cam, b.fork, (q, d) => Math.max(3, d * 0.02) * (1 - q / 9), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
@@ -1088,11 +1107,12 @@ export class WorldEvents {
     fx = pts[f1 * 3]; fy = pts[f1 * 3 + 1]; fz = pts[f1 * 3 + 2]
     // (Jagged and short — a long thin dead-straight wire before.)
     for (let k = 0; k < 7; k++) { fork2.set([fx, fy, fz], k * 3); const kk = k % 2 ? -1 : 1, jg = 60 + Math.random() * 110; fx += Math.cos(fa2) * 40 + kk * jg * Math.sin(fa2); fz += Math.sin(fa2) * 40 - kk * jg * Math.cos(fa2); fy -= 50 + Math.random() * 60 }
-    this.bolts.push({ pts, fork, fork2, t: 0.55 }); this.logImp(1, x, z); this.scorchAt(x, gy, z, 32, c, 1.1)
+    this.bolts.push({ pts: boltSubdiv(pts, 150), fork, fork2, t: 0.55 }); this.logImp(1, x, z); this.scorchAt(x, gy, z, 32, c, 1.1)
     this.puffs.u.uPuffFlash.value.set(x, top + 400, z, 1.4); this.puffs.u.uPuffFlashR.value = 3500
     // Where it lands: a burst of light and an afterglow, the thunder after it.
     // (Small and on the ground: big round bursts read as "white orbs floating in mid-air" — the art critic.)
-    const e = resetE(); e.x = x; e.y = gy + 3; e.z = z; e.life = 0.25; e.size0 = 18; e.size1 = 45; e.r = 5; e.g = 5.5; e.b = 7.5; e.a = 1; this.fx.glow.emit(e, true)
+    // (No burst sprite: even small it read as "a round white ball floating beside the strike point", a first viewer, three
+    //  rounds — the land's flash and the scorch's brief heat mark the contact.)
     // (Small and brief: a big lasting one read as a round soft disc on the ground.)
     // (No lingering glow sprite at the foot: it hung as a stray orb beside the contact — the art critic. The burst, the
     //  scorch's brief heat and the land's flash mark it.)
@@ -1215,7 +1235,7 @@ export class WorldEvents {
       const h = 3000 + Math.random() * 6000, a = Math.random() * 6.283, r = 300 + Math.random() * 900 * (h / 6000)
       this.innerBolt(this.x + Math.cos(a) * r, this.z + Math.sin(a) * r, gy + h, c)
       // (A short one in the cloud, not to the ground: its foot raised.)
-      const b = this.bolts[this.bolts.length - 1]; for (let k = 0; k <= 18; k++) b.pts[k * 3 + 1] = gy + h - (k / 18) * Math.min(h - 400, 1800 + Math.random() * 1200)
+      const b = this.bolts[this.bolts.length - 1]; for (let k = 0; k < BOLT_N; k++) b.pts[k * 3 + 1] = gy + h - (k / (BOLT_N - 1)) * Math.min(h - 400, 1800 + Math.random() * 1200)
     }
     this.bolts2(dt, c)
     // Lava bombs flung out: glowing heads with dark smoke behind, landing as blasts.
