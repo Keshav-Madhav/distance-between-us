@@ -3,7 +3,7 @@
 // Particles keep their own momentum with drag — an explosion at Mach 5 keeps flying a moment, then
 // falls behind, and you fly through it.
 import * as THREE from 'three'
-import { BIOME, DUST, EJECTA, SKY_GLSL } from './terrain'
+import { BIOME, DUST, EJECTA, SKY_GLSL, WORLD_FADE } from './terrain'
 import { NOISE_TEX } from './shaders'
 
 export interface Emit {
@@ -86,7 +86,9 @@ function material(additive: boolean): THREE.ShaderMaterial {
     transparent: true,
     depthWrite: false,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    uniforms: { uAdd: { value: additive ? 1 : 0 }, tNoise: { value: NOISE_TEX }, uCamVel: { value: CAM_VEL }, uNearFade: NEAR_FADE },
+    // (The world's and the events' shared uniforms too: without them applyFog here ran with every event term zero — smoke
+    //  in a sandstorm's dust or an eruption's ash never took its fog, and the climbing ash stood pale against the murk.)
+    uniforms: { ...WORLD_FADE, uAdd: { value: additive ? 1 : 0 }, tNoise: { value: NOISE_TEX }, uCamVel: { value: CAM_VEL }, uNearFade: NEAR_FADE },
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
       uniform sampler2D tNoise;

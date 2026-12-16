@@ -561,7 +561,7 @@ export class WorldEvents {
       // (A brighter sunlit side and a harder turn into shadow: the column read flat clay-grey.)
       // (Warm greys, softer edges: uniform light grey on the red desert read as cotton — the art critic.)
       // (Tan dust, not grey: with the heap shading the landed clouds came out "white cumulus on the desert".)
-      this.puffs.look({ dark: new THREE.Color(0.07, 0.054, 0.04), lit: new THREE.Color(0.52, 0.44, 0.34), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.12, soft: 0.82, contrast: 0.3, flat: 0.6 })
+      this.puffs.look({ dark: new THREE.Color(0.07, 0.054, 0.04), lit: new THREE.Color(0.52, 0.44, 0.34), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.12, soft: 0.7, contrast: 0.3, flat: 0.6 })
       this.blasts.length = 0
     }
     // (LOW: 3 curtains of the 5 — big additive sheets across the sky.)
@@ -600,7 +600,8 @@ export class WorldEvents {
     //  the art critic.)
     // (In the ash a local flash ~1.2 km round it, stronger than the old plume-wide one that read as flicker.)
     // (In the ash gentler again: at 1.0 it lit the plume pale lavender with ring arcs from 8 km — the art critic.)
-    this.puffs.u.uPuffFlash.value.set(x, (top + gy) * 0.5, z, dust ? 1.5 : 0.28); this.puffs.u.uPuffFlashR.value = dust ? 1000 : 700
+    // (In the ash broad and dim: at 700 m it lit one puff into "a lavender glowing orb", the art critic.)
+    this.puffs.u.uPuffFlash.value.set(x, (top + gy) * 0.5, z, dust ? 1.5 : 0.2); this.puffs.u.uPuffFlashR.value = dust ? 1000 : 1600
     const d = Math.hypot(x - c.cam.x, z - c.cam.z); c.thunder(d, d < 1500, x, z)
   }
   private bolts2(dt: number, c: EventCtx): void {
@@ -899,7 +900,11 @@ export class WorldEvents {
         //  read as eye sockets — the art critic, three rounds.)
         // (Dying sooner after its first second: still hot at +2 s, the whole near ball glowed "bright peach, a flash, not
         //  sand that settled" — the art critic.)
-        const wc = t < 1.2 ? 1.9 : Math.max(0, 1.9 - (t - 1.2) / 0.75), warm = Math.max(0.09, i ? wc : wc), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
+        // (The lumps orange early — all at the core's 1.9 the ball went to "a soft white sun-flare with no body" — and never
+        //  below the core once it cools (the skull); a near landing's heat capped by its distance — its bloom swallowed the
+        //  craft in front, the art critic.)
+        const nearH = 0.68 + 0.32 * THREE.MathUtils.smoothstep(Math.hypot(b.x - c.cam.x, b.z - c.cam.z), 500, 2200)
+        const wc = (t < 1.2 ? 1.9 : Math.max(0, 1.9 - (t - 1.2) / 0.75)) * nearH, warm = Math.max(0.09, i ? Math.min(wc, 1.22) : wc), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
         // (Lobes of all sizes: even ones read as round balls — "cotton wool", both critics.)
         const yr = y + (i ? -0.18 * size * ring : 0.22 * size * ring), sz = size * (i ? (1 - 0.3 * ring) * (0.5 + 1.1 * ((i * 0.61 + b.seed * 3.1) % 1)) : 1 + 0.1 * ring)
         // (Leaning off on the wind as it climbs.)
@@ -909,7 +914,7 @@ export class WorldEvents {
       }
       // Small billows boiling on the cooling ball's outline (a smooth heart-shaped pillow — the art critic).
       if (t > 0.9 && t < 6) { const ry = b.y + 60 * S + Math.min(t, 6) * 70 * S, rb = (80 + 190 * Math.min(1, t / 2.5)) * S, ab = Math.min(1, (t - 0.9) / 0.6) * Math.min(1, (6 - t) / 1.5) * 0.85, nb = lite ? 4 : 8
-        for (let i = 0; i < nb; i++) { const th = i * 2.4 + b.seed * 9 + t * 0.15, ph = (i * 0.37 + b.seed) % 1 * 2.2 - 0.6, sr = rb * (0.85 + 0.15 * Math.sin(t * 1.3 + i)), by = ry + Math.sin(ph) * sr, bs = rb * (0.32 + 0.22 * ((i * 0.53 + b.seed * 2) % 1)); this.puffs.add(b.x + Math.cos(th) * Math.cos(ph) * sr, by, b.z + Math.sin(th) * Math.cos(ph) * sr, bs, ab, 0.55 + 0.4 * Math.min(1, t / 3), Math.max(0.09, (t < 1.2 ? 1.9 : Math.max(0, 1.9 - (t - 1.2) / 0.75)) * 0.98), (by - bs * 0.45 < b.y ? 2 : 0) + (b.seed + i * 0.29) % 1) } }
+        for (let i = 0; i < nb; i++) { const th = i * 2.4 + b.seed * 9 + t * 0.15, ph = (i * 0.37 + b.seed) % 1 * 2.2 - 0.6, sr = rb * (0.85 + 0.15 * Math.sin(t * 1.3 + i)), by = ry + Math.sin(ph) * sr, bs = rb * (0.32 + 0.22 * ((i * 0.53 + b.seed * 2) % 1)); this.puffs.add(b.x + Math.cos(th) * Math.cos(ph) * sr, by, b.z + Math.sin(th) * Math.cos(ph) * sr, bs, ab, 0.55 + 0.4 * Math.min(1, t / 3), Math.max(0.09, Math.min(1.12, (t < 1.2 ? 1.9 : Math.max(0, 1.9 - (t - 1.2) / 0.75)))), (by - bs * 0.45 < b.y ? 2 : 0) + (b.seed + i * 0.29) % 1) } }
       // The dust left lying round its foot once the surge has passed: low, sunk, fading in.
       if (t > 3) { const nb = lite ? 3 : 5, ab = Math.min(1, (t - 3) / 2) * Math.min(1, (26 - t) / 10) * 0.7
         for (let i = 0; i < nb; i++) { const a = i * 2.513 + b.seed * 4, rb = (160 + 60 * i) * S, x = b.x + Math.cos(a) * rb, z = b.z + Math.sin(a) * rb, sb = (230 + 40 * i + 6 * t) * S; this.puffs.add(x, c.ground(x, z) + sb * 0.25, z, sb, ab, 0.75, 0, 2 + ((b.seed + i * 0.23) % 1)) } }
@@ -968,7 +973,7 @@ export class WorldEvents {
           if (!inBall) this.glows.add(hx, hy, hz, Math.max(1.5, dr * 0.0035) * S, 3.6 * cool, 1.4 * cool, 0.35 * cool, cool * THREE.MathUtils.smoothstep(dr, 25, 90))
           // (No smoke while it's still in the fireball: dark trails across the hot core read as a dark asterisk in it.)
           const rf = (80 + 190 * Math.min(1, t / 2.5)) * S * 1.15, fcy = b.y + 60 * S + Math.min(t, 6) * 70 * S
-          if (emit && dr > 250 && Math.hypot(hx - b.x, hy - fcy, hz - b.z) > rf) { const e = resetE(); e.x = hx; e.y = hy; e.z = hz; e.vx = vx * 0.05; e.vy = 6; e.vz = vz * 0.05; e.life = 0.5 + Math.random() * 0.4; e.size0 = 24 * S; e.size1 = 170 * S; e.r = 0.42; e.g = 0.36; e.b = 0.29; e.a = 0.14; e.drag = 1.5; e.grav = -3; this.fx.smoke.emit(e) }
+          if (emit && dr > 450 && Math.hypot(hx - b.x, hy - fcy, hz - b.z) > rf) { const e = resetE(); e.x = hx; e.y = hy; e.z = hz; e.vx = vx * 0.05; e.vy = 6; e.vz = vz * 0.05; e.life = 0.5 + Math.random() * 0.4; e.size0 = 24 * S; e.size1 = 170 * S; e.r = 0.42; e.g = 0.36; e.b = 0.29; e.a = 0.14; e.drag = 1.5; e.grav = -3; this.fx.smoke.emit(e) }
         }
       }
     }
@@ -1099,7 +1104,7 @@ export class WorldEvents {
       // (Its width dims with it: at full width and low brightness a fading stroke drew as grey scratches.)
       this.bright.strip(BOLT_N, c.cam, b.pts, (_q, d) => Math.max(1.2, d * 0.0062) * (0.35 + 0.65 * fl), (_q, o) => { o[0] = 3.4; o[1] = 3.6; o[2] = 4.4; o[3] = fl })
       // (The wide glow fading out over the stroke's last stretch: cut by a ridge it ended in a hard edge.)
-      this.bright.strip(BOLT_N, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = 1 - THREE.MathUtils.smoothstep(q, 48, 72); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })
+      this.bright.strip(BOLT_N, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = (1 - THREE.MathUtils.smoothstep(q, 48, 72)) * THREE.MathUtils.smoothstep(q, 0, 10); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })
       // (Thicker, with a thin glow: a 1-px straight wire before — the art critic.)
       this.bright.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(0.9, d * 0.0048) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl * 0.9 })
       this.bright.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(3, d * 0.02) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
