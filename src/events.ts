@@ -189,12 +189,8 @@ function subdivOnce(p: Float32Array, n: number, jit: number): Float32Array {
   return o
 }
 /** A branch's 7 points → 13, midpoints knocked aside (a straight thin wire — the art critic). */
-function forkSubdiv(p: Float32Array, jit: number): Float32Array {
-  const o = new Float32Array(13 * 3)
-  for (let i = 0; i < 6; i++) { o.set([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], i * 6); o.set([(p[i * 3] + p[i * 3 + 3]) * 0.5 + (Math.random() - 0.5) * jit, (p[i * 3 + 1] + p[i * 3 + 4]) * 0.5, (p[i * 3 + 2] + p[i * 3 + 5]) * 0.5 + (Math.random() - 0.5) * jit], i * 6 + 3) }
-  o.set([p[18], p[19], p[20]], 36)
-  return o
-}
+function forkSubdiv(p: Float32Array, jit: number): Float32Array { return subdivOnce(subdivOnce(p, 7, jit), 13, jit * 0.5) }
+const FORK_N = 25
 interface LavaBomb { p: V3; v: V3; acc: number; pts: Float32Array; n: number; sample: number; clot?: boolean }
 const TRAIL = 40
 /** The n-th scheduled thing of an event (stream 1 strikes, 2 lava bombs): draw k, in [0, 1) — a hash of the event's clock
@@ -550,8 +546,9 @@ export class WorldEvents {
       // (Lit darker and warmer: softened, from far it went "cool white-grey, like steam" — a first viewer.)
       // (Darker than the murk it stands in, and shaded as a heap: fogged by distance its lit side came out lavender-grey,
       //  lighter than the ash round it, with ring-edged bubbles — the art critic.)
-      this.puffs.look({ dark: new THREE.Color(0.018, 0.014, 0.011), lit: new THREE.Color(0.075, 0.057, 0.045), warm: new THREE.Color(2.8, 0.8, 0.18), fog: 0.12, soft: 0.5, contrast: 0.3, flat: 0.4 })
-      this.puffs.u.uEvPF.value = 0.8
+      // (No share of the day's bright haze (uFog 0) and the ash's full fog: its 12% of the haze lifted it above the murk.)
+      this.puffs.look({ dark: new THREE.Color(0.018, 0.014, 0.011), lit: new THREE.Color(0.075, 0.057, 0.045), warm: new THREE.Color(2.8, 0.8, 0.18), fog: 0.0, soft: 0.5, contrast: 0.3, flat: 0.7 })
+      this.puffs.u.uEvPF.value = 1.0
       this.ashLean.set(Math.random() - 0.5, Math.random() - 0.5).normalize()
       this.ashWarm = false
     }
@@ -619,8 +616,8 @@ export class WorldEvents {
       // (Tapered toward its foot, the glow narrower, the branches drawn too.)
       RB.strip(BOLT_N, c.cam, b.pts, (q, d) => Math.max(1.2, d * 0.0055) * (1 - 0.45 * q / 72), (q, o) => { const tk = fd * Math.min(1, q / 16); o[0] = 3.6 * tk; o[1] = 3.3 * tk; o[2] = 4.3 * tk; o[3] = fl * tk })
       RB.strip(BOLT_N, c.cam, b.pts, (q, d) => Math.max(4, d * 0.028) * (1 - 0.4 * q / 72), (q, o) => { const tk = fd * Math.min(1, q / 16); o[0] = 0.85 * tk; o[1] = 0.68 * tk; o[2] = 1.35 * tk; o[3] = fl * 0.6 * tk })
-      RB.strip(13, c.cam, b.fork, (q, d) => Math.max(0.8, d * 0.0038) * (1 - q / 17), (_q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd })
-      RB.strip(13, c.cam, b.fork2, (q, d) => Math.max(0.7, d * 0.0032) * (1 - q / 17), (_q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd })
+      RB.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(1, d * 0.0055) * (1 - q / 29), (_q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd })
+      RB.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.9, d * 0.0046) * (1 - q / 29), (_q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd })
       // (A glow at its middle and a flash on the ash round it.)
       { const mx = b.pts[108], my = b.pts[109], mz = b.pts[110], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(500, dd * 0.12), 0.7, 0.62, 1.1, fl * 0.75) }
     }
@@ -762,7 +759,7 @@ export class WorldEvents {
       let tx: number, tz: number
       // (Inside it, half come down 2.5–8 km ahead — landings you see: all 10–20 km out, from inside it looked "exactly
       //  like outside: nothing comes near, nothing lands", a first viewer.)
-      const nearK = tl < 15000 && R() < 0.5
+      const nearK = tl < 15000 && R() < 0.6
       if (tl < 15000) { const h = Math.atan2(c.fwd.x, c.fwd.z) + (R() - 0.5) * (nearK ? 1.0 : 1.4), dd = nearK ? 2500 + R() * 5500 : 10000 + R() * 10000; tx = c.cam.x + Math.sin(h) * dd; tz = c.cam.z + Math.cos(h) * dd }
       else { const a = R() * 6.283, rr = 2000 + R() * 14000; tx = this.x + Math.cos(a) * rr * 0.6 + (tmx / tl) * rr * 0.5; tz = this.z + Math.sin(a) * rr * 0.6 + (tmz / tl) * rr * 0.5 }
       const big = R() < 0.12, sp = 2200 + R() * 2000
@@ -772,7 +769,7 @@ export class WorldEvents {
       const gy = c.ground(tx, tz), y0 = gy + 3800 + R() * 5000, T = (y0 - gy) / -v.y
       const cols: [number, number, number][] = night ? [[2.6, 4.6, 2.2], [4.6, 2.8, 1.2], [3.6, 3.8, 4.8]] : [[5.4, 3.2, 1.5]]
       // (None to come down in its last half-minute: a fireball still rising when it ended was cut off — the code critic.)
-      const ci = Math.floor(R() * cols.length), mt: Meteor = { pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head: new THREE.Vector3(tx - v.x * T, y0, tz - v.z * T), v, hit: this.age < LEN - 35 && (big ? R() < 0.6 : R() < (nearK ? 0.3 : 0.15)), dead: -1, burn: gy + 900 + R() * 2200, sample: 0, big, frag: false, col: cols[ci], seed: R() * 6.283 }
+      const ci = Math.floor(R() * cols.length), mt: Meteor = { pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head: new THREE.Vector3(tx - v.x * T, y0, tz - v.z * T), v, hit: this.age < LEN - 35 && (big ? R() < 0.6 : R() < (nearK ? 0.36 : 0.15)), dead: -1, burn: gy + 900 + R() * 2200, sample: 0, big, frag: false, col: cols[ci], seed: R() * 6.283 }
       this.meteors.push(mt)
       // (One that will come down: in a party the others see it fall and land too.)
       if (mt.hit) c.share?.('meteor', [mt.head.x, mt.head.y, mt.head.z, v.x, v.y, v.z, mt.burn, big ? 1 : 0, ci, mt.seed])
@@ -893,7 +890,9 @@ export class WorldEvents {
         // (A white-hot heart and an orange rim — pale peach the same as the desert before.)
         // (Once the fire's gone a little warm stays on its underside — the desert's dust in it, not clean grey cotton.)
         // (The lumps hot too at first: cooler lumps in front covered the white core — "a hollow ring", the art critic.)
-        const warm = Math.max(0.07, t < 1.5 ? (i ? 1.45 : 1.9) : Math.max(0, (i ? 1.45 : 1.9) - (t - 1.5) / (i ? 0.9 : 1.2))), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
+        // (The lumps cool on the core's own curve, a little below it: cooling faster, two in front of the still-hot core
+        //  read as dark eye sockets in a pale ball — "a skull", the art critic.)
+        const wc = t < 1.5 ? 1.9 : Math.max(0, 1.9 - (t - 1.5) / 1.2), warm = Math.max(0.07, i ? wc * 0.86 : wc), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
         // (Lobes of all sizes: even ones read as round balls — "cotton wool", both critics.)
         const yr = y + (i ? -0.18 * size * ring : 0.22 * size * ring), sz = size * (i ? (1 - 0.3 * ring) * (0.5 + 1.1 * ((i * 0.61 + b.seed * 3.1) % 1)) : 1 + 0.1 * ring)
         // (Leaning off on the wind as it climbs.)
@@ -933,7 +932,7 @@ export class WorldEvents {
         for (let q = 0; q < n; q++) { const a = (q / n + 0.4 * (hashI(q * 13 + sd) - 0.5) / n) * 6.283 + b.seed * 2, rr = R * (0.9 + 0.16 * hashI(q * 31 + sd)), x = b.x + Math.cos(a) * rr, z = b.z + Math.sin(a) * rr
           const sz = ps * (0.55 + 1.1 * hashI(q * 7 + 3 + sd))
           this.puffs.add(x, c.ground(x, z) + sz * 0.3, z, sz, al * 0.85 * THREE.MathUtils.smoothstep(t, 0.35, 1.0), 0.9, 0.22 + (t < 0.8 ? (0.8 - t) * 0.8 : 0), 2 + (q * 0.13 + b.seed) % 1)
-          if (q % 2 === 0 && t > 0.9) { const sz2 = ps * (0.9 + 0.8 * hashI(q * 17 + 5 + sd)), rr2 = rr * 0.96; this.puffs.add(b.x + Math.cos(a + 0.5 / n * 6.283) * rr2, c.ground(x, z) + sz * 0.45 + sz2 * 0.35 + t * 25, b.z + Math.sin(a + 0.5 / n * 6.283) * rr2, sz2, al * 0.5, 1.05, 0.1, (q * 0.29 + b.seed) % 1) } }
+          if (q % 2 === 0 && t > 0.9) { const sz2 = ps * (0.9 + 0.8 * hashI(q * 17 + 5 + sd)), rr2 = rr * 0.96, gy2 = c.ground(x, z), y2 = gy2 + sz * 0.45 + sz2 * 0.35 + t * 25; this.puffs.add(b.x + Math.cos(a + 0.5 / n * 6.283) * rr2, y2, b.z + Math.sin(a + 0.5 / n * 6.283) * rr2, sz2, al * 0.5, 1.05, 0.1, (y2 - sz2 * 0.45 < gy2 ? 2 : 0) + (q * 0.29 + b.seed) % 1) } }
         if (t < 0.7) {
           const ring = this.ringPts, nn = 24
           for (let q = 0; q <= nn; q++) { const a = (q / nn) * 6.283, x = b.x + Math.cos(a) * R, z = b.z + Math.sin(a) * R; ring[q * 3] = x; ring[q * 3 + 1] = c.ground(x, z) + 8; ring[q * 3 + 2] = z }
@@ -1094,10 +1093,10 @@ export class WorldEvents {
       // (The wide glow fading out over the stroke's last stretch: cut by a ridge it ended in a hard edge.)
       this.bright.strip(BOLT_N, c.cam, b.pts, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = 1 - THREE.MathUtils.smoothstep(q, 48, 72); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })
       // (Thicker, with a thin glow: a 1-px straight wire before — the art critic.)
-      this.bright.strip(13, c.cam, b.fork, (q, d) => Math.max(0.9, d * 0.0048) * (1 - q / 17), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl * 0.9 })
-      this.bright.strip(13, c.cam, b.fork, (q, d) => Math.max(3, d * 0.02) * (1 - q / 17), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
-      this.bright.strip(13, c.cam, b.fork2, (q, d) => Math.max(0.8, d * 0.0042) * (1 - q / 17), (_q, o) => { o[0] = 2.4; o[1] = 2.6; o[2] = 3.4; o[3] = fl * 0.8 })
-      this.bright.strip(13, c.cam, b.fork2, (q, d) => Math.max(3, d * 0.018) * (1 - q / 17), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.4 })
+      this.bright.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(0.9, d * 0.0048) * (1 - q / 29), (_q, o) => { o[0] = 2.6; o[1] = 2.8; o[2] = 3.6; o[3] = fl * 0.9 })
+      this.bright.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(3, d * 0.02) * (1 - q / 29), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.45 })
+      this.bright.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.8, d * 0.0042) * (1 - q / 29), (_q, o) => { o[0] = 2.4; o[1] = 2.6; o[2] = 3.4; o[3] = fl * 0.8 })
+      this.bright.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(3, d * 0.018) * (1 - q / 29), (_q, o) => { o[0] = 0.5; o[1] = 0.6; o[2] = 1; o[3] = fl * 0.4 })
       // (No glow sprite where it leaves the cloud — an orb at a branch tip; the murk's flash lights the base.)
     }
   }
@@ -1117,7 +1116,7 @@ export class WorldEvents {
     const f0 = 4 + Math.floor(Math.random() * 5), fa = Math.random() * 6.283
     let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
     // (Jogging side to side as it goes, as the main stroke: "a long, straight, thin wire" — the art critic.)
-    for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); const kk = k % 2 ? 1 : -1, jg = 90 + Math.random() * 160; fx += Math.cos(fa) * 90 + kk * jg * Math.sin(fa); fz += Math.sin(fa) * 90 - kk * jg * Math.cos(fa); fy -= 110 + Math.random() * 110 }
+    for (let k = 0; k < 7; k++) { fork.set([fx, fy, fz], k * 3); const kk = k % 2 ? 1 : -1, jg = 60 + Math.random() * 120; fx += Math.cos(fa) * 80 + kk * jg * Math.sin(fa); fz += Math.sin(fa) * 80 - kk * jg * Math.cos(fa); fy -= 170 + Math.random() * 130 }
     // A second, shorter branch lower down (one fork read as "no branches" — the art critic).
     const fork2 = new Float32Array(7 * 3), f1 = 9 + Math.floor(Math.random() * 5), fa2 = fa + 2 + Math.random() * 2.3
     fx = pts[f1 * 3]; fy = pts[f1 * 3 + 1]; fz = pts[f1 * 3 + 2]

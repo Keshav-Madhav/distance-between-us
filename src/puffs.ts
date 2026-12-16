@@ -85,11 +85,11 @@ export class Puffs {
           float lk = mix(smoothstep(0.2, 0.75, lit), lit * lit, uCon);
           vec3 col = mix(uDark, uLit, lk) * vK.y * (0.82 + 0.36 * n);
           // A brighter rim where the sun grazes its edge.
-          col += uLit * vK.y * 0.35 * pow(r, 4.0) * smoothstep(0.55, 0.95, lit);
+          col += uLit * vK.y * 0.35 * (1.0 - uFlat) * pow(r, 4.0) * smoothstep(0.55, 0.95, lit);
           // A glow from below (fire, lava): on the undersides.
           // (Past 1 the fire fills the whole ball, its heart white-hot: lit only beneath, a fireball read pale peach.)
           // (Steadier across a fireball: noise-dark patches on the hot core read as "two dark spots and a mouth — a face".)
-          float hn = mix(0.55 + 0.45 * n, 0.85 + 0.15 * n, clamp(vK.z - 1.0, 0.0, 1.0));
+          float hn = mix(0.55 + 0.45 * n, 0.74 + 0.26 * n, clamp(vK.z - 1.0, 0.0, 1.0));
           col += uWarm * max(vK.z, 0.0) * hn * mix(clamp(0.6 - ny * 0.6, 0.0, 1.0), 1.0, clamp(vK.z - 1.0, 0.0, 1.0));
           col += vec3(1.0, 0.86, 0.6) * max(vK.z - 1.4, 0.0) * 3.6 * (1.0 - r * r);
           // A flash (lightning) lighting the nearby ones from inside.
