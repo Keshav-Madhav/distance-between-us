@@ -2404,11 +2404,12 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     // long even ones read as spider legs, a strike's as a starburst sticker — the art critic); a strike's only the burn.
     float ang = atan(dv2.y, dv2.x), rn = 0.78 + 0.22 * sin(ang * 5.0 + S.x * 0.013) * sin(ang * 3.0 - S.y * 0.011);
     float q = dd / (S.z * rn), w1 = min(S.w, 1.0) * hk;
-    float core = 1.0 - smoothstep(0.25, 1.0, q);
-    float rim = smoothstep(0.85, 1.0, q) * (1.0 - smoothstep(1.0, 1.3, q)) * big;
+    // (A crisp charred edge — soft it read as a cloud's shadow from 900 m — and a faint pale rim on the big ones.)
+    float core = 1.0 - smoothstep(0.72, 0.92, q) * 0.8 - smoothstep(0.92, 1.0, q) * 0.2;
+    float rim = smoothstep(0.95, 1.02, q) * (1.0 - smoothstep(1.02, 1.25, q)) * big;
     float rr2 = sin(ang * 19.0 + S.x * 0.007) * sin(ang * 7.0 - S.y * 0.005) * 0.5 + 0.5, mot = sin(ang * 31.0 + dd * 0.06) * 0.5 + 0.5;
     float rays = smoothstep(0.5, 0.95, rr2) * smoothstep(0.95, 1.2, q) * (1.0 - smoothstep(1.2, 1.6 + 0.8 * rr2, q)) * (0.6 + 0.4 * mot) * big;
-    col *= (1.0 - 0.84 * w1 * core) * (1.0 + 0.25 * w1 * rim) * (1.0 - 0.45 * w1 * rays);
+    col *= (1.0 - 0.86 * w1 * core) * (1.0 + 0.22 * w1 * rim) * (1.0 - 0.45 * w1 * rays);
     col += vec3(1.0, 0.45, 0.12) * max(S.w - 1.0, 0.0) * hk * 2.0 * (1.0 - smoothstep(0.0, 0.35, q));
   }
   // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
