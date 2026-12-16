@@ -181,7 +181,7 @@ function subdivOnce(p: Float32Array, n: number, jit: number): Float32Array {
   // (Less knocked aside over the last stretches, and each midpoint kept between its ends' heights: the last stretch ran
   //  sideways into the hillside and one ended in an upward hook — the art critic.)
   for (let i = 0; i < n - 1; i++) {
-    const jk = jit * (1 - THREE.MathUtils.smoothstep(i / (n - 1), 0.72, 0.95) * 0.85), y0 = p[i * 3 + 1], y1 = p[i * 3 + 4]
+    const jk = jit * (1 - THREE.MathUtils.smoothstep(i / (n - 1), 0.72, 0.95) * 0.55), y0 = p[i * 3 + 1], y1 = p[i * 3 + 4]
     o.set([p[i * 3], y0, p[i * 3 + 2]], i * 6)
     o.set([(p[i * 3] + p[i * 3 + 3]) * 0.5 + (Math.random() - 0.5) * jk, THREE.MathUtils.clamp((y0 + y1) * 0.5 + (Math.random() - 0.5) * jk * 0.3, Math.min(y0, y1), Math.max(y0, y1)), (p[i * 3 + 2] + p[i * 3 + 5]) * 0.5 + (Math.random() - 0.5) * jk], i * 6 + 3)
   }
@@ -1139,7 +1139,10 @@ export class WorldEvents {
     for (let k = 0; k <= 18; k++) {
       const u = k / 18, y = top + (gy - top) * u
       if (k > 0 && k < 18) { const big = k === j1 || k === j2 || k === j3 ? 2.4 : 1; px += (Math.random() - 0.5) * 260 * big; pz += (Math.random() - 0.5) * 260 * big } else if (k === 18) { px = x; pz = z }
-      pts.set([px + (x - px) * u * u, y, pz + (z - pz) * u * u], k * 3)
+      // (Plus kinks of its own that the pull to the strike point doesn't shrink: by u² the last fifth straightened into
+      //  "one smooth, straight diagonal — a laser beam" from 800 m, both critics.)
+      const kj = k > 0 && k < 18 ? 150 * (1 - 0.5 * u) : 0
+      pts.set([px + (x - px) * u * u + (Math.random() - 0.5) * kj, y, pz + (z - pz) * u * u + (Math.random() - 0.5) * kj], k * 3)
     }
     const f0 = 4 + Math.floor(Math.random() * 5), fa = Math.random() * 6.283
     let fx = pts[f0 * 3], fy = pts[f0 * 3 + 1], fz = pts[f0 * 3 + 2]
