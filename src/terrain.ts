@@ -2404,7 +2404,8 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     float core = 1.0 - smoothstep(0.25, 1.0, q);
     float rim = smoothstep(0.85, 1.0, q) * (1.0 - smoothstep(1.0, 1.35, q));
     float rays = smoothstep(0.55, 1.0, sin(ang * 11.0 + S.x * 0.007) * 0.5 + 0.5) * smoothstep(1.0, 1.4, q) * (1.0 - smoothstep(1.4, 4.0, q));
-    col *= (1.0 - 0.78 * w1 * core) * (1.0 + 0.18 * w1 * rim) * (1.0 - 0.38 * w1 * rays);
+    // (Rim and rays stronger: from 900 m only the dark burn showed — "the paler rim and the rays don't show".)
+    col *= (1.0 - 0.84 * w1 * core) * (1.0 + 0.4 * w1 * rim) * (1.0 - 0.5 * w1 * rays);
     col += vec3(1.0, 0.32, 0.06) * max(S.w - 1.0, 0.0) * 2.2 * (1.0 - smoothstep(0.0, 0.35, q));
   }
   // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
