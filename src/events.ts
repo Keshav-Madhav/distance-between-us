@@ -231,6 +231,18 @@ export class WorldEvents {
           //  and 0.8 at the horizon, the brown-out showed a lavender sky and the far mountains through it.)
           float a = min(1.0, uA * (0.86 + 0.14 * n) * mix(1.0, 0.86, smoothstep(0.1, 0.9, h)));
           gl_FragColor = vec4(uC * (0.85 + 0.3 * n) * (0.8 + 0.25 * smoothstep(-0.2, 0.8, h)), a); }` })
+    // A storm's cloud base: one unbroken dark ceiling under its puffs (between them you saw blue sky and fair-weather
+    // clouds overhead — "a hole in the ceiling", the art critic), mottled, fading out at its rim; seen from below only.
+    {
+      const g = new THREE.CircleGeometry(1, 64); g.rotateX(Math.PI / 2)
+      this.deckMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.FrontSide, uniforms: { uA: { value: 0 }, uT: { value: 0 }, tNoise: { value: NOISE_TEX } },
+        vertexShader: 'varying vec2 vP; varying vec3 vW; void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `uniform float uA, uT; varying vec2 vP; varying vec3 vW; ${TN}
+          void main(){ float r = length(vP), n = tN(vW.xz * 0.00035 + uT * 0.004) * 0.6 + tN(vW.xz * 0.0011 - uT * 0.007) * 0.4;
+            float a = uA * (1.0 - smoothstep(0.72 + 0.14 * n, 1.0, r));
+            gl_FragColor = vec4(vec3(0.11, 0.12, 0.14) * (0.75 + 0.5 * n), a); }` })
+      this.deck = new THREE.Mesh(g, this.deckMat); this.deck.visible = false; this.deck.frustumCulled = false; this.group.add(this.deck)
+    }
     this.veil = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 16), this.veilMat)
     this.veil.visible = false; this.veil.frustumCulled = false; this.veil.renderOrder = -10; this.group.add(this.veil)
     // Rain: narrow shafts of grey streaks under the storm cloud, each turned to face you — several at different depths.
@@ -300,7 +312,7 @@ export class WorldEvents {
       while (this.nextB < into) this.nextB += bombGap(this.index, ++this.bN)
     }
     const fade = Math.min(1, into / 12) * Math.min(1, (LEN - into) / 12), dt = c.dt
-    { const P = this.push; P.ax = 0; P.az = 0; P.turb = 0; P.drag = 0; P.wx = 0; P.wz = 0 }
+    { const P = this.push; P.ax = 0; P.az = 0; P.turb = 0; P.drag = 0; P.wx = 0; P.wz = 0; this.light.sun = 1; this.light.k = 0 }
     this.ribbons.begin(); this.bright.begin(); this.glows.begin(); this.puffs.begin()
     this.puffT += dt; this.tick++; this.puffs.u.uT.value = this.puffT
     const fl = this.puffs.u.uPuffFlash.value; fl.w = Math.max(0, fl.w - dt * 4)
@@ -353,6 +365,9 @@ export class WorldEvents {
   /** What it does to your craft this frame (FREE ROAM, main.ts applies it): a steady push (m/s², world x/z), turbulence
    *  (0–1, the buffeting a rival's wake gives), drag (/s — a headwind); and a kick (m/s, once) from a blast near you. */
   readonly push = { ax: 0, az: 0, turb: 0, drag: 0, kx: 0, kz: 0, wx: 0, wz: 0 }
+  /** Its light on things (main.ts eventLight): the sun's share (1 full), and the ambient's tint (colour, 0–1 amount) —
+   *  in the dust or under the deck the craft stayed sunlit, pasted over the fog (the art critic). */
+  readonly light = { sun: 1, r: 1, g: 1, b: 1, k: 0 }
   /** A blast at (x, z) within reach R of you: its shockwave kicks your craft away from it and shakes the view. */
   private shock(x: number, z: number, R: number, v: number, c: EventCtx): void {
     // (In three dimensions: 4 km up over an impact you felt the whole blow — the code critic; a strike's hurt the same.)
@@ -364,6 +379,8 @@ export class WorldEvents {
   }
   /** Strikes for you: this machine's own timer. */
   private mineT = 0
+  private deck!: THREE.Mesh
+  private deckMat!: THREE.ShaderMaterial
   private streakAcc = 0
   /** Meteor impacts playing out (fireball, column, shockwave, debris). */
   private blasts: Blast[] = []
@@ -387,7 +404,7 @@ export class WorldEvents {
       add(70, -900, -100, 20, 160, 350, 750, 0.95, 0.5)
       // Its skirt: dense dark dust hugging the ground along the front, swallowing what stands in front of it (from far
       // off it was lit domes sitting behind the mesas, its foot hidden — the art critic).
-      add(90, -350, 250, 0, 110, 500, 1100, 0.4, 0.95)
+      add(90, -350, 250, 0, 160, 300, 1400, 0.12, 0.97)
       add(84, 0, 450, 60, 500, 500, 2000, 0.55, 0.95)
       add(64, 150, 850, 650, 1700, 1000, 2000, 0.85, 0.9)
       add(48, 350, 1150, 1700, 3200, 600, 3000, 1.15, 0.75)
@@ -450,10 +467,10 @@ export class WorldEvents {
   }
   stop(): void {
     this.kind = null
-    { const P = this.push; P.ax = P.az = P.turb = P.drag = P.kx = P.kz = P.wx = P.wz = 0 }
+    { const P = this.push; P.ax = P.az = P.turb = P.drag = P.kx = P.kz = P.wx = P.wz = 0; this.light.sun = 1; this.light.k = 0 }
     this.puffs.hide(); this.ash.length = 0; this.cloudP.length = 0; this.wallP.length = 0
     EV_U.uEvShade.value.w = 0; EV_U.uEvLine.value.w = 0; EV_U.uEvFog.value.w = 0; EV_U.uEvTint.value.w = 0; this.after.length = 0
-    this.veilMat.uniforms.uA.value = 0; this.veil.visible = false
+    this.veilMat.uniforms.uA.value = 0; this.veil.visible = false; this.deck.visible = false
     this.ctxAmb?.(0, 0)
     for (const sh of this.shafts) sh.mesh.visible = false
     for (const m of this.aurora) m.visible = false
@@ -502,7 +519,8 @@ export class WorldEvents {
       const thick = 0.004 + 0.008 * THREE.MathUtils.smoothstep(depth, 0, 1500)
       const f = EV_U.uEvFog.value; f.set(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7, thick * inside * fade)
       // And it pushes: the wind it rides on, across you the way it travels; buffeting; a headwind's drag.
-      { const P = this.push, k = inside * fade, gst = 0.6 + 0.4 * Math.sin(t * 1.3) * Math.sin(t * 0.47 + 1.1); P.ax += this.wallDir.x * 34 * k * gst; P.az += this.wallDir.y * 34 * k * gst; P.wx += this.wallDir.x * 75 * k * gst; P.wz += this.wallDir.y * 75 * k * gst; P.turb = Math.max(P.turb, k); P.drag += 0.14 * k }
+      { const P = this.push, k = inside * fade, gst = 0.6 + 0.4 * Math.sin(t * 1.3) * Math.sin(t * 0.47 + 1.1); P.ax += this.wallDir.x * 34 * k * gst; P.az += this.wallDir.y * 34 * k * gst; P.wx += this.wallDir.x * 75 * k * gst; P.wz += this.wallDir.y * 75 * k * gst; P.turb = Math.max(P.turb, k); P.drag += 0.14 * k
+        const Lt = this.light; Lt.sun = 1 - 0.75 * k; Lt.r = this.dust.r * 0.9; Lt.g = this.dust.g * 0.82; Lt.b = this.dust.b * 0.72; Lt.k = 0.65 * k }
       this.veilMat.uniforms.uC.value.setRGB(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7)
       // (The sky dims to dust from ~1.5 km out, so clear blue never sits right beside the wall.)
       const near = THREE.MathUtils.smoothstep(depth, -1800, 300) * (1 - THREE.MathUtils.smoothstep(depth, 2500, 4500)) * (1 - THREE.MathUtils.smoothstep(alg, 24000, 30000))
@@ -557,13 +575,13 @@ export class WorldEvents {
     // different depths — the brown-out moves and has depth (a flat ochre fill was the "video playing" again).
     if (this.inside > 0.05) {
       const u = this.dust, k = this.inside
-      this.streakAcc += dt * (this.lite ? 160 : 320) * k * this.fx.smoke.density
+      this.streakAcc += dt * (this.lite ? 300 : 650) * k * this.fx.smoke.density
       for (; this.streakAcc >= 1; this.streakAcc--) {
-        const e = resetE(), a = Math.random() * 6.283, r = 12 + Math.random() * 90, sp = 200 + Math.random() * 120
+        const e = resetE(), a = Math.random() * 6.283, r = 8 + Math.random() * Math.random() * 220, sp = 200 + Math.random() * 120
         e.x = c.cam.x + Math.cos(a) * r; e.y = c.cam.y + (Math.random() - 0.4) * 50; e.z = c.cam.z + Math.sin(a) * r
         e.vx = this.wallDir.x * sp; e.vz = this.wallDir.y * sp; e.vy = (Math.random() - 0.5) * 20
-        e.life = 0.5 + Math.random() * 0.4; e.size0 = 1.4; e.size1 = 1.0; e.streak = 2
-        e.r = u.r * 1.4; e.g = u.g * 1.3; e.b = u.b * 1.15; e.a = 0.75; e.drag = 0
+        e.life = 0.5 + Math.random() * 0.4; e.size0 = 2.6 + r * 0.02; e.size1 = 1.8 + r * 0.015; e.streak = 2
+        e.r = u.r * 1.45; e.g = u.g * 1.32; e.b = u.b * 1.15; e.a = 0.95; e.drag = 0
         this.fx.smoke.emit(e)
       }
       const B = 1500, w = this.puffT * 150
@@ -575,7 +593,7 @@ export class WorldEvents {
         // (Each its own shade — darker cores, paler edges of the gusts — so they read against the fog, not into it; 50–140 m:
         //  bigger ones were mostly discarded by the near fade, and full-screen on LOW — the code critic.)
         // (Faint, many, close to the fog's own shade: fewer and stronger they read as balls floating in it — the critic.)
-        this.puffs.add(bx, c.cam.y + (h3 - 0.5) * 260, bz, 60 + h3 * 110, 0.34 * k * Math.max(0, ex), 0.62 + 0.3 * h2, 0, h1)
+        this.puffs.add(bx, c.cam.y + (h3 - 0.5) * 260, bz, 140 + h3 * 160, 0.2 * k * Math.max(0, ex), 0.62 + 0.3 * h2, 0, h1)
       }
     }
   }
@@ -635,7 +653,8 @@ export class WorldEvents {
           // (Back to where it met the ground — the head steps past it by a frame: 60–400 m off by frame rate, the code critic.)
           if (m.v.y < -1) m.head.addScaledVector(m.v, Math.min(dt, (m.head.y - gy - 5) / m.v.y))
           // (Near: a small blast; far: its flash — the smoke pool is shared with your own crash.)
-          if (d < 6000) this.bw.blast(m.head.x, gy + 2, m.head.z, (m.big ? 0.5 : 0.32) + Math.random() * 0.2, m.v.x, m.v.z)
+          // (Not the wreck's particle fireball on top of this one's: low on the ground it read as a black mouth with an
+          //  orange lip under the ball — the art critic, twice.)
           c.boom(d, m.big ? 2.2 : 1.6, m.head.x, m.head.z); c.impact(m.head.x, m.head.z); this.logImp(3, m.head.x, m.head.z)
           // An explosion to see from far off — puffs, not particles (those fade with distance: far impacts were a flash).
           if (this.blasts.length >= 8) this.blasts.shift()
@@ -700,7 +719,8 @@ export class WorldEvents {
         const rise = Math.min(t, 6) * 70 * S + Math.max(0, t - 6) * 18 * S
         const y = b.y + 60 * S + rise + (i % 3) * 45 * S * Math.min(1, t), size = (80 + 190 * Math.min(1, t / 2.5) + 14 * t) * S * (i ? 0.6 + 0.3 * ((i * 0.53) % 1) : 1)
         // (A fireball first — held bright orange ~1.5 s — then brown, black, grey: it went straight to a grey cotton ball.)
-        const warm = (t < 1.5 ? 1.15 : Math.max(0, 1.15 - (t - 1.5) / (i ? 0.9 : 1.6))) * (i ? 0.85 : 1), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
+        // (A white-hot heart and an orange rim — pale peach the same as the desert before.)
+        const warm = (t < 1.5 ? (i ? 1.05 : 1.9) : Math.max(0, (i ? 1.05 : 1.9) - (t - 1.5) / (i ? 0.9 : 1.2))), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
         this.puffs.add(b.x + Math.cos(a) * rr, y, b.z + Math.sin(a) * rr, size, al, 0.5 + 0.45 * Math.min(1, t / 3), warm, (b.seed + i * 0.17) % 1)
       }
       // The column under it, from ~1 s: a stalk of smoke from the ground to the cap.
@@ -711,17 +731,19 @@ export class WorldEvents {
       // The flash — lighting the land round it — and the crater left glowing, cooling. (Dimmer near: within ~1.5 km the
       //  whole screen went white — the code critic.)
       const dc = Math.hypot(b.x - c.cam.x, b.z - c.cam.z), nearDim = 0.3 + 0.7 * THREE.MathUtils.smoothstep(dc, 700, 3500)
-      if (t < 0.6) this.glows.add(b.x, b.y + 80, b.z, (b.big ? 1500 : 1000) * (1 - t * 0.8) * nearDim, 6, 4.6, 2.8, (1 - t / 0.6) * nearDim)
+      if (t < 0.6) { this.glows.add(b.x, b.y + 80, b.z, (b.big ? 2600 : 1800) * (1 - t * 0.8) * nearDim, 7, 5.4, 3.2, (1 - t / 0.6) * nearDim); if (t < 0.15) this.puffs.u.uPuffFlash.value.set(b.x, b.y + 300, b.z, 1.3 * nearDim) }
       // (The crater's glow only once the fireball has lifted off it — under the ball it read as a dark mouth.)
       if (t > 2) this.glows.add(b.x, b.y + 10, b.z, (b.big ? 150 : 100), 3.2, 1.1, 0.25, Math.max(0, 1 - t / 22) * Math.min(1, (t - 2) / 1.5))
       // The shockwave: a ragged wall of dust thrown up and racing out along the ground at ~500 m/s, a bright edge at
       // first (it was a thin line at 4 km/s); its blow lands on you when it reaches you.
-      const R = 500 * t * S
+      const R = 500 * t
       if (t < 4.5) {
         // (Overlapping into one wall — each puff about as wide as the gap to the next: separate grey balls before.)
         const n = this.lite ? 18 : 30, al = (1 - t / 4.5), ps = Math.max(45 * S, (R * 6.283 / n) * 0.75)
         for (let q = 0; q < n; q++) { const a = (q / n) * 6.283 + b.seed * 2, rr = R * (0.95 + 0.1 * hashI(q * 31 + Math.floor(b.seed * 1000))), x = b.x + Math.cos(a) * rr, z = b.z + Math.sin(a) * rr
-          this.puffs.add(x, c.ground(x, z) + ps * 0.3, z, ps * (0.85 + 0.3 * hashI(q * 7 + 3)), al * 0.8, 0.95, t < 0.8 ? (0.8 - t) * 0.8 : 0, (q * 0.13 + b.seed) % 1) }
+          // (Sand-coloured — a little of the fire's warm in its light, grey on the red desert before — and lifted clear of
+          //  the ground: cut by it, its bottoms were hard and flat.)
+          this.puffs.add(x, c.ground(x, z) + ps * 0.55, z, ps * (0.75 + 0.5 * hashI(q * 7 + 3)), al * 0.75, 0.95, 0.22 + (t < 0.8 ? (0.8 - t) * 0.8 : 0), (q * 0.13 + b.seed) % 1) }
         if (t < 1.2) {
           const ring = this.ringPts, nn = 24
           for (let q = 0; q <= nn; q++) { const a = (q / nn) * 6.283, x = b.x + Math.cos(a) * R, z = b.z + Math.sin(a) * R; ring[q * 3] = x; ring[q * 3 + 1] = c.ground(x, z) + 8; ring[q * 3 + 2] = z }
@@ -729,9 +751,9 @@ export class WorldEvents {
           this.bright.strip(nn + 1, c.cam, ring, this.ringW, this.ringC)
         }
       }
-      if (!b.kicked) { const dm = Math.hypot(c.me.x - b.x, c.me.z - b.z); if (dm <= R) { b.kicked = true; this.shock(b.x, b.z, b.big ? 2600 : 1700, b.big ? 260 : 170, c) } else if (R > (b.big ? 2600 : 1700) * S) b.kicked = true }
+      if (!b.kicked) { const dm = Math.hypot(c.me.x - b.x, c.me.z - b.z); if (dm <= R) { b.kicked = true; this.shock(b.x, b.z, b.big ? 2600 : 1700, b.big ? 260 : 170, c) } else if (R > (b.big ? 2600 : 1700)) b.kicked = true }
       // Debris: glowing pieces arcing out and falling, trailing.
-      if (t < 4.2) {
+      if (t > 0.35 && t < 4.2) {
         for (let q = 0; q < 12; q++) {
           const vx = b.deb[q * 4], vy = b.deb[q * 4 + 1], vz = b.deb[q * 4 + 2], pts = this.debPts
           for (let s2 = 0; s2 < 5; s2++) { const tt = Math.max(0, t - s2 * 0.07); pts[s2 * 3] = b.x + vx * tt; pts[s2 * 3 + 1] = Math.max(b.y, b.y + 20 + vy * tt - 60 * tt * tt); pts[s2 * 3 + 2] = b.z + vz * tt }
@@ -756,6 +778,7 @@ export class WorldEvents {
     for (const p of this.cloudP) { const hang = p.seed < 0; this.puffs.add(this.x + p.ox + Math.sin(t * 0.03 + p.ph) * 90, gy + p.oy + Math.sin(t * 0.05 + p.ph * 1.7) * 70, this.z + p.oz + Math.cos(t * 0.025 + p.ph) * 90, p.s, p.a * fade, p.sh, hang ? -1 : 0, hang ? -p.seed - 1 : p.seed) }
     // Under it the ground darkens (a storm's shade, not sunlit neon grass — the critic).
     EV_U.uEvShade.value.set(this.x, this.z, 6200, 0.62 * fade); EV_U.uEvBase.value = this.cloudBase - 100
+    this.deck.visible = true; this.deck.position.set(this.x, this.cloudBase + 30, this.z); this.deck.scale.setScalar(6800); this.deckMat.uniforms.uA.value = 0.97 * fade; this.deckMat.uniforms.uT.value = this.puffT
     // Under it, a blue-grey murk closing in to a few km (flying under it looked like a sunny day — the critic).
     {
       const uk = 1 - THREE.MathUtils.smoothstep(Math.hypot(c.cam.x - this.x, c.cam.z - this.z), 3600, 6000)
@@ -764,9 +787,11 @@ export class WorldEvents {
       const above = THREE.MathUtils.smoothstep(c.cam.y - this.cloudBase, 0, 5000)
       EV_U.uEvFog.value.set(0.13, 0.16, 0.16, 0.0014 * uk * fade * (c.cam.y < this.cloudBase ? 1 : 0.3 * (1 - above)))
       // Gusts under it, wandering in direction and strength; some buffeting.
-      { const P = this.push, k = uk * fade * (1 - above), a = this.puffT * 0.21 + Math.sin(this.puffT * 0.37) * 2.2, gg = 0.5 + 0.5 * Math.sin(this.puffT * 0.9) * Math.sin(this.puffT * 0.31 + 2), g = 22 * k * gg; P.ax += Math.cos(a) * g; P.az += Math.sin(a) * g; P.wx += Math.cos(a) * 40 * k * gg; P.wz += Math.sin(a) * 40 * k * gg; P.turb = Math.max(P.turb, 0.45 * k); P.drag += 0.03 * k }
+      { const P = this.push, k = uk * fade * (1 - above), a = this.puffT * 0.21 + Math.sin(this.puffT * 0.37) * 2.2, gg = 0.5 + 0.5 * Math.sin(this.puffT * 0.9) * Math.sin(this.puffT * 0.31 + 2), g = 22 * k * gg; P.ax += Math.cos(a) * g; P.az += Math.sin(a) * g; P.wx += Math.cos(a) * 40 * k * gg; P.wz += Math.sin(a) * 40 * k * gg; P.turb = Math.max(P.turb, 0.45 * k); P.drag += 0.03 * k
+        const Lt = this.light, kb = k * (c.cam.y < this.cloudBase ? 1 : 0.2); Lt.sun = 1 - 0.72 * kb; Lt.r = 0.3; Lt.g = 0.34; Lt.b = 0.42; Lt.k = 0.5 * kb }
       this.veilMat.uniforms.uC.value.setRGB(0.17, 0.2, 0.22)
-      this.veilMat.uniforms.uA.value = 0.55 * uk * fade * (c.cam.y < this.cloudBase ? 1 : 0)
+      // (Closing the horizon under it: at 0.55 the far mountains showed through the murk.)
+      this.veilMat.uniforms.uA.value = 0.88 * uk * fade * (c.cam.y < this.cloudBase ? 1 : 0)
     }
     // Rain round the camera when it's under the cloud: streaks falling past — and heard.
     const underK = 1 - THREE.MathUtils.smoothstep(Math.hypot(c.cam.x - this.x, c.cam.z - this.z), 3800, 5200)
@@ -842,6 +867,7 @@ export class WorldEvents {
       if (ashK > 0.001) { EV_U.uEvFog.value.set(0.11, 0.1, 0.095, 0.0028 * ashK); this.veilMat.uniforms.uC.value.setRGB(0.12, 0.105, 0.1); this.veilMat.uniforms.uA.value = 0.6 * ashK }
       else { EV_U.uEvFog.value.w = 0; this.veilMat.uniforms.uA.value = 0 }
       const P = this.push; P.turb = Math.max(P.turb, 0.5 * ashK); P.drag += 0.05 * ashK
+      { const Lt = this.light; Lt.sun = 1 - 0.6 * ashK; Lt.r = 0.42; Lt.g = 0.28; Lt.b = 0.2; Lt.k = 0.45 * ashK }
       // Over the vent: the heat — your hull takes it.
       // (A few hull points a second, nearer the hotter — through c.hurt it was 18 a tick: dead in ~22 s, the code critic.)
       { const dm = Math.hypot(c.me.x - this.x, c.me.z - this.z); if (dm < 700 && c.me.y - gy < 1500 && fade > 0.3) { this.heatT -= dt; if (this.heatT <= 0) { this.heatT = 1; c.scorch?.(Math.round(2 + 4 * (1 - dm / 700))) } } } }
@@ -865,7 +891,8 @@ export class WorldEvents {
     c.amb((1 - THREE.MathUtils.smoothstep(dv, 1200, 10000)) * 0.85 * fade, 0)
     // The vent's glow and a lava fountain, seen from far off — flickering clots thrown up out of it. (Gone within ~2 km: at
     // 800 m the old glow flooded the screen orange.)
-    const nf = fade * Math.min(1, Math.max(0, (dv - 900) / 1800))
+    // (Dimmed in the ashfall itself: inside it read as bright orange glow, not dark ash — the art critic.)
+    const nf = fade * Math.min(1, Math.max(0, (dv - 900) / 1800)) * (0.35 + 0.65 * THREE.MathUtils.smoothstep(dv, 3000, 7000))
     this.glows.add(this.x, gy + 120, this.z, Math.max(260, dv * 0.025), 3.4, 1.0, 0.25, nf)
     this.glows.add(this.x, gy + 220, this.z, Math.max(160, dv * 0.016), 4.6, 1.6, 0.3, nf * 0.8)
     // The fountain: glowing clots thrown up out of the vent on arcs, falling back (vertical hairlines read as nothing).
@@ -984,6 +1011,8 @@ export class WorldEvents {
     this.auroraMat.uniforms.uT.value += dt; this.auroraMat.uniforms.uA.value = fade
     // Its green on the snow and ice, pulsing with it (nothing on the ground showed it was lit — the critic).
     EV_U.uEvTint.value.set(0.25, 1.0, 0.55, 0.14 * fade * (0.8 + 0.2 * Math.sin(this.auroraMat.uniforms.uT.value * 0.7)))
+    // Its green on the craft too (the hull stayed white under a sky-filling aurora — the art critic).
+    { const Lt = this.light; Lt.r = 0.3; Lt.g = 1.0; Lt.b = 0.6; Lt.k = 0.35 * fade }
     // (Inside the far plane: at 60-74 km up the camera's 60 km far plane clipped all of it at a level view — the code
     //  critic; POLAR SHELF's own sky aurora had hidden it.)
     // (Drifting and turning slowly, each on its own beat — fixed they read as a backdrop painted on the sky.)

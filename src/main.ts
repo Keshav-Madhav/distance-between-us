@@ -2837,6 +2837,22 @@ function pilotsDodge(x: number, z: number): void {
     if (s.sayT <= 0) { const L = ['WHOA!', 'CLOSE ONE', 'INCOMING!', 'MISSED ME']; s.say = L[Math.floor(Math.random() * L.length)]; s.sayT = 2.5 }
   }
 }
+/** An event's light on the craft and everything lit (wevents.light): the sun dimmed and the ambient tinted in the dust,
+ *  under a storm's deck, in the ash, under an aurora — from the base each frame (worlds that set the sun themselves
+ *  have already set it), restored once it's over. */
+let evLightOn = false
+const evHemiC = new THREE.Color()
+function eventLight(): void {
+  const L = wevents.light, active = mode === 'free' && !IN_SYSTEM && !replayOn && (L.sun < 0.999 || L.k > 0.001)
+  if (!active && !evLightOn) return
+  if (sunBase < 0) sunBase = world.sunLight.intensity
+  if (!hemiBase) hemiBase = world.hemi.color.clone()
+  const own = BLACKI || !!groveShafts || CFOREST
+  if (!own) world.sunLight.intensity = sunBase
+  if (!BLACKI) world.hemi.color.copy(hemiBase)
+  if (active) { world.sunLight.intensity *= L.sun; world.hemi.color.lerp(evHemiC.setRGB(L.r, L.g, L.b), L.k) }
+  evLightOn = active
+}
 /** An event's hold on your craft this frame (wevents.push): its wind, buffeting and drag — on the ground through the craft's
  *  own physics (Player.ext*), in the air on its velocity — and a blast's kick once. (They were scenery: "a video playing,
  *  not a thing", the user.) */
@@ -9564,6 +9580,7 @@ function frame(now: number): void {
       envNow = want
     }
   }
+  eventLight()
   if (wakes) {
     // (ROGUE and other replays: played back, not simulated — their water is never worked out; it is here, for the eye.)
     const crafts = race.racers.map((q, k) => {
