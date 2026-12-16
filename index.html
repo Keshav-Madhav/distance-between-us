@@ -12,6 +12,9 @@
   canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   .layer { position: fixed; inset: 0; pointer-events: none; }
   #hud { opacity: 0; transition: opacity 0.6s; }
+  /* (The HUD is a layer the mouse goes through — its buttons take clicks: MARK, WAVE, PILOTS, the dares' RACE/IGNORE,
+     REPAIR, the replay's — none of them did, the keys alone worked.) */
+  #hud button, #hud .tl, #pcard { pointer-events: auto; }
   #hud.on { opacity: 1; }
   #mach { position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); text-align: center; text-shadow: 0 0 18px rgba(255,120,40,0.6); transition: opacity 0.35s; }
   /* (RE-ENTRY: dimmed, lower and smaller while your craft sits on it — the digits and the heat bar crossed its plumes.) */
@@ -1175,6 +1178,8 @@
   #count.word small { display: table; margin: 12px auto 0; padding: 5px 14px; font-size: 13px; letter-spacing: 0.3em; text-indent: 0.3em; color: #f4ece4; background: rgba(8,5,4,0.62); text-shadow: none; } /* (a plate: thin white on the horizon ran into the mesas — round 3) */
   #arrow[data-k=crystal] { border-bottom-color: #ffd24a; }
   #arrowlbl[data-k=crystal] { color: #ffd24a; }
+  #arrow[data-k=event] { border-bottom-color: #ffb347; }
+  #arrowlbl[data-k=event] { color: #ffb347; }
   #tp-stats b, #courses .c .best { text-transform: uppercase; }
   #title .paints .opts button { flex: 1 1 auto; }
   #pause output.sv { margin-left: auto; margin-right: 12px; min-width: 44px; text-align: right; font-size: 12px; letter-spacing: 0.08em; color: var(--ink-2); font-variant-numeric: tabular-nums; }

@@ -2820,8 +2820,10 @@ const eventBeam = (() => {
   const g = new THREE.CylinderGeometry(60, 60, 9000, 24, 1, true); g.translate(0, 4500, 0)
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uT: { value: 0 } },
     vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform float uT; varying float vY; void main(){ float a = (1.0 - vY) * (0.5 + 0.5 * sin(uT * 2.0 + vY * 30.0)); gl_FragColor = vec4(vec3(1.0, 0.85, 0.5) * a * 1.4, a); }' })
-  const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh)
+    // (Bright the whole way up — faded out above, its top was in the storm's cloud and its foot behind the mesas: nothing
+    //  showed; drawn after the cloud's puffs so a storm doesn't swallow it.)
+    fragmentShader: 'uniform float uT; varying float vY; void main(){ float a = (0.6 + 0.4 * (1.0 - vY)) * (0.75 + 0.25 * sin(uT * 2.5 + vY * 24.0)) * smoothstep(1.0, 0.92, vY); gl_FragColor = vec4(vec3(1.0, 0.8, 0.42) * a * 1.6, a); }' })
+  const mesh = new THREE.Mesh(g, mat); mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 20; scene.add(mesh)
   return { mesh, mat }
 })()
 /** An event's strike or landing at (x, z): pilots within ~600 m jink away from it and shout (the events catch them too). */
@@ -2898,7 +2900,8 @@ function eventsStep(dt: number): void {
   const ltx = `${mm}:${String(ss).padStart(2, '0')} LEFT`
   if (evParts.left && ltx !== evParts.lt) { evParts.lt = ltx; evParts.left.textContent = ltx }
   eventBeam.mesh.visible = wevents.marked && d > 1500
-  if (eventBeam.mesh.visible) { eventBeam.mesh.position.set(wevents.x, groundH(wevents.x, wevents.z) - 60, wevents.z); eventBeam.mat.uniforms.uT.value += dt }
+  // (Held at a readable width however far: 60 m across, at 13 km it was a hairline nobody saw — "MARK doesn't work".)
+  if (eventBeam.mesh.visible) { const bd = Math.hypot(wevents.x - camera.position.x, wevents.z - camera.position.z), bk = Math.max(1, (bd * 0.006) / 60); eventBeam.mesh.scale.set(bk, 1 + bd / 30000, bk); eventBeam.mesh.position.set(wevents.x, groundH(wevents.x, wevents.z) - 60, wevents.z); eventBeam.mat.uniforms.uT.value += dt }
 }
 $('#repairbtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); pressR() })
 $('#event').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.e === 'mark') { b.blur(); wevents.marked = !wevents.marked; eventShown = '' } })
@@ -10464,7 +10467,10 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     if (!system && space.vac < 0.5) {
       const nc = shards.nearest(player.pos.x, player.pos.y, player.pos.z, tmp2)
       const nd = nc ? nc.distanceTo(player.pos) : 0
-      if (nc && nd > 250) { project(proj.copy(nc)); arrowTo(proj, `CRYSTAL · ${nd < 1000 ? Math.round(nd) + ' M' : (nd / 1000).toFixed(1) + ' KM'}`, 'crystal') }
+      // (A marked event takes the pointer while you're out of it — you asked for it — the crystal's back after.)
+      const evD = wevents.marked && wevents.kind ? wevents.edgeDist(player.pos.x, player.pos.z) : 0
+      if (evD > 1500) { project(proj.set(wevents.x, groundH(wevents.x, wevents.z) + 400, wevents.z)); arrowTo(proj, `${EVENT_WORD[wevents.kind!]} · ${(evD / 1000).toFixed(1)} KM`, 'event') }
+      else if (nc && nd > 250) { project(proj.copy(nc)); arrowTo(proj, `CRYSTAL · ${nd < 1000 ? Math.round(nd) + ' M' : (nd / 1000).toFixed(1) + ' KM'}`, 'crystal') }
       else (arrowEl.style.display = arrowLbl.style.display = 'none')
     } else (arrowEl.style.display = arrowLbl.style.display = 'none')
     if (slow && system) {
