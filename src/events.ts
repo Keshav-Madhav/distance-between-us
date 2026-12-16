@@ -957,7 +957,8 @@ export class WorldEvents {
         // ground, even-sized and even-spaced, it was "a floating necklace" — the art critic.)
         const n = this.lite ? 18 : 30, al = (1 - t / 4.5), ps = Math.max(45 * S, (R * 6.283 / n) * 0.8), sd = Math.floor(b.seed * 1000)
         for (let q = 0; q < n; q++) { const a = (q / n + 0.4 * (hashI(q * 13 + sd) - 0.5) / n) * 6.283 + b.seed * 2, rr = R * (0.9 + 0.16 * hashI(q * 31 + sd)), x = b.x + Math.cos(a) * rr, z = b.z + Math.sin(a) * rr
-          const sz = ps * (0.55 + 1.1 * hashI(q * 7 + 3 + sd))
+          // (No small ones: at 0.55× they sat on the outline as "cotton balls glued to a heap", each a full circle — the art critic.)
+          const sz = ps * (0.85 + 0.8 * hashI(q * 7 + 3 + sd))
           this.puffs.add(x, c.ground(x, z) + sz * 0.3, z, sz, al * 0.85 * THREE.MathUtils.smoothstep(t, 0.35, 1.0), 0.9, 0.22 + (t < 0.8 ? (0.8 - t) * 0.8 : 0), 2 + (q * 0.13 + b.seed) % 1)
           if (q % 2 === 0 && t > 0.9) { const sz2 = ps * (0.9 + 0.8 * hashI(q * 17 + 5 + sd)), rr2 = rr * 0.96, gy2 = c.ground(x, z), y2 = gy2 + sz * 0.45 + sz2 * 0.35 + t * 25; this.puffs.add(b.x + Math.cos(a + 0.5 / n * 6.283) * rr2, y2, b.z + Math.sin(a + 0.5 / n * 6.283) * rr2, sz2, al * 0.5, 1.05, 0.1, (y2 - sz2 * 0.45 < gy2 ? 2 : 0) + (q * 0.29 + b.seed) % 1) } }
         if (t < 0.7) {
