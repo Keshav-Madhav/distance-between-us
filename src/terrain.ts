@@ -2394,10 +2394,12 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   for (int i = 0; i < 8; i++) {
     if (i >= uScorchN) break;
     // (Faded with height above where it landed, not cut: a hard cut drew a pale box on a canyon wall — a first viewer.)
-    vec4 S = uScorchP[i]; if (S.w <= 0.0) continue;
+    // (The cheap reject first — a squared distance against its widest reach — before anything else per mark.)
+    vec4 S = uScorchP[i]; vec2 dv2 = wpos.xz - S.xy; float d2 = dot(dv2, dv2), rr0 = S.z * 2.4;
+    if (S.w <= 0.0 || d2 > rr0 * rr0) continue;
     float hk = 1.0 - smoothstep(uScorchY[i] + 25.0, uScorchY[i] + 50.0 + 0.25 * S.z, wpos.y);
     if (hk <= 0.0) continue;
-    vec2 dv2 = wpos.xz - S.xy; float dd = length(dv2);
+    float dd = sqrt(d2);
     float big = smoothstep(60.0, 140.0, S.z);
     if (dd > S.z * mix(1.2, 2.4, big)) continue;
     // White-hot at first, charring as it cools (a black stain at the very moment it landed — the art critic); a graded

@@ -1297,7 +1297,8 @@ export class WorldEvents {
       if (b.p.y <= g + 3) {
         if (b.v.y < -1) b.p.addScaledVector(b.v, Math.min(dt, (b.p.y - g - 3) / b.v.y))
         if (d < 6000) this.bw.blast(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
-        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z); this.logImp(2, b.p.x, b.p.z); this.scorchAt(b.p.x, g, b.p.z, 90, c, 1.35)
+        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z); this.logImp(2, b.p.x, b.p.z)  // (No scorch for lava bombs: landing every ~0.45 s by the vent they kept all eight slots full, and every ground pixel
+        //  then ran the full mark loop — the eruption's LOW frame 260 → 412 ms. The lava field is burnt ground already.)
         this.shock(b.p.x, b.p.z, 500, 90, c)
         if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
         this.bombs.splice(k, 1)
