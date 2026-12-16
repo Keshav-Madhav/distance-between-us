@@ -2841,6 +2841,8 @@ function pilotsDodge(x: number, z: number): void {
  *  under a storm's deck, in the ash, under an aurora — from the base each frame (worlds that set the sun themselves
  *  have already set it), restored once it's over. */
 let evLightOn = false
+/** The events' own update, ms per frame (the last 120 frames) — the evCpu test hook. */
+const evMs: number[] = []
 const evHemiC = new THREE.Color()
 function eventLight(): void {
   const L = wevents.light, active = mode === 'free' && !IN_SYSTEM && !replayOn && (L.sun < 0.999 || L.k > 0.001)
@@ -2902,7 +2904,7 @@ function eventsStep(dt: number): void {
   // flying together see the same event in the same place.
   if (party && party.role !== 'none') { const G = 30000; evCtx.anchor.set(Math.round((evCtx.me.x - worldShift.x) / G) * G + worldShift.x, Math.round((evCtx.me.z - worldShift.y) / G) * G + worldShift.y) }
   else evCtx.anchor.set(evCtx.me.x, evCtx.me.z)
-  wevents.update(pilotClock(), evCtx)
+  { const t0 = performance.now(); wevents.update(pilotClock(), evCtx); evMs.push(performance.now() - t0); if (evMs.length > 120) evMs.shift() }
   eventPush(dt)
   const k = wevents.kind
   // Under an aurora storm: its shimmer, nearer the middle the clearer (it was the one silent event).
@@ -12061,7 +12063,7 @@ const g = {
   get evPush() { const P = wevents.push; return { ax: +P.ax.toFixed(1), az: +P.az.toFixed(1), turb: +P.turb.toFixed(2), drag: +P.drag.toFixed(3), air: freeAir, v: freeVel().toArray().map((x) => +x.toFixed(0)), inside: +((wevents as unknown as { inside?: number }).inside ?? 0).toFixed(2), fog: +EV_U.uEvFog.value.w.toFixed(4) } },
   /** Tests: a landing meteor `ahead` m in front of the camera (big or not). */
   meteorAhead: (ahead: number, big = true) => { camera.getWorldDirection(tmp3); const x = camera.position.x + tmp3.x * ahead, z = camera.position.z + tmp3.z * ahead; wevents.testMeteor(x, z, big, evCtx) },
-  get evDebug() { const w = wevents as unknown as { blasts: { t: number; x: number; z: number }[]; puffs: { n: number; mesh: THREE.Mesh } }; return { blasts: w.blasts.map((b) => [+b.t.toFixed(1), Math.round(b.x - camera.position.x), Math.round(b.z - camera.position.z)]), puffN: w.puffs.n, puffVis: w.puffs.mesh.visible } },
+  get evDebug() { const w = wevents as unknown as { blasts: { t: number; x: number; z: number }[]; puffs: { n: number; mesh: THREE.Mesh }; meteors: { hit: boolean; frag: boolean; dead: number; head: THREE.Vector3 }[]; veilMat: THREE.ShaderMaterial; x: number; z: number }; return { veilA: +w.veilMat.uniforms.uA.value.toFixed(2), dc: Math.round(Math.hypot(camera.position.x - w.x, camera.position.z - w.z)), blasts: w.blasts.map((b) => [+b.t.toFixed(1), Math.round(b.x - camera.position.x), Math.round(b.z - camera.position.z)]), puffN: w.puffs.n, puffVis: w.puffs.mesh.visible, meteors: w.meteors.length, hits: w.meteors.filter((x) => x.hit && x.dead < 0).map((x) => Math.round(x.head.y - groundH(x.head.x, x.head.z))) } },
   get evSched() { const w = wevents as unknown as { sN: number; nextS: number; bN: number; nextB: number }; return { idx: wevents.clockIndex, kind: wevents.kind, age: +wevents.age.toFixed(2), sN: w.sN, nextS: +w.nextS.toFixed(3), bN: w.bN, nextB: +w.nextB.toFixed(3) } },
   get chaserNames() { return pmoment.filter((x) => x.q.crew === 'chaser').map((x) => `${x.q.name}#${x.q.paint.number}`) },
   get mySlot() { return net?.mySlot ?? -1 },
@@ -12107,6 +12109,8 @@ const g = {
   },
   /** Tests (ablation): the events' meshes and the wake's streaks and birds shown or not. */
   eventsVis: (v: boolean) => { wevents.group.visible = v },
+  get evCpu() { const s = [...evMs].sort((a, b) => a - b); return { med: +(s[s.length >> 1] ?? 0).toFixed(2), p95: +(s[Math.floor(s.length * 0.95)] ?? 0).toFixed(2), n: s.length } },
+  get drawInfo() { const r = renderer.info.render; return { calls: r.calls, tris: r.triangles } },
   bigWrecksVis: (v: boolean) => { bigWrecks.group.visible = v },
   pilotsVis: (v: boolean) => { for (const s of pslots) if (s.pilot) s.craft.root.visible = v },
   get pilotsShown() { return pslots.filter((s) => s.pilot && s.craft.root.visible).map((s) => Math.round(s.p.pos.distanceTo(camera.position))) },
