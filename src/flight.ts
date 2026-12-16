@@ -336,6 +336,9 @@ export class FlightCraft {
   }
 
   /** Set the attitude outright (a world handover): the nose and wings as given, velocity along the nose. */
+  /** Knocked about (an event's turbulence): small pitch and roll turns of the craft itself (rad) — rates ease back to the
+   *  stick at once, so a jolt there was gone before it showed. */
+  buffet(pitch: number, roll: number): void { _q.setFromAxisAngle(AX, pitch); this.quat.multiply(_q); _q.setFromAxisAngle(AZ, roll); this.quat.multiply(_q) }
   setAttitude(q: THREE.Quaternion, speed: number): void {
     this.quat.copy(q); this.prevQuat.copy(q); this.axes()
     this.speed = speed

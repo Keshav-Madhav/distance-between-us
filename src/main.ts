@@ -2848,10 +2848,14 @@ function eventPush(dt: number): void {
     //  works back from; along you and the drag act on its speed.)
     if (P.ax || P.az || P.drag) { v.x += P.ax * dt; v.z += P.az * dt; flight.speed = Math.max(0, flight.speed + (P.ax * flight.fwd.x + P.az * flight.fwd.z) * dt - flight.speed * P.drag * dt) }
     // (Buffeting in the air: the nose and the craft knocked about — a shake and a jitter in its course.)
-    if (P.turb > 0.02) { const tt = performance.now() / 1000, j = P.turb * 70 * dt; v.x += (Math.sin(tt * 23.1) + Math.sin(tt * 37.7) * 0.6) * j; v.y += Math.sin(tt * 29.3) * j * 0.6; v.z += (Math.cos(tt * 19.7) + Math.sin(tt * 41.3) * 0.6) * j; if (Math.random() < dt * 6) shake(0.05 + 0.12 * P.turb) }
+    // (Buffeting: the craft itself knocked in pitch and roll — a velocity jitter was reset away by the flight model.)
+    if (P.turb > 0.02) { const tt = performance.now() / 1000, j = P.turb * dt; flight.buffet((Math.sin(tt * 7.3) + Math.sin(tt * 13.1) * 0.5) * 0.35 * j, (Math.sin(tt * 5.9 + 1) + Math.sin(tt * 11.7) * 0.6) * 0.6 * j); if (Math.random() < dt * 6) shake(0.05 + 0.12 * P.turb) }
     if (P.kx || P.kz) { v.x += P.kx; v.z += P.kz; v.y += Math.hypot(P.kx, P.kz) * 0.25 }
+    // The wind is moving air: it carries you (a push the flight works back from drifted you ~7 m/s — unfelt).
+    if (P.wx || P.wz) { flight.pos.x += P.wx * dt; flight.pos.z += P.wz * dt }
   } else {
     player.extAx = P.ax; player.extAz = P.az; player.extTurb = P.turb; player.extDrag = P.drag
+    if (P.wx || P.wz) { player.pos.x += P.wx * dt; player.pos.z += P.wz * dt }
     if (P.kx || P.kz) player.setHorizontal(player.vel.x + P.kx, player.vel.z + P.kz)
   }
   P.kx = 0; P.kz = 0
@@ -2865,6 +2869,7 @@ const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', met
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
 const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean, x: number, z: number) => sound.thunder(d, evPan(x, z), d < 600, big), boom: (d: number, s: number, x: number, z: number) => sound.explosion(d, s, evPan(x, z)),
   impact: (x: number, z: number) => pilotsDodge(x, z),
+  scorch: (hp: number) => { if (mode === 'free') freeHurt(hp) },
   // (In a party: a strike for you and a meteor coming down near you shown on the others' machines — absolute places.)
   share: (kind: 'strike' | 'meteor', d: number[]) => {
     if (!partyFree()) return

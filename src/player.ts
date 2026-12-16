@@ -195,6 +195,7 @@ export class Player {
   private readonly obs: Obstacle[] = []
 
   reset(x = 0, z = 0, heading = 0, mach = CFG.speed.launchMach): void {
+    this.extAx = this.extAz = this.extTurb = this.extDrag = 0
     this.heading = this.prevHeading = heading
     this.updateAxes()
     this.pos.set(x, this.ground(x, z) + CFG.handling.hover, z)
