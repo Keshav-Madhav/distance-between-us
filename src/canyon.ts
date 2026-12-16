@@ -120,7 +120,7 @@ class CulledSet {
   private readonly all: Float32Array
   /** x, z, reach (the largest scale) per instance. */
   private readonly at: Float32Array
-  constructor(readonly mesh: THREE.InstancedMesh, readonly R: number) {
+  constructor(readonly mesh: THREE.InstancedMesh, public R: number) {
     const n = mesh.count, M = mesh.instanceMatrix.array as Float32Array
     this.all = M.slice(0, n * 16)
     this.at = new Float32Array(n * 3)
@@ -132,13 +132,21 @@ class CulledSet {
   }
   update(cx: number, cz: number, fx: number, fz: number, cosHalf: number): void {
     const A = this.at, all = this.all, M = this.mesh.instanceMatrix.array as Float32Array, R = this.R
+    // (A set given a reach — the pines on LOW: shrunk in over its last fifth, not popped; every kept one copied afresh,
+    //  so one shrunk last frame is whole again when nearer.)
+    const fade = R < 1e5, f0 = R * 0.8
     let k = 0
     for (let i = 0; i < A.length / 3; i++) {
       const dx = A[i * 3] - cx, dz = A[i * 3 + 1] - cz, r = A[i * 3 + 2], d2 = dx * dx + dz * dz
       if (d2 > (R + r) * (R + r)) continue
       const d = Math.sqrt(d2)
       if (d > 300 + r && dx * fx + dz * fz < cosHalf * d - r) continue
-      if (k !== i) M.set(all.subarray(i * 16, i * 16 + 16), k * 16)
+      if (k !== i || fade) M.set(all.subarray(i * 16, i * 16 + 16), k * 16)
+      if (fade && d > f0) {
+        if (d >= R) continue
+        const u = (d - f0) / (R - f0), sc = 1 - u * u * (3 - 2 * u), o = k * 16
+        for (const j of [0, 1, 2, 4, 5, 6, 8, 9, 10]) M[o + j] *= sc
+      }
       k++
     }
     this.mesh.count = k
@@ -191,6 +199,9 @@ export class Canyon {
   /** Each frame: the culled sets (icicles, crevasses) to what the camera at (x, z) can see — `fx, fz, cosHalf` its look on
    *  the ground and the cosine of its half-angle with a margin (main.ts viewCone; −2: no cone). */
   cullProps(cam: THREE.Vector3, fx: number, fz: number, cosHalf: number): void { for (const c of this.culled) c.update(cam.x, cam.z, fx, fz, cosHalf) }
+  /** The pines' sets (the tree line's and the arches'): how far they are drawn (m). */
+  private readonly treeSets: CulledSet[] = []
+  setTreeReach(d: number): void { for (const c of this.treeSets) c.R = d }
   constructor(private readonly loop: (u: number) => [number, number], readonly style: GorgeStyle = 'desert') {
     this.st = STYLES[style]
     let L = 0
@@ -1086,7 +1097,7 @@ export class Canyon {
     // (Only those the camera can see: thousands down the whole course, drawn every frame wherever they stood — on a
     //  software GPU each one costs, a speck as much as a giant: 52% of GREENWAY's FREE ROAM frame on LOW. No distance
     //  limit — behind the camera only, past 300 m (shadows), so nothing in view changes.)
-    this.culled.push(new CulledSet(crown, 1e6), new CulledSet(trunk, 1e6))
+    { const a = new CulledSet(crown, 1e6), b = new CulledSet(trunk, 1e6); this.culled.push(a, b); this.treeSets.push(a, b) }
     return g
   }
 
@@ -1207,7 +1218,7 @@ export class Canyon {
     }
     for (const x of [crown, trunk]) { x.frustumCulled = false; g.add(x) }
     // (Culled to the view, as the tree line's — see treeLine.)
-    this.culled.push(new CulledSet(crown, 1e6), new CulledSet(trunk, 1e6))
+    { const a = new CulledSet(crown, 1e6), b = new CulledSet(trunk, 1e6); this.culled.push(a, b); this.treeSets.push(a, b) }
     return g
   }
 

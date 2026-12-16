@@ -7646,6 +7646,9 @@ function applyDetail(): void {
   scatter.rangeK = (t.scatter ?? 1) * (d >= 3 ? 0.6 : d >= 2 ? 0.8 : 1)
   // (LOW: the wrapped props drawn to 6 km — taller ones further; see world.ts PROP_REACH.)
   PROP_REACH.d = tier === 'low' ? 6000 : d >= 3 ? 9000 : Infinity
+  // (LOW: the gorge's pines to 7 km, shrunk in over the last fifth — past it a speck in the haze; WHITEWATER's race on the
+  //  weak-GPU stand-in 153 → 105 ms. The user chose it from side-by-side frames, 2026-12-16.)
+  canyon?.setTreeReach(tier === 'low' ? 7000 : d >= 3 ? 10000 : 1e6)
   scatter.nearOn = (t.near ?? true) && d < 1
   world.setTerrainLow(tier === 'low' || d >= 3)
   avalCloud?.setLite(tier === 'low')
@@ -12004,6 +12007,8 @@ const g = {
   /** Tests: a big wreck's scavengers summoned at you (as a big crash would). */
   scavHere: () => { const me = freeMe(); scavengersAt(me.x, me.z) },
   /** Tests (party): the event's scheduled strikes/bombs so far (number, next moment) — equal on every machine. */
+  /** Tests: how far the gorge's pines are drawn (m). */
+  treeReach: (d: number) => { canyon?.setTreeReach(d) },
   get evSched() { const w = wevents as unknown as { sN: number; nextS: number; bN: number; nextB: number }; return { idx: wevents.clockIndex, kind: wevents.kind, age: +wevents.age.toFixed(2), sN: w.sN, nextS: +w.nextS.toFixed(3), bN: w.bN, nextB: +w.nextB.toFixed(3) } },
   get chaserNames() { return pmoment.filter((x) => x.q.crew === 'chaser').map((x) => `${x.q.name}#${x.q.paint.number}`) },
   get mySlot() { return net?.mySlot ?? -1 },
