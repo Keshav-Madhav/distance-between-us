@@ -60,14 +60,26 @@ const T = process.env.POST ? {
 const base0 = await meas()
 console.log(`${c} q=${Q} ${W}x${H}@${DPR}: frame ${base0.toFixed(2)} ms`)
 if (process.env.ONLY) { await b.close(); process.exit(0) }
+// REPS=n: each toggle A-B-A n times, the median of the differences and their spread (one A-B-A read ±100 ms on a
+// loaded machine — a whole scene off 'costing' 207 ms). ONLYT=a,b: just those toggles.
+const REPS = +(process.env.REPS ?? 1), only = process.env.ONLYT ? process.env.ONLYT.split(',') : null
 for (const [name, js] of Object.entries(T)) {
-  const a = await meas()
-  if (process.env.POST) await p.evaluate(() => { const u = window.__g.post.final.uniforms; console.log(0); window.__u = [u.uBlur.value, u.uStreak.value, u.uSharpen.value] })
-  const ok = await p.evaluate((js) => { const g = window.__g; window.__undo = new Function('g', js)(g); return true }, js).catch((e) => String(e))
-  if (ok !== true) { console.log(name, 'ERR', ok); continue }
-  const o = await meas()
-  await p.evaluate(() => window.__undo())
-  const a2 = await meas()
-  console.log(`  ${name.padEnd(13)} ${(o - (a + a2) / 2).toFixed(2)} ms   (on ${((a + a2) / 2).toFixed(2)})`)
+  if (only && !only.includes(name)) continue
+  const ds = [], ons = []
+  let err = null
+  for (let r = 0; r < REPS; r++) {
+    const a = await meas()
+    if (process.env.POST) await p.evaluate(() => { const u = window.__g.post.final.uniforms; console.log(0); window.__u = [u.uBlur.value, u.uStreak.value, u.uSharpen.value] })
+    const ok = await p.evaluate((js) => { const g = window.__g; window.__undo = new Function('g', js)(g); return true }, js).catch((e) => String(e))
+    if (ok !== true) { err = ok; break }
+    const o = await meas()
+    await p.evaluate(() => window.__undo())
+    const a2 = await meas()
+    ds.push(o - (a + a2) / 2); ons.push((a + a2) / 2)
+  }
+  if (err) { console.log(name, 'ERR', err); continue }
+  ds.sort((x, y) => x - y); ons.sort((x, y) => x - y)
+  const med = ds[ds.length >> 1]
+  console.log(`  ${name.padEnd(13)} ${med.toFixed(2)} ms   (on ${ons[ons.length >> 1].toFixed(2)}${REPS > 1 ? `, spread ${ds[0].toFixed(1)}…${ds[ds.length - 1].toFixed(1)}` : ''})`)
 }
 await b.close()

@@ -199,7 +199,7 @@ export class WorldEvents {
   // (640: the sandstorm's continuous skirt puts it at ~530 — past the cap, the last added drop silently, frame by frame.)
   private puffs = new Puffs(640)
   private ash: { x: number; y: number; z: number; vx: number; vy: number; vz: number; s0: number; age: number; life: number; seed: number }[] = []
-  private cloudP: { ox: number; oy: number; oz: number; s: number; sh: number; a: number; seed: number; ph: number }[] = []
+  private cloudP: { ox: number; oy: number; oz: number; s: number; sh: number; a: number; seed: number; ph: number; rag?: boolean }[] = []
   private wallP: { along: number; across: number; h: number; s: number; sh: number; a: number; seed: number; ph: number; gy: number }[] = []
   private wallDir = new THREE.Vector2(1, 0)
   private dust: THREE.Color
@@ -496,7 +496,9 @@ export class WorldEvents {
       // read as a disc from below). Not cut by the floor (warm −1 in the draw).
       for (let i = 0; i < Math.round(70 * (this.lite ? 0.6 : 1)); i++) {
         const an = R() * 6.283, rr = Math.sqrt(R()) * 5200, core = 1 - rr / 5200, dy = -(150 + R() * 900) * (0.4 + 0.6 * core)
-        this.cloudP.push({ ox: Math.cos(an) * rr, oy: B + 200 + dy, oz: Math.sin(an) * rr, s: (500 + R() * 1100) * (0.6 + 0.6 * core), sh: 0.2 + 0.12 * (1 - core), a: 0.82, seed: -1 - R(), ph: R() * 6.283 })
+        // (Sizes far apart, and half of them ragged beneath — scud: of a size and all round, from far off they read as "a
+        //  row of identical round lobes", a first viewer.)
+        this.cloudP.push({ ox: Math.cos(an) * rr, oy: B + 200 + dy, oz: Math.sin(an) * rr, s: (250 + Math.pow(R(), 1.5) * 1450) * (0.6 + 0.6 * core), sh: 0.2 + 0.12 * (1 - core), a: 0.82, seed: -1 - R(), ph: R() * 6.283, rag: R() < 0.5 })
       }
       this.puffs.look({ dark: new THREE.Color(0.2, 0.21, 0.25), lit: new THREE.Color(1.05, 1.05, 1.08), warm: new THREE.Color(0, 0, 0), fog: 0.3, soft: 0.22, contrast: 0.1, near: 1.2 })
       // (LOW: 5 shafts of the 8.)
@@ -895,7 +897,7 @@ export class WorldEvents {
       const hang = p.seed < 0, px = this.x + p.ox + Math.sin(t * 0.03 + p.ph) * 90, py = gy + p.oy + Math.sin(t * 0.05 + p.ph * 1.7) * 70, pz = this.z + p.oz + Math.cos(t * 0.025 + p.ph) * 90
       let a = p.a * fade
       if (cutL < Infinity) { const dd = Math.hypot(px - c.cam.x, py - c.cam.y, pz - c.cam.z) - p.s * 0.5; if (dd > cutL) continue; a *= 1 - THREE.MathUtils.smoothstep(dd, cutL * 0.75, cutL) }
-      this.puffs.add(px, py, pz, p.s, a, p.sh, hang ? -1 : 0, hang ? -p.seed - 1 : p.seed)
+      this.puffs.add(px, py, pz, p.s, a, p.sh, hang ? -1 : 0, hang ? -p.seed - 1 + (p.rag ? 2 : 0) : p.seed)
     }
     // Under it the ground darkens (a storm's shade, not sunlit neon grass — the critic).
     // (Out to the deck's edge: at 6.2 km the hills under its rim stayed in bright sun — the art critic, a first viewer.)

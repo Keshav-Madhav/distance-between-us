@@ -887,3 +887,18 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
 - Race survey (LOW, frozen at 6 s): balloons/timberline/greenway 72–78 ms; canyon/frostline/sprint/caldera/magma 88–104;
   thunderhead/lostcity/neon/giants 123–135; mistriver 143, cloudforest 150, WHITEWATER 159 (before 7e66136). One 657 ms
   riverrun reading did not reproduce (87–93 ms).
+
+## 2026-12-16 (later) — the living-world events, and where CLOUD FOREST's LOW frame goes
+- Events from inside, LOW SwiftShader 960×540, the events' group on/off ×7 interleaved (evperf): sandstorm and meteor
+  shower within noise (±7 ms), aurora ~2%, eruption ~3.6%, lightning ~6% (16.6 ms); updates ≤0.8 ms p95. Eight meteor
+  impacts at once: 2.7–4.7 ms of ~150 (≤3%); no program compiles when any event appears or lands.
+- Lightning: deep under the storm its puffs and rain shafts past the distance its murk closes (~97% at 2.6 km) are not
+  drawn, faded over the last quarter (as the sandstorm's wall): 240 → 28 puffs at its middle, the puffs' cost ~8 ms →
+  <1 ms; same-moment frames with the cull off/on match (evCull hook). Per-layer: tools evPart.
+- tools/ablate.mjs: REPS=n (each toggle A-B-A n times, median + spread) and ONLYT= — single A-B-A reads swung ±100 ms on
+  a loaded machine (a whole scene off "costing" 207 ms); with REPS=5 the spreads are a few ms.
+- CLOUD FOREST race, LOW SwiftShader (REPS=5): scene ~207 of ~215 ms; world statics ~91 ms — the ground's rings
+  (#6 24 km 17 ms, #11 10 km 27 ms; plus the terrain toggle's 6 ms ≈ 50 ms), the karst towers and mesas ~30 ms
+  (~151k triangles, already view-cone culled in Wrapped.update), pebbles ~9 ms; scatter ~25 ms; sky ~10 ms. All pixel
+  work with no look-free cut found (the ground's noise is a mipmapped texture read already; MONSOON's scatter density
+  was the user's call) — left.

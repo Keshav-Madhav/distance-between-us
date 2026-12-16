@@ -2489,7 +2489,9 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   res = mix(res, cfCloudCol(cameraPosition.y, d / max(dist, 1e-3)), (1.0 - exp(-cfDepth(wpos) * cfKAt(cfLZ(wpos)))) * (1.0 - uMapView) * max(cfRegW(wpos), cfRegW(cameraPosition)));
   #endif
   // Inside a sandstorm: everything goes to its dust within a few hundred metres.
-  if (uEvFog.w > 0.0) res = mix(res, uEvFog.rgb, 1.0 - exp(-dist * uEvFog.w));
+  // (Bright light through it — lava, a fireball — less hidden than the dull ground: in the ashfall the lava rivers went
+  //  to "grey ground with orange line-art", a first viewer.)
+  if (uEvFog.w > 0.0) res = mix(res, uEvFog.rgb, (1.0 - exp(-dist * uEvFog.w)) * (1.0 - 0.65 * smoothstep(1.2, 4.0, dot(col, vec3(0.3, 0.59, 0.11)))));
   return res;
 }
 `
