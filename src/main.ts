@@ -2845,6 +2845,8 @@ let evLightOn = false
 const evMs: number[] = []
 const evHemiC = new THREE.Color()
 let evSunC0: THREE.Color | null = null, evGndC0: THREE.Color | null = null
+/** Tests: override the event light's sky-reflection scale and tint amount. */
+const evDbg: { env: number | null; k: number | null } = { env: null, k: null }
 /** The craft's materials' own sky reflection (each its envMapIntensity), as built — dimmed with an event's light. */
 const evEnvBase = new Map<THREE.Material, number>()
 function craftEnvK(k: number): void {
@@ -2859,11 +2861,11 @@ function craftEnvK(k: number): void {
   if (k >= 1) evEnvBase.clear()
 }
 function eventLight(): void {
-  const L = wevents.light, active = mode === 'free' && !IN_SYSTEM && !replayOn && (L.sun < 0.999 || L.k > 0.001 || L.env < 0.999)
+  const L = wevents.light, active = mode === 'free' && !IN_SYSTEM && !replayOn && (L.sun < 0.999 || L.k > 0.001 || L.env < 0.999 || L.flash > 0.001)
   if (!active && !evLightOn) return
   // (The craft's sky reflection too: in the dust it kept the lavender day sky's sheen — "the hull reads cool lavender
   //  against ochre dust", the art critic; "crisp white highlights, pasted on", a first-time viewer.)
-  craftEnvK(active ? L.env : 1)
+  craftEnvK(active ? (evDbg.env ?? L.env) : 1)
   if (sunBase < 0) sunBase = world.sunLight.intensity
   if (!hemiBase) hemiBase = world.hemi.color.clone()
   const own = BLACKI || !!groveShafts || CFOREST
@@ -2873,7 +2875,8 @@ function eventLight(): void {
   world.sunLight.color.copy(evSunC0); world.hemi.groundColor.copy(evGndC0!)
   // (The sun's colour and the light off the ground take its tint too: with the sky's alone the hull still read cool
   //  lavender in the ochre dust — the art critic.)
-  if (active) { world.sunLight.intensity *= L.sun; world.hemi.color.lerp(evHemiC.setRGB(L.r, L.g, L.b), L.k); world.sunLight.color.lerp(evHemiC, L.k * 0.6); world.hemi.groundColor.lerp(evHemiC, L.k) }
+  // (A strike's flash on the craft too — 'the hills, trees and craft barely change', a first viewer.)
+  if (active) { const kk = evDbg.k ?? L.k; world.sunLight.intensity *= L.sun * (1 + 2.5 * L.flash); world.hemi.color.lerp(evHemiC.setRGB(L.r, L.g, L.b), kk); world.sunLight.color.lerp(evHemiC, kk * 0.6); world.hemi.groundColor.lerp(evHemiC, kk) }
   evLightOn = active
 }
 /** An event's hold on your craft this frame (wevents.push): its wind, buffeting and drag — on the ground through the craft's
@@ -12133,6 +12136,8 @@ const g = {
   /** One layer of the events on/off (perf tests): puffs, veil, deck, shafts, bright, glows, ribbons, aurora. */
   evPart: (k: string, v: boolean) => { const w = wevents as unknown as Record<string, unknown>; const o = w[k] as { mesh?: THREE.Object3D } | THREE.Object3D | { mesh: THREE.Object3D }[]; const objs: THREE.Object3D[] = Array.isArray(o) ? o.map((x) => ((x as { mesh?: THREE.Object3D }).mesh ?? (x as unknown as THREE.Object3D))) : [((o as { mesh?: THREE.Object3D }).mesh ?? (o as THREE.Object3D))]; for (const ob of objs) ob.layers.set(v ? 0 : 31) },
   evCull: (v: boolean) => { wevents.murkCull = v },
+  evLightDbg: (env: number | null, k: number | null) => { evDbg.env = env; evDbg.k = k },
+  strikeAhead: (d: number, side = 0) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize(); wevents.remoteStrike(camera.position.x + f.x * d - f.z * side, camera.position.z + f.z * d + f.x * side, evCtx) },
   get evPuffN() { return (wevents as unknown as { puffs: { n: number } }).puffs.n },
   testStreaks: (mode: number) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); for (let i = 0; i < 300; i++) { const e = resetE(), d = 20 + Math.random() * 60, s = (Math.random() - 0.5) * 40; e.x = camera.position.x + f.x * d - f.z * s; e.y = camera.position.y + f.y * d + (Math.random() - 0.5) * 20; e.z = camera.position.z + f.z * d + f.x * s; e.vx = 250; e.vz = 0; e.vy = 0; e.life = 3; e.size0 = 4; e.size1 = 3; e.streak = mode; e.r = 2; e.g = 1.5; e.b = 0.8; e.a = 1; e.drag = 0; fx.smoke.emit(e) } },
   get smokeAlive() { return (fx.smoke as unknown as { alive: number }).alive },
