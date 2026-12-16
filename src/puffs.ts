@@ -93,7 +93,7 @@ export class Puffs {
           col += uWarm * max(vK.z, 0.0) * hn * mix(clamp(0.6 - ny * 0.6, 0.0, 1.0), 1.0, clamp(vK.z - 1.0, 0.0, 1.0));
           col += vec3(1.0, 0.86, 0.6) * max(vK.z - 1.4, 0.0) * 3.6 * (1.0 - r * r);
           // A flash (lightning) lighting the nearby ones from inside.
-          col += vec3(0.85, 0.88, 1.0) * uPuffFlash.w * 2.0 * exp(-distance(vW, uPuffFlash.xyz) / uPuffFlashR) * (0.4 + 0.6 * n);
+          col += vec3(0.85, 0.88, 1.0) * uPuffFlash.w * 2.0 * exp(-distance(vWp, uPuffFlash.xyz) / uPuffFlashR) * (0.4 + 0.6 * n);
           vec3 fc = mix(col, vFA * col + vFB, uFog);
           fc = mix(fc, uEvFog.rgb, vEvF * uEvPF * (1.0 - 0.65 * smoothstep(1.2, 4.0, dot(col, vec3(0.3, 0.59, 0.11)))) * (1.0 - 0.55 * clamp(vK.z, 0.0, 1.0)));
           gl_FragColor = vec4(fc, a);

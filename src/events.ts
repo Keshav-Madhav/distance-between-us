@@ -534,7 +534,7 @@ export class WorldEvents {
         //  row of identical round lobes", a first viewer.)
         this.cloudP.push({ ox: Math.cos(an) * rr, oy: B + 200 + dy, oz: Math.sin(an) * rr, s: (400 + Math.pow(R(), 1.3) * 1700) * (0.6 + 0.6 * core), sh: 0.2 + 0.12 * (1 - core), a: 0.82, seed: -1 - R(), ph: R() * 6.283, rag: R() < 0.7 })
       }
-      this.puffs.look({ dark: new THREE.Color(0.2, 0.21, 0.25), lit: new THREE.Color(1.05, 1.05, 1.08), warm: new THREE.Color(0, 0, 0), fog: 0.3, soft: 0.22, contrast: 0.1, near: 1.2 })
+      this.puffs.look({ dark: new THREE.Color(0.2, 0.21, 0.25), lit: new THREE.Color(1.05, 1.05, 1.08), warm: new THREE.Color(0, 0, 0), fog: 0.3, soft: 0.22, contrast: 0.1, near: 1.2, flat: 0.35 })
       // (LOW: 5 shafts of the 8.)
       this.shafts.forEach((sh, k) => { const an = R() * 6.283, rr = Math.sqrt(R()) * 3800; sh.ox = Math.cos(an) * rr; sh.oz = Math.sin(an) * rr; sh.mesh.visible = !this.lite || k < 5 })
     }
@@ -547,8 +547,10 @@ export class WorldEvents {
       // (Darker than the murk it stands in, and shaded as a heap: fogged by distance its lit side came out lavender-grey,
       //  lighter than the ash round it, with ring-edged bubbles — the art critic.)
       // (No share of the day's bright haze (uFog 0) and the ash's full fog: its 12% of the haze lifted it above the murk.)
-      this.puffs.look({ dark: new THREE.Color(0.018, 0.014, 0.011), lit: new THREE.Color(0.075, 0.057, 0.045), warm: new THREE.Color(2.8, 0.8, 0.18), fog: 0.0, soft: 0.5, contrast: 0.3, flat: 0.7 })
-      this.puffs.u.uEvPF.value = 1.0
+      // (Clearly darker than the murk, brown-black, half fogged: matched to the murk it vanished into the ash — the art
+      //  critic, 'about 25–35% darker'.)
+      this.puffs.look({ dark: new THREE.Color(0.01, 0.0075, 0.006), lit: new THREE.Color(0.032, 0.024, 0.019), warm: new THREE.Color(2.8, 0.8, 0.18), fog: 0.0, soft: 0.5, contrast: 0.3, flat: 0.7 })
+      this.puffs.u.uEvPF.value = 0.32
       this.ashLean.set(Math.random() - 0.5, Math.random() - 0.5).normalize()
       this.ashWarm = false
     }
@@ -558,7 +560,8 @@ export class WorldEvents {
       // (A deep orange, not the pale yellow it burnt out to at first: a balloon of light, not fire.)
       // (A brighter sunlit side and a harder turn into shadow: the column read flat clay-grey.)
       // (Warm greys, softer edges: uniform light grey on the red desert read as cotton — the art critic.)
-      this.puffs.look({ dark: new THREE.Color(0.05, 0.038, 0.03), lit: new THREE.Color(0.56, 0.47, 0.39), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.22, soft: 0.82, contrast: 0.3, flat: 0.6 })
+      // (Tan dust, not grey: with the heap shading the landed clouds came out "white cumulus on the desert".)
+      this.puffs.look({ dark: new THREE.Color(0.07, 0.052, 0.036), lit: new THREE.Color(0.6, 0.48, 0.35), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.22, soft: 0.82, contrast: 0.3, flat: 0.6 })
       this.blasts.length = 0
     }
     // (LOW: 3 curtains of the 5 — big additive sheets across the sky.)
@@ -892,7 +895,9 @@ export class WorldEvents {
         // (The lumps hot too at first: cooler lumps in front covered the white core — "a hollow ring", the art critic.)
         // (The lumps cool on the core's own curve, a little below it: cooling faster, two in front of the still-hot core
         //  read as dark eye sockets in a pale ball — "a skull", the art critic.)
-        const wc = t < 1.5 ? 1.9 : Math.max(0, 1.9 - (t - 1.5) / 1.2), warm = Math.max(0.07, i ? wc * 0.86 : wc), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
+        // (At or a touch above the core's own tone while the ball is round: even a little below, the two in front still
+        //  read as eye sockets — the art critic, three rounds.)
+        const wc = t < 1.5 ? 1.9 : Math.max(0, 1.9 - (t - 1.5) / 1.2), warm = Math.max(0.12, i ? wc * 1.04 : wc), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
         // (Lobes of all sizes: even ones read as round balls — "cotton wool", both critics.)
         const yr = y + (i ? -0.18 * size * ring : 0.22 * size * ring), sz = size * (i ? (1 - 0.3 * ring) * (0.5 + 1.1 * ((i * 0.61 + b.seed * 3.1) % 1)) : 1 + 0.1 * ring)
         // (Leaning off on the wind as it climbs.)
@@ -902,7 +907,7 @@ export class WorldEvents {
       }
       // Small billows boiling on the cooling ball's outline (a smooth heart-shaped pillow — the art critic).
       if (t > 0.9 && t < 6) { const ry = b.y + 60 * S + Math.min(t, 6) * 70 * S, rb = (80 + 190 * Math.min(1, t / 2.5)) * S, ab = Math.min(1, (t - 0.9) / 0.6) * Math.min(1, (6 - t) / 1.5) * 0.85, nb = lite ? 4 : 8
-        for (let i = 0; i < nb; i++) { const th = i * 2.4 + b.seed * 9 + t * 0.15, ph = (i * 0.37 + b.seed) % 1 * 2.2 - 0.6, sr = rb * (0.85 + 0.15 * Math.sin(t * 1.3 + i)), by = ry + Math.sin(ph) * sr, bs = rb * (0.32 + 0.22 * ((i * 0.53 + b.seed * 2) % 1)); this.puffs.add(b.x + Math.cos(th) * Math.cos(ph) * sr, by, b.z + Math.sin(th) * Math.cos(ph) * sr, bs, ab, 0.55 + 0.4 * Math.min(1, t / 3), Math.max(0.07, 1.05 - (t - 1.5) / 0.9), (by - bs * 0.45 < b.y ? 2 : 0) + (b.seed + i * 0.29) % 1) } }
+        for (let i = 0; i < nb; i++) { const th = i * 2.4 + b.seed * 9 + t * 0.15, ph = (i * 0.37 + b.seed) % 1 * 2.2 - 0.6, sr = rb * (0.85 + 0.15 * Math.sin(t * 1.3 + i)), by = ry + Math.sin(ph) * sr, bs = rb * (0.32 + 0.22 * ((i * 0.53 + b.seed * 2) % 1)); this.puffs.add(b.x + Math.cos(th) * Math.cos(ph) * sr, by, b.z + Math.sin(th) * Math.cos(ph) * sr, bs, ab, 0.55 + 0.4 * Math.min(1, t / 3), Math.max(0.12, (t < 1.5 ? 1.9 : Math.max(0, 1.9 - (t - 1.5) / 1.2)) * 0.98), (by - bs * 0.45 < b.y ? 2 : 0) + (b.seed + i * 0.29) % 1) } }
       // The dust left lying round its foot once the surge has passed: low, sunk, fading in.
       if (t > 3) { const nb = lite ? 3 : 5, ab = Math.min(1, (t - 3) / 2) * Math.min(1, (26 - t) / 10) * 0.7
         for (let i = 0; i < nb; i++) { const a = i * 2.513 + b.seed * 4, rb = (160 + 60 * i) * S, x = b.x + Math.cos(a) * rb, z = b.z + Math.sin(a) * rb, sb = (230 + 40 * i + 6 * t) * S; this.puffs.add(x, c.ground(x, z) + sb * 0.25, z, sb, ab, 0.75, 0, 2 + ((b.seed + i * 0.23) % 1)) } }
@@ -1269,7 +1274,8 @@ export class WorldEvents {
       b.v.y -= 60 * dt; b.p.addScaledVector(b.v, dt)
       const d = b.p.distanceTo(c.cam)
       // (A floor of a few metres, faded near the lens: a 30–45 m floor made one passing close a white-hot blob.)
-      this.glows.add(b.p.x, b.p.y, b.p.z, Math.max(2, d * (b.clot ? 0.013 : 0.009)), 4.6, 1.7, 0.4, THREE.MathUtils.smoothstep(d, 150, 500))
+      // (Dimmer: passing a few hundred metres off, a bright round glow bloomed into a white spot by the craft.)
+      this.glows.add(b.p.x, b.p.y, b.p.z, Math.max(2, d * (b.clot ? 0.013 : 0.009)), 2.6, 0.95, 0.22, THREE.MathUtils.smoothstep(d, 200, 700))
       // Its streak: a glowing trail along its arc (round dots alone hovered like fireflies — the critic).
       b.sample -= dt
       if (b.sample <= 0) { b.sample = 0.07; b.pts.copyWithin(3, 0, 27); b.n = Math.min(10, b.n + 1) }
