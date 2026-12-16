@@ -902,3 +902,9 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   (~151k triangles, already view-cone culled in Wrapped.update), pebbles ~9 ms; scatter ~25 ms; sky ~10 ms. All pixel
   work with no look-free cut found (the ground's noise is a mipmapped texture read already; MONSOON's scatter density
   was the user's call) — left.
+- 2026-12-16 evening — the scorch marks' cost on every ground pixel: lava bombs landing every ~0.45 s by the vent kept
+  all eight scorch slots full and every ground pixel ran the full mark loop (a smoothstep and a length per mark before
+  rejecting it): the eruption's LOW SwiftShader frame had grown 260 → 412 ms. Bombs no longer scorch; the loop rejects
+  a far mark first by a squared distance. Eruption back to 238 ms (no event 218). Lesson: a per-pixel loop in applyFog
+  runs on every ground fragment — anything there needs a cheap reject first, and its slots must not fill with things
+  nobody sees.
