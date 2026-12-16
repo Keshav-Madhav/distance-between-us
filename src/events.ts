@@ -314,6 +314,7 @@ export class WorldEvents {
   update(t: number, c: EventCtx): void {
     this.ctxAmb = c.amb
     EV_U.uEvGlow.value.w = 0
+    this.scorchStep(Math.min(0.1, Math.max(0, t - this.lastT))); this.lastT = t
     if (!this.kinds.length) return
     let i = Math.floor(t / PERIOD), into = t - i * PERIOD
     // (Forced: its own clock, from 20 s in — past the fade-in.)
@@ -403,6 +404,22 @@ export class WorldEvents {
   /** Strikes for you: this machine's own timer. */
   private mineT = 0
   private wasUnder = false
+  /** Scorch marks (the terrain's uScorchP / uScorchY): the last eight impacts' burns, hot at first, fading. */
+  private readonly scorch: { x: number; y: number; z: number; r: number; w: number }[] = []
+  // (Only within ~12 km of the lens, and when full the farthest goes: a shower landing 25–31 km off filled all eight and
+  //  pushed out the one you'd watched land 1.6 km ahead.)
+  private scorchAt(x: number, y: number, z: number, r: number, c: EventCtx): void {
+    const dc = Math.hypot(x - c.cam.x, z - c.cam.z); if (dc > 12000) return
+    if (this.scorch.length >= 8) { let wk = 0, wd = -1; for (let i = 0; i < this.scorch.length; i++) { const q = this.scorch[i], d = Math.hypot(q.x - c.cam.x, q.z - c.cam.z); if (d > wd) { wd = d; wk = i } } if (wd < dc) return; this.scorch.splice(wk, 1) }
+    this.scorch.push({ x, y, z, r, w: 1.6 })
+  }
+  /** Off free roam: no marks left on the land (their places are free roam's — a race's course could run over them). */
+  clearScorch(): void { if (this.scorch.length) { this.scorch.length = 0; EV_U.uScorchN.value = 0 } }
+  private scorchStep(dt: number): void {
+    for (let i = this.scorch.length - 1; i >= 0; i--) { const q = this.scorch[i]; q.w -= q.w > 1 ? dt / 10 : dt / 110; if (q.w <= 0) this.scorch.splice(i, 1) }
+    const n = this.scorch.length; EV_U.uScorchN.value = n
+    for (let i = 0; i < n; i++) { const q = this.scorch[i]; EV_U.uScorchP.value[i].set(q.x, q.z, q.r, q.w); EV_U.uScorchY.value[i] = q.y }
+  }
   private boltFlash = 0
   /** Tests: off to compare the storm's look with nothing culled in its murk. */
   murkCull = true
@@ -557,7 +574,9 @@ export class WorldEvents {
       const bowAt = -(alg * alg) / 450000, depth = -(acr - bowAt), inside = THREE.MathUtils.smoothstep(depth, -1000, 400) * (1 - THREE.MathUtils.smoothstep(depth, 2500, 4500)) * (1 - THREE.MathUtils.smoothstep(alg, 24000, 30000)) * (1 - THREE.MathUtils.smoothstep(c.cam.y - c.ground(c.cam.x, c.cam.z), 2400, 3400))
       // (A brown-out deep in: ~150–200 m to see at the thickest, thickening from the front — at 0.004 it was a haze you
       //  flew through seeing a kilometre: "it doesn't hinder visibility", the user.)
-      const thick = 0.004 + 0.008 * THREE.MathUtils.smoothstep(depth, 0, 1500)
+      // (Breathing with the gusts — denser as each one comes through, then easing: one flat colour inside read as a filter,
+      //  "no gusts or thicker and thinner patches", a first viewer.)
+      const gq = this.puffT, gust = 0.5 + 0.5 * Math.sin(gq * 0.9 + 1.3) * Math.sin(gq * 0.37), thick = (0.004 + 0.008 * THREE.MathUtils.smoothstep(depth, 0, 1500)) * (0.72 + 0.5 * gust)
       const f = EV_U.uEvFog.value; f.set(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7, thick * inside * fade)
       // And it pushes: the wind it rides on, across you the way it travels; buffeting; a headwind's drag.
       { const P = this.push, k = inside * fade, gst = 0.6 + 0.4 * Math.sin(t * 1.3) * Math.sin(t * 0.47 + 1.1); P.ax += this.wallDir.x * 34 * k * gst; P.az += this.wallDir.y * 34 * k * gst; P.wx += this.wallDir.x * 75 * k * gst; P.wz += this.wallDir.y * 75 * k * gst; P.turb = Math.max(P.turb, k); P.drag += 0.14 * k
@@ -723,6 +742,7 @@ export class WorldEvents {
           // An explosion to see from far off — puffs, not particles (those fade with distance: far impacts were a flash).
           if (this.blasts.length >= 8) this.blasts.shift()
           { const deb = new Float32Array(12 * 4); for (let q = 0; q < 12; q++) { const a = (q / 12) * 6.283 + Math.random() * 0.5, sp = (m.big ? 380 : 260) * (0.35 + Math.random() * 0.9); deb.set([Math.cos(a) * sp, 110 + Math.random() * 230, Math.sin(a) * sp, Math.random()], q * 4) }
+            this.scorchAt(m.head.x, gy, m.head.z, m.big ? 300 : 200, c)
             this.blasts.push({ x: m.head.x, y: gy, z: m.head.z, t: 0, big: m.big, seed: Math.random(), deb, dAcc: 0 }) }
           if (Math.hypot(m.head.x - c.me.x, gy - c.me.y, m.head.z - c.me.z) < 260) c.hurt(0.6)
           m.dead = 0
@@ -998,7 +1018,7 @@ export class WorldEvents {
     fx = pts[f1 * 3]; fy = pts[f1 * 3 + 1]; fz = pts[f1 * 3 + 2]
     // (Jagged and short — a long thin dead-straight wire before.)
     for (let k = 0; k < 7; k++) { fork2.set([fx, fy, fz], k * 3); const kk = Math.random() < 0.5 ? 1 : -1; fx += Math.cos(fa2) * 45 + kk * (40 + Math.random() * 70) * Math.sin(fa2); fz += Math.sin(fa2) * 45 - kk * (40 + Math.random() * 70) * Math.cos(fa2); fy -= 50 + Math.random() * 60 }
-    this.bolts.push({ pts, fork, fork2, t: 0.55 }); this.logImp(1, x, z)
+    this.bolts.push({ pts, fork, fork2, t: 0.55 }); this.logImp(1, x, z); this.scorchAt(x, gy, z, 32, c)
     this.puffs.u.uPuffFlash.value.set(x, top + 400, z, 1.4)
     // Where it lands: a burst of light and an afterglow, the thunder after it.
     const e = resetE(); e.x = x; e.y = gy + 6; e.z = z; e.life = 0.3; e.size0 = 60; e.size1 = 180; e.r = 6; e.g = 6.5; e.b = 9; e.a = 1; this.fx.glow.emit(e, true)
@@ -1162,7 +1182,7 @@ export class WorldEvents {
       if (b.p.y <= g + 3) {
         if (b.v.y < -1) b.p.addScaledVector(b.v, Math.min(dt, (b.p.y - g - 3) / b.v.y))
         if (d < 6000) this.bw.blast(b.p.x, g + 2, b.p.z, 0.25 + Math.random() * 0.15, b.v.x, b.v.z)
-        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z); this.logImp(2, b.p.x, b.p.z)
+        c.boom(d, 1.2, b.p.x, b.p.z); c.impact(b.p.x, b.p.z); this.logImp(2, b.p.x, b.p.z); this.scorchAt(b.p.x, g, b.p.z, 90, c)
         this.shock(b.p.x, b.p.z, 500, 90, c)
         if (Math.hypot(b.p.x - c.me.x, g - c.me.y, b.p.z - c.me.z) < 200) c.hurt(0.5)
         this.bombs.splice(k, 1)
@@ -1221,7 +1241,10 @@ export class WorldEvents {
     const tA = this.auroraMat.uniforms.uT.value
     // (Spread over it, ~14 km about its middle, so from anywhere in it some hang in view, not all straight overhead.)
     // (Hems lower, 5–8 km, spread wider: from inside every curtain hung above the frame — "inside shows the least aurora".)
-    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 2) * 8500 + Math.sin(tA * 0.021 + k * 1.7) * 2000, 5000 + (k % 3) * 1500 + Math.sin(tA * 0.033 + k) * 400, this.z + ((k * 3) % 5 - 2) * 8500 + Math.cos(tA * 0.017 + k * 2.3) * 1800); m.rotation.y = 0.3 + k * 0.28 + Math.sin(tA * 0.012 + k) * 0.25 })
+    EV_U.uEvAurT.value = tA
+    this.aurora.forEach((m, k) => { m.position.set(this.x + (k - 2) * 8500 + Math.sin(tA * 0.021 + k * 1.7) * 2000, 5000 + (k % 3) * 1500 + Math.sin(tA * 0.033 + k) * 400, this.z + ((k * 3) % 5 - 2) * 8500 + Math.cos(tA * 0.017 + k * 2.3) * 1800); m.rotation.y = 0.3 + k * 0.28 + Math.sin(tA * 0.012 + k) * 0.25
+      // (Its line on the land for the terrain's green: under it brightest — x 1e9 when hidden on LOW.)
+      const ry = m.rotation.y; EV_U.uEvAurL.value[k].set(m.visible ? m.position.x : 1e9, m.position.z, Math.cos(ry), -Math.sin(ry)) })
   }
 
   /** How far from `p` to the event's edge (m): the sandstorm's front line, a storm's or a shower's rim; 0 inside. (To its
@@ -1238,9 +1261,11 @@ export class WorldEvents {
     const R = this.kind === 'lightning' ? 6000 : this.kind === 'meteors' ? 12000 : this.kind === 'eruption' ? 2200 : 20000
     return Math.max(0, Math.hypot(dx, dz) - R)
   }
+  private lastT = 0
   /** FREE ROAM's world shift. */
   shift(dx: number, dz: number): void {
     this.x += dx; this.z += dz
+    for (const q of this.scorch) { q.x += dx; q.z += dz }
     for (const m of this.meteors) { m.head.x += dx; m.head.z += dz; for (let q = 0; q < TRAIL; q++) { m.pts[q * 3] += dx; m.pts[q * 3 + 2] += dz } }
     for (const b of this.bombs) { b.p.x += dx; b.p.z += dz; for (let q = 0; q < b.pts.length; q += 3) { b.pts[q] += dx; b.pts[q + 2] += dz } }
     for (const b of this.blasts) { b.x += dx; b.z += dz }

@@ -13,8 +13,12 @@ export const WORLD_FADE = { uWorldFade: { value: new Vector4() }, ...EV_U_DEF() 
  *  a haze round the camera (inside the storm: colour, density). Zero: nothing. */
 // (Zeroed in full: a Vector4's w is 1 by default — the haze's density, 1/m: everything went black within metres in every
 //  race until a free-roam event first cleared it.)
-function EV_U_DEF() { return { uEvShade: { value: new Vector4(0, 0, 0, 0) }, uEvBase: { value: 0 }, uEvLine: { value: new Vector4(0, 0, 0, 0) }, uEvFog: { value: new Vector4(0, 0, 0, 0) }, uEvTint: { value: new Vector4(0, 0, 0, 0) }, uEvGlow: { value: new Vector4(0, 0, 0, 0) }, uEvGlowC: { value: new Vector4(0, 0, 0, 1000) } } }
-export const EV_U = { uEvShade: WORLD_FADE.uEvShade, uEvBase: WORLD_FADE.uEvBase, uEvLine: WORLD_FADE.uEvLine, uEvFog: WORLD_FADE.uEvFog, uEvTint: WORLD_FADE.uEvTint, uEvGlow: WORLD_FADE.uEvGlow, uEvGlowC: WORLD_FADE.uEvGlowC }
+function EV_U_DEF() { return { uEvShade: { value: new Vector4(0, 0, 0, 0) }, uEvBase: { value: 0 }, uEvLine: { value: new Vector4(0, 0, 0, 0) }, uEvFog: { value: new Vector4(0, 0, 0, 0) }, uEvTint: { value: new Vector4(0, 0, 0, 0) }, uEvGlow: { value: new Vector4(0, 0, 0, 0) }, uEvGlowC: { value: new Vector4(0, 0, 0, 1000) },
+  // The aurora's curtains over the land (x, z, their line's direction; x 1e9 = none) and its clock (their folds); the
+  // scorch marks impacts leave (x, z, radius, strength — over 1 still hot) and their ground heights, with how many.
+  uEvAurL: { value: [0, 1, 2, 3, 4].map(() => new Vector4(1e9, 0, 1, 0)) }, uEvAurT: { value: 0 },
+  uScorchP: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new Vector4(0, 0, 1, 0)) }, uScorchY: { value: [0, 0, 0, 0, 0, 0, 0, 0] }, uScorchN: { value: 0 } } }
+export const EV_U = { uEvShade: WORLD_FADE.uEvShade, uEvBase: WORLD_FADE.uEvBase, uEvLine: WORLD_FADE.uEvLine, uEvFog: WORLD_FADE.uEvFog, uEvTint: WORLD_FADE.uEvTint, uEvGlow: WORLD_FADE.uEvGlow, uEvGlowC: WORLD_FADE.uEvGlowC, uEvAurL: WORLD_FADE.uEvAurL, uEvAurT: WORLD_FADE.uEvAurT, uScorchP: WORLD_FADE.uScorchP, uScorchY: WORLD_FADE.uScorchY, uScorchN: WORLD_FADE.uScorchN }
 /** Your crash's crater (main.ts): x, z, the radius of the hole in the ground, on (1). The ground is cut away
  *  there (its bowl, a mesh of its own, drawn in its place) and the scatter cleared round it. */
 export const CRATER_U = { uCrater: { value: new Vector4() } }
@@ -2260,6 +2264,7 @@ vec3 skyColor(vec3 d) {
 }
 uniform vec4 uWorldFade;
 uniform vec4 uEvShade; uniform float uEvBase; uniform vec4 uEvLine; uniform vec4 uEvFog; uniform vec4 uEvTint; uniform vec4 uEvGlow; uniform vec4 uEvGlowC;
+uniform vec4 uEvAurL[5]; uniform float uEvAurT; uniform vec4 uScorchP[8]; uniform float uScorchY[8]; uniform int uScorchN;
 /** Interleaved-gradient dither (a per-pixel threshold for dissolving geometry). */
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float wfHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -2369,7 +2374,31 @@ float cfDepth(vec3 w) {
 vec3 applyFog(vec3 col, vec3 wpos) {
   // An event's light thrown on the land (the aurora's green on the snow): by the colour's own brightness, as lit before
   // its shade (under the aurora's night the shade darkened the green away with the snow).
-  vec3 evT = uEvTint.w > 0.0 ? uEvTint.rgb * uEvTint.w * dot(col, vec3(0.3, 0.5, 0.2)) : vec3(0.0);
+  vec3 evT = vec3(0.0);
+  if (uEvTint.w > 0.0) {
+    // Brightest under the curtains, with their folds (the curtain mesh's own): even everywhere, the green on the snow
+    // wasn't the curtains' light — a first viewer.
+    float g = 0.0;
+    for (int i = 0; i < 5; i++) {
+      vec4 L = uEvAurL[i]; if (L.x > 1e8) continue;
+      vec2 d = wpos.xz - L.xy; float al = dot(d, L.zw);
+      float fold = sin(al * 0.00012 + uEvAurT * 0.15) * 4000.0 + sin(al * 0.00041 - uEvAurT * 0.3) * 1200.0;
+      float pp = abs(dot(d, vec2(-L.w, L.z)) - fold);
+      g += exp(-pp / 4500.0) * (1.0 - smoothstep(13000.0, 17000.0, abs(al)));
+    }
+    evT = uEvTint.rgb * uEvTint.w * dot(col, vec3(0.3, 0.5, 0.2)) * (0.3 + 1.4 * min(g, 1.0));
+  }
+  // Scorch marks where impacts landed: burnt dark, glowing at first; only on the ground round them (not the smoke over).
+  for (int i = 0; i < 8; i++) {
+    if (i >= uScorchN) break;
+    // (Its height allowance grows with its size: a flat 45 m left most of a 300 m mark off a desert floor that rises.)
+    vec4 S = uScorchP[i]; if (S.w <= 0.0 || wpos.y > uScorchY[i] + 60.0 + 0.3 * S.z) continue;
+    float dd = length(wpos.xz - S.xy);
+    if (dd > S.z) continue;
+    float k = 1.0 - smoothstep(S.z * 0.3, S.z, dd);
+    col *= 1.0 - 0.62 * min(S.w, 1.0) * k;
+    col += vec3(1.0, 0.32, 0.06) * max(S.w - 1.0, 0.0) * 2.2 * (1.0 - smoothstep(0.0, S.z * 0.35, dd));
+  }
   // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
   if (uEvShade.w > 0.0 && wpos.y < uEvBase) col *= 1.0 - uEvShade.w * (1.0 - smoothstep(uEvShade.z * 0.55, uEvShade.z, length(wpos.xz - uEvShade.xy)));
   col += evT;

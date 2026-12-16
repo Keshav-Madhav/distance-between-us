@@ -2921,7 +2921,7 @@ const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.V
   amb: (r: number, h: number) => { sound.eventAmb(r, h); sound.dust(wevents.inDust) }, whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
   const on = mode === 'free' && !IN_SYSTEM && !replayOn
-  if (!on) { if (wevents.kind) wevents.stop(); sound.shimmer(0); player.extAx = player.extAz = player.extTurb = player.extDrag = 0; eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
+  if (!on) { if (wevents.kind) wevents.stop(); wevents.clearScorch(); sound.shimmer(0); player.extAx = player.extAz = player.extTurb = player.extDrag = 0; eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
   evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos; wevents.lite = tier === 'low'
   camera.getWorldDirection(evCtx.fwd)
   // Where an event is placed from: you — or, in a party, a 30 km grid point (absolute) everyone near shares, so friends
@@ -12138,6 +12138,8 @@ const g = {
   evCull: (v: boolean) => { wevents.murkCull = v },
   evLightDbg: (env: number | null, k: number | null) => { evDbg.env = env; evDbg.k = k },
   strikeAhead: (d: number, side = 0) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize(); wevents.remoteStrike(camera.position.x + f.x * d - f.z * side, camera.position.z + f.z * d + f.x * side, evCtx) },
+  scorchTest: (d: number, r: number, side = 0) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize(); const x = camera.position.x + f.x * d - f.z * side, z = camera.position.z + f.z * d + f.x * side; (wevents as unknown as { scorchAt: (x: number, y: number, z: number, r: number, c: typeof evCtx) => void }).scorchAt(x, groundH(x, z), z, r, evCtx) },
+  get scorchDbg() { return { n: EV_U.uScorchN.value, p: EV_U.uScorchP.value.slice(0, EV_U.uScorchN.value).map((v) => [Math.round(v.x - camera.position.x), Math.round(v.y - camera.position.z), v.z, +v.w.toFixed(2)]), y: EV_U.uScorchY.value.slice(0, 2).map((y) => Math.round(y)), camY: Math.round(camera.position.y) } },
   get evPuffN() { return (wevents as unknown as { puffs: { n: number } }).puffs.n },
   testStreaks: (mode: number) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); for (let i = 0; i < 300; i++) { const e = resetE(), d = 20 + Math.random() * 60, s = (Math.random() - 0.5) * 40; e.x = camera.position.x + f.x * d - f.z * s; e.y = camera.position.y + f.y * d + (Math.random() - 0.5) * 20; e.z = camera.position.z + f.z * d + f.x * s; e.vx = 250; e.vz = 0; e.vy = 0; e.life = 3; e.size0 = 4; e.size1 = 3; e.streak = mode; e.r = 2; e.g = 1.5; e.b = 0.8; e.a = 1; e.drag = 0; fx.smoke.emit(e) } },
   get smokeAlive() { return (fx.smoke as unknown as { alive: number }).alive },
