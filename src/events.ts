@@ -225,8 +225,9 @@ export class WorldEvents {
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 uC; uniform float uA, uT; varying vec3 vD; ${TN}
         void main(){ float h = vD.y, n = tN(vec2(atan(vD.z, vD.x) * 3.0 + uT * 0.08, h * 4.0 - uT * 0.05));
-          // Denser low down, thinner straight up; drifting sheets.
-          float a = uA * (0.75 + 0.25 * n) * mix(1.0, 0.6, smoothstep(0.1, 0.9, h));
+          // Denser low down, a little thinner straight up; drifting sheets. (At full strength it closes the sky: at 0.47 up
+          //  and 0.8 at the horizon, the brown-out showed a lavender sky and the far mountains through it.)
+          float a = min(1.0, uA * (0.86 + 0.14 * n) * mix(1.0, 0.86, smoothstep(0.1, 0.9, h)));
           gl_FragColor = vec4(uC * (0.85 + 0.3 * n) * (0.8 + 0.25 * smoothstep(-0.2, 0.8, h)), a); }` })
     this.veil = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 16), this.veilMat)
     this.veil.visible = false; this.veil.frustumCulled = false; this.veil.renderOrder = -10; this.group.add(this.veil)
@@ -360,6 +361,7 @@ export class WorldEvents {
   }
   /** Strikes for you: this machine's own timer. */
   private mineT = 0
+  private streakAcc = 0
   /** Meteor impacts playing out (fireball, column, shockwave, debris). */
   private blasts: Blast[] = []
   private heatT = 0
@@ -498,7 +500,7 @@ export class WorldEvents {
       this.veilMat.uniforms.uC.value.setRGB(this.dust.r * 0.85, this.dust.g * 0.78, this.dust.b * 0.7)
       // (The sky dims to dust from ~1.5 km out, so clear blue never sits right beside the wall.)
       const near = THREE.MathUtils.smoothstep(depth, -1800, 300) * (1 - THREE.MathUtils.smoothstep(depth, 2500, 4500)) * (1 - THREE.MathUtils.smoothstep(alg, 24000, 30000))
-      this.veilMat.uniforms.uA.value = 0.9 * Math.max(inside, near * 0.7) * fade
+      this.veilMat.uniforms.uA.value = 1.12 * Math.max(inside, near * 0.7) * fade
       this.inside = inside * fade
       // Its roar building as you close (from ~6 km), the sand's hiss in it; buffeting in the dust.
       const closeK = (1 - THREE.MathUtils.smoothstep(Math.max(0, -depth), 0, 6000)) * (1 - THREE.MathUtils.smoothstep(alg, 26000, 34000))
@@ -543,6 +545,29 @@ export class WorldEvents {
         e.life = 1.2 + Math.random(); e.size0 = 40; e.size1 = 110
         e.r = u.r * 0.8; e.g = u.g * 0.8; e.b = u.b * 0.8; e.a = 0.35; e.drag = 0.6
         this.fx.smoke.emit(e)
+      }
+    }
+    // Deep in it (the front's own puffs end ~1 km in): sand streaking past on the wind, and banks of dust drifting by at
+    // different depths — the brown-out moves and has depth (a flat ochre fill was the "video playing" again).
+    if (this.inside > 0.05) {
+      const u = this.dust, k = this.inside
+      this.streakAcc += dt * (this.lite ? 160 : 320) * k * this.fx.smoke.density
+      for (; this.streakAcc >= 1; this.streakAcc--) {
+        const e = resetE(), a = Math.random() * 6.283, r = 12 + Math.random() * 90, sp = 200 + Math.random() * 120
+        e.x = c.cam.x + Math.cos(a) * r; e.y = c.cam.y + (Math.random() - 0.4) * 50; e.z = c.cam.z + Math.sin(a) * r
+        e.vx = this.wallDir.x * sp; e.vz = this.wallDir.y * sp; e.vy = (Math.random() - 0.5) * 20
+        e.life = 0.5 + Math.random() * 0.4; e.size0 = 1.4; e.size1 = 1.0; e.streak = 4
+        e.r = u.r * 1.4; e.g = u.g * 1.3; e.b = u.b * 1.15; e.a = 0.75; e.drag = 0
+        this.fx.smoke.emit(e)
+      }
+      const B = 900, w = this.puffT * 150
+      for (let i = 0; i < (this.lite ? 6 : 10); i++) {
+        const h1 = hashI(i * 7 + 1), h2 = hashI(i * 13 + 5), h3 = hashI(i * 17 + 9)
+        const bx = c.cam.x + ((((h1 * B + this.wallDir.x * w - c.cam.x) % B) + B) % B) - B / 2, bz = c.cam.z + ((((h2 * B + this.wallDir.y * w - c.cam.z) % B) + B) % B) - B / 2
+        // (Faded in and out at the box's edges, so none pops as it wraps.)
+        const ex = Math.min(1, (B / 2 - Math.abs(bx - c.cam.x)) / 120) * Math.min(1, (B / 2 - Math.abs(bz - c.cam.z)) / 120)
+        // (Each its own shade — darker cores, paler edges of the gusts — so they read against the fog, not into it.)
+        this.puffs.add(bx, c.cam.y + (h3 - 0.5) * 220, bz, 120 + h3 * 220, 0.62 * k * Math.max(0, ex), 0.45 + 0.55 * h2, 0, h1)
       }
     }
   }
