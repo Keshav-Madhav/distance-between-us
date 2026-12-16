@@ -632,7 +632,7 @@ export class WorldEvents {
       RB.strip(BOLT_N, c.cam, b.pts, (q, d) => Math.max(1.2, d * 0.0055) * (1 - 0.45 * q / 72), (q, o) => { const tk = fd * Math.min(1, q / 16); o[0] = 3.6 * tk; o[1] = 3.3 * tk; o[2] = 4.3 * tk; o[3] = fl * tk })
       const gn = decim(b.pts, BOLT_N, GDEC)
       RB.strip(gn, c.cam, GDEC, (q, d) => Math.max(4, d * 0.028) * (1 - 0.4 * q / 18), (q, o) => { const tk = fd * Math.min(1, q / 4); o[0] = 0.85 * tk; o[1] = 0.68 * tk; o[2] = 1.35 * tk; o[3] = fl * 0.6 * tk })
-      RB.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(1, d * 0.0055) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd })
+      RB.strip(FORK_N, c.cam, b.fork, (q, d) => Math.max(1.4, d * 0.0068) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.6 * fd; o[1] = 2.4 * fd; o[2] = 3.4 * fd; o[3] = fl * 0.85 * fd })
       RB.strip(FORK_N, c.cam, b.fork2, (q, d) => Math.max(0.9, d * 0.0046) * Math.max(0, 1 - q / 22), (_q, o) => { o[0] = 2.4 * fd; o[1] = 2.2 * fd; o[2] = 3.2 * fd; o[3] = fl * 0.75 * fd })
       // (A glow at its middle and a flash on the ash round it.)
       { const mx = b.pts[108], my = b.pts[109], mz = b.pts[110], dd = Math.hypot(mx - c.cam.x, my - c.cam.y, mz - c.cam.z); this.glows.add(mx, my, mz, Math.max(500, dd * 0.12), 0.7, 0.62, 1.1, fl * 0.75) }
@@ -915,7 +915,8 @@ export class WorldEvents {
         // (The lumps orange early — all at the core's 1.9 the ball went to "a soft white sun-flare with no body" — and never
         //  below the core once it cools (the skull); a near landing's heat capped by its distance — its bloom swallowed the
         //  craft in front, the art critic.)
-        const nearH = 0.68 + 0.32 * THREE.MathUtils.smoothstep(Math.hypot(b.x - c.cam.x, b.z - c.cam.z), 500, 2200)
+        // (And less far off too: past ~4 km the young ball read as white glare with no fire shape — the art critic.)
+        const dcb = Math.hypot(b.x - c.cam.x, b.z - c.cam.z), nearH = (0.68 + 0.32 * THREE.MathUtils.smoothstep(dcb, 500, 2200)) * (1 - 0.24 * THREE.MathUtils.smoothstep(dcb, 3500, 9000))
         const wc = (t < 1.2 ? 1.9 : Math.max(0, 1.9 - (t - 1.2) / 0.75)) * nearH, warm = Math.max(0.09, i ? Math.min(wc, 1.22) : wc), al = Math.min(1, t / 0.12) * Math.min(1, (26 - t) / 10) * 0.96
         // (Lobes of all sizes: even ones read as round balls — "cotton wool", both critics.)
         const yr = y + (i ? -0.18 * size * ring : 0.22 * size * ring), sz = size * (i ? (1 - 0.3 * ring) * (0.5 + 1.1 * ((i * 0.61 + b.seed * 3.1) % 1)) : 1 + 0.1 * ring)
@@ -941,7 +942,7 @@ export class WorldEvents {
       //  lens: "a near landing bleaches the whole frame, the craft a white silhouette" — the art critic, a first viewer.)
       const dc = Math.hypot(b.x - c.cam.x, b.z - c.cam.z), nearDim = 0.08 + 0.92 * THREE.MathUtils.smoothstep(dc, 500, 4000)
       // (Its colour lower: at 1–2 km behind the craft its bloom spread white over the hull — the art critic.)
-      if (t < 0.6) { this.glows.add(b.x, b.y + 80, b.z, Math.min((b.big ? 2600 : 1800) * (1 - t * 0.8) * nearDim, dc * 0.45), 4.2, 3.3, 2.0, (1 - t / 0.6) * nearDim); if (t < 0.15) this.puffs.u.uPuffFlash.value.set(b.x, b.y + 300, b.z, 1.3 * nearDim) }
+      if (t < 0.6) { this.glows.add(b.x, b.y + 80, b.z, Math.min((b.big ? 2200 : 1500) * (1 - t * 0.8) * nearDim, dc * 0.45), 4.0, 2.7, 1.4, (1 - t / 0.6) * nearDim * (1 - 0.35 * THREE.MathUtils.smoothstep(dc, 3500, 9000))); if (t < 0.15) this.puffs.u.uPuffFlash.value.set(b.x, b.y + 300, b.z, 1.3 * nearDim) }
       // (The crater's glow only once the fireball has lifted off it — under the ball it read as a dark mouth.)
       // (Once the dust over it has thinned: at 2 s it shone through the near dust as a white dot.)
       if (t > 5) this.glows.add(b.x, b.y + 10, b.z, (b.big ? 150 : 100), 3.2, 1.1, 0.25, Math.max(0, 1 - t / 22) * Math.min(1, (t - 5) / 2))
@@ -1039,7 +1040,7 @@ export class WorldEvents {
       const pf = this.puffs.u.uPuffFlash.value, fk = 1 + 4 * bf
       // (And the land round it lit blue-white for the flash.)
       // (Further and brighter: 'the strike lights nothing — the hills and the craft as dark as the frames either side'.)
-      if (bf > 0.01) { EV_U.uEvGlow.value.set(pf.x, c.ground(pf.x, pf.z) + 300, pf.z, bf * 3.4); EV_U.uEvGlowC.value.set(0.75, 0.82, 1.0, 3200) }
+      if (bf > 0.01) { EV_U.uEvGlow.value.set(pf.x, c.ground(pf.x, pf.z) + 300, pf.z, bf * 2.5); EV_U.uEvGlowC.value.set(0.75, 0.82, 1.0, 3000) }
       this.light.flash = bf * (c.cam.y < this.cloudBase ? 1 : 0.4)
       this.veilMat.uniforms.uC.value.setRGB(0.15 * fk, 0.16 * fk, 0.175 * fk); this.veilMat.uniforms.uNz.value = 0.3
       this.veilMat.uniforms.uA.value = 1.15 * uk * fade * (c.cam.y < this.cloudBase ? 1 : 0)
@@ -1114,7 +1115,7 @@ export class WorldEvents {
       // (~6 px core and a wide glow at any range: at ~3 px it was no thicker than a rain streak. No metre floor on the
       //  glow: at 45 m a close one was a straight pillar of light — the art critic.)
       // (Its width dims with it: at full width and low brightness a fading stroke drew as grey scratches.)
-      this.bright.strip(BOLT_N, c.cam, b.pts, (_q, d) => Math.max(1.2, d * 0.0062) * (0.35 + 0.65 * fl), (_q, o) => { o[0] = 3.4; o[1] = 3.6; o[2] = 4.4; o[3] = fl })
+      this.bright.strip(BOLT_N, c.cam, b.pts, (q, d) => Math.max(1.2, d * 0.0062) * (0.35 + 0.65 * fl) * THREE.MathUtils.smoothstep(q, 0, 5), (_q, o) => { o[0] = 3.4; o[1] = 3.6; o[2] = 4.4; o[3] = fl })
       // (The wide glow fading out over the stroke's last stretch: cut by a ridge it ended in a hard edge.)
       const gn = decim(b.pts, BOLT_N, GDEC)
       this.bright.strip(gn, c.cam, GDEC, (_q, d) => Math.max(5, d * 0.04), (q, o) => { const ft = (1 - THREE.MathUtils.smoothstep(q, 12, 18)) * THREE.MathUtils.smoothstep(q, 0, 2.5); o[0] = 0.7 * ft; o[1] = 0.8 * ft; o[2] = 1.35 * ft; o[3] = fl * 0.75 * ft })

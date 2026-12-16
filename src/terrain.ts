@@ -2422,7 +2422,9 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   col += evT;
   // A flash's light on the land round it (an impact's, a strike's): uEvGlow xyz where, w how bright; uEvGlowC its colour
   // and reach. (The flash lit the sky and nothing on the ground — the art critic; "lights nothing".)
-  if (uEvGlow.w > 0.0) col += uEvGlowC.rgb * uEvGlow.w * dot(col, vec3(0.3, 0.5, 0.2)) * exp(-distance(wpos, uEvGlow.xyz) / uEvGlowC.w);
+  // (Bright pixels take less of it: everything patched runs through here — the craft too — and on its already bright
+  //  centre nozzle a strike's or the vent's light blew out into "a white spot fixed to the craft", the art critic.)
+  if (uEvGlow.w > 0.0) { float gl = dot(col, vec3(0.3, 0.5, 0.2)); col += uEvGlowC.rgb * uEvGlow.w * gl * (1.0 - smoothstep(0.35, 1.1, gl)) * exp(-distance(wpos, uEvGlow.xyz) / uEvGlowC.w); }
   if (uEvLine.w > 0.0 && wpos.y < uEvBase) { float bh = uEvLine.z - dot(wpos.xz, uEvLine.xy); col *= 1.0 - uEvLine.w * smoothstep(0.0, 2500.0, bh) * (1.0 - smoothstep(6000.0, 11000.0, bh)); }
   vec3 d = wpos - cameraPosition;
   float dist = length(d);
