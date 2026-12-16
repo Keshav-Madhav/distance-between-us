@@ -570,7 +570,7 @@ export class WorldEvents {
       // (A brighter sunlit side and a harder turn into shadow: the column read flat clay-grey.)
       // (Warm greys, softer edges: uniform light grey on the red desert read as cotton — the art critic.)
       // (Tan dust, not grey: with the heap shading the landed clouds came out "white cumulus on the desert".)
-      this.puffs.look({ dark: new THREE.Color(0.07, 0.054, 0.04), lit: new THREE.Color(0.52, 0.44, 0.34), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.12, soft: 0.7, contrast: 0.3, flat: 0.6 })
+      this.puffs.look({ dark: new THREE.Color(0.07, 0.054, 0.04), lit: new THREE.Color(0.52, 0.44, 0.34), warm: new THREE.Color(2.3, 0.62, 0.12), fog: 0.12, soft: 0.72, contrast: 0.3, flat: 0.85 })
       this.blasts.length = 0
     }
     // (LOW: 3 curtains of the 5 — big additive sheets across the sky.)
@@ -1149,7 +1149,7 @@ export class WorldEvents {
     fx = pts[f1 * 3]; fy = pts[f1 * 3 + 1]; fz = pts[f1 * 3 + 2]
     // (Jagged and short — a long thin dead-straight wire before.)
     for (let k = 0; k < 7; k++) { fork2.set([fx, fy, fz], k * 3); const kk = k % 2 ? -1 : 1, jg = 60 + Math.random() * 110; fx += Math.cos(fa2) * 40 + kk * jg * Math.sin(fa2); fz += Math.sin(fa2) * 40 - kk * jg * Math.cos(fa2); fy -= 50 + Math.random() * 60 }
-    this.bolts.push({ pts: boltSubdiv(pts, 150), fork: forkSubdiv(fork, 140), fork2: forkSubdiv(fork2, 110), t: 0.55 }); this.logImp(1, x, z); this.scorchAt(x, gy, z, 32, c, 1.1)
+    this.bolts.push({ pts: boltSubdiv(pts, 150), fork: forkSubdiv(fork, 140), fork2: forkSubdiv(fork2, 110), t: 0.55 }); this.logImp(1, x, z); this.scorchAt(x, gy, z, 32, c, 1.0)
     // (Higher in the cloud, softer and wider: at the base and 1.4 it lit the nearest puff into "a hard white orb".)
     this.puffs.u.uPuffFlash.value.set(x, top + 1300, z, 0.75); this.puffs.u.uPuffFlashR.value = 6000
     // Where it lands: a burst of light and an afterglow, the thunder after it.
