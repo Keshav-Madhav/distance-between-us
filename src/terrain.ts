@@ -2406,13 +2406,13 @@ vec3 applyFog(vec3 col, vec3 wpos) {
     float ang = atan(dv2.y, dv2.x), rn = 0.86 + 0.14 * sin(ang * 5.0 + S.x * 0.013) * sin(ang * 3.0 - S.y * 0.011);
     float en = sin(wpos.x * 0.071 + wpos.z * 0.053) * sin(wpos.x * 0.043 - wpos.z * 0.067) * 0.6 + sin(wpos.x * 0.21 - wpos.z * 0.17) * sin(wpos.x * 0.13 + wpos.z * 0.19) * 0.4;
     float q = dd / (S.z * rn) + 0.09 * en, hot = clamp((S.w - 1.0) / 0.6, 0.0, 1.0), w1 = min(S.w, 1.0) * hk * (1.0 - 0.85 * hot);
-    float core = (1.0 - smoothstep(0.3, 0.95, q)) * 0.75 + (1.0 - smoothstep(0.85, 1.6, q)) * 0.25;
+    float core = (1.0 - smoothstep(0.42, 0.72, q)) * 0.7 + (1.0 - smoothstep(0.72, 1.55, q)) * 0.3;
     float rim = smoothstep(0.95, 1.05, q) * (1.0 - smoothstep(1.05, 1.3, q)) * big;
     float rr2 = sin(ang * 19.0 + S.x * 0.007) * sin(ang * 7.0 - S.y * 0.005) * 0.5 + 0.5, rl = sin(ang * 13.0 + S.y * 0.003) * 0.5 + 0.5, mot = sin(ang * 31.0 + dd * 0.06) * 0.5 + 0.5;
     float rays = smoothstep(0.5, 0.95, rr2) * smoothstep(0.95, 1.2, q) * (1.0 - smoothstep(1.2, 1.3 + 1.1 * rl, q)) * (0.6 + 0.4 * mot) * big;
     // (And a small darker crisp centre — from 900 m the graded mark alone read as a soft smudge.)
-    float pit = 1.0 - smoothstep(0.22, 0.36, q);
-    col *= (1.0 - 0.82 * w1 * core) * (1.0 - 0.55 * w1 * pit) * (1.0 + 0.18 * w1 * rim) * (1.0 - 0.42 * w1 * rays);
+    float pit = 1.0 - smoothstep(0.24, 0.34, q);
+    col *= (1.0 - 0.88 * w1 * core) * (1.0 - 0.65 * w1 * pit) * (1.0 + 0.18 * w1 * rim) * (1.0 - 0.42 * w1 * rays);
     col += vec3(1.0, 0.42, 0.1) * hot * hk * 2.2 * (1.0 - smoothstep(0.0, 0.8, q));
   }
   // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
