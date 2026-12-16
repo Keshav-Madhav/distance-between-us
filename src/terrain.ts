@@ -2393,20 +2393,23 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   // Scorch marks where impacts landed: burnt dark, glowing at first; only on the ground round them (not the smoke over).
   for (int i = 0; i < 8; i++) {
     if (i >= uScorchN) break;
-    // (Its height allowance grows with its size: a flat 45 m left most of a 300 m mark off a desert floor that rises.)
-    vec4 S = uScorchP[i]; if (S.w <= 0.0 || wpos.y > uScorchY[i] + 60.0 + 0.3 * S.z) continue;
+    // (Faded with height above where it landed, not cut: a hard cut drew a pale box on a canyon wall — a first viewer.)
+    vec4 S = uScorchP[i]; if (S.w <= 0.0) continue;
+    float hk = 1.0 - smoothstep(uScorchY[i] + 25.0, uScorchY[i] + 50.0 + 0.25 * S.z, wpos.y);
+    if (hk <= 0.0) continue;
     vec2 dv2 = wpos.xz - S.xy; float dd = length(dv2);
-    if (dd > S.z * 4.0) continue;
-    // An irregular burnt core, a paler rim of thrown-out ground, and dark ejecta rays out to ~4× (a faint smooth smear
-    // "almost invisible" from 900 m — the art critic).
+    float big = smoothstep(60.0, 140.0, S.z);
+    if (dd > S.z * mix(1.2, 2.4, big)) continue;
+    // An irregular burnt core; on the big ones a paler rim and many short uneven ejecta rays with a mottled fringe (a few
+    // long even ones read as spider legs, a strike's as a starburst sticker — the art critic); a strike's only the burn.
     float ang = atan(dv2.y, dv2.x), rn = 0.78 + 0.22 * sin(ang * 5.0 + S.x * 0.013) * sin(ang * 3.0 - S.y * 0.011);
-    float q = dd / (S.z * rn), w1 = min(S.w, 1.0);
+    float q = dd / (S.z * rn), w1 = min(S.w, 1.0) * hk;
     float core = 1.0 - smoothstep(0.25, 1.0, q);
-    float rim = smoothstep(0.85, 1.0, q) * (1.0 - smoothstep(1.0, 1.35, q));
-    float rays = smoothstep(0.55, 1.0, sin(ang * 11.0 + S.x * 0.007) * 0.5 + 0.5) * smoothstep(1.0, 1.4, q) * (1.0 - smoothstep(1.4, 4.0, q));
-    // (Rim and rays stronger: from 900 m only the dark burn showed — "the paler rim and the rays don't show".)
-    col *= (1.0 - 0.84 * w1 * core) * (1.0 + 0.4 * w1 * rim) * (1.0 - 0.5 * w1 * rays);
-    col += vec3(1.0, 0.32, 0.06) * max(S.w - 1.0, 0.0) * 2.2 * (1.0 - smoothstep(0.0, 0.35, q));
+    float rim = smoothstep(0.85, 1.0, q) * (1.0 - smoothstep(1.0, 1.3, q)) * big;
+    float rr2 = sin(ang * 19.0 + S.x * 0.007) * sin(ang * 7.0 - S.y * 0.005) * 0.5 + 0.5, mot = sin(ang * 31.0 + dd * 0.06) * 0.5 + 0.5;
+    float rays = smoothstep(0.5, 0.95, rr2) * smoothstep(0.95, 1.2, q) * (1.0 - smoothstep(1.2, 1.6 + 0.8 * rr2, q)) * (0.6 + 0.4 * mot) * big;
+    col *= (1.0 - 0.84 * w1 * core) * (1.0 + 0.25 * w1 * rim) * (1.0 - 0.45 * w1 * rays);
+    col += vec3(1.0, 0.45, 0.12) * max(S.w - 1.0, 0.0) * hk * 2.0 * (1.0 - smoothstep(0.0, 0.35, q));
   }
   // A living-world event's shadow on what's under it (a storm's footprint; behind a sandstorm's front).
   if (uEvShade.w > 0.0 && wpos.y < uEvBase) col *= 1.0 - uEvShade.w * (1.0 - smoothstep(uEvShade.z * 0.55, uEvShade.z, length(wpos.xz - uEvShade.xy)));
