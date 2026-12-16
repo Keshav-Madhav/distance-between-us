@@ -875,3 +875,15 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   0.2% of values by ≤5/255 (two of the old reads sat in branches, where derivatives — and so the mip — are undefined).
 - GREENWAY free roam, LOW SwiftShader: ~298 ms a frame (2× SPRINT); its ground only 42 ms (14%) — the props/trees
   dominate there, the next pass's place to look in the forest worlds.
+
+## 2026-12-16 — forest worlds on LOW (SwiftShader 960×540)
+- The gorge's pines (WHITEWATER's tree line, the arches' trees: 7,908) were drawn every frame wherever they stood: now
+  culled to the view (CulledSet, bf69f53): GREENWAY free 290 → 205 ms, WHITEWATER race 258 → 183 ms.
+- Then on LOW only, drawn to 7 km, shrunk in over the last fifth (7e66136 — the user chose it from side-by-side frames;
+  10 km under the governor's deepest cut): WHITEWATER race 169–193 → 111–125 ms, GREENWAY free 203–206 → 149–154 ms.
+- Measured and left by the user's choice: MONSOON's ground cover (spread over 8 kinds; range 0.42 → 0.32 −4%, → 0.25
+  −10% with visible thinning); the desert ground's noise (~2%, look-changing). MONSOON's canopy already culled to a
+  widened view cone (2,000 → ~700).
+- Race survey (LOW, frozen at 6 s): balloons/timberline/greenway 72–78 ms; canyon/frostline/sprint/caldera/magma 88–104;
+  thunderhead/lostcity/neon/giants 123–135; mistriver 143, cloudforest 150, WHITEWATER 159 (before 7e66136). One 657 ms
+  riverrun reading did not reproduce (87–93 ms).
