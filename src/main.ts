@@ -3233,7 +3233,7 @@ function cancelReplay(): void {
   if (rp.rec) { rp.rec.stop(); rp.rec = null }
   replayOn = false
   camera.fov = rp.fovWas; camera.updateProjectionMatrix()
-  document.body.classList.remove('replay'); $('#replaybar').classList.add('hide')
+  document.body.classList.remove('replay'); $('#replaybar').classList.add('hide'); $('#replaytop').classList.add('hide')
 }
 /** Every mode's start and the menu: no replay, no wide shot, no dare or dash, no big wreck's fire left behind. */
 function leaveMoment(): void {
@@ -3248,25 +3248,27 @@ function endInstantReplay(): void {
   replayOn = false
   race.racers.forEach((r, k) => { restoreObj(r.p, rp.live[k]); const v = visuals.get(r.p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
   camera.fov = rp.fovWas; camera.updateProjectionMatrix(); cam.snap(player.heading)
-  document.body.classList.remove('replay'); $('#replaybar').classList.add('hide')
+  document.body.classList.remove('replay'); $('#replaybar').classList.add('hide'); $('#replaytop').classList.add('hide')
   if (rp.overWas) $('#over').classList.remove('hide')
   input.consume()
 }
 /** The bar at the foot of the replay: what it is, whom it follows, and its controls as buttons (the keys beside them). */
 function replayBar(): void {
   const who = race.racers[rp.sub]?.name ?? ''
-  const bar = $('#replaybar')
-  bar.classList.remove('hide')
-  // A timeline: where in the seconds it is, the crashes marked, click to go there; the camera's name (the art critic).
+  const top = $('#replaytop'), bar = $('#replaybar')
+  top.classList.remove('hide'); bar.classList.remove('hide')
+  // (The letterbox: the tag, whom it follows and through which camera, the time; below, the timeline and the controls —
+  //  the user: "ui pieces and buttons very weird".)
+  top.innerHTML = `<span class="bug${rp.rec ? ' rec' : ''}">${rp.rec ? 'REC' : 'REPLAY'}</span><span class="who">${who === 'YOU' || rp.sub === 0 ? 'YOU' : who}</span>`
+    + `<span class="cam"><span class="camname">${SHOT_WORD[rcam.kind]}</span> CAM</span><span class="tt"></span>`
   const span = Math.max(1, rp.end - rp.start)
   const marks = rbuf.events.filter((e) => e.kind === 'crash' && e.step >= rp.start && e.step <= rp.end).map((e) => `<i style="left:${(((e.step - rp.start) / span) * 100).toFixed(1)}%"></i>`).join('')
-  bar.innerHTML = `<b>${rp.rec ? '● REC' : 'REPLAY'}</b><span class="who">${who === 'YOU' || rp.sub === 0 ? 'YOU' : who}</span>`
-    + `<span class="tl"><span class="fill"></span>${marks}<span class="head"></span></span><span class="tt"></span>`
-    + `<button data-r="back2">« 2 S<kbd>←</kbd></button><button data-r="cam">CAMERA · <span class="camname">${SHOT_WORD[rcam.kind]}</span><kbd>C</kbd></button><button data-r="who">NEXT SHIP<kbd>TAB</kbd></button>`
-    + `<button data-r="hold">${rp.hold ? 'PLAY' : 'PAUSE'}<kbd>SPACE</kbd></button>`
-    + `<button data-r="save"${rp.rec ? ' class="rec"' : ''}>${rp.rec ? 'RECORDING…' : 'SAVE CLIP'}<kbd>S</kbd></button><button data-r="back">BACK TO RACE<kbd>T</kbd></button>`
+  bar.innerHTML = `<div class="tl"><span class="fill"></span>${marks}<span class="head"></span></div><div class="ctl">`
+    + `<div class="grp"><button data-r="back2"><span class="kc">←</span>BACK 2 S</button><button data-r="hold"><span class="kc">SPACE</span>${rp.hold ? 'PLAY' : 'PAUSE'}</button></div>`
+    + `<div class="grp"><button data-r="cam"><span class="kc">C</span>CAMERA</button><button data-r="who"><span class="kc">TAB</span>NEXT SHIP</button></div>`
+    + `<div class="grp"><button data-r="save"${rp.rec ? ' class="rec"' : ''}><span class="kc">S</span>${rp.rec ? 'RECORDING' : 'SAVE CLIP'}</button><button data-r="back" class="pri"><span class="kc">T</span>BACK TO RACE</button></div></div>`
+  replayShotShown = rcam.kind
 }
-// (Five letters at most, in a fixed slot: ALONGSIDE pushed the bar past both edges of the screen — the art critic.)
 const SHOT_WORD: Record<string, string> = { chase: 'CHASE', low: 'LOW', side: 'SIDE', front: 'AHEAD', drone: 'DRONE', flyby: 'FLYBY', wide: 'WIDE' }
 let replayShotShown = ''
 /** The replay to step `s` (its record's): the racers there, the crashes before it taken as done. */
@@ -3300,12 +3302,13 @@ function replayFrame(rate: number): void {
   rp.s = Math.min(rp.end, rp.s + rate)
   {
     const bar = $('#replaybar'), u = (rp.s - rp.start) / Math.max(1, rp.end - rp.start)
-    const fill = bar.querySelector('.fill') as HTMLElement | null, head = bar.querySelector('.head') as HTMLElement | null, tt = bar.querySelector('.tt') as HTMLElement | null
+    const fill = bar.querySelector('.fill') as HTMLElement | null, head = bar.querySelector('.head') as HTMLElement | null
     if (fill) fill.style.transform = `scaleX(${u.toFixed(4)})`
     if (head) head.style.left = `${(u * 100).toFixed(2)}%`
     // (The seconds into it, of how many.)
-    if (tt) { const tx = `${((rp.s - rp.start) * STEP).toFixed(1)} / ${((rp.end - rp.start) * STEP).toFixed(0)} S`; if (tt.textContent !== tx) tt.textContent = tx }
-    if (rcam.kind !== replayShotShown) { replayShotShown = rcam.kind; const cn = $('#replaybar').querySelector('.camname'); if (cn) cn.textContent = SHOT_WORD[rcam.kind] }
+    const tt2 = $('#replaytop').querySelector('.tt') as HTMLElement | null
+    if (tt2) { const tx = `${((rp.s - rp.start) * STEP).toFixed(1)} / ${((rp.end - rp.start) * STEP).toFixed(1)}`; if (tt2.dataset.t !== tx) { tt2.dataset.t = tx; tt2.innerHTML = `${tx}<small>S</small>` } }
+    if (rcam.kind !== replayShotShown) { replayShotShown = rcam.kind; const cn = $('#replaytop').querySelector('.camname'); if (cn) cn.textContent = SHOT_WORD[rcam.kind] }
   }
   // The director: a crash coming (within ~0.4 s) — the wide shot of it, on the one crashing, from a place that sees it.
   // (Only the ship followed, or one crashing near it — every rival's crash took the replay off to a stranger's wreck
