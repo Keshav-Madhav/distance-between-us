@@ -25,6 +25,8 @@ import { fbmR, landNetwork, landReach, lineAt, sst, useLoop, vn, WALL_TO, type L
 import { ROOF_D, ROOF_H, ROOF_T, type WallsIn, type WallsOut } from './walls'
 import { patchStandard } from './shaders'
 
+/** A matrix's scale terms (its first three columns' xyz). */
+const SCALE_J = [0, 1, 2, 4, 5, 6, 8, 9, 10]
 export type GorgeStyle = 'desert' | 'ice' | 'lava' | 'forest'
 
 interface Style {
@@ -141,11 +143,12 @@ class CulledSet {
       if (d2 > (R + r) * (R + r)) continue
       const d = Math.sqrt(d2)
       if (d > 300 + r && dx * fx + dz * fz < cosHalf * d - r) continue
-      if (k !== i || fade) M.set(all.subarray(i * 16, i * 16 + 16), k * 16)
+      // (Copied by hand: a subarray per item a frame was garbage.)
+      if (k !== i || fade) { const s0 = i * 16, d0 = k * 16; for (let q = 0; q < 16; q++) M[d0 + q] = all[s0 + q] }
       if (fade && d > f0) {
         if (d >= R) continue
         const u = (d - f0) / (R - f0), sc = 1 - u * u * (3 - 2 * u), o = k * 16
-        for (const j of [0, 1, 2, 4, 5, 6, 8, 9, 10]) M[o + j] *= sc
+        for (let q = 0; q < 9; q++) M[o + SCALE_J[q]] *= sc
       }
       k++
     }
