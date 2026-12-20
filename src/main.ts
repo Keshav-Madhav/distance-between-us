@@ -1405,7 +1405,7 @@ wreckage.onSmoke = (x, y, z, vx, vz) => {
   if (Math.random() > 0.6) return
   const e = resetE()
   e.x = x; e.y = y; e.z = z; e.vx = vx * 0.3; e.vy = 4; e.vz = vz * 0.3
-  e.life = 1.6; e.size0 = 1.4; e.size1 = 9; e.r = 0.07; e.g = 0.06; e.b = 0.055; e.a = 0.55; e.r1 = 3; e.g1 = 3; e.b1 = 3; e.drag = 2
+  e.life = 1.6; e.size0 = 0.8; e.size1 = 7; e.r = 0.13; e.g = 0.12; e.b = 0.11; e.a = 0.4; e.r1 = 0.55; e.g1 = 0.53; e.b1 = 0.5; e.drag = 2
   fx.smoke.emit(e)
 }
 // The hull's own pieces, torn off in a crash (src/hullbreak.ts): smoking as they go.
@@ -3282,6 +3282,7 @@ function cancelReplay(): void {
   replayOn = false
   if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ) }
   if (rbufMode === 'hunt') { flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); if (huntLive) combat.restore(huntLive, 0) }
+  combat.minSizeFrom = null
   camera.fov = rp.fovWas; camera.updateProjectionMatrix()
   document.body.classList.remove('replay'); $('#replaybar').classList.add('hide'); $('#replaytop').classList.add('hide')
 }
@@ -3299,6 +3300,7 @@ function endInstantReplay(): void {
   rbufPs.forEach((p, k) => { restoreObj(p, rp.live[k]); const v = visuals.get(p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = p.dead } })
   if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); wevents.clearTransient(); if (freeAir) fcam.snap() }
   if (rbufMode === 'hunt') { flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); if (huntLive) combat.restore(huntLive, 0); fcam.snap() }
+  combat.minSizeFrom = null
   camera.fov = rp.fovWas; camera.updateProjectionMatrix(); cam.snap(player.heading)
   document.body.classList.remove('replay'); $('#replaybar').classList.add('hide'); $('#replaytop').classList.add('hide')
   if (rp.overWas) $('#over').classList.remove('hide')
@@ -3386,7 +3388,9 @@ function replayFrame(rate: number): void {
         fxExplosion(e.a[1], e.a[2], e.a[3], e.a[4], e.a[5], e.a[6], e.a[7])
         // (A kill near the one followed: the camera turns to it — HUNT's replay showed none of the hunt.)
         const sp1 = rbufPs[rp.sub]
-        if (rcam.auto && sp1 && Math.hypot(e.a[1] - sp1.pos.x, e.a[2] - sp1.pos.y, e.a[3] - sp1.pos.z) < 1400 && e.a[1] !== sp1.pos.x) rcam.boom(tmp2.set(e.a[1], e.a[2], e.a[3]), camera)
+        const db = sp1 ? Math.hypot(e.a[1] - sp1.pos.x, e.a[2] - sp1.pos.y, e.a[3] - sp1.pos.z) : 1e9
+        // (Not one on the ship itself: a ZOOM on your own ship from above, no kill in it — the art critic.)
+        if (rcam.auto && db > 80 && db < 1400) rcam.boom(tmp2.set(e.a[1], e.a[2], e.a[3]), camera)
       } else wevents.replaySpawn(e.a[0], e.a.slice(1), evCtx)
       continue
     }
@@ -9401,10 +9405,11 @@ function frame(now: number): void {
     const sp = rbufPs[rp.sub] ?? player
     // (Where it will be ~160 m on (the flyby stands there): 0.4 s on was 700 m at Mach 5 — the ship a dot most of the shot.)
     let ak = 6
-    for (; ak < 150 && rp.s + ak < rp.end; ak += 3) if (rbuf.pos(rp.sub, rp.s + ak, tmp3).distanceToSquared(sp.pos) > 160 * 160) break
+    for (; ak < 150 && rp.s + ak < rp.end; ak += 2) if (rbuf.pos(rp.sub, rp.s + ak, tmp3).distanceToSquared(sp.pos) > 260 * 260) break
     rbuf.pos(rp.sub, Math.min(rp.end, rp.s + ak), tmp3)
     // HUNT: the nearest drone in range, kept in the shot.
     rcam.focus = null
+    combat.minSizeFrom = rbufMode === 'hunt' ? camera.position : null
     if (rbufMode === 'hunt') { let best = 1500 * 1500; for (const d of combat.drones) if (d.alive) { const q = d.pos.distanceToSquared(sp.pos); if (q < best) { best = q; rcam.focus = d.pos } } }
     // (Its clock held while paused: its shots cut, and the crash's wide shot came, on a paused replay.)
     rcam.update(rp.hold ? 0 : realDt, camera, sp.pos, sp.vel, tmp3, groundH, losClear)

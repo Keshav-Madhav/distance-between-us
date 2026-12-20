@@ -125,6 +125,8 @@ interface Shot {
 export class Combat {
   readonly group = new THREE.Group()
   readonly drones: Drone[] = []
+  /** The replay's camera (src/main.ts): drones drawn no smaller than ~at 320 m from it — red pinpricks, the art critic. */
+  minSizeFrom: THREE.Vector3 | null = null
   private readonly missiles: Missile[] = []
   private readonly shots: Shot[] = []
   /** Its instanced pools (main.ts hides each while it is empty). */
@@ -583,7 +585,7 @@ export class Combat {
       if (!d.alive && !d.wreck) continue
       _v.lerpVectors(d.prev, d.pos, alpha)
       _w.copy(d.vel).normalize()
-      orient(_m, _w, d.bank, _v, 1.4)
+      orient(_m, _w, d.bank, _v, 1.4 * (this.minSizeFrom ? Math.max(1, _v.distanceTo(this.minSizeFrom) / 320) : 1))
       this.hullMesh.setMatrixAt(n, _m)
       this.glowMesh.setMatrixAt(n, _m)
       n++

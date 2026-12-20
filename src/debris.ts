@@ -27,10 +27,10 @@ const _m = new THREE.Matrix4()
 const _c = new THREE.Color()
 const _s = new THREE.Vector3()
 const _char = new THREE.Color(0x261a13)
-const _hot = new THREE.Color(2.3, 0.5, 0.09)
 
 export class Debris {
   readonly mesh: THREE.InstancedMesh
+  private readonly heatA: THREE.InstancedBufferAttribute
   private readonly pieces: Piece[] = []
   /** Called for burning pieces each frame (the caller adds smoke). */
   onSmoke: ((x: number, y: number, z: number, vx: number, vz: number) => void) | null = null
@@ -40,6 +40,14 @@ export class Debris {
     //  read as "dozens of flat white, orange and black cards, like confetti" — the art critic, the replay, 2026-12-17.)
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.22, envMap: env, flatShading: true })
     patchStandard(mat)
+    // (Hot, it glows from its edges — emissive, so it blooms — cooling over ~0.9 s: orange in its colour read as "orange
+    //  paint, foam" — the art critic. aHeat per instance; the rim term is where the faces turn away from you.)
+    const prevC = mat.onBeforeCompile
+    mat.onBeforeCompile = (sh, r) => {
+      prevC.call(mat, sh, r)
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aHeat;\nvarying float vHeat;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeat = aHeat;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHeat;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (vHeat > 0.0) { float rim = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 1.4); totalEmissiveRadiance += vec3(2.8, 0.8, 0.13) * vHeat * (0.2 + 1.8 * rim); }')
+    }
     // A crumpled, torn chunk of hull: a thick plate, one end folded, every vertex knocked about (the same for each — one
     // geometry — but tumbling and scaled differently it never reads twice).
     const g = new THREE.BoxGeometry(1, 0.34, 1, 3, 1, 3)
@@ -50,6 +58,8 @@ export class Debris {
       pos.setXYZ(i, x + h(key, 1) * 0.22, y + (x > 0.15 ? (x - 0.15) * 0.7 : 0) + h(key, 2) * 0.2, z + h(key, 3) * 0.22)
     }
     g.computeVertexNormals()
+    this.heatA = new THREE.InstancedBufferAttribute(new Float32Array(N), 1).setUsage(THREE.DynamicDrawUsage)
+    g.setAttribute('aHeat', this.heatA)
     this.mesh = new THREE.InstancedMesh(g, mat, N)
     this.mesh.frustumCulled = false
     this.mesh.count = 0
@@ -72,7 +82,7 @@ export class Debris {
       p.on = true
       p.life = 3 + R() * 3
       // (Glowing hot when thrown, cooling: clean chunks read as "toy blocks, styrofoam" — the art critic, the replay.)
-      p.age = 0; p.hot = R() < 0.65 ? 0.4 + R() * 0.35 : 0
+      p.age = 0; p.hot = R() < 0.7 ? 0.6 + R() * 0.4 : 0
       p.smoke = R() < 0.6
       p.p.set(x + (R() - 0.5) * 3, y + R() * 1.5, z + (R() - 0.5) * 3)
       p.v.set(vx * (0.55 + R() * 0.35) + (R() - 0.5) * spread, vy + 10 + R() * spread * 0.6, vz * (0.55 + R() * 0.35) + (R() - 0.5) * spread)
@@ -81,7 +91,7 @@ export class Debris {
       const big = R() < 0.32
       p.s.set(big ? 1.6 + R() * 1.6 : 0.5 + R() * 0.8, 0.8 + R() * 0.7, big ? 1 + R() * 1.4 : 0.4 + R() * 0.7)
       // Scorched: its paint mixed toward char, some burnt nearly black.
-      p.col.set(R() < 0.55 ? body : R() < 0.5 ? 0x16181c : trim).lerp(_char, R() < 0.3 ? 0.75 + R() * 0.2 : 0.25 + R() * 0.35)
+      p.col.set(R() < 0.55 ? body : R() < 0.5 ? 0x16181c : trim).lerp(_char, R() < 0.5 ? 0.78 + R() * 0.17 : 0.45 + R() * 0.3)
     }
   }
 
@@ -112,16 +122,17 @@ export class Debris {
       p.q.multiply(_q)
       p.age += dt
       // (Smaller right at the lens: a chunk a metre off filled a quarter of the frame.)
-      const near = cam ? 0.35 + 0.65 * Math.min(1, p.p.distanceTo(cam) / 14) : 1
+      const near = cam ? 0.25 + 0.75 * Math.min(1, p.p.distanceTo(cam) / 25) : 1
       const shrink = Math.min(1, p.life * 2) * near
       _m.compose(p.p, p.q, _s.copy(p.s).multiplyScalar(shrink))
       this.mesh.setMatrixAt(n, _m)
-      const heat = p.hot * Math.max(0, 1 - p.age / 0.9)
-      this.mesh.setColorAt(n, heat > 0.01 ? _c.copy(p.col).lerp(_hot, heat) : p.col)
+      ;(this.heatA.array as Float32Array)[n] = p.hot * Math.max(0, 1 - p.age / 0.9)
+      this.mesh.setColorAt(n, p.col)
       if (p.smoke && this.onSmoke) this.onSmoke(p.p.x, p.p.y, p.p.z, p.v.x, p.v.z)
       n++
     }
     this.mesh.count = n
+    this.heatA.needsUpdate = true
     this.mesh.instanceMatrix.needsUpdate = true
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
   }

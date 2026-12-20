@@ -223,11 +223,11 @@ export class ReplayCam {
       // (Slowest at the pass itself, eased either side: the frames missed the ship — a streak far off, then only its trail.)
       this.slow = THREE.MathUtils.lerp(0.18, 1, THREE.MathUtils.smoothstep(dist, 25, 520))
       if (along > 0 && this.passed < 0) this.passed = this.t
-      if (this.passed >= 0 && this.t - this.passed > 1.1) { this.cut(); return this.update(0, cam, subj, vel, ahead, ground, clear) }
+      if (this.passed >= 0 && this.t - this.passed > 0.5) { this.cut(); return this.update(0, cam, subj, vel, ahead, ground, clear) }
       cam.position.copy(this.fix); this.look.copy(subj); this.look.y += 1
       // (A lens that keeps the ship a size in frame: at 700 m it was a dot for most of the shot — the art critic.)
       const d3 = Math.max(8, cam.position.distanceTo(subj))
-      this.fovT = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(5 / d3)) / 0.13, 22, 58)
+      this.fovT = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(5 / d3)) / 0.13, 10, 58)
     } else if (this.kind === 'boom') {
       ride = false
       cam.position.copy(this.fix); this.look.copy(this.boomAt)

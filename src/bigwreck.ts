@@ -64,7 +64,7 @@ export class BigWrecks {
     // (Crisper billows, a harder turn from shade to light: soft, it was a smooth grey funnel.)
     // (Softer-edged and flatter-shaded, its shadow side a brown-grey: crisp rims on near-black read as "an opaque black balloon
     //  with a banded rim" — the art critic, the replay, 2026-12-17; backlit it was pitch black. Still sooty at the foot.)
-    this.smokeP.look({ dark: new THREE.Color(0.085, 0.074, 0.062), lit: new THREE.Color(0.34, 0.31, 0.27), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.45, soft: 0.5, contrast: 0.2, near: 1.3, flat: 0.35 })
+    this.smokeP.look({ dark: new THREE.Color(0.13, 0.115, 0.1), lit: new THREE.Color(0.42, 0.385, 0.34), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.45, soft: 0.5, contrast: 0.2, near: 1.3, flat: 0.35 })
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
@@ -172,7 +172,8 @@ export class BigWrecks {
       const hot = (1 - q) * (0.7 + R() * 0.3), ck = this.coreK
       // (coreK: a hotter, whiter heart — CINDER's fire was the lava's own orange.)
       e.r = 2.0 + hot * 2.6; e.g = 0.36 + hot * 1.2 * (1 + 0.7 * ck); e.b = 0.06 + hot * (0.18 + 0.9 * ck); e.a = 0.95
-      e.r1 = 0.07; e.g1 = 0.075; e.b1 = 0.16
+      // (Ageing to a warm brown, not a blue-black: the old puffs in its heart read as "a dark hole" — the art critic.)
+      e.r1 = 0.3; e.g1 = 0.16; e.b1 = 0.08
       // (In vacuum no smoke: it burns out to embers — black smoke billowing at Mach 28 in near-space looked wrong.)
       if (this.dragK < 0.1) { e.r1 = e.r * 0.25; e.g1 = e.g * 0.18; e.b1 = e.b * 0.1; e.life *= 0.6 }
       e.drag = 1.35 * this.dragK; e.grav = -26 * this.dragK
