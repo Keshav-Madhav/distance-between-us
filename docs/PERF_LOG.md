@@ -920,3 +920,9 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   none on sprint, greenway, magma; boot unchanged (c-scene ~50 ms either way, totals within noise, 3 interleaved reps).
 - Lesson: anything first drawn after the boot needs compiling with it — a time-based warm lands mid-race in a world
   started straight away.
+- Same day, the other open hitches. tools/handover.mjs's frame gaps are contaminated by its own screenshots (headless
+  Chrome stalls ~100–300 ms per shot); without them (scratchpad handover-noshot, 2 runs): ORBIT → planet switch
+  217–250 ms, the planet's background boot before it 67–183 ms stalls over ~4 s, the climb out ≤100 ms. The 0.4–1.25 s
+  stall seen once before does not reproduce. ORBIT's START alone: one 83 ms frame, no program links. Left: the remaining
+  stalls are the known cost of a world booting behind the one flown (already sliced).
+- All 34 other courses: no program links in a race's first 5 s (scratchpad progprobe).
