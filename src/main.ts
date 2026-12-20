@@ -1614,6 +1614,20 @@ function clearCrashMarks(): void {
 const ROCK_COL: Record<string, [number, number]> = { desert: [0xa25a36, 0x6e3a22], ice: [0xd2e4f2, 0x8fa9c0], lava: [0x3b302c, 0x1e1816], forest: [0x8a877f, 0x5d5a53], jungle: [0x8f8a7c, 0x5a5648] }
 /** A course spire that a crash broke (World.breakFixed already took it out): off the course's own list too
  *  (the rivals stop steering round it, the minimap stops ringing it), then its pieces and a crater. */
+/** Rock shards flung from a spire (its own colour: SULPHUR's crust, GIANTS' bark, the world's rock). */
+function spireShatter(x: number, y: number, z: number, vx: number, vz: number, n: number, r: number): void {
+  const [c1, c2] = SULPH ? [0xd8b22a, 0x8a5a1c] : GIANTS ? [0x6b3a22, 0x3a2014] : ROCK_COL[BIOME] ?? ROCK_COL.desert
+  wreckage.burst(x, y, z, vx, 25, vz, n, 60 + r * 1.5, c1, c2)
+}
+/** A toppled spire's top come down at (x, y, z): it shatters there in a wall of dust. */
+function spireLand(x: number, y: number, z: number, r: number, h: number): void {
+  const g = groundH(x, z)
+  spireShatter(x, Math.max(y, g + 4), z, 0, 0, 22, r)
+  fx.dust(x, g, z, 0, 0, 90, 40 + r + h * 0.15, 90)
+  fx.dust(x, g + 10, z, 0, 0, 50, 26 + r * 0.6, 40)
+  shock.ground(x, z, 1.2, 0.5)
+  if (camera.position.distanceTo(tmp.set(x, g, z)) < 4000) { sound.explosion(camera.position.distanceTo(tmp), 1.6); shake(Math.max(0, 0.6 - camera.position.distanceTo(tmp) / 2500)) }
+}
 function spireBroken(fi: number, p: Player): void {
   const it = world.fixedAt(fi)
   if (!it) return
@@ -1623,12 +1637,12 @@ function spireBroken(fi: number, p: Player): void {
   addFire(it.x, g, it.z, 9, 1.2)
   if (camera.position.distanceTo(tmp.set(it.x, g, it.z)) > 4000) return
   // (SULPHUR SPRINGS' chimneys shatter as sulphur crust, GIANTS' trunks as bark — both had broken as black basalt or grey.)
-  const cv = p.crashVel, [c1, c2] = SULPH ? [0xd8b22a, 0x8a5a1c] : GIANTS ? [0x6b3a22, 0x3a2014] : ROCK_COL[BIOME] ?? ROCK_COL.desert
-  // The rock goes the way it was hit: shards flung along the wreck's line, the top coming down after them.
-  wreckage.burst(it.x, g + it.h * 0.25, it.z, cv.x * 0.45, 25, cv.z * 0.45, 26, 110, c1, c2)
-  wreckage.burst(it.x, g + it.h * 0.7, it.z, cv.x * 0.2, 12, cv.z * 0.2, 16, 60, c2, c1)
+  const cv = p.crashVel
+  // Its foot shattered where it was hit; the rest tips over the way it was hit and comes down, shattering where it lands
+  // (the fun slate's wish, 2026-12-20: it vanished in one burst).
+  spireShatter(it.x, g + it.h * 0.15, it.z, cv.x * 0.4, cv.z * 0.4, 14, it.r)
   fx.dust(it.x, g, it.z, cv.x * 0.12, cv.z * 0.12, 70, 34 + it.r, 70)
-  fx.dust(it.x, g + it.h * 0.3, it.z, cv.x * 0.25, cv.z * 0.25, 40, 24 + it.r * 0.6, 30)
+  world.topple(fi, cv.x, cv.z, THREE.MathUtils.clamp(Math.hypot(cv.x, cv.z) / 8000, 0.06, 0.25), (lx, ly, lz) => spireLand(lx, ly, lz, it.r, it.h))
   // (A dust ring, faint: the crash's own hot ring is already here — a second, hot and 135 m wide, swept under the
   // chase camera as the wreck carried on through it and turned the screen gold, then white.)
   shock.ground(it.x, it.z, 1.1, 0.45)
@@ -2943,7 +2957,9 @@ function eventsStep(dt: number): void {
   if (party && party.role !== 'none') { const G = 30000; evCtx.anchor.set(Math.round((evCtx.me.x - worldShift.x) / G) * G + worldShift.x, Math.round((evCtx.me.z - worldShift.y) / G) * G + worldShift.y) }
   else evCtx.anchor.set(evCtx.me.x, evCtx.me.z)
   { const t0 = performance.now(); wevents.update(pilotClock(), evCtx); evMs.push(performance.now() - t0); if (evMs.length > 120) evMs.shift() }
-  eventPush(dt)
+  // (Not during a replay: its wind and blasts pushed your live craft — a 10 s replay in a sandstorm carried it ~1.3 km —
+  //  the code critic.)
+  if (replayOn) { wevents.push.kx = 0; wevents.push.kz = 0 } else eventPush(dt)
   const k = wevents.kind
   // Under an aurora storm: its shimmer, nearer the middle the clearer (it was the one silent event).
   sound.shimmer(k === 'aurora' ? (1 - THREE.MathUtils.smoothstep(wevents.edgeDist(evCtx.me.x, evCtx.me.z), 0, 12000)) * Math.min(1, wevents.age / 12, (wevents.dur - wevents.age) / 12) : 0)
@@ -3200,7 +3216,7 @@ let rbufMode = ''
 const _rq0 = new THREE.Quaternion(), _evc = { x: 0, z: 0 }
 // (The weather event's strikes, bombs and meteors, logged as they go off in FREE ROAM — set off again in its replay.)
 wevents.onSpawn = (k, d) => { if (!replayOn && mode === 'free' && rbufMode === 'free') rbuf.event(0, 'wx', [k, ...d]) }
-const rp = { airWas: false, flQ: new THREE.Quaternion(), flPQ: new THREE.Quaternion(), s: 0, start: 0, end: 0, hold: false, evI: 0, endT: 0, sub: 0, cued: -1, fovWas: 70, overWas: false, live: [] as Record<string, unknown>[], rec: null as MediaRecorder | null, chunks: [] as Blob[], clipBytes: 0 }
+const rp = { evX: 0, evZ: 0, airWas: false, flQ: new THREE.Quaternion(), flPQ: new THREE.Quaternion(), s: 0, start: 0, end: 0, hold: false, evI: 0, endT: 0, sub: 0, cued: -1, fovWas: 70, overWas: false, live: [] as Record<string, unknown>[], rec: null as MediaRecorder | null, chunks: [] as Blob[], clipBytes: 0 }
 /** Each racing step, every racer's state into the record (from the grid on, a fresh record). */
 function recordStep(): void {
   if (replayOn) return
@@ -3227,7 +3243,7 @@ let huntLive: Float32Array | null = null
 function recordFree(): void {
   if (replayOn) return
   if (rbufMode !== 'free' || rbufPs.length !== 1 || rbufPs[0] !== player) { rbuf.reset(1); rbufPs = [player]; rbufMode = 'free' }
-  rbuf.record(rbufPs, (i) => (i === 0 && freeAir && freeWreckT <= 0 ? flight.quat : null), wevents.kind ? wevents.x : 0, wevents.kind ? wevents.z : 0)
+  rbuf.record(rbufPs, (i) => (i === 0 && freeAir && freeWreckT <= 0 ? flight.quat : null), wevents.kind ? wevents.x : NaN, wevents.kind ? wevents.z : NaN)
 }
 /** A ground race of your own, with something to show. (Not a party's: its clock runs on for everyone.) */
 function replayCan(): boolean {
@@ -3244,8 +3260,14 @@ function replayRate(): number {
   return k
 }
 /** The replay from its first moment: the fire there was cleared, every crash's to come again. */
+/** The spires broken in the record: standing before their crash (`at` the replay's step; −1: all hidden again). */
+function replaySpires(at: number): void {
+  world.finishTopples(false)
+  for (const e of rbuf.events) if (e.kind === 'crash' && (e.a[11] ?? -1) >= 0) world.showBroken(e.a[11], at >= 0 && e.step > at)
+}
 function replayRewind(): void {
   fx.clear(); bigWrecks.clear(); wreckage.clear(); wakeFx.clear(); blasts.length = 0
+  replaySpires(rp.start)
   for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1)
   wevents.clearTransient()
   rp.s = rp.start; rp.endT = 0; rp.cued = -1; rp.evI = rbuf.events.findIndex((e) => e.step >= rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
@@ -3264,7 +3286,7 @@ function instantReplay(): void {
   // (Begun in slow motion — a crash's, the likeliest moment for it — the muffle stayed on the rest of the race.)
   if (slowmoT > 0 || hitstop > 0) sound.slowmo(0)
   rp.live = rbufPs.map((p) => snapObj(p))
-  rp.airWas = freeAir; rp.flQ.copy(flight.quat); rp.flPQ.copy(flight.prevQuat)
+  rp.airWas = freeAir; rp.flQ.copy(flight.quat); rp.flPQ.copy(flight.prevQuat); rp.evX = wevents.x; rp.evZ = wevents.z
   if (rbufMode === 'hunt') { if (!huntLive || huntLive.length !== combat.blobSize) huntLive = new Float32Array(combat.blobSize); combat.capture(huntLive, 0) }
   rp.end = rbuf.stepNo - 1; rp.start = Math.max(rbuf.oldest(), rp.end - 600)
   rp.hold = false; rp.sub = 0; rcam.auto = true
@@ -3280,7 +3302,8 @@ function cancelReplay(): void {
   if (!replayOn) return
   if (rp.rec) { rp.rec.stop(); rp.rec = null }
   replayOn = false
-  if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ) }
+  replaySpires(-1)
+  if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); wevents.x = rp.evX; wevents.z = rp.evZ }
   if (rbufMode === 'hunt') { flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); if (huntLive) combat.restore(huntLive, 0) }
   combat.minSizeFrom = null
   camera.fov = rp.fovWas; camera.updateProjectionMatrix()
@@ -3289,6 +3312,8 @@ function cancelReplay(): void {
 /** Every mode's start and the menu: no replay, no wide shot, no dare or dash, no big wreck's fire left behind. */
 function leaveMoment(): void {
   cancelReplay(); bigWreckCam.stop(); bigWrecks.clear(); wakeFx.clear()
+  // (A new session's record from nothing: back in HUNT or FREE ROAM, T early on played the last session's tail.)
+  rbufMode = ''
   warden.on = false
   if (dare.slot) dareOff()
   if (dash.slot) dashEnd(null)
@@ -3298,7 +3323,8 @@ function endInstantReplay(): void {
   if (rp.rec) { rp.rec.stop(); rp.rec = null }
   replayOn = false
   rbufPs.forEach((p, k) => { restoreObj(p, rp.live[k]); const v = visuals.get(p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = p.dead } })
-  if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); wevents.clearTransient(); if (freeAir) fcam.snap() }
+  replaySpires(-1)
+  if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); wevents.clearTransient(); wevents.x = rp.evX; wevents.z = rp.evZ; if (freeAir) fcam.snap() }
   if (rbufMode === 'hunt') { flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); if (huntLive) combat.restore(huntLive, 0); fcam.snap() }
   combat.minSizeFrom = null
   camera.fov = rp.fovWas; camera.updateProjectionMatrix(); cam.snap(player.heading)
@@ -3328,6 +3354,7 @@ let replayShotShown = ''
 /** The replay to step `s` (its record's): the racers there, the crashes before it taken as done. */
 function replaySeek(s: number): void {
   // (Back: the fire and wreckage cleared as a rewind does — seeking before a crash set it off again on its own fire.)
+  replaySpires(Math.max(rp.start, Math.min(rp.end, s)))
   if (s < rp.s) { wevents.clearTransient(); fx.clear(); bigWrecks.clear(); wreckage.clear(); wakeFx.clear(); blasts.length = 0; for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1) }
   rp.s = Math.max(rp.start, Math.min(rp.end, s)); rp.cued = rp.s; rp.endT = 0
   rp.evI = rbuf.events.findIndex((e) => e.step > rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
@@ -3379,7 +3406,7 @@ function replayFrame(rate: number): void {
     break
   }
   rbufPs.forEach((p, k) => replayApply(k, p))
-  if (rbufMode === 'free' && wevents.kind) { rbuf.evAt(rp.s, _evc); if (_evc.x || _evc.z) { wevents.x = _evc.x; wevents.z = _evc.z } }
+  if (rbufMode === 'free' && wevents.kind) { rbuf.evAt(rp.s, _evc); if (Number.isFinite(_evc.x) && Number.isFinite(_evc.z)) { wevents.x = _evc.x; wevents.z = _evc.z } }
   const ev = rbuf.events
   while (rp.evI < ev.length && ev[rp.evI].step <= rp.s) {
     const e = ev[rp.evI++]
@@ -3397,7 +3424,12 @@ function replayFrame(rate: number): void {
     const r = race.racers.find((x) => x.p === rbufPs[e.ri])
     if (!r) continue
     // (Yours sized as it was live — for a camera this close: at a rival's full size it whited the whole frame out.)
-    if (e.kind === 'crash') { const a = e.a; r.p.crashVel.set(a[7], a[8], a[9]); r.p.crashSpeed = a[10]; crashFx(r, e.ri, r.p === player, a[0], !!a[1], a[2], a[3], a[4], a[5], a[6]); if (e.ri === rp.sub) rcam.crashHit() }
+    if (e.kind === 'crash') {
+      const a = e.a; r.p.crashVel.set(a[7], a[8], a[9]); r.p.crashSpeed = a[10]; crashFx(r, e.ri, r.p === player, a[0], !!a[1], a[2], a[3], a[4], a[5], a[6]); if (e.ri === rp.sub) rcam.crashHit()
+      // (The spire it broke: falling again — before, the replay showed the wreck hitting nothing, the spire already gone.)
+      const fi = a[11] ?? -1, it = fi >= 0 ? world.fixedAt(fi) : undefined
+      if (it) { const g = groundH(it.x, it.z); spireShatter(it.x, g + it.h * 0.15, it.z, a[7] * 0.4, a[9] * 0.4, 14, it.r); world.topple(fi, a[7], a[9], THREE.MathUtils.clamp(Math.hypot(a[7], a[9]) / 8000, 0.06, 0.25), (lx, ly, lz) => spireLand(lx, ly, lz, it.r, it.h)) }
+    }
     else bounceFx(r, e.ri, false, e.a[0])
   }
 }
@@ -3434,7 +3466,7 @@ function wireRacer(r: Racer, i: number): void {
     // A spire it broke goes for everyone, seen or not (the race goes on without it).
     if (r.p.hitFixed >= 0) spireBroken(r.p.hitFixed, r.p)
     // (Instant replay: the crash kept, its fire set off again at its moment — src/replay.ts.)
-    if (!replayOn) rbuf.event(i, 'crash', [sev, destroyed ? 1 : 0, x, y, z, nx, nz, r.p.crashVel.x, r.p.crashVel.y, r.p.crashVel.z, r.p.crashSpeed])
+    if (!replayOn) rbuf.event(i, 'crash', [sev, destroyed ? 1 : 0, x, y, z, nx, nz, r.p.crashVel.x, r.p.crashVel.y, r.p.crashVel.z, r.p.crashSpeed, r.p.hitFixed])
     crashFx(r, i, mine, sev, destroyed, x, y, z, nx, nz)
     const H = hugeOf(r.p.crashSpeed)
     if (!mine) return
@@ -9865,6 +9897,7 @@ function frame(now: number): void {
   fx.camVel.copy(player.vel)
   fx.update(dt)
   wreckage.update(dt, camera.position)
+  world.stepTopples(dt)
   pieces.update(dt, camera.position)
   updateHulks(dt)
   // (Watching a friend, the pad's Y switches the camera — R does nothing over the line anyway.)
@@ -12163,6 +12196,16 @@ const g = {
   replayShot: (k: string) => { rcam.auto = false; rcam.cut(k as Parameters<typeof rcam.cut>[0]) },
   /** Tests: the scene (which objects use a program that linked late — scratchpad progprobe). */
   sceneRef: () => scene,
+  /** Tests: the nearest breakable spire ahead (200 m+) broken as a hard hit would, toppling. Its distance, or −1. */
+  /** Tests: the nearest breakable spire ahead (m), or −1. */
+  toppleNear: (): number => { let bd = -1; for (let i = 0; ; i++) { const it = world.fixedAt(i); if (!it) break; if (!world.breakable(i)) continue; const dx = it.x - player.pos.x, dz = it.z - player.pos.z, d = Math.hypot(dx, dz); if (d > 250 && dx * player.fwd.x + dz * player.fwd.z > d * 0.75 && (bd < 0 || d < bd)) bd = d } return Math.round(bd) },
+  toppleTest: (): number => {
+    let best = -1, bd = 1e9
+    for (let i = 0; ; i++) { const it = world.fixedAt(i); if (!it) break; if (!world.breakable(i)) continue; const dx = it.x - player.pos.x, dz = it.z - player.pos.z, d = Math.hypot(dx, dz); if (d > 250 && d < Math.min(bd, 2500) && dx * player.fwd.x + dz * player.fwd.z > d * 0.75) { bd = d; best = i } }
+    if (best < 0) return -1
+    world.breakFixed(best); player.crashVel.copy(player.fwd).multiplyScalar(2000); player.crashSev = 3; spireBroken(best, player)
+    return Math.round(bd)
+  },
   replayAt: (u: number) => replaySeek(rp.start + u * (rp.end - rp.start)),
   /** Tests: the wake's uniforms (src/scatter.ts). */
   wakeU: WAKE_U, set wakeHold(v: boolean) { wakeHold = v },

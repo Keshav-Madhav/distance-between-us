@@ -3687,6 +3687,7 @@ const LV: LodView = { cx: 0, cz: 0, vx: 0, vz: 0 }
  * enough to cast a shadow into it), near ones full detail. (They were batched in 5 km cells, culled
  * whole: nearly every cell touched the view, so ~2M triangles of trackside trees were drawn in MONSOON.)
  */
+const _tq = new THREE.Quaternion(), _tm = new THREE.Matrix4(), _tm2 = new THREE.Matrix4(), _ts = new THREE.Vector3(), _tv = new THREE.Vector3()
 class StaticSet {
   readonly node: THREE.Group
   private readonly pair: LodPair
@@ -3704,6 +3705,9 @@ class StaticSet {
     this.pair = new LodPair(geo, mat, n, noRefine)
     this.node = this.pair.node
   }
+  /** Item i's matrix (into `out`), and set — a toppling spire is drawn from it as it falls. */
+  matrixOf(i: number, out: THREE.Matrix4): THREE.Matrix4 { return out.fromArray(this.mats, i * 16) }
+  setMatrix(i: number, m: THREE.Matrix4): void { this.mats.set(m.elements, i * 16) }
   /** Tests: its shape swapped for `f`'s answer (null: kept). */
   reshape(f: (g: THREE.BufferGeometry) => THREE.BufferGeometry | null): Promise<void> { const g = f(this.pair.shapeGeo); return g ? this.pair.setShape(g) : Promise.resolve() }
   update(v: LodView, fx: number, fz: number, cosHalf: number): void {
@@ -4662,7 +4666,49 @@ export class World {
     return it
   }
   /** Every broken spire back (a race starts). */
-  restoreFixed(): void { for (const it of this.fixed) if (it.gone) { it.gone = false; if (it.set && it.si !== undefined) it.set.hidden[it.si] = 0 } }
+  restoreFixed(): void {
+    this.finishTopples(false)
+    for (const it of this.fixed) if (it.gone) { it.gone = false; if (it.set && it.si !== undefined) it.set.hidden[it.si] = 0 }
+  }
+  /** Spires falling: each its item, the matrix it stood with, the axis it tips about (through its foot), its angle and
+   *  spin, and what to do where its top comes down. (The fun slate's wish: "spire toppling on a wreck" — it vanished in a
+   *  burst of shards.) */
+  private topples: { fi: number; base: THREE.Matrix4; ax: THREE.Vector3; foot: THREE.Vector3; th: number; w: number; h: number; land: ((x: number, y: number, z: number) => void) | null }[] = []
+  /** Broken spire `fi` tips over the way (dx, dz) and falls, drawn from its own instance (collisions already gone:
+   *  breakFixed), shattering where its top comes down (`land`). `kick`: its first spin (rad/s). */
+  topple(fi: number, dx: number, dz: number, kick: number, land: ((x: number, y: number, z: number) => void) | null): boolean {
+    const it = this.fixed[fi]
+    if (!it || !it.set || it.si === undefined || this.topples.some((t) => t.fi === fi)) return false
+    const dl = Math.hypot(dx, dz) || 1
+    const base = it.set.matrixOf(it.si, new THREE.Matrix4())
+    it.set.hidden[it.si] = 0
+    this.topples.push({ fi, base, ax: new THREE.Vector3(dz / dl, 0, -dx / dl), foot: new THREE.Vector3(it.x, it.by, it.z), th: 0.03, w: kick, h: Math.max(20, it.h), land })
+    return true
+  }
+  /** Each frame: the falling spires on (a rod about its foot: θ'' = 1.5 g / h · sin θ, quickened), each hidden where it
+   *  lands. */
+  stepTopples(dt: number): void {
+    for (let k = this.topples.length - 1; k >= 0; k--) {
+      const t = this.topples[k], it = this.fixed[t.fi]
+      t.w += (1.5 * 9.8 / t.h) * Math.sin(t.th) * dt * 1.6; t.th += t.w * dt
+      const R = _tq.setFromAxisAngle(t.ax, Math.min(t.th, 1.5))
+      _tm.compose(t.foot, R, _ts.set(1, 1, 1)).multiply(_tm2.makeTranslation(-t.foot.x, -t.foot.y, -t.foot.z)).multiply(t.base)
+      if (it.set && it.si !== undefined) it.set.setMatrix(it.si, _tm)
+      if (t.th >= 1.3) {
+        _tv.set(0, t.h, 0).applyQuaternion(R).add(t.foot)
+        if (it.set && it.si !== undefined) { it.set.hidden[it.si] = 1; it.set.setMatrix(it.si, t.base) }
+        this.topples.splice(k, 1)
+        t.land?.(_tv.x, _tv.y, _tv.z)
+      }
+    }
+  }
+  /** Every fall ended at once: hidden where broken (or stood again, `shown`) — a replay leaving, a race restarting. */
+  finishTopples(shown: boolean): void {
+    for (const t of this.topples) { const it = this.fixed[t.fi]; if (it.set && it.si !== undefined) { it.set.setMatrix(it.si, t.base); it.set.hidden[it.si] = shown ? 0 : 1 } }
+    this.topples.length = 0
+  }
+  /** Broken spire `fi` drawn standing again (a replay before its crash; collisions stay gone) — or hidden (`false`). */
+  showBroken(fi: number, shown: boolean): void { const it = this.fixed[fi]; if (it?.gone && it.set && it.si !== undefined) it.set.hidden[it.si] = shown ? 0 : 1 }
 
   /** Everything standing at a fixed place (course spires, trackside landmarks): for pass-by sounds. */
   get landmarks(): readonly { x: number; z: number; r: number; h: number }[] { return this.fixed }

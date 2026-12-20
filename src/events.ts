@@ -781,7 +781,20 @@ export class WorldEvents {
     // big fireball that breaks apart and lights the ground. By night their trails glow (green, orange, white) and linger,
     // drifting; by day a hot head and a dark smoke trail that hangs ten seconds. (Thin white lines read as the speed
     // lines — the critic.)
-    const night = NIGHT_SKY
+    // The shower's night (the fun slate's wish, built 2026-12-20: "a dark night sky for meteors"): from ~12 km out a dusk,
+    // full night ~3 km inside its rim — the aurora's sky (navy, stars), the sun down, the land into the dark — and its
+    // trails then glow and linger as by night. (Worlds already at night keep theirs.)
+    const fadeN = Math.min(1, this.age / 12) * Math.min(1, (LEN - this.age) / 12), edN = this.edgeDist(c.cam.x, c.cam.z)
+    const dk = NIGHT_SKY ? 0 : (1 - THREE.MathUtils.smoothstep(edN, 0, 4000)) * fadeN, dkW = NIGHT_SKY ? 0 : (1 - THREE.MathUtils.smoothstep(edN, 0, 12000)) * fadeN
+    if (!NIGHT_SKY) {
+      this.veilMat.uniforms.uC.value.setRGB(0.03, 0.042, 0.07); this.veilMat.uniforms.uA.value = 0; this.veilMat.uniforms.uIn.value.z = 0
+      this.veilMat.uniforms.uSky.value = Math.max(0.92 * dk, 0.6 * dkW)
+      // (The land into the dark with it: at 0.55 the desert stood sunlit orange under a navy sky.)
+      EV_U.uEvShade.value.set(this.x, this.z, 40000, 0.78 * Math.max(dk, 0.6 * dkW)); EV_U.uEvBase.value = 1e9
+      EV_U.uEvFog.value.set(0.03, 0.042, 0.07, 0.00012 * dk)
+      const Lt = this.light; Lt.sun = 1 - 0.86 * Math.max(dk, 0.55 * dkW); Lt.r = 0.45; Lt.g = 0.55; Lt.b = 0.9; Lt.k = 0.55 * dk; Lt.env = 1 - 0.7 * dk
+    }
+    const night = NIGHT_SKY || dk > 0.45
     this.spawnT -= dt
     if (!this.replay && this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < (this.lite ? 28 : 46)) {
       // (LOW: ~60% as many.)
