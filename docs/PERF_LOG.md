@@ -908,3 +908,15 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   a far mark first by a squared distance. Eruption back to 238 ms (no event 218). Lesson: a per-pixel loop in applyFog
   runs on every ground fragment — anything there needs a cheap reject first, and its slots must not fill with things
   nobody sees.
+
+## 2026-12-20 — a 1.75 s mid-race freeze: shaders warmed at 3 s
+- tools/stutter.mjs on THUNDERHEAD (LOW, 1920×1080): one frame of 1,751 ms and one of 293 ms ~2 s into the race, 10
+  programs linked during it. scratchpad progprobe (program list at GO vs each 250 ms, matched to objects through
+  renderer.properties — hook __g.sceneRef) named them: the weather events' meshes (ribbons, glows, puffs, veil, deck,
+  shafts), the wake's and the event rain — compiled by the "warm" when the game clock passed 3 s. A world raced straight
+  after its boot (NEXT COURSE, a quick start) ran it mid-race, and the wake's first draw waited behind them.
+- The boot's compile (compileAll) only compiles what's visible and those meshes were hidden — hence the late warm. Now
+  they're shown for the boot's compile and hidden again: mid-race links 10 → 0, worst frame 1,751 → 81 ms (the first);
+  none on sprint, greenway, magma; boot unchanged (c-scene ~50 ms either way, totals within noise, 3 interleaved reps).
+- Lesson: anything first drawn after the boot needs compiling with it — a time-based warm lands mid-race in a world
+  started straight away.
