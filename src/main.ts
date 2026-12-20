@@ -1382,6 +1382,7 @@ await breathe()
 }
 loadBar.style.width = '50%'
 const fx = new Fx()
+fx.cam = camera.position
 // (HUNT's instant replay: every explosion logged as it goes off — a kill, a missile, your own end — and set off again.)
 const fxExplosion = fx.explosion.bind(fx)
 fx.explosion = (x: number, y: number, z: number, vx: number, vy: number, vz: number, s: number) => {
@@ -1400,10 +1401,11 @@ scene.add(wevents.group)
 const wreckage = new Debris(env)
 scene.add(wreckage.mesh)
 wreckage.onSmoke = (x, y, z, vx, vz) => {
-  if (Math.random() > 0.35) return
+  // (Denser and bigger trails: the chunks flew clean — the art critic.)
+  if (Math.random() > 0.6) return
   const e = resetE()
   e.x = x; e.y = y; e.z = z; e.vx = vx * 0.3; e.vy = 4; e.vz = vz * 0.3
-  e.life = 1.2; e.size0 = 1; e.size1 = 6; e.r = 0.07; e.g = 0.06; e.b = 0.055; e.a = 0.55; e.r1 = 3; e.g1 = 3; e.b1 = 3; e.drag = 2
+  e.life = 1.6; e.size0 = 1.4; e.size1 = 9; e.r = 0.07; e.g = 0.06; e.b = 0.055; e.a = 0.55; e.r1 = 3; e.g1 = 3; e.b1 = 3; e.drag = 2
   fx.smoke.emit(e)
 }
 // The hull's own pieces, torn off in a crash (src/hullbreak.ts): smoking as they go.
@@ -3319,7 +3321,7 @@ function replayBar(): void {
     + `<div class="grp"><button data-r="save"${rp.rec ? ' class="rec"' : ''}><span class="kc">S</span>${rp.rec ? 'RECORDING' : 'SAVE CLIP'}</button><button data-r="back" class="pri"><span class="kc">T</span>BACK TO RACE</button></div></div>`
   replayShotShown = rcam.kind
 }
-const SHOT_WORD: Record<string, string> = { chase: 'CHASE', low: 'LOW', side: 'SIDE', front: 'AHEAD', drone: 'DRONE', flyby: 'FLYBY', wide: 'WIDE' }
+const SHOT_WORD: Record<string, string> = { chase: 'CHASE', low: 'LOW', side: 'SIDE', front: 'AHEAD', drone: 'DRONE', flyby: 'FLYBY', wide: 'WIDE', boom: 'ZOOM' }
 let replayShotShown = ''
 /** The replay to step `s` (its record's): the racers there, the crashes before it taken as done. */
 function replaySeek(s: number): void {
@@ -3379,7 +3381,15 @@ function replayFrame(rate: number): void {
   const ev = rbuf.events
   while (rp.evI < ev.length && ev[rp.evI].step <= rp.s) {
     const e = ev[rp.evI++]
-    if (e.kind === 'wx') { if (e.a[0] === 10) fxExplosion(e.a[1], e.a[2], e.a[3], e.a[4], e.a[5], e.a[6], e.a[7]); else wevents.replaySpawn(e.a[0], e.a.slice(1), evCtx); continue }
+    if (e.kind === 'wx') {
+      if (e.a[0] === 10) {
+        fxExplosion(e.a[1], e.a[2], e.a[3], e.a[4], e.a[5], e.a[6], e.a[7])
+        // (A kill near the one followed: the camera turns to it — HUNT's replay showed none of the hunt.)
+        const sp1 = rbufPs[rp.sub]
+        if (rcam.auto && sp1 && Math.hypot(e.a[1] - sp1.pos.x, e.a[2] - sp1.pos.y, e.a[3] - sp1.pos.z) < 1400 && e.a[1] !== sp1.pos.x) rcam.boom(tmp2.set(e.a[1], e.a[2], e.a[3]), camera)
+      } else wevents.replaySpawn(e.a[0], e.a.slice(1), evCtx)
+      continue
+    }
     const r = race.racers.find((x) => x.p === rbufPs[e.ri])
     if (!r) continue
     // (Yours sized as it was live — for a camera this close: at a rival's full size it whited the whole frame out.)
@@ -9389,7 +9399,15 @@ function frame(now: number): void {
   { const c = !replayOn && replayCan(); if (c !== canRep) { canRep = c; document.body.classList.toggle('canreplay', c); ($('#b-replay') as HTMLElement).hidden = !c } }
   if (replayOn) {
     const sp = rbufPs[rp.sub] ?? player
-    rcam.update(realDt, camera, sp.pos, sp.vel, rbuf.pos(rp.sub, Math.min(rp.end, rp.s + 24), tmp3), groundH, losClear)
+    // (Where it will be ~160 m on (the flyby stands there): 0.4 s on was 700 m at Mach 5 — the ship a dot most of the shot.)
+    let ak = 6
+    for (; ak < 150 && rp.s + ak < rp.end; ak += 3) if (rbuf.pos(rp.sub, rp.s + ak, tmp3).distanceToSquared(sp.pos) > 160 * 160) break
+    rbuf.pos(rp.sub, Math.min(rp.end, rp.s + ak), tmp3)
+    // HUNT: the nearest drone in range, kept in the shot.
+    rcam.focus = null
+    if (rbufMode === 'hunt') { let best = 1500 * 1500; for (const d of combat.drones) if (d.alive) { const q = d.pos.distanceToSquared(sp.pos); if (q < best) { best = q; rcam.focus = d.pos } } }
+    // (Its clock held while paused: its shots cut, and the crash's wide shot came, on a paused replay.)
+    rcam.update(rp.hold ? 0 : realDt, camera, sp.pos, sp.vel, tmp3, groundH, losClear)
     if (rp.s >= rp.end) { rp.endT += realDt; if (rp.endT > 1) endInstantReplay() }
   }
   if (photo.on && photo.tReal >= 0.35) photoCam()
@@ -9841,7 +9859,7 @@ function frame(now: number): void {
   pm('craft+cam')
   fx.camVel.copy(player.vel)
   fx.update(dt)
-  wreckage.update(dt)
+  wreckage.update(dt, camera.position)
   pieces.update(dt, camera.position)
   updateHulks(dt)
   // (Watching a friend, the pad's Y switches the camera — R does nothing over the line anyway.)
@@ -9855,7 +9873,7 @@ function frame(now: number): void {
   bigWrecks.update(dt, camera.position)
   // Near a big wreck's fire and smoke (handed back at it, the repair, driving on through it): puffs at the lens faded —
   // the view after the wide shot was a full-frame orange-and-black smear (the art critic). The photo finish owns it else.
-  if (!photo.on) NEAR_FADE.value = Math.max(replayOn ? 9 : 0, bigWrecks.busy() && bigWreckCam.t < 0 && !replayOn && bigWrecks.last.distanceTo(camera.position) < 900 ? 60 : 0)
+  if (!photo.on) NEAR_FADE.value = Math.max(replayOn ? 14 : 0, bigWrecks.busy() && bigWreckCam.t < 0 && !replayOn && bigWrecks.last.distanceTo(camera.position) < 900 ? 60 : 0)
   bigWrecks.warm(camera)
   // The events' and the wake's programs compiled once, early (each event's meshes first shown compiled ~6 programs
   // carrying the sky's GLSL mid-flight — the code critic).

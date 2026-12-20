@@ -234,6 +234,8 @@ export function resetE(): Emit {
 }
 
 export class Fx {
+  /** The camera's place (main.ts sets it): an explosion's white core is sized and dimmed by its distance. */
+  cam: { x: number; y: number; z: number } | null = null
   // (EJECTA's eruption — the fountain, the bombs' trails, the craters' fires — kept 2,600 full from ~8 s: 4,096 there.)
   readonly glow = new Pool(EJECTA ? 4096 : 2600, true)
   readonly smoke = new Pool(4800, false) // (3200 before the big wrecks: a Mach 10 one alone puts up ~1,500 puffs)
@@ -253,6 +255,8 @@ export class Fx {
   /** A big fireball with smoke, sparks and debris, carried by (vx, vy, vz). */
   explosion(x: number, y: number, z: number, vx: number, vy: number, vz: number, scale: number): void {
     const R = Math.random
+    // (Its glows sized and dimmed by the camera's distance — see the core below.)
+    const cm = this.cam, dcam = cm ? Math.hypot(x - cm.x, y - cm.y, z - cm.z) : 1e9, kbF = 0.35 + 0.65 * Math.min(1, dcam / 260)
     const nFire = Math.round(22 * scale ** 0.6)
     for (let i = 0; i < nFire; i++) {
       const e = resetE()
@@ -261,8 +265,8 @@ export class Fx {
       e.x = x; e.y = y; e.z = z
       e.vx = vx * 0.92 + Math.cos(a) * c * sp; e.vy = vy * 0.9 + b * sp + 10; e.vz = vz * 0.92 + Math.sin(a) * c * sp
       e.life = 0.5 + R() * 0.7
-      e.size0 = 4 * scale; e.size1 = (16 + R() * 14) * scale
-      e.r = 9; e.g = 4.2; e.b = 1.4; e.a = 1
+      e.size0 = Math.min(4 * scale, dcam * 0.05); e.size1 = Math.min((16 + R() * 14) * scale, dcam * 0.22)
+      e.r = 9 * kbF; e.g = 4.2 * kbF; e.b = 1.4 * kbF; e.a = 1
       e.r1 = 0.35; e.g1 = 0.18; e.b1 = 0.12
       e.drag = 2.2; e.grav = -4
       this.glow.emit(e)
@@ -271,8 +275,11 @@ export class Fx {
     {
       const e = resetE()
       e.x = x; e.y = y; e.z = z; e.vx = vx * 0.95; e.vy = vy * 0.95; e.vz = vz * 0.95
-      e.life = 0.22; e.size0 = 30 * scale; e.size1 = 70 * scale
-      e.r = 14; e.g = 12; e.b = 10; e.a = 1; e.drag = 1.5
+      // (Sized and dimmed by the camera's distance: a crash ~50 m from the chase camera, its 140 m core at 14× white,
+      //  whited the whole frame out — the art critic, the replay; a HUNT kill beside you likewise. Far off: whole.)
+      const c = this.cam, dc = c ? Math.hypot(x - c.x, y - c.y, z - c.z) : 1e9, kc = Math.min(1, dc / 260), kb = 0.3 + 0.7 * kc
+      e.life = 0.22; e.size0 = Math.min(30 * scale, dc * 0.2); e.size1 = Math.min(70 * scale, dc * 0.45)
+      e.r = 14 * kb; e.g = 12 * kb; e.b = 10 * kb; e.a = 1; e.drag = 1.5
       this.glow.emit(e)
     }
     const nSmoke = Math.round(18 * scale ** 0.6 * this.smoke.density)

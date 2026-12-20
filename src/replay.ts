@@ -132,11 +132,11 @@ export class ReplayBuffer {
  *  at Mach 5 (1.7 km/s) that trailed ~280 m behind, the ship a speck; trackside waited 2.8 km ahead — a dot, then a blur;
  *  and the race's own camera ran under it every frame. Now every moving shot rides the ship — its offset from the ship is
  *  what eases — the flyby stands just off the path under a second ahead, in slow motion as it passes.) */
-export type ShotKind = 'chase' | 'low' | 'side' | 'front' | 'drone' | 'flyby' | 'wide'
+export type ShotKind = 'chase' | 'low' | 'side' | 'front' | 'drone' | 'flyby' | 'wide' | 'boom'
 export const SHOTS: ShotKind[] = ['chase', 'side', 'flyby', 'low', 'front', 'drone']
 /** Each shot's length (s of real time; the flyby ends when the ship is past) and lens. */
-const LEN: Record<ShotKind, number> = { chase: 3, low: 2.6, side: 2.8, front: 2.4, drone: 3.4, flyby: 4, wide: 4 }
-const FOV: Record<ShotKind, number> = { chase: 62, low: 74, side: 52, front: 48, drone: 58, flyby: 42, wide: 50 }
+const LEN: Record<ShotKind, number> = { chase: 3, low: 2.6, side: 2.8, front: 2.4, drone: 3.4, flyby: 4, wide: 4, boom: 1.5 }
+const FOV: Record<ShotKind, number> = { chase: 62, low: 74, side: 52, front: 48, drone: 58, flyby: 42, wide: 50, boom: 30 }
 
 export class ReplayCam {
   kind: ShotKind = 'chase'
@@ -161,6 +161,17 @@ export class ReplayCam {
   private wideH = 0
   /** The replay's speed for this shot: the flyby slows as the ship goes by (src/main.ts replayRate). */
   slow = 1
+  /** HUNT: the nearest threat (a drone in range), or null — the chase and side shots turn to keep it in frame. */
+  focus: THREE.Vector3 | null = null
+  private boomAt = new THREE.Vector3()
+  private boomBack: ShotKind = 'chase'
+  private fovT = 0
+  /** Something blew up near the one followed: held where the camera is, turned to it and zoomed in (HUNT's kills), then
+   *  back to the shot it was. */
+  boom(at: THREE.Vector3, cam: THREE.PerspectiveCamera): void {
+    if (this.kind === 'wide' || this.kind === 'boom') return
+    this.boomBack = this.kind; this.kind = 'boom'; this.t = 0; this.fresh = true; this.boomAt.copy(at); this.fix.copy(cam.position)
+  }
   private pend: { at: THREE.Vector3; dx: number; dz: number; H: number; t: number; hit: boolean } | null = null
   /** A crash coming: ride it in from behind (from a fixed camera at Mach 5 the ship was a streak, then a white sun), and the
    *  wide shot of the wreck and its fire ~1 s after, once the wreck has slowed by it. */
@@ -189,13 +200,14 @@ export class ReplayCam {
     clear?: (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => boolean): void {
     this.t += dt
     if (this.pend && this.pend.hit && (this.pend.t -= dt) <= 0) { const w = this.pend; this.pend = null; this.wide(w.at, w.dx, w.dz, w.H, ground) }
-    if (this.t > LEN[this.kind] && (this.auto || this.kind === 'wide' || this.kind === 'flyby')) this.cut(this.kind === 'wide' ? 'chase' : undefined)
+    if (this.t > LEN[this.kind] && (this.auto || this.kind === 'wide' || this.kind === 'flyby' || this.kind === 'boom')) this.cut(this.kind === 'wide' ? 'chase' : this.kind === 'boom' ? this.boomBack : undefined)
     // Its way: the velocity's, eased (a crash's tumble or a stop doesn't whip the camera round).
     const sp = Math.hypot(vel.x, vel.z)
     if (sp > 40) { const k = this.fresh ? 1 : 1 - Math.exp(-dt * 4); this.dir.x += (vel.x / sp - this.dir.x) * k; this.dir.y += (vel.z / sp - this.dir.y) * k; this.dir.normalize() }
     const fx = this.dir.x, fz = this.dir.y, rx = -fz, rz = fx, sd = this.side
     this.slow = 1
     let ride = true
+    this.fovT = FOV[this.kind]
     if (this.kind === 'chase') { const cr = this.pend ? 1 : 0; this.tOff.set(-fx * (24 + 22 * cr), 6.5 + 6 * cr, -fz * (24 + 22 * cr)); this.tLook.set(fx * 40, 1.5, fz * 40) }
     else if (this.kind === 'low') { this.tOff.set(-fx * 13 + rx * 4 * sd, 1.4, -fz * 13 + rz * 4 * sd); this.tLook.set(fx * 30, 1.2, fz * 30) }
     else if (this.kind === 'side') { this.tOff.set(rx * 16 * sd + fx * 1.5, 2.2, rz * 16 * sd + fz * 1.5); this.tLook.set(fx * 2.5, 0.9, fz * 2.5) }
@@ -213,6 +225,14 @@ export class ReplayCam {
       if (along > 0 && this.passed < 0) this.passed = this.t
       if (this.passed >= 0 && this.t - this.passed > 1.1) { this.cut(); return this.update(0, cam, subj, vel, ahead, ground, clear) }
       cam.position.copy(this.fix); this.look.copy(subj); this.look.y += 1
+      // (A lens that keeps the ship a size in frame: at 700 m it was a dot for most of the shot — the art critic.)
+      const d3 = Math.max(8, cam.position.distanceTo(subj))
+      this.fovT = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(5 / d3)) / 0.13, 22, 58)
+    } else if (this.kind === 'boom') {
+      ride = false
+      cam.position.copy(this.fix); this.look.copy(this.boomAt)
+      const d3 = Math.max(10, cam.position.distanceTo(this.boomAt))
+      this.fovT = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(45 / d3)) / 0.55, 8, 55)
     } else {
       ride = false
       cam.position.copy(this.fix)
@@ -230,8 +250,10 @@ export class ReplayCam {
       if (this.kind !== 'drone') { const sk = 0.06 * Math.min(1, sp / 1200), tt = performance.now() * 0.001; cam.position.x += Math.sin(tt * 37.1) * sk; cam.position.y += Math.sin(tt * 43.7 + 1.3) * sk; cam.position.z += Math.sin(tt * 31.3 + 2.1) * sk }
       cam.position.y = Math.max(cam.position.y, ground(cam.position.x, cam.position.z) + 1.2)
       this.look.copy(subj).add(this.lookOff)
+      // (HUNT: the threat kept in frame — the hunt replay showed only your ship, the drones red pinpricks.)
+      if (this.focus && (this.kind === 'chase' || this.kind === 'side' || this.kind === 'low')) this.look.lerp(this.focus, 0.35)
     }
-    const fov = FOV[this.kind]
+    const fov = this.fovT
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = this.fresh ? fov : cam.fov + (fov - cam.fov) * (1 - Math.exp(-dt * 6)); cam.updateProjectionMatrix() }
     this.m.lookAt(cam.position, this.look, this.up); this.q.setFromRotationMatrix(this.m)
     if (this.fresh || !ride) cam.quaternion.copy(this.q); else cam.quaternion.slerp(this.q, 1 - Math.exp(-dt * 10))

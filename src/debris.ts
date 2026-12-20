@@ -8,6 +8,9 @@ const N = 240 // (90 before the big wrecks: one at Mach 10 throws ~100 pieces)
 
 interface Piece {
   on: boolean
+  /** Its heat at the start (0–1): glowing orange, cooling to its scorched colour over ~1.2 s. */
+  hot: number
+  age: number
   p: THREE.Vector3
   v: THREE.Vector3
   q: THREE.Quaternion
@@ -24,6 +27,7 @@ const _m = new THREE.Matrix4()
 const _c = new THREE.Color()
 const _s = new THREE.Vector3()
 const _char = new THREE.Color(0x261a13)
+const _hot = new THREE.Color(2.3, 0.5, 0.09)
 
 export class Debris {
   readonly mesh: THREE.InstancedMesh
@@ -51,7 +55,7 @@ export class Debris {
     this.mesh.count = 0
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     for (let i = 0; i < N; i++) {
-      this.pieces.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), life: 0, smoke: false, col: new THREE.Color() })
+      this.pieces.push({ on: false, hot: 0, age: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), life: 0, smoke: false, col: new THREE.Color() })
       this.mesh.setColorAt(i, _c.set(0xffffff))
     }
   }
@@ -67,6 +71,8 @@ export class Debris {
       const p = this.pieces[i]
       p.on = true
       p.life = 3 + R() * 3
+      // (Glowing hot when thrown, cooling: clean chunks read as "toy blocks, styrofoam" — the art critic, the replay.)
+      p.age = 0; p.hot = R() < 0.65 ? 0.4 + R() * 0.35 : 0
       p.smoke = R() < 0.6
       p.p.set(x + (R() - 0.5) * 3, y + R() * 1.5, z + (R() - 0.5) * 3)
       p.v.set(vx * (0.55 + R() * 0.35) + (R() - 0.5) * spread, vy + 10 + R() * spread * 0.6, vz * (0.55 + R() * 0.35) + (R() - 0.5) * spread)
@@ -83,7 +89,7 @@ export class Debris {
 
   shift(dx: number, dz: number): void { for (const p of this.pieces) { p.p.x += dx; p.p.z += dz } }
 
-  update(dt: number): void {
+  update(dt: number, cam?: THREE.Vector3): void {
     let n = 0
     for (let i = 0; i < N; i++) {
       const p = this.pieces[i]
@@ -104,10 +110,14 @@ export class Debris {
       }
       _q.setFromEuler(_e.set(p.w.x * dt, p.w.y * dt, p.w.z * dt))
       p.q.multiply(_q)
-      const shrink = Math.min(1, p.life * 2)
+      p.age += dt
+      // (Smaller right at the lens: a chunk a metre off filled a quarter of the frame.)
+      const near = cam ? 0.35 + 0.65 * Math.min(1, p.p.distanceTo(cam) / 14) : 1
+      const shrink = Math.min(1, p.life * 2) * near
       _m.compose(p.p, p.q, _s.copy(p.s).multiplyScalar(shrink))
       this.mesh.setMatrixAt(n, _m)
-      this.mesh.setColorAt(n, p.col)
+      const heat = p.hot * Math.max(0, 1 - p.age / 0.9)
+      this.mesh.setColorAt(n, heat > 0.01 ? _c.copy(p.col).lerp(_hot, heat) : p.col)
       if (p.smoke && this.onSmoke) this.onSmoke(p.p.x, p.p.y, p.p.z, p.v.x, p.v.z)
       n++
     }

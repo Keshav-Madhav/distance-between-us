@@ -64,7 +64,7 @@ export class BigWrecks {
     // (Crisper billows, a harder turn from shade to light: soft, it was a smooth grey funnel.)
     // (Softer-edged and flatter-shaded, its shadow side a brown-grey: crisp rims on near-black read as "an opaque black balloon
     //  with a banded rim" — the art critic, the replay, 2026-12-17; backlit it was pitch black. Still sooty at the foot.)
-    this.smokeP.look({ dark: new THREE.Color(0.085, 0.074, 0.062), lit: new THREE.Color(0.34, 0.31, 0.27), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.12, soft: 0.5, contrast: 0.2, near: 1.3, flat: 0.35 })
+    this.smokeP.look({ dark: new THREE.Color(0.085, 0.074, 0.062), lit: new THREE.Color(0.34, 0.31, 0.27), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.45, soft: 0.5, contrast: 0.2, near: 1.3, flat: 0.35 })
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
@@ -117,8 +117,12 @@ export class BigWrecks {
       const e = resetE()
       e.x = x; e.y = y + 10; e.z = z
       e.vx = this.iv.x; e.vy = this.iv.y; e.vz = this.iv.z
-      e.life = 0.16; e.size0 = 60 + 60 * H; e.size1 = 200 + 220 * H
-      e.r = 8; e.g = 5.5; e.b = 3.2; e.a = 1; e.drag = this.dragK
+      // (Sized and dimmed by the camera's distance: from the chase camera ~50 m off, at 200–440 m and 8× white it filled
+      //  the whole frame — "a featureless white bloom", the art critic; far off it's whole.)
+      const cm = this.camAt, dc = cm ? Math.hypot(x - cm.x, y - cm.y, z - cm.z) : 1e9, kc = Math.min(1, dc / 320)
+      e.life = 0.16; e.size0 = Math.min((60 + 60 * H) * (0.35 + 0.65 * kc), dc * 0.22); e.size1 = Math.min((200 + 220 * H) * (0.3 + 0.7 * kc), dc * 0.55)
+      const kb = 0.3 + 0.7 * kc
+      e.r = 8 * kb; e.g = 5.5 * kb; e.b = 3.2 * kb; e.a = 1; e.drag = this.dragK
       this.fx.glow.emit(e, true)
     }
     // The fireball, and a chain more as the fuel goes — strung out down the way it was going, each a beat later and higher.
@@ -181,8 +185,10 @@ export class BigWrecks {
       e.vx = Math.cos(a) * sp; e.vz = Math.sin(a) * sp; e.vy = 30 + 60 * H
       e.vx += this.iv.x; e.vy += this.iv.y; e.vz += this.iv.z
       e.life = 0.8 + R() * 0.8
-      e.size0 = (30 + 60 * H) * k; e.size1 = (90 + 180 * H) * k
-      e.r = 1.4; e.g = 0.45; e.b = 0.1; e.a = 1; e.r1 = 0.3; e.g1 = 0.15; e.b1 = 0.1
+      // (Sized and dimmed by the camera's distance too: ~26 of them overlapping round a camera ~50 m off burnt out to white.)
+      const cm = this.camAt, dc = cm ? Math.hypot(x - cm.x, y - cm.y, z - cm.z) : 1e9, kb = 0.35 + 0.65 * Math.min(1, dc / 320)
+      e.size0 = Math.min((30 + 60 * H) * k, dc * 0.18); e.size1 = Math.min((90 + 180 * H) * k, dc * 0.4)
+      e.r = 1.4 * kb; e.g = 0.45 * kb; e.b = 0.1 * kb; e.a = 1; e.r1 = 0.3; e.g1 = 0.15; e.b1 = 0.1
       e.drag = 1.2 * this.dragK; e.grav = -18 * this.dragK
       this.fx.glow.emit(e)
     }
@@ -222,7 +228,10 @@ export class BigWrecks {
   private later: { t: number; x: number; y: number; z: number; H: number; k: number; ivx: number; ivy: number; ivz: number; dk: number }[] = []
   private streams: Streamer[] = []
 
+  /** The camera's place, from the last update (the flash is sized by its distance). */
+  private camAt: THREE.Vector3 | null = null
   update(dt: number, cam?: THREE.Vector3): void {
+    if (cam) this.camAt = cam
     this.since += dt
     this.smokeStep(dt, cam)
     const R = Math.random, sd = this.fx.smoke.density
