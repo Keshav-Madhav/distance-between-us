@@ -816,7 +816,9 @@ let groveShafts: Shafts | null = null
 /** GIANTS: the vault's boughs and its backing — the sky of the grove, shown only with the course (FREE ROAM, HUNT: a
  *  ceiling of foliage floated over an open meadow — the code critic, round 2). */
 const groveSky = new THREE.Group()
-const shaftPick: [number, number][] = []
+const shaftPick: number[] = []
+let shaftD = new Float32Array(0)
+const shaftCmp = (a: number, b: number): number => shaftD[a] - shaftD[b]
 let balloonsView: BalloonsView | null = null
 // BLACK ICE: the cracks that ring through the ice (by the race clock), the clock last frame (to ring each as it starts), the
 // hemisphere's own sky colour (the aurora's light is added to it).
@@ -9716,10 +9718,12 @@ function frame(now: number): void {
     const U = MOUND_U.uShaft.value, cx = camera.position.x, cz = camera.position.z, sp = groveShafts.spots
     let n = 0
     // (The nearest 16: the first 16 in z put 10 behind you.)
+    // (Indices into a reused distance array, not a [d, i] pair per spot a frame: ~hundreds of arrays a frame of garbage.)
     shaftPick.length = 0
-    for (let i = 0; i < sp.length; i++) { const d = Math.abs(sp[i][1] - cz) + Math.abs(sp[i][0] - cx) * 0.5; if (d < 7000) shaftPick.push([d, i]) }
-    shaftPick.sort((a, b) => a[0] - b[0])
-    for (const [, i] of shaftPick) { if (n >= U.length) break; U[n++].set(sp[i][0], sp[i][1], sp[i][2], 1) }
+    if (shaftD.length < sp.length) shaftD = new Float32Array(sp.length)
+    for (let i = 0; i < sp.length; i++) { const d = Math.abs(sp[i][1] - cz) + Math.abs(sp[i][0] - cx) * 0.5; if (d < 7000) { shaftD[i] = d; shaftPick.push(i) } }
+    shaftPick.sort(shaftCmp)
+    for (let q = 0; q < shaftPick.length && n < U.length; q++) { const i = shaftPick[q]; U[n++].set(sp[i][0], sp[i][1], sp[i][2], 1) }
     for (; n < U.length; n++) U[n].set(0, 0, 0, 0)
     // (In the grove only — by the line too, and with the course on: by z alone it was a 55 km band round the planet.)
     const inG = (world.courseOn ? 1 : 0) * THREE.MathUtils.smoothstep(cz, GI.span[0] - 800, GI.span[0] + 800) * (1 - THREE.MathUtils.smoothstep(cz, GI.span[1] - 800, GI.span[1] + 800)) * (1 - THREE.MathUtils.smoothstep(camera.position.y, 260, 480)) * (1 - THREE.MathUtils.smoothstep(Math.abs(cx - giLineX(cz)), 2000, 2800))
@@ -12196,6 +12200,8 @@ const g = {
   replayShot: (k: string) => { rcam.auto = false; rcam.cut(k as Parameters<typeof rcam.cut>[0]) },
   /** Tests: the scene (which objects use a program that linked late — scratchpad progprobe). */
   sceneRef: () => scene,
+  /** Tests: a hash of the ground's height over an n×n grid (step m) round (x0, z0) — the same code must give the same. */
+  groundHash: (x0: number, z0: number, step: number, n: number): string => { let h = 0; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const v = groundH(x0 + (i - n / 2) * step, z0 + (j - n / 2) * step); h = (Math.imul(h, 31) + Math.round(v * 1e6)) | 0 } return h.toString(16) },
   /** Tests: the nearest breakable spire ahead (200 m+) broken as a hard hit would, toppling. Its distance, or −1. */
   /** Tests: the nearest breakable spire ahead (m), or −1. */
   toppleNear: (): number => { let bd = -1; for (let i = 0; ; i++) { const it = world.fixedAt(i); if (!it) break; if (!world.breakable(i)) continue; const dx = it.x - player.pos.x, dz = it.z - player.pos.z, d = Math.hypot(dx, dz); if (d > 250 && dx * player.fwd.x + dz * player.fwd.z > d * 0.75 && (bd < 0 || d < bd)) bd = d } return Math.round(bd) },

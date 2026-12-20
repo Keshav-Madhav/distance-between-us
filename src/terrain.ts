@@ -405,8 +405,8 @@ const FCH: readonly [number, number, number][] = [[170, 7000, 0.5], [60, 2600, 1
 /** How much of the valley there is at z: all of it over the course and its run-off, none from ~±135 km — where FREE
  *  ROAM's world shift (288 km) moves you on, so the ground there never jumps; the course and its valley recur together. */
 export function floodSpan(z: number): number { return smooth(-30000, -15000, z) * (1 - smooth(118000, 133000, z)) }
-export function floodValleyX(z: number): number { let x = 0; for (const [a, L, ph] of FV) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
-function floodChannelX(z: number): number { let x = 0; for (const [a, L, ph] of FCH) x += a * Math.sin((TAU * z) / L + ph); return x }
+export function floodValleyX(z: number): number { let x = 0; for (let _k = 0; _k < FV.length; _k++) { const _e = FV[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); } return x }
+function floodChannelX(z: number): number { let x = 0; for (let _k = 0; _k < FCH.length; _k++) { const _e = FCH[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * Math.sin((TAU * z) / L + ph); } return x }
 /** How much of the ground's own swell the valley floor keeps (its own shape rules there). */
 function floodDamp(d: number): number { return 0.3 + 0.7 * smooth(300, 950, Math.abs(d)) }
 /** The valley's shape across: its floor tilted toward one bank (which, changing every ~8 km: the dry side), the river's
@@ -622,9 +622,9 @@ export function cfTop(x: number, z: number, r: number): boolean {
   return Math.abs(x - cfLineX(z)) < cfTopW(z) + r
 }
 /** CLOUD FOREST's line x(z): gentle meanders, radius ≥ ~11 km (zero at z 0). */
-export function cfLineX(z: number): number { let x = 0; for (const [a, L, ph] of CF_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+export function cfLineX(z: number): number { let x = 0; for (let _k = 0; _k < CF_LINE.length; _k++) { const _e = CF_LINE[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); } return x }
 /** The ridge's height along the line (m). */
-export function cfRise(z: number): number { let h = 0; for (const [z0, L, dh] of CF.ramps) h += dh * smooth(z0, z0 + L, z); return h }
+export function cfRise(z: number): number { let h = 0; for (let _k = 0; _k < CF.ramps.length; _k++) { const _e = CF.ramps[_k], z0 = _e[0], L = _e[1], dh = _e[2]; h += dh * smooth(z0, z0 + L, z); } return h }
 const cfSpan = (z: number) => smooth(-20000, -8000, z) * (1 - smooth(120000, 135000, z))
 /** The peaks' spurs and gullies: their radius scaled by direction (the GLSL cfAddG, the same). */
 const cfPeakF = (a: number, i: number) => 1 + 0.22 * Math.sin(3 * a + i * 1.7) + 0.12 * Math.sin(5 * a + i * 3.4)
@@ -637,7 +637,7 @@ function cfAdd(x: number, z: number): number {
   //  and left cliffs round the peaks.)
   let add = (R - CF.crown[2] * smooth(CF.crown[0], CF.crown[1], z) * dc * dc) * (1 - t) * (1 - t)
   for (let i = 0; i < CF.peaks.length; i++) {
-    const [pz, lat, H, r] = CF.peaks[i]
+    const PK = CF.peaks[i], pz = PK[0], lat = PK[1], H = PK[2], r = PK[3]
     const dx = x - (cfLineX(pz) + lat) + 0.01, dz = z - pz, q = (dx * dx + dz * dz) / (r * r)
     if (q >= 9) continue
     add = Math.max(add, H * Math.exp(-2 * Math.sqrt(q) * cfPeakF(Math.atan2(dz, dx), i)) * (1 - smooth(4, 9, q)))
@@ -694,7 +694,7 @@ export const SU = {
 //  Mach 10.5, and six of ten went wide of gate 9 — the code critic.)
 const SU_LINE: readonly [number, number, number][] = [[900, 36000, 0.9], [100, 11000, 2.4]]
 /** SULPHUR SPRINGS' line x(z) (zero at z 0). */
-export function suLineX(z: number): number { let x = 0; for (const [a, L, ph] of SU_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+export function suLineX(z: number): number { let x = 0; for (let _k = 0; _k < SU_LINE.length; _k++) { const _e = SU_LINE[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); } return x }
 /** The basin's radius at (x, z): 0 its middle, 1 the rim's crest (an ellipse round the line). */
 export function suT(x: number, z: number): number { const d = (x - suLineX(z)) / SU.rx, e = (z - SU.cz) / SU.rz; return Math.sqrt(d * d + e * e) }
 /** How far into the floor (0 on the rim and walls, 1 on the floor): the walls' drop done. */
@@ -712,7 +712,7 @@ const smax = (a: number, b: number, k: number) => { const h = Math.max(k - Math.
 function suFloor(x: number, z: number): number {
   let f = 7 * Math.sin(x / 1300 + 0.7) * Math.sin(z / 1700 + 1.9) + 4 * Math.sin(x / 610 + z / 890 + 2.6)
   const lx = suLineX(z)
-  for (const [lat, bz, dep, r] of SU.bowls) { const dx = x - (lx + lat), dzb = z - bz, q = (dx * dx + dzb * dzb) / (r * r); if (q < 4) f -= dep * Math.exp(-q) * (1 - smooth(2, 4, q)) }
+  for (let _k = 0; _k < SU.bowls.length; _k++) { const _e = SU.bowls[_k], lat = _e[0], bz = _e[1], dep = _e[2], r = _e[3];  const dx = x - (lx + lat), dzb = z - bz, q = (dx * dx + dzb * dzb) / (r * r); if (q < 4) f -= dep * Math.exp(-q) * (1 - smooth(2, 4, q)) }
   return f
 }
 /** The basin over the plain: the ground's own relief damped on the floor, the rim, the walls, the floor (raw). */
@@ -779,7 +779,7 @@ export const BV = {
 }
 const BV_LINE: readonly [number, number, number][] = [[600, 32000, 0.6], [140, 9000, 2.2]]
 /** DAWN BALLOONS' line x(z) (zero at z 0). */
-export function bvLineX(z: number): number { let x = 0; for (const [a, L, ph] of BV_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+export function bvLineX(z: number): number { let x = 0; for (let _k = 0; _k < BV_LINE.length; _k++) { const _e = BV_LINE[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); } return x }
 /** The floor's height over the plain at z: the climb to the ridge, and past the crest the fall. */
 export function bvRise(z: number): number { return BV.climb[2] * smooth(BV.climb[0], BV.climb[0] + BV.climb[1], z) - BV.crest[2] * smooth(BV.crest[0], BV.crest[0] + BV.crest[1], z) }
 /** The floor's half-width at z. */
@@ -866,7 +866,7 @@ export const GI = {
 }
 const GI_LINE: readonly [number, number, number][] = [[700, 30000, 0.4], [200, 9000, 1.9]]
 /** GIANTS' line x(z) (zero at z 0). */
-export function giLineX(z: number): number { let x = 0; for (const [a, L, ph] of GI_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+export function giLineX(z: number): number { let x = 0; for (let _k = 0; _k < GI_LINE.length; _k++) { const _e = GI_LINE[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); } return x }
 /** GIANTS: no river under the hollow giant (its floor is the tunnel's; 0 there, 1 elsewhere). */
 /** GIANTS' grove in VERDANT's open world (FREE ROAM, HUNT on every VERDANT page, its own too — docs/FREE-PLACES.md): its
  *  own frame at GI_AT (once in each REBASE); the fallen giants' ridges here, the grove itself built by main.ts (buildGrove).
@@ -902,7 +902,7 @@ vec2 giLocalG(vec2 p) {
 #endif
 `
 export function giRiverK(x: number, z: number): number {
-  const [z0, z1, R] = GI.hollow
+  const z0 = GI.hollow[0], z1 = GI.hollow[1], R = GI.hollow[2]
   return 1 - (1 - smooth(z1, z1 + 300, z)) * smooth(z0 - 300, z0, z) * (1 - smooth(R + 60, R + 220, Math.abs(x - giLineX(z))))
 }
 
@@ -932,7 +932,7 @@ export const BI = {
 }
 const BI_LINE: readonly [number, number, number][] = [[900, 36000, 0.8], [200, 10000, 2.4]]
 /** BLACK ICE's line x(z) (zero at z 0). */
-export function biLineX(z: number): number { let x = 0; for (const [a, L, ph] of BI_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+export function biLineX(z: number): number { let x = 0; for (let _k = 0; _k < BI_LINE.length; _k++) { const _e = BI_LINE[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); } return x }
 /** The lake's half-width at z (m). */
 export function biHalf(z: number): number { const n = smooth(BI.narrow[0], BI.narrow[1], z); return (BI.half + 700 * Math.sin((TAU * z) / 13000 + 1.1)) * (1 - n) + BI.narrow[2] * n }
 /** Its shore's width at z (narrow through THE NARROWS: the banks rise straight from the ice). */
@@ -953,7 +953,7 @@ export function biRidgeZ(rz: number, d: number): number { return rz + 140 * Math
 export function biRidges(x: number, z: number): number {
   let add = 0
   const d = Math.abs(x - biLineX(z))
-  for (const [rz, H, half, r] of BI.ridges) {
+  for (let _k = 0; _k < BI.ridges.length; _k++) { const _e = BI.ridges[_k], rz = _e[0], H = _e[1], half = _e[2], r = _e[3]; 
     // (Straight where the field flies, ±500 m; beyond it zig-zagging across the lake — a ruler line shore to shore read as
     //  a causeway: the art critic.)
     const dz = z - biRidgeZ(rz, d)
@@ -1030,7 +1030,7 @@ export const CR = {
 }
 const CR_LINE: readonly [number, number, number][] = [[500, 30000, 0.3], [120, 8000, 1.7]]
 /** THE CROSSING's line x(z) (zero at z 0). */
-export function crLineX(z: number): number { let x = 0; for (const [a, L, ph] of CR_LINE) x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); return x }
+export function crLineX(z: number): number { let x = 0; for (let _k = 0; _k < CR_LINE.length; _k++) { const _e = CR_LINE[_k], a = _e[0], L = _e[1], ph = _e[2]; x += a * (Math.sin((TAU * z) / L + ph) - Math.sin(ph)); } return x }
 /** How far apart a sector's routes are at z (0 joined … 1 apart). */
 export function crSpread(s0: number, z: number): number { return smooth(s0, s0 + CR.split, z) * (1 - smooth(s0 + CR.len - CR.split, s0 + CR.len, z)) }
 /** How far down or up its routes' floors are at z (0 the desert's level … 1 their own). */
@@ -1042,7 +1042,7 @@ function crWob(z: number, k: number, sd: number): number { return 30 * Math.sin(
 /** A route's floor-ness at u m from its centre (1 on its floor … 0 past its walls): the canyon in three benches, the mesa a
  *  caprock lip then its slope, the pan a long shore. */
 function crFloor(kind: string, u: number): number {
-  const [, w, e] = CR.kinds[kind]
+  const KD = CR.kinds[kind], w = KD[1], e = KD[2]
   if (kind === 'C') { let t = Math.min(1, Math.max(0, (u - w) / e)); const f = t * 3 - Math.floor(t * 3); t = (Math.floor(t * 3) + smooth(0.3, 0.7, f)) / 3; return 1 - t * t * (3 - 2 * t) }
   if (kind === 'P') return 1 - (0.35 * smooth(w, w + 12, u) + 0.65 * smooth(w + 8, w + e, u))
   return 1 - smooth(w, w + e, u)
@@ -1097,9 +1097,9 @@ vec2 crLocalG(vec2 p) {
 }
 #endif
 `
-export function crSectorAt(z: number): number { for (const [s0] of CR.sectors) if (z > s0 && z < s0 + CR.len) return s0; return -1 }
+export function crSectorAt(z: number): number { for (let _k = 0; _k < CR.sectors.length; _k++) { const _e = CR.sectors[_k], s0 = _e[0]; if (z > s0 && z < s0 + CR.len) return s0; } return -1 }
 function crH(x: number, z: number, h: number): number {
-  for (const [s0, kinds] of CR.sectors) {
+  for (let _k = 0; _k < CR.sectors.length; _k++) { const _e = CR.sectors[_k], s0 = _e[0], kinds = _e[1]; 
     if (z <= s0 || z >= s0 + CR.len) continue
     const A = crSpread(s0, z), B = crDepthK(s0, z)
     if (A <= 0) continue
@@ -1111,7 +1111,7 @@ function crH(x: number, z: number, h: number): number {
       add += B * CR.kinds[kinds[k]][0] * on
       damp = Math.max(damp, B * on)
     }
-    const [fh, tw] = crFinEnv(s0, z)
+    const FE = crFinEnv(s0, z), fh = FE[0], tw = FE[1]
     if (fh > 0) for (const sd of [-0.5, 0.5]) {
       // (Low beside a mesa — its own cliffs are the wall; at full height they walled its view in.)
       // (Not its prows: at 0.3 the mesa cut them too — one prow at splits 1 and 2, none at split 3: the art critic, round 2.)
@@ -1154,7 +1154,7 @@ function reH(x: number, z: number, h: number): number {
 function giLogs(x: number, z: number): number {
   let add = 0
   const d = x - giLineX(z)
-  for (const [lz, H, half, r] of GI.logs) {
+  for (let _k = 0; _k < GI.logs.length; _k++) { const _e = GI.logs[_k], lz = _e[0], H = _e[1], half = _e[2], r = _e[3]; 
     const dz = z - lz
     if (dz > r * 3 || dz < -r * 3) continue
     const u = dz / r, q = (dz - 60) / 55
@@ -1186,8 +1186,8 @@ const lcAlong = (z: number) => smooth(LC.cw0 - 900, LC.cw0, z) * (1 - smooth(LC.
 /** LOST CITY: true on its open paved courts — the plazas and the pyramid's forecourt — where no tree stands. */
 export function lcCourt(x: number, z: number, r: number): boolean {
   const ax = Math.abs(x)
-  for (const [z0, z1, hx] of LC.plazas) if (z > z0 - r && z < z1 + r && ax < hx + r) return true
-  const [f0, f1, x0, x1] = LC.fore
+  for (let _k = 0; _k < LC.plazas.length; _k++) { const _e = LC.plazas[_k], z0 = _e[0], z1 = _e[1], hx = _e[2]; if (z > z0 - r && z < z1 + r && ax < hx + r) return true }
+  const f0 = LC.fore[0], f1 = LC.fore[1], x0 = LC.fore[2], x1 = LC.fore[3]
   return z > f0 - r && z < f1 + r && x > x0 - r && x < x1 + r
 }
 /** The swamp's whole stretch, its fading ends too (the props kept out of it). */
@@ -1211,11 +1211,11 @@ function lcH(x: number, z: number, h: number): number {
     const lift = smooth(0.2, 0.45, al) * (1 - smooth(0.5, 0.8, al))
     if (lift > 0 && ax < LC.swamp && h < LC.swampLevel + 0.3) h += (LC.swampLevel + 0.3 - h) * lift
   }
-  for (const [z0, z1, hx, lv] of LC.plazas) {
+  for (let _k = 0; _k < LC.plazas.length; _k++) { const _e = LC.plazas[_k], z0 = _e[0], z1 = _e[1], hx = _e[2], lv = _e[3]; 
     const m = smooth(z0 - 300, z0, z) * (1 - smooth(z1, z1 + 300, z)) * (1 - smooth(hx, hx + 160, ax))
     if (m > 0) h += (lv - h) * m
   }
-  for (const [px, pz, r0, r1, lv] of LC.pads) {
+  for (let _k = 0; _k < LC.pads.length; _k++) { const _e = LC.pads[_k], px = _e[0], pz = _e[1], r0 = _e[2], r1 = _e[3], lv = _e[4]; 
     const m = 1 - smooth(r0, r1, Math.hypot(x - px, z - pz))
     if (m > 0) h += (lv - h) * m
   }
