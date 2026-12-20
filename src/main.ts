@@ -1382,6 +1382,12 @@ await breathe()
 }
 loadBar.style.width = '50%'
 const fx = new Fx()
+// (HUNT's instant replay: every explosion logged as it goes off — a kill, a missile, your own end — and set off again.)
+const fxExplosion = fx.explosion.bind(fx)
+fx.explosion = (x: number, y: number, z: number, vx: number, vy: number, vz: number, s: number) => {
+  if (mode === 'hunt' && !replayOn && rbufMode === 'hunt') rbuf.event(0, 'wx', [10, x, y, z, vx, vy, vz, s])
+  fxExplosion(x, y, z, vx, vy, vz, s)
+}
 scene.add(fx.group)
 const shock = new Shock()
 scene.add(shock.group)
@@ -2913,9 +2919,9 @@ let eventShown = '', evArrived = -1, evAnnounced = -1, evSoon = false
 const EV_RISE: Record<string, string> = { sandstorm: 'A SANDSTORM IS RISING', meteors: 'A METEOR SHOWER IS STARTING', lightning: 'A STORM IS BREAKING', eruption: 'AN ERUPTION HAS BEGUN', aurora: 'AN AURORA STORM IS UP' }
 const EV_ARRIVE: Record<string, string> = { sandstorm: 'INTO THE SANDSTORM', meteors: 'UNDER THE SHOWER', lightning: 'UNDER THE STORM', eruption: 'IN THE ASHFALL', aurora: 'BENEATH THE AURORA' }
 const evParts = { arr: null as HTMLElement | null, dist: null as HTMLElement | null, left: null as HTMLElement | null, deg: NaN, dt: '', lt: '' }
-const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free') freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean, x: number, z: number) => sound.thunder(d, evPan(x, z), d < 600, big), boom: (d: number, s: number, x: number, z: number) => sound.explosion(d, s, evPan(x, z)),
+const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.Vector2(), fwd: new THREE.Vector3(0, 0, 1), ground: (x: number, z: number) => groundH(x, z), hurt: (k: number) => { if (mode === 'free' && !replayOn) freeHurt(Math.round(18 + 50 * k)) }, thunder: (d: number, big: boolean, x: number, z: number) => sound.thunder(d, evPan(x, z), d < 600, big), boom: (d: number, s: number, x: number, z: number) => sound.explosion(d, s, evPan(x, z)),
   impact: (x: number, z: number) => pilotsDodge(x, z),
-  scorch: (hp: number) => { if (mode === 'free') freeHurt(hp) },
+  scorch: (hp: number) => { if (mode === 'free' && !replayOn) freeHurt(hp) },
   // (In a party: a strike for you and a meteor coming down near you shown on the others' machines — absolute places.)
   share: (kind: 'strike' | 'meteor', d: number[]) => {
     if (!partyFree()) return
@@ -2924,9 +2930,11 @@ const evCtx = { dt: 0, cam: camera.position, me: player.pos, anchor: new THREE.V
   },
   amb: (r: number, h: number) => { sound.eventAmb(r, h); sound.dust(wevents.inDust) }, whoosh: (l: number, p: number) => sound.whoosh(l, p), jolt: (k: number) => { shake(k); input.rumble(Math.min(1, k * 2), Math.min(1, k * 1.5), 90 + k * 200) } }
 function eventsStep(dt: number): void {
-  const on = mode === 'free' && !IN_SYSTEM && !replayOn
+  // (Through a FREE ROAM replay too, in its replay mode: nothing of its own set off, the recorded ones again.)
+  const on = mode === 'free' && !IN_SYSTEM
+  wevents.replay = replayOn
   if (!on) { if (wevents.kind) wevents.stop(); wevents.clearScorch(); sound.shimmer(0); player.extAx = player.extAz = player.extTurb = player.extDrag = 0; eventBeam.mesh.visible = false; if (eventShown) { eventShown = ''; $('#event').classList.add('hide') } return }
-  evCtx.dt = dt; evCtx.me = freeAir ? flight.pos : player.pos; wevents.lite = tier === 'low'
+  evCtx.dt = dt; evCtx.me = freeAir && !replayOn ? flight.pos : player.pos; wevents.lite = tier === 'low'
   camera.getWorldDirection(evCtx.fwd)
   // Where an event is placed from: you — or, in a party, a 30 km grid point (absolute) everyone near shares, so friends
   // flying together see the same event in the same place.
@@ -3185,18 +3193,47 @@ function wakeStep(): void {
 // ── instant replay (T in a race): the last seconds again, through cinematic cameras (src/replay.ts) ──
 const rbuf = new ReplayBuffer(), rcam = new ReplayCam()
 let replayOn = false, rbufPs: Player[] = [], canRep = true
-const rp = { s: 0, start: 0, end: 0, hold: false, evI: 0, endT: 0, sub: 0, cued: -1, fovWas: 70, overWas: false, live: [] as Record<string, unknown>[], rec: null as MediaRecorder | null, chunks: [] as Blob[], clipBytes: 0 }
+/** Which mode the record is of ('race' or 'free'): a record of one never played in the other. */
+let rbufMode = ''
+const _rq0 = new THREE.Quaternion(), _evc = { x: 0, z: 0 }
+// (The weather event's strikes, bombs and meteors, logged as they go off in FREE ROAM — set off again in its replay.)
+wevents.onSpawn = (k, d) => { if (!replayOn && mode === 'free' && rbufMode === 'free') rbuf.event(0, 'wx', [k, ...d]) }
+const rp = { airWas: false, flQ: new THREE.Quaternion(), flPQ: new THREE.Quaternion(), s: 0, start: 0, end: 0, hold: false, evI: 0, endT: 0, sub: 0, cued: -1, fovWas: 70, overWas: false, live: [] as Record<string, unknown>[], rec: null as MediaRecorder | null, chunks: [] as Blob[], clipBytes: 0 }
 /** Each racing step, every racer's state into the record (from the grid on, a fresh record). */
 function recordStep(): void {
   if (replayOn) return
   // (Held 3 s past your finish: T on the results shows the finish, not you cruising on after it.)
   const me = race.racers[0]
   if (me.finished && race.clock - me.finishTime > 3) return
-  if (race.state === 'grid' || rbufPs.length !== race.racers.length) { rbuf.reset(race.racers.length); rbufPs = race.racers.map((r) => r.p); if (race.state === 'grid') return }
+  if (race.state === 'grid' || rbufMode !== 'race' || rbufPs.length !== race.racers.length) { rbuf.reset(race.racers.length); rbufPs = race.racers.map((r) => r.p); rbufMode = 'race'; if (race.state === 'grid') return }
   rbuf.record(rbufPs)
 }
+/** FREE ROAM (2026-12-20 — the user picked "replay everywhere"): you, on the ground or flying (the flight's attitude — the
+ *  craft is posed by it up there), and where the weather event's centre stood; its strikes, bombs and meteors are logged
+ *  as they go off (wevents.onSpawn) and set off again in the replay. The pilots aren't in it (they're hidden). */
+/** HUNT: you (flying — the flight's attitude) and everything combat draws, each step; every explosion logged as it goes
+ *  off (fx.explosion, wrapped below) and set off again in the replay. */
+function recordHunt(): void {
+  if (replayOn) return
+  const B = combat.blobSize
+  if (rbufMode !== 'hunt' || rbufPs.length !== 1 || rbufPs[0] !== player) { rbuf.reset(1, B); rbufPs = [player]; rbufMode = 'hunt' }
+  rbuf.record(rbufPs, () => (player.dead ? null : flight.quat), 0, 0, (o, k) => combat.capture(o, k))
+}
+/** Positions in a combat capture (9 floats each, x at 2, z at 4) moved by a rebase. */
+function combatBlobShift(o: Float32Array, k: number, n: number, dx: number, dz: number): void { for (let i = 0; i < n; i += 9) { o[k + i + 2] += dx; o[k + i + 4] += dz } }
+let huntLive: Float32Array | null = null
+function recordFree(): void {
+  if (replayOn) return
+  if (rbufMode !== 'free' || rbufPs.length !== 1 || rbufPs[0] !== player) { rbuf.reset(1); rbufPs = [player]; rbufMode = 'free' }
+  rbuf.record(rbufPs, (i) => (i === 0 && freeAir && freeWreckT <= 0 ? flight.quat : null), wevents.kind ? wevents.x : 0, wevents.kind ? wevents.z : 0)
+}
 /** A ground race of your own, with something to show. (Not a party's: its clock runs on for everyone.) */
-function replayCan(): boolean { return mode === 'race' && !race.isAir && !net && rbuf.count > 120 && !photo.on && rbufPs.length === race.racers.length }
+function replayCan(): boolean {
+  if (net || photo.on || rbuf.count <= 120) return false
+  if (mode === 'race') return !race.isAir && rbufMode === 'race' && rbufPs.length === race.racers.length
+  if (mode === 'hunt') return rbufMode === 'hunt' && rbufPs[0] === player
+  return mode === 'free' && !system && !IN_SYSTEM && rbufMode === 'free' && rbufPs[0] === player
+}
 /** How fast the replay runs: slow round a crash, held when paused. */
 function replayRate(): number {
   if (rp.hold) return 0
@@ -3208,16 +3245,25 @@ function replayRate(): number {
 function replayRewind(): void {
   fx.clear(); bigWrecks.clear(); wreckage.clear(); wakeFx.clear(); blasts.length = 0
   for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1)
+  wevents.clearTransient()
   rp.s = rp.start; rp.endT = 0; rp.cued = -1; rp.evI = rbuf.events.findIndex((e) => e.step >= rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
-  race.racers.forEach((r, k) => { rbuf.apply(k, rp.s, r.p); const v = visuals.get(r.p); if (v) { pieces.clear(v.craft); v.craft.setGone(0); for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
+  rbufPs.forEach((p, k) => { replayApply(k, p); const v = visuals.get(p); if (v) { pieces.clear(v.craft); v.craft.setGone(0); for (const t of v.trail) t.reset(); v.wasDead = p.dead } })
   rcam.cut('chase')
+}
+/** Racer k to the replay's moment; in FREE ROAM, flying or not and the flight's attitude too (the craft's pose up there). */
+function replayApply(k: number, p: Player): void {
+  const fl = rbuf.apply(k, rp.s, p, k === 0 && rbufMode !== 'race' ? _rq0 : undefined)
+  if (k === 0 && rbufMode === 'free') { freeAir = fl; if (fl) { flight.quat.copy(_rq0); flight.prevQuat.copy(_rq0) } }
+  if (k === 0 && rbufMode === 'hunt') { if (fl) { flight.quat.copy(_rq0); flight.prevQuat.copy(_rq0) } rbuf.blobAt(rp.s, (o, kk) => combat.restore(o, kk)) }
 }
 function instantReplay(): void {
   if (replayOn || !replayCan()) return
   bigWreckCam.stop()
   // (Begun in slow motion — a crash's, the likeliest moment for it — the muffle stayed on the rest of the race.)
   if (slowmoT > 0 || hitstop > 0) sound.slowmo(0)
-  rp.live = race.racers.map((r) => snapObj(r.p))
+  rp.live = rbufPs.map((p) => snapObj(p))
+  rp.airWas = freeAir; rp.flQ.copy(flight.quat); rp.flPQ.copy(flight.prevQuat)
+  if (rbufMode === 'hunt') { if (!huntLive || huntLive.length !== combat.blobSize) huntLive = new Float32Array(combat.blobSize); combat.capture(huntLive, 0) }
   rp.end = rbuf.stepNo - 1; rp.start = Math.max(rbuf.oldest(), rp.end - 600)
   rp.hold = false; rp.sub = 0; rcam.auto = true
   rp.overWas = !$('#over').classList.contains('hide'); if (rp.overWas) $('#over').classList.add('hide')
@@ -3232,6 +3278,8 @@ function cancelReplay(): void {
   if (!replayOn) return
   if (rp.rec) { rp.rec.stop(); rp.rec = null }
   replayOn = false
+  if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ) }
+  if (rbufMode === 'hunt') { flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); if (huntLive) combat.restore(huntLive, 0) }
   camera.fov = rp.fovWas; camera.updateProjectionMatrix()
   document.body.classList.remove('replay'); $('#replaybar').classList.add('hide'); $('#replaytop').classList.add('hide')
 }
@@ -3246,7 +3294,9 @@ function endInstantReplay(): void {
   if (!replayOn) return
   if (rp.rec) { rp.rec.stop(); rp.rec = null }
   replayOn = false
-  race.racers.forEach((r, k) => { restoreObj(r.p, rp.live[k]); const v = visuals.get(r.p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
+  rbufPs.forEach((p, k) => { restoreObj(p, rp.live[k]); const v = visuals.get(p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = p.dead } })
+  if (rbufMode === 'free') { freeAir = rp.airWas; flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); wevents.clearTransient(); if (freeAir) fcam.snap() }
+  if (rbufMode === 'hunt') { flight.quat.copy(rp.flQ); flight.prevQuat.copy(rp.flPQ); if (huntLive) combat.restore(huntLive, 0); fcam.snap() }
   camera.fov = rp.fovWas; camera.updateProjectionMatrix(); cam.snap(player.heading)
   document.body.classList.remove('replay'); $('#replaybar').classList.add('hide'); $('#replaytop').classList.add('hide')
   if (rp.overWas) $('#over').classList.remove('hide')
@@ -3254,7 +3304,7 @@ function endInstantReplay(): void {
 }
 /** The bar at the foot of the replay: what it is, whom it follows, and its controls as buttons (the keys beside them). */
 function replayBar(): void {
-  const who = race.racers[rp.sub]?.name ?? ''
+  const who = rbufMode === 'race' ? (race.racers[rp.sub]?.name ?? '') : 'YOU'
   const top = $('#replaytop'), bar = $('#replaybar')
   top.classList.remove('hide'); bar.classList.remove('hide')
   // (The letterbox: the tag, whom it follows and through which camera, the time; below, the timeline and the controls —
@@ -3274,10 +3324,10 @@ let replayShotShown = ''
 /** The replay to step `s` (its record's): the racers there, the crashes before it taken as done. */
 function replaySeek(s: number): void {
   // (Back: the fire and wreckage cleared as a rewind does — seeking before a crash set it off again on its own fire.)
-  if (s < rp.s) { fx.clear(); bigWrecks.clear(); wreckage.clear(); wakeFx.clear(); blasts.length = 0; for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1) }
+  if (s < rp.s) { wevents.clearTransient(); fx.clear(); bigWrecks.clear(); wreckage.clear(); wakeFx.clear(); blasts.length = 0; for (let k = fires.length - 1; k >= 0; k--) if (!fires[k].pin) fires.splice(k, 1) }
   rp.s = Math.max(rp.start, Math.min(rp.end, s)); rp.cued = rp.s; rp.endT = 0
   rp.evI = rbuf.events.findIndex((e) => e.step > rp.s); if (rp.evI < 0) rp.evI = rbuf.events.length
-  race.racers.forEach((r, k) => { rbuf.apply(k, rp.s, r.p); const v = visuals.get(r.p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = r.p.dead } })
+  rbufPs.forEach((p, k) => { replayApply(k, p); const v = visuals.get(p); if (v) { for (const t of v.trail) t.reset(); v.wasDead = p.dead } })
   rcam.cut(rcam.kind === 'wide' ? 'chase' : rcam.kind)
 }
 /** The replay's controls, by key or by its bar's buttons. */
@@ -3286,7 +3336,7 @@ function replayDo(what: string): void {
   if (what === 'back2') replaySeek(rp.s - 120)
   else if (what === 'back') endInstantReplay()
   else if (what === 'cam') { rcam.auto = false; rcam.cut() }
-  else if (what === 'who') { rp.sub = (rp.sub + 1) % race.racers.length; rcam.cut(rcam.kind); replayBar() }
+  else if (what === 'who') { rp.sub = (rp.sub + 1) % Math.max(1, rbufPs.length); rcam.cut(rcam.kind); replayBar() }
   else if (what === 'hold') { rp.hold = !rp.hold; replayBar() }
   else if (what === 'save') replaySave()
 }
@@ -3295,7 +3345,7 @@ $('#replaybar').addEventListener('click', (e) => {
   if (tl && replayOn) { const rc = tl.getBoundingClientRect(); replaySeek(rp.start + ((e.clientX - rc.left) / Math.max(1, rc.width)) * (rp.end - rp.start)); return }
   const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.r) { b.blur(); replayDo(b.dataset.r) }
 })
-$('#replaybtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); if (mode === 'race' && !paused) instantReplay() })
+$('#replaybtn').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); if ((mode === 'race' || mode === 'free' || mode === 'hunt') && !paused) instantReplay() })
 $('#b-replay').addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); instantReplay() })
 /** Each frame of the replay: the racers where they were, the crashes' fire at their moments. */
 function replayFrame(rate: number): void {
@@ -3317,19 +3367,23 @@ function replayFrame(rate: number): void {
   for (const e of rbuf.events) {
     // (A camera you picked (C) is kept: the director only cuts on auto.)
     if (!rcam.auto || e.kind !== 'crash' || e.step <= rp.cued || e.step < rp.s || e.step > rp.s + 26) continue
-    const a = e.a, sp0 = race.racers[rp.sub]?.p
+    const a = e.a, sp0 = rbufPs[rp.sub]
     if (e.ri !== rp.sub && (!sp0 || Math.hypot(a[2] - sp0.pos.x, a[4] - sp0.pos.z) > 500)) continue
     rp.cued = e.step
     const H = hugeOf(a[10]), dl = Math.hypot(a[7], a[9]) || 1
     rp.sub = e.ri; rcam.crash(tmp.set(a[2], a[3], a[4]), a[7] / dl, a[9] / dl, H); replayBar()
     break
   }
-  race.racers.forEach((r, k) => rbuf.apply(k, rp.s, r.p))
+  rbufPs.forEach((p, k) => replayApply(k, p))
+  if (rbufMode === 'free' && wevents.kind) { rbuf.evAt(rp.s, _evc); if (_evc.x || _evc.z) { wevents.x = _evc.x; wevents.z = _evc.z } }
   const ev = rbuf.events
   while (rp.evI < ev.length && ev[rp.evI].step <= rp.s) {
-    const e = ev[rp.evI++], r = race.racers[e.ri]
+    const e = ev[rp.evI++]
+    if (e.kind === 'wx') { if (e.a[0] === 10) fxExplosion(e.a[1], e.a[2], e.a[3], e.a[4], e.a[5], e.a[6], e.a[7]); else wevents.replaySpawn(e.a[0], e.a.slice(1), evCtx); continue }
+    const r = race.racers.find((x) => x.p === rbufPs[e.ri])
     if (!r) continue
-    if (e.kind === 'crash') { const a = e.a; r.p.crashVel.set(a[7], a[8], a[9]); r.p.crashSpeed = a[10]; crashFx(r, e.ri, false, a[0], !!a[1], a[2], a[3], a[4], a[5], a[6]); if (e.ri === rp.sub) rcam.crashHit() }
+    // (Yours sized as it was live — for a camera this close: at a rival's full size it whited the whole frame out.)
+    if (e.kind === 'crash') { const a = e.a; r.p.crashVel.set(a[7], a[8], a[9]); r.p.crashSpeed = a[10]; crashFx(r, e.ri, r.p === player, a[0], !!a[1], a[2], a[3], a[4], a[5], a[6]); if (e.ri === rp.sub) rcam.crashHit() }
     else bounceFx(r, e.ri, false, e.a[0])
   }
 }
@@ -3397,7 +3451,7 @@ function crashFx(r: Racer, i: number, mine: boolean, sev: number, destroyed: boo
   const H = hugeOf(r.p.crashSpeed)
   if (H > 0.02 && dist < 3000 + 12000 * H) {
     bigWrecks.add(x, y, z, H, r.p.crashVel.x, r.p.crashVel.z)
-    if (mine && H > 0.25) scavengersAt(x, z)
+    if (mine && H > 0.25 && !replayOn) scavengersAt(x, z)
     if (dist > 400) { const vol = Math.min(1.5, sev) + H; setTimeout(() => sound.wreck(vol, dist), dist / 0.34) }
     if (dist < 6000) addCrater(x, z, 18 + 42 * H)
   }
@@ -8066,6 +8120,7 @@ function rebase(): void {
   player.shift(dx, dz)
   combat.shift(dx, dz)
   flight.shift(dx, dz)
+  if (rbufMode === 'free' || rbufMode === 'hunt') rbuf.shift(dx, dz, rbufMode === 'hunt' ? combatBlobShift : undefined)
   rings.shift(dx, dz)
   shards.shift(dx, dz)
   rounds.shift(dx, dz)
@@ -8252,6 +8307,7 @@ function simStep(): void {
       } else die()
     }
     rebase()
+    recordHunt()
     if (!player.dead) runTime += STEP
     if (net) { netPuppets(); netSend(); pvpFlush(); remoteMslStep() }
 
@@ -8313,6 +8369,7 @@ function simStep(): void {
     runTop = Math.max(runTop, player.topMach)
     shards.step(player.prev, player.pos, player.heading, groundH, surf)
     rebase()
+    recordFree()
     runTime += STEP
     if (net) { netPuppets(); netSend() }
   }
@@ -8596,7 +8653,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     //  gone 60 m, so parked, a ribbon reached from the engines back to the last point laid: three orange bands over the
     //  runway in the rest camera's shot.)
     v.trail[i].strength = (isMe ? 0.2 + p.boost * 0.8 : airR ? 0.6 + p.boost * 0.4 : 0.16 + p.boost * 0.18) * wetK * (parked ? THREE.MathUtils.smoothstep(p.speed, 30, 600) : 1)
-      * (replayOn && rcam.kind === 'wide' && p !== race.racers[rp.sub]?.p ? 0 : 1)
+      * (replayOn && rcam.kind === 'wide' && p !== rbufPs[rp.sub] ? 0 : 1)
   }
   if (isMe) {
     // (Flying: from the nose's swing — the Player's yaw rate is the ground model's, never set in the air,
@@ -8781,7 +8838,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // height there was nothing near enough to pass: Mach 3 read as a glide.) Small additive quads in the
   // glow pool: no measurable frame cost. (Cloud puffs to fly through at 1–2 km were tried — billboards
   // that far off read as a row of round blobs in the sky — and left out.)
-  if (isMe && speedFx && !photo.on && flyingNow() && vacSeen() < 0.95) {
+  if (isMe && speedFx && !photo.on && !replayOn && flyingNow() && vacSeen() < 0.95) {
     const air = (1 - vacSeen()) * (1 - 0.6 * flight.thin)
     const vd = tmp2.copy(flight.vel).normalize()
     const side = tmp3.set(-vd.z, 0, vd.x)
@@ -9018,7 +9075,7 @@ function frame(now: number): void {
   // (A party race: no slow motion, hit-stop or photo slow-mo — every machine's race runs on the same clock.)
   if (netOn) { timeScale = 1; hitstop = 0; slowmoT = 0 }
   // (The instant replay: the world's clock at the replay's speed — slow round a crash, still when paused.)
-  if (replayOn && mode !== 'race') endInstantReplay()
+  if (replayOn && mode !== rbufMode) endInstantReplay()
   if (replayOn) { hitstop = 0; slowmoT = 0; timeScale = replayRate() }
   const dt = realDt * timeScale
   time += dt
@@ -9331,7 +9388,7 @@ function frame(now: number): void {
   // (The REPLAY buttons — beside pause, on the results — only where a replay can be shown.)
   { const c = !replayOn && replayCan(); if (c !== canRep) { canRep = c; document.body.classList.toggle('canreplay', c); ($('#b-replay') as HTMLElement).hidden = !c } }
   if (replayOn) {
-    const sp = race.racers[rp.sub]?.p ?? player
+    const sp = rbufPs[rp.sub] ?? player
     rcam.update(realDt, camera, sp.pos, sp.vel, rbuf.pos(rp.sub, Math.min(rp.end, rp.s + 24), tmp3), groundH, losClear)
     if (rp.s >= rp.end) { rp.endT += realDt; if (rp.endT > 1) endInstantReplay() }
   }
@@ -11100,7 +11157,7 @@ addEventListener('keydown', (e) => {
     if (what) { e.preventDefault(); replayDo(what) }
     return
   }
-  if (e.code === 'KeyT' && !e.repeat && mode === 'race' && (overlay || !paused) && replayCan()) { instantReplay(); return }
+  if (e.code === 'KeyT' && !e.repeat && (mode === 'race' || mode === 'free' || mode === 'hunt') && (overlay || !paused) && replayCan()) { instantReplay(); return }
   // (A pilot's dare: Y to race, N to let it go; N in a dash gives it up.)
   if (dare.slot && !paused) { if (e.code === 'KeyY') { dareTake(); return } if (e.code === 'KeyN') { if (dare.slot.pilot) dare.cool.set(dare.slot.pilot.id, performance.now() + 300000); dareOff(); return } }
   if (dash.slot && e.code === 'KeyN' && !paused) { dashEnd(false); return }

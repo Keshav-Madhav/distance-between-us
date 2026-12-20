@@ -391,6 +391,22 @@ export class WorldEvents {
   }
   /** A party member's strike for them, here too (it can hurt you if you're by them). */
   remoteStrike(x: number, z: number, c: EventCtx): void { if (this.kind === 'lightning') this.strike(x, z, c) }
+  /** The instant replay (src/main.ts): while set, nothing of the event's own is set off — no strike, bomb or meteor — and a
+   *  sandstorm's front stands where the replay puts it; the recorded ones come back through replaySpawn. */
+  replay = false
+  /** Each strike (1), lava bomb (2) and meteor (3) as it's set off, for the replay's record. */
+  onSpawn: ((k: number, d: number[]) => void) | null = null
+  /** A recorded strike, bomb or meteor set off again (the replay). */
+  replaySpawn(k: number, d: number[], c: EventCtx): void {
+    if (k === 1 && this.kind === 'lightning') this.strike(d[0], d[1], c)
+    else if (k === 2 && this.kind === 'eruption') this.bombs.push({ p: new THREE.Vector3(d[0], d[1], d[2]), v: new THREE.Vector3(d[3], d[4], d[5]), acc: 0, pts: new Float32Array(10 * 3), n: 0, sample: 0 })
+    else if (k === 3 && this.kind === 'meteors' && d.length >= 12) {
+      const cols: [number, number, number][] = NIGHT_SKY ? [[2.6, 4.6, 2.2], [4.6, 2.8, 1.2], [3.6, 3.8, 4.8]] : [[5.4, 3.2, 1.5]]
+      this.meteors.push({ pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head: new THREE.Vector3(d[0], d[1], d[2]), v: new THREE.Vector3(d[3], d[4], d[5]), hit: d[10] > 0.5, dead: -1, burn: d[6], sample: 0, big: d[7] > 0.5, frag: d[11] > 0.5, col: cols[Math.min(cols.length - 1, d[8] | 0)], seed: d[9] })
+    }
+  }
+  /** The replay from its start: what's in the air or going off now cleared (its own come again from the record). */
+  clearTransient(): void { this.meteors.length = 0; this.blasts.length = 0; this.bolts.length = 0; this.bombs.length = 0 }
   /** Tests: a meteor that will land at (x, z), from ~7 km up along the shower's radiant. */
   testMeteor(x: number, z: number, big: boolean, c: EventCtx): void {
     if (this.kind !== 'meteors') return
@@ -643,7 +659,7 @@ export class WorldEvents {
   // ── each kind ──
   private sandstorm(dt: number, fade: number, c: EventCtx): void {
     // The front advances (130 m/s) — toward where you were when it rose; its foot follows the ground along its length.
-    this.x += this.wallDir.x * 130 * dt; this.z += this.wallDir.y * 130 * dt
+    if (!this.replay) { this.x += this.wallDir.x * 130 * dt; this.z += this.wallDir.y * 130 * dt }
     const L = 60000, px = -this.wallDir.y, pz = this.wallDir.x, t = this.puffT
     // The ground behind its front darkened (its shadow sweeping on with it); inside it, everything goes to dust.
     const gy0 = c.ground(this.x, this.z)
@@ -767,7 +783,7 @@ export class WorldEvents {
     // lines — the critic.)
     const night = NIGHT_SKY
     this.spawnT -= dt
-    if (this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < (this.lite ? 28 : 46)) {
+    if (!this.replay && this.spawnT <= 0 && this.age < LEN - 8 && this.meteors.length < (this.lite ? 28 : 46)) {
       // (LOW: ~60% as many.)
       this.spawnT = (0.35 + Math.random() * 0.6) * (this.lite ? 1.6 : 1)
       const R = Math.random, tmx = c.cam.x - this.x, tmz = c.cam.z - this.z, tl = Math.hypot(tmx, tmz) || 1
@@ -788,6 +804,7 @@ export class WorldEvents {
       // (None to come down in its last half-minute: a fireball still rising when it ended was cut off — the code critic.)
       const ci = Math.floor(R() * cols.length), mt: Meteor = { pts: new Float32Array(TRAIL * 3), ages: new Float32Array(TRAIL), n: 0, head: new THREE.Vector3(tx - v.x * T, y0, tz - v.z * T), v, hit: this.age < LEN - 35 && (big ? R() < 0.6 : R() < (nearK ? 0.36 : 0.15)), dead: -1, burn: gy + 900 + R() * 2200, sample: 0, big, frag: false, col: cols[ci], seed: R() * 6.283 }
       this.meteors.push(mt)
+      this.onSpawn?.(3, [mt.head.x, mt.head.y, mt.head.z, v.x, v.y, v.z, mt.burn, big ? 1 : 0, ci, mt.seed, mt.hit ? 1 : 0, 0])
       // (One that will come down: in a party the others see it fall and land too.)
       if (mt.hit) c.share?.('meteor', [mt.head.x, mt.head.y, mt.head.z, v.x, v.y, v.z, mt.burn, big ? 1 : 0, ci, mt.seed])
     }
@@ -1088,7 +1105,7 @@ export class WorldEvents {
     while (this.age >= this.nextS) {
       const n = this.sN, a = sched(this.index, 1, n, 1) * 6.283, r = Math.sqrt(sched(this.index, 1, n, 2)) * 3800
       this.nextS += strikeGap(this.index, ++this.sN)
-      if (fade > 0.5) this.strike(this.x + Math.cos(a) * r, this.z + Math.sin(a) * r, c)
+      if (fade > 0.5 && !this.replay) this.strike(this.x + Math.cos(a) * r, this.z + Math.sin(a) * r, c)
     }
     // And now and then one comes for you, if you're under it — yours (in a party the others see it land by you).
     // (Mostly ahead of you, in view, 0.4–2 km off; a third right by you. The storm's own land anywhere in it, and a bolt
@@ -1099,7 +1116,7 @@ export class WorldEvents {
     if (under && !this.wasUnder) this.mineT = Math.min(this.mineT, 0.8 + Math.random() * 0.7)
     this.wasUnder = under
     this.mineT -= dt
-    if (this.mineT <= 0 && fade > 0.5) {
+    if (this.mineT <= 0 && fade > 0.5 && !this.replay) {
       this.mineT = 1.6 + Math.random() * 2.6
       if (under) {
         let x: number, z: number
@@ -1138,6 +1155,7 @@ export class WorldEvents {
     }
   }
   private strike(x: number, z: number, c: EventCtx): void {
+    if (!this.replay) this.onSpawn?.(1, [x, z])
     if (this.bolts.length >= 4) this.bolts.shift()
     const gy = c.ground(x, z), top = this.cloudBase
     const pts = new Float32Array(19 * 3), fork = new Float32Array(7 * 3)
@@ -1300,10 +1318,10 @@ export class WorldEvents {
     while (this.age >= this.nextB) {
       const n = this.bN, t0 = this.nextB, a = sched(this.index, 2, n, 1) * 6.283, sp = 300 + sched(this.index, 2, n, 2) * 500
       this.nextB += bombGap(this.index, ++this.bN)
-      if (fade <= 0.3) continue
+      if (fade <= 0.3 || this.replay) continue
       const b: LavaBomb = { p: new THREE.Vector3(this.x, gy + 150, this.z), v: new THREE.Vector3(Math.cos(a) * sp * 0.5, sp, Math.sin(a) * sp * 0.5), acc: 0, pts: new Float32Array(10 * 3), n: 0, sample: 0 }
       const late = this.age - t0; b.p.addScaledVector(b.v, late); b.p.y -= 30 * late * late; b.v.y -= 60 * late
-      this.bombs.push(b)
+      this.bombs.push(b); this.onSpawn?.(2, [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z])
     }
     for (let k = this.bombs.length - 1; k >= 0; k--) {
       const b = this.bombs[k]

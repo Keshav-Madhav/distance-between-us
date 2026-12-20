@@ -232,6 +232,19 @@ export class Combat {
     this.paused = false
   }
 
+  /** The instant replay (src/main.ts, HUNT): everything drawn — drones, missiles, shots — 9 floats each, into `o` from `k`. */
+  get blobSize(): number { return (this.drones.length + this.missiles.length + this.shots.length) * 9 }
+  capture(o: Float32Array, k: number): void {
+    for (const d of this.drones) { o[k] = d.alive ? 1 : 0; o[k + 1] = d.wreck ? 1 : 0; o[k + 2] = d.pos.x; o[k + 3] = d.pos.y; o[k + 4] = d.pos.z; o[k + 5] = d.vel.x; o[k + 6] = d.vel.y; o[k + 7] = d.vel.z; o[k + 8] = d.bank; k += 9 }
+    for (const m of this.missiles) { o[k] = m.on ? 1 : 0; o[k + 1] = m.age; o[k + 2] = m.pos.x; o[k + 3] = m.pos.y; o[k + 4] = m.pos.z; o[k + 5] = m.vel.x; o[k + 6] = m.vel.y; o[k + 7] = m.vel.z; o[k + 8] = m.ph; k += 9 }
+    for (const q of this.shots) { o[k] = q.on ? 1 : 0; o[k + 1] = q.life; o[k + 2] = q.pos.x; o[k + 3] = q.pos.y; o[k + 4] = q.pos.z; o[k + 5] = q.vel.x; o[k + 6] = q.vel.y; o[k + 7] = q.vel.z; o[k + 8] = q.orb ? 1 : 0; k += 9 }
+  }
+  /** Back from a capture (drawn where it was; nothing simulated). */
+  restore(o: ArrayLike<number>, k: number): void {
+    for (const d of this.drones) { d.alive = o[k] > 0.5; d.wreck = o[k + 1] > 0.5; d.pos.set(o[k + 2], o[k + 3], o[k + 4]); d.prev.copy(d.pos); d.vel.set(o[k + 5], o[k + 6], o[k + 7]); d.bank = o[k + 8]; k += 9 }
+    for (const m of this.missiles) { m.on = o[k] > 0.5; m.age = o[k + 1]; m.pos.set(o[k + 2], o[k + 3], o[k + 4]); m.prev.copy(m.pos); m.vel.set(o[k + 5], o[k + 6], o[k + 7]); m.ph = o[k + 8]; k += 9 }
+    for (const q of this.shots) { q.on = o[k] > 0.5; q.life = o[k + 1]; q.pos.set(o[k + 2], o[k + 3], o[k + 4]); q.prev.copy(q.pos); q.vel.set(o[k + 5], o[k + 6], o[k + 7]); q.orb = o[k + 8] > 0.5; k += 9 }
+  }
   shift(dx: number, dz: number): void {
     for (const d of this.drones) { d.pos.x += dx; d.pos.z += dz; d.prev.x += dx; d.prev.z += dz }
     for (const m of this.missiles) { m.pos.x += dx; m.pos.z += dz; m.prev.x += dx; m.prev.z += dz }

@@ -198,6 +198,8 @@
   @keyframes lbBot { from { transform: translateY(100%); } }
   @media (prefers-reduced-motion: reduce) { #replaytop, #replaybar { animation: none; } }
   #replaytop.hide, #replaybar.hide { display: none; }
+  /* (The flight HUD — its pitch ladder and marks — showed through a FREE ROAM replay in the air.) */
+  body.replay #fhud, body.replay #craftlives, body.replay #hhud { display: none !important; }
   /* The tag: hot fill, dark ink (your row in the standings); red while it records. */
   #replaytop .bug { padding: 4px 9px 3px 10px; background: var(--hot); color: var(--you-ink); font-size: 11px; font-weight: 700; letter-spacing: 0.3em; border-radius: var(--r); }
   #replaytop .bug.rec { background: var(--red); color: #fff; animation: recBlink 1s steps(2) infinite; }

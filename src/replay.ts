@@ -10,12 +10,14 @@ import type { Player } from './player'
 export const REPLAY_SECS = 12
 const STEP = 1 / 60
 /** Floats a racer a step. */
-const F = 24
+const F = 29
 // 0–2 pos · 3 heading · 4 bank · 5 pitch · 6–8 crashRot · 9 flags · 10 speed · 11 boost · 12 throttle · 13 crashT ·
-// 14 crashSev · 15 hull · 16–18 vel · 19 drift · 20 ghost · 21 wake · 22 brake · 23 spare
+// 14 crashSev · 15 hull · 16–18 vel · 19 drift · 20 ghost · 21 wake · 22 brake · 23 spare · 24–27 the flight's attitude
+// (FREE ROAM in the air: the craft is posed by it, not by heading/bank/pitch) · 28 flying (1) or not
 const FL_CRASH = 1, FL_DEAD = 2, FL_BURN = 4, FL_DRIFT = 8, FL_AIR = 16
 
-export interface ReplayEvent { step: number; ri: number; kind: 'crash' | 'bounce'; a: number[] }
+/** `wx`: a weather event's strike / bomb / meteor set off (a[0] its kind, the rest its data — src/events.ts onSpawn). */
+export interface ReplayEvent { step: number; ri: number; kind: 'crash' | 'bounce' | 'wx'; a: number[] }
 
 export class ReplayBuffer {
   readonly len = Math.round(REPLAY_SECS / STEP)
@@ -27,13 +29,23 @@ export class ReplayBuffer {
   stepNo = 0
   events: ReplayEvent[] = []
 
-  reset(racers: number): void {
-    this.n = racers
+  /** Per step: where the weather event's centre stands (FREE ROAM — a sandstorm's front moves). */
+  private ext = new Float32Array(0)
+  /** Per step: a mode's own state, `B` floats (HUNT: everything combat draws — src/combat.ts capture). */
+  private bl = new Float32Array(0)
+  private B = 0
+  reset(racers: number, blob = 0): void {
+    this.n = racers; this.B = blob
+    if (this.bl.length !== this.len * blob) this.bl = new Float32Array(this.len * blob)
     if (this.data.length !== this.len * racers * F) this.data = new Float32Array(this.len * racers * F)
+    if (this.ext.length !== this.len * 2) this.ext = new Float32Array(this.len * 2)
     this.head = 0; this.count = 0; this.stepNo = 0; this.events.length = 0
   }
-  record(ps: readonly Player[]): void {
+  /** `fly(i)`: racer i's flight attitude when it's flying (FREE ROAM in the air), else null. `ev`: the event's centre. */
+  record(ps: readonly Player[], fly?: (i: number) => THREE.Quaternion | null, evX = 0, evZ = 0, blob?: (o: Float32Array, k: number) => void): void {
     if (ps.length !== this.n) return
+    this.ext[this.head * 2] = evX; this.ext[this.head * 2 + 1] = evZ
+    if (this.B && blob) blob(this.bl, this.head * this.B)
     const d = this.data, base = this.head * this.n * F
     for (let i = 0; i < this.n; i++) {
       const p = ps[i], o = base + i * F
@@ -45,6 +57,8 @@ export class ReplayBuffer {
       d[o + 13] = p.crashT; d[o + 14] = p.crashSev; d[o + 15] = p.hull
       d[o + 16] = p.vel.x; d[o + 17] = p.vel.y; d[o + 18] = p.vel.z
       d[o + 19] = p.drift; d[o + 20] = p.ghost; d[o + 21] = p.wake; d[o + 22] = p.brake
+      const q = fly?.(i)
+      if (q) { d[o + 24] = q.x; d[o + 25] = q.y; d[o + 26] = q.z; d[o + 27] = q.w; d[o + 28] = 1 } else d[o + 28] = 0
     }
     this.head = (this.head + 1) % this.len
     this.count = Math.min(this.count + 1, this.len)
@@ -65,7 +79,26 @@ export class ReplayBuffer {
     const s0 = Math.floor(s), f = s - s0, a = this.slot(s0) * this.n * F + ri * F, b = this.slot(s0 + 1) * this.n * F + ri * F, d = this.data
     return out.set(d[a] + (d[b] - d[a]) * f, d[a + 1] + (d[b + 1] - d[a + 1]) * f, d[a + 2] + (d[b + 2] - d[a + 2]) * f)
   }
-  apply(ri: number, s: number, p: Player): void {
+  /** The weather event's centre at step `s` into `out` (x, z). */
+  evAt(s: number, out: { x: number; z: number }): void {
+    const s0 = Math.floor(s), f = s - s0, a = this.slot(s0) * 2, b = this.slot(s0 + 1) * 2
+    out.x = this.ext[a] + (this.ext[b] - this.ext[a]) * f; out.z = this.ext[a + 1] + (this.ext[b + 1] - this.ext[a + 1]) * f
+  }
+  /** The mode's own state at step `s` (the nearest held): `fn` reads it from `o` at `k`. */
+  blobAt(s: number, fn: (o: Float32Array, k: number) => void): void { if (this.B) fn(this.bl, this.slot(Math.round(s)) * this.B) }
+  /** The world moved under everything (FREE ROAM's rebase): every place held moves with it (`blobShift`: the mode's). */
+  shift(dx: number, dz: number, blobShift?: (o: Float32Array, k: number, n: number, dx: number, dz: number) => void): void {
+    if (this.B && blobShift) for (let k = 0; k < this.len; k++) blobShift(this.bl, k * this.B, this.B, dx, dz)
+    const d = this.data
+    for (let k = 0; k < this.len * this.n; k++) { d[k * F] += dx; d[k * F + 2] += dz }
+    for (let k = 0; k < this.len; k++) { this.ext[k * 2] += dx; this.ext[k * 2 + 1] += dz }
+    for (const e of this.events) {
+      if (e.kind === 'crash') { e.a[2] += dx; e.a[4] += dz }
+      else if (e.kind === 'wx') { if (e.a[0] === 1) { e.a[1] += dx; e.a[2] += dz } else { e.a[1] += dx; e.a[3] += dz } }
+    }
+  }
+  /** Racer `ri`'s whole visual state at step `s`; flying, its attitude into `q` (returns whether it was flying). */
+  apply(ri: number, s: number, p: Player, q?: THREE.Quaternion): boolean {
     const s0 = Math.floor(s), f = s - s0, d = this.data
     const a = this.slot(s0) * this.n * F + ri * F, b = this.slot(s0 + 1) * this.n * F + ri * F
     const L = (k: number) => d[a + k] + (d[b + k] - d[a + k]) * f
@@ -83,7 +116,15 @@ export class ReplayBuffer {
     p.vel.set(L(16), L(17), L(18)); p.drift = L(19); p.ghost = L(20); p.wake = L(21); p.brake = L(22)
     p.fwd.set(Math.sin(p.heading), 0, Math.cos(p.heading))
     p.right.set(-Math.cos(p.heading), 0, Math.sin(p.heading))
+    const fa = d[a + 28] > 0.5, fb = d[b + 28] > 0.5
+    if (q && (fa || fb)) {
+      const qa = this.qa.set(d[a + 24], d[a + 25], d[a + 26], d[a + 27]), qb = this.qb.set(d[b + 24], d[b + 25], d[b + 26], d[b + 27])
+      if (fa && fb) q.slerpQuaternions(qa, qb, f); else q.copy(fa ? qa : qb)
+    }
+    return f < 0.5 ? fa : fb
   }
+  private qa = new THREE.Quaternion()
+  private qb = new THREE.Quaternion()
 }
 
 /** The replay's cameras. Each holds a shot a few seconds; C picks the next.
@@ -181,7 +222,10 @@ export class ReplayCam {
       // The offset from the ship eases — never the place in the world (that trailed hundreds of metres at Mach 5).
       const k = this.fresh ? 1 : 1 - Math.exp(-dt * 5)
       this.off.lerp(this.tOff, k); this.lookOff.lerp(this.tLook, k)
-      cam.position.copy(subj).add(this.off)
+      // (Pulled in to the ship where the land comes between them: hugging a canyon wall, the chase sat inside the rock.)
+      let kt = 1
+      for (let i = 1; i <= 6; i++) { const u = i / 6, x = subj.x + this.off.x * u, z = subj.z + this.off.z * u; if (subj.y + this.off.y * u < ground(x, z) + 1) { kt = Math.max(0.2, (i - 1) / 6); break } }
+      cam.position.copy(subj).addScaledVector(this.off, kt)
       // (A little shake by speed: alongside at Mach 5 read as parked — the art critic.)
       if (this.kind !== 'drone') { const sk = 0.06 * Math.min(1, sp / 1200), tt = performance.now() * 0.001; cam.position.x += Math.sin(tt * 37.1) * sk; cam.position.y += Math.sin(tt * 43.7 + 1.3) * sk; cam.position.z += Math.sin(tt * 31.3 + 2.1) * sk }
       cam.position.y = Math.max(cam.position.y, ground(cam.position.x, cam.position.z) + 1.2)

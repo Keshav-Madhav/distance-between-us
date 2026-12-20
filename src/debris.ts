@@ -23,6 +23,7 @@ const _e = new THREE.Euler()
 const _m = new THREE.Matrix4()
 const _c = new THREE.Color()
 const _s = new THREE.Vector3()
+const _char = new THREE.Color(0x261a13)
 
 export class Debris {
   readonly mesh: THREE.InstancedMesh
@@ -31,12 +32,19 @@ export class Debris {
   onSmoke: ((x: number, y: number, z: number, vx: number, vz: number) => void) | null = null
 
   constructor(env: THREE.Texture) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.4, envMap: env, flatShading: true })
+    // (Rougher, less of a mirror, and the pieces crumpled, thick and scorched: thin flat plates in clean paint, glinting,
+    //  read as "dozens of flat white, orange and black cards, like confetti" — the art critic, the replay, 2026-12-17.)
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.22, envMap: env, flatShading: true })
     patchStandard(mat)
-    // A bent plate: a box with one end folded — reads as torn panel at any size.
-    const g = new THREE.BoxGeometry(1, 0.12, 1, 2, 1, 2)
+    // A crumpled, torn chunk of hull: a thick plate, one end folded, every vertex knocked about (the same for each — one
+    // geometry — but tumbling and scaled differently it never reads twice).
+    const g = new THREE.BoxGeometry(1, 0.34, 1, 3, 1, 3)
     const pos = g.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < pos.count; i++) if (pos.getX(i) > 0.2) pos.setY(i, pos.getY(i) + (pos.getX(i) - 0.2) * 0.6)
+    const h = (i: number, k: number): number => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v) - 0.5 }
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), key = Math.round(x * 6) * 31 + Math.round(z * 6) * 7 + (y > 0 ? 3 : 0)
+      pos.setXYZ(i, x + h(key, 1) * 0.22, y + (x > 0.15 ? (x - 0.15) * 0.7 : 0) + h(key, 2) * 0.2, z + h(key, 3) * 0.22)
+    }
     g.computeVertexNormals()
     this.mesh = new THREE.InstancedMesh(g, mat, N)
     this.mesh.frustumCulled = false
@@ -51,6 +59,8 @@ export class Debris {
   /** Throw n pieces from (x, y, z) carried by (vx, vy, vz), in the craft's paint colours. */
   burst(x: number, y: number, z: number, vx: number, vy: number, vz: number, n: number, spread: number, body: number, trim: number): void {
     const R = Math.random
+    // (Fewer and bigger: a cloud of small ones read as confetti.)
+    n = Math.ceil(n * 0.6)
     for (let k = 0; k < n; k++) {
       let i = this.pieces.findIndex((p) => !p.on)
       if (i < 0) i = Math.floor(R() * N)
@@ -62,9 +72,10 @@ export class Debris {
       p.v.set(vx * (0.55 + R() * 0.35) + (R() - 0.5) * spread, vy + 10 + R() * spread * 0.6, vz * (0.55 + R() * 0.35) + (R() - 0.5) * spread)
       p.q.setFromEuler(_e.set(R() * 6, R() * 6, R() * 6))
       p.w.set((R() - 0.5) * 30, (R() - 0.5) * 30, (R() - 0.5) * 30)
-      const big = R() < 0.25
-      p.s.set(big ? 1.6 + R() * 1.6 : 0.4 + R() * 0.8, 1 + R(), big ? 1 + R() * 1.4 : 0.3 + R() * 0.7)
-      p.col.set(R() < 0.55 ? body : R() < 0.5 ? 0x16181c : trim)
+      const big = R() < 0.32
+      p.s.set(big ? 1.6 + R() * 1.6 : 0.5 + R() * 0.8, 0.8 + R() * 0.7, big ? 1 + R() * 1.4 : 0.4 + R() * 0.7)
+      // Scorched: its paint mixed toward char, some burnt nearly black.
+      p.col.set(R() < 0.55 ? body : R() < 0.5 ? 0x16181c : trim).lerp(_char, R() < 0.3 ? 0.75 + R() * 0.2 : 0.25 + R() * 0.35)
     }
   }
 
