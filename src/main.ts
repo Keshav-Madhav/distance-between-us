@@ -11348,7 +11348,15 @@ bootMark('textures')
 {
   // The scene and the space layer are drawn into the post chain's target (half float), not the screen.
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType })
+  // (The weather events', the wake's and the event rain's meshes shown for it: hidden, they weren't compiled here, and
+  //  the warm at 3 s compiled their ~10 programs then — in a world raced straight after its boot (NEXT COURSE, or a quick
+  //  start), mid-race: THUNDERHEAD froze 1.75 s, the wake's first draw waiting behind them. Now they link with the boot.)
+  const fxVis: [THREE.Object3D, boolean][] = []
+  for (const g of [wevents.group, wakeFx.group]) g.traverse((o) => { fxVis.push([o, o.visible]); o.visible = true })
+  if (evRain) { fxVis.push([evRain.mesh, evRain.mesh.visible]); evRain.mesh.visible = true }
   await compileAll(scene, rt, 'c-scene')
+  for (const [o, v] of fxVis) o.visible = v
+  fxWarmed = true
   bootMark('c-scene')
   await compileAll(space.scene, rt)
   // (ORBIT: the pass's other variants too — without the moons, and the jump's — or each compiled the first time it drew.)
@@ -12130,6 +12138,8 @@ const g = {
   /** Tests: the instant replay (T), its state, its clip (S). */
   replay: () => instantReplay(), replayEnd: () => endInstantReplay(), replaySave: () => replaySave(),
   replayShot: (k: string) => { rcam.auto = false; rcam.cut(k as Parameters<typeof rcam.cut>[0]) },
+  /** Tests: the scene (which objects use a program that linked late — scratchpad progprobe). */
+  sceneRef: () => scene,
   replayAt: (u: number) => replaySeek(rp.start + u * (rp.end - rp.start)),
   /** Tests: the wake's uniforms (src/scatter.ts). */
   wakeU: WAKE_U, set wakeHold(v: boolean) { wakeHold = v },
