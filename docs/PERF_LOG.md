@@ -926,3 +926,11 @@ All on SwiftShader LOW 960×540 (the weak-GPU stand-in), frozen frames, things t
   stall seen once before does not reproduce. ORBIT's START alone: one 83 ms frame, no program links. Left: the remaining
   stalls are the known cost of a world booting behind the one flown (already sliced).
 - All 34 other courses: no program links in a race's first 5 s (scratchpad progprobe).
+- Hitch probes (tools/stutter.mjs, 30 s, LOW 1920×1080) on ejecta, cloudforest, lostcity, neon, giants, mistriver: no
+  mid-race program links; the race's first frame 70–180 ms is the minimap's first draw (in play it lands on the grid's
+  first frame — the minimap is on from the grid); one-off 277/309 ms render stalls on lostcity/mistriver at 0.7 s did not
+  reproduce in 4 reruns (max 77–93 ms).
+- Garbage (V8 heap sampling, CDP, scratchpad allocprof): CLOUD FOREST 41 MB/s, 16 MB/s in the array iterator's next() —
+  the course height functions' array destructuring (for (const [a, L, ph] of …)) on every ground read. Indexed: 41 → 22
+  MB/s; heights bit-identical, determinism identical. Left: 7–8 MB/s self-allocated in frame() on the jungle/forest worlds
+  (closures and boxed numbers; at a real 120 fps a ~1 ms scavenge every few seconds).
