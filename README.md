@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://distance-between-us.keshav-madhav.com"><img src="docs/readme/play.png" width="400" alt="Play free, in your browser, nothing to install"></a></p>
 
-https://github.com/user-attachments/assets/88be3dab-0a17-46f3-a0e1-52aee51fa2ec
+https://github.com/user-attachments/assets/16475d75-f7a2-4b97-b3a0-aeeff7821509
 
 <p align="center"><a href="https://distance-between-us.keshav-madhav.com">distance-between-us.keshav-madhav.com</a> · best on a computer, with a keyboard or a gamepad</p>
 
