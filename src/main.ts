@@ -3954,6 +3954,13 @@ function dmgFrom(vel: THREE.Vector3): void {
   dmgT = 0.6
 }
 let directorOn = true
+/** Trailer capture (tools/trailer): a rig that sets the camera each frame after the game's own camera, before
+ *  culling, shadows, the street mirror and the render read it. (camera, real dt, the craft's drawn position, its flight attitude.) */
+let capCamFn: ((c: THREE.PerspectiveCamera, dt: number, at: THREE.Vector3, q: THREE.Quaternion) => void) | null = null
+/** Trailer capture: last word on the post uniforms (speed blur, streaks…) before the frame's passes. */
+let capDrawFn: (() => void) | null = null
+/** Trailer capture: nothing drawn into the 3D canvas over the picture (the rear-view mirror, the minimap). */
+let capClean = false
 /** Instanced pools that are often empty (HUNT's darts, rounds and missiles in a race; the wreckage between
  *  crashes): hidden while empty. three.js skips an empty instanced draw only after binding its program,
  *  uniforms and buffers — commands for the GPU process every frame, for nothing (9 in a race, 2026-11-29).
@@ -9450,6 +9457,7 @@ function frame(now: number): void {
     if (rp.s >= rp.end) { rp.endT += realDt; if (rp.endT > 1) endInstantReplay() }
   }
   if (photo.on && photo.tReal >= 0.35) photoCam()
+  if (capCamFn) { capCamFn(camera, realDt, renderPos, flightQ); camera.updateMatrixWorld() }
   shock.group.visible = !photo.on
   // (LAST TRAIN: its horn as it pulls out, in the intro's first shot.)
   // (By the intro's own clock: a restart's shorter grid starts the train later on, past any window on its.)
@@ -9801,7 +9809,7 @@ function frame(now: number): void {
     // (Not on LOW: on a weak GPU — SwiftShader — the mirror's frames cost 18% more; the bar, the veil and the rumble
     //  still tell you.)
     // (From the count: the snow has broken away by then — at GO, before the intro, it showed an empty horizon.)
-    mirOn = mirForce || (!!avalCloud && tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide'))
+    mirOn = !capClean && (mirForce || (!!avalCloud && tier !== 'low' && Number.isFinite(gap) && gap < 6000 && overEl.classList.contains('hide') && pauseEl.classList.contains('hide')))
     // (LAST TRAIN: its headlights at your back from 2.5 km.)
     const nearK = Number.isFinite(gap) ? 1 - THREE.MathUtils.smoothstep(gap, 150, course.def.chase ? 2500 : 1400) : 0
     // (Buried: the whiteout held until the results — it lifted after 0.3 s onto a sunny view of the smoking wreck.)
@@ -10208,6 +10216,7 @@ function frame(now: number): void {
   // landing together made every second frame the heavy one.)
   pm('uniforms+sound')
   // (Space first — it can move the star's light and the space layer — then every world matrix once, for every pass.)
+  if (capDrawFn) capDrawFn()
   updateSpace(realDt)
   hideEmptyPools()
   scene.updateMatrixWorld()
@@ -11020,6 +11029,7 @@ function blitMirror(el: HTMLElement): void {
 const overEl = $('#over'), pauseEl = $('#pause')
 /** The real top-down render under the map overlay: an orthographic camera straight down. */
 function renderMap(): void {
+  if (capClean) return
   // (Not behind the results: it is drawn into the 3D canvas, so CSS cannot hide it.)
   // (Nor while watching a party race from outside it: centred on your own parked craft, it showed nowhere.)
   // (Nor through a big wreck's wide shot: bigWreckCam.)
@@ -12351,6 +12361,11 @@ const g = {
   rings, darts, cannon, missiles, rounds, raceLine,
   autoFire: (on: boolean) => { autoFire = on },
   director: (on: boolean) => { directorOn = on },
+  capCam: (fn: typeof capCamFn) => { capCamFn = fn },
+  capDraw: (fn: typeof capDrawFn) => { capDrawFn = fn },
+  capClean: (v: boolean) => { capClean = v },
+  vis: (p: Player) => visuals.get(p),
+  gh: (x: number, z: number) => groundH(x, z),
   setMach: (m: number) => { player.speed = m * MACH },
   skipCountdown: () => { race.countdown = 0.01 },
   /** Tests: stop the simulation (no pause UI) and draw single frames on demand, for exact A/B diffs. */
