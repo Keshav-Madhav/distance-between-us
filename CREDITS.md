@@ -11,6 +11,10 @@
 - "Drive", "Empty Stretch" (the menu) — Zane Little Music
 - "Hyperflight Racing" — cynicmusic
 
+## Trailer music
+
+- "Breaking Rules" — Serat (album *Flow Sessions*), CC BY 4.0, from the Free Music Archive: https://freemusicarchive.org/music/serat/flow-sessions/breaking-rules/
+
 ## Sound effects (OpenGameArt.org)
 
 - Jet engine take-off (the engine roar, looped) — dklon, CC-BY 3.0
