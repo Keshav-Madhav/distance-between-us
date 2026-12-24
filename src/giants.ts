@@ -493,12 +493,15 @@ export class Shafts {
         varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying float vAx;
         void main() {
           vec3 V = normalize(cameraPosition - vW);
-          // A soft core from any side (its faces seen face-on, its rim thin).
-          float a = pow(abs(dot(normalize(vN), V)), 1.5) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.7, 1.0, vUv.y));
+          // A soft core from any side (its faces seen face-on, its rim gone to nothing).
+          // (Rim at pow 1.5, a beam passed within a few widths read as a solid tan plank with a hard edge across half the
+          //  sky — the trailer's cold viewer: "the worst frame". pow 3 keeps the core and loses the edge; the near fade
+          //  now runs out to 7 widths: within that a beam fills the sky as a slab, beyond it reads as a shaft.)
+          float a = pow(abs(dot(normalize(vN), V)), 3.0) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
           a *= 0.8 + 0.2 * sin(vUv.y * 9.0 + uTime * 0.4 + vW.x * 0.01);
           float far = length(vW - cameraPosition);
-          a *= smoothstep(0.5, 2.0, vAx) * smoothstep(30.0, 160.0, far) * exp(-far * 0.00018);
-          gl_FragColor = vec4(SUN_COL * vec3(1.0, 0.92, 0.72) * a * 0.14, 1.0);
+          a *= smoothstep(2.0, 7.0, vAx) * smoothstep(60.0, 320.0, far) * exp(-far * 0.00018);
+          gl_FragColor = vec4(SUN_COL * vec3(1.0, 0.92, 0.72) * a * 0.2, 1.0);
         }`,
     })
     this.mesh = new THREE.InstancedMesh(g, this.mat, Math.max(1, list.length))

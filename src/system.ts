@@ -1,4 +1,4 @@
-// ORBIT: the star system — a star and the five worlds as planets you can fly between and down to.
+// ORBIT: the star system — a star and the six worlds as planets you can fly between and down to.
 // One full-screen pass (it replaces the space pass's planet view while you are out here): every
 // planet raytraced with its own world's colours, clouds and atmosphere (src/space.ts LOOKS), the star,
 // the stars behind. Positions are in metres (doubles) on the CPU and handed to the shader relative to

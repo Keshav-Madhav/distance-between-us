@@ -1096,8 +1096,16 @@ const caveRoof = new THREE.ShaderMaterial({
       float facet = 0.55 + 0.45 * abs(dot(nrm, normalize(vec3(0.3, 0.8, 0.5))));
       float cell = n(vW.xz / 140.0) * 0.7 + n(vW.xz / 37.0) * 0.3; // (smooth blotches: hashed square cells read as a checkerboard)
       vec3 c = mix(vec3(0.02, 0.06, 0.14), vec3(0.06, 0.18, 0.34), cell) * facet;
-      float seam = smoothstep(0.008, 0.0, abs(n(vW.xz * 0.005 + 3.0) - 0.5)) * smoothstep(0.45, 0.75, n(vW.xz * 0.011 + 9.0));
-      c += vec3(0.35, 0.7, 1.2) * seam * 1.4;
+      // The ice's layers and a few cracks. (Glowing seams drawn as a hairline contour of round noise looped, wriggled and
+      //  shimmered as you flew under them: white squiggles that read as a broken texture to the trailer's cold viewer;
+      //  drawn soft and wide they became neon worms.) Glacier ice shows bands — the years it was laid down in —
+      //  gently bent; and now and then a thin crack, a pixel wide at any distance (fwidth), faint.
+      float band = sin(vW.z * 0.012 - vW.x * 0.0045 + 3.2 * n(vW.xz * 0.0021 + 5.0));
+      float layers = smoothstep(0.74, 1.0, band) * (0.6 + 0.4 * n(vW.xz * 0.009));
+      vec2 q = vec2(vW.x * 0.0024 + vW.z * 0.0010, vW.z * 0.0062 - vW.x * 0.0012);
+      float s1 = n(q + 3.0), w = fwidth(s1) * 0.9 + 0.0006;
+      float crack = (1.0 - smoothstep(0.0, w, abs(s1 - 0.5))) * smoothstep(0.66, 0.86, n(vW.xz * 0.0045 + 9.0));
+      c += vec3(0.04, 0.11, 0.22) * layers + vec3(0.3, 0.66, 1.15) * crack * 0.8;
       gl_FragColor = vec4(c * 2.0, 1.0);
     }`,
 })
@@ -2167,7 +2175,7 @@ let shipPick = (() => { try { return Math.min(MODELS.length - 1, Math.max(0, +(l
 const BODY_COLORS = [0xeef1f4, 0x1b1d24, 0x16324a, 0x8a1c22, 0xd9c3a0, 0x1f3a2a, 0x2a1d44, 0xc9a227, 0x6b7380]
 const TRIM_COLORS = [0xff5a14, 0xff3fa4, 0x29d3ff, 0x7dff3a, 0xffc21a, 0xa96bff, 0xff3b30, 0xf2f2f2, 0x3dffc5]
 const myPaint: Paint = (() => {
-  try { const v = JSON.parse(localStorage.getItem('dbu-paint') || 'null'); if (v && typeof v.body === 'number' && typeof v.trim === 'number') return { body: v.body, trim: v.trim, number: '07', livery: v.livery ?? 1, finish: v.finish ?? 0, flame: v.flame ?? 0 } } catch { /* fresh */ }
+  try { const v = JSON.parse(localStorage.getItem('dbu-paint') || 'null'); if (v && typeof v.body === 'number' && typeof v.trim === 'number') return { body: v.body, trim: v.trim, number: typeof v.number === 'string' && /^\d{2}$/.test(v.number) ? v.number : '07', livery: v.livery ?? 1, finish: v.finish ?? 0, flame: v.flame ?? 0 } } catch { /* fresh */ }
   return { body: 0xeef1f4, trim: 0xff5a14, number: '07', livery: 1, finish: 0, flame: 0 }
 })()
 const PAINTS: Paint[] = [
@@ -2187,7 +2195,7 @@ for (let i = PAINTS.length; i < race.racers.length; i++)
   PAINTS.push({ body: i % 2 ? 0x1c1e24 : 0xe6e8ec, trim: race.racers[i].color, number: String(40 + i * 3) })
 // The field in every style: each rival its own livery and finish.
 PAINTS.forEach((p, i) => { if (i > 0) { p.livery = (i * 3) % LIVERIES.length; p.finish = (i * 2) % FINISHES.length } })
-const savePaint = () => { party?.setMe({ paint: { ...myPaint } }); try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
+const savePaint = () => { party?.setMe({ paint: { ...myPaint } }); try { localStorage.setItem('dbu-paint', JSON.stringify({ body: myPaint.body, trim: myPaint.trim, number: myPaint.number, livery: myPaint.livery, finish: myPaint.finish, flame: myPaint.flame })) } catch { /* blocked */ } }
 /** A repair's flight home: from the wreck as last drawn (yours on the simulation's clock, a rival's on its own). */
 interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Quaternion; bodyQ: THREE.Quaternion }
 /** Every ship's trails: drawn on the GPU, two draws for all of them (src/trails.ts). */
@@ -4858,6 +4866,21 @@ function showCourse(): void {
     }
     list.forEach((c, i) => (box.children[i] as HTMLElement).classList.toggle('on', c === myPaint[key]))
   }
+  // Your race number (00–99): − / + or type two digits. (It was always 07: the saved number was never read.)
+  {
+    const box = $('#sw-num'), inp = $<HTMLInputElement>('#num-in')
+    const setNum = (n: number) => { myPaint.number = String(((n % 100) + 100) % 100).padStart(2, '0'); inp.value = myPaint.number; myCraft.setPaint(myPaint); savePaint() }
+    if (!box.dataset.wired) {
+      box.dataset.wired = '1'
+      box.querySelectorAll('button').forEach((b) => { b.onclick = () => setNum(+myPaint.number + +(b.dataset.d ?? 0)) })
+      inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 2) }
+      inp.onchange = () => { if (inp.value) setNum(+inp.value); else inp.value = myPaint.number }
+      // (Typed digits stay in the box: the game's keys listen on the window.)
+      inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') inp.blur() }
+      inp.onkeyup = (e) => e.stopPropagation()
+    }
+    if (document.activeElement !== inp) inp.value = myPaint.number
+  }
   // Livery, finish, exhaust: rows of small named buttons.
   for (const [id, names, key] of [['#sw-livery', LIVERIES, 'livery'], ['#sw-finish', FINISHES, 'finish'], ['#sw-flame', FLAMES, 'flame']] as const) {
     const box = $(id)
@@ -4883,7 +4906,7 @@ function showCourse(): void {
   } else if (menuMode === 'free' && IN_SYSTEM) {
     $('#title .free-only.huntinfo').innerHTML = '<b>HOW IT PLAYS</b><p>You start in orbit beside RED MESA. Every world is marked with its name and distance: point the nose at one and hold Shift to cruise — you slow down by yourself as you arrive.</p><p>Fly within 3,000 km of a world and you are there, coming down to its ground. Climb back out past 1,500 km to return here and pick another.</p><p>Far to go? Put a marker under the nose and press J: the jump drive spools up and throws you past light speed, out just short of it.</p>'
     $('#tp-name').textContent = 'ORBIT'
-    $('#tp-blurb').textContent = 'A star and its five worlds. Hold Shift to cruise between them; fly down to any one and you are there.'
+    $('#tp-blurb').textContent = 'A star and its six worlds. Hold Shift to cruise between them; fly down to any one and you are there.'
     const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
     $('#tp-stats').innerHTML = cell('5', 'Worlds') + cell('Shift', 'Cruise') + cell('3,000 km', 'Fly down below') + cell('1,500 km', 'Climb out above')
     $('#tp-info').textContent = ''

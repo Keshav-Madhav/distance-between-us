@@ -867,6 +867,10 @@
   #lockwarn b { position: relative; display: block; text-align: center; line-height: 22px; font-size: 12px; letter-spacing: 0.3em; color: #fff; }
   @keyframes lockblink { 50% { border-color: rgba(255,58,42,0.3); } }
   #title .paints .opts { gap: 4px; }
+  #title .paints .num { align-items: center; gap: 6px; flex-wrap: nowrap; }
+  #title .paints .num button { width: 30px; padding: 4px 0; font-size: 14px; line-height: 1; background: rgba(255,255,255,0.05); }
+  #title .paints .num input { width: 52px; padding: 4px 0; text-align: center; font: inherit; font-size: 15px; font-weight: 700; letter-spacing: 0.1em; color: #fff; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18); border-radius: 4px; outline: none; }
+  #title .paints .num input:focus { border-color: var(--hot); }
   #title .paints .opts button { padding: 5px 8px; font-size: 10px; letter-spacing: 0.12em; background: rgba(255,255,255,0.05); }
   #title .paints .opts button.on { border-color: var(--hot); background: rgba(255,106,26,0.25); }
   #title .paints { max-height: calc(100vh - 300px); overflow-y: auto; scrollbar-width: none; }
@@ -1333,7 +1337,7 @@
     <button id="ship-next" aria-label="next ship">▶</button>
     <button id="paint-btn" aria-expanded="false">PAINT</button>
   </div>
-  <aside class="paints" id="paint-drawer"><b>PAINT</b><div><small>Body</small><span id="sw-body"></span></div><div><small>Trim</small><span id="sw-trim"></span></div><div><small>Livery</small><span id="sw-livery" class="opts"></span></div><div><small>Finish</small><span id="sw-finish" class="opts"></span></div><div><small>Exhaust</small><span id="sw-flame" class="opts"></span></div></aside>
+  <aside class="paints" id="paint-drawer"><b>PAINT</b><div><small>Body</small><span id="sw-body"></span></div><div><small>Trim</small><span id="sw-trim"></span></div><div><small>Number</small><span id="sw-num" class="num"><button type="button" data-d="-1" aria-label="Number down">−</button><input id="num-in" type="text" inputmode="numeric" maxlength="2" autocomplete="off" spellcheck="false" aria-label="Race number"><button type="button" data-d="1" aria-label="Number up">+</button></span></div><div><small>Livery</small><span id="sw-livery" class="opts"></span></div><div><small>Finish</small><span id="sw-finish" class="opts"></span></div><div><small>Exhaust</small><span id="sw-flame" class="opts"></span></div></aside>
   <footer class="plan">
     <canvas id="track" class="race-only course-only" width="460" height="280"></canvas>
     <div class="info"><div class="ph"><b id="tp-name"></b><span id="tp-blurb"></span></div><div id="tp-stats"></div><div id="tp-info"></div></div>

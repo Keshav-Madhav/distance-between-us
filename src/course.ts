@@ -1010,7 +1010,7 @@ export const CLOUD_FOREST: CourseDef = {
 export const ORBIT: CourseDef = {
   id: 'orbit',
   name: 'THE SYSTEM',
-  blurb: 'A STAR AND ITS FIVE WORLDS · FLY DOWN TO ANY OF THEM',
+  blurb: 'A STAR AND ITS SIX WORLDS · FLY DOWN TO ANY OF THEM',
   km: 20,
   xAt: () => 0,
   gateEvery: 5000,

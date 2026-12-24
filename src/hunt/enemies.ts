@@ -102,22 +102,17 @@ export class Darts {
   onFire: ((p: THREE.Vector3) => void) | null = null
   constructor(n = 16) {
     for (let i = 0; i < n; i++) this.list.push(new Dart())
-    // A dart: a long nose, swept delta wings, twin fins, a hot engine.
-    const parts: THREE.BufferGeometry[] = []
-    const body = new THREE.ConeGeometry(1.1, 9, 6).rotateX(Math.PI / 2)
-    parts.push(body)
-    const wing = new THREE.BufferGeometry()
-    wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 2.5, 6.5, -0.2, -3.5, -6.5, -0.2, -3.5, 0, 0, 2.5, -6.5, -0.2, -3.5, 6.5, -0.2, -3.5], 3))
-    parts.push(wing)
-    for (const s of [-1, 1]) {
-      const fin = new THREE.BufferGeometry()
-      fin.setAttribute('position', new THREE.Float32BufferAttribute([s * 1.4, 0, -1.5, s * 2.2, 2.6, -4.2, s * 1.4, 0, -4.4, s * 1.4, 0, -1.5, s * 1.4, 0, -4.4, s * 2.2, 2.6, -4.2], 3))
-      parts.push(fin)
-    }
-    const geo = mergeAll(parts)
+    // A dart: a fighter — a shaped fuselage, a dark canopy, swept wings and canted fins with real thickness, a
+    // nozzle, and red running lights. (A cone, one flat delta and two fins in a red-tinted grey read as a flat red
+    // triangle — a placeholder — to the trailer's cold viewer.) Colours per vertex; the running lights glow (aGlow).
+    const geo = dartGeometry()
     geo.scale(DART.scale, DART.scale, DART.scale)
-    geo.computeVertexNormals()
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.4, metalness: 0.6, emissive: new THREE.Color(0.35, 0.03, 0.02), side: THREE.DoubleSide, flatShading: true })
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide, flatShading: true })
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow * 1.7;')
+    }
+    mat.customProgramCacheKey = () => 'hunt-dart-v2'
     this.mesh = new THREE.InstancedMesh(geo, mat, n)
     this.mesh.frustumCulled = false
     this.mesh.count = 0
@@ -381,14 +376,19 @@ export class Darts {
       const K = KINDS[d.kind]
       _m.compose(_a, _q, _s.set(K.scale, K.scale, K.scale))
       this.mesh.setMatrixAt(k, _m)
-      _c.copy(_a).addScaledVector(_b, -11 * DART.scale * K.scale)
-      // The glint grows with distance (about 5 px on screen far off): a red point you can find at 4 km.
-      const gs = Math.max(2.2, _c.distanceTo(cam) * 0.005)
+      // (On the nozzle: 11 units back it hung 14 m behind the new model's tail — an orange ball following the jet.)
+      _c.copy(_a).addScaledVector(_b, -6.2 * DART.scale * K.scale)
+      // The glint grows with distance (about 5 px on screen far off): a red point you can find at 4 km. Close by, a
+      // hot nozzle's size.
+      const dc = _c.distanceTo(cam), tn = Math.min(1, Math.max(0, (dc - 60) / 290)), gs = Math.max(0.9 + 1.3 * tn, dc * 0.005)
       _m.compose(_c, _q, _s.set(gs, gs, gs))
       this.glow.setMatrixAt(k, _m)
       // A charging lancer's nose blazes (the warning); a locking interceptor pulses.
       const flare = d.kind === 'lancer' && d.charge > 0 ? 1 + 3 * (d.charge / LANCE.charge) : d.kind === 'interceptor' && d.lockT > 0 ? 1.5 + Math.sin(d.lockT * 30) : 1
-      this._col.setRGB(K.glow[0] * flare, K.glow[1] * flare, K.glow[2] * flare)
+      // Close by, the glint dims to a hot nozzle: a point meant for 4 km, at 50 m its bloom washed the whole frame red
+      // (and hid the dart). Not a warning flare: that stays at full.
+      const near = flare > 1 ? 1 : 0.18 + 0.82 * tn * tn * (3 - 2 * tn)
+      this._col.setRGB(K.glow[0] * flare * near, K.glow[1] * flare * near, K.glow[2] * flare * near)
       this.glow.setColorAt(k, this._col)
       k++
     }
@@ -428,13 +428,55 @@ export class Darts {
  *  rotation: lerping two near-opposite vectors barely turned at all — a Dart just past you flew on
  *  for seconds before it began to come round. Dead astern it turns level, about the world's up. */
 /** Merge non-indexed position-only geometries. */
-function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const pos: number[] = []
-  for (const p of parts) {
-    const g = p.index ? p.toNonIndexed() : p
-    pos.push(...(g.attributes.position.array as Float32Array))
+/** The dart's model (before DART.scale; nose +z, up +y, span ±6.6, length ~10): position, color and aGlow (1 on the
+ *  running lights), non-indexed for flat shading. */
+function dartGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], glo: number[] = []
+  const add = (g: THREE.BufferGeometry, c: [number, number, number], glow = 0) => {
+    const gg = g.index ? g.toNonIndexed() : g, a = gg.attributes.position.array as ArrayLike<number>
+    for (let k = 0; k < a.length; k += 3) { pos.push(a[k], a[k + 1], a[k + 2]); col.push(c[0], c[1], c[2]); glo.push(glow) }
   }
-  const out = new THREE.BufferGeometry()
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  return out
+  // A flat polygon (x, z pairs, convex, either winding) with thickness t, its middle at height y: a prism.
+  const prism = (poly: number[][], y: number, t: number): THREE.BufferGeometry => {
+    const v: number[] = [], n = poly.length, yt = y + t / 2, yb = y - t / 2
+    for (let k = 1; k < n - 1; k++) {
+      v.push(poly[0][0], yt, poly[0][1], poly[k][0], yt, poly[k][1], poly[k + 1][0], yt, poly[k + 1][1])
+      v.push(poly[0][0], yb, poly[0][1], poly[k + 1][0], yb, poly[k + 1][1], poly[k][0], yb, poly[k][1])
+    }
+    for (let k = 0; k < n; k++) {
+      const [ax, az] = poly[k], [bx, bz] = poly[(k + 1) % n]
+      v.push(ax, yt, az, bx, yt, bz, bx, yb, bz, ax, yt, az, bx, yb, bz, ax, yb, az)
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); return g
+  }
+  // (A light gunmetal hull, darker wings: in a dark hull the dusk and the neon read only as a red silhouette.)
+  const BODY: [number, number, number] = [0.52, 0.54, 0.58], DARK: [number, number, number] = [0.3, 0.32, 0.36]
+  const GLASS: [number, number, number] = [0.025, 0.03, 0.045], RED: [number, number, number] = [1.0, 0.16, 0.06]
+  // The fuselage: lathed, eight-sided, a little flattened; nose at +z.
+  const prof = [[0, 5.2], [0.3, 4.5], [0.75, 3.0], [1.0, 1.2], [1.08, -1.4], [0.95, -3.5], [0.8, -4.5]].map(([r, y]) => new THREE.Vector2(r, y))
+  const fus = new THREE.LatheGeometry(prof, 8).rotateX(Math.PI / 2).scale(1, 0.78, 1)
+  add(fus, BODY)
+  // The canopy: a dark half-dome on its back, forward.
+  add(new THREE.SphereGeometry(0.62, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.8, 0.62, 1.9).translate(0, 0.5, 1.7), GLASS)
+  for (const s of [-1, 1]) {
+    // A wing: swept, its tip clipped, 0.3 thick.
+    add(prism([[s * 0.8, 2.0], [s * 6.6, -2.9], [s * 6.3, -3.7], [s * 0.8, -3.5]], -0.15, 0.3), DARK)
+    // Its running light: a thin red strip along the leading edge, on top.
+    add(prism([[s * 1.4, 1.35], [s * 6.2, -2.55], [s * 6.0, -2.95], [s * 1.4, 0.85]], 0.03, 0.06), RED, 1)
+    // A fin, canted out 18°: built flat, stood up.
+    const fin = prism([[0, -1.7], [2.5, -3.9], [2.5, -4.6], [0, -4.5]], 0, 0.18)
+    fin.rotateZ(s > 0 ? Math.PI / 2 - 0.31 : -(Math.PI / 2 - 0.31)).translate(s * 0.75, 0.35, 0)
+    add(fin, BODY)
+  }
+  // A red stripe down the spine, behind the canopy.
+  add(prism([[-0.14, 0.4], [0.14, 0.4], [0.14, -3.6], [-0.14, -3.6]], 0.82, 0.05), RED, 1)
+  // The nozzle.
+  add(new THREE.CylinderGeometry(0.72, 0.86, 1.1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, -4.9), [0.05, 0.05, 0.06])
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute('aGlow', new THREE.Float32BufferAttribute(glo, 1))
+  g.computeVertexNormals()
+  return g
 }
+
