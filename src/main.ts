@@ -1926,7 +1926,9 @@ let watchEl: HTMLElement | null = null
 /** Graphics settings (the Esc panel). */
 // (Declared up here: restoring saved settings at boot runs their handlers before the HUNT code below.)
 let invertPitch = false
-const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cloud: true, calm: false, fhud: true }
+/** The cinematic moments' look and bars, eased (0 … 1): the post's uCine / uBars. */
+let cineK = 0, barsK = 0
+const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cinematic: true, cloud: true, calm: false, fhud: true }
 /** The flight HUD (pitch ladder, bank, altitude): made the first time a flight mode draws it (src/flighthud.ts). */
 let fhud: FlightHud | null = null
 let crashBreak = 0
@@ -7993,6 +7995,7 @@ const applyGraphics = () => {
   settings.blur = +$<HTMLInputElement>('#g-blur').value / 100
   settings.sharp = +$<HTMLInputElement>('#g-sharp').value / 100
   settings.grain = $<HTMLInputElement>('#g-grain').checked
+  settings.cinematic = $<HTMLInputElement>('#g-cine').checked
   settings.calm = $<HTMLInputElement>('#g-calm').checked
   settings.cloud = $<HTMLInputElement>('#g-cloud').checked
   settings.map = $<HTMLInputElement>('#g-map').checked
@@ -8018,6 +8021,7 @@ try {
     $<HTMLInputElement>('#g-blur').value = String(Math.round(saved.blur * 100))
     $<HTMLInputElement>('#g-sharp').value = String(Math.round(saved.sharp * 100))
     $<HTMLInputElement>('#g-grain').checked = saved.grain
+    if (typeof saved.cinematic === 'boolean') $<HTMLInputElement>('#g-cine').checked = saved.cinematic
     if (typeof saved.calm === 'boolean') $<HTMLInputElement>('#g-calm').checked = saved.calm
     $<HTMLInputElement>('#g-cloud').checked = saved.cloud
     $<HTMLInputElement>('#g-map').checked = saved.map
@@ -8025,7 +8029,7 @@ try {
     if (saved.fps) $<HTMLSelectElement>('#g-fps').value = saved.fps
   }
 } catch { /* fresh */ }
-for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-calm', '#g-cloud', '#g-map', '#g-fhud']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
+for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-cine', '#g-calm', '#g-cloud', '#g-map', '#g-fhud']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
 applyGraphics()
 // STEERING ASSIST changes the physics (grip, self-align, countersteer): saved, applied at boot, and the menu
 // shows the value in use (Firefox restored the menu's last pick on reload while the craft kept MEDIUM).
@@ -10080,6 +10084,16 @@ function frame(now: number): void {
   P.uDamage.value = damageFlash
   P.uTime.value = time
   P.uGrain.value = settings.grain ? CFG.post.grain * (1 - 0.75 * space.vac) : 0
+  // The cinematic moments: the shots made to be watched, not driven — the instant replay, the camera after your finish, a
+  // big wreck's wide shot (all with 2.39:1 bars), the photo finish (its own bars) and the menu's ship. Grain, a lens's
+  // fringe and vignette, halation; eased in and out. Racing itself stays clean. (CINEMATIC MOMENTS in the settings.)
+  {
+    const shot = replayOn || cine || bigWreckCam.k > 0
+    const kT = !settings.cinematic ? 0 : shot ? 1 : photo.on ? 0.75 : mode === 'title' ? 0.6 : 0
+    const bT = settings.cinematic && shot ? 1 : 0
+    cineK += (kT - cineK) * (1 - Math.exp(-realDt * 3)); barsK += (bT - barsK) * (1 - Math.exp(-realDt * 2.6))
+    P.uCine.value = cineK < 0.002 ? 0 : cineK; P.uBars.value = barsK < 0.002 ? 0 : barsK
+  }
   {
     const speedS = play ? 1 - (1 - (TIERS[tier].speedRes ?? 0.6)) * THREE.MathUtils.smoothstep(player.mach, 1.5, 6.5) : 1
     const want = tierName === 'auto' || settings.scale >= 1 ? speedS * dynPerf : 1

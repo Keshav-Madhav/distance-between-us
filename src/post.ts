@@ -45,6 +45,10 @@ const FINAL = {
     uExposure: { value: 1 },
     uVac: { value: 0 },
     uGrain: { value: 0.03 },
+    // The cinematic moments (replay, the camera after your finish, a big wreck's wide shot, the photo finish, the menu):
+    // film grain, a lens's fringe and vignette, halation round the highlights (0 … 1); and 2.39:1 bars (0 … 1).
+    uCine: { value: 0 },
+    uBars: { value: 0 },
     uCenter: { value: new THREE.Vector2(0.5, 0.52) },
     uSharpen: { value: 0.35 },
     /** 1: smooth the edges here (FXAA-like) — MEDIUM's anti-aliasing instead of MSAA (Post.setFxaa). */
@@ -67,7 +71,7 @@ const FINAL = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac, uFxaa, uPlasma;
+    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac, uFxaa, uPlasma, uCine, uBars;
     uniform vec2 uTexel;
     uniform vec2 uCenter;
     uniform vec3 uJet[3];
@@ -139,7 +143,8 @@ const FINAL = {
       float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r * (1.0 + 0.6 * smoothstep(0.45, 0.9, r));
       // (Cost: the old loop read 36 texels a pixel at full Retina resolution. Now the middle, where
       // there is no blur, reads 3; the edges read 8 for the blur + 2 for the fringe.)
-      vec2 ca = d * uAberr * r * 2.0;
+      // (The cinematic moments add a lens's fringe: nothing in the middle, a few pixels at the corners.)
+      vec2 ca = d * (uAberr * r * 2.0 + uCine * 0.0036 * r * r);
       vec3 c;
       if (amt < 0.0012) {
         // (No fringe to speak of — under a quarter texel, the middle of the frame at rest: one read.)
@@ -191,7 +196,8 @@ const FINAL = {
 
       // The bloom, over the scene (it was blended into the image every read above took: added once here instead —
       // it is smooth, so the blur and sharpen above leave it as it was).
-      if (uBloomK > 0.0) c += texture2D(tBloom, uv).rgb;
+      // (Cinematic: halation — film's warm bleed round the highlights, from the bloom already at hand.)
+      if (uBloomK > 0.0) { vec3 bl = texture2D(tBloom, uv).rgb; c += bl * (1.0 + vec3(0.45, 0.1, 0.02) * uCine); }
 
       // Speed streaks: pale spokes flowing outward at the edges of the view.
       // (Not inside the radius where their edge mask starts: zero there — the middle of the frame skips the work.)
@@ -242,10 +248,23 @@ const FINAL = {
       c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);
       // Tunnel vision: the vignette closes in with speed.
       c *= 1.0 - mix(0.2, 0.42, uSpeed * uSpeed) * smoothstep(mix(0.55, 0.32, uSpeed), 1.1, r);
+      // Cinematic: a lens's own vignette, soft, at rest too (the speed's tunnel above is something else).
+      c *= 1.0 - uCine * 0.3 * smoothstep(0.42, 1.25, r);
       // Hurt: red at the edges.
       c = mix(c, vec3(0.9, 0.05, 0.02), uDamage * smoothstep(0.3, 0.95, r) * 0.75);
       c = toSrgb(clamp(c, 0.0, 1.0));
-      c += (hash(gl_FragCoord.xy + floor(fract(uTime * 7.13) * 97.0)) - 0.5) * uGrain;
+      // Grain. In play, fine and even (the FILM GRAIN setting); in the cinematic moments, film's: a little coarser, at 24
+      // frames a second, mostly in the mid-tones (film's grain sits there, not in the blacks or the whites).
+      {
+        float gs = 1.0 + 0.7 * uCine;
+        float gt = mix(floor(fract(uTime * 7.13) * 97.0), floor(uTime * 24.0), step(0.01, uCine));
+        float gn = hash(floor(gl_FragCoord.xy / gs) + gt * 17.31) - 0.5;
+        float gl = dot(c, vec3(0.299, 0.587, 0.114));
+        c += gn * (uGrain + uCine * 0.035 * (0.35 + 2.6 * gl * (1.0 - gl)));
+      }
+      // Cinematic: 2.39:1 bars (eased in — they slide, they don't snap).
+      float bh = uBars * max(0.0, 0.5 - 0.5 * uAspect / 2.39);
+      if (vUv.y < bh || vUv.y > 1.0 - bh) c = vec3(0.0);
       gl_FragColor = vec4(c, 1.0);
     }`,
 }
