@@ -21,7 +21,7 @@ interface Ring {
 
 const vert = 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 const frag = /* glsl */ `
-  uniform float uA; uniform vec3 uColor; uniform float uEdge; uniform float uNear; varying vec2 vUv; varying vec3 vW;
+  uniform float uA; uniform vec3 uColor; uniform float uEdge; uniform float uNear; uniform float uFloor; varying vec2 vUv; varying vec3 vW;
   void main() {
     // RingGeometry uv: radial from the inside (x) — a bright leading edge, a soft wake inside.
     float r = vUv.y;
@@ -30,7 +30,10 @@ const frag = /* glsl */ `
     // A ground ring fades where it is near the camera: seen from just above (a wreck carried on through its own
     // blast, the camera with it) its band filled the screen as a sheet of gold. The far side still reads as a ring.
     float near = mix(1.0, smoothstep(12.0, 70.0, distance(cameraPosition, vW)), uNear);
-    gl_FragColor = vec4(uColor * (edge + wake) * uA * near, 1.0);
+    // An air ring dissolves into the ground where it meets it: cut off hard by the ground it stood on the track as a glass
+    // half-dome ("what is the dome?" — both of the trailer's cold viewers; a "weird glass dome" — the user, on the menu).
+    float floorFade = uFloor > -1e8 ? smoothstep(uFloor + 1.0, uFloor + 14.0, vW.y) : 1.0;
+    gl_FragColor = vec4(uColor * (edge + wake) * uA * near * floorFade, 1.0);
   }`
 
 export class Shock {
@@ -45,7 +48,7 @@ export class Shock {
     for (let i = 0; i < N; i++) {
       const mat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-        uniforms: { uA: { value: 0 }, uColor: { value: new THREE.Color() }, uEdge: { value: 0.75 }, uNear: { value: 0 } },
+        uniforms: { uA: { value: 0 }, uColor: { value: new THREE.Color() }, uEdge: { value: 0.75 }, uNear: { value: 0 }, uFloor: { value: -1e9 } },
         vertexShader: vert, fragmentShader: frag,
       })
       const g = new THREE.RingGeometry(0.6, 1, 64, 1)
@@ -73,14 +76,17 @@ export class Shock {
     const r = this.take()
     // (Flat again: a ring last laid over the ground kept that relief as a warp along its way.)
     if (r.ground) { const pos = r.mesh.geometry.attributes.position as THREE.BufferAttribute; for (let k = 0; k < pos.count; k++) pos.setZ(k, 0); pos.needsUpdate = true }
-    r.on = true; r.t = 0; r.life = 0.55; r.r0 = 4 * size; r.r1 = 70 * size; r.ground = false
+    r.on = true; r.t = 0; r.life = 0.55; r.r0 = 4 * size; r.r1 = 46 * size; r.ground = false // (46: at 70 it spread across the whole track — a dome over it — not a shock off the craft)
     r.vel.copy(vel).multiplyScalar(0.92)
     r.mesh.position.copy(at)
     this.d.copy(dir).normalize()
     r.mesh.quaternion.copy(this.q.setFromUnitVectors(this.z, this.d))
-    r.mat.uniforms.uColor.value.setRGB(1.6, 1.7, 1.9).multiplyScalar(strength)
-    r.mat.uniforms.uEdge.value = 0.8
+    // (A thin bright line and a faint wake — a ripple through the air, not a glass shell: 60% of what it was, the band a
+    //  third narrower.)
+    r.mat.uniforms.uColor.value.setRGB(1.6, 1.7, 1.9).multiplyScalar(strength * 0.6)
+    r.mat.uniforms.uEdge.value = 0.87
     r.mat.uniforms.uNear.value = 0
+    r.mat.uniforms.uFloor.value = groundH(at.x, at.z)
     r.mesh.visible = true
   }
 
@@ -95,6 +101,7 @@ export class Shock {
     else r.mat.uniforms.uColor.value.setRGB(1.4, 0.95, 0.6).multiplyScalar(strength)
     r.mat.uniforms.uEdge.value = 0.55
     r.mat.uniforms.uNear.value = 1
+    r.mat.uniforms.uFloor.value = -1e9
     r.mesh.visible = true
   }
 

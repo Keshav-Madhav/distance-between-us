@@ -10061,7 +10061,8 @@ function frame(now: number): void {
   P.uBlur.value = play ? settings.blur * (cine ? 0.3 : 1) * CFG.post.radialBlur * (s * s * 1.2 + player.boost * 0.4 + white * 0.6 + impactPulse * 0.8) * (1 - space.vac) * CITY_BLUR * cfBlur : 0
   // (Not in vacuum: at cruise speeds it split every star into red, green and blue copies.)
   // (A quarter of it in the wide shot and the replay: slow motion held the crash's fringing until it read as 3D glasses.)
-  P.uAberr.value = play ? CFG.post.aberration * (s + player.boost * 0.5 + damageFlash + impactPulse * 2.5) * (1 - space.vac) * (bigWreckCam.t >= 0 || replayOn ? 0.25 : 1) : 0
+  // (YAKOU: 60% — on its thin neon edges the fringe doubled every sign in magenta and green, read as a render bug.)
+  P.uAberr.value = play ? CFG.post.aberration * (s + player.boost * 0.5 + damageFlash + impactPulse * 2.5) * (1 - space.vac) * (bigWreckCam.t >= 0 || replayOn ? 0.25 : 1) * (BIOME === 'city' ? 0.6 : 1) : 0
   // (Flying, the edge streaks come in sooner — near full by Mach 3, more on the burner: the ground's
   //  rush is far below, and at 1 km Mach 3 showed only a faint trace of them.)
   // (RE-ENTRY: by your height over the ground — full low over the mesas, where there is something to rush past, faint in the
