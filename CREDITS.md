@@ -37,4 +37,9 @@ Cut, cleaned and looped from field and library recordings (tools/audio/proc.py);
   Bluezone Corporation — Metal Debris; Gamemaster Audio — Explosion Sound Pack; Mechanical Wave — Rock, Brick and
   Dirt; Mattia Cellotto — Glacier Ice; Hear and Now Sound — High Voltage Electricity.
 
+- Reverb spaces: OpenAIR, University of York (openair.hosted.york.ac.uk), CC BY 4.0 — Troller's Gill (a limestone
+  gorge: the canyons, mesas and lava fields) and Koli National Park, winter (a snowy forest: the ice and the jungle);
+  decoded to stereo, direct sound removed. A street between five-storey buildings (YAKOU) — newlocknew, Freesound
+  816877, CC0.
+
 Everything else is synthesised in the browser (src/audio.ts), now under the recordings.

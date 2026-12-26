@@ -155,6 +155,8 @@ export class Sound {
   private sfx!: GainNode
   private eng!: GainNode
   private verb!: ConvolverNode
+  /** The generated reverb's level (lowered a little once the world's measured space joins it — placeVerb). */
+  private verbOut!: GainNode
   private verbIn!: GainNode
   private noise!: AudioBuffer
   private brown!: AudioBuffer
@@ -270,7 +272,8 @@ export class Sound {
     const ir = buf(A.ir)
     this.verb = ctx.createConvolver(); this.verb.buffer = ir
     this.verbIn = ctx.createGain(); this.verbIn.gain.value = 0.55
-    this.verbIn.connect(this.verb).connect(this.duck)
+    this.verbOut = ctx.createGain()
+    this.verbIn.connect(this.verb).connect(this.verbOut).connect(this.duck)
 
     this.music = ctx.createGain(); this.music.gain.value = this.volume.music * 0.5
     this.musicF = ctx.createBiquadFilter(); this.musicF.type = 'lowpass'; this.musicF.frequency.value = 20000
@@ -724,6 +727,23 @@ export class Sound {
     if (any && this.synAmb) this.synAmb.gain.setTargetAtTime(BIOME === 'jungle' ? 0.5 : 0.12, ctx.currentTime, 2)
   }
 
+  /** The world's own space, measured (OpenAIR, CC BY 4.0, University of York; a CC0 street): its early reflections — a
+   *  limestone gorge's slap for the canyons, mesas and lava fields, a snowy forest for the ice and the jungle, a street
+   *  between five-storey buildings for YAKOU — beside the generated tail (kept for the long rolls after a blast), which
+   *  steps down a little. Direct sound removed offline (tools/audio/irs.py): only what the place sends back. */
+  private async placeVerb(): Promise<void> {
+    const name = BIOME === 'city' ? 'ir_street' : BIOME === 'ice' || BIOME === 'jungle' ? 'ir_forest' : BIOME === 'space' ? '' : 'ir_canyon'
+    if (!name) return
+    const b = await this.load('rec/' + name)
+    if (!b || !this.ctx) return
+    const ctx = this.ctx, t = ctx.currentTime
+    const c = ctx.createConvolver(); c.buffer = b
+    const g = ctx.createGain(); g.gain.value = 0
+    this.verbIn.connect(c).connect(g).connect(this.duck)
+    g.gain.setTargetAtTime(0.6, t, 0.8)
+    this.verbOut.gain.setTargetAtTime(0.75, t, 0.8)
+  }
+
   private async loadLayers(): Promise<void> {
     const ctx = this.ctx!
     const R = (n: string) => this.load('rec/' + n)
@@ -735,6 +755,7 @@ export class Sound {
     if (wh) this.rec.windH = this.recLoop(wh, this.eng, 0)
     for (const n of ['x_large', 'x_med', 'x_far', 'crash', 'debris', 'gravel', 'dirt', 'splash', 'ice_break', 'thunder', 'flyby', 'missile', 'gun', 'zap']) void R(n)
     void this.recBeds()
+    void this.placeVerb()
     const eng = await this.load('engine-loop')
     if (eng) {
       // The recorded roar under the synth engine; a second, slower and darker copy is the burner.
