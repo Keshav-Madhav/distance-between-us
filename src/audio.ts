@@ -793,6 +793,22 @@ export class Sound {
   }
   /** A sample is loaded and decoded (else its synth stands in, at full strength). */
   private has(name: string): boolean { return !!this.bufs.get('sfx/' + name) }
+  /** A slice of a recording: from `offset`, `dur` s long (a short fade out), through an optional high/low-pass — the
+   *  recorded layer of a one-shot whose synth was the whole of it ("very computer generated" — the user). */
+  private cut(name: string, t: number, v: number, rate: number, offset: number, dur: number, out: AudioNode = this.sfx, hp = 0, lp = 0, verb = 0.6): void {
+    const b = this.bufs.get('sfx/' + name)
+    if (!b || !this.ctx) return
+    const ctx = this.ctx, t0 = Math.max(t, ctx.currentTime)
+    const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate
+    let node: AudioNode = src
+    if (hp > 0) { const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp; node.connect(f); node = f }
+    if (lp > 0) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; node.connect(f); node = f }
+    const g = ctx.createGain(), fade = Math.min(0.25, dur * 0.4)
+    g.gain.setValueAtTime(v, t0); g.gain.setValueAtTime(v, t0 + dur - fade); g.gain.linearRampToValueAtTime(0, t0 + dur)
+    node.connect(g).connect(out)
+    if (verb > 0) { const gv = ctx.createGain(); gv.gain.value = verb; g.connect(gv).connect(this.verbIn) }
+    src.start(t0, offset); src.stop(t0 + dur + 0.05)
+  }
 
   /** Which course is loaded (its AUTO track). */
   setCourse(id: string, world = 'desert'): void {
@@ -1508,8 +1524,14 @@ export class Sound {
   hit(heavy: boolean): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime
-    this.burst(t, heavy ? 0.6 : 0.25, 'bandpass', 2500, 400, heavy ? 0.9 : 0.6, 2)
     this.thump(t, heavy ? 120 : 220, 50, heavy ? 0.5 : 0.18, heavy ? 1 : 0.5)
+    // (Recorded metal torn and struck, not a noise burst ringing two sine tones.)
+    if (this.has('rec/debris')) {
+      this.cut('rec/debris', t, heavy ? 0.5 : 0.4, heavy ? 0.85 : 1.2, Math.random() * 0.4, heavy ? 0.8 : 0.35, this.sfx, heavy ? 150 : 350, 6000)
+      if (heavy && this.has('rec/crash')) this.cut('rec/crash', t, 0.32, 1.05, 0, 0.6, this.sfx, 120)
+      return
+    }
+    this.burst(t, heavy ? 0.6 : 0.25, 'bandpass', 2500, 400, heavy ? 0.9 : 0.6, 2)
     const o = this.ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = heavy ? 310 : 620
     const o2 = this.ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = heavy ? 457 : 913
     const g = this.ctx.createGain(); this.env(g, t, 0.18, 0.001, 0.5)
@@ -1541,7 +1563,9 @@ export class Sound {
     const t = this.ctx.currentTime
     this.burst(t, 0.09, 'bandpass', 600, 2400, 0.25, 1.2, this.sfx, 0.06)
     this.thump(t + 0.07, 62, 28, 0.7, 1.0)
-    this.dirty(t + 0.07, 0.9, 180, 1600, 260, 0.6)
+    // (The burner lighting: a recorded blast's first whump, slowed and muffled, under the synth's fire.)
+    if (this.has('rec/x_med')) this.cut('rec/x_med', t + 0.06, 0.4, 0.72, 0, 0.9, this.sfx, 40, 900, 0.4)
+    this.dirty(t + 0.07, 0.9, 180, 1600, 260, this.has('rec/x_med') ? 0.4 : 0.6)
     this.pops(t + 0.08, 0.5, 14, 0.5)
     this.burst(t + 0.07, 1.4, 'lowpass', 900, 150, 0.35, 0.6, this.verbIn)
   }
@@ -1648,9 +1672,12 @@ export class Sound {
     if (!this.ctx) return
     const t = this.ctx.currentTime
     const v = 0.4 + n * 0.05
+    this.thump(t, 85, 30, 0.45, 0.55)
+    // (Recorded: a far blast's double crack — a sonic boom's N-wave is two — its rumble filtered off; it rolls on in the
+    //  reverb. Two noise ticks were the whole of it before.)
+    if (this.has('rec/x_far')) { this.cut('rec/x_far', t, v * 1.6, 1.15 + Math.random() * 0.1, 0, 1.3, this.sfx, 240, 0, 1.0); return }
     this.burst(t, 0.06, 'highpass', 1800, 900, v, 0.7, this.sfx, 0.001)
     this.burst(t + 0.1, 0.07, 'highpass', 1500, 700, v * 0.85, 0.7, this.sfx, 0.001)
-    this.thump(t, 85, 30, 0.45, 0.55)
     this.dirty(t, 1.6, 900, 400, 60, 0.3, this.verbIn)
   }
 
@@ -1886,13 +1913,21 @@ export class Sound {
     const t = this.ctx.currentTime
     const v = Math.min(1.2, impact / 60)
     this.thump(t, 120, 35, 0.4 + v * 0.3, 0.5 + v * 0.6)
-    this.dirty(t, 0.5 + v * 0.5, 1500, 700, 120, 0.25 + v * 0.45)
-    this.burst(t + 0.02, 0.3, 'highpass', 2500, 5000, 0.08 * v, 0.6)
+    // (Recorded: a slump of earth and the grit of gravel under the hull — the noise sweep over them was the whole of it.)
+    if (this.has('rec/dirt')) {
+      this.cut('rec/dirt', t, 0.45 + v * 0.5, 1.15 + Math.random() * 0.15, 0.3, 0.45 + v * 0.45, this.sfx, 70, 3000)
+      this.cut('rec/gravel', t + 0.01, 0.15 + v * 0.3, 0.85 + Math.random() * 0.2, 0.06, 0.5, this.sfx, 250, 2500)
+    } else {
+      this.dirty(t, 0.5 + v * 0.5, 1500, 700, 120, 0.25 + v * 0.45)
+      this.burst(t + 0.02, 0.3, 'highpass', 2500, 5000, 0.08 * v, 0.6)
+    }
   }
 
   clang(v: number): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime
+    // (Recorded metal, not two sine bells over a noise burst.)
+    if (this.has('rec/debris')) { this.cut('rec/debris', t, 0.36 * v + 0.16, 1.2 + Math.random() * 0.15, 0.05 + Math.random() * 0.3, 0.35, this.sfx, 400, 4200); return }
     this.burst(t, 0.3, 'bandpass', 2200, 700, 0.5 * v + 0.2, 2.5)
     const o = this.ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 410
     const o2 = this.ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 647
