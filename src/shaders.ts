@@ -414,7 +414,9 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           c = mix(c, vec3(0.72, 0.8, 0.86), 0.62);
           e0 += 0.04;
           #endif
-          snow = max(snow, smoothstep(e0, e0 + 0.06, t) * (1.0 - smoothstep(0.3, 0.8, vCrev)));
+          // (The cornice whole over the slots: broken by them, each crevasse ran dark blue up through the rim onto the cap —
+          //  'dark-blue smudges on the cap's front', round 5's art critic.)
+          snow = max(snow, smoothstep(e0, e0 + 0.06, t));
           snow = max(snow, (1.0 - smoothstep(0.05, 0.12 + 0.08 * clamp(wob, 0.0, 1.0), t)) * 0.95);
           #endif
           c *= mix(0.6, 1.0, smoothstep(2.0, 30.0, hy));
