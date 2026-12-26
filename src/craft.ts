@@ -327,23 +327,29 @@ function buildPiece(G: ModelGeo, mask: number): HullPiece {
     for (let t = 0; t < p.length / 3; t += 3) if (mask & (1 << a[t * 3])) keep.push(t)
     if (!keep.length) continue
     const P = new Float32Array(keep.length * 9), N = new Float32Array(keep.length * 9), A = new Float32Array(keep.length * 9)
-    keep.forEach((t, k) => {
-      P.set(p.subarray(t * 3, t * 3 + 9), k * 9); N.set(nm.subarray(t * 3, t * 3 + 9), k * 9); A.set(a.subarray(t * 3, t * 3 + 9), k * 9)
-      for (let v = 0; v < 3; v++) { A[k * 9 + v * 3] += 8; c.x += P[k * 9 + v * 3]; c.y += P[k * 9 + v * 3 + 1]; c.z += P[k * 9 + v * 3 + 2]; cn++ }
-    })
+    // (Copied by index: three subarray views a triangle — tens of thousands of objects — and a bounding sphere walked
+    //  again below made a rival's crash a 4–7 ms frame, with no hit-stop to hide it — sectionprof + a CPU profile.)
+    for (let k = 0; k < keep.length; k++) {
+      const o = keep[k] * 3, d = k * 9
+      for (let j = 0; j < 9; j++) { P[d + j] = p[o + j]; N[d + j] = nm[o + j]; A[d + j] = a[o + j] }
+      for (let v = 0; v < 3; v++) { A[d + v * 3] += 8; c.x += P[d + v * 3]; c.y += P[d + v * 3 + 1]; c.z += P[d + v * 3 + 2]; cn++ }
+    }
     parts.push([key, P, N, A])
   }
   c.divideScalar(Math.max(1, cn))
   let radius = 0.5
+  let r2 = 0.25
   const geos = parts.map(([key, P, N, A]): [string, THREE.BufferGeometry] => {
-    for (let i = 0; i < P.length; i += 3) { P[i] -= c.x; P[i + 1] -= c.y; P[i + 2] -= c.z; radius = Math.max(radius, Math.hypot(P[i], P[i + 1], P[i + 2])) }
+    for (let i = 0; i < P.length; i += 3) { const x = (P[i] -= c.x), y = (P[i + 1] -= c.y), z = (P[i + 2] -= c.z), q = x * x + y * y + z * z; if (q > r2) r2 = q }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(P, 3))
     g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
     g.setAttribute('aReg', new THREE.BufferAttribute(A, 3))
-    g.computeBoundingSphere()
     return [key, g]
   })
+  radius = Math.sqrt(r2)
+  // (Every part about the same centre: one sphere round them all serves each.)
+  for (const [, g] of geos) g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius)
   const piece = { mask, pivot: c, parts: geos, radius }
   G.pieces.push(piece)
   return piece

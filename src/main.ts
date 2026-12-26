@@ -9228,6 +9228,9 @@ const PROF = params.has('prof')
 let profT = 0
 const profCur: Record<string, number> = {}
 const profLog: Record<string, number>[] = []
+/** Per frame: how many sim steps ran and their time (ms) — a 'sim' spike is a catch-up frame or a heavy step. */
+const profStepLog: [number, number][] = []
+let profSteps = 0, profStepMs = 0
 function pm(name: string): void {
   if (!PROF) return
   const t = performance.now()
@@ -9236,8 +9239,8 @@ function pm(name: string): void {
 }
 function profEnd(): void {
   if (!PROF) return
-  profLog.push({ ...profCur })
-  if (profLog.length > 20000) profLog.shift()
+  profLog.push({ ...profCur }); profStepLog.push([profSteps, profStepMs]); profSteps = 0; profStepMs = 0
+  if (profLog.length > 20000) { profLog.shift(); profStepLog.shift() }
   for (const k in profCur) delete profCur[k]
 }
 function profSummary(): string {
@@ -9247,7 +9250,7 @@ function profSummary(): string {
   const lines = keys.map((k) => { const a = profLog.map((r) => r[k] ?? 0); return `${k.padEnd(16)} p50 ${q(a, 0.5).toFixed(2)}  p99 ${q(a, 0.99).toFixed(2)}  p99.9 ${q(a, 0.999).toFixed(2)}  max ${Math.max(...a).toFixed(1)}` })
   const worst = profLog.map((r, i) => [tot[i], r, i] as const).sort((a, b) => b[0] - a[0]).slice(0, 6)
   return `${profLog.length} frames · total p50 ${q(tot, 0.5).toFixed(2)} p99 ${q(tot, 0.99).toFixed(2)} max ${Math.max(...tot).toFixed(1)} ms\n` + lines.join('\n') +
-    '\nworst: ' + worst.map(([t, r, i]) => `#${i} ${t.toFixed(1)}ms [${Object.entries(r).filter(([, v]) => v > 1).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')}]`).join('\n       ')
+    '\nworst: ' + worst.map(([t, r, i]) => `#${i} ${t.toFixed(1)}ms [${Object.entries(r).filter(([, v]) => v > 1).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')}; ${profStepLog[i]?.[0] ?? 0} steps ${(profStepLog[i]?.[1] ?? 0).toFixed(1)} ms]`).join('\n       ')
 }
 function frame(now: number): void {
   if (retired || frozen) return
@@ -9307,7 +9310,9 @@ function frame(now: number): void {
       input.advance(Math.min(simReal, now))
       input.read(STEP, simReal / 1000)
       stepAt = now - ((acc - STEP) * 1000) / Math.max(timeScale, 1e-3)
+      const st0 = PROF ? performance.now() : 0
       simStep(); stepHook?.(); acc -= STEP; steps++
+      if (PROF) { profSteps++; profStepMs += performance.now() - st0 }
     }
     if (steps === 0) { input.advance(now); input.read(0, now / 1000) }
     if (steps >= 6 && !netOn) acc = 0
@@ -12555,7 +12560,7 @@ const g = {
   // (AVALANCHE: its front, and who it has buried — `buried` undefined is no number, so it is carried as −1.)
   snap: () => ({ p: snapObj(player), race: snapObj(race), racers: race.all.map((r) => ({ r: snapObj(r), p: snapObj(r.p), c: { ...r.controls }, fl: r.fl ? snapObj(r.fl) : null, buried: r.buried ?? -1 })), fc: { ...fc, aim: null }, aval: race.aval ? { ...race.aval } : null, pacer: race.pacer ? { ...race.pacer } : null, rng: rngState(), runTime, missedCount, time, repair: [repairSince, reassembleT] }),
   restore: (st: SimSnap) => { restoreObj(player, st.p); restoreObj(race, st.race); race.all.forEach((r, k) => { restoreObj(r, st.racers[k].r); restoreObj(r.p, st.racers[k].p); Object.assign(r.controls, st.racers[k].c); r.buried = (st.racers[k].buried ?? -1) >= 0 ? st.racers[k].buried : undefined; const sf = st.racers[k].fl; if (r.fl && sf) { restoreObj(r.fl, sf); r.fl.lethal = (sf.lethal as typeof r.fl.lethal) ?? null } }); if (st.fc) Object.assign(fc, st.fc); if (st.aval && race.aval) Object.assign(race.aval, st.aval); if (st.pacer && race.pacer) Object.assign(race.pacer, st.pacer); setRngState(st.rng); race.syncGround(); runTime = st.runTime; missedCount = st.missedCount; time = st.time; [repairSince, reassembleT] = st.repair; homeMesh.count = reassembleT >= 0 ? HOME_N : 0; world.update(player.pos, 0, undefined, player.vel) },
-  prof: () => profSummary(), profReset: () => { profLog.length = 0 },
+  prof: () => profSummary(), profReset: () => { profLog.length = 0; profStepLog.length = 0 },
   snapCam: () => { cam.snap(player.heading) },
   /** Tests (tools/airrogue.mjs): one simulation step (no world streaming); your flight controls are `fc`. */
   step1: () => simStep(),
