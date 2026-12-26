@@ -284,7 +284,7 @@ interface BloomInternals {
   renderTargetBright: THREE.WebGLRenderTarget; renderTargetsHorizontal: THREE.WebGLRenderTarget[]; renderTargetsVertical: THREE.WebGLRenderTarget[]
   bloomTintColors: THREE.Vector3[]
 }
-const BLUR_X = new THREE.Vector2(1, 0), BLUR_Y = new THREE.Vector2(0, 1)
+const BLUR_X = new THREE.Vector2(1, 0), BLUR_Y = new THREE.Vector2(0, 1), ONE2 = new THREE.Vector2(1, 1)
 
 export class Post {
   readonly composer: EffectComposer
@@ -292,6 +292,10 @@ export class Post {
   readonly final: ShaderPass
   /** The final pass's first half (see the constructor): the lens, before the grade. */
   readonly lens: ShaderPass
+  /** The lens's own size this frame (the scene's, scaled), or null: full. */
+  private lensAt: [number, number] | null = null
+  /** Tests: the lens at full size always (as before it followed the scene's scale). */
+  lensFull = false
   /** The scene's target (half float, the tier's samples): main.ts warmFreeBuild compiles for it. */
   readonly target: THREE.WebGLRenderTarget
   private readonly main: RenderPass
@@ -417,7 +421,19 @@ export class Post {
     const F = this.final.material.fragmentShader, S0 = F.indexOf('      // [lens]'), S1 = F.indexOf('      // [grade]')
     if (S0 < 0 || S1 < 0) throw new Error('post: the final pass lost its [lens] / [grade] marks')
     this.lens = new ShaderPass(new THREE.ShaderMaterial({ uniforms: this.final.uniforms, defines: { ...this.final.material.defines }, vertexShader: this.final.material.vertexShader, fragmentShader: F.slice(0, S1) + '      gl_FragColor = vec4(c, 1.0);\n    }' }))
-    this.final.material.fragmentShader = F.slice(0, S0) + '      vec2 uv = vUv; vec3 c = texture2D(tDiffuse, vUv).rgb;\n' + F.slice(S1)
+    this.final.material.fragmentShader = F.slice(0, S0).replace('uniform vec2 uScl, uMaxS;', 'uniform vec2 uScl, uMaxS, uSclG, uMaxSG;') + '      vec2 uv = vUv; vec3 c = texture2D(tDiffuse, min(vUv * uSclG, uMaxSG)).rgb;\n' + F.slice(S1)
+    // (The grade's own read of the lens's output: its corner when the lens drew at the scene's size, else the whole.)
+    this.final.uniforms.uSclG = { value: new THREE.Vector2(1, 1) }; this.final.uniforms.uMaxSG = { value: new THREE.Vector2(1, 1) }
+    // (The lens drawn at the scene's own size when dynamic resolution has it below 1 — into the same corner of its target the
+    //  scene is in, so the grade reads it through the same uScl / uMaxS and upscales it: at 0.7 half its pixels, on a weak
+    //  GPU the half of the final pass that costs (the blur's and sharpen's reads). Its neighbour reads one scene texel apart.)
+    const lensRender = this.lens.render.bind(this.lens)
+    this.lens.render = (r, wb, rb, dt, mask) => {
+      const ls = this.lensAt
+      if (ls) (wb as THREE.WebGLRenderTarget).viewport.set(0, 0, ls[0], ls[1])
+      lensRender(r, wb, rb, dt, mask)
+      if (ls) (wb as THREE.WebGLRenderTarget).viewport.set(0, 0, this.full.x, this.full.y)
+    }
     this.composer.addPass(this.lens)
     this.composer.addPass(this.final)
   }
@@ -475,6 +491,9 @@ export class Post {
     c.writeBuffer.viewport.set(0, 0, W, H)
     if (on && !L) { this.final0.uScl.value.set(w / W, h / H); this.final0.uMaxS.value.set((w - 0.5) / W, (h - 0.5) / H) }
     else { this.final0.uScl.value.set(1, 1); this.final0.uMaxS.value.set(1, 1) }
+    this.lensAt = on && !L && !this.lensFull ? [w, h] : null
+    this.final.uniforms.uSclG.value.copy(this.lensAt ? this.final0.uScl.value : ONE2); this.final.uniforms.uMaxSG.value.copy(this.lensAt ? this.final0.uMaxS.value : ONE2)
+    this.final.uniforms.uTexel.value.set(1 / (this.lensAt ? w : W), 1 / (this.lensAt ? h : H))
     if (L && on) { this.up.uniforms.uScale.value.set(w / W, h / H); this.up.uniforms.uMax.value.set((w - 0.5) / W, (h - 0.5) / H) }
     const fu = this.final.uniforms
     fu.uBloomK.value = this.bloom.enabled && !L ? 1 : 0
