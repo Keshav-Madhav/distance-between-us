@@ -23,7 +23,7 @@ export class RaceLine {
 
   constructor() {
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uCur: { value: 0 }, uT: { value: 0 }, uAhead: { value: AHEAD }, uAir: { value: 0 } },
+      uniforms: { uCur: { value: 0 }, uT: { value: 0 }, uAhead: { value: AHEAD }, uAir: { value: 0 }, uFaint: { value: 0 }, uFaintC: { value: new THREE.Color(0.45, 0.9, 1.0) } },
       vertexShader: /* glsl */ `
         attribute vec3 col; attribute float ci; attribute float side; attribute vec3 tng;
         uniform float uAir;
@@ -41,9 +41,22 @@ export class RaceLine {
       fragmentShader: /* glsl */ `
         uniform float uCur; uniform float uT; uniform float uAhead;
         varying vec3 vCol; varying float vCi; varying float vSide; varying float vEye;
-        uniform float uAir;
+        uniform float uAir; uniform float uFaint; uniform vec3 uFaintC;
         void main() {
           float d = vCi - uCur;
+          // LINE AHEAD (the default, 2026-12-26 — the user's pick after both blind critics found the course unreadable): the
+          // same line, faint — its middle strip only (±4 m), one colour, soft pulses running forward along it — out of nothing
+          // ~40 m ahead (nothing under you) and gone into the haze past ~2.5 km, converging on the gates. (Dashes from 300 m out, as
+          // first tried, were invisible: from the chase camera ground 650 m off is seen at half a degree, a 50 m dash one
+          // pixel tall. A continuous line converging reads, as CINDER's edge lines do.)
+          if (uFaint > 0.5) {
+            float pulse = 0.7 + 0.3 * sin(vCi * 0.9 - uT * 4.0);
+            float k = smoothstep(30.0, 110.0, vEye) * (1.0 - smoothstep(1800.0, 3500.0, vEye)) * (1.0 - smoothstep(0.16, 0.3, abs(vSide)));
+            float fa = pulse * k * 0.7;
+            if (fa < 0.01) discard;
+            gl_FragColor = vec4(uFaintC, fa);
+            return;
+          }
           float a = smoothstep(${(-BEHIND).toFixed(1)}, 1.0, d) * (1.0 - smoothstep(uAhead * 0.55, uAhead, d));
           // Soft edges across, and chevrons running along it (every 40 m, drifting forward).
           float edge = 1.0 - smoothstep(0.55, 1.0, abs(vSide));
@@ -120,6 +133,8 @@ export class RaceLine {
 
   /** Each frame: shown (racing, switched on, this course has a line) at the player's place on the course. (`low`: an air
    *  race low down — ~12 km ahead, not 28: at a grazing view 28 km compressed into a fence.) */
+  /** LINE AHEAD: drawn faint (see the shader), in a world's colour; else the full racing line. */
+  setFaint(on: boolean, col?: THREE.Color): void { this.mat.uniforms.uFaint.value = on ? 1 : 0; if (col) this.mat.uniforms.uFaintC.value.copy(col) }
   update(on: boolean, courseIdx: number, t: number, low = false): void {
     if (this.mat.uniforms.uAir.value > 0.5) this.mat.uniforms.uAhead.value = low ? 300 : AIR_AHEAD
     this.mesh.visible = on && this.id !== '' && this.want === '' && !!this.mesh.geometry.index

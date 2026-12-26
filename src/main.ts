@@ -1928,7 +1928,7 @@ let watchEl: HTMLElement | null = null
 let invertPitch = false
 /** The cinematic moments' look and bars, eased (0 … 1): the post's uCine / uBars. */
 let cineK = 0, barsK = 0
-const settings = { ghost: true, line: false, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cinematic: true, cloud: true, calm: false, fhud: true }
+const settings = { ghost: true, line: false, lineAhead: true, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cinematic: true, cloud: true, calm: false, fhud: true }
 /** The flight HUD (pitch ladder, bank, altitude): made the first time a flight mode draws it (src/flighthud.ts). */
 let fhud: FlightHud | null = null
 let crashBreak = 0
@@ -6387,7 +6387,7 @@ function startRace(): void {
   replayIn = null; forced = null
   ghostRec = []; ghostStep = 0; inputRec = []; gridRec = 0; replayAt = 0; runIsReplay = false
   ghostPlay = settings.ghost ? loadGhost() : null
-  if (settings.line) raceLine.load(course.def.id)
+  if (settings.line || settings.lineAhead) raceLine.load(course.def.id)
   { const v = visuals.get(ghostP)!; v.craft.root.visible = false; for (const t of v.trail) t.reset() }
   for (const r of race.racers) visuals.get(r.p)!.lastDust.copy(r.p.pos)
   cam.snap(player.heading)
@@ -8047,6 +8047,11 @@ $<HTMLInputElement>('#ghoston').onchange = (e) => { settings.ghost = (e.target a
   try { el.checked = localStorage.getItem('dbu-line') === '1' } catch { /* blocked */ }
   settings.line = el.checked
   el.onchange = () => { settings.line = el.checked; if (el.checked) raceLine.load(course.def.id); try { localStorage.setItem('dbu-line', el.checked ? '1' : '0') } catch { /* blocked */ } }
+  // LINE AHEAD: the racing line faint, far ahead only (on unless turned off; its box is saved with the other settings).
+  const la = $<HTMLInputElement>('#lineahead')
+  settings.lineAhead = la.checked
+  la.addEventListener('change', () => { settings.lineAhead = la.checked; if (la.checked) raceLine.load(course.def.id) })
+  raceLine.setFaint(true, BIOME === 'lava' ? new THREE.Color(1.0, 0.6, 0.25) : BIOME === 'city' ? new THREE.Color(0.4, 0.85, 1.0) : new THREE.Color(0.45, 0.9, 1.0))
 }
 $('#dl-inputs').onclick = (e) => { e.preventDefault(); downloadRun() }
 $('#replayload').onclick = () => $<HTMLInputElement>('#replayfile').click()
@@ -10289,7 +10294,9 @@ function frame(now: number): void {
   pm('map')
   fpsBox(lastMs, realDt)
   inputView()
-  raceLine.update(settings.line && mode === 'race' && !overlay, race.racers[0].idx, time, race.isAir && flight.agl < 2000)
+  // (The full line if chosen; else LINE AHEAD, faint — ground races only: an air race's line is its own ribbon.)
+  raceLine.setFaint(!settings.line)
+  raceLine.update((settings.line || (settings.lineAhead && !race.isAir)) && mode === 'race' && !overlay, race.racers[0].idx, time, race.isAir && flight.agl < 2000)
   hudT -= realDt; hudTxtT -= realDt
   updateHud(realDt, hudT <= 0, hudTxtT <= 0)
   pm('hud')
