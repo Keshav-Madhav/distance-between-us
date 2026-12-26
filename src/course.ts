@@ -1967,13 +1967,20 @@ export class Course {
     const nPy = Math.ceil(n / pylonEvery) * 2
     const pyGeo = new THREE.CylinderGeometry(0.5, 0.9, 7, 6)
     pyGeo.translate(0, 3.5, 0)
-    const pyTip = new THREE.BoxGeometry(1.4, 1.6, 1.4)
-    pyTip.translate(0, 7.6, 0)
+    // The tip a lamp: a glowing lens between a dark cap and base, the lens brighter by the area it lost (the same light far
+    // off). (A plain lit box, dimmed near the camera below, passed as a flat grey cube on a post — "a placeholder", round
+    // 6's art critic, POLAR SHELF.)
+    const tipPart = (w: number, h: number, y: number, k: number) => {
+      const b = new THREE.BoxGeometry(w, h, w).translate(0, y, 0)
+      b.setAttribute('color', new THREE.Float32BufferAttribute(new Array(b.attributes.position.count * 3).fill(k), 3))
+      return b
+    }
+    const pyTip = mergeGeometries([tipPart(1.4, 0.2, 6.9, 0.05), tipPart(1.15, 1.05, 7.525, 1.85), tipPart(1.5, 0.35, 8.225, 0.05)])!
     const pylons = new THREE.InstancedMesh(pyGeo, dark, nPy)
     // (Dimmed as one comes within ~160 m of the camera: 4–5× white for reading the edges kilometres off, passed at 19 m a
     //  1.4 × 1.6 m tip filled ~100 px and bloomed into a one-frame white flash across a third of the screen on afterburner
     //  runs — BLACK ICE's art critic, round 5. Every course.)
-    const tipMat = nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff }), 25, 160, 0.12)
+    const tipMat = nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), 25, 160, 0.12)
     const tips = new THREE.InstancedMesh(pyTip, tipMat, nPy)
     let pi = 0
     for (let i = 0; i < n; i += pylonEvery) {
