@@ -2630,6 +2630,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         float soft = 0.9 + uShadowK * 0.08;
         float inside = (1.0 - smoothstep(halfw - soft, halfw + soft, ss)) * smoothstep(-4.2 - soft, -4.2 + soft, sa) * (1.0 - smoothstep(5.6 - soft, 5.6 + soft, sa));
         // (The painted-on shadow, now only a soft contact darkening: the shadow map draws the real one.)
+        #ifdef BIOME_LAVA
+        // (Not on molten rock: it shines by its own light — a shadow across it read as painted yellow ground, round 8's critic.)
+        inside *= 1.0 - smoothstep(0.3, 0.72, river);
+        #endif
         col *= 1.0 - (0.3 / (spread * spread)) * inside * (1.0 - uShOn * 0.7);
         vec2 dc = p - uCraft.xz;
         float near = exp(-uShadowK * 0.25);

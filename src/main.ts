@@ -3647,11 +3647,14 @@ const shadowMesh = new THREE.InstancedMesh(
   new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'varying vec2 vUv; void main(){ vec2 p = vUv * 2.0 - 1.0; float a = 1.0 - smoothstep(0.35, 1.0, length(p)); gl_FragColor = vec4(0.05, 0.02, 0.01, a * 0.5); }',
+    // (Each its own strength (instanceColor.r): none over molten rock, which shines by its own light — a rival's shadow
+    //  across a lava flow read as painted yellow ground, round 8's art critic.)
+    vertexShader: 'varying vec2 vUv; varying float vK; void main(){ vUv = uv; vK = instanceColor.r; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec2 vUv; varying float vK; void main(){ vec2 p = vUv * 2.0 - 1.0; float a = 1.0 - smoothstep(0.35, 1.0, length(p)); gl_FragColor = vec4(0.05, 0.02, 0.01, a * 0.5 * vK); }',
   }),
   race.racers.length + FIELD_EXTRA,
 )
+shadowMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((race.racers.length + FIELD_EXTRA) * 3).fill(1), 3)
 shadowMesh.frustumCulled = false
 shadowMesh.renderOrder = 1
 scene.add(shadowMesh)
@@ -9434,10 +9437,15 @@ function frame(now: number): void {
     shadowS.set(6.4 * k, 1, 10.5 * k)
     shadowQ.setFromAxisAngle(Y_AXIS, visuals.get(r.p)!.heading)
     shadowM.compose(tmp.set(p.x - (SUN_DIR[0] / SHADOW_Y) * h, g + 0.3, p.z - (SUN_DIR[2] / SHADOW_Y) * h), shadowQ, shadowS)
-    if (h < 120) shadowMesh.setMatrixAt(ns++, shadowM)
+    if (h < 120) {
+      const lk = BIOME === 'lava' ? 1 - THREE.MathUtils.smoothstep(riverDepth(tmp.x, tmp.z), 0.3, 0.72) : 1
+      shadowMesh.instanceColor!.setX(ns, lk)
+      shadowMesh.setMatrixAt(ns++, shadowM)
+    }
   }
   shadowMesh.count = ns
   shadowMesh.instanceMatrix.needsUpdate = true
+  shadowMesh.instanceColor!.needsUpdate = true
   // The rivals' thruster light on the ground: behind the nozzles, stronger with the throttle and the burner, gone by ~25 m up
   // and within sight only.
   let ne = 0
@@ -12522,7 +12530,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, iceBand: ICE_BAND, hlKnee: HL_KNEE, spaceU: SPACE_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, netTime: () => netTime(), netStepTime: () => netStepTime(), setStepHook: (f: (() => void) | null) => { stepHook = f }, get worldShift() { return worldShift }, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, iceBand: ICE_BAND, hlKnee: HL_KNEE, spaceU: SPACE_U, riverAt: riverDepth, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, netTime: () => netTime(), netStepTime: () => netStepTime(), setStepHook: (f: (() => void) | null) => { stepHook = f }, get worldShift() { return worldShift }, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   /** CLOUD FOREST's snags (src/cfsnags.ts): their culling window (tests). */
