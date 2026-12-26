@@ -2779,7 +2779,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (Gone with the speed: parked after RE-ENTRY's roll-out, the rest camera found a 250 px orange streak behind the craft.)
         // (In the flame's own colour — the user: "have thruster actually give off light in the same color as it is";
         //  amber is the old orange exactly.)
-        col += uEngCol * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed)${BLACKI ? ' * 0.15 * exp(-sd * sd * 2.0)' : ''};
+        // (Light, so lit by the ground's own colour, and a lamp in daylight is a glimmer: added raw, by day it painted VERDANT's
+        //  grass a mustard cone behind you — round 3's art critic. By night as strong as it was, on its albedo.)
+        col += (alb * mix(3.0, 1.1, DAYK) + 0.01) * uEngCol * behind * (0.1 + 0.6 * uBoost) * smoothstep(0.0, 0.08, uSpeed)${BLACKI ? ' * 0.15 * exp(-sd * sd * 2.0)' : ''};
         // The ground within ~200 m streaked along your travel by speed — what motion blur makes of it (at Mach 10 the
         // near ground mip-blurred to a still smooth plane, no flow to read). (Trials 2026-12-10, kept by the user.)
         // (Only near — within ~140 m, where a streak is many pixels wide — and its change along the way stretched to ~800 m:
