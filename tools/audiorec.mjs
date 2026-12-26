@@ -36,6 +36,8 @@ const setups = {
   // synth they replaced, for A/Bs): land, heavy hit, light hit, clang, Mach crack, boost kick.
   // The wash held full (in water at speed) for the whole take, on the title.
   wash: `window.__fire = () => setInterval(() => g.sound.wash(1), 50)`,
+  // A wall scraped (full) for the whole take, on the title.
+  scrape: `window.__fire = () => setInterval(() => g.sound.scrape(1), 50)`,
   shots: `window.__fire = () => { const s = g.sound; ${process.env.SYNTH ? "for (const k of [...s.bufs.keys()]) if (k.startsWith('sfx/rec/') && !/eng_|wind_|bed_|burner/.test(k)) s.bufs.delete(k);" : ''} const L = [() => s.land(60), () => s.hit(true), () => s.hit(false), () => s.clang(1), () => s.machCrack(1), () => s.boostKick()]; L.forEach((f, i) => setTimeout(f, 300 + i * 1600)) }`,
 }
 await p.evaluate((js) => { const g = window.__g; new Function('g', js)(g) }, setups[moment])

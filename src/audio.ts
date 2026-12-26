@@ -63,6 +63,8 @@ const MENU_LIST: Record<string, string[]> = {
 const RECENT_KEY = 'dbu-music-recent'
 /** The recorded water's level in the wash (matched to the noise it mostly replaces, recorded off the output: takes swing ±3 dB with where in the stream the loop starts). */
 const WASH_REC_GAIN = 8.5
+/** The recorded metal's level in the wall scrape (matched to the noise it mostly replaces, off the output). */
+const SCRAPE_REC_GAIN = 2.5
 const readRecent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as string[] } catch { return [] } }
 function noteRecent(id: string): void {
   const r = readRecent().filter((x) => x !== id)
@@ -212,6 +214,8 @@ export class Sound {
   private breathT = 0
   private lockBeepT = 0
   private scrapeG: GainNode | null = null
+  private scrapeN: { f: BiquadFilterNode; nG: GainNode } | null = null
+  private scrapeRec = false
   // Recorded layers (loaded after start): engine roar, wind, one-shots; and the music tracks.
   private bufs = new Map<string, AudioBuffer | null>()
   private engS: { src: AudioBufferSourceNode; g: GainNode } | null = null
@@ -1961,8 +1965,25 @@ export class Sound {
       lfo.connect(lg).connect(am.gain); lfo.start()
       this.scrapeG = this.ctx.createGain(); this.scrapeG.gain.value = 0
       const n = this.ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; n.start()
-      n.connect(f).connect(am).connect(this.scrapeG).connect(this.sfx)
+      // (Recorded metal ground along a wall — the debris cut, run fast, looped — through the same band; a quarter of the
+      //  sawtooth-chopped noise kept for its rasp. The noise alone was the whole of it: 'very computer generated'.)
+      const nG = this.ctx.createGain(); nG.gain.value = 1
+      n.connect(nG).connect(f)
+      this.scrapeN = { f, nG }
+      f.connect(am).connect(this.scrapeG).connect(this.sfx)
       this.gScrape = this.gated(this.scrapeG, this.scrapeG, this.sfx)
+    }
+    // (Built on the first call — every frame from boot, before the recordings load: the metal joins when it has.)
+    if (this.scrapeN && !this.scrapeRec) {
+      const deb = this.bufs.get('sfx/rec/debris')
+      if (deb) {
+        const { f, nG } = this.scrapeN
+        const src = this.ctx.createBufferSource(); src.buffer = deb; src.loop = true; src.loopEnd = deb.duration; src.playbackRate.value = 1.35
+        const g = this.ctx.createGain(); g.gain.value = SCRAPE_REC_GAIN
+        src.connect(g).connect(f); src.start(this.ctx.currentTime, Math.random() * deb.duration)
+        f.Q.value = 1.2; nG.gain.value = 0.25
+        this.scrapeRec = true
+      }
     }
     this.gScrape!.level(Math.min(1, level) * 0.45)
     aim(this.scrapeG.gain, Math.min(1, level) * 0.45, this.ctx.currentTime, 0.03)
