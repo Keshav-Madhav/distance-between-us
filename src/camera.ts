@@ -233,8 +233,9 @@ export class ChaseCam {
       const off = at.y - p.groundY
       if (!this.yInit) { this.baseY.x = off; this.baseY.v = 0; this.yInit = true }
       this.baseY.w = C.vFollow
-      // (Bounded: off a mesa the height above the ground jumps by the drop; 4 m up, 2.5 m down at most.)
-      by = at.y - THREE.MathUtils.clamp(off - this.baseY.step(off, dt), -2.5, 4)
+      // (Bounded: off a mesa the height above the ground jumps by the drop. 2.2 m up, 1.4 m down at most, and the spring
+      //  stiffer — at 3.5 1/s with 4 / 2.5 m it was "too intense", the user, 2026-12-26: liked, but gentler.)
+      by = at.y - THREE.MathUtils.clamp(off - this.baseY.step(off, dt), -1.4, 2.2)
     }
     _pos.set(at.x - fx * dist, by + h, at.z - fz * dist)
     // Never inside rock: walk the camera in toward the craft until it is clear.

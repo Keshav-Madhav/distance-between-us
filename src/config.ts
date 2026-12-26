@@ -88,7 +88,7 @@ export const CFG = {
     /** The craft's height above the ground reaches the camera through a spring (1/s): a launch, a landing, a crest or a
      *  bump shows the craft rising and dropping in the frame before the camera catches up; along the ground it follows
      *  exactly. (It was pinned to the craft — the craft never moved in the frame, the physics critic.) 0: pinned. */
-    vFollow: 3.5,
+    vFollow: 6,
     shakeMax: 0.055,
     /** Constant rumble trauma at Mach 6. */
     speedTrauma: 0.2,
