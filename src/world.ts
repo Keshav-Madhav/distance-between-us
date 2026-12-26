@@ -1113,6 +1113,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         //  it runs on smoothly, for the same two samples.)
         if (vMtn > 0.5) e = mix(e, max(e, 2.0 * land2Half(xz)), smoothstep(0.5, 30.0, vMtn));
         #endif
+        #if defined(MOUNTAIN) && !defined(LAND_MODE)
+        // (AVALANCHE's own page, the same: over a whole cell of its land's grid. Over 3 m every cell was one slope — the
+        //  walls a quilt of stepped facets, "a fingerprint", both blind critics.)
+        if (uLandBox.w > 0.5 && land1H(xz) > 0.5) e = max(e, uLandBox.z);
+        #endif
         vN = normalize(vec3(h - gH(xz + vec2(e, 0.0)), e, h - gH(xz + vec2(0.0, e))));
         vH = h;
         // (Not up on the gorge's land: the world's rivers ran over its plateaus and down its cliffs.)
@@ -1205,6 +1210,22 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       // The coordinate along an upright face (m), from four upright planes 45 degrees apart — the one the face
       // is most nearly in mostly, each pointed the same way along it. (From two planes, on a face turned half-way
       // between them their coordinates cancelled along it: its rock stretched into streaks.)
+      /** fbmT across an upright face, its samples blended from the four planes (not their coordinates): alongFace blends
+       *  coordinates — absolute, tens of km — and where the planes' weights shift on a curving wall it swung by kilometres,
+       *  so a gentle curve drew dense wood-grain lines through the rock, AVALANCHE's "fingerprint" (both blind critics).
+       *  One or two lookups in practice: the weights are sharp. */
+      float faceFbm(vec2 p, vec3 gn, float sx, float y, vec2 off) {
+        vec2 g = normalize(gn.xz + vec2(1e-5, 0.0)), tg = vec2(-g.y, g.x);
+        float s = 0.0, w = 0.0;
+        for (int i = 0; i < 4; i++) {
+          float a = float(i) * 0.785398;
+          vec2 nA = vec2(cos(a), sin(a)), pA = vec2(-nA.y, nA.x);
+          float k = pow(abs(dot(g, nA)), 16.0);
+          if (k < 0.004) continue;
+          s += k * fbmT(vec2(sign(dot(pA, tg) + 1e-6) * dot(p, pA) * sx, y) + off); w += k;
+        }
+        return s / max(w, 1e-5);
+      }
       float alongFace(vec2 p, vec3 gn) {
         vec2 g = normalize(gn.xz + vec2(1e-5, 0.0)), tg = vec2(-g.y, g.x);
         float s = 0.0, w = 0.0;
@@ -1316,6 +1337,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec3 s1 = mix(s1a, s1b, sW);
         // Up close, bump the light from the sand texture itself (ripples and grains catch the sun).
         float nearB = 1.0 - smoothstep(60.0, 260.0, length(vW - cameraPosition));
+        // (Gone on steep faces: mapped flat from above, the relief squeezed on a wall into fine stripes along the slope — the
+        //  mountain's "fingerprint", both blind critics.)
+        nearB *= smoothstep(0.6, 0.85, normalize(vN).y);
         #ifdef REENTRY
         // (Not on the runway: the sand's ripples showed through its asphalt.)
         nearB *= 1.0 - step(abs(p.x - reRunwayXG(p.y)), ${(RE.half + 1).toFixed(1)}) * step(-151.0, p.y - ${RE.z0.toFixed(1)}) * step(p.y, ${(RE.z1 + 1).toFixed(1)});
@@ -1840,7 +1864,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         // Fine grain right under you: a fifth-scale octave of the ground texture, close in only — the
         // speed blur has something to smear, and the ground reads as rushing past.
-        float nearG = 1.0 - smoothstep(25.0, 150.0, length(vW - cameraPosition));
+        float nearG = (1.0 - smoothstep(25.0, 150.0, length(vW - cameraPosition))) * smoothstep(0.6, 0.85, normalize(vN).y); // (not on walls: see nearB)
         if (nearG > 0.0 && uDetail > 0.75) alb *= 1.0 + (dot(texture2D(tSand, p / 5.0, bias).rgb, vec3(0.333)) - 0.45) * 0.4 * nearG;
         // The gorge's land (src/land.ts) is this ground: on its steep faces, its own rock — never the ground's
         // sand or snow or grass stretched up a cliff; on its moderate slopes scree (rounded slopes in strata
@@ -1896,10 +1920,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float ao = 1.0 - 0.35 * smoothstep(-0.85, -0.45, gn.y) * dn;
             #if defined(BIOME_ICE) && defined(MOUNTAIN)
             // The mountain's rock: dark granite, warmer bands through it, snow caught in its gullies and on its ledges.
-            vec3 rk = vec3(0.11, 0.12, 0.14) * (0.75 + 0.5 * fbmT(vec2(fa * 0.02, wy * 0.004)));
+            vec3 rk = vec3(0.11, 0.12, 0.14) * (0.75 + 0.5 * faceFbm(p, gn, 0.02, wy * 0.004, vec2(0.0)));
             rk = mix(rk, vec3(0.24, 0.21, 0.19), smoothstep(0.55, 0.8, fbmT(p * 0.003 + 5.0)) * 0.4);
             // Snow in the gullies, down the fall line (stretched along the face's height, not across it).
-            rk = mix(rk, vec3(0.86, 0.9, 0.98), smoothstep(0.62, 0.82, fbmT(vec2(fa * 0.05, wy * 0.004) + 2.0)) * 0.3);
+            rk = mix(rk, vec3(0.86, 0.9, 0.98), smoothstep(0.62, 0.82, faceFbm(p, gn, 0.05, wy * 0.004, vec2(2.0))) * 0.3);
             rk = mix(rk, rk * jnt * ao, dn);
             // Scree: grey rubble with old snow through it.
             vec3 sc = mix(alb, vec3(0.44, 0.45, 0.48) * (0.8 + 0.4 * fbmT(p * 0.02)), 0.5);
@@ -1925,9 +1949,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             }
             if (mtnK > 0.01) {
               // (The race's granite, as on AVALANCHE's page.)
-              vec3 rkM = vec3(0.11, 0.12, 0.14) * (0.75 + 0.5 * fbmT(vec2(fa * 0.02, wy * 0.004)));
+              vec3 rkM = vec3(0.11, 0.12, 0.14) * (0.75 + 0.5 * faceFbm(p, gn, 0.02, wy * 0.004, vec2(0.0)));
               rkM = mix(rkM, vec3(0.24, 0.21, 0.19), smoothstep(0.55, 0.8, fbmT(p * 0.003 + 5.0)) * 0.4);
-              rkM = mix(rkM, vec3(0.86, 0.9, 0.98), smoothstep(0.62, 0.82, fbmT(vec2(fa * 0.05, wy * 0.004) + 2.0)) * 0.3);
+              rkM = mix(rkM, vec3(0.86, 0.9, 0.98), smoothstep(0.62, 0.82, faceFbm(p, gn, 0.05, wy * 0.004, vec2(2.0))) * 0.3);
               rkM = mix(rkM, rkM * jnt * ao, dn);
               vec3 scM = mix(alb, vec3(0.44, 0.45, 0.48) * (0.8 + 0.4 * fbmT(p * 0.02)), 0.5);
               rk = mix(rk, rkM, mtnK); sc = mix(sc, scM, mtnK);
