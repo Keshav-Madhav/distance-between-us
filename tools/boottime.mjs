@@ -1,6 +1,6 @@
 // Boot phases (main-thread time per step) for a few courses: what a world switch costs.
 import { chromium } from 'playwright-core'
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist'] })
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', ...(process.env.SW ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-gl=angle']), '--ignore-gpu-blocklist'] })
 const p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
 for (const c of (process.env.COURSES ?? 'sprint,icefall,caldera').split(',')) {
   await p.goto(`http://localhost:${process.env.PORT ?? 4417}/?course=${c}`); await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 })

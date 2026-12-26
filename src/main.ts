@@ -1408,11 +1408,18 @@ loadBar.style.width = '30%'
 await breathe()
 {
   // (Drawn by a worker: on the main thread its strokes and its big canvas's upload stalled the world being flown — src/wear.ts.)
-  const w = await wearP
+  // (Not waited for past a moment: the boot went on only when the worker's strokes were done — 0.2–1 s here, 26 s in a
+  //  software renderer (SwiftShader, tools/boottime.mjs SW=1), and on a device drawing canvases on its CPU, seconds. The
+  //  menu comes up with no wear on the ground and the map lands when it's drawn: a texture swapped in, nothing recompiles.)
+  const applyWear = (w: Awaited<typeof wearP>): void => {
+    if (bigGpu) w.tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy())
+    world.ground.tTrack.value = w.tex
+    world.ground.uTrackBox.value.copy(w.box)
+  }
+  const quick = await Promise.race([wearP, new Promise<null>((r) => setTimeout(() => r(null), 150))])
+  if (quick) applyWear(quick)
+  else void wearP.then(applyWear)
   bootMark('wear')
-  if (bigGpu) w.tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy())
-  world.ground.tTrack.value = w.tex
-  world.ground.uTrackBox.value.copy(w.box)
 }
 loadBar.style.width = '50%'
 const fx = new Fx()
