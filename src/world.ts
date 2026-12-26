@@ -1815,7 +1815,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float steep = max(max(smoothstep(0.9, 0.7, gn.y), smoothstep(0.2, 0.6, crW) * smoothstep(0.97, 0.85, gn.y)), smoothstep(0.3, 0.6, crL.w)) * zone;
           if (steep > 0.01) {
             float fa = alongFace(crP, gn);
-            float wyb = vH + 9.0 * fbmT(crP * 0.0025) + 30.0 * fbmT(vec2(fa * 0.0008, 1.0));
+            float wyb = vH + 9.0 * fbmT(crP * 0.0025) + 30.0 * faceFbm(crP, gn, 0.0008, 1.0, vec2(0.0));
             vec3 rk = texture2D(tRock, vec2(fa / 140.0, wyb / 220.0)).rgb;
             float band = fract(wyb / (70.0 + 40.0 * fbmT(crP * 0.0004)));
             rk *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
@@ -1935,14 +1935,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             if (mtnK < 0.99) {
             #endif
             // Blue glacier ice: dense ice in the faces, paler and darker by noise, streaks running down.
-            rk = mix(vec3(0.16, 0.36, 0.62), vec3(0.42, 0.66, 0.88), 0.5 + 0.5 * fbmT(vec2(fa * 0.01, wy * 0.004)));
+            rk = mix(vec3(0.16, 0.36, 0.62), vec3(0.42, 0.66, 0.88), 0.5 + 0.5 * faceFbm(p, gn, 0.01, wy * 0.004, vec2(0.0)));
             // (Under an ice bridge: dense blue ice, darker and paler in long bands across it, mottled — a pale even
             //  blue there read as more sky, and glowing veins as the cave's ceiling.)
             rk = mix(rk, mix(vec3(0.08, 0.2, 0.38), vec3(0.22, 0.42, 0.64), smoothstep(0.3, 0.7, fbmT(vec2(p.x + p.y, wy * 4.0) * 0.0015 + 3.0))) * (0.8 + 0.35 * fbmT(p * 0.025)) * jnt * ao, dn);
             #if defined(LAND_MODE) && LAND_MODE == 4
             // An ice bridge: dirty, matte, rock showing through it (glassy even blue read as a pipe).
             rk = mix(rk, vec3(0.3, 0.31, 0.34) * (0.7 + 0.5 * fbmT(p * 0.02)), smoothstep(0.45, 0.7, fbmT(vec2(fa, wy) * 0.004 + 9.0)) * 0.7);
-            rk = mix(rk, vec3(0.75, 0.8, 0.88), 0.25 * smoothstep(0.5, 0.8, fbmT(vec2(fa * 0.02, wy * 0.08))));
+            rk = mix(rk, vec3(0.75, 0.8, 0.88), 0.25 * smoothstep(0.5, 0.8, faceFbm(p, gn, 0.02, wy * 0.08, vec2(0.0))));
             #endif
             sc = alb * vec3(0.9, 0.95, 1.05);
             #ifdef LAND2
@@ -1959,7 +1959,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             #endif
             #elif defined(BIOME_LAVA)
             // Basalt: dark, jointed in columns (vertical streaks), rust here and there.
-            float colj = fbmT(vec2(fa * 0.09, wy * 0.002));
+            float colj = faceFbm(p, gn, 0.09, wy * 0.002, vec2(0.0));
             vec3 rk = vec3(0.17, 0.14, 0.13) * (0.8 + 0.45 * colj);
             // (From below, the columns' ends: a net of joints.)
             float hexj = smoothstep(0.03, 0.0, abs(fbmT(p * 0.018) - 0.5)) + smoothstep(0.03, 0.0, abs(fbmT(p.yx * 0.018 + 4.0) - 0.5));
@@ -1968,7 +1968,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             vec3 sc = vec3(0.2, 0.17, 0.15) * (0.8 + 0.4 * fbmT(p * 0.02));
             #elif defined(BIOME_FOREST)
             // Granite: grey, streaked, lichen on it.
-            vec3 rk = vec3(0.46, 0.45, 0.42) * (0.78 + 0.35 * fbmT(vec2(fa * 0.03, wy * 0.006)));
+            vec3 rk = vec3(0.46, 0.45, 0.42) * (0.78 + 0.35 * faceFbm(p, gn, 0.03, wy * 0.006, vec2(0.0)));
             rk = mix(rk, vec3(0.3, 0.34, 0.2), smoothstep(0.55, 0.8, fbmT(p * 0.004 + 6.0)) * 0.35 * (1.0 - dn));
             rk = mix(rk, vec3(0.46, 0.46, 0.44) * (0.75 + 0.4 * fbmT(p * 0.015 + 2.0)) * jnt * ao, dn);
             vec3 sc = alb;
@@ -1976,7 +1976,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // Sandstone, the mesas' own rock on the two vertical planes, its beds level to the world: the
             // texture's beds spread to the walls' own scale (it repeated every 110 m: fine candy stripes),
             // beds thicker and thinner (the level wanders through them), and a few duller ones.
-            float wyb = wy + 30.0 * fbmT(vec2(fa * 0.0008, 1.0));
+            float wyb = wy + 30.0 * faceFbm(p, gn, 0.0008, 1.0, vec2(0.0));
             vec3 rk = texture2D(tRock, vec2(fa / 140.0, wyb / 220.0)).rgb;
             float band = fract(wyb / (70.0 + 40.0 * fbmT(p * 0.0004)));
             rk *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
