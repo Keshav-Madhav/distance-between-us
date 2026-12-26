@@ -24,6 +24,7 @@ import { groundBase as groundH, SKY_GLSL, WORLD_FADE } from './terrain'
 import { fbmR, landNetwork, landReach, lineAt, sst, useLoop, vn, WALL_TO, type LandLoop, type LandTile } from './land'
 import { ROOF_D, ROOF_H, ROOF_T, type WallsIn, type WallsOut } from './walls'
 import { patchStandard } from './shaders'
+import { uploadFirst } from './upload'
 
 /** A matrix's scale terms (its first three columns' xyz). */
 const SCALE_J = [0, 1, 2, 4, 5, 6, 8, 9, 10]
@@ -162,8 +163,8 @@ class CulledSet {
     }
     this.mesh.count = k
     this.mesh.visible = k > 0
-    this.mesh.instanceMatrix.clearUpdateRanges(); this.mesh.instanceMatrix.addUpdateRange(0, k * 16); this.mesh.instanceMatrix.needsUpdate = true
-    if (C) { const ic = this.mesh.instanceColor!; ic.clearUpdateRanges(); ic.addUpdateRange(0, k * 3); ic.needsUpdate = true }
+    uploadFirst(this.mesh.instanceMatrix, k * 16)
+    if (C) { const ic = this.mesh.instanceColor!; uploadFirst(ic, k * 3) }
   }
 }
 

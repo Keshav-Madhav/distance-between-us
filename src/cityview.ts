@@ -6,6 +6,7 @@ import { B, blockAll, CELL, CITY_K, GS, hasBlock, LS, S, TRAIN_TRACK, TRUNK_TRAC
 import { CITY_TINT_U, MOUND_U, WORLD_FADE } from './terrain'
 import { WORLD_GLSL } from './shaders'
 import { CITY_LAYER } from './cityreflect'
+import { uploadFirst } from './upload'
 
 /** Blocks drawn with their whole facades (± cells round the camera), and in all (past that the haze has them). (At the
  *  half scale, 2026-12-06: blocks a quarter of the ground they were, more of them — 9 km near, 22 km in all.) */
@@ -452,9 +453,7 @@ void main() {
 /** Upload only the instances in use (the arrays are sized for the most there can be: whole, they were ~1.6 MB a block
  *  crossing — about once a second at Mach 8 — and Firefox stuttered on it). */
 function upload(a: THREE.InstancedBufferAttribute, n: number): void {
-  a.clearUpdateRanges()
-  a.addUpdateRange(0, Math.max(1, n) * a.itemSize)
-  a.needsUpdate = true
+  uploadFirst(a, Math.max(1, n) * a.itemSize)
 }
 
 // ---------- torii gates and stone lanterns, drawn whole (citylayout's gate / toro: stride GS) ----------
@@ -637,7 +636,7 @@ void main() {
     this.n += k
   }
   commit(): void {
-    this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, Math.max(1, this.n) * 6); this.ib.needsUpdate = true
+    uploadFirst(this.ib, Math.max(1, this.n) * 6)
     this.g.instanceCount = this.n
   }
 }

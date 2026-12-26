@@ -5,6 +5,7 @@
 import * as THREE from 'three'
 import { fromArrays, refinedRaw, simplifiedRaw, toArrays, type GeoArrays } from './geomath'
 import { CASTER_LAYER } from './shadow'
+import { uploadFirst } from './upload'
 
 /** The photo finish's clear ground: props within r[i] m of segment i — (x0, z0) to (x1, z1) — not drawn while it runs
  *  (scatter in its shader, the placed props here): its cameras look along the finish line and down the course, and a
@@ -184,8 +185,8 @@ function fin(m: THREE.InstancedMesh, k: number, keep: THREE.InstancedBufferAttri
   // (Nothing to draw: not drawn at all — an empty instanced mesh still cost a program bind and every
   // uniform upload each frame, in the main pass and both shadow passes.)
   m.visible = k > 0
-  m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, k * 16); m.instanceMatrix.needsUpdate = true
-  keep.clearUpdateRanges(); keep.addUpdateRange(0, k); keep.needsUpdate = true
+  uploadFirst(m.instanceMatrix, k * 16)
+  uploadFirst(keep, k)
 }
 export class LodPair {
   readonly node = new THREE.Group()

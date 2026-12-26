@@ -1,13 +1,13 @@
 // Garbage made per second of racing, and where: a sampling heap profile (collected objects included) over SECS seconds
 // of an autopilot race after WARM, its sites ranked by bytes. Garbage is the weak device's stutter: each minor GC
 // is a pause, and a busy frame plus a pause is a dropped frame.
-//   node tools/allocprobe.mjs 4417 sprint,neon        (WARM=6 SECS=8 Q=low TOP=25)
+//   node tools/allocprobe.mjs 4417 sprint,neon        (WARM=6 SECS=8 Q=low TOP=25; NOINLINE=1: each site its own function)
 import { chromium } from 'playwright-core'
 import { calm } from './loadguard.mjs'
 const port = process.argv[2] ?? '4417', courses = (process.argv[3] ?? 'sprint').split(',')
 const WARM = +(process.env.WARM ?? 6), SECS = +(process.env.SECS ?? 8), Q = process.env.Q ?? 'low', TOP = +(process.env.TOP ?? 25)
 for (const c of courses) {
-  const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist'] })
+  const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--use-gl=angle', '--ignore-gpu-blocklist', ...(process.env.NOINLINE ? ['--js-flags=--no-turbo-inlining --no-maglev-inlining'] : [])] })
   await calm()
   const page = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage()
   await page.addInitScript(() => { const raf = window.requestAnimationFrame.bind(window); window.__fr = 0; window.requestAnimationFrame = (cb) => raf((t) => { window.__fr++; cb(t) }) })

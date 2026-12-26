@@ -16,6 +16,7 @@ import { patchStandard, SKY_FOG_ONLY } from './shaders'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { AVA_FLANK, AVA_FLOOR, AVA_HALF, AVA_LIPS, AVA_WALL, AVA_XAT, AVALANCHE_TOP } from './avashape'
 import { avenueX, LOOP_JS, SKY_JS, SKY_R, streetLoop, TRUNK_I, warpX } from './citylayout'
+import { uploadFirst } from './upload'
 export { AVA_LIPS, AVALANCHE_TOP } from './avashape'
 /** √(a² + b²): Math.hypot allocated a number on every call in the step code (audit, 2026-11-28). */
 const hyp = (a: number, b: number): number => Math.sqrt(a * a + b * b)
@@ -2397,8 +2398,8 @@ export class Course {
     for (const im of this.pyMeshes) {
       const M = im.instanceMatrix.array as Float32Array
       M.set(A.subarray(a * 16, b * 16), 0)
-      im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, (b - a) * 16); im.instanceMatrix.needsUpdate = true
-      if (im.instanceColor && this.pyCol) { (im.instanceColor.array as Float32Array).set(this.pyCol.subarray(a * 3, b * 3), 0); im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, (b - a) * 3); im.instanceColor.needsUpdate = true }
+      uploadFirst(im.instanceMatrix, (b - a) * 16)
+      if (im.instanceColor && this.pyCol) { (im.instanceColor.array as Float32Array).set(this.pyCol.subarray(a * 3, b * 3), 0); uploadFirst(im.instanceColor, (b - a) * 3) }
       im.count = b - a
       im.visible = b > a && !this.pyHidden()
     }
@@ -2418,8 +2419,8 @@ export class Course {
     P.win[0] = a; P.win[1] = b
     const im = P.mesh
     ;(im.instanceMatrix.array as Float32Array).set(P.all.subarray(a * 16, b * 16), 0)
-    im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, (b - a) * 16); im.instanceMatrix.needsUpdate = true
-    if (im.instanceColor) { (im.instanceColor.array as Float32Array).set(P.col.subarray(a * 3, b * 3), 0); im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, (b - a) * 3); im.instanceColor.needsUpdate = true }
+    uploadFirst(im.instanceMatrix, (b - a) * 16)
+    if (im.instanceColor) { (im.instanceColor.array as Float32Array).set(P.col.subarray(a * 3, b * 3), 0); uploadFirst(im.instanceColor, (b - a) * 3) }
     im.count = b - a
   }
 

@@ -12,6 +12,7 @@ import type { BigWrecks } from './bigwreck'
 import { EV_U, NIGHT_SKY, SKY_GLSL, WORLD_FADE, type Biome } from './terrain'
 import { Puffs } from './puffs'
 import { NOISE_TEX } from './shaders'
+import { uploadFirst } from './upload'
 
 export type EventKind = 'sandstorm' | 'meteors' | 'lightning' | 'eruption' | 'aurora'
 const KINDS: Record<Biome, EventKind[]> = {
@@ -125,9 +126,9 @@ class Ribbons {
   end(): void {
     this.mesh.visible = this.i > 0
     if (!this.i) return
-    this.pa.clearUpdateRanges(); this.pa.addUpdateRange(0, this.v * 6); this.pa.needsUpdate = true
-    this.ca.clearUpdateRanges(); this.ca.addUpdateRange(0, this.v * 8); this.ca.needsUpdate = true
-    this.ia.clearUpdateRanges(); this.ia.addUpdateRange(0, this.i); this.ia.needsUpdate = true
+    uploadFirst(this.pa, this.v * 6)
+    uploadFirst(this.ca, this.v * 8)
+    uploadFirst(this.ia, this.i)
     this.mesh.geometry.setDrawRange(0, this.i)
   }
 }
@@ -161,8 +162,8 @@ class Glows {
     const g = this.mesh.geometry as THREE.InstancedBufferGeometry
     g.instanceCount = this.n; this.mesh.visible = this.n > 0
     if (this.n) {
-      this.aa.clearUpdateRanges(); this.aa.addUpdateRange(0, this.n * 4); this.aa.needsUpdate = true
-      this.ba.clearUpdateRanges(); this.ba.addUpdateRange(0, this.n * 4); this.ba.needsUpdate = true
+      uploadFirst(this.aa, this.n * 4)
+      uploadFirst(this.ba, this.n * 4)
     }
   }
 }

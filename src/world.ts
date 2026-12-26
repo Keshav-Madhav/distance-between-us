@@ -59,6 +59,7 @@ import { SHADOW_GLSL, SHADOW_U } from './shadow'
 import { LodPair, lodFade, patchLodDither, photoClears, PHOTO_CLEAR, type LodView } from './lod'
 import { PlacePass, placeSupported } from './placepass'
 import type { Canyon } from './canyon'
+import { uploadFirst } from './upload'
 
 export function rng(seed: number): () => number {
   let a = seed >>> 0
@@ -4058,8 +4059,8 @@ export class World {
       I[k++] = i
     }
     c.count = k
-    c.instanceMatrix.clearUpdateRanges(); c.instanceMatrix.addUpdateRange(0, k * 16); c.instanceMatrix.needsUpdate = true
-    C.ci.clearUpdateRanges(); C.ci.addUpdateRange(0, k); C.ci.needsUpdate = true
+    uploadFirst(c.instanceMatrix, k * 16)
+    uploadFirst(C.ci, k)
   }
   /** Tests (same-page A/Bs): MONSOON's canopy drawing the Sculta crown or the old one, on the tier it is on. */
   setEnvCanopy(on: boolean): void {

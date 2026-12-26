@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Course } from './course'
 import { CF, groundH } from './terrain'
 import { patchStandard } from './shaders'
+import { uploadFirst } from './upload'
 
 function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
   const gg = g.index ? g.toNonIndexed() : g
@@ -109,7 +110,7 @@ export function cfSnags(course: Course): Snags | null {
       win[0] = a; win[1] = b
       const M = im.instanceMatrix.array as Float32Array
       M.set(all.subarray(a * 16, b * 16), 0)
-      im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, (b - a) * 16); im.instanceMatrix.needsUpdate = true
+      uploadFirst(im.instanceMatrix, (b - a) * 16)
       im.count = b - a
       im.visible = b > a
     },

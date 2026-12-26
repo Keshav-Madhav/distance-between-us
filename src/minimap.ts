@@ -10,6 +10,7 @@
 // maps to them as the canvas's SX/SY did (see MapView).
 import * as THREE from 'three'
 import type { Course } from './course'
+import { uploadFirst } from './upload'
 
 /** Where the map looks: its centre (cx, cz), scale (px a metre), and screen-up (fx, fz) in the world. */
 export interface MapView { cx: number; cz: number; kk: number; fx: number; fz: number }
@@ -278,9 +279,9 @@ export class MiniMapGL {
 
   /** Draws it into the 3D canvas over the panel's box (CSS px from the window's bottom left). */
   render(renderer: THREE.WebGLRenderer, x: number, y: number, w: number, h: number): void {
-    this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.count * STRIDE); this.buf.needsUpdate = true
+    uploadFirst(this.buf, this.count * STRIDE)
     this.prims.instanceCount = this.count
-    this.ubuf.clearUpdateRanges(); this.ubuf.addUpdateRange(0, this.ucount * STRIDE); this.ubuf.needsUpdate = true
+    uploadFirst(this.ubuf, this.ucount * STRIDE)
     this.under.instanceCount = this.ucount
     renderer.getSize(this.size)
     const auto = renderer.autoClear

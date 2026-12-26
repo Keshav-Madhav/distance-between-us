@@ -5,6 +5,7 @@
 import * as THREE from 'three'
 import { BIOME, DUST, EJECTA, SKY_GLSL, WORLD_FADE } from './terrain'
 import { NOISE_TEX } from './shaders'
+import { uploadFirst } from './upload'
 
 export interface Emit {
   x: number; y: number; z: number
@@ -217,9 +218,9 @@ export class Pool {
     }
     this.mesh.count = this.alive
     if (this.alive > 0) {
-      this.aPos.clearUpdateRanges(); this.aPos.addUpdateRange(0, this.alive * 4); this.aPos.needsUpdate = true
-      this.aCol.clearUpdateRanges(); this.aCol.addUpdateRange(0, this.alive * 4); this.aCol.needsUpdate = true
-      this.aVel.clearUpdateRanges(); this.aVel.addUpdateRange(0, this.alive * 4); this.aVel.needsUpdate = true
+      uploadFirst(this.aPos, this.alive * 4)
+      uploadFirst(this.aCol, this.alive * 4)
+      uploadFirst(this.aVel, this.alive * 4)
     }
   }
 

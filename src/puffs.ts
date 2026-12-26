@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { SKY_GLSL, SUN_DIR, WORLD_FADE } from './terrain'
 import { NOISE_TEX } from './shaders'
+import { uploadFirst } from './upload'
 
 export interface PuffLook {
   /** The shadowed colour, the sunlit colour, the glow from below (fire), and how much of the world's haze it takes. */
@@ -117,7 +118,7 @@ export class Puffs {
     for (let j = 0; j < n; j++) { const i = ord[j] * 4, o = j * 4; for (let k = 0; k < 4; k++) { this.A[o + k] = P[i + k]; this.B[o + k] = this.K[i + k] } }
     const g = this.mesh.geometry as THREE.InstancedBufferGeometry
     g.instanceCount = n; this.mesh.visible = n > 0
-    if (n) { this.aa.clearUpdateRanges(); this.aa.addUpdateRange(0, n * 4); this.aa.needsUpdate = true; this.ba.clearUpdateRanges(); this.ba.addUpdateRange(0, n * 4); this.ba.needsUpdate = true }
+    if (n) { uploadFirst(this.aa, n * 4); uploadFirst(this.ba, n * 4) }
   }
   hide(): void { this.n = 0; this.mesh.visible = false; (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0 }
 }
