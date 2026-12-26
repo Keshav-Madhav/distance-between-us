@@ -8696,9 +8696,11 @@ function suspend(v: { sus: { y: number; vy: number; p: number; vp: number; lvy: 
   const rest = 1 - THREE.MathUtils.smoothstep(p.speed, 30, 300)
   if (rest > 0.01 && !p.airborne) {
     const ph = (craft.root.id % 17) * 0.73
-    craft.root.position.y += rest * (0.045 * Math.sin(time * 2.9 + ph) + 0.022 * Math.sin(time * 5.1 + ph * 1.7))
-    craft.body.rotation.x += rest * 0.006 * Math.sin(time * 1.7 + ph * 0.6)
-    craft.body.rotation.z += rest * 0.009 * Math.sin(time * 2.3 + ph * 1.3)
+    // (About twice the first try: 4.5 cm and half a degree were ~1 px from the chase camera — 'frozen for a second
+    //  before the launch', round 9's physics critic.)
+    craft.root.position.y += rest * (0.1 * Math.sin(time * 2.9 + ph) + 0.05 * Math.sin(time * 5.1 + ph * 1.7))
+    craft.body.rotation.x += rest * 0.012 * Math.sin(time * 1.7 + ph * 0.6)
+    craft.body.rotation.z += rest * 0.018 * Math.sin(time * 2.3 + ph * 1.3)
   }
 }
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
