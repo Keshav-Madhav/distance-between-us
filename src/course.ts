@@ -1466,8 +1466,11 @@ export interface Pad { x: number; z: number; tx: number; tz: number }
 function nearDim<M extends THREE.MeshBasicMaterial>(mat: M, d0: number, d1: number, floor: number, clamp = false, dissolve = false): M {
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'varying float vNearK;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n  vNearK = smoothstep(${d0.toFixed(1)}, ${d1.toFixed(1)}, -mvPosition.z);`)
-    sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${floor.toFixed(3)}, 1.0, vNearK);${clamp ? '\n  diffuseColor.rgb = min(diffuseColor.rgb, vec3(mix(0.5, 8.0, vNearK)));' : ''}${dissolve ? '\n  if (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vNearK) discard;' : ''}`)
+    sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${floor.toFixed(3)}, 1.0, vNearK);${clamp ? '\n  diffuseColor.rgb = min(diffuseColor.rgb, vec3(mix(0.5, 8.0, vNearK)));' : ''}${dissolve ? '\n  diffuseColor.rgb *= vNearK;' : ''}`)
   }
+  // (Dissolving: added light, faded out — it is a lamp. A noise discard over 60–260 m read as a block of white static at
+  //  any render scale under 1, mid-fade — "a garbage texture", round 3's art critic, CINDER.)
+  if (dissolve) { mat.transparent = true; mat.blending = THREE.AdditiveBlending; mat.depthWrite = false }
   // (Its own program per setting: three keys a program by onBeforeCompile's source, the same text for every call.)
   mat.customProgramCacheKey = () => `nearDim-${d0}-${d1}-${floor}-${clamp}-${dissolve}`
   return mat
