@@ -1135,7 +1135,9 @@ const caveRoof = new THREE.ShaderMaterial({
 })
 // Walls: the cave's in faceted blue ice, the lava gorge's in near-black basalt with molten seams (aCrev);
 // the others in their world's rock.
-function gorgeWall(base: number, glow: [number, number, number], emissive = 0x000000): THREE.Material {
+/** BLUE HOLLOW's wall bands on (1) or off (0): tests. */
+const ICE_BAND = { value: 1 }
+function gorgeWall(base: number, glow: [number, number, number], emissive = 0x000000, iceBands = false): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ color: base, emissive, roughness: 0.6, flatShading: true })
   // (In the world's own haze, as the land round them is: in three's fog — none here — they stood out of the
   //  haze from the air as black slabs laid round the gorge.)
@@ -1145,13 +1147,34 @@ function gorgeWall(base: number, glow: [number, number, number], emissive = 0x00
     haze(sh, r)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCrev;\nvarying float vCrev;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrev = aCrev;')
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCrev;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(${glow.join(', ')}) * vCrev;`)
+    // BLUE HOLLOW: glacier ice in its layers — the years it was laid down in, ~16 m apart, gently bent; paler bubbly bands
+    // and now and then a thin grey one of dust. (One flat blue over km-wide faces read as "untextured slabs", round 6's
+    // art critic; the roof over them has had its bands since round 2.) uBand: tests.
+    if (iceBands) {
+      sh.uniforms.uBand = ICE_BAND
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBand;').replace('#include <color_fragment>', `#include <color_fragment>
+      float iceK = 1.0;
+      {
+        vec3 q = vFogW;
+        float yb = (q.y + 14.0 * vnoise(q.xz / 420.0) + 4.0 * vnoise(q.xz / 95.0)) / 16.0;
+        // (Soft and wide, and their mean where a band is under a few pixels: thin ones at 7 m drew scan lines.)
+        float aa = 1.0 - smoothstep(0.12, 0.35, fwidth(yb));
+        float s1 = 0.5 + 0.5 * sin(yb * 6.2832 + 2.5 * vnoise(q.xz / 220.0));
+        // (Each layer its own strength — some all but gone: evenly spaced, alike, they came near to banding, the blind critic.)
+        float lid = floor(yb + 0.25 + 0.4 * vnoise(q.xz / 300.0)), lk = fract(sin(lid * 91.7) * 43758.5);
+        float bub = mix(0.25, s1 * s1 * (0.2 + 0.8 * lk * lk) * (0.45 + 0.55 * vnoise(q.xz / 160.0 + yb * 0.2)), aa);
+        float dust = smoothstep(0.9, 1.0, sin(yb * 2.31 + 1.3)) * smoothstep(0.35, 0.65, vnoise(q.xz / 600.0 + 2.0)) * aa;
+        iceK = mix(1.0, (0.88 + 0.5 * bub) * (1.0 - 0.4 * dust), uBand);
+      }
+      diffuseColor.rgb *= iceK;`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n      totalEmissiveRadiance *= iceK;')
+    }
   }
-  m.customProgramCacheKey = () => 'gorge-wall-hazed-' + glow.join('-')
+  m.customProgramCacheKey = () => 'gorge-wall-hazed-' + glow.join('-') + (iceBands ? '-bands' : '')
   return m
 }
 // (The basalt with a little light of its own — the lava's glow bouncing about the gorge: faces turned from
 // the sun were pure black.)
-const wallMat = !canyon ? null : canyon.style === 'ice' ? gorgeWall(0x5b86b8, [0.3, 0.7, 1.4], 0x0a1c33) : canyon.style === 'lava' ? gorgeWall(0x3c3029, [4.5, 1.4, 0.25], 0x3a281e) : world.mesaTwin()
+const wallMat = !canyon ? null : canyon.style === 'ice' ? gorgeWall(0x5b86b8, [0.3, 0.7, 1.4], 0x0a1c33, true) : canyon.style === 'lava' ? gorgeWall(0x3c3029, [4.5, 1.4, 0.25], 0x3a281e) : world.mesaTwin()
 // CANYON RUN's gentlest wall faces in its strata, smooth-shaded (the world's landforms are faceted: across
 // km of ground, facets read as card).
 function smoothTop(): THREE.Material {
@@ -12494,7 +12517,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, netTime: () => netTime(), netStepTime: () => netStepTime(), setStepHook: (f: (() => void) | null) => { stepHook = f }, get worldShift() { return worldShift }, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, iceBand: ICE_BAND, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, netTime: () => netTime(), netStepTime: () => netStepTime(), setStepHook: (f: (() => void) | null) => { stepHook = f }, get worldShift() { return worldShift }, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   /** CLOUD FOREST's snags (src/cfsnags.ts): their culling window (tests). */

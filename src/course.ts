@@ -1980,7 +1980,8 @@ export class Course {
     // (Dimmed as one comes within ~160 m of the camera: 4–5× white for reading the edges kilometres off, passed at 19 m a
     //  1.4 × 1.6 m tip filled ~100 px and bloomed into a one-frame white flash across a third of the screen on afterburner
     //  runs — BLACK ICE's art critic, round 5. Every course.)
-    const tipMat = nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), 25, 160, 0.12)
+    // (Its near floor raised by the light the lens lost: 0.12 left it flat paper white, "not switched on" — the blind critic.)
+    const tipMat = nearDim(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), 25, 160, 0.2)
     const tips = new THREE.InstancedMesh(pyTip, tipMat, nPy)
     let pi = 0
     for (let i = 0; i < n; i += pylonEvery) {
