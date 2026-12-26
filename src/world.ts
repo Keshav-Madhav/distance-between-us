@@ -2506,8 +2506,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // Still water: its own flat face (the ground's ripples made it read as wet sand), stirred by rain; at a
           // racer's grazing angle it mirrors the forest wall — near black — and the overcast only higher up.
           vec2 rr = vec2(vnoise(p * 1.7 + uTime * 1.3), vnoise(p * 1.7 - uTime * 1.1 + 9.0)) - 0.5;
+          // (Stilled past ~200 m on every course: the 0.6 m stir went sub-pixel and shimmered — CLOUD FOREST's 'gravel', and
+          //  round 5's critic of MONSOON's: 'the puddles are grey gravel noise, not water'.)
+          rr *= 1.0 - smoothstep(40.0, 220.0, length(vW - cameraPosition));
           #ifdef CFOREST
-          rr *= (1.0 - smoothstep(40.0, 220.0, length(vW - cameraPosition))) * (1.0 - cfHi);
+          rr *= 1.0 - cfHi;
           #endif
           vec3 Rp = reflect(-Vw, normalize(vec3(rr.x * 0.06, 1.0, rr.y * 0.06)));
           float fp = pow(1.0 - max(Vw.y, 0.0), 5.0);
