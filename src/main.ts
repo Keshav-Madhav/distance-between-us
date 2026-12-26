@@ -299,6 +299,21 @@ function prewarm(id: string, go: false | string = false, sunel?: number, pick = 
   addEventListener('message', onMsg)
   slot.off = () => removeEventListener('message', onMsg)
 }
+/** The results' pre-boot let go (where worlds can't boot behind the one on screen — Zen — it boots with this world's picture
+ *  held still, see showResults): you chose something other than NEXT COURSE, so this world runs again and the boot is
+ *  dropped — left running, its shader links would block this world's race. */
+function dropWarm(): void {
+  if (window.parent !== window) { window.parent.postMessage({ type: 'dbu-unwarm' }, location.origin); return }
+  hostUnwarm()
+}
+function hostUnwarm(): void {
+  if (hosting.busy) return
+  pendingWarm = null
+  if (warmSlot && !warmSlot.go) { warmSlot.off?.(); warmSlot.f.remove(); warmSlot = null }
+  if (pickHold) holdMenu(false)
+}
+/** Leaving the results any way but NEXT COURSE (Zen's held pre-boot: dropWarm). */
+function leaveResults(): void { if (pickLoading !== null && !bgBootOk()) dropWarm() }
 /** A switch asked for while one is still fading in: run once it is done (dropped, the world that asked waited forever on
  *  'LOADING …' — its swapPending never cleared: the bug hunt, tiles clicked ~0.4 s apart). The latest ask wins. */
 let queuedSwap: { id: string; go: boolean | string; sunel?: number } | null = null
@@ -473,6 +488,7 @@ addEventListener('message', (e) => {
     else if (e.data.go === 'live-arrive' || e.data.go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
   }
   if (e.data?.type === 'dbu-prewarm' && window.parent === window) prewarm(e.data.id, e.data.go ?? false, e.data.sunel, !!e.data.pick)
+  if (e.data?.type === 'dbu-unwarm' && window.parent === window) hostUnwarm()
   // The menu held still while a picked course boots (prewarm's pick): its picture frozen, START reading LOADING.
   if (e.data?.type === 'dbu-pickhold') {
     pickLoading = e.data.on ? String(e.data.name) : null
@@ -3302,7 +3318,7 @@ function instantReplay(): void {
   if (rbufMode === 'hunt') { if (!huntLive || huntLive.length !== combat.blobSize) huntLive = new Float32Array(combat.blobSize); combat.capture(huntLive, 0) }
   rp.end = rbuf.stepNo - 1; rp.start = Math.max(rbuf.oldest(), rp.end - 600)
   rp.hold = false; rp.sub = 0; rcam.auto = true
-  rp.overWas = !$('#over').classList.contains('hide'); if (rp.overWas) $('#over').classList.add('hide')
+  rp.overWas = !$('#over').classList.contains('hide'); if (rp.overWas) { leaveResults(); $('#over').classList.add('hide') }
   rp.fovWas = camera.fov; camera.fov = 62; camera.updateProjectionMatrix()
   replayOn = true
   document.body.classList.add('replay'); replayBar()
@@ -5386,6 +5402,7 @@ function toTitle(): void {
   freeOff()
   overlay = false
   spectate = false
+  leaveResults()
   $('#over').classList.add('hide')
   mode = 'title'
   titleAirI = -1
@@ -6094,6 +6111,14 @@ function resultsSoon(): void {
   const go = () => { if (id !== runId || done) return; if (photo.on || paused) { setTimeout(go, 250); return } done = true; resultsGo = null; showResults() }
   resultsGo = go
   setTimeout(go, 3200)
+  // NEXT COURSE's world boots from just after the line, not 1.5 s after the card: pressed the moment the card came up
+  // (3.2 s after the line), it met a cold load and its card — "clicking next race lags", the user, 2026-12-26. Held while a
+  // photo finish's slow-mo plays (its stutter there would show); showResults asks again, harmlessly, if this didn't run.
+  const nx = COURSES[nextRaceIdx(course.def)]
+  if (nx && nx !== course.def && !course.def.air?.model) {
+    const ask = () => { if (id !== runId || mode !== 'race') return; if (photo.on || paused) { setTimeout(ask, 250); return } prewarm(nx.id) }
+    setTimeout(ask, 800)
+  }
 }
 function showResults(): void {
   if (mode !== 'race') return
@@ -6106,7 +6131,10 @@ function showResults(): void {
   { const nx = COURSES[nextRaceIdx(course.def)]
     if (nx && nx !== course.def) {
       // (Once the card has settled, ~1.5 s: booted as it came up, its first frames hitched — the code critic, BLACK ICE round 3.)
-      if (!course.def.air?.model) { const id = runId; setTimeout(() => { if (id === runId && mode === 'race') prewarm(nx.id) }, 1500) }
+      // (Where worlds can't boot behind the one on screen — Zen — it boots all the same, this world's picture behind the card
+      //  held still meanwhile (as a course picked from the menu does): NEXT COURSE is then a cross-fade, not a second's load
+      //  — "clicking next race lags", the user, 2026-12-26. Anything else on the card lets it go: leaveResults.)
+      if (!course.def.air?.model) { const id = runId; setTimeout(() => { if (id === runId && mode === 'race' && overlay) prewarm(nx.id, false, undefined, !bgBootOk()) }, bgBootOk() ? 1500 : 700) }
       else { const id = runId, t0 = performance.now(); const go = () => { if (id !== runId || mode !== 'race') return; if (flight.speed < 5 || performance.now() - t0 > 12000) prewarm(nx.id); else setTimeout(go, 250) }; go() }
     }
   }
@@ -6406,6 +6434,7 @@ function startRace(): void {
   wrongT = offT = 0; heatAhead = false
   if (machDim) { machDim = false; $('#mach').classList.remove('under') }
   $('#title').classList.add('hide')
+  leaveResults()
   $('#over').classList.add('hide')
   document.body.classList.toggle('world-lava', BIOME === 'lava'); document.body.classList.add('playing', 'racing')
   hud.classList.add('on')
@@ -6466,6 +6495,7 @@ function startHunt(): void {
   damageFlash = 0
   slowmoT = 0; sound.slowmo(0)
   $('#title').classList.add('hide')
+  leaveResults()
   $('#over').classList.add('hide')
   document.body.classList.add('playing'); document.body.classList.remove('racing')
   hud.classList.add('on')
@@ -6678,6 +6708,7 @@ function startFree(): void {
   damageFlash = 0
   slowmoT = 0; sound.slowmo(0)
   $('#title').classList.add('hide')
+  leaveResults()
   $('#over').classList.add('hide')
   document.body.classList.toggle('world-lava', BIOME === 'lava')
   document.body.classList.remove('flying', 'racing'); document.body.classList.add('playing', 'free')
@@ -11293,7 +11324,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && mode !== 'title') {
     // (A lost hunt's card stays: Esc left a dead craft under a frozen HUD, and the R / Enter it offered did nothing — the bug hunt.)
     if (overlay && mode === 'hunt') return
-    if (overlay) { overlay = false; spectate = false; player.cooling = false; $('#over').classList.add('hide'); cam.snap(player.heading); if (mode === 'race') { keptFlying = true; pop('R  RACE AGAIN  ·  ESC  PAUSE') } return }
+    if (overlay) { leaveResults(); overlay = false; spectate = false; player.cooling = false; $('#over').classList.add('hide'); cam.snap(player.heading); if (mode === 'race') { keptFlying = true; pop('R  RACE AGAIN  ·  ESC  PAUSE') } return }
     setPaused(!paused)
   }
   if (mode === 'title') {
@@ -11494,7 +11525,9 @@ bootMark('textures')
 // …and the real chain once, scaled below 1 and at 1: the upscale pass first runs when dynamic resolution
 // kicks in (from Mach 1.5), and the variants the stand-in scene above compiled were not the ones the
 // chain draws — a 518 ms stall 1.3 s into every race.
-scene.updateMatrixWorld(); post.setScale(0.8); post.render(0); post.setScale(1); post.render(0)
+// (A breath between the two: together, every mesh's and texture's first upload in one task — up to 243 ms of the tab frozen
+//  behind the results while NEXT COURSE pre-boots, tools/swapbench.mjs.)
+scene.updateMatrixWorld(); post.setScale(0.8); post.render(0); await breathe(); post.setScale(1); post.render(0)
 bootMark('compile')
 {
   const gl = renderer.getContext()
@@ -11664,6 +11697,7 @@ function netStartFree(L: Lobby): void {
   netStarted = L.race
   menuMode = 'free'
   setPaused(false)
+  leaveResults()
   $('#over').classList.add('hide')
   if (IN_SYSTEM) startSystem(); else startFree()
   netApply(L)
@@ -11681,6 +11715,7 @@ function netStartRace(L: Lobby): void {
   subMode = L.mode === 'duel' ? 'duel' : 'race'
   race.aiBoost = L.rules.aiLevel
   setPaused(false)
+  leaveResults()
   $('#over').classList.add('hide')
   $('#title').classList.add('instant')
   startRace()
@@ -12042,6 +12077,7 @@ function netStartHunt(L: Lobby): void {
   netStarted = L.race
   menuMode = 'hunt'
   setPaused(false)
+  leaveResults()
   $('#over').classList.add('hide')
   startHunt()
   directorOn = false
