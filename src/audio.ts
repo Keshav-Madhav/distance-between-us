@@ -191,7 +191,7 @@ export class Sound {
   private brakeG!: GainNode
   private lockOsc!: OscillatorNode
   private lockG!: GainNode
-  private rivalV: { o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode; p: StereoPannerNode }[] = []
+  private rivalV: { o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode; p: StereoPannerNode; sg: GainNode; rf: BiquadFilterNode; rec?: AudioBufferSourceNode }[] = []
   // music
   private nextStep = 0
   private stepI = 0
@@ -427,10 +427,14 @@ export class Sound {
       const nz = loop(this.noise)
       const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.8
       const ng = ctx.createGain(); ng.gain.value = 0.5
-      nz.connect(nf).connect(ng).connect(g)
-      o.connect(f); o2.connect(f); f.connect(g).connect(p).connect(this.eng)
+      // (The synth through its own gain, the recorded engine — rivalRec — beside it through its own distance filter.)
+      const sg = ctx.createGain()
+      const rf = ctx.createBiquadFilter(); rf.type = 'lowpass'; rf.Q.value = 0.7; rf.frequency.value = 2000
+      nz.connect(nf).connect(ng).connect(sg)
+      o.connect(f); o2.connect(f); f.connect(sg).connect(g).connect(p).connect(this.eng)
+      rf.connect(g)
       o.start(); o2.start()
-      this.rivalV.push({ o, o2, f, g, p })
+      this.rivalV.push({ o, o2, f, g, p, sg, rf })
       this.gRival.push(this.gated(g, p, this.eng))
     }
 
@@ -749,6 +753,13 @@ export class Sound {
     const R = (n: string) => this.load('rec/' + n)
     const [core, idle, burnR, ws, wh] = await Promise.all(['eng_core', 'eng_idle', 'burner', 'wind_soft', 'wind_hard'].map(R))
     if (core) this.rec.core = this.recLoop(core, this.eng, 0)
+    // The rivals' engines recorded too (each its own copy of the turbojet's run, from its own point, through its own
+    // distance filter), their pitch the Doppler's and their speed's; the synth saws a quarter under them.
+    if (core) for (const v of this.rivalV) {
+      const src = ctx.createBufferSource(); src.buffer = core; src.loop = true; src.loopEnd = core.duration
+      src.connect(v.rf); src.start(ctx.currentTime, Math.random() * core.duration); v.rec = src
+      v.sg.gain.value = 0.25
+    }
     if (idle) this.rec.idle = this.recLoop(idle, this.eng, 0)
     if (burnR) this.rec.burn = this.recLoop(burnR, this.eng, 0)
     if (ws) this.rec.windS = this.recLoop(ws, this.eng, 0)
@@ -1153,7 +1164,13 @@ export class Sound {
       aim(v.o.frequency, base, t, 0.05)
       aim(v.o2.frequency, base * 1.5, t, 0.05)
       aim(v.f.frequency, 500 + 2500 * Math.min(1, 120 / Math.max(r.dist, 20)), t, 0.05)
-      const rv = 0.32 / (1 + (r.dist / 60) ** 1.5)
+      if (v.rec) {
+        // (Its pitch the speed's, as yours is, times the Doppler — rising as it closes, falling as it pulls away; far off,
+        //  muffled to a rumble by the distance.)
+        aim(v.rec.playbackRate, Math.min(2.4, Math.max(0.35, (0.72 + 0.06 * Math.min(10, r.mach)) * dop)), t, 0.05)
+        aim(v.rf.frequency, 350 + 5200 * Math.min(1, (90 / Math.max(r.dist, 15)) ** 1.2), t, 0.05)
+      }
+      const rv = 0.32 / (1 + (r.dist / 60) ** 1.5) * (v.rec ? 1.5 : 1)
       this.gRival[i].level(rv)
       aim(v.g.gain, rv, t, 0.04)
       aim(v.p.pan, Math.max(-1, Math.min(1, r.pan)), t, 0.04)
