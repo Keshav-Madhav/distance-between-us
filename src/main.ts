@@ -8661,6 +8661,15 @@ function suspend(v: { sus: { y: number; vy: number; p: number; vp: number; lvy: 
   S.lvy = p.vy; S.lsp = p.speed; S.air = p.airborne
   craft.root.position.y += S.y
   craft.body.rotation.x += S.p
+  // At rest (the grid, a stop): a hover's slow drift — a few cm of bob and a fraction of a degree of rock on incommensurate
+  // sines, each craft its own phase. (Frozen dead still on the grid, the physics critic: 'no idle bob'.)
+  const rest = 1 - THREE.MathUtils.smoothstep(p.speed, 30, 300)
+  if (rest > 0.01 && !p.airborne) {
+    const ph = (craft.root.id % 17) * 0.73
+    craft.root.position.y += rest * (0.045 * Math.sin(time * 2.9 + ph) + 0.022 * Math.sin(time * 5.1 + ph * 1.7))
+    craft.body.rotation.x += rest * 0.006 * Math.sin(time * 1.7 + ph * 0.6)
+    craft.body.rotation.z += rest * 0.009 * Math.sin(time * 2.3 + ph * 1.3)
+  }
 }
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (The weather in the air round you — rain, snow, pollen, embers — stays down in the air.)
