@@ -498,7 +498,10 @@ float scClear(vec2 p) {
           if (dl > 40.0 && dot(dv, uScatView.xy) < (uScatView.z - uK2.z / dl) * dl) keep = 0.0; }
         if (uK3.z < 0.5) keep *= 1.0 - smoothstep(0.08, 0.2, riverAt(xz));
         else if (uK3.z < 1.5) keep *= smoothstep(0.25, 0.45, riverAt(xz));
-        else if (uK3.z > 2.5) { float rv = riverAt(xz); keep *= smoothstep(0.25, 0.45, rv) * (1.0 - smoothstep(0.55, 0.8, rv)); }
+        // (Reeds: the outer part of each reach's own water — from its edge (~0.25) a third of the way to its deepest. On a
+        //  fixed band, a weak reach — its deepest under 0.8 — was reeds from bank to bank: 'reeds scattered over open
+        //  water', round 7's art critic.)
+        else if (uK3.z > 2.5) { float rv = riverAt(xz), top = 0.31 + 0.35 * max(riverM(xz) - 0.25, 0.0); keep *= smoothstep(0.22, 0.3, rv) * (1.0 - smoothstep(top - 0.06, top, rv)); }
         scS = mix(uK2.x, uK2.y, fract(h1 * 13.7)) * keep;
         scS *= 1.0 + 0.7 * edge * (1.0 - uK3.w); // (the verge grows taller than the open ground)
         scA = h2 * 6.2832;
@@ -700,7 +703,7 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             if (keep > 0.0) {
               if (K3.z < 0.5) keep *= 1.0 - smoothstep(0.08, 0.2, riverAt(xz));
               else if (K3.z < 1.5) keep *= smoothstep(0.25, 0.45, riverAt(xz));
-              else if (K3.z > 2.5) { float rv = riverAt(xz); keep *= smoothstep(0.25, 0.45, rv) * (1.0 - smoothstep(0.55, 0.8, rv)); }
+              else if (K3.z > 2.5) { float rv = riverAt(xz), top = 0.31 + 0.35 * max(riverM(xz) - 0.25, 0.0); keep *= smoothstep(0.22, 0.3, rv) * (1.0 - smoothstep(top - 0.06, top, rv)); }
             }
             float gy = keep > 0.0 ? groundH(xz) - 0.04 : -1e4;
             keep *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)

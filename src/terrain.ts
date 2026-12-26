@@ -1540,6 +1540,23 @@ float riverAt(vec2 p) {
   return (1.0 - smoothstep(0.03, 0.3, abs(c))) * smoothstep(0.3, 0.55, m);
   #endif
 }
+/** The river's strength along its course here — the most riverAt reaches across it (its deepest line): the scatter puts
+ *  reeds in the outer part of each reach's own water, wherever its edge lies. */
+float riverM(vec2 p) {
+  #ifdef BIOME_CITY
+  return 0.0;
+  #endif
+  float m = 0.5 + 0.5 * sin(KW(4.0, -3.0) + 0.7) * cos(KW(2.0, 5.0) + 0.2);
+  #if defined(BIOME_ICE)
+  return smoothstep(0.15, 0.4, m);
+  #elif defined(BIOME_LAVA)
+  return smoothstep(0.25, 0.5, m);
+  #elif defined(BIOME_FOREST)
+  return smoothstep(0.22, 0.48, m);
+  #else
+  return smoothstep(0.3, 0.55, m);
+  #endif
+}
 #define MAX_MOUNDS ${MAX_MOUNDS}
 uniform vec4 uMounds[MAX_MOUNDS];
 uniform int uMoundCount;
