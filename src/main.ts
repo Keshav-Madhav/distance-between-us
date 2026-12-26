@@ -5478,6 +5478,8 @@ $('#p-resume').onclick = () => setPaused(false)
 $('#p-restart').onclick = () => { setPaused(false); if (party?.lobby) { if (party.role === 'host') netHostStart(course.def.id); return } if (mode === 'hunt') startHunt(); else if (mode === 'free') { if (IN_SYSTEM) startSystem(); else startFree() } else startRace() }
 $('#p-menu').onclick = () => toTitle()
 $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!paused) }
+/** The results' big button: NEXT COURSE where there is one (the user, 2026-12-26), else RACE / HUNT AGAIN, REMATCH. */
+function bigBtn(id: string): void { for (const b of ['#b-next', '#b-again']) $(b).classList.toggle('big', b === id) }
 $('#b-again').onclick = () => { if (party?.lobby) { if (party.role === 'host') netHostStart(course.def.id) } else if (mode === 'hunt') startHunt(); else startRace() }
 $('#b-next').onclick = () => { pickedCourse = nextRaceIdx(course.def); menuMode = 'race'; if (party?.lobby) { if (party.role === 'host') netHostStart(COURSES[pickedCourse].id) } else menuStart() }
 $('#b-menu').onclick = () => toTitle()
@@ -6142,10 +6144,10 @@ function showResults(): void {
   resultsOpen = true
   renderResults()
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = !me0.finished || buriedMe || inputRec.length < 3
-  $('#b-again').textContent = 'RACE AGAIN'; ($('#b-next') as HTMLElement).hidden = false; $('#over').classList.remove('huntover')
+  $('#b-again').textContent = 'RACE AGAIN'; ($('#b-next') as HTMLElement).hidden = false; $('#over').classList.remove('huntover'); bigBtn('#b-next')
   $('#b-menu').textContent = 'MENU'; delete ($('#over .btns') as HTMLElement).dataset.pt
   // (H goes to the menu where this page can't hold a hunt — a mountain's, ORBIT's, an air race's: said so.)
-  $('#over .go').innerHTML = `<span class="kc">R</span>RACE AGAIN <span class="kc">H</span>${course.def.mountain || IN_SYSTEM || race.isAir ? 'MENU' : 'HUNT'} <span class="kc">ESC</span>${buriedMe ? 'WATCH' : 'KEEP FLYING'}`
+  $('#over .go').innerHTML = `<span class="kc">ENTER</span>NEXT <span class="kc">R</span>RACE AGAIN <span class="kc">H</span>${course.def.mountain || IN_SYSTEM || race.isAir ? 'MENU' : 'HUNT'} <span class="kc">ESC</span>${buriedMe ? 'WATCH' : 'KEEP FLYING'}`
   // (RE-ENTRY: the card docked right — the rest camera's slow arc round your craft on the runway is the payoff, and the
   //  centred card hid it completely — the art critic, round 3b.)
   $('#over').classList.toggle('side', !!course.def.air?.model)
@@ -6164,7 +6166,7 @@ function showHuntOver(won = false): void {
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = true
   $('#over .go').innerHTML = '<span class="kc">R</span>HUNT AGAIN <span class="kc">ENTER</span>RACE'
   // (Its own buttons: RACE AGAIN restarted the hunt and NEXT COURSE left it for a race elsewhere — the bug hunt.)
-  $('#b-again').textContent = 'HUNT AGAIN'; ($('#b-next') as HTMLElement).hidden = true; $('#over').classList.add('huntover')
+  $('#b-again').textContent = 'HUNT AGAIN'; ($('#b-next') as HTMLElement).hidden = true; $('#over').classList.add('huntover'); bigBtn('#b-again')
   $('#b-menu').textContent = 'MENU'; delete ($('#over .btns') as HTMLElement).dataset.pt
   $('#over').classList.remove('hide')
 }
@@ -8051,7 +8053,8 @@ $<HTMLInputElement>('#ghoston').onchange = (e) => { settings.ghost = (e.target a
   const la = $<HTMLInputElement>('#lineahead')
   settings.lineAhead = la.checked
   la.addEventListener('change', () => { settings.lineAhead = la.checked; if (la.checked) raceLine.load(course.def.id) })
-  raceLine.setFaint(true, BIOME === 'lava' ? new THREE.Color(1.0, 0.6, 0.25) : BIOME === 'city' ? new THREE.Color(0.4, 0.85, 1.0) : new THREE.Color(0.45, 0.9, 1.0))
+  // (A colour each world doesn't have: cyan on the warm and green worlds, amber on the ice, gold in YAKOU's cyan-and-magenta.)
+  raceLine.setFaint(true, BIOME === 'ice' ? new THREE.Color(1.0, 0.62, 0.22) : BIOME === 'city' ? new THREE.Color(1.0, 0.78, 0.3) : new THREE.Color(0.45, 0.92, 1.0))
 }
 $('#dl-inputs').onclick = (e) => { e.preventDefault(); downloadRun() }
 $('#replayload').onclick = () => $<HTMLInputElement>('#replayfile').click()
@@ -10096,7 +10099,8 @@ function frame(now: number): void {
   {
     const shot = replayOn || cine || bigWreckCam.k > 0
     const kT = !settings.cinematic ? 0 : shot ? 1 : photo.on ? 0.75 : mode === 'title' ? 0.6 : 0
-    const bT = settings.cinematic && shot ? 1 : 0
+    // (No bars behind the results card: it stood out over them, top and bottom — the user, 2026-12-26.)
+    const bT = settings.cinematic && shot && !overlay ? 1 : 0
     cineK += (kT - cineK) * (1 - Math.exp(-realDt * 3)); barsK += (bT - barsK) * (1 - Math.exp(-realDt * 2.6))
     P.uCine.value = cineK < 0.002 ? 0 : cineK; P.uBars.value = barsK < 0.002 ? 0 : barsK
   }
@@ -11312,7 +11316,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyR') { if (mode === 'race') startRace(); else startHunt() }
     // (Not on a page that can't hold a hunt — a mountain's, ORBIT's: there it went through the menu.)
     if (e.code === 'KeyH') { if (course.def.mountain || IN_SYSTEM || race.isAir) toTitle(); else startHunt() }
-    if (e.code === 'Enter') startRace()
+    // (Enter: the big button — NEXT COURSE, or again where there's none.)
+    if (e.code === 'Enter') { const n = $('#b-next') as HTMLElement; if (!n.hidden && n.classList.contains('big')) n.click(); else startRace() }
     return
   }
   // (Nothing through the pause screen: R there took you back a gate — in AVALANCHE, under the snow on resume.)
@@ -12029,7 +12034,7 @@ function pvpEnd(winner: number): void {
   $('#res').innerHTML = rows.map((x, i) => `<tr${x.s === net!.mySlot ? ' class="me"' : ''}><td>${i + 1}</td><td style="color:${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)};font-weight:700">${pvpName(x.s)}</td><td>${x.k} KILLS · ${x.d} DEATHS</td></tr>`).join('')
   resultsOpen = false
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = true
-  $('#b-again').textContent = 'REMATCH'; ($('#b-next') as HTMLElement).hidden = true; delete ($('#over .btns') as HTMLElement).dataset.pt
+  $('#b-again').textContent = 'REMATCH'; ($('#b-next') as HTMLElement).hidden = true; bigBtn('#b-again'); delete ($('#over .btns') as HTMLElement).dataset.pt
   $('#over').classList.add('huntover'); $('#over').classList.remove('hide')
   sound.fanfare(won)
 }

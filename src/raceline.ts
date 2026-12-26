@@ -50,11 +50,13 @@ export class RaceLine {
           // first tried, were invisible: from the chase camera ground 650 m off is seen at half a degree, a 50 m dash one
           // pixel tall. A continuous line converging reads, as CINDER's edge lines do.)
           if (uFaint > 0.5) {
-            float pulse = 0.7 + 0.3 * sin(vCi * 0.9 - uT * 4.0);
-            float k = smoothstep(30.0, 110.0, vEye) * (1.0 - smoothstep(1800.0, 3500.0, vEye)) * (1.0 - smoothstep(0.16, 0.3, abs(vSide)));
-            float fa = pulse * k * 0.7;
+            // (Wider, stronger, nearer — "I don't see the line ahead at all", the user, 2026-12-26: a ±4 m strip at 0.7 was lost
+            //  in the speed blur and, in YAKOU, among the cyan neon.)
+            float pulse = 0.75 + 0.25 * sin(vCi * 0.9 - uT * 4.0);
+            float k = smoothstep(18.0, 60.0, vEye) * (1.0 - smoothstep(2200.0, 4000.0, vEye)) * (1.0 - smoothstep(0.3, 0.5, abs(vSide)));
+            float fa = pulse * k * 0.9;
             if (fa < 0.01) discard;
-            gl_FragColor = vec4(uFaintC, fa);
+            gl_FragColor = vec4(uFaintC * 1.6, fa);
             return;
           }
           float a = smoothstep(${(-BEHIND).toFixed(1)}, 1.0, d) * (1.0 - smoothstep(uAhead * 0.55, uAhead, d));

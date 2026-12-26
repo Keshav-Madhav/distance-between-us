@@ -464,7 +464,7 @@
   #title.instant { transition: none !important; }
   /* (The input display off the photo finish's strips in a replay.) */
   body.photo #inpview { opacity: 0 !important; }
-  #over.huntover .btns { grid-template-columns: 1.3fr 1fr; max-width: 360px; }
+  #over.huntover .btns { max-width: 360px; }
   /* (Short screens: the card in 92vh — RE-ENTRY's at 1280×720 hung its buttons below its border and cut its key line: the
      bug hunt.) */
   @media (max-height: 820px) {
@@ -1147,7 +1147,12 @@
   #res td:first-child, #res td:nth-child(5) { width: 44px; text-align: right; color: var(--ink-3); }
   #res td:nth-child(3), #res td:nth-child(7) { text-align: right; }
   #res tr.me td, #res td.me { background: var(--hot); color: var(--you-ink); text-shadow: none; font-weight: 700; }
-  #over .btns { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; width: 100%; max-width: 520px; margin-top: 24px; }
+  /* (RACE AGAIN across the top, the rest in one even row under it: four buttons in a three-column grid left MENU alone on a
+     second row — the user, 2026-12-26. Flex, so a hidden button (HUNT, FREE ROAM) leaves no hole.) */
+  #over .btns { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; max-width: 520px; margin-top: 24px; }
+  #over .btns button { flex: 1 1 0; min-width: 0; }
+  /* (The big one across the top: NEXT COURSE — the user, 2026-12-26 — or RACE AGAIN where there's no next: a hunt, a duel.) */
+  #over .btns .big { flex: 1 1 100%; }
   #over .btns button { white-space: nowrap; padding-left: 12px; padding-right: 12px; }
   #over .go { animation: none; margin-top: 16px; font-size: 11px; letter-spacing: 0.2em; opacity: 0.75; }
   #over .kc { display: inline-block; padding: 0 5px; margin: 0 5px 0 14px; border: 1px solid var(--line-2); border-radius: var(--r); font-size: 10px; letter-spacing: 0.08em; line-height: 1.5; }
@@ -1350,7 +1355,7 @@
   <h2 id="over-h">SIGNAL LOST</h2>
   <div class="stats" id="over-stats"></div>
   <table id="res"></table>
-  <div class="btns"><button id="b-again" class="big">RACE AGAIN</button><button id="b-replay" title="Instant replay (T)">⟲ REPLAY</button><button id="b-next">NEXT COURSE</button><button id="b-menu">MENU</button></div>
+  <div class="btns"><button id="b-next" class="big">NEXT COURSE</button><button id="b-again">RACE AGAIN</button><button id="b-replay" title="Instant replay (T)">⟲ REPLAY</button><button id="b-menu">MENU</button></div>
   <div class="go">R AGAIN · ESC KEEP FLYING</div>
   <a id="dl-inputs" href="#" hidden>⤓ SAVE INPUTS</a>
   </div>
