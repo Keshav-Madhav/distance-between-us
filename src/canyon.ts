@@ -996,15 +996,15 @@ export class Canyon {
 
   /** Icicles hanging from the roof (low-poly cones, a faint blue). */
   private icicles(): THREE.InstancedMesh {
-    const per = 10, n = this.m * per
+    const per = 22, n = this.m * per
     // Lit ice, faceted, pale at the root going clear blue to the tip; each turned and leaning its own way
     // and fat or thin (unlit, all alike and upright, they read as paper cones pinned to the roof).
     const geo = new THREE.ConeGeometry(4, 1, 6, 3).rotateX(Math.PI).translate(0, -0.5, 0).toNonIndexed()
     const P = geo.getAttribute('position'), col = new Float32Array(P.count * 3)
     for (let i = 0; i < P.count; i++) {
       const t = -P.getY(i), x = P.getX(i), z = P.getZ(i)
-      // (A wobble round each ring: no two faces in line.)
-      const k = 1 + 0.25 * Math.sin(Math.atan2(z, x) * 3 + t * 5)
+      // (A wobble round each ring: no two faces in line; and a flare at the root, where it grows out of the roof.)
+      const k = (1 + 0.25 * Math.sin(Math.atan2(z, x) * 3 + t * 5)) * (1 + 1.3 * (1 - THREE.MathUtils.smoothstep(t, 0, 0.18)) ** 2)
       P.setXYZ(i, x * k, P.getY(i), z * k)
       col[i * 3] = 0.9 - 0.35 * t; col[i * 3 + 1] = 0.97 - 0.17 * t; col[i * 3 + 2] = 1
     }
@@ -1018,20 +1018,27 @@ export class Canyon {
     for (let i = 0; i < n; i++) {
       const r = Math.floor(i / per), hh = Math.sin(i * 12.9898) * 43758.5453, f = hh - Math.floor(hh)
       if (this.roofK[r] <= 0) continue
-      const W = this.half[r] + ROOF_D, across = (f * 2 - 1) * this.half[r] * 0.8, t = across / W * 0.5 + 0.5
+      // In clusters of about three, as icicles grow along a crack, one long and the rest shorter. (Scattered one by one,
+      // squat — a root 10–30 m across on a 12–67 m length — they read as crystals 'floating at random heights', round 6's
+      // art critic; a root that wide stood out below the vault's slope.)
+      const cl = Math.floor((i % per) / 3), hc = Math.sin((r * 7 + cl) * 78.233) * 43758.5453, fc = hc - Math.floor(hc)
+      const W = this.half[r] + ROOF_D, across = ((fc * 2 - 1) * 0.8 + (f - 0.5) * 0.05) * this.half[r], t = across / W * 0.5 + 0.5
+      const along = (((f * 23.9) % 1) - 0.5) * 16
       // (Into the roof, so they hang from it: they floated just below before.)
-      const y = groundH(this.rx[r], this.rz[r]) + this.roofLift(r, t) + 8
-      v.set(this.rx[r] + this.tz[r] * across, y, this.rz[r] - this.tx[r] * across)
-      // (Up to ~70 m: longer, they hung far down into the hall, well below the ceiling's own height.)
-      const w = 2.5 + 5 * ((f * 3.1) % 1) ** 1.5
-      s.set(w * (0.7 + 0.6 * ((f * 5.7) % 1)), 12 + 55 * ((f * 7.3) % 1) ** 2, w * (0.7 + 0.6 * ((f * 9.1) % 1)))
-      q.setFromEuler(e.set(0.12 * (((f * 13.7) % 1) - 0.5), ((f * 17.3) % 1) * 6.28, 0.12 * (((f * 19.1) % 1) - 0.5)))
+      // (Only 3 m in, so the flared root shows where it meets the roof: 'nothing visibly meets it', the blind critic.)
+      const y = groundH(this.rx[r], this.rz[r]) + this.roofLift(r, t) + 3
+      v.set(this.rx[r] + this.tz[r] * across + this.tx[r] * along, y, this.rz[r] - this.tx[r] * across + this.tz[r] * along)
+      // (Up to ~75 m: longer, they hung far down into the hall, well below the ceiling's own height.)
+      const w = 0.5 + 1.0 * ((f * 3.1) % 1) ** 1.5
+      s.set(w * (0.8 + 0.4 * ((f * 5.7) % 1)), 18 + 57 * ((f * 7.3) % 1) ** 1.6, w * (0.8 + 0.4 * ((f * 9.1) % 1)))
+      q.setFromEuler(e.set(0.06 * (((f * 13.7) % 1) - 0.5), ((f * 17.3) % 1) * 6.28, 0.06 * (((f * 19.1) % 1) - 0.5)))
       ic.setMatrixAt(c++, m.compose(v, q, s))
     }
     ic.count = c
     ic.frustumCulled = false
-    // (Down a long hall they still show as specks at 4–6 km: kept to 10 km, where the widest is under half a pixel.)
-    this.culled.push(new CulledSet(ic, 10000))
+    // (To 6 km: slim, past it they were hairlines that crawled as wavy strands — the blind critic. Squat ones were kept to
+    //  10 km, where the widest was under half a pixel.)
+    this.culled.push(new CulledSet(ic, 6000))
     return ic
   }
 
