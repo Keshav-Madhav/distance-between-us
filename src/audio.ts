@@ -1918,8 +1918,11 @@ export class Sound {
     if (!this.ctx) return
     const t = this.ctx.currentTime
     this.thump(t, 95, 40, 0.35, 0.6)
-    this.dirty(t, 0.6, 400, 3000, 500, 0.35)
-    this.burst(t + 0.05, 0.5, 'highpass', 2000, 6000, 0.12, 0.7, this.verbIn)
+    // (Recorded: a jet's pass at its peak, quickened and cut short — the rush of the kick; the synth's fire under it.)
+    const rf = this.has('rec/flyby')
+    if (rf) this.cut('rec/flyby', t, 0.45, 1.4, 1.45, 0.75, this.sfx, 120, 7000, 0.5)
+    this.dirty(t, 0.6, 400, 3000, 500, rf ? 0.2 : 0.35)
+    this.burst(t + 0.05, 0.5, 'highpass', 2000, 6000, rf ? 0.06 : 0.12, 0.7, this.verbIn)
   }
 
   launch(v: number): void {
