@@ -63,6 +63,8 @@ export class Player {
    *  speed — strafing into a bend gains speed: a kept technique (found by an agent, worth seconds). */
   side = 0
   vy = 0
+  /** The ground under the craft at its last step (the chase camera springs the craft's height above it). */
+  groundY = 0
   airborne = false
   airTime = 0
   /** The vertical speed it was launched with (LAUNCH.crest). */
@@ -505,6 +507,7 @@ export class Player {
 
     // ── ground effect / flight ──
     const g0 = this.ground(this.pos.x, this.pos.z)
+    this.groundY = g0
     const ax = this.vel.x, az = this.vel.z
     const hs = hyp(ax, az) || 1
     const ux = ax / hs, uz = az / hs

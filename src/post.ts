@@ -113,6 +113,7 @@ const FINAL = {
       vec2 d = vUv - uCenter;
       vec2 da = d; da.x *= uAspect;
       float r = length(da);
+      // [lens] (Post's constructor splits the pass here and at [grade]: see there.)
       // Heat haze: a shimmer low in the frame (the hot ground), calmer at speed.
       vec2 uv = vUv;
       float haze = (1.0 - smoothstep(0.0, 0.42, vUv.y)) * (1.0 - 0.6 * uSpeed)${BIOME === 'city' ? ' * 0.0' : ''};
@@ -194,6 +195,7 @@ const FINAL = {
         if (any(isnan(c)) || any(isinf(c))) c = vec3(0.4, 0.3, 0.25);
       }
 
+      // [grade]
       // The bloom, over the scene (it was blended into the image every read above took: added once here instead —
       // it is smooth, so the blur and sharpen above leave it as it was).
       // (Cinematic: halation — film's warm bleed round the highlights, from the bloom already at hand.)
@@ -288,6 +290,8 @@ export class Post {
   readonly composer: EffectComposer
   readonly bloom: UnrealBloomPass
   readonly final: ShaderPass
+  /** The final pass's first half (see the constructor): the lens, before the grade. */
+  readonly lens: ShaderPass
   /** The scene's target (half float, the tier's samples): main.ts warmFreeBuild compiles for it. */
   readonly target: THREE.WebGLRenderTarget
   private readonly main: RenderPass
@@ -403,6 +407,18 @@ export class Post {
     this.composer.addPass(this.bloom)
     this.final = new ShaderPass(FINAL)
     this.final.uniforms.uScl.value = this.final0.uScl.value; this.final.uniforms.uMaxS.value = this.final0.uMaxS.value
+    // The final pass drawn in two (2026-12-26): the lens — heat haze, engine heat, the radial blur and its fringe, the
+    // sharpen, the NaN guard — writes the HDR image; the grade — bloom, streaks, flash, tone, grade, vignette, grain,
+    // dither, bars — reads it once. The same picture (to the packed target's precision: 0.01/255 on average), and ~2 ms
+    // less a frame at 5K on the M5's GPU — the stand-in for a weak laptop's at 1080p — 8.3 → 6.2 ms SPRINT, 6.0 → 4.0
+    // YAKOU, a quarter to a third of the whole frame: in one shader the blur's and the sharpen's reads and registers
+    // together slowed every pixel (either alone cost little). tools/splitprobe.mjs. (The bloom is read unbent by the
+    // heat haze now — a blurred image, moved by under a percent of the frame.)
+    const F = this.final.material.fragmentShader, S0 = F.indexOf('      // [lens]'), S1 = F.indexOf('      // [grade]')
+    if (S0 < 0 || S1 < 0) throw new Error('post: the final pass lost its [lens] / [grade] marks')
+    this.lens = new ShaderPass(new THREE.ShaderMaterial({ uniforms: this.final.uniforms, defines: { ...this.final.material.defines }, vertexShader: this.final.material.vertexShader, fragmentShader: F.slice(0, S1) + '      gl_FragColor = vec4(c, 1.0);\n    }' }))
+    this.final.material.fragmentShader = F.slice(0, S0) + '      vec2 uv = vUv; vec3 c = texture2D(tDiffuse, vUv).rgb;\n' + F.slice(S1)
+    this.composer.addPass(this.lens)
     this.composer.addPass(this.final)
   }
 

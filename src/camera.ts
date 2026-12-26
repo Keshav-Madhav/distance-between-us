@@ -42,6 +42,9 @@ export class ChaseCam {
   private readonly roll = new Spring(0, 5)
   private readonly lookY = new Spring(1.2, 6)
   private readonly kick = [new Spring(0, 9), new Spring(0, 9), new Spring(0, 9)]
+  /** The craft's height above the ground, sprung (see CFG.camera.vFollow). */
+  private readonly baseY = new Spring(0, 5.5)
+  private yInit = false
   private readonly obs: Obstacle[] = []
   trauma = 0
   punch = 0
@@ -56,6 +59,7 @@ export class ChaseCam {
     this.yaw.x = heading
     this.yaw.v = 0
     this.yawInit = true
+    this.yInit = false
   }
 
   /** An impact: shove the camera along (nx, ny, nz) by `amount` metres (it springs back). */
@@ -218,7 +222,21 @@ export class ChaseCam {
     const dist = this.dist.step(C.distBase + s * 5.4 + p.boost * C.distBoost * 0.6 + g * 1.6 + air * 2.5 + spinA * 7 + (p.drifting ? Math.min(2, Math.abs(dt0) * 4) : 0), dt)
     const h = this.height.step(C.height + s * 1.35 + air * 2.2 + p.brake * 0.4 + spinA * 3.5, dt)
     const fx = Math.sin(yaw), fz = Math.cos(yaw)
-    _pos.set(at.x - fx * dist, at.y + h, at.z - fz * dist)
+    // The height the camera rides at: the craft's, less the fast part of its height above the ground — the craft's own
+    // height off the ground goes through a spring, and what the spring hasn't caught up with yet shows. Over dunes at
+    // Mach 7 the ground under the craft moves ±100 m/s and the camera follows it exactly (a spring on the craft's
+    // absolute height dropped it out of frame on every dune); a launch, a landing, a crest's float or a hard bump moves
+    // the craft in the frame before the camera settles. (It was pinned to the craft: the craft never moved in the frame
+    // and the world tilted round it — the physics critic.)
+    let by = at.y
+    if (C.vFollow > 0) {
+      const off = at.y - p.groundY
+      if (!this.yInit) { this.baseY.x = off; this.baseY.v = 0; this.yInit = true }
+      this.baseY.w = C.vFollow
+      // (Bounded: off a mesa the height above the ground jumps by the drop; 4 m up, 2.5 m down at most.)
+      by = at.y - THREE.MathUtils.clamp(off - this.baseY.step(off, dt), -2.5, 4)
+    }
+    _pos.set(at.x - fx * dist, by + h, at.z - fz * dist)
     // Never inside rock: walk the camera in toward the craft until it is clear.
     const n = world.near(_pos.x, _pos.z, _pos.y, 6, this.obs)
     for (let i = 0; i < n; i++) {
