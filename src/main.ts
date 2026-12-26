@@ -2230,7 +2230,7 @@ interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Q
 const FIELD_EXTRA = 64
 const trails = new Trails(race.racers.length + 5 + FIELD_EXTRA)
 scene.add(trails.group)
-interface Visual { plasma?: ReturnType<typeof makePlasma>; trailBase?: THREE.Color[]; heat?: number; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight }
+interface Visual { plasma?: ReturnType<typeof makePlasma>; trailBase?: THREE.Color[]; heat?: number; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight; sus: { y: number; vy: number; p: number; vp: number; lvy: number; lsp: number; air: boolean } }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
@@ -2269,7 +2269,7 @@ function makeVisual(r: Racer, i: number): void {
   // An ORBIT race: the plasma sheath each craft wears when the air heats it.
   const plasma = course.def.air ? makePlasma(!!course.def.air.model) : undefined
   if (plasma) craft.body.add(plasma.mesh)
-  visuals.set(r.p, { craft, trail, vapour, plasma, lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false, trailBase: trail.map((t) => t.color.clone()), heat: 0 })
+  visuals.set(r.p, { craft, trail, vapour, plasma, lastDust: new THREE.Vector3(), sus: { y: 0, vy: 0, p: 0, vp: 0, lvy: 0, lsp: 0, air: false }, heading: 0, wasDead: false, wasHidden: false, trailBase: trail.map((t) => t.color.clone()), heat: 0 })
   if (r.ai) {
     r.p.onCrash = (sev, big, x, y, z) => { if (camera.position.distanceTo(r.p.pos) < 800) sparks(x, y, z, r.p.vel, big ? 30 : 10, 0.7 + sev) }
     r.p.onLand = (impact) => { if (camera.position.distanceTo(r.p.pos) < 700) landDust(r.p, impact) }
@@ -2337,7 +2337,7 @@ function pilotPool(): void {
     const p = new Player(), craft = new Craft(env, { body: 0xffffff, trim: 0xff5a14, number: '00' }, 0)
     craft.root.visible = false; scene.add(craft.root)
     const t = trails.add(34, new THREE.Color(1, 0.6, 0.3).multiplyScalar(2.2), true, 0.9); t.width = 0.53
-    visuals.set(p, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
+    visuals.set(p, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), sus: { y: 0, vy: 0, p: 0, vp: 0, lvy: 0, lsp: 0, air: false }, heading: 0, wasDead: false, wasHidden: false })
     // (A chip of its own — name, then distance, a bar in its colour: the race tags' coloured text was unreadable on the
     //  sand, and the distance was written into the arrow.)
     const tag = document.createElement('div'); tag.className = 'tag ptag'; tag.style.display = 'none'; tag.innerHTML = '<span></span><b></b><i></i>'; $('#tags').appendChild(tag)
@@ -3082,7 +3082,7 @@ const ghostP = new Player()
   scene.add(craft.root)
   const t = trails.add(40, new THREE.Color(0.5, 0.85, 1.3), true, 0.8)
   t.width = 0.4
-  visuals.set(ghostP, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), heading: 0, wasDead: false, wasHidden: false })
+  visuals.set(ghostP, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), sus: { y: 0, vy: 0, p: 0, vp: 0, lvy: 0, lsp: 0, air: false }, heading: 0, wasDead: false, wasHidden: false })
   craft.root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined
     if (!m || Array.isArray(m)) return
@@ -8635,6 +8635,24 @@ const flameS = new WeakMap<Player, number>()
 const flameFwd = new WeakMap<Player, THREE.Vector3>()
 const _ff = new THREE.Vector3(), _fx = new THREE.Vector3(), _fy = new THREE.Vector3(), _engC = new THREE.Color()
 let machDim = false
+/** The hull's suspension springs (drawRacer): under-damped, ~1.8 Hz — one or two settling bounces. */
+function suspend(v: { sus: { y: number; vy: number; p: number; vp: number; lvy: number; lsp: number; air: boolean } }, p: Player, craft: Craft, dt: number): void {
+  const S = v.sus, h = Math.min(dt, 1 / 30)
+  if (h <= 0) return
+  // A landing: a kick down by how hard it came down, the nose pitched a touch down.
+  if (S.air && !p.airborne) { const imp = Math.max(0, -S.lvy); S.vy -= Math.min(9, imp * 0.22); S.vp += Math.min(0.6, imp * 0.012) }
+  // Bumps (the ride's vertical acceleration) and the pull (along it): where the spring settles toward.
+  const av = THREE.MathUtils.clamp((p.vy - S.lvy) / h, -400, 400), al = THREE.MathUtils.clamp((p.speed - S.lsp) / h, -900, 900)
+  // (Bumps half as strong as first set — 0.1 m rms of shimmy over rough ground reads as twitch; landings and the squat full.)
+  const ty = THREE.MathUtils.clamp(-av * 0.00025, -0.12, 0.12), tp = p.airborne ? 0 : THREE.MathUtils.clamp(-al * 0.00011, -0.07, 0.055)
+  const w = 11, z = 0.42
+  S.vy += (-(w * w) * (S.y - ty) - 2 * z * w * S.vy) * h; S.y = THREE.MathUtils.clamp(S.y + S.vy * h, -0.8, 0.5)
+  const wp = 9
+  S.vp += (-(wp * wp) * (S.p - tp) - 2 * 0.5 * wp * S.vp) * h; S.p = THREE.MathUtils.clamp(S.p + S.vp * h, -0.12, 0.12)
+  S.lvy = p.vy; S.lsp = p.speed; S.air = p.airborne
+  craft.root.position.y += S.y
+  craft.body.rotation.x += S.p
+}
 function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   // (The weather in the air round you — rain, snow, pollen, embers — stays down in the air.)
   const airLow = mode !== 'free' || p.pos.y - groundH(p.pos.x, p.pos.z) < 3000
@@ -8728,6 +8746,11 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   if (wreck && afl) craft.body.rotation.set(time * 2.3 + p.pos.x * 1e-3, time * 1.1, time * 3.4) // (an ORBIT wreck tumbles on along its path)
   else if (wreck) craft.body.rotation.set(p.crashRot.x, p.crashRot.y, p.crashRot.z)
   else craft.body.rotation.set(THREE.MathUtils.lerp(p.prevPitch, p.pitch, alpha) + wob * 0.6, 0, -THREE.MathUtils.lerp(p.prevBank, p.bank, alpha) + roll + wob)
+  // Suspension, as seen (the user's list: "spring-damper suspension"; the physics critic: a constant ride height, no squat):
+  // the hull on a spring under the hover — it dips and settles on a landing, gives over the ground's bumps, squats nose-up
+  // as it pulls, dips as it brakes. Drawn only: the line and the race are the physics' own. (Not flying, not a wreck.)
+  if (!wreck && !afl && !flyingNow()) suspend(v, p, craft, dt)
+  else { v.sus.y = 0; v.sus.vy = 0; v.sus.p = 0; v.sus.vp = 0; v.sus.air = p.airborne }
   // The repair: the ship flies from where the wreck lay to its place on the line, over an arc, righting itself
   // on the way — eased in and out (it used to vanish there and appear here).
   if (repairing) {
