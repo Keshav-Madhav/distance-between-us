@@ -44,6 +44,8 @@ export class ChaseCam {
   private readonly kick = [new Spring(0, 9), new Spring(0, 9), new Spring(0, 9)]
   /** The craft's height above the ground, sprung (see CFG.camera.vFollow). */
   private readonly baseY = new Spring(0, 5.5)
+  /** Its lag smoothed (see update). */
+  private readonly rS = new Spring(0, 4)
   private yInit = false
   private readonly obs: Obstacle[] = []
   trauma = 0
@@ -230,12 +232,19 @@ export class ChaseCam {
     // and the world tilted round it — the physics critic.)
     let by = at.y
     if (C.vFollow > 0) {
-      const off = at.y - p.groundY
-      if (!this.yInit) { this.baseY.x = off; this.baseY.v = 0; this.yInit = true }
-      this.baseY.w = C.vFollow
-      // (Bounded: off a mesa the height above the ground jumps by the drop. 2.2 m up, 1.4 m down at most, and the spring
-      //  stiffer — at 3.5 1/s with 4 / 2.5 m it was "too intense", the user, 2026-12-26: liked, but gentler.)
-      by = at.y - THREE.MathUtils.clamp(off - this.baseY.step(off, dt), -1.4, 2.2)
+      // (The ground under the drawn craft, not the last physics step's: `at` is interpolated between steps, and at Mach 4 on
+      //  a slope the two grounds differ by metres — alternating frame to frame as steps fell 0, 1 or 2 a frame, spikes.)
+      const off = at.y - p.ground(at.x, at.z)
+      if (!this.yInit) { this.baseY.x = off; this.baseY.v = 0; this.rS.x = 0; this.rS.v = 0; this.yInit = true }
+      this.baseY.w = C.vFollow; this.rS.w = C.vSmooth
+      // What the slow spring hasn't caught up with yet (a band of the craft's height off the ground), smoothed again —
+      // the bumps' quick part out of it — and scaled: a slow lift on a launch, a slow dip on a landing, nothing jittery.
+      // (Unsmoothed, every bump went straight into the frame: "too sporadic", the user, 2026-12-26.)
+      const r = this.rS.step(off - this.baseY.step(off, dt), dt)
+      // (A soft limit, not a clamp: clamped, a long fall pinned the drift at its stop and the craft sat low in the frame,
+      //  then snapped back on landing — a hard knee, the blind critic. Up to ~1.2 m, down ~0.7 m.)
+      const q = r * C.vAmt, L = q > 0 ? 1.2 : 0.7
+      by = at.y - L * Math.tanh(q / L)
     }
     _pos.set(at.x - fx * dist, by + h, at.z - fz * dist)
     // Never inside rock: walk the camera in toward the craft until it is clear.
