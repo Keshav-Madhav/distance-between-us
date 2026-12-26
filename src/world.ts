@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { ANY_FREE, BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, EMBER_COOL, FILL_GROUND, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { ANY_FREE, BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, EMBER_COOL, FILL_GROUND, SKYLIGHT_LAVA, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -2540,7 +2540,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (In the basin a little of it: the orange turned sulphur and acid green to rust.)
         col += (alb * vec3(0.16, 0.12, 0.12) + alb * vec3(0.35, 0.12, 0.04) * 0.6) * (1.0 - 0.75 * (1.0 - smoothstep(1.0, 1.16, suTp)));
         #else
-        col += alb * vec3(0.16, 0.12, 0.12) + alb * vec3(0.35, 0.12, 0.04) * 0.6; // the orange sky's light on the ground
+        col += alb * ${SKYLIGHT_LAVA}; // the sky's light on the ground (the orange sky's; under the dusk's indigo, cool)
         #endif
         // Basalt and cinder glass take the orange sky at a grazing angle: a dull sheen deepening toward the horizon,
         // broken by the grain — dark, the crust had no form at all (the lower frame a flat black).
@@ -2575,7 +2575,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           //  raw lava, a saturated yellow ribbon filling the lower third — EJECTA's art critic, round 3. CINDER-wide.)
           { float nearC = 1.0 - smoothstep(150.0, 500.0, length(vW - cameraPosition));
             crust = mix(crust, 1.0 - min(1.0, cracks) * 0.3, nearC); lane = max(lane, nearC); }
-          vec3 hot = mix(vec3(3.4, 0.7, 0.09), vec3(4.6, 1.9, 0.35), fl) * (1.0 - mix(mix(0.93, 0.97, lakeK), 0.985, lane) * crust);
+          // (A ramp, banks to core: deep red where it cools at its edges, orange in its body, white-yellow where it runs
+          //  hottest — one orange-yellow everywhere, the big flows clipped to a flat yellow sheet: the blind palette critic.)
+          float coreK = smoothstep(0.62, 0.95, river) * (0.45 + 0.55 * fl);
+          vec3 hot = mix(mix(vec3(1.5, 0.22, 0.035), vec3(3.4, 0.78, 0.1), smoothstep(0.3, 0.62, river)), vec3(5.2, 2.5, 0.75), coreK) * (1.0 - mix(mix(0.93, 0.97, lakeK), 0.985, lane) * crust);
           col = mix(col, hot, smoothstep(0.3, 0.72, river));
           col += vec3(0.5, 0.13, 0.03) * 0.5 * smoothstep(0.12, 0.32, river) * (1.0 - smoothstep(0.32, 0.72, river)) * (1.0 - lane);
         }

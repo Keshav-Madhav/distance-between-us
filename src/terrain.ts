@@ -2049,6 +2049,8 @@ const EMBER_FILL = EMBER_COOL && EMBER_V !== 'c'
 const g3 = (c: number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`
 /** The ground's constant fill in shade (warm sun-bounce everywhere; CINDER's dusk a violet sky-glow). */
 export const FILL_GROUND = g3(EMBER_FILL ? [0.26, 0.24, 0.42] : [0.5, 0.22, 0.1])
+/** CINDER's ground lit by its sky (× albedo): the orange sky's, or the dusk's indigo. */
+export const SKYLIGHT_LAVA = g3(EMBER_FILL ? [0.2, 0.18, 0.27] : [0.37, 0.192, 0.144])
 /** The basalt landforms' own fill in shade (src/shaders.ts lava). */
 export const FILL_LAVA = g3(EMBER_FILL ? [0.34, 0.31, 0.46] : [0.55, 0.32, 0.25])
 const BASE_LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.noon
