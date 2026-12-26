@@ -1927,7 +1927,10 @@ export class Sound {
 
   launch(v: number): void {
     if (!this.ctx) return
-    this.burst(this.ctx.currentTime, 0.8, 'bandpass', 600, 2400, 0.25 + v * 0.3, 0.8)
+    // (Off the lip, the air rushing: the recorded pass's peak, slower than the pad's, under a halved sweep.)
+    const rf = this.has('rec/flyby'), t = this.ctx.currentTime
+    if (rf) this.cut('rec/flyby', t, 0.14 + v * 0.18, 1.15, 1.3, 0.9, this.sfx, 150, 6000, 0.5)
+    this.burst(t, 0.8, 'bandpass', 600, 2400, (0.25 + v * 0.3) * (rf ? 0.5 : 1), 0.8)
   }
 
   land(impact: number): void {

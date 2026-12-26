@@ -42,6 +42,7 @@ const setups = {
   slide: `window.__fire = () => setInterval(() => g.sound.slide(1, 0, 0), 50)`,
   // A boost pad three times, 1.6 s apart.
   pad: `window.__fire = () => { for (let i = 0; i < 3; i++) setTimeout(() => g.sound.pad(), 300 + i * 1600) }`,
+  launch: `window.__fire = () => { for (let i = 0; i < 3; i++) setTimeout(() => g.sound.launch(0.7), 300 + i * 1600) }`,
   shots: `window.__fire = () => { const s = g.sound; ${process.env.SYNTH ? "for (const k of [...s.bufs.keys()]) if (k.startsWith('sfx/rec/') && !/eng_|wind_|bed_|burner/.test(k)) s.bufs.delete(k);" : ''} const L = [() => s.land(60), () => s.hit(true), () => s.hit(false), () => s.clang(1), () => s.machCrack(1), () => s.boostKick()]; L.forEach((f, i) => setTimeout(f, 300 + i * 1600)) }`,
 }
 await p.evaluate((js) => { const g = window.__g; new Function('g', js)(g) }, setups[moment])
