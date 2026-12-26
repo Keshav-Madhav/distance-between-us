@@ -321,6 +321,8 @@ export const WAKE_N = 32
  *  picked "your wake wrecks the world" from the fun slate, 2026-12-14.) */
 export const WAKE_U = { uWakeP: { value: Array.from({ length: WAKE_N }, () => new THREE.Vector4()) }, uWakeN: { value: 0 }, uWakeBox: { value: new THREE.Vector4() } }
 const NEAR_MAX = 70
+/** Test only (`?nofoot`): the props without their contact band, for same-moment A/Bs. */
+const NO_FOOT = (() => { try { return new URLSearchParams(location.search).has('nofoot') } catch { return false } })()
 
 export class Scatter {
   readonly group = new THREE.Group()
@@ -429,6 +431,8 @@ export class Scatter {
       s.uniforms.uCrater = CRATER_U.uCrater
       if (SOFT.has(k.name)) Object.assign(s.uniforms, WAKE_U)
       const head = `${TERRAIN_GLSL}
+varying float vFootH;
+varying float vFootB;
 ${SOFT.has(k.name) ? `uniform vec4 uWakeP[${WAKE_N}];
 uniform float uWakeN;
 uniform vec4 uWakeBox;` : ''}
@@ -579,6 +583,7 @@ float scClear(vec2 p) {
           transformed.x += transformed.y * scT;
           transformed.xz = mat2(ca, -sa, sa, ca) * transformed.xz;
           transformed += scPos;
+          vFootH = transformed.y - scPos.y; vFootB = clamp(0.18 * scS, 0.05, 0.8);
         }${SOFT.has(k.name) ? `
         // The wake: pressed flat and pushed out from the path, springing back over a few seconds.
         // (Only inside the wake's bounds, its half-width round: the loop ran on every soft prop in view through a whole
@@ -616,6 +621,11 @@ float scClear(vec2 p) {
       mat.onBeforeCompile = (s, r) => {
         prev2.call(mat, s, r)
         s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${lift.toFixed(2)};`)
+          // Where it meets the ground, its own contact shade: a thin darker band at the foot (the props read as pasted on —
+          // round 3's art critic, its third fix across every world). Only the foot: darker all over, POLAR SHELF's snow
+          // read as grey ice.
+          .replace('#include <common>', '#include <common>\nvarying float vFootH;\nvarying float vFootB;')
+          .replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${NO_FOOT ? '1.0' : '0.55'}, 1.0, smoothstep(0.0, vFootB, vFootH));`)
       }
     }
     // (The soft kinds' program has the wake in it: its own key, or a rock's program ran it and a grass's lacked it.)
