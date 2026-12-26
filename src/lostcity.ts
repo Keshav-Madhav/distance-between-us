@@ -167,13 +167,19 @@ function gate(): THREE.BufferGeometry {
         return V(P + (c / m) * hw, Math.max(0, y), (sn / m) * hw)
       }
       let pnt = V(P + Math.cos(a) * 30, 262, Math.sin(a) * 18)
-      const N = 20
+      // (Wandering, not even spirals: 8 roots at one turn rate, both ways, crossed as clean X's down every face — 'the
+      //  ruins read as scaffolding', the art critics, rounds 4–5. Shorter segments, the turn and the stand-off varied as
+      //  they go, the thickness swelling and thinning smoothly; a couple dropping almost straight.)
+      const N = 30, drop = k % 4 === 3, swell = 0.85 + r() * 0.3
+      let rr = 4
       for (let j = 0; j < N; j++) {
-        const y = 250 - (j + 1) * 12.5
-        a += turn
-        const flare = j >= N - 3 ? 1 + (j - (N - 4)) * 2.2 : 1.6
+        const y = 250 - (j + 1) * (250 / N) + (r() - 0.5) * 2.5
+        a += (drop ? 0.25 : 1) * turn * (0.4 + 1.2 * r()) * (12.5 / (250 / N) > 1 ? 250 / N / 12.5 : 1) + (r() - 0.5) * 0.06
+        const flare = j >= N - 4 ? 1 + (j - (N - 5)) * 1.7 : 1.3 + r() * 1.4
         const nxt = onFace(a, y, flare)
-        seg(M, pnt, nxt, 4 - (j / N) * 2.5 + (j >= N - 3 ? 1.2 : 0), 4 - ((j + 1) / N) * 2.5 + (j >= N - 3 ? 1.6 : 0), ROOT)
+        const r1 = (4 - ((j + 1) / N) * 2.5) * swell * (1 + 0.12 * Math.sin(j * 0.9 + k * 2.3)) + (j >= N - 4 ? 1.6 : 0)
+        seg(M, pnt, nxt, rr, r1, ROOT)
+        rr = r1
         pnt = nxt
       }
     }
