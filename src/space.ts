@@ -98,6 +98,8 @@ export const SPACE_U = {
   uCurtB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
   uCurtC: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
   uAurBg: { value: 1 },
+  /** The world's aurora band averaged along each step (1) or point-sampled (0): tests. */
+  uAurAA: { value: 1 },
   // The star's direction as the space pass draws it (ORBIT_SUN; RE-ENTRY swings its own orbital sun to the ground's through
   // the burn — main.ts).
   uSpSun: { value: new THREE.Vector3(ORBIT_SUN[0], ORBIT_SUN[1], ORBIT_SUN[2]).normalize() },
@@ -111,6 +113,7 @@ export const SPACE_FN = /* glsl */ `
         uniform int uCurtN;
         uniform vec4 uCurtA[8], uCurtB[8], uCurtC[8];
         uniform float uAurBg;
+        uniform float uAurAA;
         // (The moons only in the space pass itself — SP_MOONS: the ground's shader shares this file and must not carry
         //  their code.)
         #ifdef SP_MOONS
@@ -382,14 +385,21 @@ export const SPACE_FN = /* glsl */ `
               float dsA = (tOut - tIn) / 16.0;
               vec3 em = vec3(0.0);
               float ja = 0.25 + 0.5 * hash12(gl_FragCoord.xy + 41.0);
+              // (The curtain's thin band averaged over the stretch since the last sample — the Gaussian's integral between the
+              //  two arcs, tanh for erf — not sampled at points: a grazing ray crosses it within a step, and per-pixel jitter
+              //  drew it as salt and pepper, round 6's art critic. No extra samples: the last one's arc carried.)
+              float arcP = -9.0;
               for (int i = 0; i < 16; i++) {
                 vec3 pa = o + d * (tIn + dsA * (float(i) + ja));
                 float ha = length(pa) - SP_R;
-                if (ha < 85.0 || ha > 220.0) continue;
+                if (ha < 85.0 || ha > 220.0) { arcP = -9.0; continue; }
                 float feet = smoothstep(85.0, 112.0, ha); // (soft feet: a hard 100 km cut drew a ruler line)
                 vec2 wxz = sptoWorld(normalize(pa));
                 float arc = sin(wxz.x * 0.000006 + 2.0 * sin(wxz.y * 0.0000045 + uTime * 0.05) + wxz.y * 0.0000025);
-                float curtain = exp(-arc * arc * 30.0) * (0.5 + 0.5 * fbmT(wxz * 0.00004 + vec2(uTime * 0.02, 0.0)));
+                float da = arc - arcP;
+                float band = uAurAA < 0.5 || arcP < -2.0 || abs(da) < 0.02 ? exp(-arc * arc * 30.0) : 0.1618 * (tanh(6.588 * arc) - tanh(6.588 * arcP)) / da;
+                arcP = arc;
+                float curtain = band * (0.5 + 0.5 * fbmT(wxz * 0.00004 + vec2(uTime * 0.02, 0.0)));
                 ${SUN_EL !== null && SUN_EL < -6 ? `// (Arrived by night: the whole planet below is dark, and its pattern repeating over all of it wrapped the
                 // globe in green rings — ORBIT, a moment before, showed a dark night side. Only round where you are, and
                 // only once you are down among it.)
