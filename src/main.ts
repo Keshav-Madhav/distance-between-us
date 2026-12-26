@@ -14,7 +14,7 @@ import { AVA_SHAPE } from './avashape'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { CFG, MACH, REBASE, TILE } from './config'
 import { LAND_VETO, PROP_REACH, World, prebuildLand } from './world'
-import { primeHullRegions, primeModels, Craft, CRAFT_LOD, ENG_LIGHT, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint } from './craft'
+import { primeHullRegions, primeModels, Craft, CRAFT_LOD, ENG_LIGHT, FINISHES, FLAMES, LIVERIES, MODELS, PIECE, type Paint, HL_KNEE } from './craft'
 import { HullPieces } from './hullbreak'
 import { Fx, resetE, NEAR_FADE } from './particles'
 import { PHOTO_CLEAR } from './lod'
@@ -12517,7 +12517,7 @@ const g = {
   /** YAKOU's trains; the wet streets' mirror drawn (hold-mode frames don't). */
   train: world.cityTrain,
   /** Perf tests: the live LOD settings and the wrapped props' reach. */
-  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, iceBand: ICE_BAND, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, netTime: () => netTime(), netStepTime: () => netStepTime(), setStepHook: (f: (() => void) | null) => { stepHook = f }, get worldShift() { return worldShift }, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
+  lod: LOD, propReach: PROP_REACH, scatterSlices: SCATTER_SLICES, storm, mound: MOUND_U, iceBand: ICE_BAND, hlKnee: HL_KNEE, fire: FIRE_U, stormView: () => stormView, raceObj: () => race, party: () => party, netObj: () => net, netTime: () => netTime(), netStepTime: () => netStepTime(), setStepHook: (f: (() => void) | null) => { stepHook = f }, get worldShift() { return worldShift }, photoObj: () => photo, camObj: () => camera, photoPair: () => [_phA.toArray(), _phB.toArray()], photoScanRaw: () => { const L = photo.scan; if (!L.length) return null; const H = L[0].px.length / 4, cv = document.createElement('canvas'); cv.width = L.length; cv.height = H; const g = cv.getContext('2d')!, im = g.createImageData(L.length, H); L.forEach((c, x) => { for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) im.data[((H - 1 - y) * L.length + x) * 4 + k] = c.px[y * 4 + k] }); g.putImageData(im, 0, 0); return { n: L.length, t0: L[0].t, t1: L[L.length - 1].t, x: photo.scanX, url: cv.toDataURL('image/png') } }, photoPrint: () => ($('#photo .print') as HTMLCanvasElement).toDataURL('image/png'),
   /** YAKOU's turn markers (src/cityarrows.ts): the bends found. */
   arrows: turnArrows,
   /** CLOUD FOREST's snags (src/cfsnags.ts): their culling window (tests). */

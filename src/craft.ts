@@ -122,6 +122,11 @@ function gonePatch(m: THREE.Material, u: DmgU): void {
  *  as it is"): one point light per ship at its nozzles, in the flame's colour, as strong as the throttle — a uniform of
  *  this ship's own materials, so every ship has it and no scene light is added (a three light costs every lit pixel of
  *  the frame, at any range). Lit physically (the material's own diffuse and specular), so the metal nozzle lips catch it. */
+/** The hull's highlight knee (× white): above it, highlights compress logarithmically. Shared; tests flip it. */
+// (1.5: at 3 a glint off the nose's leading edge, seen close from beside it, still bloomed into a haze a third of the frame
+//  wide — 'the nose blown out', round 6's art critic. Frames alternating 3 / 1.5: the halo goes, the hull stays white;
+//  same-frame chase views unchanged — nothing in VERDANT's, a few highlight pixels in RED MESA's.)
+export const HL_KNEE = { value: 1.5 }
 function engPatch(m: THREE.Material, u: EngU): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
   m.customProgramCacheKey = () => 'eng-' + prevKey()
@@ -131,7 +136,8 @@ function engPatch(m: THREE.Material, u: EngU): void {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngP;\nvarying vec3 vEngL;').replace('#include <project_vertex>', '#include <project_vertex>\nvEngL = (modelViewMatrix * vec4(uEngP, 1.0)).xyz - mvPosition.xyz;')
     // (uCut: another ship between the camera and you, screen-door faded — noise dither, which the temporal pass smooths:
     //  a friend's ship filled a third of the view from behind you — the UI critic, round 2.)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngC;\nuniform float uCut;\nvarying vec3 vEngL;').replace('void main() {', 'void main() {\n  if (uCut > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCut) discard;').replace('#include <lights_fragment_end>', `
+    sh.uniforms.uHlK = HL_KNEE
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngC;\nuniform float uCut;\nuniform float uHlK;\nvarying vec3 vEngL;').replace('void main() {', 'void main() {\n  if (uCut > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCut) discard;').replace('#include <lights_fragment_end>', `
       #if defined( RE_Direct )
       if (uEngC.r + uEngC.g + uEngC.b > 0.0) {
         float ed = length(vEngL);
@@ -157,10 +163,10 @@ function engPatch(m: THREE.Material, u: EngU): void {
       clearcoatRadiance = mix(vec3(dot(clearcoatRadiance, vec3(0.2126, 0.7152, 0.0722))), clearcoatRadiance, 0.5);
       #endif
       #include <lights_fragment_end>`).replace('#include <opaque_fragment>', `
-      // (Highlights soft-capped — a log knee over ~3: a flat wing at the sun's mirror angle threw its clearcoat's glint at
+      // (Highlights soft-capped — a log knee over HL_KNEE: a flat wing at the sun's mirror angle threw its clearcoat's glint at
       //  dozens of times white, and the bloom spread it into a halo bigger than the wing — "the hull blows out to a white
       //  blob", the blind critic, round 2. The shine stays; the blowout goes.)
-      { float hl = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)); if (hl > 3.0) outgoingLight *= (3.0 + log(1.0 + hl - 3.0)) / hl; }
+      { float hl = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)); if (hl > uHlK) outgoingLight *= (uHlK + log(1.0 + hl - uHlK)) / hl; }
       #include <opaque_fragment>`)
   }
 }
