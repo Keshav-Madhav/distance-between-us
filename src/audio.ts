@@ -61,6 +61,8 @@ const MENU_LIST: Record<string, string[]> = {
 /** The tracks heard lately (newest first, kept across sessions): a race, the menu and free roam each pick one not
  *  among them where they can. */
 const RECENT_KEY = 'dbu-music-recent'
+/** The recorded water's level in the wash (matched to the noise it mostly replaces, recorded off the output: takes swing ±3 dB with where in the stream the loop starts). */
+const WASH_REC_GAIN = 8.5
 const readRecent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as string[] } catch { return [] } }
 function noteRecent(id: string): void {
   const r = readRecent().filter((x) => x !== id)
@@ -142,6 +144,7 @@ export class Sound {
   private readonly gates: Gate[] = []
   private gBurn!: Gate; private gSlide!: Gate; private gSizzle!: Gate; private gBreath!: Gate; private gBrake!: Gate
   private washG!: GainNode; private washF!: BiquadFilterNode; private hullG!: GainNode; private gWash!: Gate; private gRumble!: Gate
+  private washN: GainNode | null = null
   /** AVALANCHE: the snow's roar at your back — the deep rumble and the powder's hiss. */
   private gAval!: Gate; private gAvalH!: Gate; private avalG!: GainNode; private avalHG!: GainNode
   private gLock!: Gate; private gBass!: Gate; private gPad!: Gate; private gScrape: Gate | null = null; private gBurnS: Gate | null = null
@@ -377,7 +380,8 @@ export class Sound {
     this.washG = ctx.createGain(); this.washG.gain.value = 0
     const washAM = ctx.createGain(); washAM.gain.value = 1
     wob(washAM.gain, 6.5, 0.25)
-    loop(this.noise).connect(this.washF).connect(washAM).connect(this.washG).connect(this.sfx)
+    this.washN = ctx.createGain(); this.washN.gain.value = 1
+    loop(this.noise).connect(this.washN).connect(this.washF).connect(washAM).connect(this.washG).connect(this.sfx)
     this.gWash = this.gated(this.washG, this.washG, this.sfx)
     const rumF = ctx.createBiquadFilter(); rumF.type = 'lowpass'; rumF.frequency.value = 140
     this.hullG = ctx.createGain(); this.hullG.gain.value = 0
@@ -764,6 +768,17 @@ export class Sound {
     if (burnR) this.rec.burn = this.recLoop(burnR, this.eng, 0)
     if (ws) this.rec.windS = this.recLoop(ws, this.eng, 0)
     if (wh) this.rec.windH = this.recLoop(wh, this.eng, 0)
+    // The spray off the hull in water: a recorded stream run fast through the wash's band (rushing water, not hiss); a
+    // quarter of the noise kept under it for the fine spray. (Loaded on water courses only.)
+    if (this.washN && (BIOME === 'forest' || BIOME === 'jungle')) {
+      const st = await R('bed_stream')
+      if (st) {
+        const src = ctx.createBufferSource(); src.buffer = st; src.loop = true; src.loopEnd = st.duration; src.playbackRate.value = 1.7
+        const g = ctx.createGain(); g.gain.value = WASH_REC_GAIN
+        src.connect(g).connect(this.washF); src.start(ctx.currentTime, Math.random() * st.duration)
+        this.washN.gain.value = 0.25
+      }
+    }
     for (const n of ['x_large', 'x_med', 'x_far', 'crash', 'debris', 'gravel', 'dirt', 'splash', 'ice_break', 'thunder', 'flyby', 'missile', 'gun', 'zap']) void R(n)
     void this.recBeds()
     void this.placeVerb()
