@@ -1315,6 +1315,35 @@ export class Canyon {
           vec3 c = mix(vec3(0.012, 0.05, 0.06), vec3(0.36, 0.52, 0.64), 0.04 + 0.3 * fr);
           // (The streaks fade out with distance: a few km off they aliased into white stripes along the river.)
           float dist = length(vW - cameraPosition), near = 1.0 - smoothstep(1200.0, 3000.0, dist);
+          #if KIND == 0
+          // A moving surface (2026-12-26): flowing ripples bend the sky into it — "flat water", a matte blue sheet with no
+          // reflections, both critics. Four waves running downstream (their slopes analytic) and a noise chop; calmer
+          // with distance (they would alias). The sky's own colour reflected by Fresnel, the banks' shade along the
+          // edges, the body dark teal mid-stream.
+          vec2 q0 = vec2(vUv.x * 160.0, vUv.y), gr = vec2(0.0);
+          // (Warped, and patchy — calm stretches and rippled ones: as plain waves they lay in even stripes, corduroy.)
+          vec2 q = q0 + vec2(n(q0 * 0.021) * 26.0, n(q0 * 0.021 + 7.3) * 26.0);
+          float chop = 0.35 + 1.1 * smoothstep(0.25, 0.85, n(vec2(q0.x * 0.012, q0.y * 0.006 - uTime * 0.25)));
+          ${[[0.3, 1, 0.21, 0.05, 5], [-0.5, 1, 0.37, 0.035, 7], [0.8, 0.6, 0.63, 0.02, 6], [-0.2, 1, 1.1, 0.012, 9]].map(([x, y, k, a, sp]) => { const l = Math.hypot(x, y), dx = (x / l).toFixed(3), dy = (y / l).toFixed(3); return `gr += vec2(${dx}, ${dy}) * (${(a * k).toFixed(4)} * cos(dot(q, vec2(${dx}, ${dy})) * ${k.toFixed(2)} - uTime * ${sp.toFixed(1)}));` }).join(' ')}
+          vec2 nq = vec2(q.x * 0.35, q.y * 0.35 - uTime * 3.0);
+          float n0 = n(nq);
+          gr += vec2(n(nq + vec2(0.7, 0.0)) - n0, n(nq + vec2(0.0, 0.7)) - n0) * (0.22 + 0.3 * rap);
+          gr *= chop * (1.0 - 0.85 * smoothstep(500.0, 2500.0, dist));
+          vec3 N = normalize(vec3(-gr.x, 1.0, -gr.y));
+          vec3 Rw = reflect(-V, N);
+          float F = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+          vec3 sk = skyColor(normalize(vec3(Rw.x, max(Rw.y, 0.03), Rw.z)));
+          float mid0 = 1.0 - abs(vUv.x * 2.0 - 1.0);
+          vec3 body = mix(vec3(0.03, 0.06, 0.05), vec3(0.01, 0.045, 0.055), smoothstep(0.0, 0.6, mid0));
+          // (The sky's glow round a low sun held under a white-out: reflected whole it blew out into a white patch.)
+          sk = sk * 0.85 / (1.0 + 0.35 * max(dot(sk, vec3(0.3, 0.5, 0.2)) - 0.9, 0.0));
+          c = mix(body, sk, clamp(F, 0.0, 1.0));
+          // The banks in it: their dark green-grey along the edges, more where you look along the water.
+          float bankR = (1.0 - smoothstep(0.0, 0.32, mid0)) * (0.35 + 0.65 * F);
+          c = mix(c, vec3(0.035, 0.055, 0.04), bankR * 0.65);
+          // Sparkle: the sun off the ripples' faces.
+          c += vec3(1.0, 0.92, 0.75) * pow(max(dot(Rw, SUN_DIR), 0.0), 260.0) * 1.6 * near;
+          #endif
           c += vec3(0.85, 0.95, 1.0) * smoothstep(0.5 - 0.2 * rap, 0.8 - 0.2 * rap, s) * (0.55 + 0.4 * rap) * near;
           // The sun in it: a broken glint.
           vec3 R = reflect(-V, vec3(0.0, 1.0, 0.0));

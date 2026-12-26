@@ -134,6 +134,8 @@ class Gate {
   }
 }
 
+type Loop = { src: AudioBufferSourceNode; g: GainNode }
+
 export class Sound {
   private ctx: AudioContext | null = null
   /** The voices cut out while silent (Gate). */
@@ -210,6 +212,12 @@ export class Sound {
   private engS: { src: AudioBufferSourceNode; g: GainNode } | null = null
   private burnS: { src: AudioBufferSourceNode; g: GainNode } | null = null
   private windS: { src: AudioBufferSourceNode; g: GainNode } | null = null
+  /** Recorded layers (public/sfx/rec, 2026-12-26 — "very computer generated, nothing natural", the user): a J79
+   *  turbojet's run, a small turbine's idle, an F-4's afterburner, a soft and a hard wind. They lead; the synth sits
+   *  under them for weight. Undefined until loaded (or if a load failed: then the synth carries on as before). */
+  private rec: { core?: Loop; idle?: Loop; burn?: Loop; windS?: Loop; windH?: Loop } = {}
+  /** The synthesised ambience bed: turned down once the world's recorded bed plays. */
+  private synAmb: GainNode | null = null
   private trackBus!: GainNode
   private playing: { id: string; src: AudioBufferSourceNode; g: GainNode } | null = null
   /** 'auto' (the course's track), 'synth' (the old generated score), or a TRACKS id. */
@@ -248,7 +256,11 @@ export class Sound {
     this.lowpass = ctx.createBiquadFilter(); this.lowpass.type = 'lowpass'; this.lowpass.frequency.value = 20000
     // (In a sandstorm's dust: everything through a second lowpass of its own — slow-mo owns the first.)
     this.dustF = ctx.createBiquadFilter(); this.dustF.type = 'lowpass'; this.dustF.frequency.value = 20000
-    this.duck.connect(this.lowpass).connect(this.dustF).connect(comp).connect(this.master).connect(ctx.destination)
+    // (A last limiter before the speakers: the mix — and the barrier's boom, sent straight to the master — peaked up to
+    //  +3.6 dB over full scale in a burn, recorded off the output (tools/audiorec.mjs): clipped, a harsh crackle.)
+    const lim = ctx.createDynamicsCompressor()
+    lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12
+    this.duck.connect(this.lowpass).connect(this.dustF).connect(comp).connect(this.master).connect(lim).connect(ctx.destination)
 
     // The generated buffers: from the worker started at boot (prepare), else built here.
     const sr = ctx.sampleRate
@@ -475,11 +487,15 @@ export class Sound {
     this.shrineG.gain.setTargetAtTime(k, t, 0.4)
   }
   private startAmbience(): void {
-    if (BIOME === 'desert' || BIOME === 'space' || !this.ctx) return
+    if (BIOME === 'space' || !this.ctx) return
     const ctx = this.ctx
-    const g = ctx.createGain(); g.gain.value = 0
-    g.connect(this.sfx); g.connect(this.verbIn)
-    this.ambG = g
+    const amb = ctx.createGain(); amb.gain.value = 0
+    amb.connect(this.sfx); amb.connect(this.verbIn)
+    this.ambG = amb
+    // (The synthesised layers through their own gain: the recorded bed — recBeds — turns them down when it plays.
+    //  The desert had no bed: it has the recorded one only.)
+    const g = ctx.createGain(); g.connect(amb); this.synAmb = g
+    if (BIOME === 'desert') return
     const src = (buf: AudioBuffer, rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(0, Math.random() * buf.duration); return s }
     const lfo = (param: AudioParam, hz: number, depth: number) => { const o = ctx.createOscillator(); o.frequency.value = hz; const d = ctx.createGain(); d.gain.value = depth; o.connect(d).connect(param); o.start() }
     if (BIOME === 'jungle') {
@@ -504,8 +520,8 @@ export class Sound {
       src(this.noise).connect(bp).connect(vg).connect(g)
     } else if (BIOME === 'city') {
       // (The shrine hills: the city's layers fade out on one, the woods' fade in — setShrine.)
-      const cg = ctx.createGain(); cg.connect(g); this.cityG = cg
-      const sg = ctx.createGain(); sg.gain.value = 0; sg.connect(g); this.shrineG = sg
+      const cg = ctx.createGain(); cg.connect(amb); this.cityG = cg
+      const sg = ctx.createGain(); sg.gain.value = 0; sg.connect(amb); this.shrineG = sg
       // The woods: wind through the cedars — a soft rush, gusting — and crickets, a high pulsing trill.
       const wb = ctx.createBiquadFilter(); wb.type = 'bandpass'; wb.frequency.value = 1100; wb.Q.value = 0.45
       const wg = ctx.createGain(); wg.gain.value = 0.9
@@ -520,7 +536,9 @@ export class Sound {
       // YAKOU: the city's far roar (traffic, air, machines) low and slow, and the neon's hum — mains and its harmonic,
       // with a faint buzz riding on it.
       // (Into the city layers' own gain.)
-      { const g = cg
+      // (Through cs, the synth's own: the recorded city bed turns it down.)
+      const cs = ctx.createGain(); cs.connect(cg); this.synAmb = cs
+      { const g = cs
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160
       const rg = ctx.createGain(); rg.gain.value = 1.1
       lfo(rg.gain, 0.06, 0.35)
@@ -562,6 +580,7 @@ export class Sound {
     if (!this.ambG || !this.ctx) return
     const t = this.ctx.currentTime
     this.ambG.gain.setTargetAtTime(0.11 * (1 - 0.6 * Math.min(1, s)), t, 0.5)
+    if (BIOME === 'desert') return
     this.ambT -= dt
     if (this.ambT > 0) return
     this.ambT = 1.5 + Math.random() * 3.5
@@ -679,8 +698,43 @@ export class Sound {
     return { src, g }
   }
 
+  /** A recorded loop, whole (its seam is made seamless offline — tools/audio/proc.py — and the MP3 decodes gapless:
+   *  no trimming), from a random point. */
+  private recLoop(b: AudioBuffer, dest: AudioNode, gain: number): Loop {
+    const ctx = this.ctx!
+    const src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.loopStart = 0; src.loopEnd = b.duration
+    const g = ctx.createGain(); g.gain.value = gain
+    src.connect(g).connect(dest); src.start(ctx.currentTime, Math.random() * b.duration)
+    return { src, g }
+  }
+
+  /** The world's recorded bed (one to three loops), into the ambience; the synth's bed turned down under it. */
+  private async recBeds(): Promise<void> {
+    const ctx = this.ctx!
+    if (!this.ambG) return
+    // (Levels matched to the synth beds they replace, recorded off the output: first set, the menus came out 3–6 dB
+    //  quieter — tools/audiorec.mjs.)
+    const beds: [string, number][] = BIOME === 'desert' ? [['bed_desert', 3.5]] : BIOME === 'ice' ? [['bed_ice', 5.5]]
+      : BIOME === 'lava' ? [['bed_lava', 3.5]] : BIOME === 'forest' ? [['bed_forest', 2.6], ['bed_stream', 2.4]]
+      : BIOME === 'jungle' ? [['bed_jungle', 3.5]] : BIOME === 'city' ? [['bed_city', 3.8], ['bed_rain', 3.5], ['bed_neon', 1.0]] : []
+    const dest = BIOME === 'city' && this.cityG ? this.cityG : this.ambG
+    let any = false
+    for (const [n, v] of beds) { const b = await this.load('rec/' + n); if (b) { this.recLoop(b, dest, v); any = true } }
+    // (The jungle keeps half its rain hiss: no recording of rain on leaves here.)
+    if (any && this.synAmb) this.synAmb.gain.setTargetAtTime(BIOME === 'jungle' ? 0.5 : 0.12, ctx.currentTime, 2)
+  }
+
   private async loadLayers(): Promise<void> {
     const ctx = this.ctx!
+    const R = (n: string) => this.load('rec/' + n)
+    const [core, idle, burnR, ws, wh] = await Promise.all(['eng_core', 'eng_idle', 'burner', 'wind_soft', 'wind_hard'].map(R))
+    if (core) this.rec.core = this.recLoop(core, this.eng, 0)
+    if (idle) this.rec.idle = this.recLoop(idle, this.eng, 0)
+    if (burnR) this.rec.burn = this.recLoop(burnR, this.eng, 0)
+    if (ws) this.rec.windS = this.recLoop(ws, this.eng, 0)
+    if (wh) this.rec.windH = this.recLoop(wh, this.eng, 0)
+    for (const n of ['x_large', 'x_med', 'x_far', 'crash', 'debris', 'gravel', 'dirt', 'splash', 'ice_break', 'thunder', 'flyby', 'missile', 'gun', 'zap']) void R(n)
+    void this.recBeds()
     const eng = await this.load('engine-loop')
     if (eng) {
       // The recorded roar under the synth engine; a second, slower and darker copy is the burner.
@@ -697,14 +751,16 @@ export class Sound {
   }
 
   /** A recorded one-shot (rate ±, panned). */
-  private sample(name: string, t: number, v: number, rate: number, out: AudioNode): void {
+  private sample(name: string, t: number, v: number, rate: number, out: AudioNode, offset = 0): void {
     const b = this.bufs.get('sfx/' + name)
     if (!b || !this.ctx) return
     const src = this.ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate
     const g = this.ctx.createGain(); g.gain.value = v
     src.connect(g).connect(out); g.connect(this.verbIn)
-    src.start(t)
+    src.start(Math.max(t, this.ctx.currentTime), offset)
   }
+  /** A sample is loaded and decoded (else its synth stands in, at full strength). */
+  private has(name: string): boolean { return !!this.bufs.get('sfx/' + name) }
 
   /** Which course is loaded (its AUTO track). */
   setCourse(id: string, world = 'desert'): void {
@@ -847,6 +903,8 @@ export class Sound {
     // (close: the crack whatever the distance — a strike in view; big: a storm tree, the loudest of all.)
     const t = this.late(dist), k = this.fall(dist * (big ? 0.1 : 0.35)) * (big ? 1.25 : 1)
     const pn = this.ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); pn.connect(this.sfx)
+    // (Recorded: a real thunder crack and its roll — near, whole; far, slowed and darker.)
+    if (this.has('rec/thunder')) this.sample('rec/thunder', t, (dist < 1800 || close ? 1.1 : 0.7) * k, dist < 1800 || close ? 0.95 + Math.random() * 0.1 : 0.7 + Math.random() * 0.1, pn)
     if (dist < 1800 || close) {
       this.burst(t, 0.3, 'highpass', 5200, 1400, 1.1 * k, 0.7, pn, 0.002)
       this.burst(t + 0.02, 0.9, 'bandpass', 900, 160, 1.0 * k, 0.6, pn, 0.004)
@@ -991,42 +1049,69 @@ export class Sound {
     const k = 0.06
     const live = alive ? 1 : 0
     const burn = burning && alive ? 1 : 0
+    // With the recordings playing, the synth's tonal layers (the saw pair, the whine, the noise roar — what read as
+    // "computer generated") drop under them; its sub rumble stays for weight.
+    const R = this.rec, syn = R.core ? 0.3 : 1
     aim(this.rumbleG.gain, live * (0.32 + 0.35 * boost + 0.3 * burn), t, k)
     aim(this.rumbleF.frequency, 110 + 150 * s + 120 * boost, t, k)
-    aim(this.roarG.gain, live * (0.1 + 0.32 * s + 0.25 * boost) * (0.35 + 0.65 * air), t, k)
+    aim(this.roarG.gain, live * (0.1 + 0.32 * s + 0.25 * boost) * (0.35 + 0.65 * air) * (R.core ? 0.5 : 1), t, k)
     aim(this.roarF.frequency, 240 + 1400 * s + 500 * boost, t, k)
     const f0 = 36 + 72 * s + 22 * boost
     aim(this.toneA.frequency, f0, t, k)
     aim(this.toneB.frequency, f0 * 1.006, t, k)
     aim(this.toneF.frequency, 240 + 900 * s + 800 * boost, t, k)
-    aim(this.toneG.gain, live * (0.06 + 0.07 * boost), t, k)
+    aim(this.toneG.gain, live * (0.06 + 0.07 * boost) * syn, t, k)
     aim(this.whine.frequency, 560 + 2700 * s * s, t, k)
     aim(this.whine2.frequency, 1130 + 5200 * s * s, t, k)
     // (The turbine's whine is the air's: in vacuum a third of it.)
-    aim(this.whineG.gain, live * (0.004 + 0.042 * Math.min(1, s * s * s)) * (0.33 + 0.67 * air), t, k)
+    aim(this.whineG.gain, live * (0.004 + 0.042 * Math.min(1, s * s * s)) * (0.33 + 0.67 * air) * syn, t, k)
     this.gBurn.level(burn * 0.7)
-    aim(this.burnG.gain, burn * 0.7, t, burn ? 0.06 : 0.18)
+    aim(this.burnG.gain, burn * 0.7 * (R.burn ? 0.55 : 1), t, burn ? 0.06 : 0.18)
     aim(this.burnSub.frequency, 32 + mach * 2, t, 0.1)
     aim(this.burnRoarF.frequency, 600 + 140 * Math.min(10, mach), t, 0.2)
     aim(this.crackleG.gain, (burn * 3.2 + live * boost * 0.4) * (0.25 + 0.75 * air), t, 0.04)
     // (Quieter: "the wind passing noise is too much" — 2026-11-21.)
     // (+ the gusts of high-altitude turbulence: the wind layer swells and ebbs with it — flight icing, flight.ts AIR.)
     const gust = this.gust * (0.6 + 0.4 * Math.sin(t * 1.7) * Math.sin(t * 0.63 + 1))
-    aim(this.windG.gain, (0.03 + 0.22 * Math.pow(Math.min(1, s), 1.5) + 0.18 * gust) * air, t, k)
+    aim(this.windG.gain, (0.03 + 0.22 * Math.pow(Math.min(1, s), 1.5) + 0.18 * gust) * air * (R.windS ? 0.45 : 1), t, k)
     // Recorded layers: the roar's pitch rides the speed; the burner is the same roar, deeper and fat.
     if (this.engS) {
       aim(this.engS.src.playbackRate, 0.62 + 0.09 * Math.min(10, mach) + 0.08 * boost, t, 0.08)
       // (Leads the engine now: at 0.22 it sat 7-10 dB under the synth tone, inaudible.)
-      aim(this.engS.g.gain, live * (0.55 + 0.6 * boost + 0.25 * Math.min(1, s)), t, 0.08)
+      aim(this.engS.g.gain, live * (0.55 + 0.6 * boost + 0.25 * Math.min(1, s)) * (R.core ? 0.4 : 1), t, 0.08)
     }
     if (this.burnS) {
       aim(this.burnS.src.playbackRate, 0.45 + 0.04 * Math.min(10, mach), t, 0.1)
       this.gBurnS?.level(burn * 1.4)
-      aim(this.burnS.g.gain, burn * 1.4, t, burn ? 0.05 : 0.2)
+      aim(this.burnS.g.gain, burn * 1.4 * (R.burn ? 0.5 : 1), t, burn ? 0.05 : 0.2)
     }
     if (this.windS) {
       aim(this.windS.src.playbackRate, 0.75 + 0.5 * Math.min(1, s), t, 0.2)
-      aim(this.windS.g.gain, live * 0.16 * Math.pow(Math.min(1.2, s), 1.4) * air, t, 0.15)
+      aim(this.windS.g.gain, live * 0.16 * Math.pow(Math.min(1.2, s), 1.4) * air * (R.windS ? 0.5 : 1), t, 0.15)
+    }
+    // The recordings. The turbojet's run is the engine: its pitch rides the speed (0.72× at rest → 1.32× at Mach 10),
+    // louder with the boost; the small turbine's idle whine carries it at low speed and fades by ~Mach 4; the F-4's
+    // afterburner is the burner; the soft wind grows with speed, the hard one joins above ~Mach 3.
+    const s1 = Math.min(1, s), m10 = Math.min(10, mach)
+    if (R.core) {
+      aim(R.core.src.playbackRate, 0.72 + 0.06 * m10 + 0.07 * boost, t, 0.08)
+      aim(R.core.g.gain, live * (0.8 + 0.42 * s1 + 0.45 * boost) * (0.45 + 0.55 * air), t, 0.08)
+    }
+    if (R.idle) {
+      aim(R.idle.src.playbackRate, 0.92 + 0.25 * s1 + 0.05 * boost, t, 0.1)
+      aim(R.idle.g.gain, live * 0.85 * Math.max(0, 1 - s1 * 1.5) * (0.5 + 0.5 * air), t, 0.12)
+    }
+    if (R.burn) {
+      aim(R.burn.src.playbackRate, 0.86 + 0.025 * m10, t, 0.1)
+      aim(R.burn.g.gain, burn * 1.25 * (0.4 + 0.6 * air), t, burn ? 0.05 : 0.2)
+    }
+    if (R.windS) {
+      aim(R.windS.src.playbackRate, 0.8 + 0.4 * s1, t, 0.2)
+      aim(R.windS.g.gain, live * (0.012 + 0.08 * Math.pow(s1, 1.3) + 0.05 * gust) * air, t, 0.15)
+    }
+    if (R.windH) {
+      aim(R.windH.src.playbackRate, 0.85 + 0.3 * s1, t, 0.2)
+      aim(R.windH.g.gain, live * 0.06 * Math.pow(Math.max(0, (s - 0.5) / 0.7), 1.4) * air, t, 0.15)
     }
     aim(this.windF.frequency, 500 + 8500 * Math.min(1, s * s), t, k)
     this.gBrake.level(live * brake * 0.26)
@@ -1252,10 +1337,13 @@ export class Sound {
     const t = this.late(dist)
     const v = this.fall(dist) * Math.min(1.4, 0.6 + size * 0.3)
     const out = this.panned(pan)
-    this.sample('explosion', t, 0.9 * v, 0.8 + Math.random() * 0.25, out)
-    this.thump(t, 90, 26, 1 + size * 0.2, 0.9 * v, out)
-    this.burst(t, 1.3 + size * 0.3, 'lowpass', 2400, 110, 0.7 * v, 0.8, out)
-    this.burst(t + 0.02, 0.45, 'bandpass', 3000, 800, 0.25 * v, 0.5, out)
+    // (Recorded first — a large or medium blast, a far one's dull roll past 1.5 km — the synth's bursts under it.)
+    const rx = this.has('rec/x_med'), sy = rx ? 0.4 : 1
+    if (rx) this.sample(dist > 1500 ? 'rec/x_far' : size > 1.2 ? 'rec/x_large' : 'rec/x_med', t, 1.1 * v, 0.9 + Math.random() * 0.18, out)
+    this.sample('explosion', t, 0.9 * v * (rx ? 0.35 : 1), 0.8 + Math.random() * 0.25, out)
+    this.thump(t, 90, 26, 1 + size * 0.2, 0.9 * v * (rx ? 0.6 : 1), out)
+    this.burst(t, 1.3 + size * 0.3, 'lowpass', 2400, 110, 0.7 * v * sy, 0.8, out)
+    this.burst(t + 0.02, 0.45, 'bandpass', 3000, 800, 0.25 * v * sy, 0.5, out)
     this.burst(t, 1.6, 'lowpass', 1500, 200, 0.35 * v, 0.7, this.verbIn)
   }
 
@@ -1268,19 +1356,27 @@ export class Sound {
     const t = this.late(dist)
     const v = this.fall(dist) * (0.7 + sev * 0.4)
     const out = this.panned(pan)
-    this.sample('explosion', t, 0.75 * v, 0.9 + Math.random() * 0.2, out)
-    this.thump(t, 110, 24, 1.3, 1.2 * v, out)
-    this.burst(t, 0.7, 'bandpass', 2600, 300, 1.0 * v, 1.2, out)
-    this.burst(t, 1.4, 'lowpass', 5000, 150, 0.8 * v, 0.7, out)
+    // (Recorded: a car dropped onto steel plates, its debris clattering after, under a medium blast; the synth's ring
+    //  and clatter — the "computer" metal — a quarter as loud under them.)
+    const rc = this.has('rec/crash'), sy = rc ? 0.25 : 1
+    if (rc) {
+      this.sample('rec/crash', t, 1.0 * v, 0.88 + Math.random() * 0.2, out)
+      this.sample('rec/debris', t + 0.1, 0.7 * v, 0.9 + Math.random() * 0.2, out)
+      this.sample('rec/x_med', t, 0.6 * v * Math.min(1, 0.5 + sev * 0.4), 0.85 + Math.random() * 0.15, out)
+    }
+    this.sample('explosion', t, 0.75 * v * (rc ? 0.3 : 1), 0.9 + Math.random() * 0.2, out)
+    this.thump(t, 110, 24, 1.3, 1.2 * v * (rc ? 0.6 : 1), out)
+    this.burst(t, 0.7, 'bandpass', 2600, 300, 1.0 * v * sy, 1.2, out)
+    this.burst(t, 1.4, 'lowpass', 5000, 150, 0.8 * v * sy, 0.7, out)
     for (const hz of [287, 431, 683, 1093, 1617]) {
       const o = this.ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz * (0.97 + Math.random() * 0.06)
-      const g = this.ctx.createGain(); this.env(g, t, 0.07 * v, 0.001, 0.6 + Math.random() * 0.5)
+      const g = this.ctx.createGain(); this.env(g, t, 0.07 * v * sy, 0.001, 0.6 + Math.random() * 0.5)
       o.connect(g); g.connect(out); g.connect(this.verbIn)
       o.start(t); o.stop(t + 1.3)
     }
     for (let i = 0; i < 10; i++) {
       const at = t + 0.12 + Math.random() * 1.2
-      this.burst(at, 0.05 + Math.random() * 0.06, 'bandpass', 1500 + Math.random() * 3000, 800, 0.18 * v * (1 - i / 12), 3, out)
+      this.burst(at, 0.05 + Math.random() * 0.06, 'bandpass', 1500 + Math.random() * 3000, 800, 0.18 * v * (1 - i / 12) * sy, 3, out)
     }
     this.burst(t, 2.2, 'lowpass', 2000, 120, 0.5 * v, 0.6, this.verbIn)
   }
@@ -1291,9 +1387,12 @@ export class Sound {
     const t = this.late(dist)
     const v = this.fall(dist) * level
     const out = this.panned(pan)
+    // (Recorded: rock into gravel; the synth's crack under it.)
+    const rg = this.has('rec/gravel')
+    if (rg) this.sample('rec/gravel', t, 1.1 * v, 0.8 + Math.random() * 0.35, out)
     this.thump(t, 140, 40, 0.35, 0.8 * v, out)
-    this.burst(t, 0.3, 'bandpass', 1800, 500, 0.6 * v, 1.6, out)
-    this.burst(t + 0.05, 0.25, 'highpass', 3000, 2000, 0.2 * v, 0.6, out)
+    this.burst(t, 0.3, 'bandpass', 1800, 500, 0.6 * v * (rg ? 0.4 : 1), 1.6, out)
+    this.burst(t + 0.05, 0.25, 'highpass', 3000, 2000, 0.2 * v * (rg ? 0.4 : 1), 0.6, out)
   }
 
   /** A spire or a rival ripping past (pan: side). */
@@ -1304,16 +1403,22 @@ export class Sound {
     const p = this.ctx.createStereoPanner()
     p.pan.setValueAtTime(Math.max(-1, Math.min(1, pan * 0.4)), t); p.pan.linearRampToValueAtTime(Math.max(-1, Math.min(1, pan)), t + 0.25)
     p.connect(this.sfx)
-    this.burst(t, 0.5, 'bandpass', 2600, 300, 0.3 * level, 1.6, p, 0.05)
-    this.sample('whoosh', t, 0.22 * level, 1.1 + Math.random() * 0.4, p)
-    this.dirty(t, 0.45, 300, 900, 120, 0.25 * level, p)
+    // (Recorded: a jet's pass-by, its own Doppler, from just before its peak — the synth's hiss and growl under it.)
+    const rf = this.has('rec/flyby'), sy = rf ? 0.45 : 1
+    if (rf) this.sample('rec/flyby', t, 0.42 * level, 1.15 + Math.random() * 0.35, p, 1.45)
+    this.burst(t, 0.5, 'bandpass', 2600, 300, 0.3 * level * sy, 1.6, p, 0.05)
+    this.sample('whoosh', t, 0.22 * level * sy, 1.1 + Math.random() * 0.4, p)
+    this.dirty(t, 0.45, 300, 900, 120, 0.25 * level * sy, p)
   }
 
   missile(): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime
+    // (Recorded: a rocket's launch; the synth's thump and hiss under it.)
+    const rm = this.has('rec/missile')
+    if (rm) this.sample('rec/missile', t, 0.5, 1.05 + Math.random() * 0.15, this.sfx)
     this.thump(t, 140, 60, 0.12, 0.4)
-    this.burst(t, 0.7, 'bandpass', 3800, 500, 0.45, 1.2)
+    this.burst(t, 0.7, 'bandpass', 3800, 500, 0.45 * (rm ? 0.4 : 1), 1.2)
   }
 
   locked(): void {
@@ -1377,6 +1482,7 @@ export class Sound {
   crash(big: boolean): void {
     if (!this.ctx) return
     const t = this.ctx.currentTime
+    if (this.has('rec/crash')) this.sample('rec/crash', t, big ? 1.0 : 0.45, (big ? 0.85 : 1.1) + Math.random() * 0.2, this.sfx)
     if (big) {
       this.sample('explosion', t, 0.8, 0.85 + Math.random() * 0.2, this.sfx)
       this.thump(t, 80, 25, 1.0, 1.1)

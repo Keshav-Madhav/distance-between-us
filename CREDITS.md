@@ -22,4 +22,19 @@
 - Wind whoosh loop — SketchMan3, CC0
 - Air whoosh — pyranostudios, CC0
 
-Everything else is synthesised in the browser (src/audio.ts).
+## Recorded sound effects (public/sfx/rec, edited cuts)
+
+Cut, cleaned and looped from field and library recordings (tools/audio/proc.py); only the edited cuts ship.
+
+- Freesound, CC0: J79 turbojet start cart (the engine) — C-V (freesound.org/s/704945); F-4 afterburner run-up (the
+  burner) — StoneyJ (104883); summer meadow (WHITEWATER's bed) — DanGasior (414907); neon sign buzz (YAKOU) — kyles
+  (637729); HIMARS rocket launch (the missile) and a machine-gun burst — qubodup (854476, 482122).
+- Sonniss GDC Game Audio Bundles 2017–2019 (royalty-free licence): Pole Position — RC Jet (the turbine idle), Car
+  Debris, Impacts & Crashes, Costa Rica Jungle & Rainforest; Airborne Sound — Jet Fighter Maneuvers (the fly-by);
+  Soundrangers — Wind, Thunder, Hydrology Streams, Rivers and Lakes, Hydrology Underwater, Foley Elements Rocks, Dirt
+  and Stone; Articulated Sounds — Winter Forest Ambience (the blizzard); Olivier Girardot — Natural Disasters (the
+  desert); Discover Oregon — Lava from the Kilauea Volcano; West Wolf — Night Cityscapes; GainWalkers — Urban Rain;
+  Bluezone Corporation — Metal Debris; Gamemaster Audio — Explosion Sound Pack; Mechanical Wave — Rock, Brick and
+  Dirt; Mattia Cellotto — Glacier Ice; Hear and Now Sound — High Voltage Electricity.
+
+Everything else is synthesised in the browser (src/audio.ts), now under the recordings.
