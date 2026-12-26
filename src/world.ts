@@ -517,6 +517,9 @@ function mountains(): THREE.Mesh {
         haze = haze * 0.7 + 0.35 + (1.0 - smoothstep(0.0, 0.6, v)) * 0.3; // the range's foot lost in the mist
         #endif
         c = mix(c, sky, clamp(haze, 0.0, 0.96));
+        // (Its foot into the colour the ground's far edge fades to — the sky's under the horizon: hazed to the sky's over it,
+        //  the range stood on a pale strip, floating — round 4's art critic, RED MESA's wide view.)
+        c = mix(c, skyColor(vec3(d.x, -0.03, d.z)), (1.0 - smoothstep(0.0, 0.24, v)) * 0.85);
         #if defined(CFOREST) || defined(CF_FREE)
         // Through CLOUD FOREST's cloud too: from inside it the ranges showed round the horizon, gold-hazed, through the
         // white; from over it their feet are in the cloud sea, their summits out of it.
