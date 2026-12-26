@@ -1894,20 +1894,26 @@ export class Course {
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, // (additive, alpha left alone: as AdditiveBlending it wrote alpha 1 into BLACK ICE's mirror target and drew a black box there — the art critic, round 3)
-      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0.2, 1.4, 2.0) }, uA: { value: 1 } },
+      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0.2, 1.4, 2.0) }, uA: { value: 1 }, uFrameFix: { value: 1 } },
       vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: /* glsl */ `
-        uniform float uTime; uniform vec3 uColor; uniform float uA; varying vec2 vUv; varying vec3 vW;
+        uniform float uTime; uniform vec3 uColor; uniform float uA; uniform float uFrameFix; varying vec2 vUv; varying vec3 vW;
         void main() {
           // Mostly see-through: thin scan lines and a bright frame read from kilometres away, and the
           // whole curtain fades out as you close in, so whatever stands behind the gate shows early.
           float scan = smoothstep(0.82, 1.0, sin(vUv.y * 70.0 - uTime * 6.0));
           float edge = smoothstep(0.0, 0.04, vUv.x) * (1.0 - smoothstep(0.96, 1.0, vUv.x));
           float bottom = smoothstep(0.0, 0.25, vUv.y);
-          float frame = max(1.0 - smoothstep(0.0, 0.01, vUv.x), 1.0 - smoothstep(0.99, 1.0, vUv.x));
+          // (The right edge's term was inverted — 1 everywhere but the last 1% — so from the start every curtain was a flat
+          //  half-strength panel with no right edge. The panel stays, as a fill of its own: three blind critic rounds picked it
+          //  over the bare frame and over a dimming glass at mid range — 'the fill is what makes a gate read'. uFrameFix: tests.)
+          float frame = max(1.0 - smoothstep(0.0, 0.01, vUv.x), mix(1.0 - smoothstep(0.99, 1.0, vUv.x), smoothstep(0.99, 1.0, vUv.x), uFrameFix));
           float d = length(vW - cameraPosition);
           float near = smoothstep(350.0, 1500.0, d);
-          gl_FragColor = vec4(uColor * (0.035 * scan * edge * bottom + frame * 0.5) * uA * near, 1.0);
+          // The fill: the finish's louder uA on the frame only (on the fill too, over a bright sky it whitened into a wall — 'an
+          // opaque cream slab'), and gone past 2.5–6 km, where the opening is a few pixels ('a floating cyan box', round 7).
+          float fill = 0.5 * uFrameFix * (1.0 - smoothstep(2500.0, 6000.0, d)) * min(uA, 1.0);
+          gl_FragColor = vec4(uColor * ((0.035 * scan * edge * bottom + frame * 0.5) * uA + fill) * near, 1.0);
         }`,
     })
     this.curtain = new THREE.Mesh(new THREE.PlaneGeometry(this.gateHalf * 2, 128), this.curtainMat)
