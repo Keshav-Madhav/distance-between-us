@@ -65,6 +65,8 @@ const RECENT_KEY = 'dbu-music-recent'
 const WASH_REC_GAIN = 8.5
 /** The recorded metal's level in the wall scrape (matched to the noise it mostly replaces, off the output). */
 const SCRAPE_REC_GAIN = 2.5
+/** The drift's recorded gravel against the synth slide's own level (audiorec 'slide'). */
+const SLIDE_REC_GAIN = 1
 const readRecent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as string[] } catch { return [] } }
 function noteRecent(id: string): void {
   const r = readRecent().filter((x) => x !== id)
@@ -186,6 +188,10 @@ export class Sound {
   // slide (drift / spin): sand under the hull, a rising sizzle with the charge
   private slideG!: GainNode
   private slideF!: BiquadFilterNode
+  /** The slide's synth grit (turned down once the recorded gravel joins) and the point the recording joins at. */
+  private slideN!: GainNode
+  private slideAM!: GainNode
+  private slideRec: AudioBufferSourceNode | null = null
   private sizzleG!: GainNode
   private sizzleF!: BiquadFilterNode
   private toneWob!: GainNode
@@ -371,7 +377,8 @@ export class Sound {
     this.slideG = ctx.createGain(); this.slideG.gain.value = 0
     const slideAM = ctx.createGain(); slideAM.gain.value = 1
     wob(slideAM.gain, 2.5, 0.45)
-    loop(this.brown).connect(this.slideF).connect(slideAM).connect(this.slideG).connect(this.sfx)
+    this.slideN = ctx.createGain(); this.slideN.gain.value = 1; this.slideAM = slideAM
+    loop(this.brown).connect(this.slideN).connect(this.slideF).connect(slideAM).connect(this.slideG).connect(this.sfx)
     this.gSlide = this.gated(this.slideG, this.slideG, this.sfx)
     this.sizzleF = ctx.createBiquadFilter(); this.sizzleF.type = 'bandpass'; this.sizzleF.frequency.value = 2000; this.sizzleF.Q.value = 2.2
     this.sizzleG = ctx.createGain(); this.sizzleG.gain.value = 0
@@ -783,7 +790,7 @@ export class Sound {
         this.washN.gain.value = 0.25
       }
     }
-    for (const n of ['x_large', 'x_med', 'x_far', 'crash', 'debris', 'gravel', 'dirt', 'splash', 'ice_break', 'thunder', 'flyby', 'missile', 'gun', 'zap']) void R(n)
+    for (const n of ['x_large', 'x_med', 'x_far', 'crash', 'debris', 'gravel', 'dirt', 'splash', 'ice_break', 'thunder', 'flyby', 'missile', 'gun', 'zap', 'drag']) void R(n)
     void this.recBeds()
     void this.placeVerb()
     const eng = await this.load('engine-loop')
@@ -1637,6 +1644,19 @@ export class Sound {
     this.gSlide.level(level * 1.4)
     aim(this.slideG.gain, level * 1.4, t, 0.05)
     aim(this.slideF.frequency, 500 + level * 900, t, 0.08)
+    // Recorded gravel under the hull (a drag along a farm lane, looped, evened out, 120 Hz–5.5 kHz), quickening as the slide
+    // deepens; a third of the brown noise kept under it. (The noise alone: 'very computer generated'.)
+    if (!this.slideRec) {
+      const b = this.bufs.get('sfx/rec/drag')
+      if (b) {
+        const src = this.ctx.createBufferSource(); src.buffer = b; src.loop = true; src.loopEnd = b.duration
+        const g = this.ctx.createGain(); g.gain.value = SLIDE_REC_GAIN
+        const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.5
+        src.connect(g).connect(lp).connect(this.slideAM); src.start(t, Math.random() * b.duration)
+        this.slideN.gain.value = 0.33; this.slideRec = src
+      }
+    }
+    if (this.slideRec) aim(this.slideRec.playbackRate, 0.85 + level * 0.45, t, 0.1)
     const sz = level > 0 && charge > 0.1 ? 0.8 + charge * 3 : 0
     this.gSizzle.level(sz)
     aim(this.sizzleG.gain, sz, t, 0.06)

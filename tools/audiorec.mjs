@@ -39,7 +39,8 @@ const setups = {
   // A wall scraped (full) for the whole take, on the title.
   scrape: `window.__fire = () => setInterval(() => g.sound.scrape(1), 50)`,
   // A drift's slide (full, no charge) for the whole take, on the title.
-  slide: `window.__fire = () => setInterval(() => g.sound.slide(1, 0, 0), 50)`,
+  // (Every call held at full — the race's own per-frame slide(0) fought a timer's slide(1), and takes swung ±6 dB by frame rate.)
+  slide: `window.__fire = () => { const f = g.sound.slide.bind(g.sound); g.sound.slide = () => f(1, 0, 0); setInterval(() => g.sound.slide(), 50) }`,
   // A boost pad three times, 1.6 s apart.
   pad: `window.__fire = () => { for (let i = 0; i < 3; i++) setTimeout(() => g.sound.pad(), 300 + i * 1600) }`,
   launch: `window.__fire = () => { for (let i = 0; i < 3; i++) setTimeout(() => g.sound.launch(0.7), 300 + i * 1600) }`,

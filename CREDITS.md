@@ -35,7 +35,8 @@ Cut, cleaned and looped from field and library recordings (tools/audio/proc.py);
   and Stone; Articulated Sounds — Winter Forest Ambience (the blizzard); Olivier Girardot — Natural Disasters (the
   desert); Discover Oregon — Lava from the Kilauea Volcano; West Wolf — Night Cityscapes; GainWalkers — Urban Rain;
   Bluezone Corporation — Metal Debris; Double Trouble Audio — Rain and Thunder (the jungle rain); Gamemaster Audio — Explosion Sound Pack; Mechanical Wave — Rock, Brick and
-  Dirt; Mattia Cellotto — Glacier Ice; Hear and Now Sound — High Voltage Electricity.
+  Dirt; Mattia Cellotto — Glacier Ice; Hear and Now Sound — High Voltage Electricity; SoundBits — Drag & Slide (the
+  drift's gravel).
 
 - Reverb spaces: OpenAIR, University of York (openair.hosted.york.ac.uk), CC BY 4.0 — Troller's Gill (a limestone
   gorge: the canyons, mesas and lava fields) and Koli National Park, winter (a snowy forest: the ice and the jungle);
