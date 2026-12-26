@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { ANY_FREE, BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, EMBER_COOL, FILL_GROUND, SKYLIGHT_LAVA, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { ANY_FREE, BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, DAYK, EMBER_COOL, FILL_GROUND, SKYLIGHT_LAVA, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -4459,8 +4459,14 @@ export class World {
       const bg = bGeo.toNonIndexed()
       bg.computeVertexNormals()
       bg.name = 'boulder'
-      const bMat = new THREE.MeshStandardMaterial({ color: 0x8a3a1c, roughness: 0.95, flatShading: true })
-      patchStandard(bMat, { strata: true, shadow: true, detail: true })
+      // (Each world's own stone: RED MESA's red sandstone with its strata everywhere, under POLAR SHELF's twilight it was a
+      //  black lump on the snow — round 5's art critic, 'pure-black flakes'.)
+      const bCol = ICE ? 0x9aa4b8 : LAVA ? 0x302826 : JUNGLE ? 0x5d6457 : FOREST ? 0x7a776e : 0x8a3a1c
+      const bMat = new THREE.MeshStandardMaterial({ color: bCol, roughness: 0.95, flatShading: true })
+      // (A fill matched to each world's ground, as the scattered props have: under POLAR SHELF's twilight a boulder's only
+      //  light was the weak sky, and it read as a black lump on the bright snow.)
+      bMat.emissive.set(bCol).multiplyScalar((ICE ? 0.5 : JUNGLE ? 0.4 : LAVA ? 0.25 : 0.18) * (0.12 + 0.88 * DAYK))
+      patchStandard(bMat, BIOME === 'desert' || BIOME === 'space' ? { strata: true, shadow: true, detail: true } : { shadow: true, detail: true })
       patchLodDither(bMat)
       const bw = new Wrapped(bg, bMat, 6000, 2400, 0.12, () => 0.92, false, keepOff, 3000)
       let bt = 0
