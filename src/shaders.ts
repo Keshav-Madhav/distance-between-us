@@ -230,7 +230,8 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
         #endif`,
       )
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vFogW;\nvarying vec3 vWN;\nvarying float vBaseY;\nvarying float vHt;\nfloat gIceSnow = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sampler2D tSand;' : ''}\n${SKY_GLSL}\n${NOISE_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vFogW;\nvarying vec3 vWN;\nvarying float vBaseY;\nvarying float vHt;\nfloat gIceSnow = 0.0;
+float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sampler2D tSand;' : ''}\n${SKY_GLSL}\n${NOISE_GLSL}`)
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vFogW);')
       // (Climbing, rocks and trees sink into the ground in the vertex shader instead: see WORLD_FADE above.)
     if (opts.forest) {
@@ -423,6 +424,12 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           // Pulled toward grey, so the ice sits in the lilac air instead of shouting cobalt.
           c = mix(vec3(dot(c, vec3(0.3, 0.45, 0.25))), c, 0.6);
           c = mix(c, vec3(1.15, 1.18, 1.25), snow);
+          #if !defined(ICE_SPIKE) && !defined(ICE_SERAC)
+          // (The skirt at the foot — sloped, not snow by its normal, darkened as rock meeting sand — in the ground snow's own
+          //  colour: grey-blue, it met the snow round it as a pale slab with an edge, round 5's art critic. Sampled from a
+          //  fixed shot: skirt (108, 119, 150), the ground beside it (117, 141, 188).)
+          { float footK = 1.0 - smoothstep(0.05, 0.13, t); c = mix(c, vec3(0.78, 0.9, 1.15), footK); snow = max(snow, footK); gIceFoot = footK; }
+          #endif
           gIceSnow = snow;
           diffuseColor.rgb = c;
         }`,
@@ -438,6 +445,9 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           totalEmissiveRadiance += ((1.0 - sn) * vec3(0.03, 0.1, 0.17) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
           #else
           totalEmissiveRadiance += ((1.0 - sn) * vec3(0.03, 0.14, 0.28) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
+          // (The skirt lit as the ground snow round it is — the ground's own shader lights its snow brighter and bluer than a
+          //  landform's material does, and the skirt met it a shade darker, an edge.)
+          totalEmissiveRadiance += gIceFoot * vec3(0.04, 0.1, 0.25) * ${NIGHT_F(1.0)};
           #endif
           #ifdef ICE_SPIKE
           {
