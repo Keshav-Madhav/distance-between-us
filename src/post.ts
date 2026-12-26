@@ -7,6 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js'
 import { CFG } from './config'
 import { NOISE_TEX } from './shaders'
 import { BIOME, BLACKI, EMBER_COOL, STORM } from './terrain'
@@ -291,6 +292,31 @@ interface BloomInternals {
 }
 const BLUR_X = new THREE.Vector2(1, 0), BLUR_Y = new THREE.Vector2(0, 1), ONE2 = new THREE.Vector2(1, 1)
 
+/** Space (src/space.ts) drawn first — at a fraction of the frame's size on the weak tiers, then stretched over it: its
+ *  sky is a ray march per pixel (the planet, its air and clouds, ORBIT's curtains, the night sky's star layers), ~8.5 ms
+ *  of a weak laptop's AURORA frame at full size (tools/frameprobe.mjs OFF). Into the read buffer's own viewport (the
+ *  scene's corner). */
+class SpacePass extends Pass {
+  /** Its size as a share of the frame's (1: drawn straight in, as a plain render pass did). */
+  k = 1
+  private readonly rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+  private readonly quad = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { tSp: { value: null as THREE.Texture | null } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D tSp; varying vec2 vUv; void main() { gl_FragColor = texture2D(tSp, vUv); }',
+    depthTest: false, depthWrite: false,
+  }))
+  constructor(readonly scene: THREE.Scene, readonly camera: THREE.Camera) { super(); this.needsSwap = false }
+  render(renderer: THREE.WebGLRenderer, _w: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
+    if (this.k >= 0.999) { renderer.setRenderTarget(readBuffer); renderer.clear(); renderer.render(this.scene, this.camera); return }
+    const v = readBuffer.viewport, w = Math.max(1, Math.round(v.z * this.k)), h = Math.max(1, Math.round(v.w * this.k))
+    if (this.rt.width !== w || this.rt.height !== h) this.rt.setSize(w, h)
+    renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(this.scene, this.camera)
+    ;(this.quad.material as THREE.ShaderMaterial).uniforms.tSp.value = this.rt.texture
+    renderer.setRenderTarget(readBuffer); this.quad.render(renderer)
+  }
+}
+
 export class Post {
   readonly composer: EffectComposer
   readonly bloom: UnrealBloomPass
@@ -304,7 +330,10 @@ export class Post {
   /** The scene's target (half float, the tier's samples): main.ts warmFreeBuild compiles for it. */
   readonly target: THREE.WebGLRenderTarget
   private readonly main: RenderPass
-  private space: RenderPass | null = null
+  private space: SpacePass | null = null
+  /** The space pass's share of the frame's size (tiers: main.ts applyTier). */
+  set spaceScale(k: number) { if (this.space) this.space.k = k; this.spaceK = k }
+  private spaceK = 1
   /**
    * Dynamic resolution without a stall: the targets are allocated once at full size; the scene is
    * drawn into the lower-left `scale` of it and one cheap pass stretches that to the whole frame.
@@ -327,7 +356,8 @@ export class Post {
   private readonly final0 = { uScl: { value: new THREE.Vector2(1, 1) }, uMaxS: { value: new THREE.Vector2(1, 1) } }
   /** Space (src/space.ts): drawn first, the game's scene over it without clearing. */
   attachSpace(scene: THREE.Scene, camera: THREE.Camera): void {
-    this.space = new RenderPass(scene, camera)
+    this.space = new SpacePass(scene, camera)
+    this.space.k = this.spaceK
     this.space.enabled = false
     this.composer.insertPass(this.space, 0)
   }

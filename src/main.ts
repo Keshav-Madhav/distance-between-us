@@ -7941,6 +7941,10 @@ function applyTier(): void {
   post.setSamples(t.samples)
   post.setFxaa(!!t.fxaa)
   post.bloom.enabled = t.bloom
+  // (Space's ray-marched sky at 0.7 of the frame's size on LOW, 0.85 on MEDIUM: ~8.5 ms of a weak laptop's AURORA frame at
+  //  full size, ~40% of it saved at 0.7 — tools/frameprobe.mjs AB. At 0.5 the stars went to soft blobs; at 0.7 barely
+  //  softer than whole.)
+  post.spaceScale = tier === 'low' ? 0.7 : tier === 'medium' ? 0.85 : 1
   fx.smoke.density = t.density
   // (A moon filling the view: its six crater scales doubled LOW's frame; four keep it to the near ground's ~1 km.)
   // (Down to ~100 m craters at HIGH: skimming at 2 km, six scales left the ground smooth as clay — the player.)
