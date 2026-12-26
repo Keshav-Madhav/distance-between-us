@@ -1,6 +1,6 @@
 // Shared shader helpers: fog patching for three's standard materials, and small noise functions.
 import * as THREE from 'three'
-import { DAYK, EV_U, MOUND_U, SKY_GLSL, STORM, TERRAIN_GLSL, WORLD_FADE } from './terrain'
+import { DAYK, EV_U, FILL_LAVA, MOUND_U, SKY_GLSL, STORM, TERRAIN_GLSL, WORLD_FADE } from './terrain'
 import { NOISE_DATA, NOISE_S } from './noisedata'
 /** Daylight's fills, by night a glimmer (arriving by night: src/terrain.ts DAYK; 1 on every course). */
 const NIGHT_F = (lo: number) => (lo + (1 - lo) * DAYK).toFixed(3)
@@ -357,7 +357,7 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
           totalEmissiveRadiance += vec3(0.3, 0.08, 0.02) * (1.0 - smoothstep(0.0, 60.0, hy2)) * (0.4 + 0.6 * (1.0 - max(vWN.y, 0.0)));
           // Fill: the glowing sky and the lava fields light the shadow side warm (no black cut-outs).
           float rim2 = 1.0 - abs(dot(normalize(vViewPosition), normal));
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.32, 0.25) + vec3(0.12, 0.04, 0.02) * rim2 * rim2;
+          totalEmissiveRadiance += diffuseColor.rgb * ${FILL_LAVA} + vec3(0.12, 0.04, 0.02) * rim2 * rim2;
         }`)
     }
     if (opts.ice) {

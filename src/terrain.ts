@@ -2036,6 +2036,21 @@ function lightAt(base: Light, el: number): Light {
   const sunCol = lerp(night.sunCol, mix('sunCol'), sunAbove)
   return { zenith: mix('zenith'), horizon: mix('horizon'), haze: mix('haze'), sunCol, tint: mix('tint'), fogK: base.fogK, sunDir: [(x / h) * Math.cos(er), Math.sin(er), (z / h) * Math.cos(er)] }
 }
+/** CINDER's dusk (round 3, a blind A/B — 4 of 4 for it over the old all-orange one): a deep indigo zenith over the red
+ *  horizon, so the lit cliffs and the lava stand against a cool sky; the fill in shade cool too (FILL_*) — "one orange tone",
+ *  the critics, rounds 2–3. Test only, `?ember=a`: the old light; `?ember=c`: the sky alone, the warm fills kept. */
+const EMBER_V = (() => { try { return new URLSearchParams(location.search).get('ember') ?? '' } catch { return '' } })()
+const EMBER_OLD = LIGHTS.ember
+if (EMBER_V !== 'a') LIGHTS.ember = { ...LIGHTS.ember, zenith: EMBER_V === 'c' ? [0.04, 0.045, 0.11] : [0.028, 0.032, 0.085], horizon: [0.22, 0.1, 0.1], haze: [0.7, 0.3, 0.18], sunCol: [1.8, 0.85, 0.5], tint: [0.95, 0.78, 0.72] }
+const EMBER = COURSE_LIGHT[COURSE_ID] === 'ember'
+/** The dusk palette on (CINDER's ember light, not the test's old one). */
+export const EMBER_COOL = EMBER && LIGHTS.ember !== EMBER_OLD
+const EMBER_FILL = EMBER_COOL && EMBER_V !== 'c'
+const g3 = (c: number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`
+/** The ground's constant fill in shade (warm sun-bounce everywhere; CINDER's dusk a violet sky-glow). */
+export const FILL_GROUND = g3(EMBER_FILL ? [0.26, 0.24, 0.42] : [0.5, 0.22, 0.1])
+/** The basalt landforms' own fill in shade (src/shaders.ts lava). */
+export const FILL_LAVA = g3(EMBER_FILL ? [0.34, 0.31, 0.46] : [0.55, 0.32, 0.25])
 const BASE_LIGHT: Light = LIGHTS[COURSE_LIGHT[COURSE_ID] ?? 'noon'] ?? LIGHTS.noon
 export const LIGHT: Light = SUN_EL === null || CITY ? BASE_LIGHT : lightAt(BASE_LIGHT, SUN_EL)
 /** 1 by day; arriving by night, the day left at this sun's height (0 at the blue hour, 1 from 10° up). */

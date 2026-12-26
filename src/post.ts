@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { CFG } from './config'
 import { NOISE_TEX } from './shaders'
-import { BIOME, BLACKI, STORM } from './terrain'
+import { BIOME, BLACKI, EMBER_COOL, STORM } from './terrain'
 
 /** A grade per world: shadow tint, highlight tint, saturation, black lift. */
 const GRADE = BIOME === 'ice'
@@ -23,6 +23,11 @@ const GRADE = BIOME === 'ice'
   : BIOME === 'city'
     // YAKOU: neon at night — saturated, the shadows violet, the blacks kept black.
     ? { sh: 'vec3(0.95, 0.88, 1.1)', hi: 'vec3(1.04, 0.98, 1.02)', sat: '1.22', lift: '0.0' }
+  : BIOME === 'lava' && EMBER_COOL
+    // (CINDER's dusk: the highlights only a little warmer, less saturated — the warm gain and 1.2× saturation took the blue out
+    //  of every lit face, the cliffs (120, 48, 8), the basalt maroon: the blind palette critic. The lava and the sun's warmth
+    //  are the light's own now.)
+    ? { sh: 'vec3(0.92, 0.9, 1.0)', hi: 'vec3(1.05, 0.98, 0.92)', sat: '1.08', lift: '0.0' }
   : BIOME === 'lava'
     // (Blacks black, the shadows less blue: the lava's glow stands out of real dark.)
     ? { sh: 'vec3(0.9, 0.86, 0.93)', hi: 'vec3(1.12, 0.95, 0.8)', sat: '1.2', lift: '0.0' }

@@ -3,7 +3,7 @@
 // boulders and mesas (both collide, against their true lumpy profile), the env map.
 import * as THREE from 'three'
 import { REBASE, TILE } from './config'
-import { ANY_FREE, BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
+import { ANY_FREE, BI, BI_FREE, BLACKI, BIOME, CF, CF_FREE, CFOREST, CITY, CR, FLOOD, RE, GI, LC, SULPH, CITY_TINT_U, CRATER_U, EMBER_COOL, FILL_GROUND, groundBase, groundH, LAKES, LAND2, lakeDepth, LIGHT, MOUND_U, SU, SUN_DIR, STORM, SUN_EL, WORLD_FADE } from './terrain'
 import { CityTrains } from './citytrain'
 import { cityNear, cityStanding, citySurface, cityTop, districtAt, District } from './citylayout'
 import { CityView } from './cityview'
@@ -1307,7 +1307,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (The ground's own light on snow: the whole twilight sky and a cool ambient, not the low sun's warmth.)
           vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.86 + vec3(0.3, 0.36, 0.48) * mix(0.18, 1.0, DAYK));
           #else
-          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL);
+          vec3 uc = ua * (SUN_COL * max(dot(un, SUN_DIR), 0.0) + usky * 0.36 + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL);
           #endif
           gl_FragColor = vec4(applyFog(uc, vW), 1.0);
           return;
@@ -2181,9 +2181,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #ifndef BIOME_LAVA
         bounce *= mix(0.2, 1.0, DAYK);
         #endif
-        vec3 col = alb * (SUN_COL * sun + skyColor(normalize(vec3(n.x, max(n.y, 0.05), n.z))) * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK) + bounce * 0.55 * smoothstep(0.3, -0.7, n.y) + MOONFILL * (0.6 + 0.4 * n.y));
+        vec3 col = alb * (SUN_COL * sun + skyColor(normalize(vec3(n.x, max(n.y, 0.05), n.z))) * 0.36 + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK) + bounce * 0.55 * smoothstep(0.3, -0.7, n.y) + MOONFILL * (0.6 + 0.4 * n.y));
         #else
-        vec3 col = alb * (SUN_COL * sun + skyColor(n) * 0.36 + vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL * (0.6 + 0.4 * n.y));
+        vec3 col = alb * (SUN_COL * sun + skyColor(n) * 0.36 + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL * (0.6 + 0.4 * n.y));
         #endif
         #ifdef GIANTS
         // (Under the roof a warm fill from the gold haze: the floor at the line was near black, no ground to read speed by —
@@ -2253,7 +2253,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #ifdef BIOME_ICE
         // Snow is lit by the whole sky more than by the low sun; the ice mirrors the sky and aurora.
         // (Snow: bright under an open twilight sky — the old sand bounce removed, a cool ambient added.)
-        col -= alb * vec3(0.5, 0.22, 0.1) * 0.2 * mix(0.2, 1.0, DAYK);
+        col -= alb * ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK);
         col += alb * (skyColor(n) * 0.5 + vec3(0.3, 0.36, 0.48) * mix(0.18, 1.0, DAYK));
         // The low sun's path across the snow: a broad glare leading off to the horizon toward it (depth, and the
         // speed reads in its shimmer — the world critic). One reflect, one pow; nothing on the ice (it mirrors).
@@ -4505,7 +4505,7 @@ export class World {
     // Fill: the sky from above, the ground's bounce from below — shaded rock was pitch black with the
     // sun the only light (a mesa's far face read as a hole cut in the view).
     {
-      const sky = new THREE.Color(LIGHT.zenith[0], LIGHT.zenith[1], LIGHT.zenith[2]).lerp(new THREE.Color(LIGHT.horizon[0], LIGHT.horizon[1], LIGHT.horizon[2]), 0.55)
+      const sky = new THREE.Color(LIGHT.zenith[0], LIGHT.zenith[1], LIGHT.zenith[2]).lerp(new THREE.Color(LIGHT.horizon[0], LIGHT.horizon[1], LIGHT.horizon[2]), EMBER_COOL ? 0.3 : 0.55)
       // (By night the moon's cold light too, as the ground has it: src/terrain.ts MOONFILL.)
       if (SUN_EL !== null || STORM || BLACKI) sky.add(new THREE.Color(0.06, 0.075, 0.12).multiplyScalar(1 - nightK))
       const ground = BIOME === 'ice' ? new THREE.Color(0.55, 0.6, 0.72) : BIOME === 'lava' ? new THREE.Color(0.3, 0.09, 0.03) : BIOME === 'forest' ? new THREE.Color(0.2, 0.28, 0.1) : BIOME === 'jungle' ? new THREE.Color(0.06, 0.1, 0.04) : BIOME === 'city' ? new THREE.Color(0.3, 0.12, 0.35) : new THREE.Color(0.6, 0.32, 0.16)
@@ -4824,6 +4824,12 @@ export class World {
         const street = new THREE.Mesh(new THREE.CylinderGeometry(90, 90, 6, 48, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.18, 0.55), side: THREE.BackSide, toneMapped: false }))
         street.position.y = -5; s.add(street)
       }
+    }
+    // (CINDER's dusk: its indigo upper sky half greyed in the craft's mirror — reflected whole, the white hull read lilac,
+    //  the blind palette critic. The warm band at the horizon kept.)
+    if (EMBER_COOL) {
+      const veil = new THREE.Mesh(new THREE.SphereGeometry(98, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2 - 0.2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.075, 0.07, 0.075), side: THREE.BackSide, transparent: true, opacity: 0.55, depthWrite: false }))
+      veil.position.y = y; s.add(veil)
     }
     const rt = pm.fromScene(s, 0.02, 0.1, 1000, { position: new THREE.Vector3(0, y, 0) })
     pm.dispose()
