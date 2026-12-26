@@ -190,6 +190,8 @@ export const MOUND_U = {
   uWake: { value: Array.from({ length: 10 }, () => new Vector4()) },
   // 1 while the minimap is drawn (main.ts renderMapImage): no valley mist on it, the water as a map draws it.
   uMapView: { value: 0 },
+  /** The flood's waterline jitter (1) or none (0): tests. */
+  uShoreJ: { value: 1 },
   // EJECTA: the craters landed so far (x, z, radius, when — the race clock) and the race clock (main.ts).
   uCrat: { value: Array.from({ length: 32 }, () => new Vector4()) },
   uEjT: { value: 0 },
@@ -2318,6 +2320,7 @@ bool worldCut(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.3, 0.75); }
 /** The ground itself: it has already become the planet's colour by its rim; cut only there. */
 bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
 uniform float uMapView;
+uniform float uShoreJ;
 ${GIANTS ? `// GIANTS: its line (terrain.ts giLineX; its own copy here, as suTS).
 float giLineXS(float z) { return ${GI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }` : ''}
 ${SU_FREE ? SU_FREE_FNS : ''}

@@ -2716,10 +2716,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // 85% of the sky it was the fog's own grey: a flat plain, not water).
             water = mix(vec3(0.03, 0.035, 0.025) * mix(0.3, 1.0, DAYK), refl * 0.7, 0.15 + 0.4 * frf);
             }
+            // (The waterline wanders a little — ±5 cm of depth, a few metres on the floor's gentle slope: drawn from the
+            //  ground's height as each vertex has it, it followed the mesh's triangles, straight runs and steps, 'a hard
+            //  stair-stepped seam in the water', round 8's critic.)
+            float depE = dep + ((vnoise(p * 0.35) - 0.5) * 0.08 + (vnoise(p * 1.3 + 3.0) - 0.5) * 0.03) * uShoreJ;
             // The mud soaked dark just above the waterline (gentler: dark mud against dark water lost the edge).
-            col *= 1.0 - 0.2 * smoothstep(-0.6, 0.0, dep) * (1.0 - step(0.0, dep));
+            col *= 1.0 - 0.2 * smoothstep(-0.6, 0.0, depE) * (1.0 - step(0.0, depE));
             // (Shallow, the ground shows through it.)
-            col = mix(col, water, smoothstep(0.0, 0.06, dep) * (0.6 + 0.4 * smoothstep(0.05, 0.9, dep)));
+            col = mix(col, water, smoothstep(0.0, 0.06, depE) * (0.6 + 0.4 * smoothstep(0.05, 0.9, dep)));
             // On the minimap: the water flat brown, its edge a line, the dry ground just above it green — the dry
             // line's switch to the other bank seen seconds before you are on it.
             if (uMapView > 0.5) {
