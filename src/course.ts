@@ -1291,16 +1291,29 @@ export const IDEAL_T: Record<string, number> = {'caldera': 43.88, 'canyon': 23.9
  *  practised player takes silver comfortably and gold with a little more practice; a near-perfect gold
  *  discouraged. (They were from estimated human times, uneven: gold sat 11% off perfect on DRAG, 85% on SPRINT.) */
 const MEDAL_K = [1.35, 1.6, 2.0]
-export function medals(d: CourseDef): [number, number, number] {
-  const ideal = IDEAL_T[d.id]
-  if (ideal) return MEDAL_K.map((k) => Math.round(ideal * k * 10) / 10) as [number, number, number]
+/** The medal bars by the rivals' level (the picker's EASY −0.7, NORMAL 0, HARD 1, ELITE 2.2, IMPOSSIBLE 4.5), as multiples
+ *  of IDEAL, interpolated between: NORMAL's are MEDAL_K; harder fields win nearer the IDEAL (~1.14× on ELITE), so their
+ *  bars close in on it — 10th place took GOLD 10 s behind an ELITE field (the user, 2026-12-26: "balance medals as per
+ *  difficulty"). Gold on a hard level is about the field's winner's pace. */
+const MEDAL_LV: [number, [number, number, number]][] = [[-0.7, [1.5, 1.8, 2.25]], [0, [1.35, 1.6, 2.0]], [1, [1.25, 1.45, 1.8]], [2.2, [1.14, 1.27, 1.5]], [4.5, [1.06, 1.14, 1.3]]]
+function medalK(level: number): [number, number, number] {
+  const L = MEDAL_LV
+  if (level <= L[0][0]) return L[0][1]
+  for (let i = 1; i < L.length; i++) if (level <= L[i][0]) { const [a, ka] = L[i - 1], [b, kb] = L[i], u = (level - a) / (b - a); return ka.map((x, j) => x + (kb[j] - x) * u) as [number, number, number] }
+  return L[L.length - 1][1]
+}
+export function medals(d: CourseDef, level = 0): [number, number, number] {
+  const ideal = IDEAL_T[d.id], K = medalK(level)
+  if (ideal) return K.map((k) => Math.round(ideal * k * 10) / 10) as [number, number, number]
+  // (Courses with no IDEAL yet: their own bars, scaled as NORMAL's would be.)
+  const sc = K.map((k, i) => k / MEDAL_K[i])
   const h = MEDAL_H[d.id]
-  if (h) return [0.97, 1.03, 1.1].map((k) => Math.round(h * k * 10) / 10) as [number, number, number]
+  if (h) return [0.97, 1.03, 1.1].map((k, i) => Math.round(h * k * sc[i] * 10) / 10) as [number, number, number]
   const dist = d.km * 1000 * (d.laps ?? 1)
   // (Twisty courses have slower medals: their hairpins and stadium ends cost speed.)
   const pace = d.medalPace ?? 1
   const m = (d.drag ? [9.6, 8.6, 7.6] : [6.6, 5.9, 5.2]).map((x) => x * pace)
-  return m.map((x) => Math.round((dist / (x * 343)) * 10) / 10) as [number, number, number]
+  return m.map((x, i) => Math.round((dist / (x * 343)) * sc[i] * 10) / 10) as [number, number, number]
 }
 /**
  * AI difficulty per course (CourseDef.aiLevel), calibrated by tools/aicalib.mjs on 2026-11-23: the field's

@@ -658,7 +658,14 @@ let pickedWorld: Biome = menuWorldOf(courseDef)
 const IN_SYSTEM = BIOME === 'space'
 const bestKey = (id: string) => `dbu-best-${id}`
 /** The medal a time earns on a course: 3 gold, 2 silver, 1 bronze, 0 none. */
-const medalOf = (d: (typeof COURSES)[number], t: number | null) => { if (t === null) return 0; const [g, sv, b] = medals(d); return t <= g ? 3 : t <= sv ? 2 : t <= b ? 1 : 0 }
+const medalOf = (d: (typeof COURSES)[number], t: number | null, level = 0) => { if (t === null) return 0; const [g, sv, b] = medals(d, level); return t <= g ? 3 : t <= sv ? 2 : t <= b ? 1 : 0 }
+/** The best medal earned on a course, at whatever level it was raced (medals scale with the rivals' level, 2026-12-26); a best
+ *  set before that, judged at NORMAL's bars. */
+function earnedMedal(d: (typeof COURSES)[number], best: number | null): number {
+  let m: number | null = null
+  try { const v = localStorage.getItem('dbu-medal-' + d.id); if (v !== null) m = +v } catch { /* blocked */ }
+  return m ?? medalOf(d, best)
+}
 /** A medal, drawn: a V of ribbon, a disc with a bevelled rim (lit from the top left), an inner ring, an embossed star.
  *  k: 1 bronze, 2 silver, 3 gold. (Plain fills, no gradients: each copy's gradient was found by an id shared with the
  *  copies in the course list's hidden rows — Firefox paints nothing through one in a hidden row — and at 13×16 px the old
@@ -4862,7 +4869,7 @@ function showCourse(): void {
     const words = d.blurb.split(' · ').map((t) => t.toLowerCase())
     const line = words.join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach') + '.'
     const laps = d.laps && d.laps > 1 ? ` · ${d.laps} laps` : ''
-    el.innerHTML = `<b>${MEDAL_HTML[medalOf(d, b)]}${d.name}${courseTags(d.id, b)}</b><span class="best${b === null ? ' km' : ''}">${b !== null ? fmtLap(b) : lineKm(d) + ' km' + laps}</span><small>${line}</small>`
+    el.innerHTML = `<b>${MEDAL_HTML[earnedMedal(d, b)]}${d.name}${courseTags(d.id, b)}</b><span class="best${b === null ? ' km' : ''}">${b !== null ? fmtLap(b) : lineKm(d) + ' km' + laps}</span><small>${line}</small>`
   })
   // (The picked course scrolled into the list's view: YAKOU's list runs past its fold, and LAST TRAIN, picked, sat
   //  under it — the UI critic.)
@@ -5082,7 +5089,7 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
   const gates = d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
   $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((turning / L) * 100)}%`, 'Turning') + cell(rmin > 20000 ? 'Straight' : `${(rmin / 1000).toFixed(1)} km`, 'Tightest') +
-    (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
+    (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d, race.aiBoost)[0])}`, 'Gold time')
   const best = bestOf(d.id)
   $('#tp-info').innerHTML = ''
   void best
@@ -5205,7 +5212,7 @@ function drawAirPreview(d: CourseDef, xs: number[], zs: number[], arc: number[],
   const toGround = !!air.model
   $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, toGround ? 'Sprint, orbit to ground' : 'Orbit, 1 lap') + cell(String(rings), 'Rings') + cell(String(d.racers ?? 10), 'Racers') +
     cell(toGround ? `${Math.round(hMax / 1000)} km → 0` : `${Math.round(hMin / 1000)}–${Math.round(hMax / 1000)} km`, 'Height') + (toGround ? cell('~100–35 km', 'The burn') : cell(String((air.curtainU ?? []).reduce((n, [a, b]) => n + Math.round(((b - a) * L) / d.gateEvery), 0)), 'Curtains')) +
-    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
+    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d, race.aiBoost)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
   animTrackPreview(performance.now())
 }
@@ -5319,7 +5326,7 @@ function drawMountainPreview(d: CourseDef, xs: number[], zs: number[], arc: numb
   const towers = d === course.def ? cell(String(course.rocks.length), 'Ice towers') : ''
   $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, 'Downhill') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((M.top(0) - M.top(L)) / 100) * 100} m`, 'Descent') + cell(String((M.lips ?? []).length), 'Serac jumps') + towers +
-    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d)[0])}`, 'Gold time')
+    cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d, race.aiBoost)[0])}`, 'Gold time')
   $('#tp-info').innerHTML = ''
   animTrackPreview(performance.now())
 }
@@ -6151,7 +6158,9 @@ function showResults(): void {
     if (newBest || !loadGhost()) { saveGhost(); saveInputs() }
   }
   $('#over-h').textContent = runIsReplay ? 'REPLAY' : buriedMe ? caughtWord() : tiedOf(me0) ? `TIED FOR ${ord(placeOf(me0))}` : `${ord(placeOf(me0))} PLACE`
-  const md = me0.finished && !buriedMe && !runIsReplay ? medalOf(course.def, me0.finishTime) : 0, [mg, ms, mb] = medals(course.def)
+  const md = me0.finished && !buriedMe && !runIsReplay ? medalOf(course.def, me0.finishTime, race.aiBoost) : 0, [mg, ms, mb] = medals(course.def, race.aiBoost)
+  // (Kept: the course list shows the best medal ever earned there, whatever the level.)
+  if (md > 0) try { const was = +(localStorage.getItem('dbu-medal-' + course.def.id) ?? 0); if (md > was) localStorage.setItem('dbu-medal-' + course.def.id, String(md)) } catch { /* blocked */ }
   // (A stat strip, the designer's pass: TIME · TOP SPEED · MEDAL · the next medal and how far short of it — the old
   //  one-line sentence read as a paragraph.)
   const rsCell = (l: string, v: string) => `<div><small>${l}</small><b>${v}</b></div>`
@@ -6234,7 +6243,8 @@ for (const b of $('#title').querySelectorAll<HTMLButtonElement>('#submodes butto
     race.aiBoost = +val
     for (const b of btns) { b.classList.toggle('on', b.dataset.v === val); b.setAttribute('aria-checked', String(b.dataset.v === val)) }
   }
-  for (const b of btns) b.onclick = () => { pick(b.dataset.v!); try { localStorage.setItem('dbu-rivals', b.dataset.v!) } catch { /* blocked */ } }
+  // (The course card's gold time follows the level: medals scale with it.)
+  for (const b of btns) b.onclick = () => { pick(b.dataset.v!); try { localStorage.setItem('dbu-rivals', b.dataset.v!) } catch { /* blocked */ } if (mode === 'title') showCourse() }
   pick(v)
 }
 function syncRivals(): void { for (const e of $('#title').querySelectorAll<HTMLElement>('.rivals-only')) e.style.display = subMode === 'trial' ? 'none' : ''; primeRogue() }
