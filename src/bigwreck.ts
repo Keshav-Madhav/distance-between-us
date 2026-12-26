@@ -62,9 +62,11 @@ export class BigWrecks {
   constructor(private fx: Fx, private dust: [number, number, number], private dustK = 1, private domeK = 1) {
     this.group.add(this.smokeP.mesh)
     // (Crisper billows, a harder turn from shade to light: soft, it was a smooth grey funnel.)
+    // (Shaded mostly as one heap (0.7): each puff lit as its own ball, the column read as stacked rings — "an egg with bands",
+    //  the blind critic, round 2.)
     // (Softer-edged and flatter-shaded, its shadow side a brown-grey: crisp rims on near-black read as "an opaque black balloon
     //  with a banded rim" — the art critic, the replay, 2026-12-17; backlit it was pitch black. Still sooty at the foot.)
-    this.smokeP.look({ dark: new THREE.Color(0.13, 0.115, 0.1), lit: new THREE.Color(0.42, 0.385, 0.34), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.45, soft: 0.5, contrast: 0.2, near: 1.3, flat: 0.35 })
+    this.smokeP.look({ dark: new THREE.Color(0.13, 0.115, 0.1), lit: new THREE.Color(0.42, 0.385, 0.34), warm: new THREE.Color(2.6, 0.85, 0.22), fog: 0.45, soft: 0.58, contrast: 0.2, near: 1.3, flat: 0.7 })
     const geo = new THREE.SphereGeometry(1, 40, 20)
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({ vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
