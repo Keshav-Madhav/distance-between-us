@@ -2879,7 +2879,17 @@ function pebbles(count: number, tile: number): THREE.InstancedMesh {
         alb = mix(vec3(0.05, 0.045, 0.045), vec3(0.2, 0.17, 0.16), vTint);
         #endif
         float sun = max(dot(n, SUN_DIR), 0.0) * SUNK;
-        vec3 col = alb * (SUN_COL * sun + skyColor(n) * (0.35 + 0.65 * (1.0 - SUNK)));
+        // (The sky's light over the half of it a stone sees — the zenith and the horizon both — and the ground's own fills: by
+        //  the zenith alone, under FROSTLINE's near-black twilight zenith every stone facing up went pure black on the lilac
+        //  snow, "unlit black flakes" — round 3's art critic.)
+        vec3 skyL = 0.5 * (skyColor(n) + skyColor(normalize(vec3(n.x, 0.15, n.z) + vec3(1e-4, 0.0, 0.0))));
+        #ifdef BIOME_ICE
+        // (Ice chunks in snow: lit as the snow is, by the whole sky — darker than it they read as holes.)
+        float skyK = 1.5;
+        #else
+        float skyK = 0.35 + 0.65 * (1.0 - SUNK);
+        #endif
+        vec3 col = alb * (SUN_COL * sun + skyL * skyK + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL * (0.6 + 0.4 * n.y));
         gl_FragColor = vec4(applyFog(col, vW), 1.0);
       }`,
   })
