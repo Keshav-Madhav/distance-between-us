@@ -2186,9 +2186,11 @@ const race = new Race(course, player, {
   go(perfect) {
     sound.beep(true)
     showCount('GO')
+    // (Every start kicks the view a little — ignition read as nothing moving, the physics critic; a perfect one more.)
     if (perfect) { flash('PERFECT START'); sound.boostKick(); cam.punch += 6 }
     // (Said too: held from well before GO you launch slow — silently, it read as the craft being sluggish.)
     else if (race.jumpStart) flash('TOO EARLY · SLOW START')
+    if (!perfect) cam.punch += 2.5
     shake(perfect ? 0.6 : 0.35)
   },
 })
