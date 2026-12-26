@@ -206,7 +206,13 @@ function gate(): THREE.BufferGeometry {
   // Creepers: few, long, hanging from the lintel as tapering curtains by the pillars (stacked balls read as beads).
   for (let k = 0; k < 8; k++) {
     const sx = k % 2 ? 1 : -1, x = sx * (PILLAR_C - 50 - r() * 80), len = 30 + r() * 70, z = (r() < 0.5 ? -1 : 1) * 23.5
-    for (let j = 0; j < 3; j++) { const l = len * (1 - j * 0.3), w = 12 - j * 3.5; M.add(box(w, l, 1.2), VINE, x + (r() - 0.5) * 3, 226 - l / 2, z + (z > 0 ? j * 0.3 : -j * 0.3)) }
+    // (A fringe of strands, each its own length, tapering — three stacked slabs read as green boxes hung in the air,
+    //  round 4's art critic.)
+    const ns = 7 + Math.floor(r() * 4)
+    for (let j = 0; j < ns; j++) {
+      const l = len * (0.35 + 0.65 * r()) * (1 - Math.abs(j / (ns - 1) - 0.5) * 0.8), xo = (j / (ns - 1) - 0.5) * 12 + (r() - 0.5) * 1.5
+      M.add(cyl(0.25, 0.9 + r() * 0.5, l, 5), VINE, x + xo, 226 - l / 2, z + (r() - 0.5) * 1.2)
+    }
   }
   return M.geometry()
 }
