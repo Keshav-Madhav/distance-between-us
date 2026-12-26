@@ -144,7 +144,12 @@ function engPatch(m: THREE.Material, u: EngU): void {
         }
       }
       #endif
-      #include <lights_fragment_end>`)
+      #include <lights_fragment_end>`).replace('#include <opaque_fragment>', `
+      // (Highlights soft-capped — a log knee over ~3: a flat wing at the sun's mirror angle threw its clearcoat's glint at
+      //  dozens of times white, and the bloom spread it into a halo bigger than the wing — "the hull blows out to a white
+      //  blob", the blind critic, round 2. The shine stays; the blowout goes.)
+      { float hl = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)); if (hl > 3.0) outgoingLight *= (3.0 + log(1.0 + hl - 3.0)) / hl; }
+      #include <opaque_fragment>`)
   }
 }
 type EngU = { uEngP: { value: THREE.Vector3 }; uEngC: { value: THREE.Color }; uCut: { value: number } }

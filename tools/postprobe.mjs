@@ -22,12 +22,14 @@ for (const c of courses) {
     mt.userData.__f ??= mt.fragmentShader; mt.fragmentShader = mt.userData.__f; g.scene.visible = true
     if (m === 'post') g.scene.visible = false
     if (m === 'trivial') mt.fragmentShader = 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tDiffuse, vUv); }'
+    // (The split build: the lens pass too — 'nolens' disables it, so the grade reads the scene directly.)
+    if (g.post.lens) { g.post.lens.enabled = m !== 'nolens' && m !== 'trivial' }
     mt.needsUpdate = true; (g.drawFrame ?? g.draw)(); return g.post.renderScale
   }, m)
   const out = {}; let sc = 0
-  for (let rep = 0; rep < 2; rep++) for (const m of ['base', 'post', 'trivial']) { sc = await mode(m); (out[m] ??= []).push(await meas()) }
+  for (let rep = 0; rep < 2; rep++) for (const m of ['base', 'post', 'nolens', 'trivial']) { sc = await mode(m); (out[m] ??= []).push(await meas()) }
   await mode('base')
   const f = (a) => Math.min(...a).toFixed(1)
-  console.log(`${c.padEnd(12)} ${W}x${H} scale ${sc.toFixed(2)} | frame ${f(out.base)} ms | post only (scene hidden) ${f(out.post)} | final pass trivial ${f(out.trivial)}`)
+  console.log(`${c.padEnd(12)} ${W}x${H} scale ${sc.toFixed(2)} | frame ${f(out.base)} ms | post only (scene hidden) ${f(out.post)} | lens off ${f(out.nolens)} | lens off + grade trivial ${f(out.trivial)}`)
   await b.close()
 }
