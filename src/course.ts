@@ -1832,7 +1832,9 @@ export class Course {
     if (def.air) return
 
     // ── gates ──
-    const dark = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.45, metalness: 0.8 })
+    // (RED MESA's towers lit as well as mirroring: near-black at 0.8 metal, their faces away from the sun were flat black
+    //  slabs — round 4's art critic, the wide and front views.)
+    const dark = new THREE.MeshStandardMaterial({ color: 0x6e6b66, roughness: 0.5, metalness: 0.2, emissive: 0x2a2622 })
     // (Polar night: no warm desert bounce for metal to mirror — it went pure black. Painted, sky-lit.)
     if (BIOME !== 'desert') { dark.color.set(0x9aa6be); dark.metalness = 0; dark.roughness = 0.55; dark.emissive.set(0x23324c) }
     patchStandard(dark)
@@ -1868,6 +1870,8 @@ export class Course {
       this.beamMesh.setMatrixAt(k, m.compose(v.set(c.x, hmax + 132 * this.gateTall, c.z), q, s.set((c.half * 2 + 11) / (this.gateHalf * 2 + 11), this.gateTall, this.gateTall)))
       s.set(1, 1, 1)
     }
+    // (The beams and strips are light: no shadow. The long stripes across the course at a low sun are the towers' own.)
+    this.towerLights.userData.noCast = true; this.beamMesh.userData.noCast = true
     for (const im of [towers, this.towerLights, this.beamMesh]) { im.frustumCulled = false; this.group.add(im) }
     // (A loop's start gate stands where its finish does: both.)
     const fc = this.cps[K - 1]
@@ -1988,6 +1992,7 @@ export class Course {
         pi++
       }
     }
+    tips.userData.noCast = true
     for (const im of [pylons, tips]) { im.frustumCulled = false; im.count = pi; this.group.add(im) }
     // (Every pylon's matrix kept; only those near you drawn — cullTo. All 1,182 of FROSTLINE's were drawn every
     //  frame, in the view and again in the map: on a weak GPU a tenth of the frame, for posts 7 m tall that are
