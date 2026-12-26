@@ -120,11 +120,15 @@ interface Side {
  */
 class CulledSet {
   private readonly all: Float32Array
+  /** Each instance's colour, when the set has them (compacting moves them with their matrices). */
+  private readonly allC: Float32Array | null
   /** x, z, reach (the largest scale) per instance. */
   private readonly at: Float32Array
   constructor(readonly mesh: THREE.InstancedMesh, public R: number) {
     const n = mesh.count, M = mesh.instanceMatrix.array as Float32Array
     this.all = M.slice(0, n * 16)
+    this.allC = mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice(0, n * 3) : null
+    if (mesh.instanceColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage)
     this.at = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) {
       const o = i * 16, len = (j: number) => Math.sqrt(M[o + j] ** 2 + M[o + j + 1] ** 2 + M[o + j + 2] ** 2)
@@ -134,6 +138,7 @@ class CulledSet {
   }
   update(cx: number, cz: number, fx: number, fz: number, cosHalf: number): void {
     const A = this.at, all = this.all, M = this.mesh.instanceMatrix.array as Float32Array, R = this.R
+    const AC = this.allC, C = AC ? (this.mesh.instanceColor!.array as Float32Array) : null
     // (A set given a reach — the pines on LOW: shrunk in over its last fifth, not popped; every kept one copied afresh,
     //  so one shrunk last frame is whole again when nearer.)
     const fade = R < 1e5, f0 = R * 0.8
@@ -144,7 +149,10 @@ class CulledSet {
       const d = Math.sqrt(d2)
       if (d > 300 + r && dx * fx + dz * fz < cosHalf * d - r) continue
       // (Copied by hand: a subarray per item a frame was garbage.)
-      if (k !== i || fade) { const s0 = i * 16, d0 = k * 16; for (let q = 0; q < 16; q++) M[d0 + q] = all[s0 + q] }
+      // (Every kept one copied, even into its own slot: skipping k === i left whatever an earlier frame's compaction put
+      //  there — another instance, drawn twice, while this one went missing until the view changed again.)
+      { const s0 = i * 16, d0 = k * 16; for (let q = 0; q < 16; q++) M[d0 + q] = all[s0 + q] }
+      if (C) { C[k * 3] = AC![i * 3]; C[k * 3 + 1] = AC![i * 3 + 1]; C[k * 3 + 2] = AC![i * 3 + 2] }
       if (fade && d > f0) {
         if (d >= R) continue
         const u = (d - f0) / (R - f0), sc = 1 - u * u * (3 - 2 * u), o = k * 16
@@ -155,6 +163,7 @@ class CulledSet {
     this.mesh.count = k
     this.mesh.visible = k > 0
     this.mesh.instanceMatrix.clearUpdateRanges(); this.mesh.instanceMatrix.addUpdateRange(0, k * 16); this.mesh.instanceMatrix.needsUpdate = true
+    if (C) { const ic = this.mesh.instanceColor!; ic.clearUpdateRanges(); ic.addUpdateRange(0, k * 3); ic.needsUpdate = true }
   }
 }
 
@@ -1075,8 +1084,14 @@ export class Canyon {
    *  gentle enough to grow. */
   private treeLine(): THREE.Group {
     const g = new THREE.Group(), per = 14, n = this.m * per * 2
-    const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x24502a, roughness: 0.9, flatShading: true }), n)
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 1, 5).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 }), n)
+    // (In the world's own haze and shadow, like every other tree: plain three materials they went near-black on a sunlit
+    //  hillside — RGB 4–36 against 85–95 — and stayed black into the distance instead of fading into the haze: the
+    //  rendering critic. Each its own shade: one green read as a stamped pattern.)
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 1 })
+    patchStandard(crownMat, { shadow: true }); patchStandard(trunkMat, { shadow: true })
+    const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), crownMat, n)
+    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 1, 5).translate(0, 0.5, 0), trunkMat, n)
+    const tint = new THREE.Color()
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3()
     let k = 0
     for (let r = 0; r < this.m; r++) for (const side of [1, -1]) for (let j = 0; j < per; j++) {
@@ -1093,6 +1108,9 @@ export class Canyon {
       const H = 26 + 34 * ((f * 7.7) % 1)
       v.set(x, top + H * 0.3, z); s.set(H * 0.32, H, H * 0.32)
       crown.setMatrixAt(k, m.compose(v, q, s))
+      // (Dark spruce to lighter fir, a little warmer or bluer.)
+      const g2 = (f * 13.1) % 1, h2 = (f * 5.3) % 1
+      crown.setColorAt(k, tint.setRGB(0.1 + 0.05 * g2 + 0.02 * h2, 0.25 + 0.09 * g2, 0.1 + 0.035 * g2 + 0.025 * (1 - h2)))
       v.set(x, top - 2, z); s.set(H * 0.3, H * 0.35, H * 0.3)
       trunk.setMatrixAt(k++, m.compose(v, q, s))
     }
@@ -1211,12 +1229,20 @@ export class Canyon {
       }
     }
     const n = pts.length / 4
-    const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x24502a, roughness: 0.9, flatShading: true }), n)
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 1, 5).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 }), n)
+    // (In the world's own haze and shadow, like every other tree: plain three materials they went near-black on a sunlit
+    //  hillside — RGB 4–36 against 85–95 — and stayed black into the distance instead of fading into the haze: the
+    //  rendering critic. Each its own shade: one green read as a stamped pattern.)
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 1 })
+    patchStandard(crownMat, { shadow: true }); patchStandard(trunkMat, { shadow: true })
+    const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), crownMat, n)
+    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 1, 5).translate(0, 0.5, 0), trunkMat, n)
+    const tint = new THREE.Color()
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3()
     for (let k = 0; k < n; k++) {
       const x = pts[k * 4], y = pts[k * 4 + 1], z = pts[k * 4 + 2], H = pts[k * 4 + 3]
       crown.setMatrixAt(k, m.compose(v.set(x, y + H * 0.3, z), q, sc.set(H * 0.32, H, H * 0.32)))
+      const hh = Math.sin(x * 0.0173 + z * 0.0291) * 43758.5453, f = hh - Math.floor(hh), g2 = (f * 13.1) % 1, h2 = (f * 5.3) % 1
+      crown.setColorAt(k, tint.setRGB(0.1 + 0.05 * g2 + 0.02 * h2, 0.25 + 0.09 * g2, 0.1 + 0.035 * g2 + 0.025 * (1 - h2)))
       trunk.setMatrixAt(k, m.compose(v.set(x, y - 2, z), q, sc.set(H * 0.3, H * 0.35, H * 0.3)))
     }
     for (const x of [crown, trunk]) { x.frustumCulled = false; g.add(x) }

@@ -150,7 +150,7 @@ export class BigWrecks {
     for (let i = 0; i < nC && this.smoke.length < 420; i++) {
       const u = (i + R()) / nC, a = R() * 6.283, r = R() * (6 + 22 * H) * (0.5 + u)
       this.smoke.push({ x: x + Math.cos(a) * r, y: y + 10 + u * tall, z: z + Math.sin(a) * r, vx: this.wind.x * 0.3, vz: this.wind.y * 0.3, vy: (60 + 200 * H) * (0.4 + u) * 0.7,
-        s0: (50 + 110 * H) * (0.6 + u), s1: (180 + 460 * H) * (0.7 + 0.6 * u), age: R() * 0.3, life: 12 + R() * 8 + 6 * H, seed: R(), cap: H > 0.45 && u > 0.7, H })
+        s0: (50 + 110 * H) * (0.6 + u), s1: (180 + 460 * H) * (0.7 + 0.6 * u), age: -u * 1.1 + R() * 0.15, life: 12 + R() * 8 + 6 * H, seed: R(), cap: H > 0.45 && u > 0.7, H })
     }
   }
 
@@ -166,7 +166,10 @@ export class BigWrecks {
       e.vx = Math.cos(a) * c * sp; e.vz = Math.sin(a) * c * sp; e.vy = b * sp + 40 + 90 * H
       e.vx += this.iv.x; e.vy += this.iv.y; e.vz += this.iv.z
       e.life = 1.4 + R() * 1.6 + 1.4 * H
-      e.size0 = (32 + 70 * H) * k; e.size1 = (110 + 360 * H) * k * (0.6 + R() * 0.7)
+      e.size1 = (110 + 360 * H) * k * (0.6 + R() * 0.7)
+      // (Over half its size at once: grown from a third over its 1.4–3 s life the fireball swelled slowly, like a balloon
+      //  inflating, its smoke column already standing — the physics critic: a blast is at its widest in ~0.2 s.)
+      e.size0 = Math.max((32 + 70 * H) * k, e.size1 * 0.55)
       // (Its end colour less dark than a smoke's: through most of its life it stays fire, then goes brown.)
       // (Hot at its heart — the slow puffs, yellow — redder out at its edge, where the fast ones go.)
       const hot = (1 - q) * (0.7 + R() * 0.3), ck = this.coreK
@@ -193,7 +196,14 @@ export class BigWrecks {
       e.drag = 1.2 * this.dragK; e.grav = -18 * this.dragK
       this.fx.glow.emit(e)
     }
-    const nB = this.dragK < 0.1 ? 0 : Math.round((50 + 130 * H) * k * this.fx.smoke.density)
+    // The black smoke a beat after the fire (0.22 s): emitted with it, its grey ball stood first and the fire grew inside
+    // it — backwards (the physics critic).
+    if (this.dragK >= 0.1) this.laterSmoke.push({ t: 0.22, x: x + this.iv.x * 0.11, y: y + this.iv.y * 0.11, z: z + this.iv.z * 0.11, H, k, ivx: this.iv.x, ivy: this.iv.y, ivz: this.iv.z, dk: this.dragK })
+  }
+  /** The fireball's black smoke (see fireball). */
+  private smokeBurst(x: number, y: number, z: number, H: number, k: number): void {
+    const R = Math.random
+    const nB = Math.round((50 + 130 * H) * k * this.fx.smoke.density)
     for (let i = 0; i < nB; i++) {
       const e = resetE(), a = R() * 6.283, b = R() * 0.8 + 0.2, sp = (50 + 190 * H) * k * (0.4 + R() * 0.8), c = Math.sqrt(1 - b * b)
       e.x = x; e.y = y + 6; e.z = z
@@ -227,6 +237,7 @@ export class BigWrecks {
     }
   }
   private later: { t: number; x: number; y: number; z: number; H: number; k: number; ivx: number; ivy: number; ivz: number; dk: number }[] = []
+  private laterSmoke: { t: number; x: number; y: number; z: number; H: number; k: number; ivx: number; ivy: number; ivz: number; dk: number }[] = []
   private streams: Streamer[] = []
 
   /** The camera's place, from the last update (the flash is sized by its distance). */
@@ -236,6 +247,7 @@ export class BigWrecks {
     this.since += dt
     this.smokeStep(dt, cam)
     const R = Math.random, sd = this.fx.smoke.density
+    for (let i = this.laterSmoke.length - 1; i >= 0; i--) { const l = this.laterSmoke[i]; if ((l.t -= dt) <= 0) { this.laterSmoke.splice(i, 1); const iv0 = this.iv.clone(), dk0 = this.dragK; this.iv.set(l.ivx, l.ivy, l.ivz); this.dragK = l.dk; this.smokeBurst(l.x, l.y, l.z, l.H, l.k); this.iv.copy(iv0); this.dragK = dk0 } }
     for (let i = this.later.length - 1; i >= 0; i--) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); this.iv.set(l.ivx, l.ivy, l.ivz); this.dragK = l.dk; this.fireball(l.x, l.y, l.z, l.H, l.k); this.iv.set(0, 0, 0); this.dragK = 1 } }
     for (let i = this.streams.length - 1; i >= 0; i--) {
       const s = this.streams[i]
@@ -373,6 +385,9 @@ export class BigWrecks {
       const p = this.smoke[i]
       p.age += dt
       if (p.age > p.life) { this.smoke.splice(i, 1); continue }
+      // (The column builds from the foot up over ~1.1 s — each puff waits, unmoved and unseen, by its height (age < 0) —
+      //  not standing whole at the first frame while the fireball was still growing: the physics critic.)
+      if (p.age < 0) continue
       // The wind leans it more the higher it climbs (shear), spreading the top.
       const shear = 1 + Math.max(0, p.y - this.last.y) / 120
       p.vy *= kv; p.vx = p.vx * kh + this.wind.x * shear * (1 - kh); p.vz = p.vz * kh + this.wind.y * shear * (1 - kh)

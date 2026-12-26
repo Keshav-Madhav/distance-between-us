@@ -262,6 +262,9 @@ const FINAL = {
         float gl = dot(c, vec3(0.299, 0.587, 0.114));
         c += gn * (uGrain + uCine * 0.035 * (0.35 + 2.6 * gl * (1.0 - gl)));
       }
+      // Dither: a step of the 8-bit output, always — smooth gradients (the lava sky, fog, the sea of cloud) banded into
+      // rings with the grain off (the rendering critic).
+      c += (hash(gl_FragCoord.xy * 1.37 + 11.3) - 0.5) / 255.0;
       // Cinematic: 2.39:1 bars (eased in — they slide, they don't snap).
       float bh = uBars * max(0.0, 0.5 - 0.5 * uAspect / 2.39);
       if (vUv.y < bh || vUv.y > 1.0 - bh) c = vec3(0.0);

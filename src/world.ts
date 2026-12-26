@@ -4763,6 +4763,29 @@ export class World {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), skyMaterial(true))
     sky.position.y = y
     s.add(sky)
+    // The ground in it too, and the city's light. (The sky alone left the craft's lower half reflecting a sky it can't see
+    // and, in YAKOU, a matte purple shell that took none of the neon around it — both critics.) A lower hemisphere in the
+    // world's ground colour as the sun lights it; for the city, a ring of signs round the horizon and the street's glow.
+    if (y === 0) {
+      const GROUND: Record<string, [number, number, number]> = { desert: [0.5, 0.26, 0.14], ice: [0.72, 0.78, 0.9], lava: [0.1, 0.05, 0.035], forest: [0.16, 0.24, 0.1], jungle: [0.1, 0.15, 0.09], city: [0.035, 0.03, 0.06] }
+      const gc = GROUND[BIOME]
+      if (gc) {
+        const floor = new THREE.Mesh(new THREE.SphereGeometry(95, 32, 12, 0, Math.PI * 2, Math.PI / 2 + 0.04, Math.PI / 2 - 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(gc[0], gc[1], gc[2]), side: THREE.BackSide, toneMapped: false }))
+        s.add(floor)
+      }
+      if (BIOME === 'city') {
+        const cols = [[3.2, 0.4, 2.2], [0.3, 2.6, 3.2], [3.0, 1.4, 0.25], [1.6, 0.5, 3.4], [0.4, 3.0, 1.2]]
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.3) * 0.08, c = cols[i % cols.length], h = 6 + (i * 37 % 11) * 2.2, w = 4 + (i * 13 % 7)
+          const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c[0], c[1], c[2]), side: THREE.DoubleSide, toneMapped: false }))
+          sign.position.set(Math.cos(a) * 80, 4 + (i * 29 % 9) * 2.5, Math.sin(a) * 80); sign.lookAt(0, sign.position.y, 0)
+          s.add(sign)
+        }
+        // The wet street: a band of reflected colour just under the horizon.
+        const street = new THREE.Mesh(new THREE.CylinderGeometry(90, 90, 6, 48, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.18, 0.55), side: THREE.BackSide, toneMapped: false }))
+        street.position.y = -5; s.add(street)
+      }
+    }
     const rt = pm.fromScene(s, 0.02, 0.1, 1000, { position: new THREE.Vector3(0, y, 0) })
     pm.dispose()
     if (y === 0) this.envTexture = rt.texture
