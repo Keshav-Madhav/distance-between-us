@@ -434,6 +434,8 @@ export class Scatter {
       Object.assign(s.uniforms, MOUND_U)
       s.uniforms.uCrater = CRATER_U.uCrater
       if (SOFT.has(k.name)) Object.assign(s.uniforms, WAKE_U)
+      /** POLAR SHELF's drifts: laid by one wind (long, low, all one way). */
+      const WIND_K = BIOME === 'ice' && k.name === 'drift'
       const head = `${TERRAIN_GLSL}
 varying float vFootH;
 varying float vFootB;
@@ -583,10 +585,14 @@ float scClear(vec2 p) {
       }`
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\n${head}`)
-        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${this.tex ? placeTex : place}\n{ float ca = cos(scA), sa = sin(scA); objectNormal.xz = mat2(ca, -sa, sa, ca) * objectNormal.xz; }`)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${this.tex ? placeTex : place}${WIND_K ? '\nscA = 0.6 + (scA / 6.2832 - 0.5) * 0.7; objectNormal = normalize(objectNormal * vec3(1.0 / 2.2, 1.0 / 0.6, 1.0));' : ''}\n{ float ca = cos(scA), sa = sin(scA); objectNormal.xz = mat2(ca, -sa, sa, ca) * objectNormal.xz; }`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
-          float ca = cos(scA), sa = sin(scA);
+          float ca = cos(scA), sa = sin(scA);${WIND_K ? `
+          // (Wind-laid: long and low, all along one wind — round, at any angle, they read as 'cauliflower popcorn', the blind
+          //  critic, POLAR SHELF.)
+          // (Each its own length and width — the blind critic: 'perfectly parallel, all one width: planks, surfboards'.)
+          { float r = (scA - 0.6) / 0.7 + 0.5; transformed.x *= 1.7 + 1.1 * fract(r * 13.7); transformed.z *= 0.8 + 0.4 * fract(r * 29.3); transformed.y *= 0.6; }` : ''}
           transformed *= scS;
           transformed.x += transformed.y * scT;
           transformed.xz = mat2(ca, -sa, sa, ca) * transformed.xz;
@@ -637,7 +643,7 @@ float scClear(vec2 p) {
       }
     }
     // (The soft kinds' program has the wake in it: its own key, or a rock's program ran it and a grass's lacked it.)
-    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}`
+    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}${BIOME === 'ice' && k.name === 'drift' ? '-wind' : ''}`
     const m = new THREE.Mesh(g, mat)
     m.name = k.name + (near ? '-near' : '')
     m.frustumCulled = false
