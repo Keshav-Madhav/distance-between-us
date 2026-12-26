@@ -144,6 +144,18 @@ function engPatch(m: THREE.Material, u: EngU): void {
         }
       }
       #endif
+      // (The world's ambient and reflections half-grey on the hull: taken whole, the white hull read lime under VERDANT's
+      //  green bounce, flat magenta under YAKOU's neon, lilac under CINDER's dusk — the art critics, rounds 3–4, 'keep the
+      //  hull white'. The sun's own colour untouched: a dusk still warms it.)
+      #if defined( RE_IndirectDiffuse )
+      irradiance = mix(vec3(dot(irradiance, vec3(0.2126, 0.7152, 0.0722))), irradiance, 0.5);
+      #endif
+      #if defined( RE_IndirectSpecular )
+      radiance = mix(vec3(dot(radiance, vec3(0.2126, 0.7152, 0.0722))), radiance, 0.65);
+      #endif
+      #if defined( USE_CLEARCOAT ) && defined( RE_IndirectSpecular )
+      clearcoatRadiance = mix(vec3(dot(clearcoatRadiance, vec3(0.2126, 0.7152, 0.0722))), clearcoatRadiance, 0.5);
+      #endif
       #include <lights_fragment_end>`).replace('#include <opaque_fragment>', `
       // (Highlights soft-capped — a log knee over ~3: a flat wing at the sun's mirror angle threw its clearcoat's glint at
       //  dozens of times white, and the bloom spread it into a halo bigger than the wing — "the hull blows out to a white
