@@ -61,9 +61,11 @@ export class WakeFx {
     this.phase = new THREE.InstancedBufferAttribute(new Float32Array(BIRDS), 1)
     bg.setAttribute('aPh', this.phase)
     const light = biome === 'ice'
-    const bm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color(light ? 0.85 : 0.05, light ? 0.88 : 0.05, light ? 0.9 : 0.06) } },
-      vertexShader: `uniform float uT; attribute float aPh; void main(){ vec3 p = position; p.y += sin(uT * 13.0 + aPh) * abs(p.x) * 0.7; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(p, 1.0); }`,
-      fragmentShader: 'uniform vec3 uC; void main(){ gl_FragColor = vec4(uC, 1.0); }' })
+    // (Faded out close to the camera: a flock passing a few metres off was four flat black triangles across a third of the
+    //  view — round 5's art critic, RED MESA.)
+    const bm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color(light ? 0.85 : 0.05, light ? 0.88 : 0.05, light ? 0.9 : 0.06) } },
+      vertexShader: `uniform float uT; attribute float aPh; varying float vD; void main(){ vec3 p = position; p.y += sin(uT * 13.0 + aPh) * abs(p.x) * 0.7; vec4 w = instanceMatrix * vec4(p, 1.0); vD = distance(w.xyz, cameraPosition); gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: 'uniform vec3 uC; varying float vD; void main(){ float a = smoothstep(12.0, 45.0, vD); if (a < 0.01) discard; gl_FragColor = vec4(uC, a); }' })
     this.flock = new THREE.InstancedMesh(bg, bm, BIRDS); this.flock.count = 0; this.flock.frustumCulled = false
     this.flock.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.group.add(this.flock)
