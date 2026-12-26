@@ -77,7 +77,7 @@ import { AVAL_GRID, AVAL_SETTLE, Race, type Racer } from './race'
 import { RaceLine } from './raceline'
 import { ChaseCam } from './camera'
 import { Debris } from './debris'
-import { Shock } from './shock'
+import { SHOCK_VIEW, Shock } from './shock'
 import { CityMirror } from './cityreflect'
 import { DEFAULT_RULES, getParty, type Lobby, type Party } from './net/party'
 import { NetTrack, packCraft, packSys, PK_CRAFT, PK_SYS, readCraft, readSys, SNAP_BYTES } from './net/remote'
@@ -10047,6 +10047,7 @@ function frame(now: number): void {
   updateFires(dt)
   updateCrater(dt, time)
   updateRepair(realDt, alpha)
+  { camera.getWorldDirection(tmp3); SHOCK_VIEW.value = Math.abs(tmp3.x * player.fwd.x + tmp3.y * player.fwd.y + tmp3.z * player.fwd.z) }
   shock.update(dt)
   bigWrecks.lite = tier === 'low'
   bigWrecks.update(dt, camera.position)

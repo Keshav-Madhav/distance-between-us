@@ -21,7 +21,7 @@ interface Ring {
 
 const vert = 'varying vec2 vUv; varying vec3 vW; varying float vFace; void main(){ vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; vFace = abs(dot(normalize(modelMatrix[3].xyz - cameraPosition), normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0)))); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 const frag = /* glsl */ `
-  uniform float uA; uniform vec3 uColor; uniform float uEdge; uniform vec2 uNear; uniform float uFloor; uniform float uFace; varying float vFace; varying vec2 vUv; varying vec3 vW;
+  uniform float uA; uniform vec3 uColor; uniform float uEdge; uniform vec2 uNear; uniform float uFloor; uniform float uFace; uniform float uViewK; varying float vFace; varying vec2 vUv; varying vec3 vW;
   void main() {
     // RingGeometry uv: radial from the inside (x) — a bright leading edge, a soft wake inside.
     float r = vUv.y;
@@ -38,10 +38,14 @@ const frag = /* glsl */ `
     // An air ring read face-on — from behind the craft, as the chase camera sees it; turned edge-on and cut by the floor, from
     // the side (a replay's, a cinematic camera's) it was a glass dome over the track — round 3's art critic, two worlds.
     // (By the line to its centre, not each pixel's: a ring 40 m across seen from 20 m behind meets the eye at its rim at 60°.)
-    float face = mix(1.0, smoothstep(0.62, 0.9, vFace), uFace);
+    float face = mix(1.0, smoothstep(0.62, 0.9, vFace) * smoothstep(0.45, 0.8, uViewK), uFace);
     gl_FragColor = vec4(uColor * (edge + wake) * uA * near * floorFade * face, 1.0);
   }`
 
+/** How nearly the camera looks along your travel (|camera's forward · yours|): a chase camera ~1, a side one ~0 — air rings
+ *  read only from behind. (A ring falls behind as it spreads: from beside the craft, one 100 m back met the eye face-on
+ *  and swept past as a wedge — round 6's art critic, two worlds' side views. main.ts sets it each frame.) */
+export const SHOCK_VIEW = { value: 1 }
 export class Shock {
   readonly group = new THREE.Group()
   private readonly rings: Ring[] = []
@@ -54,7 +58,7 @@ export class Shock {
     for (let i = 0; i < N; i++) {
       const mat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-        uniforms: { uA: { value: 0 }, uColor: { value: new THREE.Color() }, uEdge: { value: 0.75 }, uNear: { value: new THREE.Vector2(4, 18) }, uFace: { value: 0 }, uFloor: { value: -1e9 } },
+        uniforms: { uA: { value: 0 }, uColor: { value: new THREE.Color() }, uEdge: { value: 0.75 }, uNear: { value: new THREE.Vector2(4, 18) }, uFace: { value: 0 }, uViewK: SHOCK_VIEW, uFloor: { value: -1e9 } },
         vertexShader: vert, fragmentShader: frag,
       })
       const g = new THREE.RingGeometry(0.6, 1, 64, 1)
