@@ -19,7 +19,7 @@
 // more than a step is rock, pushed out toward its contour at your height. FREE ROAM rides it (surface):
 // gentle ground is ground; a cliff is not a ramp (its foot is the ground).
 import * as THREE from 'three'
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { groundBase as groundH, SKY_GLSL, WORLD_FADE } from './terrain'
 import { fbmR, landNetwork, landReach, lineAt, sst, useLoop, vn, WALL_TO, type LandLoop, type LandTile } from './land'
 import { ROOF_D, ROOF_H, ROOF_T, type WallsIn, type WallsOut } from './walls'
@@ -943,7 +943,23 @@ export class Canyon {
     const g = new THREE.Group()
     const rows = this.m
     // Lamp posts at the foot of each wall, each with a warm pool of light on the ice floor in front of it.
-    const warm = new THREE.InstancedMesh(new THREE.BoxGeometry(5, 5, 12).translate(0, 18, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 7.5, 3) }), rows * 2)
+    // (Dimmed near the camera, to 0.15 within 30 m, whole by 220 m: 14x HDR over a 5 x 5 x 12 m head, passed close it
+    //  bloomed white across a third of the screen. The race's camera mostly passes them 160 m and more off.)
+    const warmMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 7.5, 3), vertexColors: true })
+    warmMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying float vNearK;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vNearK = smoothstep(30.0, 220.0, -mvPosition.z);')
+      sh.fragmentShader = 'varying float vNearK;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= mix(0.15, 1.0, vNearK);')
+    }
+    warmMat.customProgramCacheKey = () => 'cave-lamp-near'
+    // A lamp, not a lit box: a dark hood over a glowing lens turned down to its pool, the lens brighter by the area it lost
+    // (the same light far off). (Lit whole and dimmed near, it was a flat pale box on a post.)
+    const part = (w: number, h: number, d: number, y: number, k: number) => {
+      const g0 = new THREE.BoxGeometry(w, h, d).translate(0, y, 0)
+      g0.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g0.attributes.position.count * 3).fill(k), 3))
+      return g0
+    }
+    const warmGeo = mergeGeometries([part(5, 3.4, 12, 19.3, 0.004), part(4.4, 1.3, 11.4, 16.95, 4)])!
+    const warm = new THREE.InstancedMesh(warmGeo, warmMat, rows * 2)
     const post = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.8, 1.2, 18, 5).translate(0, 9, 0), new THREE.MeshBasicMaterial({ color: 0x1a1d26 }), rows * 2)
     const pool = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.4, 0.6), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }), rows * 2)
     const cold = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 1.2, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 3.6, 7) }), rows)
