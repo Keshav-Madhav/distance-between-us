@@ -7,7 +7,7 @@ OUT = os.path.expanduser('~/Repositories/distance-between-us/public/sfx/rec')
 os.makedirs(OUT, exist_ok=True); os.makedirs(HOME + '/cuts', exist_ok=True)
 SR = 44100
 ENG = 'highpass=f=30,lowpass=f=8000,treble=g=-4:f=4500'
-BED = 'highpass=f=40,lowpass=f=10000,treble=g=-2:f=6000'
+BED = 'highpass=f=75,highpass=f=75,lowpass=f=10000,treble=g=-2:f=6000'
 HIT = 'highpass=f=25,lowpass=f=12000'
 # name: (file, start, length, crossfade (0 = one-shot), channels, filters, level: loops dB RMS / one-shots dB peak)
 L = {
@@ -25,6 +25,7 @@ L = {
   'bed_jungle': ('amb_jungle.wav', 22, 16, 2.0, 2, BED, -24),
   'bed_city':   ('amb_city.wav', 30, 16, 2.0, 2, BED, -24),
   'bed_rain':   ('amb_city_rain.wav', 95, 16, 2.0, 2, BED, -24),
+  'bed_jrain':  ('amb_rain_thunder.wav', 0.3, 7.5, 1.0, 2, 'highpass=f=50,lowpass=f=7000,treble=g=-4:f=5000', -24),
   'bed_neon':   ('neon_buzz.ogg', 36, 8, 1.0, 1, 'highpass=f=60,lowpass=f=6000', -24),
   'x_large':    ('expl_large.wav', 0, 3.7, 0, 2, HIT, -2),
   'x_med':      ('expl_med.wav', 0, 3.1, 0, 2, HIT, -2),

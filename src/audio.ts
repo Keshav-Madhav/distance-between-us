@@ -718,13 +718,13 @@ export class Sound {
     // (Levels matched to the synth beds they replace, recorded off the output: first set, the menus came out 3–6 dB
     //  quieter — tools/audiorec.mjs.)
     const beds: [string, number][] = BIOME === 'desert' ? [['bed_desert', 3.5]] : BIOME === 'ice' ? [['bed_ice', 5.5]]
-      : BIOME === 'lava' ? [['bed_lava', 3.5]] : BIOME === 'forest' ? [['bed_forest', 2.6], ['bed_stream', 2.4]]
-      : BIOME === 'jungle' ? [['bed_jungle', 3.5]] : BIOME === 'city' ? [['bed_city', 3.8], ['bed_rain', 3.5], ['bed_neon', 1.0]] : []
+      : BIOME === 'lava' ? [['bed_lava', 4.6]] : BIOME === 'forest' ? [['bed_forest', 2.6], ['bed_stream', 2.4]]
+      : BIOME === 'jungle' ? [['bed_jungle', 3.5], ['bed_jrain', 4.5]] : BIOME === 'city' ? [['bed_city', 3.8], ['bed_rain', 3.5], ['bed_neon', 1.0]] : []
     const dest = BIOME === 'city' && this.cityG ? this.cityG : this.ambG
     let any = false
     for (const [n, v] of beds) { const b = await this.load('rec/' + n); if (b) { this.recLoop(b, dest, v); any = true } }
-    // (The jungle keeps half its rain hiss: no recording of rain on leaves here.)
-    if (any && this.synAmb) this.synAmb.gain.setTargetAtTime(BIOME === 'jungle' ? 0.5 : 0.12, ctx.currentTime, 2)
+    // (The jungle's rain recorded too now — a thunder-free stretch of a rain recording — its synth hiss down with the rest.)
+    if (any && this.synAmb) this.synAmb.gain.setTargetAtTime(0.12, ctx.currentTime, 2)
   }
 
   /** The world's own space, measured (OpenAIR, CC BY 4.0, University of York; a CC0 street): its early reflections — a
