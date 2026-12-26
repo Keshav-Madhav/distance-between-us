@@ -53,7 +53,10 @@ export class RaceLine {
             // (Wider, stronger, nearer — "I don't see the line ahead at all", the user, 2026-12-26: a ±4 m strip at 0.7 was lost
             //  in the speed blur and, in YAKOU, among the cyan neon.)
             float pulse = 0.75 + 0.25 * sin(vCi * 0.9 - uT * 4.0);
-            float k = smoothstep(18.0, 60.0, vEye) * (1.0 - smoothstep(2200.0, 4000.0, vEye)) * (1.0 - smoothstep(0.3, 0.5, abs(vSide)));
+            // (Narrow near, its full width far off — where it's needed: full width from ~20 m it lay beside the craft as a
+            //  wide cyan slab, round 4's art critic; far off at full width it reads, the user.)
+            float wk = mix(0.12, 0.5, smoothstep(40.0, 450.0, vEye));
+            float k = smoothstep(30.0, 120.0, vEye) * (1.0 - smoothstep(2200.0, 4000.0, vEye)) * (1.0 - smoothstep(wk * 0.6, wk, abs(vSide)));
             float fa = pulse * k * 0.9;
             if (fa < 0.01) discard;
             gl_FragColor = vec4(uFaintC * 1.6, fa);
