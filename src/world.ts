@@ -2628,6 +2628,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         vec2 dc = p - uCraft.xz;
         float near = exp(-uShadowK * 0.25);
         float hov = exp(-dot(dc, dc) / 22.0) * near;
+        // (Light on the ground, so by its colour, and faint by day — added raw it was a warm brown blob under the craft on
+        //  dark ground, round 4's art critic, three worlds; as the exhaust's light.)
+        float HOV_K = mix(3.0, 1.1, DAYK);
         #ifdef EJECTA
         // ...and their rims glowing, the floor molten as it lands, cooling (light of their own: they light the dusk).
         // (In fissures through a black crust, not a lit plane.)
@@ -2764,14 +2767,14 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #if defined(BLACKI)
         // (BLACK ICE: night and a mirror — the craft's own reflection carries the flame; at 0.26 the pool was five times the
         //  ice beside it, a floodlit carpet under the Mach digits — the art critic, round 3.)
-        col += vec3(1.0, 0.5, 0.2) * hov * 0.04;
+        col += (alb * HOV_K + 0.01) * vec3(1.0, 0.5, 0.2) * hov * 0.04;
         #elif defined(BIOME_ICE)
-        col += vec3(1.0, 0.5, 0.2) * hov * 0.26;
+        col += (alb * HOV_K + 0.01) * vec3(1.0, 0.5, 0.2) * hov * 0.26;
         #elif defined(STORM)
         // (A third at night: full, it was an orange campfire under and behind you that read as sand.)
-        col += vec3(1.0, 0.5, 0.2) * hov * 0.11;
+        col += (alb * HOV_K + 0.01) * vec3(1.0, 0.5, 0.2) * hov * 0.11;
         #else
-        col += vec3(1.0, 0.5, 0.2) * hov * 0.32;
+        col += (alb * HOV_K + 0.01) * vec3(1.0, 0.5, 0.2) * hov * 0.32;
         #endif
         float ba = dot(dc, uFwd);
         float sd = dot(dc, side) / 3.5;

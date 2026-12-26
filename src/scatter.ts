@@ -405,7 +405,9 @@ export class Scatter {
       uK1: { value: new THREE.Vector4(k.cell, k.seed, k.density, k.tilt ?? 0) },
       uK2: { value: new THREE.Vector4(k.scale[0], k.scale[1], k.scale[1] * 3, nearOf(k)) },
       // noEdge, wornClear, river mode (0 keep off rivers, 1 only on rivers, 2 anywhere — POLAR SHELF's are frozen), far-only
-      uK3: { value: new THREE.Vector4(noEdge ? 1 : 0, wornClear ? 1 : 0, river ? 1 : BIOME === 'ice' ? 2 : 0, k.far ? 1 : 0) },
+      // (z: 0 dry ground, 1 in the river, 2 ice, 3 the river's shallows by its banks — reeds: across the whole channel they
+      //  grew out of the racing water, RIVERRUN — round 4's art critic.)
+      uK3: { value: new THREE.Vector4(noEdge ? 1 : 0, wornClear ? 1 : 0, river ? (k.name === 'reeds' ? 3 : 1) : BIOME === 'ice' ? 2 : 0, k.far ? 1 : 0) },
       // near part (0 none, 1 the refined near ring, 2 a solid kind's main field: skips that ring), bigger lens clearance at speed
       // …, CLOUD FOREST: a broadleaf kind (none past the treeline — jungle ferns on the moor over the cloud sea)
       uK4: { value: new THREE.Vector4(near ? 1 : SOLID.has(k.name) && !k.glow ? 2 : 0, BIGNEAR(k) ? 1 : 0, CFOREST && CF_BROADLEAF.has(k.name) ? 1 : 0, (SULPH && !SU_BASIN.has(k.name)) || (GIANTS && k.name === 'lily') ? 1 : 0) },
@@ -496,6 +498,7 @@ float scClear(vec2 p) {
           if (dl > 40.0 && dot(dv, uScatView.xy) < (uScatView.z - uK2.z / dl) * dl) keep = 0.0; }
         if (uK3.z < 0.5) keep *= 1.0 - smoothstep(0.08, 0.2, riverAt(xz));
         else if (uK3.z < 1.5) keep *= smoothstep(0.25, 0.45, riverAt(xz));
+        else if (uK3.z > 2.5) { float rv = riverAt(xz); keep *= smoothstep(0.25, 0.45, rv) * (1.0 - smoothstep(0.55, 0.8, rv)); }
         scS = mix(uK2.x, uK2.y, fract(h1 * 13.7)) * keep;
         scS *= 1.0 + 0.7 * edge * (1.0 - uK3.w); // (the verge grows taller than the open ground)
         scA = h2 * 6.2832;
@@ -697,6 +700,7 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             if (keep > 0.0) {
               if (K3.z < 0.5) keep *= 1.0 - smoothstep(0.08, 0.2, riverAt(xz));
               else if (K3.z < 1.5) keep *= smoothstep(0.25, 0.45, riverAt(xz));
+              else if (K3.z > 2.5) { float rv = riverAt(xz); keep *= smoothstep(0.25, 0.45, rv) * (1.0 - smoothstep(0.55, 0.8, rv)); }
             }
             float gy = keep > 0.0 ? groundH(xz) - 0.04 : -1e4;
             keep *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
