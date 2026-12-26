@@ -267,7 +267,9 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'heap', build: sculpted(cinderHeap(), 'heap_a', { ao: 0.3, jitter: 0.25 }), cell: 24, grid: 28, density: 0.5, scale: [3.0, 6.0], near: 18 },
     { name: 'tallpillar', build: pillar([0.14, 0.11, 0.1]), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.6], far: true },
     // Contrast for a dark world (its props were black on black: 0.7-1.4% of the screen at speed):
-    { name: 'sulphur', build: sculpted(sulphur(), 'sulphur_a', SCRUB_COL), cell: 9, grid: 56, density: 0.4, scale: [0.8, 2.4] },
+    // (Amber, darker: the bright ochre, lifted and tone-mapped, read as lime-olive discs — 'lily pads', the art critics,
+    //  rounds 3 and 4.)
+    { name: 'sulphur', build: sculpted(sulphur(), 'sulphur_a', { ...SCRUB_COL, col: { sul: [0.36, 0.17, 0.03] } }), cell: 9, grid: 56, density: 0.4, scale: [0.8, 2.4] },
     // (Pumice and heat cracks are debris: they belong on a raced lava floor — CINDER's worn floor fills the view.)
     // (Warm grey, not lavender: as pale as they were they were the brightest things in the frame — the art critic.)
     // (SULPHUR SPRINGS: bleached sinter, a third as many — grey stones on its floor read as a desert's: round 2.)
