@@ -498,6 +498,12 @@ float scClear(vec2 p) {
         scPos = vec3(xz.x, keep > 0.0 ? groundH(xz) - 0.04 : -1e4, xz.y);
         // (Nor in VERDANT's lakes, nor on their wet shore: the depth that same height call left.)
         scS *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth);
+        // (WHITEWATER's gorge: its river fills the floor bank to bank, at the floor + 1.4 m — the floor being where the land
+        //  tile adds nothing, inside its box. Nothing grows in it: reeds stood mid-stream on the water, "grass growing out
+        //  of the river", the blind critic, 2026-12-26.)
+        #ifdef BIOME_FOREST
+        if (uLandBox.w > 0.5) { vec2 lf = (xz - uLandBox.xy) / uLandBox.z; if (lf.x > 0.0 && lf.y > 0.0 && lf.x < uLandN.x - 1.0 && lf.y < uLandN.y - 1.0) scS *= smoothstep(1.4, 3.0, land1H(xz)); }
+        #endif
         // (FLASH FLOOD, LOST CITY's swamp: nothing standing in the water — ferns and litter under the flood read as dry
         //  ground; gone as it rises, the green strip of the dry bank narrows.)
         #ifdef FLOOD
@@ -682,6 +688,12 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
             }
             float gy = keep > 0.0 ? groundH(xz) - 0.04 : -1e4;
             keep *= 1.0 - smoothstep(-1.5, 0.0, gLakeDepth); // (nor in VERDANT's lakes)
+            // (WHITEWATER's gorge: its river fills the floor bank to bank, at the floor + 1.4 m — the floor being where the land
+            //  tile adds nothing, inside its box. Nothing grows in it: reeds stood mid-stream on the water, "grass growing out
+            //  of the river", the blind critic, 2026-12-26.)
+            #ifdef BIOME_FOREST
+            if (uLandBox.w > 0.5) { vec2 lf = (xz - uLandBox.xy) / uLandBox.z; if (lf.x > 0.0 && lf.y > 0.0 && lf.x < uLandN.x - 1.0 && lf.y < uLandN.y - 1.0) keep *= smoothstep(1.4, 3.0, land1H(xz)); }
+            #endif
             #ifdef BLACKI
             keep *= 1.0 - step(0.02, biLakeG(xz)); // (nor on BLACK ICE's clear ice)
             #endif

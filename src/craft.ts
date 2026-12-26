@@ -599,14 +599,18 @@ export class Craft {
       side: THREE.DoubleSide,
       uniforms: { uA: { value: 0 }, uTime: { value: 0 } },
       vertexShader: /* glsl */ `
-        varying vec3 vN; varying vec3 vV; varying vec2 vUv;
-        void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+        varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying float vD;
+        void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */ `
-        uniform float uA; uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+        uniform float uA; uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying float vD;
         void main() {
           float rim = 1.0 - abs(dot(vN, vV));
           float wisp = 0.6 + 0.4 * sin(vUv.x * 40.0 + uTime * 30.0) * sin(vUv.y * 9.0 - uTime * 20.0);
           float a = uA * rim * rim * wisp * smoothstep(0.0, 0.3, vUv.y) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+          // (Soft at its silhouette, and faded close to the lens: from a camera beside the craft the shell's edge-on
+          //  sides drew as two hard white wedges, one down over the sand, one up into the sky — "broken geometry", the
+          //  blind critic.)
+          a *= (1.0 - smoothstep(0.8, 1.0, rim)) * smoothstep(5.0, 16.0, vD);
           gl_FragColor = vec4(vec3(1.4, 1.45, 1.5), a * 0.6);
         }`,
     })

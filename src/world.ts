@@ -3167,7 +3167,18 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         // after it, in CLOUD FOREST's cloud the far trunks were dark poles on the white — the code critic.)
         if (vTrunk > 0.5) {
           vec3 dv = vW - cameraPosition;
-          col = mix(col, skyColor(normalize(vec3(dv.x, 0.02, dv.z))) * 0.3, smoothstep(200.0, 900.0, length(dv.xz)) * 0.92);
+          // (Out of CLOUD FOREST's cloud, gentler and farther: dissolved that hard, MONSOON's far trunks went paler than
+          //  the forest round them, rows of pale posts under the canopy — "a barcode", the blind critic, round 2.)
+          vec3 mistC = skyColor(normalize(vec3(dv.x, 0.02, dv.z)));
+          float dd = length(dv.xz), soft = smoothstep(600.0, 2200.0, dd) * 0.3, hard = smoothstep(200.0, 900.0, dd) * 0.92;
+          #if defined(CFOREST)
+          col = mix(col, mistC * 0.3, hard);
+          #elif defined(CF_FREE)
+          // (MONSOON's open world: CLOUD FOREST's hard mist only in its region — every jungle page has CF_FREE.)
+          { float cw = cfRegW(vW); col = mix(col, mistC * mix(0.15, 0.3, cw), mix(soft, hard, cw)); }
+          #else
+          col = mix(col, mistC * 0.15, soft);
+          #endif
         }
         col = applyFog(col, vW);
         gl_FragColor = vec4(col, 1.0);
