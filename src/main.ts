@@ -29,6 +29,7 @@ import { Tips } from './tips'
 import { markCasters, SunShadow } from './shadow'
 import { MiniMapGL, rgba, rgbHex, NONE_RGBA } from './minimap'
 import { AirTrack, makeBlobs, makeDiscs, makeHeads, makePlasma } from './airtrack'
+import { ContactShadows } from './contact'
 import { Airfield, Burners, Hulk } from './reentry'
 import { cfSnags } from './cfsnags'
 import type { MountainTile } from './mountain'
@@ -2276,6 +2277,9 @@ function makeVisual(r: Racer, i: number): void {
 }
 for (const [i, r] of race.racers.entries()) { await breathe(); makeVisual(r, i) }
 const myCraft = visuals.get(player)!.craft
+/** Each craft's soft shadow under it (dimmer on the night worlds). */
+const contact = new ContactShadows(40, BIOME === 'city' || STORM ? 0.32 : 0.5)
+scene.add(contact.mesh)
 pieces.protect = myCraft
 // ── the rivals of free roam (src/pilots.ts, docs/RIVALS.md): the nearest few pilots out and about, flown along ──
 interface PilotSlot {
@@ -8646,6 +8650,8 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   v.heading = heading
   craft.root.position.copy(tmp)
   craft.root.rotation.set(0, heading, 0)
+  // Its contact shadow on the ground (src/contact.ts) — not flying (HUNT, an air race) nor a wreck.
+  if (!flyingNow() && !p.crashing && !p.dead) contact.add(tmp.x, tmp.y, tmp.z, heading, p.ground)
   // Another ship closer to the camera than you, within 40 m: screen-door faded (to a quarter) so it doesn't fill the
   // view — not in the finish shots or the photo mode, where it's the subject.
   if (!isMe) {
@@ -9268,6 +9274,7 @@ function frame(now: number): void {
     } else v.craft.root.visible = false
   }
 
+  contact.begin()
   for (const r of race.racers) {
     const v = visuals.get(r.p)!
     if (r.ai && mode !== 'race') { v.craft.root.visible = false; continue }
@@ -9289,6 +9296,7 @@ function frame(now: number): void {
     v.wasHidden = r.p.dead
     drawRacer(r.p, alpha, dt, r.p === player)
   }
+  contact.end()
   pilotsStep(realDt); dareStep(); dashStep(realDt); pilotsDraw(dt); styleHud(); eventsStep(dt); chasersStep(); pchipStep()
   // REPAIR as a button too, while it's on offer (the art critic: the key alone).
   { const me = race.racers[0], can = mode === 'race' && race.state === 'racing' && !replayOn && !paused && !!me && !me.finished && (player.crashing || !!me.waitRepair) && repairLock <= 0
