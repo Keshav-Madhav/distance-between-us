@@ -1714,7 +1714,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           //  asphalt, the art critic.)
           alb = mix(alb, vec3(0.36, 0.45, 0.22), pack * 0.5);
           #elif defined(BIOME_FOREST)
-          alb = mix(alb, vec3(0.28, 0.24, 0.17), pack * 0.6); // a dirt road through the grass (thin: the meadow shows)
+          // (Warm earth, less of the meadow under it: at 0.28/0.24/0.17 over 40% of the grass the corridor read 'green-black
+          //  sludge, an olive cast' — a blind critic, who kept its darkness over a lighter road 3-0.)
+          alb = mix(alb, vec3(0.3, 0.2, 0.12), pack * 0.75); // a dirt road through the grass
           #else
           alb = mix(alb, mix(s2, vec3(dot(s2, vec3(0.33))), 0.25) * vec3(0.86, 0.74, 0.68), pack * 0.7);
           #endif
@@ -1737,7 +1739,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           alb = mix(alb, vec3(0.03, 0.02, 0.02), smoothstep(0.45, 0.9, streak) * 0.35);
           #endif
           #elif defined(BIOME_FOREST)
-          alb = mix(alb, vec3(0.2, 0.14, 0.08), smoothstep(0.45, 0.9, streak) * 0.35);
+          alb = mix(alb, vec3(0.2, 0.11, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
           #else
           alb = mix(alb, vec3(0.16, 0.08, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
           #endif
