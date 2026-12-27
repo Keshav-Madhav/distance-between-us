@@ -681,6 +681,7 @@ export interface GroundUniforms {
   /** 1 the ground's full detail; 0.5 MEDIUM's, 0 LOW's (setGroundDetail): the fine layers a weak GPU paid for and its 0.75
    *  resolution cannot show — a uniform, so a tier change recompiles nothing. */
   uDetail: { value: number }
+  uSkyBK: { value: number }
 }
 
 /** No lane field (before it is built, or a course without wear): 4 km from any line, so nothing draws from it. */
@@ -1209,6 +1210,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       }
       uniform float uTrackOn;
       uniform float uDetail;
+      uniform float uSkyBK;
       #if defined(LAND_MODE) && LAND_MODE >= 3 && LAND_MODE != 5
       #define uTrackOn 0.0
       #endif
@@ -1288,6 +1290,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #endif
         vec2 p = vW.xz;
         vec3 n = normalize(vN);
+        // (The surface's own normal, before any normal map bends n: the sky fill below reads the relief's tilt from it.)
+        vec3 n0 = n;
         float h0 = vH;
         float river = vRiver;
         #ifdef FLOOD
@@ -2232,6 +2236,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // Cast shadows (mesas, trees, gate towers, the craft): sun light only, the sky fill stays.
         float shd = sunShadow(vW);
         sun *= shd;
+        // The relief in the shade too: where a normal map tilts the surface up (a ledge's lip) it sees more sky, tilted down
+        // (its undercut) less — in shade the sun term is gone and the ledges went flat.
+        float skyB = clamp(1.0 + uSkyBK * (n.y - n0.y), 0.55, 1.45);
         #if defined(LAND_MODE) && LAND_MODE == 4
         // (The sky's fill from above the horizon only: an arch's underside lit by the sky below it took its
         //  blue-violet and smeared it along the edges. And light thrown up from the gorge under it — sand, ice,
@@ -2249,9 +2256,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         #ifndef BIOME_LAVA
         bounce *= mix(0.2, 1.0, DAYK);
         #endif
-        vec3 col = alb * (SUN_COL * sun + skyColor(normalize(vec3(n.x, max(n.y, 0.05), n.z))) * 0.36 + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK) + bounce * 0.55 * smoothstep(0.3, -0.7, n.y) + MOONFILL * (0.6 + 0.4 * n.y));
+        vec3 col = alb * (SUN_COL * sun + (skyColor(normalize(vec3(n.x, max(n.y, 0.05), n.z))) * 0.36 + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK)) * skyB + bounce * 0.55 * smoothstep(0.3, -0.7, n.y) + MOONFILL * (0.6 + 0.4 * n.y));
         #else
-        vec3 col = alb * (SUN_COL * sun + skyColor(n) * 0.36 + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK) + MOONFILL * (0.6 + 0.4 * n.y));
+        vec3 col = alb * (SUN_COL * sun + (skyColor(n) * 0.36 + ${FILL_GROUND} * 0.2 * mix(0.2, 1.0, DAYK)) * skyB + MOONFILL * (0.6 + 0.4 * n.y));
         #endif
         #ifdef GIANTS
         // (Under the roof a warm fill from the gold haze: the floor at the line was near black, no ground to read speed by —
@@ -4099,6 +4106,8 @@ export class World {
     uTrackBox: { value: new THREE.Vector4(0, 0, 1, 1) },
     uTrackOn: { value: 0 },
     uDetail: { value: 1 },
+    /** How strongly a normal map's tilt bends the sky fill (tests: 0). */
+    uSkyBK: { value: 2 },
   }
   private readonly rings: { mesh: THREE.Mesh; snap: { value: THREE.Vector2 }; step: number }[] = []
   private readonly wrapped: Wrapped[] = []
