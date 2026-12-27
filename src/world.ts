@@ -1186,6 +1186,27 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       uniform float uCloudShadow;
       ${FBMT_GLSL}
       uniform vec4 uTrackBox;
+      // Ruts along the line, in the lane field's across-track metres (tLane, Course.laneTexture): the wear map is 13–42 m a pixel
+      // and its grooves can't draw ('a flat untextured plane under the craft', round 11). Each 2.6 m band its own groove —
+      // placed, sized and darkened by a hash, a third of them none — with a lighter lip beside it, weaving slowly, broken
+      // into lengths, gone by ~500 m and where a groove is under a pixel. Broad and soft: even grooves read as 'a ploughed
+      // field', thin ones with crisp lips as 'pinstripes'. The albedo's multiplier; pack the worn line's weight.
+      float laneRuts(vec2 p, vec2 tuv, float pack, float dist) {
+        // (Interpolated here, in full float: the texture is read nearest at the four texel centres — the GPU's ~8-bit
+        //  bilinear weights stepped it ~0.2 m a step, 'chunky staircase edges, like Lego'.)
+        vec2 lts = vec2(textureSize(tLane, 0)), lst = tuv * lts - 0.5, li = floor(lst), lf = lst - li;
+        float lane = mix(mix(texture2D(tLane, (li + 0.5) / lts).r, texture2D(tLane, (li + vec2(1.5, 0.5)) / lts).r, lf.x),
+                         mix(texture2D(tLane, (li + vec2(0.5, 1.5)) / lts).r, texture2D(tLane, (li + 1.5) / lts).r, lf.x), lf.y);
+        if (abs(lane) >= 3000.0) return 1.0;
+        float q = lane + 6.0 * (fbmT(p * 0.0025 + 1.3) - 0.5), fwl = fwidth(lane);
+        float cl = floor(q / 2.6), u = fract(q / 2.6);
+        float h1 = fract(sin(cl * 12.9898) * 43758.5453), h2 = fract(sin(cl * 78.233 + 1.7) * 43758.5453);
+        float gc = 0.3 + 0.4 * h1, gw = 0.06 + 0.1 * h2, on = step(0.3, h2);
+        float g = (1.0 - smoothstep(gw * 0.3, gw, abs(u - gc))) * on;
+        float lip = (1.0 - smoothstep(gw * 0.4, gw * 0.9, abs(u - gc - gw * 1.4))) * on;
+        float fd = smoothstep(0.33, 0.6, fbmT(p * 0.03 + 2.7)) * (1.0 - smoothstep(0.3, 0.8, fwl)) * (1.0 - smoothstep(120.0, 500.0, dist)) * pack;
+        return (1.0 - (0.22 + 0.14 * h1) * g * fd) * (1.0 + 0.16 * lip * fd);
+      }
       uniform float uTrackOn;
       uniform float uDetail;
       #if defined(LAND_MODE) && LAND_MODE >= 3 && LAND_MODE != 5
@@ -1746,30 +1767,13 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #elif defined(BIOME_FOREST)
           alb = mix(alb, vec3(0.2, 0.11, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
           #ifndef BALLOONS
-          // Ruts along the line, in the lane field's across-track metres (tLane): the wear map is 13–42 m a pixel and its
-          // grooves can't draw ('a flat untextured plane under the craft', round 11). Each 2.6 m band its own groove — placed,
-          // sized and darkened by a hash, a third of them none — with a lighter lip beside it, weaving slowly, broken into
-          // lengths, gone by ~500 m and where a groove is under a pixel. (Even, same-width grooves read as 'a ploughed field'.)
-          // (Not on LOW — uDetail 0: a weak GPU at 0.75 resolution can't show them, and pays nothing.)
-          if (uDetail > 0.25) {
-            // (Interpolated here, in full float: the texture is read nearest at the four texel centres.)
-            vec2 lts = vec2(textureSize(tLane, 0)), lst = tuv * lts - 0.5, li = floor(lst), lf = lst - li;
-            float lane = mix(mix(texture2D(tLane, (li + 0.5) / lts).r, texture2D(tLane, (li + vec2(1.5, 0.5)) / lts).r, lf.x),
-                             mix(texture2D(tLane, (li + vec2(0.5, 1.5)) / lts).r, texture2D(tLane, (li + 1.5) / lts).r, lf.x), lf.y);
-            if (abs(lane) < 3000.0) {
-              float q = lane + 6.0 * (fbmT(p * 0.0025 + 1.3) - 0.5), fwl = fwidth(lane);
-              float cl = floor(q / 2.6), u = fract(q / 2.6);
-              float h1 = fract(sin(cl * 12.9898) * 43758.5453), h2 = fract(sin(cl * 78.233 + 1.7) * 43758.5453);
-              float gc = 0.3 + 0.4 * h1, gw = 0.06 + 0.1 * h2, on = step(0.3, h2);
-              float g = (1.0 - smoothstep(gw * 0.3, gw, abs(u - gc))) * on;
-              float lip = (1.0 - smoothstep(gw * 0.4, gw * 0.9, abs(u - gc - gw * 1.4))) * on;
-              float fd = smoothstep(0.33, 0.6, fbmT(p * 0.03 + 2.7)) * (1.0 - smoothstep(0.3, 0.8, fwl)) * (1.0 - smoothstep(120.0, 500.0, length(vW - cameraPosition))) * pack;
-              alb *= (1.0 - (0.22 + 0.14 * h1) * g * fd) * (1.0 + 0.16 * lip * fd);
-            }
-          }
+          // (Ruts: laneRuts. Not on LOW — uDetail 0: a weak GPU at 0.75 resolution can't show them, and pays nothing.)
+          if (uDetail > 0.25) alb *= laneRuts(p, tuv, pack, length(vW - cameraPosition));
           #endif
           #else
           alb = mix(alb, vec3(0.16, 0.08, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
+          // (No ruts on RED MESA's road: on the lighter, rippled sand they lost blind 0-4 — 'a comb pressed into the sand',
+          //  'drawn with a ruler'. On VERDANT's smooth dark earth they read as wear.)
           #endif
         }
         #ifdef REENTRY
