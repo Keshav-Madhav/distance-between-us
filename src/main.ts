@@ -9150,9 +9150,12 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   }
   // A wreck burns as it tumbles: fire at the hull, a thick black plume behind.
   if (p.crashing && near) {
-    for (let k = 0; k < 3; k++) {
-      const e = resetE()
-      e.x = tmp.x + (Math.random() - 0.5) * 3; e.y = tmp.y + Math.random() * 2; e.z = tmp.z + (Math.random() - 0.5) * 3
+    // (The plume spread along the path covered since last frame too, more puffs the further it went: three at the hull each
+    //  frame left 'evenly spaced beads' of smoke behind a fast wreck — round 12's physics critic.)
+    const gapS = v.lastDust.distanceTo(tmp), ns = Math.min(9, 3 + Math.ceil(gapS / 5))
+    for (let k = 0; k < ns; k++) {
+      const e = resetE(), u = (k + Math.random()) / ns
+      e.x = tmp.x + (v.lastDust.x - tmp.x) * u + (Math.random() - 0.5) * 3; e.y = tmp.y + (v.lastDust.y - tmp.y) * u + Math.random() * 2; e.z = tmp.z + (v.lastDust.z - tmp.z) * u + (Math.random() - 0.5) * 3
       e.vx = p.vel.x * 0.5; e.vy = 10 + Math.random() * 10; e.vz = p.vel.z * 0.5
       e.life = 1.6 + Math.random(); e.size0 = 3; e.size1 = 14 + Math.random() * 8
       e.r = 0.05; e.g = 0.045; e.b = 0.04; e.a = 0.75; e.r1 = 2.5; e.g1 = 2.4; e.b1 = 2.3; e.drag = 1.8; e.grav = -5
