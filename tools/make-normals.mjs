@@ -11,6 +11,8 @@ import sharp from 'sharp'
 const JOBS = [
   // (rock: the strata — mirrored vertically in game, see src/textures.ts; its ledges want a soft blur.)
   { name: 'rock', out: 1024, sigma: 1.6, strength: 16, mirrorV: true },
+  // (sand: its ripples — the slope matched to the old bump's: luminance over 0.35 m (14 texels here) × 0.8.)
+  { name: 'sand', out: 1024, sigma: 3, strength: 10, mirrorV: false },
 ]
 
 for (const job of JOBS) {

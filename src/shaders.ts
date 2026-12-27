@@ -41,6 +41,8 @@ float fbmT(vec2 p) { return texture2D(tNoise, p * 0.125).r; }
 /** The generated textures, shared by every patched material (set before shaders compile). */
 export const TEX = {
   tRock: { value: null as THREE.Texture | null },
+  /** The sand's normal map (its ripples; tools/make-normals.mjs): flat until loaded, never on LOW. */
+  tSandN: { value: (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); t.needsUpdate = true; return t })() as THREE.Texture },
   /** 1 once the rock's normal map is loaded (never on LOW): the strata's relief reads it only then. */
   uRockNOn: { value: 0 },
   /** The rock's normal map (tools/make-normals.mjs; not loaded on LOW): flat until it is. */

@@ -973,7 +973,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   const mat = new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), ...(BLACKI || FLOOD ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, tRockN: TEX.tRockN, uRockNOn: TEX.uRockNOn, uRing2C: RING2_C },
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), ...(BLACKI || FLOOD ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, tRockN: TEX.tRockN, uRockNOn: TEX.uRockNOn, tSandN: TEX.tSandN, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
@@ -1234,6 +1234,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       #endif
       uniform sampler2D tRock;
       uniform sampler2D tRockN;
+      uniform sampler2D tSandN;
       uniform float uRockNOn;
       // The rock's normal map at uv (tools/make-normals.mjs), along the surface's world axes tu (u) and tv (v): n bent by
       // it. Its rows mirrored where the rock tiles mirrored (odd v): there the up-and-down slope turns over.
@@ -1382,7 +1383,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         float sW = smoothstep(0.2, 0.8, sF - 0.1 * dot(s1a - s1b, vec3(1.0)));
         vec3 s1 = mix(s1a, s1b, sW);
         // Up close, bump the light from the sand texture itself (ripples and grains catch the sun).
-        float nearB = 1.0 - smoothstep(60.0, 260.0, length(vW - cameraPosition));
+        // (Out to ~420 m: the ripples from the sand's normal map, whose mips calm them with distance — the old bump, from raw
+        //  finite differences of the colour, stopped at 260.)
+        float nearB = 1.0 - smoothstep(80.0, 420.0, length(vW - cameraPosition));
         // (Gone on steep faces: mapped flat from above, the relief squeezed on a wall into fine stripes along the slope — the
         //  mountain's "fingerprint", both blind critics.)
         nearB *= smoothstep(0.6, 0.85, normalize(vN).y);
@@ -1394,17 +1397,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
         // (No sand ripples on the moor over the cloud — round 2.)
         nearB *= 1.0 - smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, vW.y);
         #endif
-        if (nearB > 0.0 && uDetail > 0.75) {
-          float l0 = dot(s1, vec3(0.33));
-          // (The bump from the same pair of reads as the colour: from the plain tile it kept the 26 m repeat in the light.)
-          vec2 eX = vec2(0.35, 0.0) / 26.0, eZ = vec2(0.0, 0.35) / 26.0;
-          float lx = dot(mix(textureGrad(tSand, sUv + eX + sOa, sDx, sDy).rgb, textureGrad(tSand, sUv + eX + sOb, sDx, sDy).rgb, sW), vec3(0.33));
-          float lz = dot(mix(textureGrad(tSand, sUv + eZ + sOa, sDx, sDy).rgb, textureGrad(tSand, sUv + eZ + sOb, sDx, sDy).rgb, sW), vec3(0.33));
+        // The ripples: the sand's normal map (tools/make-normals.mjs) at the same pair of reads as the colour (from the plain
+        // tile it kept the 26 m repeat in the light) — two reads where the old finite differences took four, and on MEDIUM
+        // too; its u along world x, v along world z.
+        if (nearB > 0.0 && uDetail > 0.25) {
+          vec3 sN = mix(textureGrad(tSandN, sUv + sOa, sDx, sDy).xyz, textureGrad(tSandN, sUv + sOb, sDx, sDy).xyz, sW) * 2.0 - 1.0;
           #ifdef BIOME_ICE
-          n = normalize(n + vec3(l0 - lx, 0.0, l0 - lz) * 0.3 * nearB * (1.0 - uSpeed * 0.7));
+          float sK = 0.375;
           #else
-          n = normalize(n + vec3(l0 - lx, 0.0, l0 - lz) * 0.8 * nearB * (1.0 - uSpeed * 0.7));
+          float sK = 1.0;
           #endif
+          n = normalize(n + vec3(sN.x, 0.0, sN.y) / max(sN.z, 0.2) * sK * nearB * (1.0 - uSpeed * 0.7));
         }
         vec3 s2 = mix(texture2D(tSand, rot * p / 170.0 + 0.37, bias * 0.5).rgb, uMeanSand.rgb, smoothstep(170.0 / 40.0, 170.0 / 12.0, mpp));
         // (The fine tiling fades out with distance: from the air it made a moire grid.)

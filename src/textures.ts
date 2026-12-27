@@ -37,6 +37,16 @@ export async function loadTextures(renderer: THREE.WebGLRenderer, maxAniso = 8, 
   // The rock's normal map (its strata's ledges and cracks: tools/make-normals.mjs) — linear, mirrored up and down as the
   // rock is; not on LOW (half), where the walls keep their flat shading.
   if (!half) {
+    // (The sand's ripples the same way: repeat both ways, as the sand.)
+    try {
+      const img = bmp ? await bmp.loadAsync('./tex/sand-n.webp') : null
+      const n = img ? new THREE.Texture(img as ImageBitmap) : await loader.loadAsync('./tex/sand-n.webp')
+      if (img) { n.flipY = false; n.needsUpdate = true }
+      n.colorSpace = THREE.NoColorSpace
+      n.wrapS = n.wrapT = THREE.RepeatWrapping
+      n.anisotropy = aniso; n.generateMipmaps = true; n.minFilter = THREE.LinearMipmapLinearFilter
+      TEX.tSandN.value = n
+    } catch { /* flat */ }
     try {
       const img = bmp ? await bmp.loadAsync('./tex/rock-n.webp') : null
       const n = img ? new THREE.Texture(img as ImageBitmap) : await loader.loadAsync('./tex/rock-n.webp')
