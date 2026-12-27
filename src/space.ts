@@ -377,7 +377,10 @@ export const SPACE_FN = /* glsl */ `
             vec2 a0 = spsphere(h, d, SP_R + 100.0), a1 = spsphere(h, d, SP_R + 220.0);
             float tIn = max(0.0, a1.x), tOut = a1.y;
             if (h < 100.0) tIn = max(tIn, a0.y);          // from below: start where the ray leaves the lower shell
-            else if (a0.x > 0.0) tOut = min(tOut, a0.x);  // from above: stop where it enters it
+            // From above: stop where it enters it only when the ray goes on into the ground — one that passes under 100 km
+            // and out again crosses the shell's far side too. (Stopped there always, the glow halved where the rays' lowest
+            // point fell below 100 km: a dark band over the rim under a hard curved edge, round 14's art critic.)
+            else if (a0.x > 0.0 && ground) tOut = min(tOut, a0.x);
             if (ground) tOut = min(tOut, gP.x);
             // Only where the sky is dark enough: faded on the sunlit side.
             float night = 1.0 - smoothstep(-0.12, 0.08, dot(normalize(o + d * max(tIn, 0.0)), SP_SUN));
