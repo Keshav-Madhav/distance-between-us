@@ -320,7 +320,8 @@ const KINDS: Record<string, Kind[]> = {
   mountain: SEEDED([
     { name: 'chip', build: sculpted(iceChip(), 'chip_a', ICE_COL), cell: 3.5, grid: 76, density: 0.5, scale: [0.6, 1.6], debris: true },
     { name: 'mound', build: sculpted(mound([0.8, 0.86, 0.96], 1.6, 0.4), 'mound_flat', snowCol([0.8, 0.86, 0.96])), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.6] },
-    { name: 'boulder', build: sculpted(boulder(), 'boulder_a', stoneCol([0.2, 0.21, 0.24], false)), cell: 20, grid: 36, density: 0.35, scale: [0.8, 2.6], tilt: 0.3 },
+    // (Mid-grey granite: at 0.2 they read as 'pure-black boulders' beside the pale ice blocks — round 10's art critic.)
+    { name: 'boulder', build: sculpted(boulder(), 'boulder_a', stoneCol([0.36, 0.37, 0.4], false)), cell: 20, grid: 36, density: 0.35, scale: [0.8, 2.6], tilt: 0.3 },
     { name: 'block', build: iceBlock(), cell: 30, grid: 26, density: 0.35, scale: [1.0, 3.2], near: 30, tilt: 0.35 },
     FLAGS,
     { name: 'flake', build: () => col(new THREE.OctahedronGeometry(1, 0).scale(0.5, 0.07, 0.32).translate(0, 0.05, 0), [0.62, 0.78, 0.94], 0.35), cell: 5, grid: 64, density: 0.4, scale: [0.6, 2.0], tilt: 0.5, debris: true },
