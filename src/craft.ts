@@ -103,7 +103,10 @@ function damagePatch(m: THREE.Material, u: DmgU): void {
         float scorch = smoothstep(-0.24, 0.0, cut) * min(1.0, uDmg * 1.4);
         gl_FragColor.rgb *= 1.0 - 0.88 * scorch;
         gl_FragColor.rgb += vec3(2.4, 0.62, 0.1) * edge * (0.65 + 0.35 * sin(uDmgT * 21.0 + n * 47.0)) * min(1.0, uDmg * 2.0);
-      }`)
+      }
+      // (Through a hole, the shell's inside: charred dark — lit as the outside, a burning wreck read as 'a paper-thin
+      //  shell', round 10's art critic.)
+      if (!gl_FrontFacing && (uDmg > 0.001 || vTorn > 0.001)) gl_FragColor.rgb *= 0.12;`)
   }
 }
 
