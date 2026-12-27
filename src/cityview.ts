@@ -285,7 +285,11 @@ void main() {
       float pil = step(1.8, fx) * step(fx, 28.2);
       float glass = step(2.5, vF.y) * step(vF.y, 14.0), fascia = step(14.8, vF.y) * step(vF.y, 19.6);
       float mq = fx / 5.2, mull = mix(1.0, 1.0 - 0.85 * smoothstep(0.44, 0.47, abs(fract(mq) - 0.5)), 1.0 - smoothstep(0.25, 0.7, fwidth(mq)));
-      vec3 shop = lit * glass * mull * mix(1.15, 0.7, clamp((vF.y - 2.5) / 11.5, 0.0, 1.0)) + lit * 1.35 * fascia;
+      // Inside: each pane its own brightness (one in eight dark), shelves every 3 m — the glass one flat colour read as
+      // 'nothing inside the shop', the blind critic.
+      float pv = h21(vec2(floor(sx / 5.2), seed + 7.0)), pane = pv < 0.12 ? 0.18 : mix(0.6, 1.25, pv);
+      float shq = (vF.y - 2.5) / 3.0, shelf = 1.0 - 0.35 * step(fract(shq), 0.09) * (1.0 - smoothstep(0.2, 0.6, fwidth(shq)));
+      vec3 shop = lit * glass * mull * pane * shelf * mix(1.15, 0.7, clamp((vF.y - 2.5) / 11.5, 0.0, 1.0)) + lit * 1.35 * fascia;
       col = mix(col, shop, 0.6 * pil * max(glass, fascia));
     }
     // A giant screen on one face of a tower.
