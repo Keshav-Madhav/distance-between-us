@@ -2505,7 +2505,7 @@ export class Course {
       }
     }
     for (let k = 0; k < K; k++) {
-      const cp = this.cps[k], near = cam ? 0.25 + 0.75 * THREE.MathUtils.smoothstep(Math.hypot(cp.x - cam.x, cp.z - cam.z), 150, 600) : 1
+      const cp = this.cps[k], nearD = cam ? THREE.MathUtils.smoothstep(Math.hypot(cp.x - cam.x, cp.z - cam.z), 150, 600) : 1
       const isNext = k === next
       const isAfter = next >= 0 && k === next + 1
       const pulse = 0.75 + 0.25 * Math.sin(time * 6)
@@ -2514,8 +2514,11 @@ export class Course {
       else if (isAfter) this.col.setRGB(AFTER[0], AFTER[1], AFTER[2]).multiplyScalar(0.6)
       // (THUNDERHEAD: the far gates a dim teal — cream planks floating in the black, louder than the route.)
       else if (STORM) this.col.setRGB(0.1, 0.35, 0.5).multiplyScalar(0.35)
-      else this.col.setRGB(1.6, 1.2, 0.9).multiplyScalar(0.55)
-      this.col.multiplyScalar(near)
+      // (The rest — passed, or further on — a dim light in the gates' own colour, dimmed only to half close by: cream and
+      //  a quarter near the camera, a gate just passed read from the front camera as 'two dull grey posts with a thin pale
+      //  bar, no glow — unfinished next to the glowing cyan gates', round 15's art critic.)
+      else this.col.setRGB(AFTER[0], AFTER[1], AFTER[2]).multiplyScalar(0.35)
+      this.col.multiplyScalar(isNext || isAfter || k === 0 || k === K - 1 ? 0.25 + 0.75 * nearD : 0.5 + 0.5 * nearD)
       this.beamMesh.setColorAt(k, this.col)
       for (let j = 0; j < 4; j++) this.towerLights.setColorAt(k * 4 + j, this.col)
     }
