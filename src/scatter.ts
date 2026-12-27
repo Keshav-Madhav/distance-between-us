@@ -403,7 +403,9 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'tallgrass', build: tallGrass([0.36, 0.56, 0.16]), cell: 8, grid: 80, density: 0.5, scale: [0.9, 1.8], tilt: 0.15 },
     FLAGS,
     { name: 'giantbush', build: sculpted(bush([0.36, 0.62, 0.22], 0.9, 1.1), 'bush_b', { col: { leaf: [0.36, 0.62, 0.22] }, scale: [1.05, 1.5, 1.05], ao: 0.3, warm: false }, 'bush_b_low'), cell: 24, grid: 28, density: 0.45, scale: [3.2, 5.5], near: 18 },
-    { name: 'clod', build: clod([0.32, 0.22, 0.13], [0.28, 0.3, 0.14]), cell: 5, grid: 64, density: 0.45, scale: [0.4, 1.0], debris: true },
+    // (Earth, not turf: an ochre crown over darker soil. Green-topped, lifted by the fill on the dark track, they read as
+    //  'mint-green peas on dirt'; olive tops still 'peas' — round 13's debris critics: 'clods should be brown or ochre'.)
+    { name: 'clod', build: clod([0.3, 0.21, 0.12], [0.46, 0.34, 0.19]), cell: 5, grid: 64, density: 0.45, scale: [0.4, 1.0], debris: true },
   ]),
   jungle: SEEDED([
     { name: 'fern', build: fern([0.2, 0.32, 0.14]), cell: 6, grid: 90, density: 0.55, scale: [0.7, 1.6], tilt: 0.1 },
