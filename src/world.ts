@@ -2058,7 +2058,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             rk = mix(vec3(dot(rk, vec3(0.333))), rk, 0.6) * vec3(1.05, 0.86, 0.72) * mix(vec3(1.0), vec3(1.05, 0.92, 0.85), smoothstep(0.3, 0.7, fbmT(p * 0.0006 + 4.0)));
             rk *= 0.9;
             // From below, the same beds: level in the world, they cross its vaulted underside in curved bands.
-            vec3 ub = texture2D(tRock, p / 160.0).rgb;
+            // (Its colour only — the texture at a coarse mip, mottled: read from above at full detail, its fine strata lay across
+            //  the vault as contour lines, 'busy wood-grain contour stripes', the blind critic. The beds stay, from the height.)
+            vec3 ub = texture2D(tRock, p / 160.0, 4.0).rgb * (0.85 + 0.3 * fbmT(p * 0.012 + 3.0));
             ub *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
             ub = mix(vec3(dot(ub, vec3(0.333))), ub, 0.6) * vec3(1.05, 0.86, 0.72) * 0.85;
             rk = mix(rk, ub * jnt * ao, dn);
