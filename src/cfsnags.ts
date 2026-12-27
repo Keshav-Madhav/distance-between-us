@@ -117,6 +117,7 @@ export function cfSnags(course: Course): Snags | null {
     }
   }
   const im = new THREE.InstancedMesh(snagGeometry(), mat, mats.length)
+  im.name = 'cfSnags'
   mats.forEach((mm, k) => im.setMatrixAt(k, mm))
   im.computeBoundingSphere()
   const all = Float32Array.from(im.instanceMatrix.array as Float32Array), N = mats.length
