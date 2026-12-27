@@ -173,11 +173,15 @@ const FINAL = {
         // critic; and they were two more reads a pixel.)
         vec3 cP = vec3(0.0);
         float wP = 0.0;
+        // (The fringe no longer than 30% of the blur's own length, along which it runs: longer, red and blue landed as
+        //  separate copies beside detailed shapes — 'yellow on one side, cyan on the other, a misaligned lens' — instead of
+        //  merging into the smear. Blind 4-0.)
+        vec2 caB = d * min(uAberr * r * 2.0 + uCine * 0.0036 * r * r, amt * 0.3);
         for (int i = 0; i < 6; i++) {
           float t = (float(i) + j) / 6.0;
           float w = 1.0 - t * 0.5;
           float pk = 1.0 - mod(float(i), 2.0);
-          vec3 sm = tex(uv - d * amt * t + ca * (2.0 * pk - 1.0)).rgb * w;
+          vec3 sm = tex(uv - d * amt * t + caB * (2.0 * pk - 1.0)).rgb * w;
           c += sm; cP += sm * pk;
           wsum += w; wP += w * pk;
         }
