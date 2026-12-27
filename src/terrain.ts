@@ -2172,7 +2172,8 @@ vec3 aurora(vec3 d) {
     float above = d.y - base;
     float curtain = smoothstep(-0.02, 0.03, above) * exp(-max(above, 0.0) * (3.0 + fk * 1.4));
     float ph = az * 61.0 + 7.0 * sin(az * 4.0 + t + fk) + 3.0 * sin(az * 11.0 - t * 0.9);
-    float rays = 0.45 + 0.55 * smoothstep(0.0, 1.0, abs(sin(ph * 0.6) * sin(az * 17.0 - t * 1.4 + fk * 1.3 + 2.0 * sin(az * 6.0))));
+    // (ph × 37/61: 61 × 0.6 = 36.6 is not whole — the same seam as the plain aurora's.)
+    float rays = 0.45 + 0.55 * smoothstep(0.0, 1.0, abs(sin(ph * (37.0 / 61.0)) * sin(az * 17.0 - t * 1.4 + fk * 1.3 + 2.0 * sin(az * 6.0))));
     float dens = smoothstep(0.25, 0.9, 0.5 + 0.5 * sin(az * 2.0 + t * 0.9 + fk * 1.7) * sin(az * 1.0 - t * 0.6 + fk));
     // (Crimson high up, dimmer — the red tops, the hem and the corona all landing on hot pink read as a hyperspace tunnel:
     //  the art critic.)
@@ -2227,7 +2228,9 @@ vec3 aurora(vec3 d) {
     // Rays at uneven spacing: a warped phase, so they bunch and thin like real folds.
     float ph = az * 53.0 + 7.0 * sin(az * 4.0 + t + fk) + 3.0 * sin(az * 11.0 - t * 0.7);
     // (Soft folds, not bars: the hard sine rays read as vertical stripes from the air.)
-    float rays = 0.55 + 0.45 * smoothstep(0.0, 1.0, abs(sin(ph * 0.6) * sin(az * 17.0 - t + fk * 1.3 + 2.0 * sin(az * 6.0))));
+    // (ph × 32/53, not × 0.6: 53 × 0.6 = 31.8 rays round the sky is not a whole number, and atan's wrap cut a one-pixel
+    //  vertical seam through the curtains there — 'the edge of a pasted card', round 13's critics.)
+    float rays = 0.55 + 0.45 * smoothstep(0.0, 1.0, abs(sin(ph * (32.0 / 53.0)) * sin(az * 17.0 - t + fk * 1.3 + 2.0 * sin(az * 6.0))));
     // Curtains in a few bright folds with dark sky between, ends feathered.
     float dens = smoothstep(0.4, 0.95, 0.5 + 0.5 * sin(az * 2.0 + t * 0.7 + fk * 1.7) * sin(az * 1.0 - t * 0.45 + fk));
     vec3 col = mix(vec3(0.1, 1.0, 0.45), vec3(0.75, 0.22, 0.95), smoothstep(0.08, 0.35, above));
