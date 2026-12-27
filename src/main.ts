@@ -4525,8 +4525,13 @@ player.onBoostStart = (k) => {
   // (Not on the menu: hovering START spools the ship's burner, and its kick threw a sonic bubble round it — frozen into the
   //  still as a course switch began, a glass dome over the menu: 'weird', the user.)
   if (mode === 'title') { sound.boostKick(); return }
-  shock.air(player.pos, player.fwd, player.vel, 0.7 * k, 1.1 * k); sound.boostKick(); shake(0.15 * k); cam.punch += 2 * k; input.rumble(0.6 * k, 0.3, 160)
+  // (The bubble at most every 1.5 s: after a respawn the burner was pressed again and again and threw four in a second —
+  //  'reads as a shield', round 12's physics critic. The kick's sound and shake still come every press.)
+  const now = performance.now()
+  if (now - lastKickBubble > 1500) { lastKickBubble = now; shock.air(player.pos, player.fwd, player.vel, 0.7 * k, 1.1 * k) }
+  sound.boostKick(); shake(0.15 * k); cam.punch += 2 * k; input.rumble(0.6 * k, 0.3, 160)
 }
+let lastKickBubble = -1e9
 player.onLaunch = (vy) => { sound.launch(Math.min(1, vy / 70)); cam.punch += 2 }
 player.onLand = (impact, air) => {
   landDust(player, impact)
