@@ -1915,7 +1915,11 @@ export class Course {
           float near = smoothstep(350.0, 1500.0, d);
           // The fill: the finish's louder uA on the frame only (on the fill too, over a bright sky it whitened into a wall — 'an
           // opaque cream slab'), and gone past 2.5–6 km, where the opening is a few pixels ('a floating cyan box', round 7).
-          float fill = 0.5 * uFrameFix * (1.0 - smoothstep(2500.0, 6000.0, d)) * min(uA, 1.0);
+          // (Fading out up its height: the plane is 128 m tall under posts that reach the sky, and its even fill ended in a
+          //  hard top edge — 'an opaque cyan slab filling the bottom of the gate', 'a window onto a different scene', round
+          //  14's art critic. Rising from the ground it reads as light, not a box; the fill itself stays — three blind rounds
+          //  picked it over the bare frame.)
+          float fill = 0.5 * uFrameFix * (1.0 - smoothstep(2500.0, 6000.0, d)) * min(uA, 1.0) * (1.0 - smoothstep(0.25, 0.95, vUv.y));
           gl_FragColor = vec4(uColor * ((0.035 * scan * edge * bottom + frame * 0.5) * uA + fill) * near, 1.0);
         }`,
     })
