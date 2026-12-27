@@ -1862,7 +1862,10 @@ export class Course {
     // (A plinth and a step at the foot, a cap and a crown over the beam: bare 11 m boxes read as 'grey sticks with no base,
     //  caps or lamps — unfinished', the blind critics, rounds 15 and 16. The strips on the inner faces (13–135 m) clear both.)
     const box = (w: number, h: number, y0: number) => new THREE.BoxGeometry(w, h, w).translate(0, y0 + h / 2, 0)
-    const towerGeo = mergeGeometries([box(11, 140, 0), box(15, 8, 0), box(13, 2, 8), box(14.5, 5, 138), box(9, 3, 143)])!
+    // (A skirt 12 m further down under the plinth: on a riverbank the terrain's grid, interpolating between its vertices,
+    //  lay metres under the true ground at the tower and its foot hung in the air — RIVER RUN's 'flat slab floating over
+    //  the ground', the critics. Out of sight wherever the ground is where it should be.)
+    const towerGeo = mergeGeometries([box(11, 140, 0), box(15, 8, 0), box(13, 2, 8), box(14.5, 5, 138), box(9, 3, 143), box(15, 12, -12)])!
     const towers = new THREE.InstancedMesh(towerGeo, dark, K * 2)
     const lightGeo = new THREE.BoxGeometry(0.8, 122, 2.2)
     lightGeo.translate(0, 74, 0)
