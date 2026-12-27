@@ -32,6 +32,19 @@ const VINE = 0.76
 /** The strangler figs' roots: pale bark (shaders.ts, LOST CITY: 0.55–0.75) — black-wet bark read as planks on grey stone. */
 const ROOT = 0.62
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
+/** A moss mat hanging over a lip: a box in strips across, its lower edge in uneven drips and its top a little broken
+ *  (plain boxes read as 'square moss patches' — round 13's art critic, LOST CITY). */
+const mossMat = (w: number, h: number, d: number, r: () => number): THREE.BufferGeometry => {
+  const n = Math.max(3, Math.round(w / 3)), g = new THREE.BoxGeometry(w, h, d, n, 1, 1), P = g.attributes.position
+  const drop: number[] = [], lift: number[] = []
+  for (let i = 0; i <= n; i++) { drop.push(h * (0.05 + 0.6 * r() * r())); lift.push(h * 0.12 * r()) }
+  for (let k = 0; k < P.count; k++) {
+    const i = Math.round(((P.getX(k) + w / 2) / w) * n)
+    if (P.getY(k) < 0) P.setY(k, -h / 2 + drop[i]); else P.setY(k, h / 2 - lift[i])
+  }
+  g.computeVertexNormals()
+  return g
+}
 const cyl = (r0: number, r1: number, h: number, n = 7) => new THREE.CylinderGeometry(r0, r1, h, n)
 
 /** A tapered segment from A to B (radius r0 at A, r1 at B): roots that bend, drape and wind. */
@@ -124,7 +137,8 @@ function pyramid(): THREE.BufferGeometry {
     const along = (r() * 2 - 1) * (side < 2 ? hx : hz) * 0.85, w = 10 + r() * 22, h = 5 + r() * 9
     const [x, z, ry] = side === 0 ? [along, -hz, 0] : side === 1 ? [along, hz, 0] : side === 2 ? [-hx, along, Math.PI / 2] : [hx, along, Math.PI / 2]
     if (side === 1 && Math.abs(along) < 30) continue // (not over the stair)
-    M.add(box(w, h, 1.6), VINE, x, y1 - h / 2 + 0.8, z, 1, 1, 1, ry)
+    // (Its raggedness from a generator of its own: drawn from r, it moved every root after it — one stood up into the sky.)
+    M.add(mossMat(w, h, 1.6, rng(7001 + k * 13)), VINE, x, y1 - h / 2 + 0.8, z, 1, 1, 1, ry)
   }
   for (let k = 0; k < 14; k++) {
     const t = 7 + Math.floor(r() * 4), [hx, hz, , y1] = PYR_TIERS[t]
