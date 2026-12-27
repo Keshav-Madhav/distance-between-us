@@ -541,10 +541,13 @@ export class Scatter {
       const WIND_K = BIOME === 'ice' && k.name === 'drift'
       /** Flags flutter (a ripple running out along the pennant). */
       const FLAG_K = k.name === 'flag'
+      /** VERDANT's bushes, each its own green (yellow to blue, a little lighter or darker): one pale lime for all of them read
+       *  as 'every bush the same pale-green faceted ball' — round 11's art critic. */
+      const TINT_K = BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush')
       const head = `${TERRAIN_GLSL}
 varying float vFootH;
 varying float vFootB;
-${SOFT.has(k.name) ? `uniform vec4 uWakeP[${WAKE_N}];
+${TINT_K ? 'varying float vScTint;\n' : ''}${SOFT.has(k.name) ? `uniform vec4 uWakeP[${WAKE_N}];
 uniform float uWakeN;
 uniform vec4 uWakeBox;` : ''}
 attribute vec2 aCell;
@@ -705,7 +708,7 @@ float scClear(vec2 p) {
           transformed.x += transformed.y * scT;
           transformed.xz = mat2(ca, -sa, sa, ca) * transformed.xz;
           transformed += scPos;
-          vFootH = transformed.y - scPos.y; vFootB = clamp(0.18 * scS, 0.05, 0.8);
+          vFootH = transformed.y - scPos.y; vFootB = clamp(0.18 * scS, 0.05, 0.8);${TINT_K ? '\n          vScTint = scA;' : ''}
         }${SOFT.has(k.name) ? `
         // The wake: pressed flat and pushed out from the path, springing back over a few seconds.
         // (Only inside the wake's bounds, its half-width round: the loop ran on every soft prop in view through a whole
@@ -742,6 +745,7 @@ float scClear(vec2 p) {
       // A fill matched to each world's ground (which shades itself): in POLAR SHELF's dim twilight the
       // lit props came out charcoal against the bright snow, in MONSOON they vanished into the floor.
       // (Daylight's fill: by night a glimmer — POLAR SHELF's ice blocks glowed white under the stars.)
+      const tintK = BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush')
       const lift = (BIOME === 'ice' ? 0.5 : BIOME === 'jungle' ? 0.45 : BIOME === 'lava' ? 0.3 : 0.22) * (0.12 + 0.88 * DAYK)
       const prev2 = mat.onBeforeCompile
       mat.onBeforeCompile = (s, r) => {
@@ -750,12 +754,14 @@ float scClear(vec2 p) {
           // Where it meets the ground, its own contact shade: a thin darker band at the foot (the props read as pasted on —
           // round 3's art critic, its third fix across every world). Only the foot: darker all over, POLAR SHELF's snow
           // read as grey ice.
-          .replace('#include <common>', '#include <common>\nvarying float vFootH;\nvarying float vFootB;')
-          .replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${NO_FOOT ? '1.0' : '0.55'}, 1.0, smoothstep(0.0, vFootB, vFootH));`)
+          .replace('#include <common>', `#include <common>\nvarying float vFootH;\nvarying float vFootB;${tintK ? '\nvarying float vScTint;' : ''}`)
+          .replace('#include <color_fragment>', `#include <color_fragment>\n  diffuseColor.rgb *= mix(${NO_FOOT ? '1.0' : '0.55'}, 1.0, smoothstep(0.0, vFootB, vFootH));${tintK ? `
+  // (Each bush its own green — yellower or bluer, lighter or darker — by its instance's angle.)
+  diffuseColor.rgb *= mix(vec3(1.1, 1.0, 0.72), vec3(0.78, 0.95, 1.08), fract(vScTint * 7.13)) * (0.78 + 0.3 * fract(vScTint * 3.71));` : ''}`)
       }
     }
     // (The soft kinds' program has the wake in it: its own key, or a rock's program ran it and a grass's lacked it.)
-    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}${BIOME === 'ice' && k.name === 'drift' ? '-wind' : ''}${k.name === 'flag' ? '-flag' : ''}`
+    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}${BIOME === 'ice' && k.name === 'drift' ? '-wind' : ''}${k.name === 'flag' ? '-flag' : ''}${BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush') ? '-tint' : ''}`
     const m = new THREE.Mesh(g, mat)
     m.name = k.name + (near ? '-near' : '')
     m.frustumCulled = false
