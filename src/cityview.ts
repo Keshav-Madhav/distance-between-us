@@ -274,7 +274,20 @@ void main() {
     }
     #endif
     // Shopfronts: the foot of every building lit, warm or in its district's neon.
-    if (vF.y < 22.0) { float sh = h21(vec2(floor((vF.x + 0.5 * vF.z) / 30.0), seed)); col = mix(col, (sh < 0.55 ? winOf(0.3) * 0.45 : neonOf(sh * 3.7) * 0.32) * step(0.3, sh), 0.6); }
+    // (Each a shop, not a block of flat colour: a pilaster each side, a glass front 2.5–14 m up with mullions ~5 m apart and
+    //  brighter low down where the light is, its lit fascia over it — 30 × 22 m of one colour on every building read as 'a
+    //  strip of magenta, cyan and orange squares, like debug colour swatches', round 15's art critic. The mullions fade
+    //  where they would alias.)
+    if (vF.y < 22.0) {
+      float sx = vF.x + 0.5 * vF.z, fx = fract(sx / 30.0) * 30.0;
+      float sh = h21(vec2(floor(sx / 30.0), seed));
+      vec3 lit = (sh < 0.55 ? winOf(0.3) * 0.45 : neonOf(sh * 3.7) * 0.32) * step(0.3, sh);
+      float pil = step(1.8, fx) * step(fx, 28.2);
+      float glass = step(2.5, vF.y) * step(vF.y, 14.0), fascia = step(14.8, vF.y) * step(vF.y, 19.6);
+      float mq = fx / 5.2, mull = mix(1.0, 1.0 - 0.85 * smoothstep(0.44, 0.47, abs(fract(mq) - 0.5)), 1.0 - smoothstep(0.25, 0.7, fwidth(mq)));
+      vec3 shop = lit * glass * mull * mix(1.15, 0.7, clamp((vF.y - 2.5) / 11.5, 0.0, 1.0)) + lit * 1.35 * fascia;
+      col = mix(col, shop, 0.6 * pil * max(glass, fascia));
+    }
     // A giant screen on one face of a tower.
     #ifndef CITY_LOW
     if (scr > 0.5 && style < 0.5) {
