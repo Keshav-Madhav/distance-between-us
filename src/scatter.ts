@@ -211,7 +211,8 @@ const hoodoo = (v = 0): Build => () => {
   // (Three of them — the stack, a tall thin spire with a big overhanging cap, a squat broad stump with its cap tipped: one
   //  shape everywhere read as 'one striped pillar stamped across the plain' — round 13's art critic, CIRCUIT.)
   if (v === 1) {
-    const capT = col(new THREE.DodecahedronGeometry(1, 0).scale(1.15, 0.5, 0.95).translate(-0.25, 6.4, 0.2), [0.34, 0.13, 0.08], 0.25)
+    // (Seated on the top drum (ends at 5.7 m): at 6.4 its underside cleared it — 'caps hover with sky under them'.)
+    const capT = col(new THREE.DodecahedronGeometry(1, 0).scale(1.15, 0.5, 0.95).translate(-0.25, 5.95, 0.2), [0.34, 0.13, 0.08], 0.25)
     return merge([drum(0.95, 0.78, 1.1, 0, 0, 0, 0.8, A), drum(0.78, 0.7, 0.35, 1.1, -0.04, 0.02, 1.9, P), drum(0.7, 0.55, 1.4, 1.45, -0.08, 0.05, 2.6, B),
       drum(0.55, 0.5, 0.3, 2.85, -0.12, 0.08, 3.4, P), drum(0.5, 0.42, 1.3, 3.15, -0.17, 0.12, 4.3, A), drum(0.42, 0.36, 0.5, 4.45, -0.21, 0.15, 5.2, B),
       drum(0.36, 0.62, 0.75, 4.95, -0.24, 0.18, 5.9, A), capT])
