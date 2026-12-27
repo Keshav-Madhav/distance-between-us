@@ -155,7 +155,22 @@ const spike = (): Build => () => {
 // A mountain's: blocks of ice fallen from the seracs, granite boulders down from the walls.
 const iceBlock = (): Build => () => col(new THREE.DodecahedronGeometry(1, 0).scale(0.9, 0.7, 0.75).translate(0, 0.4, 0), [0.62, 0.78, 0.94], 0.35)
 const boulder = (): Build => () => col(new THREE.IcosahedronGeometry(1, 0).scale(0.8, 0.55, 0.7).translate(0, 0.3, 0), [0.2, 0.21, 0.24], 0.35)
-const pillar = (c: [number, number, number]): Build => () => col(new THREE.CylinderGeometry(0.8, 1.2, 4, 6).translate(0, 2, 0), c, 0.3)
+// CINDER's: a jagged spire of dark lava rock, broken and faceted, a chunk fallen at its foot — in the boulders' warm
+// dark brown. (One tapered prism: 'bare tapered boxes', round 8's art critic; neat grey basalt columns read as 'stacked
+// crates, a city skyline' and lost a blind A/B 0/4.)
+const spire = (): Build => () => {
+  const g = new THREE.IcosahedronGeometry(1, 1)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), k = 1 + 0.3 * Math.sin(x * 5.3 + z * 2.9 + p.getY(i) * 3.1) * Math.cos(z * 4.7 - p.getY(i) * 2.3)
+    // (Cut flat at the foot into a broad base and broken off at the top: from the sphere's poles it pinched at the ground
+    //  — 'unstable' — and came to a point that read as one more of the plain's black spikes, the blind critic.)
+    const y = Math.min(0.62 + 0.18 * Math.sin(x * 9.1 + z * 6.7), Math.max(-0.5, p.getY(i))), t = (y + 0.5) / 1.3
+    p.setXYZ(i, x * k * (1.15 - 0.55 * t) + 0.25 * t, (y + 0.5) * 3.4, z * k * (0.95 - 0.45 * t))
+  }
+  const chunk = new THREE.DodecahedronGeometry(0.7, 0).scale(1, 0.55, 0.8).translate(0.95, 0.25, 0.4)
+  return merge([col(g, [0.2, 0.15, 0.13], 0.35), col(chunk, [0.17, 0.13, 0.11], 0.3)])
+}
 // RED MESA's: a little hoodoo — stacked uneven drums of banded sandstone, narrowing to a neck under a wider cap rock, as the
 // big towers are. (A plain six-sided prism, one tan: 'identical tombstones', 'untextured prisms' — rounds 6 and 7.)
 const hoodoo = (): Build => () => {
@@ -300,14 +315,14 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'pebble', build: sculpted(pebble([0.26, 0.19, 0.16]), 'pebble_a', stoneCol([0.26, 0.19, 0.16])), cell: 4, grid: 66, density: 0.5, scale: [0.5, 1.4], debris: true },
     { name: 'ash', build: () => col(new THREE.ConeGeometry(0.9, 0.36, 9, 1, true).translate(0, 0.16, 0), [0.24, 0.215, 0.2], 0.25), cell: 13, grid: 56, density: 0.4, scale: [0.6, 1.3] },
     { name: 'ember', build: ember(), cell: 7, grid: 60, density: 0.2, scale: [0.35, 0.9], glow: true, debris: true },
-    { name: 'pillar', build: pillar([0.14, 0.11, 0.1]), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30 },
+    { name: 'pillar', build: spire(), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30, tilt: 0.1 },
     { name: 'spatter', build: ember(), cell: 6, grid: 90, density: 0.25, scale: [0.6, 1.6], glow: true, where: 'river', debris: true },
     { name: 'charred', build: sculpted(charred(), 'charred_a', { ao: 0.3, warm: false }), cell: 12, grid: 60, density: 0.5, scale: [1.0, 2.0], tilt: 0.15 },
     { name: 'vent', build: sculpted(vent(), 'vent_a', SCRUB_COL), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], near: 14 },
     { name: 'ventglow', build: ventGlow(), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], glow: true, near: 14 },
     FLAGS,
     { name: 'heap', build: sculpted(cinderHeap(), 'heap_a', { ao: 0.3, jitter: 0.25 }), cell: 24, grid: 28, density: 0.5, scale: [3.0, 6.0], near: 18 },
-    { name: 'tallpillar', build: pillar([0.14, 0.11, 0.1]), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.6], far: true },
+    { name: 'tallpillar', build: spire(), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.6], far: true, tilt: 0.06 },
     // Contrast for a dark world (its props were black on black: 0.7-1.4% of the screen at speed):
     // (Amber, darker: the bright ochre, lifted and tone-mapped, read as lime-olive discs — 'lily pads', the art critics,
     //  rounds 3 and 4.)
