@@ -1841,6 +1841,23 @@ export class Course {
     // (Polar night: no warm desert bounce for metal to mirror — it went pure black. Painted, sky-lit.)
     if (BIOME !== 'desert') { dark.color.set(0x9aa6be); dark.metalness = 0; dark.roughness = 0.55; dark.emissive.set(0x23324c) }
     patchStandard(dark)
+    // Panels: a seam every 9 m up the towers and each course of panels its own shade — 'every post still an untextured
+    // box', the blind critic. Faded where the seams would alias. Its own program key: the other patched things keep theirs.
+    {
+      const obc = dark.onBeforeCompile.bind(dark), key = dark.customProgramCacheKey.bind(dark)
+      dark.customProgramCacheKey = () => key() + '-gate'
+      dark.onBeforeCompile = (sh, r) => {
+        obc(sh, r)
+        sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float gy = vFogW.y / 9.0, gb = floor(gy);
+          float gAA = 1.0 - smoothstep(0.12, 0.35, fwidth(gy));
+          float gs = smoothstep(0.43, 0.5, abs(fract(gy) - 0.5));
+          float gt = fract(sin(gb * 91.7 + 13.1) * 43758.5453);
+          diffuseColor.rgb *= mix(1.0, (1.0 - 0.32 * gs) * (0.93 + 0.14 * gt), gAA);
+        }`)
+      }
+    }
     // Square towers (faces along the track), a lit strip pair on each inner face.
     // (A plinth and a step at the foot, a cap and a crown over the beam: bare 11 m boxes read as 'grey sticks with no base,
     //  caps or lamps — unfinished', the blind critics, rounds 15 and 16. The strips on the inner faces (13–135 m) clear both.)
