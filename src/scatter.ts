@@ -21,6 +21,8 @@ type Build = (() => THREE.BufferGeometry) & { low?: () => THREE.BufferGeometry; 
 const sculpted = (b: Build, name: string, o?: Parameters<typeof scatterGeometry>[1], low?: string): Build => Object.assign(b, { env: () => scatterGeometry(name, o), envLow: low ? () => scatterGeometry(low, o) : undefined })
 interface Kind { name: string; build: Build; cell: number; grid: number; density: number; scale: [number, number]; glow?: boolean; tilt?: number; seed: number; where?: 'land' | 'river'; near?: number; far?: boolean; debris?: boolean }
 
+/** The scatter's clock (s), for the few kinds that move (the flags' pennants): Scatter.update sets it. */
+const SCATTER_T = { value: 0 }
 const col = (g: THREE.BufferGeometry, c: [number, number, number], vary = 0): THREE.BufferGeometry => {
   const n = g.attributes.position.count, a = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) { const k = 1 - vary * ((i * 7919) % 13) / 13; a[i * 3] = c[0] * k; a[i * 3 + 1] = c[1] * k; a[i * 3 + 2] = c[2] * k }
@@ -502,6 +504,7 @@ export class Scatter {
       s.uniforms.uNearR = this.nearR
       s.uniforms.tTrack = this.track.tTrack; s.uniforms.uTrackBox = this.track.uTrackBox; s.uniforms.uTrackOn = this.track.uTrackOn; s.uniforms.uNearAdd = this.nearAdd
       s.uniforms.uScatOn = this.on
+      s.uniforms.uScatT = SCATTER_T
       s.uniforms.uPhClr = { value: PHOTO_CLEAR.seg }; s.uniforms.uPhClrR = { value: PHOTO_CLEAR.r }
       Object.assign(s.uniforms, kU)
       Object.assign(s.uniforms, MOUND_U)
@@ -509,6 +512,8 @@ export class Scatter {
       if (SOFT.has(k.name)) Object.assign(s.uniforms, WAKE_U)
       /** POLAR SHELF's drifts: laid by one wind (long, low, all one way). */
       const WIND_K = BIOME === 'ice' && k.name === 'drift'
+      /** Flags flutter (a ripple running out along the pennant). */
+      const FLAG_K = k.name === 'flag'
       const head = `${TERRAIN_GLSL}
 varying float vFootH;
 varying float vFootB;
@@ -527,6 +532,7 @@ uniform vec4 uTrackBox;
 uniform float uTrackOn;
 uniform float uNearAdd;
 uniform vec4 uK1, uK2, uK3, uK4;
+uniform float uScatT;
 uniform vec2 uScatG;
 uniform vec4 uCrater;
 ${this.tex ? 'uniform highp sampler2D tScatP;' : ''}
@@ -661,7 +667,9 @@ float scClear(vec2 p) {
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${this.tex ? placeTex : place}${WIND_K ? '\nscA = 0.6 + (scA / 6.2832 - 0.5) * 0.7; objectNormal = normalize(objectNormal * vec3(1.0 / 2.2, 1.0 / 0.6, 1.0));' : ''}\n{ float ca = cos(scA), sa = sin(scA); objectNormal.xz = mat2(ca, -sa, sa, ca) * objectNormal.xz; }`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
-          float ca = cos(scA), sa = sin(scA);${WIND_K ? `
+          float ca = cos(scA), sa = sin(scA);${FLAG_K ? `
+          // (The pennant rippling in the wind — cloth that moves, its wave running out to the tip, each its own phase.)
+          if (transformed.x > 0.02 && transformed.y > 3.3) { float fu = transformed.x / 1.7; transformed.z += sin(uScatT * 7.5 - fu * 6.0 + scA * 3.0) * 0.16 * fu; transformed.y += sin(uScatT * 5.1 - fu * 4.0 + scA * 2.0) * 0.05 * fu; }` : ''}${WIND_K ? `
           // (Wind-laid: long and low, all along one wind — round, at any angle, they read as 'cauliflower popcorn', the blind
           //  critic, POLAR SHELF.)
           // (Each its own length and width — the blind critic: 'perfectly parallel, all one width: planks, surfboards'.)
@@ -720,7 +728,7 @@ float scClear(vec2 p) {
       }
     }
     // (The soft kinds' program has the wake in it: its own key, or a rock's program ran it and a grass's lacked it.)
-    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}${BIOME === 'ice' && k.name === 'drift' ? '-wind' : ''}`
+    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}${BIOME === 'ice' && k.name === 'drift' ? '-wind' : ''}${k.name === 'flag' ? '-flag' : ''}`
     const m = new THREE.Mesh(g, mat)
     m.name = k.name + (near ? '-near' : '')
     m.frustumCulled = false
@@ -886,6 +894,7 @@ float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
   rangeK = 1
   nearOn = true
   update(cam: THREE.Vector3, visible: boolean, mach = 0, fx = 0, fz = 0, cosHalf = -2): void {
+    SCATTER_T.value = performance.now() / 1000
     this.view.value.set(fx, fz, cosHalf)
     this.nearAdd.value = Math.max(0, mach - 1.5) * 4
     // The refined ring: ~70 m at rest, gone by Mach 5 (with the surface detail).
