@@ -110,6 +110,24 @@ function damagePatch(m: THREE.Material, u: DmgU): void {
   }
 }
 
+/** Carbon fibre: a twill check of ~5 cm tows in the ship's own space (vDmgP: after damagePatch), each square's tows
+ *  running its own way, a sheen across them; faded out where it would shimmer. */
+function carbonPatch(m: THREE.Material): void {
+  const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => 'cf-' + prevKey()
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    {
+      vec3 cg = vDmgP / 0.05;
+      float ck = mod(floor(cg.x) + floor(cg.y) + floor(cg.z), 2.0);
+      float tow = 0.5 + 0.5 * sin((ck > 0.5 ? cg.x + cg.y : cg.z - cg.y) * 12.566);
+      float wv = mix(0.72, 1.26, ck) * (0.88 + 0.12 * tow);
+      diffuseColor.rgb *= mix(1.0, wv, 1.0 - smoothstep(0.25, 0.7, length(fwidth(cg))));
+    }`)
+  }
+}
+
 /** The unlit parts (lights, hot metal, neon): the gone regions only. */
 function gonePatch(m: THREE.Material, u: DmgU): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
@@ -593,7 +611,12 @@ export class Craft {
       // (Shell surfaces double-sided: an open loft end can never show as a see-through hole.)
       paint: new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, color: paint.body, roughness: 0.16, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMap: env, envMapIntensity: 1.7 }),
       trim: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: paint.trim, roughness: 0.2, metalness: 0.45, emissive: paint.trim, emissiveIntensity: 0.18, envMap: env, envMapIntensity: 1.5 }),
-      carbon: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x15171b, roughness: 0.3, metalness: 0.75, envMap: env, envMapIntensity: 1.3 }),
+      // (Lifted from 0x15171b, with a weave (carbonPatch): near-black mirror metal, it took a dark sky at dusk and in space
+      //  and read side-on as 'a flat black square — a hole, a missing texture', the critics of rounds 14 and 15; the user
+      //  picked a lighter carbon with a weave, 2026-12-28.)
+      // (Lacquered weave, not metal: at 0.75 metalness it was all mirror — the lighter colour and the weave never showed.)
+      // (0x4e535c: hex is sRGB — 0x262a31 came to 0.02 linear, still black.)
+      carbon: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x4e535c, roughness: 0.34, metalness: 0.25, envMap: env, envMapIntensity: 1.3 }),
       metal: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x9aa0a8, roughness: 0.12, metalness: 1, envMap: env, envMapIntensity: 1.5 }),
       // (Tinted and see-through: the pilot shows inside.)
       // (Smoked: a pale see-through canopy read as clear plastic on the white ships.)
@@ -607,6 +630,7 @@ export class Craft {
     liveryPatch(mats.paint as THREE.MeshPhysicalMaterial, this.livU)
     for (const m of Object.values(mats)) damagePatch(m, this.dmgU)
     for (const m of Object.values(mats)) engPatch(m, this.engU)
+    carbonPatch(mats.carbon)
     this.charMats = [mats.paint, mats.trim, mats.metal].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
