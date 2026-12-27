@@ -156,6 +156,23 @@ const spike = (): Build => () => {
 const iceBlock = (): Build => () => col(new THREE.DodecahedronGeometry(1, 0).scale(0.9, 0.7, 0.75).translate(0, 0.4, 0), [0.62, 0.78, 0.94], 0.35)
 const boulder = (): Build => () => col(new THREE.IcosahedronGeometry(1, 0).scale(0.8, 0.55, 0.7).translate(0, 0.3, 0), [0.2, 0.21, 0.24], 0.35)
 const pillar = (c: [number, number, number]): Build => () => col(new THREE.CylinderGeometry(0.8, 1.2, 4, 6).translate(0, 2, 0), c, 0.3)
+// RED MESA's: a little hoodoo — stacked uneven drums of banded sandstone, narrowing to a neck under a wider cap rock, as the
+// big towers are. (A plain six-sided prism, one tan: 'identical tombstones', 'untextured prisms' — rounds 6 and 7.)
+const hoodoo = (): Build => () => {
+  const drum = (r0: number, r1: number, h: number, y: number, ox: number, oz: number, ph: number, c: [number, number, number]): THREE.BufferGeometry => {
+    const g = new THREE.CylinderGeometry(r1, r0, h, 7, 1).translate(ox, y + h / 2, oz)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i) - ox, z = p.getZ(i) - oz, a = Math.atan2(z, x), k = 1 + 0.16 * Math.sin(a * 3 + ph) + 0.08 * Math.sin(a * 5 - ph); p.setX(i, ox + x * k); p.setZ(i, oz + z * k) }
+    return col(g, c, 0.2)
+  }
+  // (The towers' own reds and maroon with a paler band — in cream and beige they came out pale against the sand; the
+  //  stack stepping off its axis, and the cap seated on a neck that flares into it — a disc set on top read as a lid: the
+  //  blind critic.)
+  const A: [number, number, number] = [0.6, 0.25, 0.13], B: [number, number, number] = [0.4, 0.15, 0.09], P: [number, number, number] = [0.78, 0.46, 0.27]
+  const cap = col(new THREE.DodecahedronGeometry(1, 0).scale(0.92, 0.46, 0.8).translate(0.3, 4.3, 0.12), [0.34, 0.13, 0.08], 0.25)
+  return merge([drum(1.3, 1.02, 1.25, 0, 0, 0, 0.3, A), drum(1.02, 0.86, 0.45, 1.25, 0.07, 0.03, 1.4, P), drum(0.86, 0.66, 1.25, 1.7, 0.15, 0.06, 2.2, B),
+    drum(0.66, 0.56, 0.4, 2.95, 0.22, 0.08, 3.0, P), drum(0.56, 0.7, 0.75, 3.35, 0.28, 0.11, 4.1, A), cap])
+}
 // A cinder heap: a lumpy, slumped mound of clinker (a plain cone read as an untextured pyramid).
 const cinderHeap = (): Build => () => {
   const g = new THREE.IcosahedronGeometry(1, 1)
@@ -249,11 +266,11 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'scrub', build: sculpted(dryBush(), 'scrub_a', SCRUB_COL), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.0], tilt: 0.1 },
     { name: 'bigscrub', build: sculpted(dryBush(), 'scrub_b', SCRUB_COL), cell: 11, grid: 64, density: 0.55, scale: [1.8, 3.2], tilt: 0.12 },
     { name: 'tumble', build: sculpted(tumbleweed(), 'tumble', SCRUB_COL), cell: 24, grid: 30, density: 0.4, scale: [0.9, 1.8] },
-    { name: 'pillar', build: pillar([0.62, 0.34, 0.2]), cell: 34, grid: 22, density: 0.35, scale: [0.6, 1.4], near: 30 },
+    { name: 'pillar', build: hoodoo(), cell: 34, grid: 22, density: 0.35, scale: [0.6, 1.4], near: 30, tilt: 0.14 },
     FLAGS,
     // Big fly-through scrub in the 30-300 m band (what fills the frame at speed is what passes there).
     { name: 'giantscrub', build: sculpted(dryBush(), 'scrub_c', SCRUB_COL), cell: 26, grid: 26, density: 0.45, scale: [4.0, 6.5], tilt: 0.12, near: 18 },
-    { name: 'tallpillar', build: pillar([0.62, 0.34, 0.2]), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true },
+    { name: 'tallpillar', build: hoodoo(), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true, tilt: 0.08 },
   ]),
   ice: SEEDED([
     // (Half: on the worn band's darker blue, white chips read as confetti — the world critic.)
