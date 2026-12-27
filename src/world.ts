@@ -1766,7 +1766,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
           #elif defined(BIOME_FOREST)
           alb = mix(alb, vec3(0.2, 0.11, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
-          #ifndef BALLOONS
+          // (Not MONSOON's mud — BIOME_FOREST includes the jungle, and there they lost blind 1-2: 'sundial spokes drawn on the
+          //  ground' across MISTRIVER's open mud.)
+          #if !defined(BALLOONS) && !defined(BIOME_JUNGLE)
           // (Ruts: laneRuts. Not on LOW — uDetail 0: a weak GPU at 0.75 resolution can't show them, and pays nothing.)
           if (uDetail > 0.25) alb *= laneRuts(p, tuv, pack, length(vW - cameraPosition));
           #endif
