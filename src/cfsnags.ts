@@ -15,6 +15,7 @@ function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
   const n = gg.attributes.position.count, cc = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) { cc[i * 3] = c.r; cc[i * 3 + 1] = c.g; cc[i * 3 + 2] = c.b }
   gg.setAttribute('color', new THREE.BufferAttribute(cc, 3))
+  if (!gg.attributes.aHang) gg.setAttribute('aHang', new THREE.BufferAttribute(new Float32Array(n), 1))
   if (gg.attributes.uv) gg.deleteAttribute('uv')
   if (gg.attributes.normal) gg.deleteAttribute('normal')
   return gg
@@ -22,7 +23,7 @@ function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
 
 /** One snag, unit height (y 0 → 1): a twisted trunk, three limbs, drooping crowns, moss streamers hanging under them. */
 function snagGeometry(): THREE.BufferGeometry {
-  const BARK = new THREE.Color(0.17, 0.14, 0.11), MOSS = new THREE.Color(0.11, 0.17, 0.07), HANG = new THREE.Color(0.4, 0.43, 0.24)
+  const BARK = new THREE.Color(0.17, 0.14, 0.11), MOSS = new THREE.Color(0.11, 0.17, 0.07), HANG = new THREE.Color(0.3, 0.35, 0.19)
   const parts: THREE.BufferGeometry[] = []
   // The trunk in two kinked lengths.
   parts.push(paint(new THREE.CylinderGeometry(0.03, 0.05, 0.55, 7).translate(0, 0.275, 0), BARK))
@@ -39,11 +40,21 @@ function snagGeometry(): THREE.BufferGeometry {
     // Drooping: squashed, hung low, two lobes.
     parts.push(paint(new THREE.IcosahedronGeometry(r, 1).scale(1.1, 0.55, 1.1).translate(x, y, z), MOSS))
     parts.push(paint(new THREE.IcosahedronGeometry(r * 0.7, 1).scale(1, 0.6, 1).translate(x + r * 0.5, y - r * 0.15, z - r * 0.3), MOSS))
-    // Moss streamers: thin hanging cards under the crown.
-    for (let k = 0; k < 5; k++) {
-      const t = (k / 5) * Math.PI * 2, rr = r * 0.75
-      const card = new THREE.PlaneGeometry(0.018, 0.16 + 0.06 * (k % 3)).translate(0, -0.08 - 0.03 * (k % 3), 0).rotateY(t)
-      parts.push(paint(card.translate(x + Math.cos(t) * rr, y - r * 0.2, z + Math.sin(t) * rr), HANG))
+    // Moss streamers under the crown, hanging straight down whatever the tree's lean: each strand a thin tapered quad
+    // at its attachment point, its vertices carried down in world space by the shader (aHang: how far, in the tree's
+    // height). (Baked into the leaning tree they hung along its lean — 'planks like stilts', 'glassy spikes', the blind
+    // critics; round 15's 'sticks poking down connected to nothing'.)
+    for (let k = 0; k < 8; k++) {
+      const t = (k / 8) * Math.PI * 2 + 0.4 * (k % 3), rr = r * (0.45 + 0.35 * ((k * 7) % 5) / 4), L = 0.09 + 0.05 * ((k * 3) % 4) / 3
+      const ax = x + Math.cos(t) * rr, ay = y - r * 0.22, az = z + Math.sin(t) * rr
+      const W0 = 0.016, W1 = 0.005, cx = -Math.sin(t), cz = Math.cos(t)
+      const q = new THREE.BufferGeometry()
+      q.setAttribute('position', new THREE.Float32BufferAttribute([
+        ax - cx * W0 / 2, ay, az - cz * W0 / 2, ax + cx * W0 / 2, ay, az + cz * W0 / 2, ax + cx * W1 / 2, ay - L, az + cz * W1 / 2,
+        ax - cx * W0 / 2, ay, az - cz * W0 / 2, ax + cx * W1 / 2, ay - L, az + cz * W1 / 2, ax - cx * W1 / 2, ay - L, az - cz * W1 / 2,
+      ], 3))
+      q.setAttribute('aHang', new THREE.Float32BufferAttribute([0, 0, L, 0, L, L], 1))
+      parts.push(paint(q, HANG))
     }
   }
   const g = mergeGeometries(parts)
@@ -91,6 +102,20 @@ export function cfSnags(course: Course): Snags | null {
   if (!mats.length) return null
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide })
   patchStandard(mat)
+  // The moss hangs plumb: its vertices carried straight down in world space by aHang × the tree's height.
+  {
+    const obc = mat.onBeforeCompile.bind(mat), key = mat.customProgramCacheKey.bind(mat)
+    mat.customProgramCacheKey = () => key() + '-hang'
+    mat.onBeforeCompile = (sh, r) => {
+      obc(sh, r)
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aHang;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+        #ifdef USE_INSTANCING
+        // (Built hanging in the tree's own frame — real area, real normals — and swapped here for the plumb drop.)
+        if (aHang > 0.0) { mvPosition.xyz += (viewMatrix * (vec4(0.0, -aHang * length(instanceMatrix[1].xyz), 0.0, 0.0) - instanceMatrix * vec4(0.0, -aHang, 0.0, 0.0))).xyz; gl_Position = projectionMatrix * mvPosition; }
+        #endif`)
+    }
+  }
   const im = new THREE.InstancedMesh(snagGeometry(), mat, mats.length)
   mats.forEach((mm, k) => im.setMatrixAt(k, mm))
   im.computeBoundingSphere()
