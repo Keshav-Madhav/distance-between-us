@@ -20,6 +20,8 @@ emit('def straw(p) = p | mat("straw", color=(0.6, 0.5, 0.32))')
 emit('def blade(p) = p | mat("blade", color=(0.47, 0.52, 0.33))')
 emit('def dry(p) = p | mat("dry", color=(0.62, 0.5, 0.28))')
 emit('def stem(p) = p | mat("stem", color=(0.42, 0.42, 0.28))')
+// (The tumbleweed's tangled core: darker than any straw — pale, it read as 'a cabbage, a boulder' — the blind critic.)
+emit('def tcore(p) = p | mat("tcore", color=(0.34, 0.26, 0.15))')
 emit('')
 
 const add = (v, w) => [v[0] + w[0], v[1] + w[1], v[2] + w[2]]
@@ -88,13 +90,17 @@ function tumbleweed(name, seed, { n = 46, R = 0.58 } = {}) {
     if (!inner && (cos > 0.64 || cos < -0.17)) { i--; continue }
     const a = [p[0] * R, p[1] * R, 0.6 + p[2] * R * 0.9], b = [q[0] * R, q[1] * R, 0.6 + q[2] * R * 0.9]
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d)
-    out.push(['straw', spike(a, mul(d, 1 / L), L, 0.013 + r() * 0.008)])
+    out.push(['straw', spike(a, mul(d, 1 / L), L, 0.024 + r() * 0.012)])
   }
+  // (A tangled core, darker, and twigs twice as thick: 46 of 1.3–2 cm went under a pixel at racing distance and crawled as
+  //  'wire scribbles', 'see-through stand-ins' — rounds 6 and 7. A tumbleweed reads as a ball you can partly see into.)
+  out.push(['tcore', `sphere(${f(R * 0.5)}, segs=6, at=${P3([0.04, -0.03, 0.6])})`])
+  out.push(['tcore', `sphere(${f(R * 0.4)}, segs=6, at=${P3([-0.13, 0.1, 0.66])})`])
   emitProp(name, out)
 }
 
 tussock('scrub_a', 11, { n: 22 })
 rosette('scrub_b', 23, { n: 17 })
 whips('scrub_c', 37, { n: 14 })
-tumbleweed('tumble', 53, { n: 46 })
+tumbleweed('tumble', 53, { n: 30 })
 W.save(new URL('./desert.sculta', import.meta.url).pathname)
