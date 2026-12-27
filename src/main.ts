@@ -1442,6 +1442,8 @@ await breathe()
   const quick = await Promise.race([wearP, new Promise<null>((r) => setTimeout(() => r(null), 150))])
   if (quick) applyWear(quick)
   else void wearP.then(applyWear)
+  // The lane field (Course.laneTexture, ~10 ms): after the boot, a texture swapped in — the ground's ruts along the line.
+  setTimeout(() => { const lt = course.laneTexture(); if (lt) world.ground.tLane.value = lt }, 1200)
   bootMark('wear')
 }
 loadBar.style.width = '50%'

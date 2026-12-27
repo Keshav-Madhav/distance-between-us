@@ -670,6 +670,8 @@ export interface GroundUniforms {
   uMeanClay: { value: THREE.Vector4 }
   uMeanGravel: { value: THREE.Vector4 }
   tTrack: { value: THREE.Texture | null }
+  /** The lane field (Course.laneTexture): signed metres from the centreline, on uTrackBox's uv. */
+  tLane: { value: THREE.Texture }
   uCloudOff: { value: THREE.Vector2 }
   uCloudShadow: { value: number }
   tNoise: { value: THREE.Texture }
@@ -681,6 +683,8 @@ export interface GroundUniforms {
   uDetail: { value: number }
 }
 
+/** No lane field (before it is built, or a course without wear): 4 km from any line, so nothing draws from it. */
+const LANE_NONE = (() => { const t = new THREE.DataTexture(new Float32Array([4000]), 1, 1, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return t })()
 /** The middle ring's centre. */
 const RING2_C = { value: new THREE.Vector2() }
 /** mode: 0 the ground; 1 a far ring — the gorge's land on it averaged to its scale (sampled sharp at its 400 m
@@ -1177,6 +1181,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       // (World.applyTextures): ~7 ms of a LOW free-roam frame on a weak GPU, the same value.
       uniform vec4 uMeanSand, uMeanClay, uMeanGravel;
       uniform sampler2D tTrack;
+      uniform sampler2D tLane;
       uniform vec2 uCloudOff;
       uniform float uCloudShadow;
       ${FBMT_GLSL}
@@ -1740,6 +1745,29 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           #endif
           #elif defined(BIOME_FOREST)
           alb = mix(alb, vec3(0.2, 0.11, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
+          #ifndef BALLOONS
+          // Ruts along the line, in the lane field's across-track metres (tLane): the wear map is 13–42 m a pixel and its
+          // grooves can't draw ('a flat untextured plane under the craft', round 11). Each 2.6 m band its own groove — placed,
+          // sized and darkened by a hash, a third of them none — with a lighter lip beside it, weaving slowly, broken into
+          // lengths, gone by ~500 m and where a groove is under a pixel. (Even, same-width grooves read as 'a ploughed field'.)
+          // (Not on LOW — uDetail 0: a weak GPU at 0.75 resolution can't show them, and pays nothing.)
+          if (uDetail > 0.25) {
+            // (Interpolated here, in full float: the texture is read nearest at the four texel centres.)
+            vec2 lts = vec2(textureSize(tLane, 0)), lst = tuv * lts - 0.5, li = floor(lst), lf = lst - li;
+            float lane = mix(mix(texture2D(tLane, (li + 0.5) / lts).r, texture2D(tLane, (li + vec2(1.5, 0.5)) / lts).r, lf.x),
+                             mix(texture2D(tLane, (li + vec2(0.5, 1.5)) / lts).r, texture2D(tLane, (li + 1.5) / lts).r, lf.x), lf.y);
+            if (abs(lane) < 3000.0) {
+              float q = lane + 6.0 * (fbmT(p * 0.0025 + 1.3) - 0.5), fwl = fwidth(lane);
+              float cl = floor(q / 2.6), u = fract(q / 2.6);
+              float h1 = fract(sin(cl * 12.9898) * 43758.5453), h2 = fract(sin(cl * 78.233 + 1.7) * 43758.5453);
+              float gc = 0.3 + 0.4 * h1, gw = 0.06 + 0.1 * h2, on = step(0.3, h2);
+              float g = (1.0 - smoothstep(gw * 0.3, gw, abs(u - gc))) * on;
+              float lip = (1.0 - smoothstep(gw * 0.4, gw * 0.9, abs(u - gc - gw * 1.4))) * on;
+              float fd = smoothstep(0.33, 0.6, fbmT(p * 0.03 + 2.7)) * (1.0 - smoothstep(0.3, 0.8, fwl)) * (1.0 - smoothstep(120.0, 500.0, length(vW - cameraPosition))) * pack;
+              alb *= (1.0 - (0.22 + 0.14 * h1) * g * fd) * (1.0 + 0.16 * lip * fd);
+            }
+          }
+          #endif
           #else
           alb = mix(alb, vec3(0.16, 0.08, 0.05), smoothstep(0.45, 0.9, streak) * 0.35);
           #endif
@@ -4029,6 +4057,7 @@ export class World {
     uMeanClay: { value: new THREE.Vector4(0, 0, 0, 1) },
     uMeanGravel: { value: new THREE.Vector4(0, 0, 0, 1) },
     tTrack: { value: null },
+    tLane: { value: LANE_NONE },
     uCloudOff: { value: new THREE.Vector2() },
     uCloudShadow: { value: 1 },
     tNoise: { value: NOISE_TEX },
