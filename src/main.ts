@@ -9164,8 +9164,10 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
       const e = resetE(), u = (k + Math.random()) / ns
       e.x = tmp.x + (v.lastDust.x - tmp.x) * u + (Math.random() - 0.5) * 3; e.y = tmp.y + (v.lastDust.y - tmp.y) * u + Math.random() * 2; e.z = tmp.z + (v.lastDust.z - tmp.z) * u + (Math.random() - 0.5) * 3
       e.vx = p.vel.x * 0.5; e.vy = 10 + Math.random() * 10; e.vz = p.vel.z * 0.5
-      e.life = 1.6 + Math.random(); e.size0 = 3; e.size1 = 14 + Math.random() * 8
-      e.r = 0.05; e.g = 0.045; e.b = 0.04; e.a = 0.75; e.r1 = 2.5; e.g1 = 2.4; e.b1 = 2.3; e.drag = 1.8; e.grav = -5
+      // (Hot smoke: it rises and spreads as it ages — buoyant −14, swelling to ~2× — so the older trail overlaps into a
+      //  plume instead of lying flat in lumps along the path: round 12's critics.)
+      e.life = 1.8 + Math.random(); e.size0 = 3; e.size1 = 22 + Math.random() * 12
+      e.r = 0.05; e.g = 0.045; e.b = 0.04; e.a = 0.75; e.r1 = 2.5; e.g1 = 2.4; e.b1 = 2.3; e.drag = 1.8; e.grav = -14
       fx.smoke.emit(e)
     }
     // (Spread along the distance covered since last frame: a stream of fire, not a row of beads.)
