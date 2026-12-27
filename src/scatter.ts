@@ -126,7 +126,32 @@ const tallGrass = (c: [number, number, number]): Build => tuft(c, 1.6, 9, 0.09)
 const reeds = (c: [number, number, number]): Build => tuft(c, 3.2, 11, 0.06)
 // (Shorter than they were — 6 m spikes and 7 m pillars beside the track looked dangerous and walled off
 // the view; the tall ones are their own far-only kinds.)
-const spike = (): Build => () => col(new THREE.ConeGeometry(0.75, 3.5, 5).translate(0, 1.75, 0), [0.62, 0.82, 1.0], 0.3)
+// An ice shard: a main blade and two shorter ones leaning out from its foot, faceted and uneven, deep blue at the foot
+// going pale to the tips. (One plain five-sided cone, one flat colour: 'white cone shards — placeholders', round 8's
+// blind critic.)
+const spike = (): Build => () => {
+  const blade = (r: number, h: number, lean: number, yaw: number, ox: number, oz: number, ph: number): THREE.BufferGeometry => {
+    const g = new THREE.CylinderGeometry(0, r, h, 5, 2).translate(0, h / 2, 0)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x)
+      const k = 1 + 0.28 * Math.sin(a * 2 + ph) + 0.12 * Math.sin(a * 3 - ph * 1.7)
+      p.setXYZ(i, x * k + lean * y, y, z * k * 0.72)
+    }
+    g.rotateY(yaw).translate(ox, 0, oz)
+    const c = new Float32Array(p.count * 3)
+    for (let i = 0; i < p.count; i++) {
+      const t = Math.min(1, Math.max(0, p.getY(i) / h)), f = 0.92 + 0.08 * ((i * 7919) % 13) / 13
+      c[i * 3] = (0.34 + 0.52 * t) * f; c[i * 3 + 1] = (0.58 + 0.36 * t) * f; c[i * 3 + 2] = (0.9 + 0.1 * t) * f
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3))
+    return g
+  }
+  // (The side blades out to one side, and a broken slab at the foot it stands in: splayed evenly round it the blades read
+  //  as a crown — 'geode crystals' — and with nothing at its foot it floated, the blind critic.)
+  const foot = col(new THREE.DodecahedronGeometry(1, 0).scale(1.0, 0.22, 0.75).translate(0.1, 0.05, 0.12), [0.5, 0.68, 0.92], 0.25)
+  return merge([blade(0.75, 3.5, 0.1, 0, 0, 0, 0.4), blade(0.46, 2.2, -0.42, 1.1, 0.42, 0.3, 1.9), blade(0.34, 1.5, -0.5, 1.9, 0.2, 0.5, 3.1), foot])
+}
 // A mountain's: blocks of ice fallen from the seracs, granite boulders down from the walls.
 const iceBlock = (): Build => () => col(new THREE.DodecahedronGeometry(1, 0).scale(0.9, 0.7, 0.75).translate(0, 0.4, 0), [0.62, 0.78, 0.94], 0.35)
 const boulder = (): Build => () => col(new THREE.IcosahedronGeometry(1, 0).scale(0.8, 0.55, 0.7).translate(0, 0.3, 0), [0.2, 0.21, 0.24], 0.35)
