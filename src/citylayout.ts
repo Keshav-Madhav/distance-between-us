@@ -353,6 +353,10 @@ function makeBlock(i: number, j: number): Block {
     const per = (k: number) => Math.round(((2 * half) / 100) * k * (0.5 + r()))
     const sty = () => { const u = r(); return OLD ? (u < 0.4 ? 0 : 1) : u < 0.58 ? 0 : u < 0.86 ? 1 : 2 }
     const col = () => (OLD ? [0, 3, 5, 7, 8][Math.floor(r() * 5)] : Math.floor(r() * 9))
+    // (No word twice on one face — the next unused one instead, with no extra draws, so nothing else moves: two
+    //  '24時間営業' stacked one over the other, round 14's art critic.)
+    const wu: number[] = []
+    const word = (c: number, base: number, n: number) => { for (let k = 0; k < n && wu.includes(c); k++) c = base + ((c - base + 1) % n); wu.push(c); return c }
     const nb = per(ave ? 1.1 : 0.55)
     for (let q = 0; q < nb; q++) {
       const w = (OLD ? 16 : 22) + r() * (OLD ? 14 : 34), a = (r() * 2 - 1) * (half - 20)
@@ -363,7 +367,7 @@ function makeBlock(i: number, j: number): Block {
         // (Not over the roof — or the old fronts' eaves: a fifth of the columns ran up past them.)
         if (y + hh > h - (OLD ? 24 : 8)) break
         // (From 5 m off the face: the wall signs lie at 4–5 m, and blades started inside them.)
-        sg.push(fx + nx * (w / 2 + 6) + tx * a, y + hh / 2, fz + nz * (w / 2 + 6) + tz * a, w, hh, nx, nz, Math.floor(r() * 16), sty(), r(), col(), 1)
+        sg.push(fx + nx * (w / 2 + 6) + tx * a, y + hh / 2, fz + nz * (w / 2 + 6) + tz * a, w, hh, nx, nz, word(Math.floor(r() * 16), 0, 16), sty(), r(), col(), 1)
         y += hh + 8 + r() * 30
       }
     }
@@ -381,7 +385,7 @@ function makeBlock(i: number, j: number): Block {
       if (hit) continue
       used.push(a, y, w, hh)
       const off = 4 + used.length * 0.06
-      sg.push(fx + nx * off + tx * a, y, fz + nz * off + tz * a, w, hh, tx, tz, vert ? Math.floor(r() * 16) : 16 + Math.floor(r() * 8), sty(), r(), col(), 0)
+      sg.push(fx + nx * off + tx * a, y, fz + nz * off + tz * a, w, hh, tx, tz, vert ? word(Math.floor(r() * 16), 0, 16) : word(16 + Math.floor(r() * 8), 16, 8), sty(), r(), col(), 0)
     }
   }
   // Over the line on this block's low side (line i or j, so each stretch is done once): the old town's lantern strings
@@ -514,7 +518,11 @@ function makeBlock(i: number, j: number): Block {
         // (Facing along the line: its width across it.)
         const c = Math.cos(p.yaw), s = Math.sin(p.yaw)
         const rx = along === 'u' ? c : s, rz = along === 'u' ? -s : c
-        holo.push(p.x, 260 + r() * 900 + hh / 2, p.z, w, hh, rx, rz, vert ? Math.floor(r() * 16) : 16 + Math.floor(r() * 8), 0, r(), Math.floor(r() * 3), 1)
+        // (Its word from its place along the avenue — 300 m steps, three words on each — not drawn per block: with eight
+        //  words, neighbours a block apart matched one time in eight, and seen down the avenue the two hung one over the
+        //  other, '24時間営業' twice, round 14's art critic. The old draw is still taken, so nothing else moves.)
+        const hw = Math.floor(b / 300) * 3 + Math.round((along === 'u' ? u0 : v0) / 1000) * 5
+        holo.push(p.x, 260 + r() * 900 + hh / 2, p.z, w, hh, rx, rz, (r(), vert ? mod(hw, 16) : 16 + mod(hw, 8)), 0, r(), Math.floor(r() * 3), 1)
       }
     }
   }
