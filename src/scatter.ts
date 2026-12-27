@@ -124,7 +124,19 @@ const vent = (): Build => () => merge([
   // A low crusted ring round a glowing mouth (the glow is a separate, emissive kind).
   col(new THREE.TorusGeometry(0.9, 0.32, 5, 12).rotateX(Math.PI / 2).scale(1, 0.6, 1).translate(0, 0.08, 0), [0.12, 0.1, 0.1], 0.3),
 ])
-const ventGlow = (): Build => () => col(new THREE.CircleGeometry(0.7, 12).rotateX(-Math.PI / 2).translate(0, 0.12, 0), [3.2, 1.1, 0.25])
+/** A vent's glow: a ragged pool, not a disc — a cooler, wider red-orange round a smaller white-hot core, both edges warped.
+ *  (One even 12-sided disc read as 'glowing yellow ellipses with black rims laid flat', round 15's art critic.) */
+const ventGlow = (): Build => () => {
+  const blob = (r: number, n: number, c: [number, number, number], ph: number, y: number) => {
+    const g = new THREE.CircleGeometry(r, n), P = g.attributes.position
+    for (let i = 1; i < P.count; i++) {
+      const a = Math.atan2(P.getY(i), P.getX(i)), k = 1 + 0.24 * Math.sin(a * 3 + ph) + 0.12 * Math.sin(a * 5 + ph * 2.3) + 0.06 * Math.sin(a * 9 + ph * 0.7)
+      P.setXY(i, P.getX(i) * k, P.getY(i) * k)
+    }
+    return col(g.rotateX(-Math.PI / 2).translate(0, y, 0), c)
+  }
+  return merge([blob(0.78, 18, [1.5, 0.32, 0.07], 1.3, 0.12), blob(0.4, 14, [3.4, 1.35, 0.32], 4.1, 0.125)])
+}
 /** An ember / spatter: an irregular splash, not a coin — a hot yellow core, two cooler red lobes off to the sides, a dark
  *  crust rim under it. (One flattened shape in one bright orange read as 'flat gold discs, like coins' — round 13.) */
 const ember = (): Build => () => merge([
