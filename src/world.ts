@@ -1854,9 +1854,17 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           float zone = smoothstep(${(CR.sectors[0][0] - 600).toFixed(1)}, ${CR.sectors[0][0].toFixed(1)}, crP.y) * (1.0 - smoothstep(${(CR.sectors[CR.sectors.length - 1][0] + CR.len).toFixed(1)}, ${(CR.sectors[CR.sectors.length - 1][0] + CR.len + 600).toFixed(1)}, crP.y));
           float steep = max(max(smoothstep(0.9, 0.7, gn.y), smoothstep(0.2, 0.6, crW) * smoothstep(0.97, 0.85, gn.y)), smoothstep(0.3, 0.6, crL.w)) * zone;
           if (steep > 0.01) {
-            float fa = alongFace(crP, gn);
             float wyb = vH + 9.0 * fbmT(crP * 0.0025) + 30.0 * faceFbm(crP, gn, 0.0008, 1.0, vec2(0.0));
-            vec3 rk = texture2D(tRock, vec2(fa / 140.0, wyb / 220.0)).rgb;
+            // (Samples blended per plane — two upright, one from above for the gentle banks — not one sample at a
+            //  coordinate blended between face directions: where a fin turned, alongFace's mixed coordinate smeared the
+            //  rock into swirls, and on the banks its rows ran out sideways — 'stretched and smeared down the faces, like
+            //  melting wax', the art critic, rounds 13 and 14.)
+            // (Switched, not weighted by the normal's own components: the land's noisy normals turned the cross plane on in
+            //  patches, its coordinate standing still along the fin — streaks down every bank. The fins run along the line;
+            //  only a face clearly turned across takes the other plane.)
+            float wzR = smoothstep(0.62, 0.82, abs(gn.z) / (abs(gn.x) + abs(gn.z) + 1e-4)), wyT = smoothstep(0.8, 0.95, gn.y);
+            vec3 rk = mix(texture2D(tRock, vec2(crP.y / 140.0, wyb / 220.0)).rgb, texture2D(tRock, vec2(crP.x / 140.0, wyb / 220.0)).rgb, wzR);
+            if (wyT > 0.0) rk = mix(rk, texture2D(tRock, mat2(0.8, -0.6, 0.6, 0.8) * crP / 90.0).rgb, wyT);
             float band = fract(wyb / (70.0 + 40.0 * fbmT(crP * 0.0004)));
             rk *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
             rk = mix(vec3(dot(rk, vec3(0.333))), rk, 0.6) * vec3(1.05, 0.86, 0.72) * mix(vec3(1.0), vec3(1.05, 0.92, 0.85), smoothstep(0.3, 0.7, fbmT(crP * 0.0006 + 4.0))) * 0.9;
