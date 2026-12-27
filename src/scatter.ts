@@ -274,7 +274,34 @@ const crack = (): Build => () => {
   return merge([g])
 }
 const shard = (c: [number, number, number]): Build => () => col(new THREE.ConeGeometry(0.22, 0.9, 4).translate(0, 0.4, 0), c, 0.2)
-const lilies = (): Build => () => col(new THREE.CircleGeometry(0.7, 7).rotateX(-Math.PI / 2).translate(0, 0.05, 0), [0.25, 0.5, 0.2], 0.3)
+/** Lily pads: a clump of two or three round pads, each with its notch (a V to the centre), a slightly uneven edge, the rim
+ *  turned up a touch, lighter green at the middle and darker at the rim. (One seven-sided disc read as 'hard-edged
+ *  hexagons' — round 11's art critic.) Held 13 cm over the ground's height: the water's mesh runs a few cm over the exact
+ *  height between its vertices, and lower a pad's middle sank under it, leaving its rim 'a hollow open ring'. */
+const lilies = (): Build => () => {
+  const pos: number[] = [], cl: number[] = []
+  const pad = (cx: number, cz: number, r: number, rot: number, tone: number): void => {
+    const N = 22, notch = 0.62, mid = [0.3 * tone, 0.6 * tone, 0.22 * tone], rim = [0.16 * tone, 0.36 * tone, 0.12 * tone]
+    const at = (i: number): [number, number, number] => {
+      const a = rot + notch / 2 + (i / N) * (Math.PI * 2 - notch)
+      const rr = r * (1 + 0.05 * Math.sin(a * 5 + rot * 3) + 0.03 * Math.sin(a * 11 + cx))
+      return [cx + Math.cos(a) * rr, 0.13 + 0.01, cz + Math.sin(a) * rr]
+    }
+    for (let i = 0; i < N; i++) {
+      const p0 = at(i), p1 = at(i + 1)
+      pos.push(cx, 0.13, cz, ...p1, ...p0)
+      cl.push(...mid, ...rim, ...rim)
+    }
+  }
+  pad(0, 0, 0.7, 0.4, 1)
+  pad(0.95, 0.35, 0.42, 2.3, 0.92)
+  pad(-0.55, 0.85, 0.33, 4.1, 1.06)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3))
+  g.computeVertexNormals()
+  return g
+}
 
 /** The Sculta stones' colouring (pebble, rock, boulder): the old shape's colour, darker toward the ground, each facet its own
  *  shade. */
