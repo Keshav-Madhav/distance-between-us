@@ -2264,7 +2264,7 @@ interface RepFlight { t: number; dur: number; pos: THREE.Vector3; rootQ: THREE.Q
 const FIELD_EXTRA = 64
 const trails = new Trails(race.racers.length + 5 + FIELD_EXTRA)
 scene.add(trails.group)
-interface Visual { /** Seconds a ground wreck has lain at rest (its hull eases flat). */ restT?: number; plasma?: ReturnType<typeof makePlasma>; trailBase?: THREE.Color[]; heat?: number; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight; sus: { y: number; vy: number; p: number; vp: number; lvy: number; lsp: number; air: boolean } }
+interface Visual { plasma?: ReturnType<typeof makePlasma>; trailBase?: THREE.Color[]; heat?: number; craft: Craft; trail: Trail[]; vapour: Trail[]; lastDust: THREE.Vector3; heading: number; wasDead: boolean; wasHidden: boolean; wasCrashing?: boolean; casting?: boolean; wasWreck?: boolean; rep?: RepFlight; sus: { y: number; vy: number; p: number; vp: number; lvy: number; lsp: number; air: boolean } }
 const visuals = new Map<Player, Visual>()
 bootMark('race')
 // Ship geometry from a worker: the page keeps drawing while six models build.
@@ -8801,14 +8801,7 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   if (isMe) craft.setFrost(mode === 'hunt' || (mode === 'free' && freeAir) ? flight.ice : 0)
   // (At rest a wreck keeps the attitude its tumble ended in — it sat back up level, hovering, its engines lit.)
   if (wreck && afl) craft.body.rotation.set(time * 2.3 + p.pos.x * 1e-3, time * 1.1, time * 3.4) // (an ORBIT wreck tumbles on along its path)
-  else if (wreck) {
-    // (Lying where it ended, it settles flat — on its belly or its back — over ~0.6 s: a crash that ran out of time with the
-    //  hull rolled 90° left a slab standing on edge, 'pivoting like paper', round 12's physics critic.)
-    // (Only once it is at rest — while it tumbles (crashing is part of `wreck`) the clock holds at 0, so each crash starts afresh.)
-    v.restT = p.crashing ? 0 : (v.restT ?? 0) + dt
-    const k = THREE.MathUtils.smoothstep(v.restT, 0, 0.6), zf = Math.round(p.crashRot.z / Math.PI) * Math.PI
-    craft.body.rotation.set(p.crashRot.x * (1 - k), p.crashRot.y, p.crashRot.z + (zf - p.crashRot.z) * k)
-  }
+  else if (wreck) craft.body.rotation.set(p.crashRot.x, p.crashRot.y, p.crashRot.z)
   else craft.body.rotation.set(THREE.MathUtils.lerp(p.prevPitch, p.pitch, alpha) + wob * 0.6, 0, -THREE.MathUtils.lerp(p.prevBank, p.bank, alpha) + roll + wob)
   // Suspension, as seen (the user's list: "spring-damper suspension"; the physics critic: a constant ride height, no squat):
   // the hull on a spring under the hover — it dips and settles on a landing, gives over the ground's bumps, squats nose-up
