@@ -51,7 +51,7 @@ const cyl = (r0: number, r1: number, h: number, n = 7) => new THREE.CylinderGeom
 function seg(M: Mesh, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, mask: number): void {
   const d = new THREE.Vector3().subVectors(b, a), len = d.length()
   if (len < 0.01) return
-  const g = new THREE.CylinderGeometry(r1, r0, len, 5)
+  const g = new THREE.CylinderGeometry(r1, r0, len, 6)
   g.translate(0, len / 2, 0)
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()))
   g.translate(a.x, a.y, a.z)
@@ -152,7 +152,13 @@ function pyramid(): THREE.BufferGeometry {
       const t = Math.max(0, Math.min(11, Math.floor(pnt.y / 13))), [hx] = PYR_TIERS[t]
       const nx = Math.max(-hx - 2, Math.min(hx + 2, pnt.x + sx * (8 + r() * 10)))
       const nxt = V(nx, pnt.y - 14 - r() * 4, pnt.z - 6 - r() * 6)
-      seg(M, pnt, nxt, 2.6 - j * 0.15, 2.4 - j * 0.15, BARK)
+      // (Tapering hard, crown to tip, each run bent in two — its middle sagging and a little aside, from fixed sines so the
+      //  layout's numbers are untouched: straight 5-sided sticks of one girth read as 'straight, untapered square sticks' —
+      //  round 13's moss critic.)
+      const ra = 3.2 * (1 - j / 11) + 0.4, rb = 3.2 * (1 - (j + 1) / 11) + 0.4
+      const mid = V((pnt.x + nxt.x) / 2 + 1.6 * Math.sin(k * 2.3 + j * 1.7), (pnt.y + nxt.y) / 2 - 1.8, (pnt.z + nxt.z) / 2 + 1.2 * Math.sin(k * 1.1 + j * 2.9))
+      seg(M, pnt, mid, ra, (ra + rb) / 2, BARK)
+      seg(M, mid, nxt, (ra + rb) / 2, rb, BARK)
       pnt = nxt
       if (pnt.y < 4) break
     }
