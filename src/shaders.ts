@@ -41,6 +41,10 @@ float fbmT(vec2 p) { return texture2D(tNoise, p * 0.125).r; }
 /** The generated textures, shared by every patched material (set before shaders compile). */
 export const TEX = {
   tRock: { value: null as THREE.Texture | null },
+  /** 1 once the rock's normal map is loaded (never on LOW): the strata's relief reads it only then. */
+  uRockNOn: { value: 0 },
+  /** The rock's normal map (tools/make-normals.mjs; not loaded on LOW): flat until it is. */
+  tRockN: { value: (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); t.needsUpdate = true; return t })() as THREE.Texture },
   tSand: { value: null as THREE.Texture | null },
 }
 
@@ -160,7 +164,7 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
     }
     // (The living-world events' touch: every patched prop, rock and tree shaded with the ground.)
     Object.assign(s.uniforms, EV_U)
-    if (opts.strata) { s.uniforms.tRock = TEX.tRock; s.uniforms.tSand = TEX.tSand }
+    if (opts.strata) { s.uniforms.tRock = TEX.tRock; s.uniforms.tSand = TEX.tSand; s.uniforms.tRockN = TEX.tRockN; s.uniforms.uRockNOn = TEX.uRockNOn }
     if (opts.aur) s.uniforms.uAurT = opts.aur
     if (opts.shadow) {
       Object.assign(s.uniforms, SHADOW_U)
@@ -231,7 +235,7 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
       )
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vFogW;\nvarying vec3 vWN;\nvarying float vBaseY;\nvarying float vHt;\nfloat gIceSnow = 0.0;
-float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sampler2D tSand;' : ''}\n${SKY_GLSL}\n${NOISE_GLSL}`)
+float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sampler2D tSand;\nuniform sampler2D tRockN;\nuniform float uRockNOn;\nvec3 rockNrmV(vec2 uv, vec3 n, vec3 tu, vec3 tv) { vec3 t = texture2D(tRockN, uv).xyz * 2.0 - 1.0; t.y *= mod(floor(uv.y), 2.0) > 0.5 ? -1.0 : 1.0; vec3 U = tu - n * dot(n, tu), V = tv - n * dot(n, tv); float lu = length(U), lv = length(V); U = lu > 1e-3 ? U / lu : vec3(0.0); V = lv > 1e-3 ? V / lv : vec3(0.0); return normalize(U * t.x + V * t.y + n * t.z); }' : ''}\n${SKY_GLSL}\n${NOISE_GLSL}`)
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vFogW);')
       // (Climbing, rocks and trees sink into the ground in the vertex shader instead: see WORLD_FADE above.)
     if (opts.forest) {
@@ -542,6 +546,24 @@ float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sample
           #endif
           c *= mix(0.55, 1.0, smoothstep(2.0, 45.0, vFogW.y - vBaseY - 4.0));
           diffuseColor.rgb = c;
+        }`,
+      )
+      // The strata's relief: the rock's normal map on the same two upright planes (its ledges lit, their undercuts in
+      // shade), bent from the facet's own normal (the low-poly facets kept); not on the sand caps; off on LOW.
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        if (uRockNOn > 0.5) {
+          vec3 rnA = abs(vWN);
+          vec2 rnW = rnA.xz / max(rnA.x + rnA.z, 1e-3);
+          float rnY = vFogW.y + 9.0 * vnoise(vFogW.xz * 0.004);
+          float rnK = 1.0 - smoothstep(0.7, 0.92, vWN.y);
+          if (rnK > 0.0) {
+            mat3 rvm = mat3(viewMatrix);
+            vec3 rnX = rockNrmV(vec2(vFogW.z / 140.0, rnY / 110.0), normal, rvm * vec3(0.0, 0.0, 1.0), rvm * vec3(0.0, 1.0, 0.0));
+            vec3 rnZ = rockNrmV(vec2(vFogW.x / 140.0, rnY / 110.0), normal, rvm * vec3(1.0, 0.0, 0.0), rvm * vec3(0.0, 1.0, 0.0));
+            normal = normalize(mix(normal, normalize(rnX * rnW.x + rnZ * rnW.y), rnK));
+          }
         }`,
       )
     }

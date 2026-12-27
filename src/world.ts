@@ -972,7 +972,7 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
   const mat = new THREE.ShaderMaterial({
     defines,
     // (uSkirt: how far a skirt hangs — skirtGeometry. A ring's own: each spacing, its own gaps.)
-    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), ...(BLACKI || FLOOD ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, uRing2C: RING2_C },
+    uniforms: { ...shared, ...MOUND_U, ...SHADOW_U, ...WORLD_FADE, ...SPACE_U, ...CRATER_U, ...(CITY ? { ...CITY_REFL_U, ...CITY_TINT_U, ...CITY_VEL_U } : {}), ...(BLACKI || FLOOD ? CITY_REFL_U : {}), uSnap: snap, uDrop: { value: drop }, uSkirt: { value: 0 }, tRock: TEX.tRock, tRockN: TEX.tRockN, uRockNOn: TEX.uRockNOn, uRing2C: RING2_C },
     vertexShader: /* glsl */ `
       ${WORLD_GLSL}
       uniform vec2 uSnap;
@@ -1231,6 +1231,18 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
       varying vec3 vPlainC;
       #endif
       uniform sampler2D tRock;
+      uniform sampler2D tRockN;
+      uniform float uRockNOn;
+      // The rock's normal map at uv (tools/make-normals.mjs), along the surface's world axes tu (u) and tv (v): n bent by
+      // it. Its rows mirrored where the rock tiles mirrored (odd v): there the up-and-down slope turns over.
+      vec3 rockNrm(vec2 uv, vec3 n, vec3 tu, vec3 tv) {
+        vec3 t = texture2D(tRockN, uv).xyz * 2.0 - 1.0;
+        t.y *= mod(floor(uv.y), 2.0) > 0.5 ? -1.0 : 1.0;
+        vec3 U = tu - n * dot(n, tu), V = tv - n * dot(n, tv);
+        float lu = length(U), lv = length(V);
+        U = lu > 1e-3 ? U / lu : vec3(0.0); V = lv > 1e-3 ? V / lv : vec3(0.0);
+        return normalize(U * t.x + V * t.y + n * t.z);
+      }
       uniform vec2 uRing2C;
       uniform vec4 uCrater;
       ${SPACE_FN}
@@ -1865,6 +1877,12 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float wzR = smoothstep(0.62, 0.82, abs(gn.z) / (abs(gn.x) + abs(gn.z) + 1e-4)), wyT = smoothstep(0.8, 0.95, gn.y);
             vec3 rk = mix(texture2D(tRock, vec2(crP.y / 140.0, wyb / 220.0)).rgb, texture2D(tRock, vec2(crP.x / 140.0, wyb / 220.0)).rgb, wzR);
             if (wyT > 0.0) rk = mix(rk, texture2D(tRock, mat2(0.8, -0.6, 0.6, 0.8) * crP / 90.0).rgb, wyT);
+            // Its relief: the same three planes' normal map (the strata's ledges lit, their undercuts shaded).
+            if (uRockNOn > 0.5 && uDetail > 0.25) {
+              vec3 nR = normalize(mix(rockNrm(vec2(crP.y / 140.0, wyb / 220.0), n, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0)), rockNrm(vec2(crP.x / 140.0, wyb / 220.0), n, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)), wzR));
+              if (wyT > 0.0) nR = normalize(mix(nR, rockNrm(mat2(0.8, -0.6, 0.6, 0.8) * crP / 90.0, n, vec3(0.8, 0.0, 0.6), vec3(-0.6, 0.0, 0.8)), wyT));
+              n = normalize(mix(n, nR, steep));
+            }
             float band = fract(wyb / (70.0 + 40.0 * fbmT(crP * 0.0004)));
             rk *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
             rk = mix(vec3(dot(rk, vec3(0.333))), rk, 0.6) * vec3(1.05, 0.86, 0.72) * mix(vec3(1.0), vec3(1.05, 0.92, 0.85), smoothstep(0.3, 0.7, fbmT(crP * 0.0006 + 4.0))) * 0.9;
@@ -2026,6 +2044,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             // beds thicker and thinner (the level wanders through them), and a few duller ones.
             float wyb = wy + 30.0 * faceFbm(p, gn, 0.0008, 1.0, vec2(0.0));
             vec3 rk = texture2D(tRock, vec2(fa / 140.0, wyb / 220.0)).rgb;
+            // Its relief: the rock's normal map on the upright faces (not the undersides: mapped flat there).
+            if (uRockNOn > 0.5 && uDetail > 0.25) n = normalize(mix(n, rockNrm(vec2(fa / 140.0, wyb / 220.0), n, normalize(cross(vec3(0.0, 1.0, 0.0), gn) + vec3(1e-5, 0.0, 0.0)), vec3(0.0, 1.0, 0.0)), steep * (1.0 - dn)));
             float band = fract(wyb / (70.0 + 40.0 * fbmT(p * 0.0004)));
             rk *= 1.0 - 0.3 * smoothstep(0.55, 0.7, band) * (1.0 - smoothstep(0.85, 0.95, band));
             rk = mix(vec3(dot(rk, vec3(0.333))), rk, 0.6) * vec3(1.05, 0.86, 0.72) * mix(vec3(1.0), vec3(1.05, 0.92, 0.85), smoothstep(0.3, 0.7, fbmT(p * 0.0006 + 4.0)));

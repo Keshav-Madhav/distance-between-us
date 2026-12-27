@@ -34,6 +34,20 @@ export async function loadTextures(renderer: THREE.WebGLRenderer, maxAniso = 8, 
   }
   const [sand, rock, clay, gravel] = await Promise.all([load('sand'), load('rock', true), load('clay'), load('gravel')])
   TEX.tRock.value = rock
+  // The rock's normal map (its strata's ledges and cracks: tools/make-normals.mjs) — linear, mirrored up and down as the
+  // rock is; not on LOW (half), where the walls keep their flat shading.
+  if (!half) {
+    try {
+      const img = bmp ? await bmp.loadAsync('./tex/rock-n.webp') : null
+      const n = img ? new THREE.Texture(img as ImageBitmap) : await loader.loadAsync('./tex/rock-n.webp')
+      if (img) { n.flipY = false; n.needsUpdate = true }
+      n.colorSpace = THREE.NoColorSpace
+      n.wrapS = THREE.RepeatWrapping; n.wrapT = THREE.MirroredRepeatWrapping
+      n.anisotropy = aniso; n.generateMipmaps = true; n.minFilter = THREE.LinearMipmapLinearFilter
+      TEX.tRockN.value = n
+      TEX.uRockNOn.value = 1
+    } catch { /* flat: the walls as before */ }
+  }
   TEX.tSand.value = sand
   return { sand, rock, clay, gravel }
 }
