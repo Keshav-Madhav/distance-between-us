@@ -697,6 +697,10 @@ float scClear(vec2 p) {
       if (k.glow) {
         // (Basic material has no beginnormal include before begin_vertex in every three version: place it here too.)
         s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `${this.tex ? placeTex : place}\n#include <begin_vertex>`)
+        // (Its light fades over the far part of its field: a glowing sliver 200 m off is a few pixels, and the embers and
+        //  cracks there 'flickered into red, yellow and white dashes', round 10's art critic, SULPHUR.)
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vGlowD;').replace('#include <project_vertex>', '#include <project_vertex>\n  vGlowD = distance(scPos, cameraPosition);')
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlowD;\nuniform float uScatR;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= 1.0 - smoothstep(uScatR * 0.35, uScatR * 0.8, vGlowD);')
       }
     }
     if (!k.glow) {
