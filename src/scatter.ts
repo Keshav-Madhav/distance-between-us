@@ -543,7 +543,7 @@ export class Scatter {
       const FLAG_K = k.name === 'flag'
       /** VERDANT's bushes, each its own green (yellow to blue, a little lighter or darker): one pale lime for all of them read
        *  as 'every bush the same pale-green faceted ball' — round 11's art critic. */
-      const TINT_K = BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush')
+      const TINT_K = BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush' || k.name === 'lily')
       const head = `${TERRAIN_GLSL}
 varying float vFootH;
 varying float vFootB;
@@ -745,7 +745,7 @@ float scClear(vec2 p) {
       // A fill matched to each world's ground (which shades itself): in POLAR SHELF's dim twilight the
       // lit props came out charcoal against the bright snow, in MONSOON they vanished into the floor.
       // (Daylight's fill: by night a glimmer — POLAR SHELF's ice blocks glowed white under the stars.)
-      const tintK = BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush')
+      const tintK = BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush' || k.name === 'lily')
       const lift = (BIOME === 'ice' ? 0.5 : BIOME === 'jungle' ? 0.45 : BIOME === 'lava' ? 0.3 : 0.22) * (0.12 + 0.88 * DAYK)
       const prev2 = mat.onBeforeCompile
       mat.onBeforeCompile = (s, r) => {
@@ -761,7 +761,7 @@ float scClear(vec2 p) {
       }
     }
     // (The soft kinds' program has the wake in it: its own key, or a rock's program ran it and a grass's lacked it.)
-    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}${BIOME === 'ice' && k.name === 'drift' ? '-wind' : ''}${k.name === 'flag' ? '-flag' : ''}${BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush') ? '-tint' : ''}`
+    mat.customProgramCacheKey = () => `scatter-${BIOME}-${DAYK.toFixed(2)}${k.glow ? '-glow' : ''}${this.tex ? '-tex' : ''}${SOFT.has(k.name) ? '-soft' : ''}${BIOME === 'ice' && k.name === 'drift' ? '-wind' : ''}${k.name === 'flag' ? '-flag' : ''}${BIOME === 'forest' && (k.name === 'bush' || k.name === 'giantbush' || k.name === 'lily') ? '-tint' : ''}`
     const m = new THREE.Mesh(g, mat)
     m.name = k.name + (near ? '-near' : '')
     m.frustumCulled = false
