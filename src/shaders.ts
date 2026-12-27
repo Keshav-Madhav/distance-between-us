@@ -450,7 +450,9 @@ float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sample
           #else
           // (Greyer at the same brightness as it was (0.03, 0.14, 0.28): in the twilight it is most of the walls' colour, and the
           //  cobalt boxes were 'a stretched striped blue texture' — round 13.)
-          totalEmissiveRadiance += ((1.0 - sn) * vec3(0.08, 0.17, 0.27) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
+          // (The caps lit nearer the ground's own snow, (0.16, 0.17, 0.2) → (0.27, 0.28, 0.33): at twilight they came out a flat
+          //  grey — 'its flat grey cap looks like rock', round 13's glacier critic.)
+          totalEmissiveRadiance += ((1.0 - sn) * vec3(0.08, 0.17, 0.27) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.27, 0.28, 0.33) * ${NIGHT_F(0.15)});
           // (The skirt lit as the ground snow round it is — the ground's own shader lights its snow brighter and bluer than a
           //  landform's material does, and the skirt met it a shade darker, an edge.)
           totalEmissiveRadiance += gIceFoot * vec3(0.04, 0.1, 0.25) * ${NIGHT_F(1.0)};
