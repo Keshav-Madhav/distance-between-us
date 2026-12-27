@@ -125,7 +125,14 @@ const vent = (): Build => () => merge([
   col(new THREE.TorusGeometry(0.9, 0.32, 5, 12).rotateX(Math.PI / 2).scale(1, 0.6, 1).translate(0, 0.08, 0), [0.12, 0.1, 0.1], 0.3),
 ])
 const ventGlow = (): Build => () => col(new THREE.CircleGeometry(0.7, 12).rotateX(-Math.PI / 2).translate(0, 0.12, 0), [3.2, 1.1, 0.25])
-const ember = (): Build => () => col(new THREE.DodecahedronGeometry(1, 0).scale(0.3, 0.18, 0.25).translate(0, 0.06, 0), [2.6, 0.7, 0.15])
+/** An ember / spatter: an irregular splash, not a coin — a hot yellow core, two cooler red lobes off to the sides, a dark
+ *  crust rim under it. (One flattened shape in one bright orange read as 'flat gold discs, like coins' — round 13.) */
+const ember = (): Build => () => merge([
+  col(new THREE.DodecahedronGeometry(1, 0).scale(0.38, 0.05, 0.3).translate(0.02, 0.02, 0), [0.22, 0.05, 0.02]),
+  col(new THREE.DodecahedronGeometry(1, 0).scale(0.21, 0.13, 0.17).translate(0, 0.06, 0), [2.8, 0.85, 0.17]),
+  col(new THREE.DodecahedronGeometry(1, 0).scale(0.17, 0.09, 0.12).rotateY(0.7).translate(0.2, 0.045, 0.07), [1.5, 0.32, 0.06]),
+  col(new THREE.DodecahedronGeometry(1, 0).scale(0.14, 0.07, 0.11).rotateY(-0.4).translate(-0.16, 0.04, -0.1), [1.0, 0.2, 0.05]),
+])
 
 const tumbleweed = (): Build => () => {
   const gs: THREE.BufferGeometry[] = []
@@ -418,6 +425,9 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'clod', build: clod([0.17, 0.12, 0.07], [0.14, 0.16, 0.08]), cell: 5, grid: 64, density: 0.45, scale: [0.4, 1.0], debris: true },
   ]),
 }
+// A vent's glow sits in its vent: the same seed as the vent (seeded by its place in the list, the glow fell in other cells,
+// lying alone on the ground as 'flat gold discs, like coins' — round 13's art critic, FAULTLINE).
+for (const ks of Object.values(KINDS)) { const v = ks.find((k) => k.name === 'vent'), g = ks.find((k) => k.name === 'ventglow'); if (v && g) g.seed = v.seed }
 
 /** How close to the lens a kind may come: props big enough to cover the HUD (ferns, bushes) stay
  *  14 m off; small ones 8 m (a fern over the HULL bar was the judges' note). */
