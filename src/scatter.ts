@@ -190,7 +190,7 @@ const spire = (): Build => () => {
 }
 // RED MESA's: a little hoodoo — stacked uneven drums of banded sandstone, narrowing to a neck under a wider cap rock, as the
 // big towers are. (A plain six-sided prism, one tan: 'identical tombstones', 'untextured prisms' — rounds 6 and 7.)
-const hoodoo = (): Build => () => {
+const hoodoo = (v = 0): Build => () => {
   const drum = (r0: number, r1: number, h: number, y: number, ox: number, oz: number, ph: number, c: [number, number, number]): THREE.BufferGeometry => {
     const g = new THREE.CylinderGeometry(r1, r0, h, 7, 1).translate(ox, y + h / 2, oz)
     const p = g.attributes.position
@@ -201,6 +201,19 @@ const hoodoo = (): Build => () => {
   //  stack stepping off its axis, and the cap seated on a neck that flares into it — a disc set on top read as a lid: the
   //  blind critic.)
   const A: [number, number, number] = [0.6, 0.25, 0.13], B: [number, number, number] = [0.4, 0.15, 0.09], P: [number, number, number] = [0.78, 0.46, 0.27]
+  // (Three of them — the stack, a tall thin spire with a big overhanging cap, a squat broad stump with its cap tipped: one
+  //  shape everywhere read as 'one striped pillar stamped across the plain' — round 13's art critic, CIRCUIT.)
+  if (v === 1) {
+    const capT = col(new THREE.DodecahedronGeometry(1, 0).scale(1.15, 0.5, 0.95).translate(-0.25, 6.4, 0.2), [0.34, 0.13, 0.08], 0.25)
+    return merge([drum(0.95, 0.78, 1.1, 0, 0, 0, 0.8, A), drum(0.78, 0.7, 0.35, 1.1, -0.04, 0.02, 1.9, P), drum(0.7, 0.55, 1.4, 1.45, -0.08, 0.05, 2.6, B),
+      drum(0.55, 0.5, 0.3, 2.85, -0.12, 0.08, 3.4, P), drum(0.5, 0.42, 1.3, 3.15, -0.17, 0.12, 4.3, A), drum(0.42, 0.36, 0.5, 4.45, -0.21, 0.15, 5.2, B),
+      drum(0.36, 0.62, 0.75, 4.95, -0.24, 0.18, 5.9, A), capT])
+  }
+  if (v === 2) {
+    const capS = col(new THREE.DodecahedronGeometry(1, 0).scale(1.3, 0.42, 1.05).rotateZ(0.22).translate(0.15, 2.7, -0.1), [0.34, 0.13, 0.08], 0.25)
+    return merge([drum(1.7, 1.45, 1.05, 0, 0, 0, 0.5, A), drum(1.45, 1.3, 0.4, 1.05, 0.05, -0.03, 1.6, P), drum(1.3, 1.0, 0.9, 1.45, 0.1, -0.06, 2.4, B),
+      drum(1.0, 1.15, 0.5, 2.35, 0.14, -0.08, 3.3, A), capS])
+  }
   const cap = col(new THREE.DodecahedronGeometry(1, 0).scale(0.92, 0.46, 0.8).translate(0.3, 4.3, 0.12), [0.34, 0.13, 0.08], 0.25)
   return merge([drum(1.3, 1.02, 1.25, 0, 0, 0, 0.3, A), drum(1.02, 0.86, 0.45, 1.25, 0.07, 0.03, 1.4, P), drum(0.86, 0.66, 1.25, 1.7, 0.15, 0.06, 2.2, B),
     drum(0.66, 0.56, 0.4, 2.95, 0.22, 0.08, 3.0, P), drum(0.56, 0.7, 0.75, 3.35, 0.28, 0.11, 4.1, A), cap])
@@ -325,11 +338,13 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'scrub', build: sculpted(dryBush(), 'scrub_a', SCRUB_COL), cell: 14, grid: 56, density: 0.5, scale: [0.6, 1.0], tilt: 0.1 },
     { name: 'bigscrub', build: sculpted(dryBush(), 'scrub_b', SCRUB_COL), cell: 11, grid: 64, density: 0.55, scale: [1.8, 3.2], tilt: 0.12 },
     { name: 'tumble', build: sculpted(tumbleweed(), 'tumble', SCRUB_COL), cell: 24, grid: 30, density: 0.4, scale: [0.9, 1.8] },
-    { name: 'pillar', build: hoodoo(), cell: 34, grid: 22, density: 0.35, scale: [0.6, 1.4], near: 30, tilt: 0.14 },
+    // (Half of them now the tall spire — pillarB, last in the list so no other kind's layout moves.)
+    { name: 'pillar', build: hoodoo(), cell: 34, grid: 22, density: 0.2, scale: [0.6, 1.4], near: 30, tilt: 0.14 },
     FLAGS,
     // Big fly-through scrub in the 30-300 m band (what fills the frame at speed is what passes there).
     { name: 'giantscrub', build: sculpted(dryBush(), 'scrub_c', SCRUB_COL), cell: 26, grid: 26, density: 0.45, scale: [4.0, 6.5], tilt: 0.12, near: 18 },
-    { name: 'tallpillar', build: hoodoo(), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true, tilt: 0.08 },
+    { name: 'tallpillar', build: hoodoo(2), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true, tilt: 0.08 },
+    { name: 'pillarB', build: hoodoo(1), cell: 34, grid: 22, density: 0.17, scale: [0.6, 1.3], near: 30, tilt: 0.12 },
   ]),
   ice: SEEDED([
     // (Half: on the worn band's darker blue, white chips read as confetti — the world critic.)
@@ -415,7 +430,7 @@ const BIGNEAR = (k: Kind): boolean => k.scale[1] >= 4 || k.name === 'flag'
 const CF_BROADLEAF = new Set(['fern', 'bigfern', 'hugefern', 'bush', 'reeds'])
 /** SULPHUR SPRINGS: the kinds that belong in its basin (the rest — embers, char, cinder heaps — only outside its rim). */
 const SU_BASIN = new Set(['sulphur', 'pumice', 'flag'])
-const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'heap', 'clod', 'pillar', 'ash', 'giantbush', 'snowman', 'chip'])
+const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'heap', 'clod', 'pillar', 'pillarB', 'ash', 'giantbush', 'snowman', 'chip'])
 /** The soft growth a fast craft's wake presses flat (rocks and the like stand). */
 const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
 // (32: with the scatter's other uniform arrays, 48 neared WebGL2's 256-vector minimum — the code critic.)
