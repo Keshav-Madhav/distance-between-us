@@ -99,9 +99,24 @@ const snowman = (): Build => () => merge([
 ])
 const flag = (c: [number, number, number]): Build => () => {
   // A thin pole and a pennant: plainly something you fly through, not a wall.
+  // (Cloth, not a plate: a strip of six panels tapering from the pole to its point, drooping a little, rippling in a wave —
+  //  one flat triangle read as 'a flat yellow diamond sign on a stick', round 7's art critic.)
+  const N = 6, L = 1.7, v: number[] = []
+  const at = (u: number, side: number): [number, number, number] => {
+    const half = 0.5 * (1 - u) + 0.04, y = 3.92 - 0.22 * u * u + side * half
+    return [u * L, y, 0.14 * Math.sin(u * 5.2 + 0.4) * u]
+  }
+  for (let i = 0; i < N; i++) {
+    const u0 = i / N, u1 = (i + 1) / N, a0 = at(u0, 1), b0 = at(u0, -1), a1 = at(u1, 1), b1 = at(u1, -1)
+    v.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1)
+  }
   const pen = new THREE.BufferGeometry()
-  pen.setAttribute('position', new THREE.Float32BufferAttribute([0, 4.4, 0, 0, 3.4, 0, 1.6, 3.95, 0], 3))
-  return merge([col(new THREE.CylinderGeometry(0.04, 0.05, 4.6, 5).translate(0, 2.3, 0), [0.85, 0.85, 0.82]), col(pen, c), col(pen.clone().rotateY(Math.PI), c)])
+  pen.setAttribute('position', new THREE.Float32BufferAttribute(v, 3))
+  const back = pen.clone(), bp = back.attributes.position
+  // (The back: each triangle's winding turned, so it faces the other way.)
+  for (let i = 0; i < bp.count; i += 3) { const x1 = bp.getX(i + 1), y1 = bp.getY(i + 1), z1 = bp.getZ(i + 1); bp.setXYZ(i + 1, bp.getX(i + 2), bp.getY(i + 2), bp.getZ(i + 2)); bp.setXYZ(i + 2, x1, y1, z1) }
+  const knob = col(new THREE.SphereGeometry(0.08, 6, 4).translate(0, 4.62, 0), [0.85, 0.85, 0.82])
+  return merge([col(new THREE.CylinderGeometry(0.04, 0.05, 4.6, 5).translate(0, 2.3, 0), [0.85, 0.85, 0.82]), knob, col(pen, c), col(back, c)])
 }
 const vent = (): Build => () => merge([
   // A low crusted ring round a glowing mouth (the glow is a separate, emissive kind).
