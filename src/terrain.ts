@@ -2387,6 +2387,10 @@ vec3 cfCloudCol(float y, vec3 d) {
   vec3 c = mix(baseC, inC, smoothstep(${(CF.base - 60).toFixed(1)}, ${(CF.base + 80).toFixed(1)}, y));
   return mix(c, topC, smoothstep(${(CF.ceil - 60).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, y));
 }
+// The slab's soft in-cloud weight at height y (60 m edges), and its integral from below.
+float cfIn(float y, float base, float top) { return smoothstep(base - 30.0, base + 30.0, y) - smoothstep(top - 30.0, top + 30.0, y); }
+float cfSsI(float y, float e) { float t = (y - e + 30.0) / 60.0; return 60.0 * (t <= 0.0 ? 0.0 : t < 1.0 ? t * t * t - 0.5 * t * t * t * t : t - 0.5); }
+float cfInt(float y, float base, float top) { return cfSsI(y, base) - cfSsI(y, top); }
 // How much of the slab a segment from the camera to w crosses (m).
 float cfDepth(vec3 w) {
   float y0 = cameraPosition.y, y1 = w.y, lo = min(y0, y1), hi = max(y0, y1), len = length(w - cameraPosition);
@@ -2399,13 +2403,14 @@ float cfDepth(vec3 w) {
   float top = cfCeil() + 34.0 * rg, base = ${CF.base.toFixed(1)} + 46.0 * rg;
   // (Soft edges, ~60 m: a hard min/max made the fog jump over a few metres of height at the slab's top and base, and the
   //  ground's LOD rings, a few metres apart in height there, drew it as stacked bands with straight edges.)
-  float kS = 60.0;
-  float hT = max(kS - abs(hi - top), 0.0) / kS, mnT = min(hi, top) - hT * hT * kS * 0.25;
-  float hB = max(kS - abs(lo - base), 0.0) / kS, mxB = max(lo, base) + hB * hB * kS * 0.25;
-  float inS = max(0.0, mnT - mxB);
-  float span = max(hi - lo, 1.0);
-  float camIn = smoothstep(base - 30.0, base + 30.0, y0) * (1.0 - smoothstep(top - 30.0, top + 30.0, y0));
-  return len * min(1.0, inS / span) + len * (1.0 - smoothstep(0.0, 2.0, hi - lo)) * (camIn - min(1.0, inS / span));
+  // The share of the segment in the cloud: the soft in-cloud weight (the camera's own, camIn) averaged over its heights —
+  // exactly, by its integral — so a level ray's share is the eye's own weight and the two meet smoothly. (A soft min/max
+  // for the share and a separate rule for rays under 2 m of rise disagreed in the edges: with the eye in the base's soft
+  // edge, rays rising a few metres took no cloud and the level row all of camIn — a bright ruled line across the whole
+  // frame, through the trees, round 15's art critic.)
+  float span = hi - lo;
+  float frac = span > 0.5 ? (cfInt(hi, base, top) - cfInt(lo, base, top)) / span : cfIn(0.5 * (lo + hi), base, top);
+  return len * frac;
 }
 #endif
 #if !defined(CFOREST) && !defined(GIANTS) && !defined(BALLOONS)
