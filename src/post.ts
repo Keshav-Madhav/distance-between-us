@@ -149,7 +149,7 @@ const FINAL = {
       // (A little more toward the edges only, never the middle: blur where you look lowers the speed felt.)
       float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r * (1.0 + 0.6 * smoothstep(0.45, 0.9, r));
       // (Cost: the old loop read 36 texels a pixel at full Retina resolution. Now the middle, where
-      // there is no blur, reads 3; the edges read 8 for the blur + 2 for the fringe.)
+      // there is no blur, reads 3; the edges read 6, the fringe riding in them.)
       // (The cinematic moments add a lens's fringe: nothing in the middle, a few pixels at the corners.)
       vec2 ca = d * (uAberr * r * 2.0 + uCine * 0.0036 * r * r);
       vec3 c;
@@ -167,16 +167,24 @@ const FINAL = {
         // (Six jittered reads, not eight: at Mach 6 this loop covered most of the frame at Retina size and
         // was the pass's whole cost; the per-pixel jitter hides the step. A NaN read poisons the sum and
         // the guard below swaps in an unblurred neighbour, as one tap's NaN did before.)
+        // The fringe rides in the blur's own taps: every other one pulled out by +ca (red takes those), the rest by -ca
+        // (blue), green all six — so it smears with the motion. (Two sharp extra reads at the blur's middle put crisp red
+        // and blue copies of every edge tree beside its blurred self, 'harsh colour fringing, looks like a bug' — a blind
+        // critic; and they were two more reads a pixel.)
+        vec3 cP = vec3(0.0);
+        float wP = 0.0;
         for (int i = 0; i < 6; i++) {
           float t = (float(i) + j) / 6.0;
           float w = 1.0 - t * 0.5;
-          c += tex(uv - d * amt * t).rgb * w;
-          wsum += w;
+          float pk = 1.0 - mod(float(i), 2.0);
+          vec3 sm = tex(uv - d * amt * t + ca * (2.0 * pk - 1.0)).rgb * w;
+          c += sm; cP += sm * pk;
+          wsum += w; wP += w * pk;
         }
+        vec3 cM = (c - cP) / max(wsum - wP, 1e-4);
+        cP /= max(wP, 1e-4);
         c /= max(wsum, 1e-4);
-        // The fringe: red and blue pulled apart once, on top of the blur.
-        vec2 rb = vec2(tex(uv - d * amt * 0.5 + ca).r, tex(uv - d * amt * 0.5 - ca).b);
-        if (!(any(isnan(rb)) || any(isinf(rb)))) { c.r = mix(c.r, rb.x, 0.6); c.b = mix(c.b, rb.y, 0.6); }
+        c.r = mix(c.r, cP.r, 0.6); c.b = mix(c.b, cM.b, 0.6);
       }
       // Sharpen (contrast-adaptive, in a reversible tone curve so HDR highlights don't ring), weakest
       // where the motion blur is working — the centre stays crisp, the edges stay smooth.
