@@ -287,7 +287,20 @@ void main() {
         vec3 a = neonOf(fract(seed * 3.0)), b = neonOf(fract(seed * 3.0 + 0.5));
         float wave = 0.5 + 0.5 * sin(s.y * 6.0 + t * 3.0 + sin(s.x * 4.0 + t) * 2.0);
         vec3 sc = mix(a, b, wave) * 0.34 * (0.75 + 0.25 * sin(vF.y * 3.0) * (1.0 - smoothstep(0.4, 1.5, fwidth(vF.y * 3.0))));
-        sc += mix(a, b, 0.5) * step(0.5, h21(floor(vec2(s.x * 6.0, s.y * 10.0 - t * 2.0)))) * 0.25;
+        // An advert, not noise: a bright logo round the upper middle and two rows of blocky 'text' low down, the ad changing
+        // every ~7 s. (Random scrolling blocks read as 'pastel squares of pixel noise, missing textures' — round 11's and round
+        // 13's art critics.)
+        float ad = floor(uT / 7.0 + seed * 5.0), ah = h21(vec2(ad, seed));
+        vec2 lc = vec2(0.5 + (ah - 0.5) * 0.3, 0.62), ld = (s - lc) * vec2(2.0 * hw / (h1 - h0), 1.0);
+        float logo = 1.0 - smoothstep(0.17, 0.19, length(ld));
+        logo *= ah < 0.5 ? 1.0 : step(0.06, abs(ld.x + ld.y * 0.6)) ; // (half the ads a split mark)
+        sc = mix(sc, neonOf(fract(ah * 7.0)) * 0.7 + 0.12, logo);
+        for (int r = 0; r < 2; r++) {
+          float y0 = 0.14 + float(r) * 0.11, gx = s.x * 13.0 + float(r) * 3.7;
+          float row = step(y0, s.y) * step(s.y, y0 + 0.06) * step(0.12, s.x) * step(s.x, 0.88 - float(r) * 0.2);
+          float gl = step(0.3, h21(vec2(floor(gx), ad * 3.1 + float(r)))) * step(fract(gx), 0.78);
+          sc = mix(sc, vec3(0.95, 0.96, 1.0) * 0.6, row * gl);
+        }
         col = sc + vec3(1.0) * aline(min(min(s.x, 1.0 - s.x) * 2.0 * hw, min(s.y, 1.0 - s.y) * (h1 - h0)), 2.0) * 0.6;
       }
     }
