@@ -342,14 +342,20 @@ float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sample
           //  mottling instead; the columns' steep faces keep their shade by cell. Soft mottling everywhere lost 1-3: 'a pale
           //  even wash'.)
           float stp = smoothstep(0.72, 0.4, vWN.y);
-          float fhS = 0.2 + 0.6 * (0.45 * vnoise(vFogW.xz * 0.05 + sd * 13.0) + 0.35 * vnoise(vFogW.xz * 0.23 + 7.0) + 0.2 * vnoise(vFogW.xz * 0.9 + 3.0));
           // (By the cells' size on screen, not distance: the broad volcanoes are so big that 700 m off a cell was 17 px.)
           float cellPx = 1.0 / max(length(fwidth(vFogW.xz / 9.0)), 1e-4);
-          vec3 c = vec3(0.2, 0.18, 0.18) * (0.7 + 0.6 * mix(fhS, fh, max(stp, 1.0 - smoothstep(2.5, 7.0, cellPx))));
+          float cellW = max(stp, 1.0 - smoothstep(2.5, 7.0, cellPx)), shd = fh;
+          // (The mottling's three lookups only where it shows: far off the cells have it all — on a weak GPU every lava rock
+          //  pixel paid for them.)
+          if (cellW < 1.0) shd = mix(0.2 + 0.6 * (0.45 * vnoise(vFogW.xz * 0.05 + sd * 13.0) + 0.35 * vnoise(vFogW.xz * 0.23 + 7.0) + 0.2 * vnoise(vFogW.xz * 0.9 + 3.0)), fh, cellW);
+          vec3 c = vec3(0.2, 0.18, 0.18) * (0.7 + 0.6 * shd);
           // Cooling bands across the columns only — anti-aliased: on the cones' slopes they drew wood grain close in and
           // 1-px pinstripes far off.
-          float cbA = vFogW.y * 0.9 + vnoise(vFogW.xz * 0.05) * 6.0;
-          c *= 0.9 + 0.1 * sin(cbA) * stp * (1.0 - smoothstep(0.4, 1.4, fwidth(cbA)));
+          // (Their derivative taken outside the branch — fwidth in a per-pixel branch is undefined at its edges; the height
+          //  term is all but the whole of it.)
+          float cbW = 0.0, cbF = fwidth(vFogW.y) * 0.9;
+          if (stp > 0.0) cbW = sin(vFogW.y * 0.9 + vnoise(vFogW.xz * 0.05) * 6.0) * stp * (1.0 - smoothstep(0.4, 1.4, cbF));
+          c *= 0.9 + 0.1 * cbW;
           // Rust and sulphur streaks on some faces.
           c = mix(c, vec3(0.32, 0.14, 0.06), smoothstep(0.7, 0.9, vnoise(vec2((vFogW.x + vFogW.z) * 0.03, vFogW.y * 0.01))) * 0.5);
           // Ash settles on every top and ledge.
