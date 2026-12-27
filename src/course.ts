@@ -1834,7 +1834,10 @@ export class Course {
     // ── gates ──
     // (RED MESA's towers lit as well as mirroring: near-black at 0.8 metal, their faces away from the sun were flat black
     //  slabs — round 4's art critic, the wide and front views.)
-    const dark = new THREE.MeshStandardMaterial({ color: 0x6e6b66, roughness: 0.5, metalness: 0.2, emissive: 0x2a2622 })
+    // (Its shaded faces stone-grey, not charcoal: no sky light reaches a tower's back but its emissive, and at 0x2a2622 it
+    //  stood as 'a flat pure-black slab' against the haze from a camera looking back down the course — round 10's critic,
+    //  as round 8's. Flipped frame to frame on one shot: brown-grey desert stone at 0x6a5f54; between the two here.)
+    const dark = new THREE.MeshStandardMaterial({ color: 0x6e6b66, roughness: 0.5, metalness: 0.2, emissive: 0x5a5048 })
     // (Polar night: no warm desert bounce for metal to mirror — it went pure black. Painted, sky-lit.)
     if (BIOME !== 'desert') { dark.color.set(0x9aa6be); dark.metalness = 0; dark.roughness = 0.55; dark.emissive.set(0x23324c) }
     patchStandard(dark)
