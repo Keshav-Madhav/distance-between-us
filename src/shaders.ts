@@ -414,6 +414,10 @@ float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sample
           //  the mountain's granite — under a thick cap of snow.)
           c = mix(c, vec3(0.72, 0.8, 0.86), 0.62);
           e0 += 0.04;
+          #else
+          // (The glaciers' walls paler too, toward glacier blue-white — the deep cobalt with its crevasse stripes read as 'boxes
+          //  with a stretched striped blue texture', round 13's art critic, ICEFALL.)
+          c = mix(c, vec3(0.6, 0.75, 0.88), 0.4);
           #endif
           // (The cornice whole over the slots: broken by them, each crevasse ran dark blue up through the rim onto the cap —
           //  'dark-blue smudges on the cap's front', round 5's art critic.)
@@ -444,7 +448,9 @@ float gIceFoot = 0.0;\n${opts.strata ? 'uniform sampler2D tRock;\nuniform sample
           // (A serac's ice glows a little: lit from within like the glaciers' it shouted cobalt.)
           totalEmissiveRadiance += ((1.0 - sn) * vec3(0.03, 0.1, 0.17) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
           #else
-          totalEmissiveRadiance += ((1.0 - sn) * vec3(0.03, 0.14, 0.28) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
+          // (Greyer at the same brightness as it was (0.03, 0.14, 0.28): in the twilight it is most of the walls' colour, and the
+          //  cobalt boxes were 'a stretched striped blue texture' — round 13.)
+          totalEmissiveRadiance += ((1.0 - sn) * vec3(0.08, 0.17, 0.27) * (0.6 + 0.9 * rim * rim) * ${NIGHT_F(0.35)} + sn * vec3(0.16, 0.17, 0.2) * ${NIGHT_F(0.15)});
           // (The skirt lit as the ground snow round it is — the ground's own shader lights its snow brighter and bluer than a
           //  landform's material does, and the skirt met it a shade darker, an edge.)
           totalEmissiveRadiance += gIceFoot * vec3(0.04, 0.1, 0.25) * ${NIGHT_F(1.0)};

@@ -97,7 +97,11 @@ function glacier(seed: number, v: number) {
     for (let i = 0; i < harm.length; i++) k += harm[i][0] * Math.sin((i + 2) * th + harm[i][1])
     for (const [n, p, d] of cvs) k *= 1 - d * (0.5 + 0.5 * t) * Math.pow(Math.max(0, Math.sin(n * th + p)), 10)
     // Batter, a snowdrift ramped against the foot, and the upper rim leaning out where it calves.
+    // (Leaning in toward the top and the rim rounded off — narrower only, never wider: this is the collision's profile too.
+    //  Straight walls and a sharp rim read as 'boxes' — round 13's art critic, ICEFALL.)
     k *= 1 + 0.1 * (1 - t)
+    k *= 1 - 0.15 * t
+    k *= 1 - 0.14 * sm(0.82, 1, t)
     const drift = 1 - sm(0, 0.16, t)
     k *= 1 + 0.3 * drift * drift
     k *= 1 + 0.07 * sm(0.78, 1, t) * Math.max(0, Math.sin(4 * th + lipPh))
