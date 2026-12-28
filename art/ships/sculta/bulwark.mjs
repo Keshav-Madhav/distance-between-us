@@ -154,8 +154,9 @@ const flange = (R, t, z) => ringMeridian([[z, R + t], [z + 0.866 * t, R - 0.5 * 
   const pl = [[NB - 1.0, 0.6], [NB - 1.1, 0.66], [NZ + 0.05, 0.64], [NZ, 0.6]], inner = shell(pl, 0.003)
   part('nozzle', 'gun', revolve([[NB - 1.0, 0], ...pl, ...inner.slice(1).reverse(), [NB - 1.003, inner[0][1]], [NB - 1.003, 0]], 36, NX, NY), { mirror: true, smooth: 30 })
 }
-// Nozzle petals (as VANGUARD's, scaled to the 0.6 m bell): 16 flaps over the lip's tail, flared 6°.
-petalRing(part, { name: 'petal', cx: NX, cy: NY, z: NZ + 0.13, r: 0.68, n: 16, len: 0.28, t: 0.016, tilt: 6, mirror: true })
+// Nozzle petals (as VANGUARD's, scaled to the 0.6 m bell): 16 flaps lying flush on the bell's tail, ending before the lip
+// curls in (v1, flared 6° past the exit: 'the lip outline serrated'). No tail-pod petals (NEEDLE's small-nozzle rule).
+petalRing(part, { name: 'petal', cx: NX, cy: NY, z: NZ + 0.2, r: 0.656, n: 16, len: 0.3, t: 0.016, tilt: -2, mirror: true })
 { // flared_lip('lip', NX, NY, NZ + 0.3, 0.6, 0.28, M): [look] a 3 mm thin shell of the Blender lip surface
   const z0 = NZ + 0.3, r = 0.6, L = 0.28
   const pl = [[z0, r * 0.95], [z0 - L * 0.5, r * 1.02], [z0 - L, r * 1.12], [z0 - L - 0.03, r * 1.08], [z0 - L + 0.02, r * 1.0]]
@@ -211,7 +212,6 @@ part('hot', 'hot', revolve([[NB - 1.14, 0.33], [NB - 1.16, 0.33]], 16, NX, NY), 
   part('tail_fairing', 'gun', symLoft(topFirst(F, 24), cosSteps(F.z0, F.z1, 8), 24, 0.235, 0.228), { smooth: 50 })
   const pl = [[-2.4, 0.24], [-2.55, 0.26], [NZ, 0.24]], inner = shell(pl, 0.0015)
   part('tail_nozzle', 'metal', ringMeridian([...pl, ...inner.reverse()], 28, 0, cy), { smooth: 40 })
-  petalRing(part, { name: 'tail_petal', cx: 0, cy, z: NZ + 0.06, r: 0.258, n: 16, len: 0.12, t: 0.008, tilt: -2, cover: 0.97 })
   const lp = [[NZ, 0.22], [-2.5, 0.18], [-2.42, 0.0]], lb = shell(lp, 0.003)
   part('tail_liner', 'carbon', revolve([[-2.42, 0], [-2.5, 0.18], [NZ, 0.22], lb[0], lb[1], [-2.417, 0]], 24, 0, cy), { smooth: 60 })
   part('tail_hot', 'hot', revolve([[-2.44, 0.15], [-2.46, 0.15]], 16, 0, cy), { smooth: 50 })
