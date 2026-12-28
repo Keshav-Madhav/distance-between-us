@@ -1179,9 +1179,11 @@ function gorgeWall(base: number, glow: [number, number, number], emissive = 0x00
         for (int i = 0; i < 16; i++) {
           if (float(i) >= uLampN) break;
           vec3 ld = uLamps[i].xyz - vFogW; float dl = length(ld);
-          lAcc += vec3(1.0, 0.55, 0.25) * max(dot(lN, ld / dl), 0.0) / (1.0 + dl * dl / 16900.0) * (1.0 - smoothstep(300.0, 460.0, dl));
+          // (A pool round each lamp — ~70 m, not a wash up the whole wall; its warmth its own, not only the blue ice's — the
+          //  light times the ice alone came out 'grey-cyan, the wrong colour for a warm lamp', the blind critic.)
+          lAcc += vec3(1.0, 0.55, 0.25) * max(dot(lN, ld / dl), 0.0) / (1.0 + dl * dl / 4900.0) * (1.0 - smoothstep(220.0, 360.0, dl));
         }
-        totalEmissiveRadiance += diffuseColor.rgb * lAcc * 10.0;
+        totalEmissiveRadiance += (diffuseColor.rgb * 9.0 + vec3(0.32, 0.17, 0.07)) * lAcc;
       }`)
     }
   }
