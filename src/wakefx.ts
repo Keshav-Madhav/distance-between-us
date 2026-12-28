@@ -72,15 +72,21 @@ export class WakeFx {
     // (Faded out close to the camera: a flock passing a few metres off was four flat black triangles across a third of the
     //  view — round 5's art critic, RED MESA.)
     const bm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color(light ? 0.85 : 0.1, light ? 0.88 : 0.09, light ? 0.9 : 0.085) } },
-      vertexShader: `uniform float uT; attribute float aPh; varying float vD; varying vec3 vW; void main(){ vec3 p = position; float ax = abs(p.x);
-        p.y += sin(uT * 13.0 + aPh) * min(ax, 0.6) * 0.75 + sin(uT * 13.0 + aPh - 0.9) * max(ax - 0.6, 0.0) * 0.9;
+      // (The wing's normal follows the flap — smooth across it, not lit facet by facet: 'folded paper cranes' — and the
+      //  primaries darker toward the tips. Faded only right at the lens: from 45 m in they went 'half-transparent ghosts'.)
+      vertexShader: `uniform float uT; attribute float aPh; varying float vD; varying vec3 vW; varying vec3 vNw; varying float vAx; void main(){ vec3 p = position; float ax = abs(p.x);
+        float f = sin(uT * 13.0 + aPh), h = sin(uT * 13.0 + aPh - 0.9);
+        p.y += f * min(ax, 0.6) * 0.75 + h * max(ax - 0.6, 0.0) * 0.9;
+        float sl = ax < 0.58 ? f * 0.75 : h * 0.9;
+        vNw = normalize(mat3(instanceMatrix) * vec3(-sign(p.x) * sl * step(0.05, ax), 1.0, 0.0)); vAx = ax;
         vec4 w = instanceMatrix * vec4(p, 1.0); vW = w.xyz; vD = distance(w.xyz, cameraPosition); gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: /* glsl */ `uniform vec3 uC; varying float vD; varying vec3 vW;
+      fragmentShader: /* glsl */ `uniform vec3 uC; varying float vD; varying vec3 vW; varying vec3 vNw; varying float vAx;
         ${SKY_GLSL}
-        void main(){ float a = smoothstep(12.0, 45.0, vD); if (a < 0.01) discard;
-          vec3 N = normalize(cross(dFdx(vW), dFdy(vW))); N *= sign(N.y + 1e-4);
+        void main(){ float a = smoothstep(8.0, 22.0, vD); if (a < 0.01) discard;
+          vec3 N = normalize(vNw);
           bool top = dot(N, cameraPosition - vW) > 0.0;
-          vec3 c = top ? uC * (1.4 + 2.2 * max(dot(N, SUN_DIR), 0.0)) : uC * 0.75;
+          vec3 c = top ? uC * (1.4 + 2.2 * max(dot(N, SUN_DIR), 0.0)) : uC * (0.6 + 0.3 * max(dot(-N, SUN_DIR), 0.0));
+          c *= mix(1.0, 0.55, smoothstep(0.85, 1.3, vAx));
           gl_FragColor = vec4(applyFog(c, vW), a); }` })
     this.flock = new THREE.InstancedMesh(bg, bm, BIRDS); this.flock.count = 0; this.flock.frustumCulled = false
     this.flock.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
