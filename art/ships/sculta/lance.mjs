@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from lance.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalRing } from './shiplib.mjs'
+import { petalCollar } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   sheetLoft, capPlate, fillet, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -172,7 +172,7 @@ part('mflange', 'metal', `${flange3(0.45, 0.02, MZ0 - 0.4, 22, 0, MY)}\n  | add(
   part('main_nozzle', 'metal', ringMeridian([...pl, ...inner.reverse()], 32, 0, MY), { smooth: 30, note: 'Main bell and lip 32 around (Blender 36).' })
   // Nozzle petals (as VANGUARD's): 14 flaps lying on the bell's tail, in the bell's own chrome, ending before the lip
   // curls in (v1: dark flaps past the exit 'look stuck on, like a bottle cap', 'jut past the rim like gear teeth').
-  petalRing(part, { name: 'petal', cx: 0, cy: MY, z: -3.7, r: 0.457, n: 14, len: 0.26, t: 0.014, tilt: -3.5, mat: 'metal' })
+  petalCollar(part, { name: 'petal', cx: 0, cy: MY, z: -3.7, r: 0.457, n: 14, len: 0.26, t: 0.014, tilt: -3.5, mat: 'metal' })
   const z0 = NZ + 0.08, r = 0.4, L = 0.22
   const lp = [[z0, r * 0.95], [z0 - L * 0.5, r * 1.02], [z0 - L, r * 1.12], [z0 - L - 0.03, r * 1.08], [z0 - L + 0.02, r * 1.0]], off = shell(lp, 0.003)
   part('main_lip', 'gun', ringMeridian([...lp, ...off.slice(0, 3).reverse()], 32, 0, MY), { smooth: 35 })
@@ -203,7 +203,7 @@ emit('# ── Under-slung engines (right side, mirrored).')
   })
   const pl = [[-3.1, 0.4], [-3.2, 0.42], [NZ + 0.05, 0.4], [NZ, 0.36]], inner = shell(pl, 0.003)
   part('enozzle', 'gun', revolve([[-3.1, 0], ...pl, ...inner.slice(1).reverse(), [-3.103, inner[0][1]], [-3.103, 0]], 28, EX, EY), { mirror: true, smooth: 30, note: '[look] nozzle: a 3 mm shell closed by a floor; 28 around (Blender 32).' })
-  petalRing(part, { name: 'epetal', cx: EX, cy: EY, z: -3.66, r: 0.412, n: 14, len: 0.3, t: 0.012, tilt: -2, mirror: true })
+  petalCollar(part, { name: 'epetal', cx: EX, cy: EY, z: -3.66, r: 0.412, n: 14, len: 0.3, t: 0.012, tilt: -2, mirror: true })
   const lp = [[NZ, 0.34], [-3.3, 0.28], [-3.2, 0.0]], back = shell(lp, 0.003)
   part('eliner', 'carbon', revolve([[-3.2, 0], [-3.3, 0.28], [NZ, 0.34], back[0], back[1], [-3.197, 0]], 24, EX, EY), { mirror: true, smooth: 60 })
   part('ehot', 'hot', revolve([[-3.24, 0.2], [-3.26, 0.2]], 16, EX, EY), { mirror: true, smooth: 50 })

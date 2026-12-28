@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from arrow.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalRing } from './shiplib.mjs'
+import { petalRing, petalCollar } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   sheetLoft, capPlate, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -106,7 +106,7 @@ const flange3 = (R, t, z, segs, cx, cy) => ringMeridian([[z, R + t], [z + 0.866 
   part('nozzle_band', 'trim', ringMeridian([[-3.1, rb + 0.03], [-3.074, rb - 0.015], [-3.126, rb - 0.015]], 36, EX, EY), { mirror: true, smooth: 60 })
   part('crown_base', 'gun', torusRing(0.5, 0.07, -3.72, 28, 5, EX, EY), { mirror: true, smooth: 60 })
   // Nozzle petals (as VANGUARD's): 14 flaps from the crown ring back past the exit, converging a touch.
-  petalRing(part, { name: 'petal', cx: EX, cy: EY, z: -3.84, r: 0.556, n: 14, len: 0.22, t: 0.014, tilt: -3, mirror: true })
+  petalCollar(part, { name: 'petal', cx: EX, cy: EY, z: -3.84, r: 0.556, n: 14, len: 0.22, t: 0.014, tilt: -3, mirror: true })
   const z0 = -3.7, r = 0.5, L = 0.42
   const lp = [[z0, r * 0.95], [z0 - L * 0.5, r * 1.02], [z0 - L, r * 1.12], [z0 - L - 0.03, r * 1.08], [z0 - L + 0.02, r * 1.0]], off = shell(lp, 0.003)
   part('lip', 'gun', ringMeridian([...lp, ...off.slice(0, 3).reverse()], 36, EX, EY), { mirror: true, smooth: 35, note: 'Bell and lip 36 around (Blender 40).' })

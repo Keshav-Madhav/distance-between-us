@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from brute.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalRing } from './shiplib.mjs'
+import { petalCollar } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, revolve, ringMeridian, torusRing, rotGame, sheetLoft, capPlate,
   adaptiveRows, hullF, hullRows, topFirst, symLoft, thin, superellipse, uniq } from './shiplib.mjs'
 
@@ -147,7 +147,7 @@ const LT = RY + RH, LZ = (R0 + R1) / 2 - 0.15, CH = 0.2
   part('nozzle_band', 'trim', triRing(R1 - 0.12, 0.685, 0.63, 0.03, 36, RX, RY), { mirror: true, smooth: 60 })
   // Nozzle petals (as VANGUARD's): 16 flaps lying flush on the nozzle between the band and the lip's curl (v1 hugged the
   // curl itself, 26° in: side flaps 'step past the rim'; flush-before-the-lip won 4-0 on LANCE and BULWARK).
-  petalRing(part, { name: 'petal', cx: RX, cy: RY, z: -2.215, r: 0.636, n: 16, len: 0.18, t: 0.014, tilt: -4, mirror: true })
+  petalCollar(part, { name: 'petal', cx: RX, cy: RY, z: -2.215, r: 0.636, n: 16, len: 0.18, t: 0.014, tilt: -4, mirror: true })
 }
 { // Lift fan on top. [fix] collar: the housing's top rounds off toward its sides, so the collar's foot hung 3 cm over it
   // there; its walls now reach 12 cm into the housing all round. Rim: brute.py's torus (32 around, Blender 40).

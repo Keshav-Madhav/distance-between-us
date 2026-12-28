@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from bulwark.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalRing } from './shiplib.mjs'
+import { petalCollar } from './shiplib.mjs'
 import { f, P2, P3, stationFns, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   fillet, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -156,7 +156,7 @@ const flange = (R, t, z) => ringMeridian([[z, R + t], [z + 0.866 * t, R - 0.5 * 
 }
 // Nozzle petals (as VANGUARD's, scaled to the 0.6 m bell): 16 flaps lying flush on the bell's tail, ending before the lip
 // curls in (v1, flared 6° past the exit: 'the lip outline serrated'). No tail-pod petals (NEEDLE's small-nozzle rule).
-petalRing(part, { name: 'petal', cx: NX, cy: NY, z: NZ + 0.2, r: 0.656, n: 16, len: 0.3, t: 0.016, tilt: -2, mirror: true })
+petalCollar(part, { name: 'petal', cx: NX, cy: NY, z: NZ + 0.2, r: 0.656, n: 16, len: 0.3, t: 0.016, tilt: -2, mirror: true })
 { // flared_lip('lip', NX, NY, NZ + 0.3, 0.6, 0.28, M): [look] a 3 mm thin shell of the Blender lip surface
   const z0 = NZ + 0.3, r = 0.6, L = 0.28
   const pl = [[z0, r * 0.95], [z0 - L * 0.5, r * 1.02], [z0 - L, r * 1.12], [z0 - L - 0.03, r * 1.08], [z0 - L + 0.02, r * 1.0]]
