@@ -229,7 +229,7 @@ part('can_band', 'trim', ringMeridian([[EZ1 - 0.15, canR(EZ1 - 0.15) + 0.005], [
 }
 { // liner: [look] a 3 mm shell of the Blender cone (dark both sides, like the double-sided original); axis to axis
   const pl = [[NZ, 0.44], [-2.9, 0.36], [-2.8, 0.0]], back = shell(pl, 0.003)
-  part('liner', 'carbon', revolve([[-2.8, 0], [-2.9, 0.36], [NZ, 0.44], back[0], back[1], [-2.797, 0]], 28, EX, EY), { mirror: true, smooth: 60 })
+  part('liner', 'gun', revolve([[-2.8, 0], [-2.9, 0.36], [NZ, 0.44], back[0], back[1], [-2.797, 0]], 28, EX, EY), { mirror: true, smooth: 60 })
 }
 part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror: true, smooth: 50, note: 'Exhaust glow: only its middle (r < 0.22) is in front of the liner cone, whose 28-gon edges it as in Blender; 16 segments at r 0.25 cover it.' })
 // Nacelle fairing lofted up out of the wing round each engine's lower half. [cut] its lower half (inside the body) only
@@ -259,7 +259,7 @@ part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror
   const pl = [[-2.8, 0.24], [-3.0, 0.26], [NZ, 0.24]], inner = shell(pl, 0.0015)   // (1.5 mm: its exit rim shows)
   part('tail_nozzle', 'metal', ringMeridian([...pl, ...inner.reverse()], 28, 0, cy), { smooth: 40 })
   const lp = [[NZ, 0.22], [-2.95, 0.18], [-2.85, 0.0]], lb = shell(lp, 0.003)
-  part('tail_liner', 'carbon', revolve([[-2.85, 0], [-2.95, 0.18], [NZ, 0.22], lb[0], lb[1], [-2.847, 0]], 24, 0, cy), { smooth: 60 })
+  part('tail_liner', 'gun', revolve([[-2.85, 0], [-2.95, 0.18], [NZ, 0.22], lb[0], lb[1], [-2.847, 0]], 24, 0, cy), { smooth: 60 })
   part('tail_hot', 'hot', revolve([[-2.89, 0.15], [-2.91, 0.15]], 16, 0, cy), { smooth: 50 })
   // (Its petals: ten round the centre thruster's exit.)
   for (let i = 0; i < 10; i++) {

@@ -344,7 +344,7 @@ petal = gun(
   | mirror(x)
   | rot(90, 0, 0)) | flat()
 
-liner = carbon(
+liner = gun(
   revolve([(0, -2.8), (0.36, -2.9), (0.44, -3.25), (0.44292, -3.24933), (0.36217, -2.89793), (0, -2.797)], segs=28) | move(0.98, 0.92, 0)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
@@ -397,7 +397,7 @@ tail_nozzle = metal(
   revolve([(0.24, -2.8), (0.26, -3), (0.24, -3.25), (0.2385, -3.24988), (0.2585, -3.00001), (0.23851, -2.80015), (0.24, -2.8)], segs=28) | move(0, 0.72, 0)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
-tail_liner = carbon(
+tail_liner = gun(
   revolve([(0, -2.85), (0.18, -2.95), (0.22, -3.25), (0.22297, -3.2496), (0.18248, -2.94831), (0, -2.847)], segs=24) | move(0, 0.72, 0)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
