@@ -8,6 +8,7 @@ def paint(p) = p | mat("paint", color=(0.93574, 0.94052, 0.94528), metallic=0.1,
 def trim(p) = p | mat("trim", color=(0.97769, 0.67998, 0.34919), metallic=0.2, roughness=0.4, double_sided=true)
 def carbon(p) = p | mat("carbon", color=(0.43663, 0.4492, 0.47312), metallic=0.4, roughness=0.5, double_sided=true)
 def metal(p) = p | mat("metal", color=(0.80947, 0.82098, 0.84339), metallic=1, roughness=0.3, double_sided=true)
+def steel(p) = p | mat("steel", color=(0.76738, 0.77971, 0.79774), metallic=1, roughness=0.42, double_sided=true)
 def glass(p) = p | mat("glass", color=(0.2717, 0.3133, 0.36556), metallic=0.3, roughness=0.08, double_sided=true)
 def gun(p) = p | mat("gun", color=(0.51688, 0.5371, 0.56573), metallic=0.8, roughness=0.34, double_sided=true)
 def brass(p) = p | mat("brass", color=(0.86504, 0.75478, 0.51688), metallic=0.9, roughness=0.3, double_sided=true)
@@ -178,26 +179,36 @@ spinner = gun(
   | rot(90, 0, 0)) | smooth(angle=89, weighted=false)
 
 # ── Exposed machinery behind the can, the nozzle.
-stage_1 = gun(
-  revolve([(0.658, 1.4), (0.7, 1.37), (0.7, -0.44879), (0.658, -0.47879)], segs=26) | move(1.78, 0.78, 0)
+casing = gun(
+  revolve([
+      (0, 1.4), (0.658, 1.4), (0.7, 1.37), (0.7, -0.44879), (0.69, -0.52879), (0.69, -0.69121), (0.66, -0.72121), (0.66, -0.74121),
+      (0, -0.74121)
+    ], segs=28) | move(1.78, 0.78, 0)
+    | add(revolve([(0, -2.42), (0.66, -2.42), (0.66, -2.57), (0.62, -2.6), (0, -2.6)], segs=28) | move(1.78, 0.78, 0))
   | mirror(x)
-  | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
+  | rot(90, 0, 0)) | smooth(angle=20, weighted=false)
 
-stage_2 = brass(
-  revolve([(0.6768, -0.47879), (0.72, -0.50879), (0.72, -0.69121), (0.6768, -0.72121)], segs=26) | move(1.78, 0.78, 0)
+casing_comp = steel(
+  revolve([
+      (0, -0.74121), (0.66, -0.74121), (0.66, -1.01921), (0.651, -1.03121), (0.66, -1.04321), (0.66, -1.29421), (0.651, -1.30621), (0.66, -1.31821),
+      (0.66, -1.54421), (0.651, -1.55621), (0.66, -1.56821), (0.66, -1.76921), (0.651, -1.78121), (0.66, -1.79321), (0.66, -1.95671), (0.651, -1.96871),
+      (0.66, -1.98071), (0.66, -2.11921), (0.651, -2.13121), (0.66, -2.14321), (0.66, -2.24421), (0.651, -2.25621), (0.66, -2.26821), (0.66, -2.34421),
+      (0.651, -2.35621), (0.66, -2.36821), (0.66, -2.42), (0, -2.42)
+    ], segs=28) | move(1.78, 0.78, 0)
   | mirror(x)
-  | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
+  | rot(90, 0, 0)) | smooth(angle=20, weighted=false)
+
+casing_band = brass(
+  revolve([(0.69, -0.54), (0.708, -0.56), (0.716, -0.6), (0.708, -0.64), (0.69, -0.66), (0.69, -0.54)], segs=28) | move(1.78, 0.78, 0)
+  | mirror(x)
+  | rot(90, 0, 0)) | smooth(angle=50, weighted=false)
 
 flange = metal(
-  revolve([(0.755, -0.49879), (0.7175, -0.47714), (0.7175, -0.52044), (0.755, -0.49879)], segs=20) | move(1.78, 0.78, 0)
-    | add(revolve([(0.755, -0.70121), (0.7175, -0.67956), (0.7175, -0.72286), (0.755, -0.70121)], segs=20) | move(1.78, 0.78, 0))
+  revolve([(0.72, -0.48879), (0.69, -0.47147), (0.69, -0.50611), (0.72, -0.48879)], segs=20) | move(1.78, 0.78, 0)
+    | add(revolve([(0.69, -0.74121), (0.66, -0.72389), (0.66, -0.75853), (0.69, -0.74121)], segs=20) | move(1.78, 0.78, 0))
+    | add(revolve([(0.69, -2.42), (0.66, -2.40268), (0.66, -2.43732), (0.69, -2.42)], segs=20) | move(1.78, 0.78, 0))
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
-
-stage_3 = gun(
-  revolve([(0.6204, -0.72121), (0.66, -0.75121), (0.66, -2.57), (0.6204, -2.6)], segs=26) | move(1.78, 0.78, 0)
-  | mirror(x)
-  | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
 # [look] nozzle: a 3 mm shell (its front sits on the last stage's back).
 nozzle = metal(
