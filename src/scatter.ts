@@ -459,7 +459,10 @@ const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'hea
 /** The soft growth a fast craft's wake presses flat (rocks and the like stand). */
 /** Lumps each their own proportions (a stretch per axis by the instance's hash): one rock scaled up and down read as
  *  'the same white low-poly lump cloned hundreds of times — popcorn', 'grey hex pebbles evenly sprinkled' (round 17). */
-const STRETCH = new Set(['rock', 'pebble', 'boulder', 'mound', 'drift', 'chip', 'pumice', 'heap', 'charred'])
+const STRETCH = new Set(['rock', 'pebble', 'boulder', 'mound', 'drift', 'chip', 'pumice', 'heap', 'charred',
+  // (The desert's hoodoos and CINDER's spires too: 'dozens of identical stubby totem posts like spam', 'identical black
+  //  cones dotted about like traffic cones' — round 18's critic.)
+  'pillar', 'pillarB', 'tallpillar'])
 const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
 // (32: with the scatter's other uniform arrays, 48 neared WebGL2's 256-vector minimum — the code critic.)
 export const WAKE_N = 32
