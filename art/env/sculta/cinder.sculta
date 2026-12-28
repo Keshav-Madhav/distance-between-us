@@ -5,6 +5,7 @@ def ash(p) = p | mat("ash", color=(0.3, 0.27, 0.25))
 def crust(p) = p | mat("crust", color=(0.12, 0.1, 0.1))
 def sul(p) = p | mat("sul", color=(0.74, 0.6, 0.2))
 def clinker(p) = p | mat("clinker", color=(0.2, 0.14, 0.12))
+def basalt(p) = p | mat("basalt", color=(0.2, 0.15, 0.13))
 
 charred_a__0 = char(cone(0.125, 0.045, 1.75, segs=4, rot=(0, 10.6452, 254.8741), at=(-0.0403, -0.1489, 0.8206)))
 charred_a__1 = ash(cone(0.03, 0, 0.12, segs=3, rot=(0, 22.1036, -76.4968), at=(-0.0768, -0.3251, 1.7263)))
@@ -27,4 +28,6 @@ vent_a__6 = crust(sphere(0.3348, segs=8, at=(0.4312, -0.8806, 0.057)) | add(sphe
 sulphur_a__0 = sul(sphere(0.5375, segs=8, at=(0, 0, 0)) | add(sphere(0.3608, segs=8, at=(-0.3632, 0.1767, 0))) | add(sphere(0.4634, segs=8, at=(0.0903, -0.3903, 0))) | add(sphere(0.3652, segs=8, at=(0.189, 0.2185, 0))) | add(sphere(0.4727, segs=8, at=(-0.4294, -0.0776, 0))) | add(sphere(0.3774, segs=8, at=(0.4332, -0.0963, 0))) | scale(1, 0.75, 0.2) | remesh(voxel_size=0.05) | bisect(normal=(0, 0, 1), offset=0, clear_inner=true) | decimate(faces=30))
 
 heap_a__0 = clinker(sphere(0.72, segs=8, at=(0, 0, 0)) | add(sphere(0.4891, segs=8, at=(-0.4955, 0.3751, 0))) | add(sphere(0.4951, segs=8, at=(0.1416, -0.5084, 0))) | add(sphere(0.4659, segs=8, at=(0.282, 0.3728, 0))) | add(sphere(0.4981, segs=8, at=(-0.3708, -0.2515, 0))) | scale(0.95, 0.8, 0.55) | remesh(voxel_size=0.08) | bisect(normal=(0, 0, 1), offset=-0.02, clear_inner=true) | decimate(faces=40))
+
+spire_a__0 = basalt(sphere(1, segs=6) | scale(0.9827, 0.9975, 0.75) | rotate(-3.5153, -5.8021, 85.6995) | move(0.1117, -0.0916, 0) | add(sphere(1, segs=6) | scale(0.7658, 0.585, 0.75) | rotate(-8.3038, -5.5162, 93.8415) | move(0.172, -0.1796, 0.75)) | add(sphere(1, segs=6) | scale(0.7063, 0.6668, 0.75) | rotate(5.7226, 1.9032, 153.7315) | move(0.0615, -0.2019, 1.5)) | add(sphere(1, segs=6) | scale(0.5993, 0.5267, 0.75) | rotate(-6.5414, -7.5829, 170.2768) | move(0.0678, -0.1734, 2.25)) | add(sphere(1, segs=6) | scale(0.3626, 0.325, 0.75) | rotate(-6.9568, 5.1081, 104.5689) | move(0.1515, -0.1795, 3)) | add(cone(0.35, 0, 1.1, segs=4, rot=(0, 14.3239, 28.5768), at=(0.2709, -0.1144, 3.4329))) | add(cone(0.3, 0, 0.8, segs=4, rot=(0, 25.7831, 96.3436), at=(0.3322, -0.1066, 2.9602))) | add(sphere(1, segs=5) | scale(0.6, 0.5, 0.35) | move(0.95, 0.4, 0.2)) | remesh(voxel_size=0.12) | decimate(faces=120))
 

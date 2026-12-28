@@ -396,14 +396,15 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'pebble', build: sculpted(pebble([0.26, 0.19, 0.16]), 'pebble_a', stoneCol([0.26, 0.19, 0.16])), cell: 4, grid: 66, density: 0.5, scale: [0.5, 1.4], debris: true },
     { name: 'ash', build: () => col(new THREE.ConeGeometry(0.9, 0.36, 9, 1, true).translate(0, 0.16, 0), [0.24, 0.215, 0.2], 0.25), cell: 13, grid: 56, density: 0.4, scale: [0.6, 1.3] },
     { name: 'ember', build: ember(), cell: 7, grid: 60, density: 0.2, scale: [0.35, 0.9], glow: true, debris: true },
-    { name: 'pillar', build: spire(), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30, tilt: 0.1 },
+    // (Sculpted: a faceted stack broken off into shards — the pushed-about sphere read as 'traffic cones, draped blobs'.)
+    { name: 'pillar', build: sculpted(spire(), 'spire_a', { col: { basalt: [0.2, 0.15, 0.13] }, ao: 0.3, warm: true }), cell: 32, grid: 24, density: 0.4, scale: [0.6, 1.4], near: 30, tilt: 0.1 },
     { name: 'spatter', build: ember(), cell: 6, grid: 90, density: 0.25, scale: [0.6, 1.6], glow: true, where: 'river', debris: true },
     { name: 'charred', build: sculpted(charred(), 'charred_a', { ao: 0.3, warm: false }), cell: 12, grid: 60, density: 0.5, scale: [1.0, 2.0], tilt: 0.15 },
     { name: 'vent', build: sculpted(vent(), 'vent_a', SCRUB_COL), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], near: 14 },
     { name: 'ventglow', build: ventGlow(), cell: 20, grid: 36, density: 0.4, scale: [0.8, 1.6], glow: true, near: 14 },
     FLAGS,
     { name: 'heap', build: sculpted(cinderHeap(), 'heap_a', { ao: 0.3, jitter: 0.25 }), cell: 24, grid: 28, density: 0.5, scale: [3.0, 6.0], near: 18 },
-    { name: 'tallpillar', build: spire(), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.6], far: true, tilt: 0.06 },
+    { name: 'tallpillar', build: sculpted(spire(), 'spire_a', { col: { basalt: [0.2, 0.15, 0.13] }, ao: 0.3, warm: true }), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.6], far: true, tilt: 0.06 },
     // Contrast for a dark world (its props were black on black: 0.7-1.4% of the screen at speed):
     // (Amber, darker: the bright ochre, lifted and tone-mapped, read as lime-olive discs — 'lily pads', the art critics,
     //  rounds 3 and 4.)

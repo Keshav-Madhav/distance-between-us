@@ -11,6 +11,7 @@ let px = 0
 const W = writer('CINDER scatter — charred snag, vent rim, sulphur crust')
 const { emit } = W
 const DEFS = ['def char(p) = p | mat("char", color=(0.1, 0.09, 0.085))', 'def ash(p) = p | mat("ash", color=(0.3, 0.27, 0.25))', 'def crust(p) = p | mat("crust", color=(0.12, 0.1, 0.1))', 'def sul(p) = p | mat("sul", color=(0.74, 0.6, 0.2))', 'def clinker(p) = p | mat("clinker", color=(0.2, 0.14, 0.12))']
+DEFS.push('def basalt(p) = p | mat("basalt", color=(0.2, 0.15, 0.13))')
 DEFS.forEach((d) => emit(d))
 emit('')
 const add = (v, w) => [v[0] + w[0], v[1] + w[1], v[2] + w[2]]
@@ -85,4 +86,23 @@ snag('charred_a', 61)
 rim('vent_a', 71)
 crustProp('sulphur_a', 81)
 heap('heap_a', 91)
+
+/** A volcanic spire: a stack of tilted blocky lumps narrowing up ~3 m, broken off at the top into a couple of jagged
+ *  shards, a chunk fallen at its foot — one faceted shell (coarse remesh). (The procedural one, a sphere pushed about,
+ *  read as 'identical black cones like traffic cones', 'smooth draped blobs' — round 18's critic.) */
+function spireS(name, seed, faces = 120) {
+  const r = rng(seed), parts = []
+  let ox = 0, oy = 0
+  for (let k = 0; k < 5; k++) {
+    const t = k / 4, s = 1.05 * (1 - 0.6 * t) * (0.85 + 0.3 * r())
+    ox += (r() - 0.5) * 0.25; oy += (r() - 0.5) * 0.25
+    parts.push(`sphere(1, segs=6) | scale(${f(s)}, ${f(s * (0.75 + 0.3 * r()))}, 0.75) | rotate(${f((r() - 0.5) * 20)}, ${f((r() - 0.5) * 20)}, ${f(r() * 180)}) | move(${f(ox)}, ${f(oy)}, ${f(t * 3.0)})`)
+  }
+  parts.push(spike([ox, oy, 2.9], dirOf(r() * 6.28, 0.25), 1.1, 0.35, 4))
+  parts.push(spike([ox + 0.2, oy - 0.1, 2.6], dirOf(r() * 6.28, 0.45), 0.8, 0.3, 4))
+  parts.push(`sphere(1, segs=5) | scale(0.6, 0.5, 0.35) | move(0.95, 0.4, 0.2)`)
+  const e = settle(DEFS, `${name}__0`, (fc, kk) => `basalt(${parts[0]}${parts.slice(1).map((x) => ` | add(${x})`).join('')} | remesh(voxel_size=${f(0.12 * (1 + 0.1 * (kk % 3)))}) | decimate(faces=${fc}))`, faces)
+  emit(`${name}__0 = ${e}`); emit('')
+}
+spireS('spire_a', 103)
 W.save(new URL('./cinder.sculta', import.meta.url).pathname)
