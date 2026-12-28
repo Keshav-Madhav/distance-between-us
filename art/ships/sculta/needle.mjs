@@ -240,9 +240,9 @@ part('pod_back', 'carbon', revolve([[NZ + 0.33, 0.205], [NZ + 0.34, 0.205]], 12,
 part('pod_spinner', 'gun', revolve([[-0.76, 0.006], [-0.8, 0.05], [-0.86, 0.085], [-0.95, 0.09]], 16, PX, PY), { mirror: true, smooth: 85 })
 part('pod_nozzle', 'metal', ringMeridian([[NZ + 0.05, 0.27], [NZ, 0.25], [NZ + 0.15, 0.21]], 28, PX, PY), { mirror: true, smooth: 40 })
 part('pod_hot', 'hot', revolve([[NZ + 0.15, 0.19], [NZ + 0.13, 0.19]], 20, PX, PY), { mirror: true, smooth: 50 })
-// Nozzle petals (as VANGUARD's): 18 round the main bell's last stretch, converging a touch as it narrows; 10 round each pod.
+// Nozzle petals (as VANGUARD's): 18 round the main bell's last stretch, converging a touch as it narrows.
 petalRing(part, { name: 'petal', cx: 0, cy: EY, z: NZ + 0.18, r: 0.668, n: 18, len: 0.24, t: 0.016, tilt: -4 })
-petalRing(part, { name: 'pod_petal', cx: PX, cy: PY, z: NZ + 0.07, r: 0.276, n: 10, len: 0.14, t: 0.01, tilt: 6, mirror: true })
+// (No pod petals: on a 0.25 m pod, 10 flared read 'dark toothy bottle caps' and 16 closed 'gear teeth' — critics after 94dbefe.)
 { // [fix r3] Pylon arms rebuilt as wings (the user's call). needle.py's arm was a flat plate pitched 23° (the 0.4 in
   // place(arm, (0, π/2, 0.4))): a twisted ribbon from the pod top to the engine, root buried in the stages, trailing edge
   // climbing into the fin roots. Now: chord level, a thin symmetric airfoil (rounded leading edge, fine trailing edge),
