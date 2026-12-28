@@ -141,10 +141,13 @@ const flange3 = (R, t, z, segs, cx, cy) => ringMeridian([[z, R + t], [z + 0.866 
     part('fin_root', 'paint', `loft(${'['}${zs.map((z) => `(${f(z)}, [${s(z).map(([x, y]) => P2([(x - cx0) / sx, (y - cy0) / sy])).join(', ')}])`).join(',\n    ')}], segs=16) | scale(${sx}, ${sy}, 1) | move(${f(cx0)}, ${f(cy0)}, 0)`, { mirror: true, smooth: 60, note: `Fin root fairing ${zs.length} rows (Blender 37).` }) }
 }
 // ── Pylons, spine to can (gun), filleted both ends: lofted along the span and turned (arrow.py's place(…, (0, −π/2, 0))).
-for (const [i, [zc, ch]] of [[0.9, 1.1], [-1.7, 1.0]].entries()) {
-  const P = [[-0.98, 0, EY + 0.06, ch * 0.62, 0.24, 0.24, 2.0], [-0.85, 0, EY + 0.06, ch * 0.52, 0.17, 0.17, 2.0], [-0.6, 0, EY + 0.06, ch * 0.5, 0.16, 0.16, 2.0], [-0.42, 0, EY + 0.06, ch * 0.62, 0.24, 0.24, 2.0]]
-  const F = hullF(P), sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 16) }
-  part(`pylon_${i + 1}`, 'gun', `${symLoft(topFirst(F, 16), hullRows(F, sec, 10, 0.002), 16, ch * 0.62, 0.24)}${rotGame(0, -Math.PI / 2, 0)} | move(0, 0, ${f(zc)})`, { mirror: true, smooth: 50 })
+// (One long strake in hull paint, not two 0.6 m gunmetal pegs: the fleet critic, 2026-12-28 — 'the engine pod floats beside
+//  the cockpit on a tiny peg, with no pylon or strut'. A thin rounded wing root 4 m long, thickening into fillets where
+//  it meets the spine and the can; lofted along the span and turned like the old pylons.)
+{
+  const zc = -0.35, P = [[-1.26, 0, EY + 0.06, 2.0, 0.17, 0.17, 2.0], [-1.1, 0, EY + 0.06, 1.95, 0.11, 0.11, 2.0], [-0.75, 0, EY + 0.06, 1.85, 0.085, 0.085, 2.0], [-0.45, 0, EY + 0.06, 1.95, 0.11, 0.11, 2.0], [-0.34, 0, EY + 0.06, 2.05, 0.17, 0.17, 2.0]]
+  const F = hullF(P), sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 28) }
+  part('strake', 'paint', `${symLoft(topFirst(F, 28), hullRows(F, sec, 12, 0.002), 28, 2.05, 0.17)}${rotGame(0, -Math.PI / 2, 0)} | move(0, 0, ${f(zc)})`, { mirror: true, smooth: 50 })
 }
 
 // ── Centre spine: hard-chined, flat-topped (arrow.py's 12-sided section), exact as a thin sheet.
