@@ -62,10 +62,11 @@ const RING_FRAG = /* glsl */ `
 const MEMB_FRAG = /* glsl */ `
   uniform float uT; uniform vec3 uCol; uniform float uA; varying vec2 vP;
   void main() {
-    float r = length(vP);
-    float ripple = pow(0.5 + 0.5 * sin(r * 30.0 + uT * 7.0), 8.0);
-    float spokes = pow(abs(sin(atan(vP.y, vP.x) * 12.0 + uT * 0.4)), 60.0);
-    float a = (0.025 + 0.11 * ripple + 0.05 * spokes) * (0.25 + 0.75 * smoothstep(0.35, 1.0, r)) * smoothstep(1.0, 0.96, r);
+    float r = length(vP), an = atan(vP.y, vP.x);
+    // (A field, not a target: crisp concentric rings and twelve spokes read as 'a HUD reticle, not an object' — round 15's
+    //  art critic. Softer ripples, warped round the ring, no spokes.)
+    float ripple = pow(0.5 + 0.5 * sin(r * 18.0 + uT * 5.0 + 1.4 * sin(an * 3.0 + uT * 0.7) + 0.8 * sin(an * 5.0 - uT * 0.4)), 3.0);
+    float a = (0.025 + 0.09 * ripple) * (0.25 + 0.75 * smoothstep(0.35, 1.0, r)) * smoothstep(1.0, 0.96, r);
     gl_FragColor = vec4(uCol * a * uA, 1.0);
   }`
 /** Streaks: a quad stretched along a direction by uLen (m), a set width, glowing across, faded at its ends.
