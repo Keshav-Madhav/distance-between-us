@@ -104,7 +104,9 @@ const flange3 = (R, t, z, segs, cx, cy) => ringMeridian([[z, R + t], [z + 0.866 
   const comp = [[zC - 0.02, 0.0], [zC - 0.02, 0.66], ...gz.flatMap((z) => g(z, 0.66)), [zD + 0.18, 0.66], [zD + 0.18, 0.0]]
   const aft = [[zD + 0.18, 0.0], [zD + 0.18, 0.66], [zD + 0.03, 0.66], [zD, 0.62], [zD, 0.0]]
   part('casing', 'gun', `${revolve(fore, 28, EX, EY)}\n  | add(${revolve(aft, 28, EX, EY)})`, { mirror: true, smooth: 20 })
-  part('casing_comp', 'steel', revolve(comp, 28, EX, EY), { mirror: true, smooth: 20 })
+  // (Gunmetal, not steel: a third of each pod in bright steel read 'a chrome block bigger than any livery element, it
+  //  competes with the scheme, worst on dark' — the colour critic, 2026-12-29.)
+  part('casing_comp', 'gun', revolve(comp, 28, EX, EY), { mirror: true, smooth: 20 })
   const zb = (zB + zC) / 2
   part('casing_band', 'brass', ringMeridian([[zb + 0.06, 0.69], [zb + 0.04, 0.708], [zb, 0.716], [zb - 0.04, 0.708], [zb - 0.06, 0.69]], 28, EX, EY), { mirror: true, smooth: 50 })
   part('flange', 'metal', `${flange3(0.7, 0.02, zB - 0.01, 20, EX, EY)}\n  | add(${flange3(0.67, 0.02, zC - 0.02, 20, EX, EY)})\n  | add(${flange3(0.67, 0.02, zD + 0.18, 20, EX, EY)})`, { mirror: true, smooth: 60 })
