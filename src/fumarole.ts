@@ -125,22 +125,39 @@ export class SteamColumns {
         varying float vSeed;
         varying vec3 vO;
         varying float vR;
-        void main() {
-          vec3 o = instanceMatrix[3].xyz;
-          float r0 = length(instanceMatrix[0].xyz), H = length(instanceMatrix[1].xyz);
-          vSeed = fract(sin(dot(o.xz, vec2(12.9898, 78.233))) * 43758.5453);
-          float t = position.y, a = atan(position.z, position.x);
-          // Widening as it rises (×6 at the top, spreading flat downwind), its outline torn ±35% by billows rising with
-          // time, leaning hard downwind. (Smooth sine bands, it read as a tube — a cotton swab — the art critic.)
-          // (A gentler wobble, no twist round it: the helical folds read as torn paper; each its own wind and lean — one lean
-          //  and one curve over ~200 read as a planted row of feathers — the art critic, round 2.)
-          float wob = 1.0 + 0.15 * (sin(t * 7.0 - uTime * 1.1 + vSeed * 6.3) * 0.6 + sin(t * 17.0 - uTime * 2.3 + vSeed * 3.0) * 0.4);
-          float rr = r0 * (1.0 + 5.0 * pow(t, 0.8)) * wob;
-          vec3 wind = vec3(0.55 + 0.4 * (vSeed - 0.5), 0.0, 0.25 + 0.8 * (fract(vSeed * 7.1) - 0.5));
-          vec3 w = o + vec3(position.x * rr, t * H, position.z * rr) + wind * H * t * t * (0.35 + 0.6 * fract(vSeed * 3.7));
+        varying vec3 vNt;
+        float sSeed, sR0, sH, sK;
+        vec3 sO, sWind;
+        // The column at height t (0–1) round the unit direction p: widening as it rises (×6 at the top, spreading flat
+        // downwind), its outline torn ±15% by billows rising with time, leaning hard downwind. (Smooth sine bands, it read
+        // as a tube — a cotton swab — the art critic. A gentler wobble, no twist round it: the helical folds read as torn
+        // paper; each its own wind and lean — one lean and one curve over ~200 read as a planted row of feathers — round 2.)
+        // sK: how tall for its width. A spring's low blanket (60–120 m high, hundreds wide) took the same ×6 flare — a
+        // steam table kilometres across floating 60–90 m up, its 14-sided rim kilometre-long straight edges the camera
+        // flew under: 'a flat steam slab with a ruler-straight edge cutting through the sky', round 20's worst bug. Low and
+        // wide, it is now a mound — widest on the water, thinning as it rises, nothing overhanging to fly under.
+        vec3 colW(float t, vec3 p) {
+          float wob = 1.0 + 0.15 * (sin(t * 7.0 - uTime * 1.1 + sSeed * 6.3) * 0.6 + sin(t * 17.0 - uTime * 2.3 + sSeed * 3.0) * 0.4);
+          float rr = sR0 * mix(1.9 - 1.1 * pow(t, 1.4), 1.0 + 5.0 * pow(t, 0.8), sK) * wob;
+          vec3 w = sO + vec3(p.x * rr, t * sH, p.z * rr) + sWind * sH * t * t * (0.35 + 0.6 * fract(sSeed * 3.7));
           // (Its top spread a little downwind.)
-          w += wind * r0 * 0.8 * smoothstep(0.6, 1.0, t) * max(0.0, dot(normalize(vec3(position.x, 0.0, position.z)), normalize(wind)));
-          vW = w; vT = t; vN = normalize(vec3(position.x, 0.0, position.z)); vO = o; vR = r0;
+          return w + sWind * sR0 * 0.8 * sK * smoothstep(0.6, 1.0, t) * max(0.0, dot(p, normalize(sWind)));
+        }
+        void main() {
+          sO = instanceMatrix[3].xyz;
+          sR0 = length(instanceMatrix[0].xyz); sH = length(instanceMatrix[1].xyz);
+          sK = smoothstep(0.6, 3.0, sH / sR0);
+          sSeed = fract(sin(dot(sO.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          sWind = vec3(0.55 + 0.4 * (sSeed - 0.5), 0.0, 0.25 + 0.8 * (fract(sSeed * 7.1) - 0.5));
+          float t = position.y;
+          vec3 p0 = normalize(vec3(position.x, 0.0, position.z));
+          vec3 w = colW(t, p0);
+          vSeed = sSeed; vW = w; vT = t; vN = p0; vO = sO; vR = sR0;
+          // The surface's own normal, as it widens and leans (by differences along and round it), for its soft outline —
+          // the upright cylinder's flat normal said 'facing you' where a leaning, widened top turns edge-on.
+          vec3 p1 = vec3(p0.x * 0.9950 - p0.z * 0.0998, 0.0, p0.x * 0.0998 + p0.z * 0.9950);
+          vec3 n = cross(colW(t, p1) - w, colW(t + 0.02, p0) - w);
+          vNt = normalize(n * sign(dot(n, p0)) + p0 * 1e-4);
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -154,9 +171,10 @@ export class SteamColumns {
         varying float vT;
         varying vec3 vN;
         varying float vSeed;
+        varying vec3 vNt;
         void main() {
           vec3 V = normalize(cameraPosition - vW);
-          float rim = abs(dot(V, vN));
+          float rim = abs(dot(V, normalize(vNt)));
           // Eaten away by noise scrolling up it — soft at its edges, torn into wisps at its top, dissolving there; its
           // silhouette soft, its lumps shaded (crisp folded edges and flat tops read as paper — round 2).
           float b = fbmT(vec2(atan(vN.z, vN.x) * 1.3 + vSeed * 7.0, vT * 2.4 - uTime * 0.25) * 1.7 + vSeed * 3.0);
