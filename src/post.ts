@@ -54,6 +54,10 @@ const FINAL = {
     // The cinematic moments (replay, the camera after your finish, a big wreck's wide shot, the photo finish, the menu):
     // film grain, a lens's fringe and vignette, halation round the highlights (0 … 1); and 2.39:1 bars (0 … 1).
     uCine: { value: 0 },
+    // Light shafts (src/post.ts Post.rays): the radial smear of the bright sky round the sun, its strength and colour.
+    tRays: { value: null as THREE.Texture | null },
+    uRaysK: { value: 0 },
+    uRaysCol: { value: new THREE.Color(1, 0.9, 0.7) },
     // G-VISION (trial, the user 2026-12-28): the edges going grey, dark, smeared and split as speed and g build — 'the
     // faster you go the more g you feel the more your sight becomes bad'. 0 … 1, on top of the speed blur, never instead.
     uGV: { value: 0 },
@@ -89,6 +93,9 @@ const FINAL = {
     uniform sampler2D tNoise;
     uniform vec2 uScl, uMaxS;
     uniform sampler2D tBloom;
+    uniform sampler2D tRays;
+    uniform float uRaysK;
+    uniform vec3 uRaysCol;
     uniform float uBloomK;
     varying vec2 vUv;
     vec4 tex(vec2 x) { return texture2D(tDiffuse, min(x * uScl, uMaxS)); }
@@ -222,6 +229,8 @@ const FINAL = {
       // it is smooth, so the blur and sharpen above leave it as it was).
       // (Cinematic: halation — film's warm bleed round the highlights, from the bloom already at hand.)
       if (uBloomK > 0.0) { vec3 bl = texture2D(tBloom, uv).rgb; c += bl * (1.0 + vec3(0.45, 0.1, 0.02) * uCine); }
+      // Light shafts: the sun's light through the gaps — between trunks and crowns, arches, towers and cloud — in the air.
+      if (uRaysK > 0.0) c += uRaysCol * texture2D(tRays, uv).r * uRaysK;
 
       // Speed streaks: pale spokes flowing outward at the edges of the view.
       // (Not inside the radius where their edge mask starts: zero there — the middle of the frame skips the work.)
@@ -341,6 +350,41 @@ export class Post {
   readonly composer: EffectComposer
   readonly bloom: UnrealBloomPass
   readonly final: ShaderPass
+  /** Light shafts (crepuscular rays, the user 2026-12-28 'volumetric lighting'): the sun's place on screen (uv), the
+   *  strength (0 off) and its colour — main.ts sets them each frame. Built at a quarter of the frame inside the bloom's own
+   *  render (so never on LOW, which has no bloom): the bright pixels near the sun (gaps in the canopy, sky past a tower),
+   *  then smeared toward the sun in 40 steps with decay — light shafting through whatever stands in front of it. */
+  readonly rays = { u: 0.5, v: 0.5, k: 0, col: new THREE.Color(1, 0.9, 0.7) }
+  private readonly raysMask = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+  private readonly raysRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+  private readonly raysMaskMat = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uScl: { value: new THREE.Vector2(1, 1) }, uMaxS: { value: new THREE.Vector2(1, 1) }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse; uniform vec2 uScl, uMaxS, uSun; uniform float uAspect; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, min(vUv * uScl, uMaxS)).rgb;
+        if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+        float l = dot(min(c, vec3(16.0)), vec3(0.2126, 0.7152, 0.0722));
+        vec2 dv = (vUv - uSun) * vec2(uAspect, 1.0);
+        gl_FragColor = vec4(vec3(smoothstep(0.42, 1.6, l) * exp(-dot(dv, dv) * 2.2)), 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  })
+  private readonly raysBlurMat = new THREE.ShaderMaterial({
+    uniforms: { tMask: { value: null as THREE.Texture | null }, uSun: { value: new THREE.Vector2(0.5, 0.5) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tMask; uniform vec2 uSun; varying vec2 vUv;
+      void main() {
+        vec2 st = (uSun - vUv) * (0.92 / 40.0);
+        vec2 p = vUv + st * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        float acc = 0.0, dec = 1.0;
+        for (int i = 0; i < 40; i++) { acc += texture2D(tMask, p).r * dec; dec *= 0.95; p += st; }
+        gl_FragColor = vec4(vec3(acc / 12.0), 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  })
   /** The final pass's first half (see the constructor): the lens, before the grade. */
   readonly lens: ShaderPass
   /** The lens's own size this frame (the scene's, scaled), or null: full. */
@@ -434,6 +478,8 @@ export class Post {
     // Bloom without its last step: its blend over the scene (a full-screen read and write, at full Retina size ~0.3 ms) is
     // the final pass's single read of the result.
     const bl = this.bloom as unknown as BloomInternals
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this
     this.bloomRender0 = bl.render.bind(bl)
     bl.render = function (renderer: THREE.WebGLRenderer, _w: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
       renderer.getClearColor(bl._oldClearColor); bl._oldClearAlpha = renderer.getClearAlpha()
@@ -459,6 +505,14 @@ export class Post {
       bl.compositeMaterial.uniforms.bloomRadius.value = bl.radius
       bl.compositeMaterial.uniforms.bloomTintColors.value = bl.bloomTintColors
       renderer.setRenderTarget(bl.renderTargetsHorizontal[0]); renderer.clear(); bl._fsQuad.render(renderer)
+      if (self.rays.k > 0.003) {
+        const mm = self.raysMaskMat, bm = self.raysBlurMat
+        mm.uniforms.tDiffuse.value = readBuffer.texture; mm.uniforms.uScl.value.copy(self.final0.uScl.value); mm.uniforms.uMaxS.value.copy(self.final0.uMaxS.value)
+        mm.uniforms.uSun.value.set(self.rays.u, self.rays.v); mm.uniforms.uAspect.value = self.raysMask.width / Math.max(1, self.raysMask.height)
+        bl._fsQuad.material = mm; renderer.setRenderTarget(self.raysMask); renderer.clear(); bl._fsQuad.render(renderer)
+        bm.uniforms.tMask.value = self.raysMask.texture; bm.uniforms.uSun.value.set(self.rays.u, self.rays.v)
+        bl._fsQuad.material = bm; renderer.setRenderTarget(self.raysRT); renderer.clear(); bl._fsQuad.render(renderer)
+      }
       renderer.setClearColor(bl._oldClearColor, bl._oldClearAlpha)
       renderer.autoClear = auto
     }
@@ -498,6 +552,8 @@ export class Post {
     this.composer.setSize(w, h)
     // Bloom is soft by nature: computed at half resolution (a quarter of the pixels).
     this.bloom.setSize(Math.max(1, Math.round((w * pixelRatio) / 2)), Math.max(1, Math.round((h * pixelRatio) / 2)))
+    // (The light shafts at a quarter: soft by nature, 40 reads a pixel.)
+    for (const rt of [this.raysMask, this.raysRT]) rt.setSize(Math.max(1, Math.round((w * pixelRatio) / 4)), Math.max(1, Math.round((h * pixelRatio) / 4)))
     this.final.uniforms.uAspect.value = w / h
     this.final.uniforms.uTexel.value.set(1 / (w * pixelRatio), 1 / (h * pixelRatio))
     this.full.set(Math.max(1, Math.floor(w * pixelRatio)), Math.max(1, Math.floor(h * pixelRatio)))
@@ -553,6 +609,9 @@ export class Post {
     const fu = this.final.uniforms
     fu.uBloomK.value = this.bloom.enabled && !L ? 1 : 0
     fu.tBloom.value = this.bloom.enabled ? (this.bloom as unknown as BloomInternals).renderTargetsHorizontal[0].texture : null
+    fu.uRaysK.value = this.bloom.enabled && !L && this.rays.k > 0.003 ? this.rays.k : 0
+    fu.tRays.value = this.raysRT.texture
+    fu.uRaysCol.value.copy(this.rays.col)
     c.render(dt)
     // (Leave both full-size: anything else drawing into them between frames expects the whole target.)
     c.readBuffer.viewport.set(0, 0, W, H)

@@ -190,6 +190,9 @@ export const MOUND_U = {
   uWake: { value: Array.from({ length: 10 }, () => new Vector4()) },
   // 1 while the minimap is drawn (main.ts renderMapImage): no valley mist on it, the water as a map draws it.
   uMapView: { value: 0 },
+  // FOG BANKS (applyFog): x on (0 on LOW), y the clock (their drift), z the ground's height under the camera (the layer's
+  // floor) — main.ts sets it each frame.
+  uFogBank: { value: new Vector4() },
   /** The flood's waterline jitter (1) or none (0): tests. */
   uShoreJ: { value: 1 },
   // EJECTA: the craters landed so far (x, z, radius, when — the race clock) and the race clock (main.ts).
@@ -2114,6 +2117,14 @@ export const ORBIT_SUN: number[] = (() => {
 export const REENTRY_ORBIT_SUN: number[] = (() => { const v = [-0.42, 0.22, 0.88], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l) })()
 
 /** GLSL: skyColor(dir) and applyFog(col, worldPos). Needs cameraPosition. */
+/** FOG BANKS per world (applyFog's fogBanks): the layer's depth (m), density (per m), the noise's scale (per m) and the mist's
+ *  tint over the horizon sky; none in YAKOU's night streets or in ORBIT. */
+const FB: { h: number; d: number; s: number; t: number[] } | null =
+  BIOME === 'desert' ? { h: 45, d: 0.0016, s: 0.0012, t: [1.04, 0.9, 0.76] } :
+  BIOME === 'ice' ? { h: 35, d: 0.0022, s: 0.0014, t: [0.95, 0.97, 1.02] } :
+  BIOME === 'lava' ? { h: 70, d: 0.0018, s: 0.001, t: [0.62, 0.46, 0.4] } :
+  BIOME === 'forest' ? { h: 60, d: 0.0026, s: 0.0012, t: [0.94, 0.95, 0.97] } :
+  BIOME === 'jungle' ? { h: 80, d: 0.003, s: 0.001, t: [0.86, 0.92, 0.88] } : null
 export const SKY_GLSL = /* glsl */ `${BIOME_DEF}
 ${LC_FREE ? LC_FREE_FNS : ''}
 ${CF_FREE ? CF_FREE_FNS : `#ifdef CFOREST
@@ -2323,6 +2334,7 @@ bool worldCut(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.3, 0.75); }
 /** The ground itself: it has already become the planet's colour by its rim; cut only there. */
 bool worldCutGround(vec3 w, vec2 fc) { return worldCutBand(w, fc, 0.88, 1.0); }
 uniform float uMapView;
+uniform vec4 uFogBank;
 uniform float uShoreJ;
 ${GIANTS ? `// GIANTS: its line (terrain.ts giLineX; its own copy here, as suTS).
 float giLineXS(float z) { return ${GI_LINE.map(([a, L, ph]) => `${a.toFixed(1)} * (sin(6.2831853 * z / ${L.toFixed(1)} + ${ph.toFixed(3)}) - ${Math.sin(ph).toFixed(6)})`).join(' + ')}; }` : ''}
@@ -2416,7 +2428,34 @@ float cfDepth(vec3 w) {
 #if !defined(CFOREST) && !defined(GIANTS) && !defined(BALLOONS)
 #define SUNK 1.0
 #endif
-vec3 applyFog(vec3 col, vec3 wpos) {
+${FB ? `#define FOG_BANKS
+// FOG BANKS (the user, 2026-12-28: 'volumetric lighting, fog and clouds'): patches of low mist lying on the land and drifting —
+// the run of the view ray inside a layer ${FB.h} m deep over the ground under you, its density from slow noise read at the
+// run's middle and its far end, so banks stand in depth, thicken as you fly into them and leave clear gaps; lit by the sky
+// at the horizon and glowing toward the sun. (Its own hash, no texture: every material that fogs has it; off on LOW.)
+float fbHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float fbNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(fbHash(i), fbHash(i + vec2(1.0, 0.0)), f.x), mix(fbHash(i + vec2(0.0, 1.0)), fbHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbBank(vec2 p) { return fbNoise(p) * 0.65 + fbNoise(p * 2.7 + 5.3) * 0.35; }
+vec3 fogBanks(vec3 res, vec3 wpos, vec3 d, float dist) {
+  float base = uFogBank.z - 8.0, top = base + ${FB.h.toFixed(1)};
+  float y0 = cameraPosition.y, y1 = wpos.y, tA = 0.0, tB = 1.0, dy = y1 - y0;
+  if (y0 > top && y1 > top) return res;
+  if (abs(dy) > 1e-3) { float tH = (top - y0) / dy; if (y0 > top) tA = clamp(tH, 0.0, 1.0); else if (y1 > top) tB = clamp(tH, 0.0, 1.0); }
+  if (tB <= tA) return res;
+  float run = (tB - tA) * dist;
+  vec2 dr = vec2(uFogBank.y * 4.0, uFogBank.y * 1.5);
+  vec3 pm = cameraPosition + d * (0.5 * (tA + tB)), pe = cameraPosition + d * tB;
+  float bank = smoothstep(0.38, 0.7, 0.5 * (fbBank((pm.xz + dr) * ${FB.s.toFixed(5)}) + fbBank((pe.xz + dr) * ${FB.s.toFixed(5)} + 3.7)));
+  float ym = max(0.0, 0.5 * (mix(y0, y1, tA) + mix(y0, y1, tB)) - base);
+  float dens = ${FB.d.toFixed(5)} * bank * exp(-2.2 * ym / ${FB.h.toFixed(1)});
+  float fb = (1.0 - exp(-run * dens)) * (1.0 - uMapView) * uFogBank.x;
+  vec3 dn = d / max(dist, 1e-3);
+  vec3 fc = skyColor(normalize(vec3(dn.x, 0.06, dn.z))) * vec3(${FB.t.map((v) => v.toFixed(3)).join(', ')});
+  fc += SUN_COL * 0.16 * pow(max(dot(dn, SUN_DIR), 0.0), 4.0);
+  return mix(res, fc, fb * 0.9);
+}
+` : ''}vec3 applyFog(vec3 col, vec3 wpos) {
   // An event's light thrown on the land (the aurora's green on the snow): by the colour's own brightness, as lit before
   // its shade (under the aurora's night the shade darkened the green away with the snow).
   vec3 evT = vec3(0.0);
@@ -2500,6 +2539,9 @@ vec3 applyFog(vec3 col, vec3 wpos) {
   f *= mix(1.0, 0.3 + 0.7 * smoothstep(15000.0, 40000.0, dist), smoothstep(${(CF.ceil - 20).toFixed(1)}, ${(CF.ceil + 40).toFixed(1)}, cameraPosition.y) * smoothstep(${(CF.ceil - 80).toFixed(1)}, ${(CF.ceil - 20).toFixed(1)}, wpos.y) * cfRegW(cameraPosition));
   #endif
   vec3 res = mix(col, skyColor(d / max(dist, 1e-3)), clamp(f, 0.0, 1.0));
+  #ifdef FOG_BANKS
+  if (uFogBank.x > 0.0) res = fogBanks(res, wpos, d, dist);
+  #endif
   #ifdef BALLOONS
   // DAWN BALLOONS: mist lying on the valley floor — dense on the meadows, gone ~150 m up, thinning as the morning goes
   // (by place along the valley); cool in the ridge's shadow, gold where the sun reaches it.

@@ -62,6 +62,7 @@ import { Puffs as PuffsBench } from './puffs'
 import { EruptionColumn, EruptionUmbrella, EruptionView, FLIGHT_S, HIT_R, layoutBombs, ventAt } from './eruption'
 import { FloodProps } from './floodprops'
 import { riverAt as riverDepth, EV_U } from './terrain'
+import { DAYK as SUN_DAYK, LIGHT as SUN_LIGHT } from './terrain'
 import { BIOME, biomeOf, type Biome, CRATER_U, DECK, DUST, FREE_MTN, GREEN, groundH, LAND, LAND2, land2H, land2On, landH, landOn, MOUNTAIN_PAGE, MTN_AT, setLand, setLand2, setLand2Region, setProvFit, setWorldShift, REENTRY_ORBIT_SUN, SUN_DIR, WORLD_FADE } from './terrain'
 import { PLANET_R, Space, SPACE_U } from './space'
 import { MOONS, PLANETS, StarSystem, STAR_BURN, STAR_R, STAR_RESPAWN, STAR_TAU_DOWN, STAR_TAU_UP, starHeatAt } from './system'
@@ -2004,6 +2005,11 @@ let watchEl: HTMLElement | null = null
 let invertPitch = false
 /** The cinematic moments' look and bars, eased (0 … 1): the post's uCine / uBars. */
 let cineK = 0, barsK = 0
+const _raysV = new THREE.Vector3()
+/** Tests: the fog banks on with ?fogb=1 (off until judged). */
+const FOGB_OFF = params.get('fogb') !== '1' // (off until judged: ?fogb=1)
+/** Tests: ?rays=K scales the light shafts (tuning). */
+const RAYS_MUL = params.has('rays') ? +(params.get('rays') ?? 1) : 0 // (off until tuned and judged: ?rays=K)
 /** G-VISION (trial): its eased strength and the heading a frame ago (for the turn's g). */
 let gvK = 0, gvLastH = 0
 const settings = { ghost: true, line: false, lineAhead: true, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, gvision: !params.has('gv') || params.get('gv') !== '0', cinematic: true, cloud: true, calm: false, fhud: true }
@@ -10477,6 +10483,24 @@ function frame(now: number): void {
   if (bwHide) { fx.smoke.mesh.visible = false; fx.glow.mesh.visible = false; bigWrecks.group.visible = false }
   cityMirror?.render(renderer, scene, camera, world.group, MIRROR_KEEP, mirrorActive(), FLOOD || BLACKI ? mirrorOnly() : undefined)
   if (bwVis) { fx.smoke.mesh.visible = bwVis[0]; fx.glow.mesh.visible = bwVis[1]; bigWrecks.group.visible = bwVis[2] }
+  // Light shafts (Post.rays): the sun's place on screen and how strong — a low sun strongest, none under the horizon, by
+  // night, in YAKOU or in space; fading as the sun leaves the frame.
+  {
+    _raysV.set(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).transformDirection(camera.matrixWorldInverse)
+    let rk = 0
+    if (_raysV.z < -0.05) {
+      _raysV.set(camera.position.x + SUN_DIR[0] * 1e4, camera.position.y + SUN_DIR[1] * 1e4, camera.position.z + SUN_DIR[2] * 1e4).project(camera)
+      const u = _raysV.x * 0.5 + 0.5, v = _raysV.y * 0.5 + 0.5, off = Math.max(0, -u, u - 1, -v, v - 1)
+      const sst = (a0: number, a1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a0) / (a1 - a0))); return t * t * (3 - 2 * t) }
+      rk = Math.max(0, 1 - off / 0.45) * sst(-0.02, 0.06, SUN_DIR[1]) * (1 - 0.45 * sst(0.45, 0.9, SUN_DIR[1])) * SUN_DAYK * (1 - space.vac)
+      if (BIOME === 'city' || BIOME === 'space') rk = 0
+      post.rays.u = u; post.rays.v = v
+    }
+    post.rays.k = rk * 0.55 * RAYS_MUL
+    post.rays.col.setRGB(SUN_LIGHT.sunCol[0], SUN_LIGHT.sunCol[1], SUN_LIGHT.sunCol[2]).multiplyScalar(0.35)
+  }
+  // FOG BANKS (applyFog): on above LOW, drifting with the clock, their floor the ground under the camera.
+  MOUND_U.uFogBank.value.set(tier === 'low' || FOGB_OFF ? 0 : 1, time, groundH(camera.position.x, camera.position.z), 0)
   post.render(realDt)
   if (photo.on && photo.scanning) photoScanColumn()
   if (photo.on && photo.wantStill) photoStill()
