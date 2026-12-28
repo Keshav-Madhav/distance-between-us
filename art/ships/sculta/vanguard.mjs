@@ -233,10 +233,12 @@ part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror
 // ── Hover emitters on the belly (the user, 2026-12-28: 'more details'; round 22: 'the underside bare white'): four pads, a
 //    gunmetal ring with a cyan glow inside, half sunk into the belly where the wing loft has it (front pair z 1.6, rear z −1.2).
 {
-  const PADS = [[0.75, 1.6, 0.434, 0.2], [1.25, -1.2, 0.415, 0.24]]
+  // (Flush, light metal rims: dark rims 'read as stick-on pucks' on the white; the front pair moved in off the intakes, where
+  //  they 'peeked over the intake lips' — the critic after 1f294c5.)
+  const PADS = [[0.5, 0.7, 0.406, 0.2], [1.25, -1.2, 0.415, 0.24]]
   PADS.forEach(([x, z, y, r], i) => {
-    part(`pad_ring_${i + 1}`, 'gun', `cyl(${f(r)}, 0.05, segs=24, axis=y) | move(${f(x)}, ${f(y)}, ${f(z)})`, { mirror: true, smooth: 40 })
-    part(`pad_glow_${i + 1}`, 'glow', `cyl(${f(r * 0.68)}, 0.012, segs=20, axis=y) | move(${f(x)}, ${f(y - 0.024)}, ${f(z)})`, { mirror: true, smooth: 40 })
+    part(`pad_ring_${i + 1}`, 'metal', `cyl(${f(r)}, 0.024, segs=24, axis=y) | move(${f(x)}, ${f(y - 0.002)}, ${f(z)})`, { mirror: true, smooth: 40 })
+    part(`pad_glow_${i + 1}`, 'glow', `cyl(${f(r * 0.7)}, 0.01, segs=20, axis=y) | move(${f(x)}, ${f(y - 0.012)}, ${f(z)})`, { mirror: true, smooth: 40 })
   })
 }
 

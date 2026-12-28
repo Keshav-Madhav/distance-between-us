@@ -435,23 +435,23 @@ nacelle = paint(
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=50, weighted=false)
 
-pad_ring_1 = gun(
-  cyl(0.2, 0.05, segs=24, axis=y) | move(0.75, 0.434, 1.6)
+pad_ring_1 = metal(
+  cyl(0.2, 0.024, segs=24, axis=y) | move(0.5, 0.404, 0.7)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
 pad_glow_1 = glow(
-  cyl(0.136, 0.012, segs=20, axis=y) | move(0.75, 0.41, 1.6)
+  cyl(0.14, 0.01, segs=20, axis=y) | move(0.5, 0.394, 0.7)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
-pad_ring_2 = gun(
-  cyl(0.24, 0.05, segs=24, axis=y) | move(1.25, 0.415, -1.2)
+pad_ring_2 = metal(
+  cyl(0.24, 0.024, segs=24, axis=y) | move(1.25, 0.413, -1.2)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
 pad_glow_2 = glow(
-  cyl(0.1632, 0.012, segs=20, axis=y) | move(1.25, 0.391, -1.2)
+  cyl(0.168, 0.01, segs=20, axis=y) | move(1.25, 0.403, -1.2)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
