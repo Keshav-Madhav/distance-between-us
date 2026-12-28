@@ -505,6 +505,7 @@ function primeProcedural(models: number[]): Promise<void> {
   })
 }
 
+const NUM_OUTLINE = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('numo') === '0')
 function numberTexture(text: string, color: string): THREE.Texture {
   const c = document.createElement('canvas')
   c.width = 128; c.height = 128
@@ -512,6 +513,14 @@ function numberTexture(text: string, color: string): THREE.Texture {
   x.font = 'bold 92px "Chakra Petch", system-ui, sans-serif'
   x.textAlign = 'center'
   x.textBaseline = 'middle'
+  // A contrasting outline (the colour critic, 2026-12-29: VANGUARD's pink '11' vanished on its own pink CHEVRON panel):
+  // dark round a bright trim, light round a dark one, so the number reads on any livery. ?numo=0: no outline (A/B).
+  if (NUM_OUTLINE) {
+    const k = new THREE.Color(color), lum = 0.2126 * k.r + 0.7152 * k.g + 0.0722 * k.b
+    x.lineJoin = 'round'; x.lineWidth = 9
+    x.strokeStyle = lum > 0.25 ? 'rgba(12,14,18,0.92)' : 'rgba(238,240,244,0.92)'
+    x.strokeText(text, 64, 70)
+  }
   x.fillStyle = color
   x.fillText(text, 64, 70)
   const t = new THREE.CanvasTexture(c)
