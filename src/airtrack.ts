@@ -314,7 +314,10 @@ export class AirTrack {
       // (Faded out as the eye nears its plane: going through, the disc filled the screen for a frame — a cyan
       //  flash at every ring.)
       const dp = eye ? Math.abs((eye.x - g.x) * g.tx + (eye.z - g.z) * g.tz) : 1e9
-      this.membMat.uniforms.uA.value = THREE.MathUtils.smoothstep(dp, 200, 3000)
+      // (…and dimmed as it grows on screen: big in the view it 'floods the whole interior deep blue up close', the blind
+      //  critic — the ring's own light carries it from there.)
+      const rr = this.perRing ? g.half : c.ringR, de = eye ? Math.max(1, Math.hypot(eye.x - g.x, eye.y - g.y, eye.z - g.z)) : 1e9
+      this.membMat.uniforms.uA.value = THREE.MathUtils.smoothstep(dp, 200, 3000) * (1 - 0.6 * THREE.MathUtils.smoothstep(rr / de, 0.25, 0.8))
       this.membMat.uniforms.uCol.value.setRGB(...((next === K - 1 ? [3.4, 1.7, 0.3] : [0.5, 2.2, 3.4]) as [number, number, number]))
     }
     if (this.flashT >= 0) {
