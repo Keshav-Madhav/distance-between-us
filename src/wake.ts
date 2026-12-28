@@ -101,7 +101,9 @@ export class WakePlumes {
           //  lines spreading from the hull across the water — round 2. Densest at the hull, thinning out along the throw.)
           float across = v * 3.2 + (vKind == 0.0 ? 17.0 : 3.0 * vKind);
           float st = n1(across * 1.6) * 0.5 + n1(u * 11.0 - uTime * 8.0 + across * 2.0) * 0.5;
-          st = smoothstep(0.38, 0.85, st);
+          // (Broken along the throw too, into soft clumps: continuous, a few strong streaks ran out from the hull as long
+          //  straight-edged wedges — 'flat translucent cards with hard triangle edges, plainly visible', round 17's critic.)
+          st = smoothstep(0.3, 0.9, st) * smoothstep(0.2, 0.75, n1(u * 7.0 - uTime * 6.0 + across * 5.3));
           float a = st * smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.2, 0.85, u)) * (1.0 - smoothstep(0.3, 1.0, v));
           // (Gone near the lens, and faint: in a pack running the channel the camera sat among a dozen sheets — at 0.6
           //  a white veil over the screen.)
