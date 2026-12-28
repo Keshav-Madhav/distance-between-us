@@ -1183,7 +1183,9 @@ function gorgeWall(base: number, glow: [number, number, number], emissive = 0x00
           //  light times the ice alone came out 'grey-cyan, the wrong colour for a warm lamp', the blind critic.)
           lAcc += vec3(1.0, 0.55, 0.25) * max(dot(lN, ld / dl), 0.0) / (1.0 + dl * dl / 4900.0) * (1.0 - smoothstep(220.0, 360.0, dl));
         }
-        totalEmissiveRadiance += (diffuseColor.rgb * 9.0 + vec3(0.32, 0.17, 0.07)) * lAcc;
+        // (The ice's brightness, not its blue, carries the lamp: times the blue albedo the warm light came out 'a touch pink/
+        //  mauve'; more green in the lamp read 'sickly sage-teal', 2.6× stronger blew out to cold white.)
+        totalEmissiveRadiance += (dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 9.0 + vec3(0.32, 0.17, 0.07)) * lAcc;
       }`)
     }
   }
