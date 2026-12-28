@@ -205,7 +205,7 @@ emit('# ── Under-slung engines (right side, mirrored).')
   part('enozzle', 'gun', revolve([[-3.1, 0], ...pl, ...inner.slice(1).reverse(), [-3.103, inner[0][1]], [-3.103, 0]], 28, EX, EY), { mirror: true, smooth: 30, note: '[look] nozzle: a 3 mm shell closed by a floor; 28 around (Blender 32).' })
   petalCollar(part, { name: 'epetal', cx: EX, cy: EY, z: -3.66, r: 0.412, n: 14, len: 0.3, t: 0.012, tilt: -2, mirror: true })
   const lp = [[NZ, 0.34], [-3.3, 0.28], [-3.2, 0.0]], back = shell(lp, 0.003)
-  part('eliner', 'carbon', revolve([[-3.2, 0], [-3.3, 0.28], [NZ, 0.34], back[0], back[1], [-3.197, 0]], 24, EX, EY), { mirror: true, smooth: 60 })
+  part('eliner', 'gun', revolve([[-3.2, 0], [-3.3, 0.28], [NZ, 0.34], back[0], back[1], [-3.197, 0]], 24, EX, EY), { mirror: true, smooth: 60 })
   part('ehot', 'hot', revolve([[-3.24, 0.2], [-3.26, 0.2]], 16, EX, EY), { mirror: true, smooth: 50 })
   // pylon from the fuselage belly to the engine (chined: exact as a sheet, as lance.py's poly_loft)
   const PY = [[-0.4, EX * 0.6, (FY + EY) / 2 + 0.05, 0.03, 0.04, 0.04], [-0.9, EX * 0.6, (FY + EY) / 2 + 0.05, 0.12, 0.22, 0.22], [-2.9, EX * 0.6, (FY + EY) / 2 + 0.05, 0.12, 0.22, 0.22], [-3.3, EX * 0.6, (FY + EY) / 2 + 0.05, 0.03, 0.04, 0.04]]

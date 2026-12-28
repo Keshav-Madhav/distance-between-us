@@ -366,7 +366,7 @@ epetal = gun(
   | mirror(x)
   | rot(90, 0, 0)) | flat()
 
-eliner = carbon(
+eliner = gun(
   revolve([(0, -3.2), (0.28, -3.3), (0.34, -3.9), (0.34299, -3.8997), (0.28236, -3.29815), (0, -3.197)], segs=24) | move(0.62, 0.42, 0)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)

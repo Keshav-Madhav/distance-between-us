@@ -243,7 +243,7 @@ lip_in = metal(
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
 # The spike (a closed cone: arrow.py's was open at its front, inside the bell).
-liner = carbon(
+liner = gun(
   revolve([(0, -3.5), (0.48, -3.5), (0.44, -3.7), (0, -3.8)], segs=32) | move(1.78, 0.78, 0)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
@@ -655,7 +655,7 @@ pod_petal_16 = gun(
   box(0.09828, 0.008, 0.12) | rot(-2, 0, 0) | rot(0, 0, 258.75) | move(0.25304, 0.78967, -4.14)
   | rot(90, 0, 0)) | flat()
 
-pod_liner = carbon(
+pod_liner = gun(
   revolve([(0.23, -4.2), (0.2, -4.08), (0.17, -3.97), (0.17289, -3.96921), (0.2029, -4.07924), (0.23291, -4.19927), (0.23, -4.2)], segs=24) | move(0, 0.84, 0)
   | rot(90, 0, 0)) | smooth(angle=50, weighted=false)
 

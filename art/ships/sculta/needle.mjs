@@ -211,7 +211,7 @@ part('nozzle_band', 'trim', torusRing(0.69, 0.06, EZ1 - 0.25, 40, 5, 0, EY), { s
   part('lip_rim', 'metal', torusRing(r * 1.1, 0.025, z0 - L, 40, 4, 0, EY), { smooth: 60 })
   part('lip_in', 'metal', torusRing(r * 0.86, 0.018, z0 - L * 0.4, 32, 4, 0, EY), { smooth: 60 })
 }
-part('liner', 'carbon', revolve([[EZ1 + 0.01, 0], [EZ1 + 0.01, 0.57], [NZ + 0.31, 0.57], [NZ + 0.31, 0.56], [EZ1 - 0.1, 0.48], [EZ1, 0]], 16, 0, EY), { smooth: 60, note: 'The dark liner seen inside the nozzle: a solid whose back face is the liner cone.' })
+part('liner', 'gun', revolve([[EZ1 + 0.01, 0], [EZ1 + 0.01, 0.57], [NZ + 0.31, 0.57], [NZ + 0.31, 0.56], [EZ1 - 0.1, 0.48], [EZ1, 0]], 16, 0, EY), { smooth: 60, note: 'The dark liner seen inside the nozzle: a solid whose back face is the liner cone.' })
 part('hot', 'hot', revolve([[EZ1 - 0.11, 0.46], [EZ1 - 0.13, 0.46]], 32, 0, EY), { smooth: 50, note: 'Exhaust glow discs as revolves (fan caps: no pinholes).' })
 
 // ── Side pods on swept arms, winglets outboard (right side, mirrored).

@@ -112,7 +112,7 @@ const flange3 = (R, t, z, segs, cx, cy) => ringMeridian([[z, R + t], [z + 0.866 
   part('lip', 'gun', ringMeridian([...lp, ...off.slice(0, 3).reverse()], 36, EX, EY), { mirror: true, smooth: 35, note: 'Bell and lip 36 around (Blender 40).' })
   part('lip_rim', 'metal', torusRing(r * 1.1, 0.025, z0 - L, 28, 5, EX, EY), { mirror: true, smooth: 60 })
   part('lip_in', 'metal', ringMeridian([[z0 - L * 0.4 - 0.018, r * 0.86], [z0 - L * 0.4 + 0.009, r * 0.86 + 0.0156], [z0 - L * 0.4 + 0.009, r * 0.86 - 0.0156]], 28, EX, EY), { mirror: true, smooth: 60 })
-  part('liner', 'carbon', revolve([[-3.5, 0], [-3.5, 0.48], [-3.7, 0.44], [-3.8, 0]], 32, EX, EY), { mirror: true, smooth: 60, note: 'The spike (a closed cone: arrow.py\'s was open at its front, inside the bell).' })
+  part('liner', 'gun', revolve([[-3.5, 0], [-3.5, 0.48], [-3.7, 0.44], [-3.8, 0]], 32, EX, EY), { mirror: true, smooth: 60, note: 'The spike (a closed cone: arrow.py\'s was open at its front, inside the bell).' })
   part('hot_core', 'hot', revolve([[-3.71, 0.4], [-3.73, 0.4]], 32, EX, EY), { mirror: true, smooth: 50 })
 }
 { // Side vane outboard of each engine sweeping into a fin, its tip, the talon pylon and the fin root fairing.
@@ -227,7 +227,7 @@ const eggLoft = (st, around, segs, sx, sy, hidden = () => false) => { const F = 
   part('pod_nozzle', 'metal', ringMeridian([...pl, ...inner.reverse()], 24, 0, cy), { smooth: 40 })
   petalRing(part, { name: 'pod_petal', cx: 0, cy, z: -4.14, r: 0.258, n: 16, len: 0.12, t: 0.008, tilt: -2, cover: 0.97 })
   const lp = [[-4.2, 0.23], [-4.08, 0.2], [-3.97, 0.17]], li = shell(lp, 0.003)
-  part('pod_liner', 'carbon', ringMeridian([...lp, ...li.reverse()], 24, 0, cy), { smooth: 50 })
+  part('pod_liner', 'gun', ringMeridian([...lp, ...li.reverse()], 24, 0, cy), { smooth: 50 })
   part('pod_hot', 'hot', revolve([[-3.97, 0.17], [-3.99, 0.17]], 20, 0, cy), { smooth: 50 })
 }
 

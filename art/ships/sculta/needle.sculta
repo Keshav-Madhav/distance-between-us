@@ -748,7 +748,7 @@ lip_in = metal(
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
 # The dark liner seen inside the nozzle: a solid whose back face is the liner cone.
-liner = carbon(
+liner = gun(
   revolve([(0, -3.54), (0.57, -3.54), (0.57, -3.89), (0.56, -3.89), (0.48, -3.65), (0, -3.55)], segs=16) | move(0, 0.83, 0)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
