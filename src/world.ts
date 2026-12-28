@@ -3230,6 +3230,17 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
           #endif
           w = vec3(o.x + lp.x * tr * k, g + lp.y * (lift + h * 0.5), o.z + lp.z * tr * k);
         } else {
+          #ifndef CFOREST
+          // Each crown its own shape: a lobed, sometimes oval outline, flat to domed, a little tilted — one disc on every
+          // trunk read as 'identical umbrella trees' (round 16's critic, LOST CITY). CLOUD FOREST's are its own (squat, leaning).
+          {
+            vec2 hs = instanceMatrix[3].xz;
+            float c1 = hash12(hs + 11.3), c2 = hash12(hs + 17.9), c3 = hash12(hs + 23.1), c4 = hash12(hs + 29.7) * 6.2832;
+            float cr = length(lp.xz), ca = cr > 1e-4 ? atan(lp.z, lp.x) : 0.0; // (atan(0, 0) is undefined)
+            lp.xz *= 1.0 + 0.2 * sin(2.0 * ca + c1 * 6.2832) + 0.12 * sin(3.0 * ca + c2 * 6.2832);
+            lp.y += mix(-0.1, 0.3, c3) * max(1.0 - cr * cr, 0.0) + (lp.x * cos(c4) + lp.z * sin(c4)) * 0.1;
+          }
+          #endif
           // A slow sway in the tops.
           lp.xz += vec2(0.6, 0.3) * sin(uWind * 1.1 + o.x * 0.013 + o.z * 0.017) * 0.03 * max(lp.y + 0.6, 0.0);
           w = o + m * lp * max(k, 0.001);
