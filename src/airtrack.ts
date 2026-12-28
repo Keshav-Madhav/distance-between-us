@@ -66,7 +66,10 @@ const MEMB_FRAG = /* glsl */ `
     // (A field, not a target: crisp concentric rings and twelve spokes read as 'a HUD reticle, not an object' — round 15's
     //  art critic. Softer ripples, warped round the ring, no spokes.)
     float ripple = pow(0.5 + 0.5 * sin(r * 18.0 + uT * 5.0 + 1.4 * sin(an * 3.0 + uT * 0.7) + 0.8 * sin(an * 5.0 - uT * 0.4)), 3.0);
-    float a = (0.025 + 0.09 * ripple) * (0.25 + 0.75 * smoothstep(0.35, 1.0, r)) * smoothstep(1.0, 0.96, r);
+    // (Clearer in the middle, gathered to the rim, a crisp bright inner edge: even, it was 'hazy, low-contrast murk
+    //  washing over the planet — wants a defined edge falloff', the blind critic.)
+    float edge = exp(-pow((r - 0.94) / 0.02, 2.0));
+    float a = ((0.02 + 0.09 * ripple) * (0.12 + 0.88 * smoothstep(0.5, 1.0, r)) + 0.12 * edge) * smoothstep(1.0, 0.97, r);
     gl_FragColor = vec4(uCol * a * uA, 1.0);
   }`
 /** Streaks: a quad stretched along a direction by uLen (m), a set width, glowing across, faded at its ends.
