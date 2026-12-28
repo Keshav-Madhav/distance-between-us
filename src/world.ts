@@ -1560,7 +1560,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           vec3 ashG = vec3(0.34, 0.31, 0.3) * (0.85 + 0.3 * dot(grav, vec3(0.333)));
           alb = mix(basalt, ashG, gm * 0.7);
           alb = mix(alb, vec3(0.04, 0.025, 0.02), smoothstep(0.1, 0.32, river));
-          lavaCrack = smoothstep(0.012, 0.0, abs(fbmT(p * 0.006 + 2.0) - 0.5)) * (0.6 + 0.4 * fbmT(p * 0.03));
+          // (Never under ~1.5 px across, its glow scaled down by as much: a fixed width in the noise went sub-pixel a few
+          //  hundred metres out and the plain's seams broke into 'red and yellow pixel confetti toward the horizon'.)
+          float dC = fbmT(p * 0.006 + 2.0) - 0.5, wC = max(0.012, fwidth(dC) * 1.5);
+          lavaCrack = smoothstep(wC, 0.0, abs(dC)) * (0.012 / wC) * (0.6 + 0.4 * fbmT(p * 0.03));
         }
         #endif
         #ifdef GIANTS
@@ -2646,7 +2649,10 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // blur of the course's wear map marks the corridor): you race over it, not through fire.
           vec2 tl = (p - uTrackBox.xy) / uTrackBox.zw;
           float lane = (uTrackOn > 0.01 && tl.x > 0.0 && tl.y > 0.0 && tl.x < 1.0 && tl.y < 1.0) ? smoothstep(0.25, 0.75, texture2D(tTrack, tl, 1.5).b) : 0.0;
-          float cracks = smoothstep(0.03, 0.0, abs(fbmT(p * 0.02) - 0.5)) + 0.5 * smoothstep(0.02, 0.0, abs(fbmT(p * 0.06 + 3.0) - 0.5));
+          // (Every thin seam here at least ~1.5 px across, its strength scaled down by as much — a fixed width in the noise
+          //  went sub-pixel far off: 'red and yellow pixel confetti toward the horizon'.)
+          float dK1 = fbmT(p * 0.02) - 0.5, wK1 = max(0.03, fwidth(dK1) * 1.5), dK2 = fbmT(p * 0.06 + 3.0) - 0.5, wK2 = max(0.02, fwidth(dK2) * 1.5);
+          float cracks = smoothstep(wK1, 0.0, abs(dK1)) * (0.03 / wK1) + 0.5 * smoothstep(wK2, 0.0, abs(dK2)) * (0.02 / wK2);
           crust = mix(crust, 1.0 - min(1.0, cracks) * 0.3, lane);
           // CINDER's lava lakes (its hot fields): mostly a dark crust of plates with glowing seams between and a few
           // open pools — warped, as the rivers' crust repeats every 444 m and across a lake it tiled into plaid.
@@ -2655,7 +2661,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             vec2 pw = p + (vec2(fbmT(p * 0.0006 + 1.0), fbmT(p * 0.0006 + 7.0)) - 0.5) * 1800.0;
             float plates = fbmT(pw * 0.0045 + 2.0) * 0.6 + fbmT(pw * 0.018 + vec2(uTime * 0.03, uTime * 0.01)) * 0.4;
             // (Thin seams: the noise sits near 0.5 so often that wide ones lit most of the lake.)
-            float seams = smoothstep(0.01, 0.0, abs(fbmT(pw * 0.007 + 9.0) - 0.5)) + 0.6 * smoothstep(0.006, 0.0, abs(fbmT(pw * 0.025 + 4.0) - 0.5));
+            float dS1 = fbmT(pw * 0.007 + 9.0) - 0.5, wS1 = max(0.01, fwidth(dS1) * 1.5), dS2 = fbmT(pw * 0.025 + 4.0) - 0.5, wS2 = max(0.006, fwidth(dS2) * 1.5);
+            float seams = smoothstep(wS1, 0.0, abs(dS1)) * (0.01 / wS1) + 0.6 * smoothstep(wS2, 0.0, abs(dS2)) * (0.006 / wS2);
             float pool = smoothstep(0.68, 0.76, fbmT(pw * 0.0012 + 13.0));
             float crustL = clamp(smoothstep(0.28, 0.42, plates) - min(1.0, seams) * 0.9, 0.0, 1.0) * (1.0 - pool);
             crust = mix(crust, crustL, lakeK);
