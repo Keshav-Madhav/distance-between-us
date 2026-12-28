@@ -379,7 +379,9 @@ export class Player {
       // (Each Mach called once until you've dropped 0.25 below it: hovering at Mach 1 over hills, the boom — shake,
       //  punch, rumble — fired at every crossing.)
       const mi = Math.floor(this.speed / MACH)
-      if (mi > this.lastMach && mi >= 1 && mi <= 5) this.onMach?.(mi)
+      // (Every Mach number up to 12 — 6 is the barrier's own boom: the cones and callouts stopped at 5 while the races run on
+      //  to Mach 10, the user.)
+      if (mi > this.lastMach && mi >= 1 && mi <= 12 && mi !== 6) this.onMach?.(mi)
       if (mi > this.lastMach || this.speed / MACH < this.lastMach - 0.25) this.lastMach = mi
     }
     this.accel = (this.speed - before) / dt
