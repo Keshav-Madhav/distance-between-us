@@ -209,10 +209,11 @@ part('can_band', 'trim', ringMeridian([[EZ1 - 0.15, canR(EZ1 - 0.15) + 0.005], [
 }
 { // Nozzle petals (the user, 2026-12-28: 'more details, better models, micro details, more realistic'): the variable-geometry
   // flaps round each exit — 14 gunmetal plates flared 10° out toward the back, narrow gaps between them, over the lip's tail.
-  const N = 14, r = 0.578, zc = NZ + 0.13
+  // (Tight to the lip, 6°: at 10° and r 0.578 some 'jut past the nacelle like loose shingles' — the critic after 1d86213.)
+  const N = 14, r = 0.566, zc = NZ + 0.12
   for (let i = 0; i < N; i++) {
     const a = (i + 0.5) * 2 * Math.PI / N
-    part(`petal_${i + 1}`, 'gun', `box(0.226, 0.014, 0.27) | rot(10, 0, 0) | rot(0, 0, ${f(a * 180 / Math.PI - 90)}) | move(${f(EX + r * Math.cos(a))}, ${f(EY + r * Math.sin(a))}, ${f(zc)})`, { mirror: true, flat: true })
+    part(`petal_${i + 1}`, 'gun', `box(0.222, 0.014, 0.24) | rot(6, 0, 0) | rot(0, 0, ${f(a * 180 / Math.PI - 90)}) | move(${f(EX + r * Math.cos(a))}, ${f(EY + r * Math.sin(a))}, ${f(zc)})`, { mirror: true, flat: true })
   }
 }
 { // liner: [look] a 3 mm shell of the Blender cone (dark both sides, like the double-sided original); axis to axis
@@ -227,6 +228,16 @@ part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror
   const F = hullF(NAC), sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 32) }
   const zs = hullRows(F, sec, 30, TOL)
   part('nacelle', 'paint', symLoft(topFirst(F, 32, (z) => z > -2.25), zs, +(process.env.NAC_SEGS || 24), 0.62, 0.3), { mirror: true, smooth: 50, note: `Nacelle: ${zs.length} rows (Blender 31); [cut] its bottom (buried in the body) flat in front of z = −2.25.` })
+}
+
+// ── Hover emitters on the belly (the user, 2026-12-28: 'more details'; round 22: 'the underside bare white'): four pads, a
+//    gunmetal ring with a cyan glow inside, half sunk into the belly where the wing loft has it (front pair z 1.6, rear z −1.2).
+{
+  const PADS = [[0.75, 1.6, 0.434, 0.2], [1.25, -1.2, 0.415, 0.24]]
+  PADS.forEach(([x, z, y, r], i) => {
+    part(`pad_ring_${i + 1}`, 'gun', `cyl(${f(r)}, 0.05, segs=24, axis=y) | move(${f(x)}, ${f(y)}, ${f(z)})`, { mirror: true, smooth: 40 })
+    part(`pad_glow_${i + 1}`, 'glow', `cyl(${f(r * 0.68)}, 0.012, segs=20, axis=y) | move(${f(x)}, ${f(y - 0.024)}, ${f(z)})`, { mirror: true, smooth: 40 })
+  })
 }
 
 // ── Centre thruster at the spine's tail. [look] thin shells of the Blender lathes.
