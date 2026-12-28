@@ -128,6 +128,7 @@ export class SteamColumns {
         varying vec3 vNt;
         varying float vK;
         varying float vH;
+        varying float vIso;
         float sSeed, sR0, sH, sK;
         vec3 sO, sWind;
         // The column at height t (0–1) round the unit direction p: widening as it rises (×6 at the top, spreading flat
@@ -155,6 +156,7 @@ export class SteamColumns {
           vec3 p0 = normalize(vec3(position.x, 0.0, position.z));
           vec3 w = colW(t, p0);
           vSeed = sSeed; vW = w; vT = t; vN = p0; vO = sO; vR = sR0; vK = sK; vH = sH;
+          vIso = sH / (6.2832 * sR0 * mix(1.9 - 1.1 * pow(0.7, 1.4), 1.0 + 5.0 * pow(0.7, 0.8), sK));
           // The surface's own normal, as it widens and leans (by differences along and round it), for its soft outline —
           // the upright cylinder's flat normal said 'facing you' where a leaning, widened top turns edge-on.
           vec3 p1 = vec3(p0.x * 0.9950 - p0.z * 0.0998, 0.0, p0.x * 0.0998 + p0.z * 0.9950);
@@ -176,16 +178,22 @@ export class SteamColumns {
         varying vec3 vNt;
         varying float vK;
         varying float vH;
+        varying float vIso;
         void main() {
           vec3 V = normalize(cameraPosition - vW);
           float rim = abs(dot(V, normalize(vNt)));
           // Eaten away by noise scrolling up it — soft at its edges, torn into wisps at its top, dissolving there; its
           // silhouette soft, its lumps shaded (crisp folded edges and flat tops read as paper — round 2).
-          float b = fbmT(vec2(atan(vN.z, vN.x) * 1.3 + vSeed * 7.0, vT * 2.4 - uTime * 0.25) * 1.7 + vSeed * 3.0);
+          // (Billows as tall as they are wide: round the column the noise was 3.4× as fine as up it — vertical streaks, 'stiff
+          //  white bristles, feather dusters', every critic since round 2 — and its angle wrapped at 13.9 of the noise's
+          //  8-unit tile, a seam down every plume. Now once round = one tile, up it scaled by the height over the girth at
+          //  70% of the way up, where a plume is widest in view.)
+          float ang = atan(vN.z, vN.x) / 6.2832 + 0.5;
+          float b = fbmT(vec2(ang * 8.0 + vSeed * 37.0, vT * 8.0 * vIso - uTime * 0.42 + vSeed * 11.0));
           float a = pow(smoothstep(0.0, 0.9, rim), 1.5) * smoothstep(0.0, 0.06, vT) * smoothstep(0.15 + 0.55 * vT, 0.65 + 0.35 * vT, b + 0.3);
           // (A spring's low mound dissolves at a height that wanders round it and drifts with time — billows, not a level cut:
           //  'an opaque pale slab with a ruler-straight flat top, like a table', the critic after a03aa29. Columns as before.)
-          float bb = fbmT(vec2(atan(vN.z, vN.x) * 0.95 + vSeed * 5.0, uTime * 0.04 + vSeed) * 1.4);
+          float bb = fbmT(vec2(ang * 8.0 + vSeed * 7.0, uTime * 0.056 + vSeed * 1.4));
           float top0 = mix(0.2 + 0.6 * bb, 0.6, vK);
           a *= 1.0 - smoothstep(top0, top0 + mix(0.22, 0.4, vK), vT);
           // Lit by the low sun on its sun side, the sky's grey in its shade; looking toward the sun through it, it glows.
