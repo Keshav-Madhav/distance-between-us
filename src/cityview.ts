@@ -579,11 +579,13 @@ void main() {
   // (Centred on the old brightness, not just darker — the far gates lost as 'less bright, less crisp'; and the lacquer's own
   //  glint, a narrow warm streak down each post where it faces you — 'no highlight streak, plastic', the critic after.)
   float nv = max(dot(N, V), 0.0);
-  if (vPart < 0.5) col = col * mix(0.62, 1.18, pow(nv, 0.6)) + vec3(1.0, 0.62, 0.4) * 0.16 * pow(nv, 22.0) * (0.35 + hk);
+  // (The glint broad and soft: at pow 22 it was 'a narrow neon tube, a comb of stripes down the tunnel'.)
+  if (vPart < 0.5) col = col * mix(0.62, 1.18, pow(nv, 0.6)) + vec3(1.0, 0.62, 0.4) * 0.09 * pow(nv, 6.0) * (0.35 + hk);
   col += vec3(0.5, 0.2, 0.3) * 0.04 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
   // The pillars' black feet: lacquered, the lanterns' light catching their curve (not a hole).
   // (Round too, and the lanterns' glint down them: an even black, they were 'black cardboard tubes'.)
-  if (vPart < 0.5 && vLp.y < 17.0) col = vec3(0.007, 0.006, 0.006) * (0.6 + 0.6 * max(inward, 0.0)) * mix(0.6, 1.25, pow(nv, 0.6)) + vec3(0.6, 0.25, 0.1) * 0.05 * pow(1.0 - nv, 2.0) + vec3(1.0, 0.7, 0.45) * 0.05 * pow(nv, 22.0);
+  // (Black lacquer, not a hole: a little of the path's warm light on it — 'feet still near black', the critic.)
+  if (vPart < 0.5 && vLp.y < 17.0) col = vec3(0.016, 0.012, 0.011) * (0.6 + 0.6 * max(inward, 0.0)) * mix(0.6, 1.25, pow(nv, 0.6)) + vec3(0.6, 0.25, 0.1) * 0.05 * pow(1.0 - nv, 2.0) + vec3(1.0, 0.7, 0.45) * 0.04 * pow(nv, 6.0);
   if (vPart > 2.5) col = vLn.y > 0.5 ? vec3(0.012, 0.011, 0.013) : mix(col * 0.6, vec3(0.008), step(150.0, vLp.y + 3.0 * step(0.5, -vLn.y)));
   gl_FragColor = vec4(applyFog(col, vW), 1.0);
 }`
