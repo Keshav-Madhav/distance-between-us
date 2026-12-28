@@ -110,6 +110,33 @@ function damagePatch(m: THREE.Material, u: DmgU): void {
   }
 }
 
+/** Panel seams (the user, 2026-12-28: 'more details, better micro details'): the white skin parted into panels in the ship's
+ *  own space (vDmgP: after damagePatch) — frames across the hull every ~1.15 m, seams along it every ~0.6 m (across the top
+ *  and belly) or ~0.55 m (down the sides, chosen by the surface's own normal from the derivatives) — thin dark lines
+ *  anti-aliased by fwidth and gone before they could shimmer far off; each panel a shade and a sheen of its own. */
+function panelPatch(m: THREE.Material): void {
+  const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => 'panel-' + prevKey()
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    const PANEL = `
+      float pnTint = 0.5;
+      {
+        vec3 pp = vDmgP, nl = normalize(cross(dFdx(pp), dFdy(pp))), an = abs(nl);
+        vec2 q = vec2(pp.z / 1.15, an.y > an.x ? pp.x / 0.62 : pp.y / 0.55);
+        vec2 fw = fwidth(q), dq = abs(fract(q + 0.5) - 0.5);
+        vec2 sl = 1.0 - smoothstep(fw * 0.7, fw * 1.7 + 0.004, dq);
+        float near = 1.0 - smoothstep(0.06, 0.2, max(fw.x, fw.y));
+        float seam = max(sl.x, sl.y) * near;
+        vec2 cell = floor(q + 0.5);
+        pnTint = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        diffuseColor.rgb *= mix(1.0, 0.965 + 0.07 * pnTint, near) * (1.0 - 0.42 * seam);
+      }`
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + PANEL)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n      roughnessFactor *= 0.85 + 0.3 * pnTint;')
+  }
+}
+
 /** Carbon fibre: a twill check of ~5 cm tows in the ship's own space (vDmgP: after damagePatch), each square's tows
  *  running its own way, a sheen across them; faded out where it would shimmer. */
 function carbonPatch(m: THREE.Material): void {
@@ -634,6 +661,7 @@ export class Craft {
     for (const m of Object.values(mats)) damagePatch(m, this.dmgU)
     for (const m of Object.values(mats)) engPatch(m, this.engU)
     carbonPatch(mats.carbon)
+    panelPatch(mats.paint)
     this.charMats = [mats.paint, mats.trim, mats.metal].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
