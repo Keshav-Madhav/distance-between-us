@@ -1931,7 +1931,8 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float ridge = smoothstep(0.42, 0.22, mix(c1, c2, far));
             // (A little under white, warm: at 0.95 it clipped under the noon sun — 'blown out almost to pure white, the white
             //  craft vanishes into it, no contrast, no depth', rounds 18–20.)
-            vec3 salt = mix(vec3(0.8, 0.78, 0.73), vec3(0.62, 0.57, 0.52), ridge * 0.8);
+            // (Its crust's polygons crisper — 'push the crack contrast', the critic after.)
+            vec3 salt = mix(vec3(0.8, 0.78, 0.73), vec3(0.55, 0.5, 0.45), ridge);
             alb = mix(alb, salt, smoothstep(0.3, 0.8, crL.z) * flatK);
             crPan = smoothstep(0.3, 0.8, crL.z) * flatK;
           }
