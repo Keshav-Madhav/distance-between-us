@@ -89,7 +89,8 @@ const top = monoCubic(zsSp, zsSp.map((z) => { const r = SPINE.find((q) => q[0] =
 }
 // ── Pilot: lib.py pilot(M, 0, top(2.0) + 0.1, 1.95, 0.13) as NEEDLE's port (visor and crest on the sphere's own lines).
 {
-  const x = 0, y = top(2.0) + 0.1, z = 1.95, r = 0.13 * 1.2, R = 2 * r
+  // (4.5 cm lower: the helmet's top (y + 1.08 r) stood ~3 cm above the canopy top at z 1.95 — the sill critic, 2026-12-29.)
+  const x = 0, y = top(2.0) + 0.055, z = 1.95, r = 0.13 * 1.2, R = 2 * r
   const sph = (rr) => `sphere(${f(rr)}, segs=12) | rot(90, 0, 0)`
   const place = ` | scale(0.95, 1.08, 1.0) | move(${f(x)}, ${f(y)}, ${f(z)})`
   const t30 = Math.tan(Math.PI / 6), t15 = Math.tan(Math.PI / 12)

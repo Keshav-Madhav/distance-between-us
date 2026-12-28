@@ -158,23 +158,23 @@ _visor_zone = _band30 | intersect(_front75)
 _crest_zone = extrude2d([(0.00312, 0), (0.08672, 0.312), (-0.08672, 0.312), (-0.00312, 0), (-0.08672, -0.312), (0.08672, -0.312)], 0, 0.312) | rot(-90, 0, 0)
 # Pilot (lib.py pilot(), as ported for NEEDLE).
 helmet = helmet(
-  sphere(0.156, segs=12) | rot(90, 0, 0) | scale(0.95, 1.08, 1.0) | move(0, 1.32, 1.95)
+  sphere(0.156, segs=12) | rot(90, 0, 0) | scale(0.95, 1.08, 1.0) | move(0, 1.275, 1.95)
   | rot(90, 0, 0)) | smooth(angle=80, weighted=false)
 
 visor = carbon(
-  sphere(0.16068, segs=12) | rot(90, 0, 0) | intersect(_visor_zone) | scale(0.95, 1.08, 1.0) | move(0, 1.32, 1.95)
+  sphere(0.16068, segs=12) | rot(90, 0, 0) | intersect(_visor_zone) | scale(0.95, 1.08, 1.0) | move(0, 1.275, 1.95)
   | rot(90, 0, 0)) | smooth(angle=80, weighted=false)
 
 crest = trim(
-  sphere(0.15912, segs=12) | rot(90, 0, 0) | intersect(_crest_zone) | cut(_visor_zone) | scale(0.95, 1.08, 1.0) | move(0, 1.32, 1.95)
+  sphere(0.15912, segs=12) | rot(90, 0, 0) | intersect(_crest_zone) | cut(_visor_zone) | scale(0.95, 1.08, 1.0) | move(0, 1.275, 1.95)
   | rot(90, 0, 0)) | smooth(angle=80, weighted=false)
 
 shoulders = gun(
-  sphere(1, segs=14) | scale(0.3744, 0.156, 0.1638) | move(0, 1.1484, 1.911) | bisect(normal=(0, 1, 0), offset=1.19223, clear_inner=true)
+  sphere(1, segs=14) | scale(0.3744, 0.156, 0.1638) | move(0, 1.1034, 1.911) | bisect(normal=(0, 1, 0), offset=1.19223, clear_inner=true)
   | rot(90, 0, 0)) | smooth(angle=80, weighted=false)
 
 headrest = gun(
-  box(0.234, 0.18453, 0.07) | move(0, 1.28774, 1.7472)
+  box(0.234, 0.13953, 0.07) | move(0, 1.26524, 1.7472)
   | rot(90, 0, 0)) | smooth(angle=30, weighted=false)
 
 _tip_cap = gun(extrude2d([

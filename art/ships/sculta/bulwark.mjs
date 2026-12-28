@@ -85,7 +85,8 @@ const flankX = (y, z) => { const [cx, cy, rx, ryt, , n] = FH.at(z), v = Math.abs
 }
 // ── Pilot: lib.py pilot(M, 0, top(1.2) + 0.12, 1.15, 0.14), as ported for NEEDLE and VANGUARD.
 {
-  const x = 0, y = top(1.2) + 0.12, z = 1.15, r = 0.14 * 1.2, R = 2 * r
+  // (7.5 cm lower: the helmet's top stood ~6.5 cm above the canopy top at z 1.15 — the sill critic, 2026-12-29.)
+  const x = 0, y = top(1.2) + 0.045, z = 1.15, r = 0.14 * 1.2, R = 2 * r
   const sph = (rr) => `sphere(${f(rr)}, segs=12) | rot(90, 0, 0)`
   const place = ` | scale(0.95, 1.08, 1.0) | move(${f(x)}, ${f(y)}, ${f(z)})`
   const t30 = Math.tan(Math.PI / 6), t15 = Math.tan(Math.PI / 12)
