@@ -3189,6 +3189,11 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         float lift = 48.0 + 26.0 * hash12(instanceMatrix[3].xz + 3.7);
         float g = g0 - (1.0 - k) * (lift + h * 1.5);
         #endif
+        #ifndef CFOREST
+        // (One in ten an emergent, on both placements: its crown ~40 m over the rest and a fifth wider — all at one height they
+        //  were a level ceiling — 'every tree the same height, no tall trees rising above the canopy', the blind critic.)
+        if (hash12(instanceMatrix[3].xz + 41.7) < 0.1) { lift += 40.0; m *= 1.2; h *= 1.2; }
+        #endif
         #if defined(CFOREST) || defined(CF_FREE)
         // CLOUD FOREST: the forest dwarfs as the ridge climbs — an elfin forest up in the cloud (half the height by 1 km).
         // (And none past the cloud's top — the treeline: over it the flanks are bare and the cloud sea shows below; the
