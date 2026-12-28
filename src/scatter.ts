@@ -274,7 +274,7 @@ const crack = (): Build => () => {
   // its fork's tip. (An even-width strip of one colour read as yellow road paint — the art critic; irregular bends and
   // a fork: three even zig-zags read as a letter Z close up.)
   const pos: number[] = [], cl: number[] = []
-  const HOT = [3.2, 1.0, 0.2], LIP = [0.5, 0.07, 0.01]
+  const HOT = [3.2, 1.0, 0.2], LIP = [0.5, 0.07, 0.01], EDGE = [0.03, 0.018, 0.012]
   const tri = (a: number[], b: number[], c: number[], ca: number[], cb: number[], cc: number[]) => {
     // (Facing up: a basic material draws front faces only.)
     const up = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]) < 0
@@ -296,6 +296,13 @@ const crack = (): Build => () => {
       const a = at(i), b = at(i + 1)
       tri(a.l, a.c, b.l, LIP, HOT, LIP); tri(b.l, a.c, b.c, LIP, HOT, HOT)
       tri(a.c, a.r, b.c, HOT, LIP, HOT); tri(b.c, a.r, b.r, HOT, LIP, LIP)
+      // Its glow on the rock beside it: a skirt out to four times its width, from the lips' red down to the dark crust's own
+      // colour, a hair under the seam. ('Stickers pasted flat, no glow spilling onto the rock' — round 19's critic.)
+      const out = (p: number[], c: number[]) => [c[0] + (p[0] - c[0]) * 4, 0.025, c[2] + (p[2] - c[2]) * 4]
+      const al = out(a.l, a.c), bl = out(b.l, b.c), ar = out(a.r, a.c), br = out(b.r, b.c)
+      const lo = (p: number[]) => [p[0], 0.026, p[2]]
+      tri(al, lo(a.l), bl, EDGE, LIP, EDGE); tri(bl, lo(a.l), lo(b.l), EDGE, LIP, LIP)
+      tri(lo(a.r), ar, lo(b.r), LIP, EDGE, LIP); tri(lo(b.r), ar, br, LIP, EDGE, EDGE)
     }
   }
   seam([[-1.3, 0], [-1.07, 0.07], [-0.85, 0.12], [-0.58, -0.05], [-0.3, -0.19], [0.02, -0.15], [0.35, -0.14], [0.58, -0.02], [0.8, 0.08], [1.08, 0.05], [1.35, 0.0]], 0.075)
