@@ -13,9 +13,13 @@ const JOBS = [
   { name: 'rock', out: 1024, sigma: 1.6, strength: 16, mirrorV: true },
   // (sand: its ripples — the slope matched to the old bump's: luminance over 0.35 m (14 texels here) × 0.8.)
   { name: 'sand', out: 1024, sigma: 3, strength: 10, mirrorV: false },
+  // (clay: the dry beds' and the salt pan's polygons — a light blur, the cracks' edges kept.)
+  { name: 'clay', out: 1024, sigma: 1.2, strength: 12, mirrorV: false },
 ]
 
-for (const job of JOBS) {
+// (node tools/make-normals.mjs [name…]: only those, the rest left as they are.)
+const ONLY = process.argv.slice(2)
+for (const job of JOBS.filter((j) => !ONLY.length || ONLY.includes(j.name))) {
   const { data, info } = await sharp(`public/tex/${job.name}.jpg`).resize(job.out, job.out).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const W = info.width, H = info.height, C = info.channels
   // Height: luminance (Rec. 709 on the sRGB values — only its shape matters), 0..1.
