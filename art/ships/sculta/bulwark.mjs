@@ -167,7 +167,8 @@ petalCollar(part, { name: 'petal', cx: NX, cy: NY, z: NZ + 0.2, r: 0.656, n: 16,
 }
 { // liner: [look] a 3 mm shell of the Blender cone (dark both sides, like the double-sided original); axis to axis
   const pl = [[NZ, 0.58], [NB - 1.2, 0.48], [NB - 1.1, 0.0]], back = shell(pl, 0.003)
-  part('liner', 'carbon', revolve([[NB - 1.1, 0], [NB - 1.2, 0.48], [NZ, 0.58], back[0], back[1], [NB - 1.097, 0]], 32, NX, NY), { mirror: true, smooth: 60 })
+  // (Liners gunmetal, not carbon: the weave inside the bell read 'a jagged, checkered texture, cheap' — collar critic.)
+  part('liner', 'gun', revolve([[NB - 1.1, 0], [NB - 1.2, 0.48], [NZ, 0.58], back[0], back[1], [NB - 1.097, 0]], 32, NX, NY), { mirror: true, smooth: 60 })
 }
 part('hot', 'hot', revolve([[NB - 1.14, 0.33], [NB - 1.16, 0.33]], 16, NX, NY), { mirror: true, smooth: 50, note: 'Exhaust glow: only its middle (r < 0.29) is in front of the liner cone, whose edge bounds it as in Blender.' })
 { // Ventral fin under each nacelle with a hover-glow foot. [look] rims and corners rounded like Blender's 2-segment bevel.
@@ -213,7 +214,7 @@ part('hot', 'hot', revolve([[NB - 1.14, 0.33], [NB - 1.16, 0.33]], 16, NX, NY), 
   const pl = [[-2.4, 0.24], [-2.55, 0.26], [NZ, 0.24]], inner = shell(pl, 0.0015)
   part('tail_nozzle', 'metal', ringMeridian([...pl, ...inner.reverse()], 28, 0, cy), { smooth: 40 })
   const lp = [[NZ, 0.22], [-2.5, 0.18], [-2.42, 0.0]], lb = shell(lp, 0.003)
-  part('tail_liner', 'carbon', revolve([[-2.42, 0], [-2.5, 0.18], [NZ, 0.22], lb[0], lb[1], [-2.417, 0]], 24, 0, cy), { smooth: 60 })
+  part('tail_liner', 'gun', revolve([[-2.42, 0], [-2.5, 0.18], [NZ, 0.22], lb[0], lb[1], [-2.417, 0]], 24, 0, cy), { smooth: 60 })
   part('tail_hot', 'hot', revolve([[-2.44, 0.15], [-2.46, 0.15]], 16, 0, cy), { smooth: 50 })
 }
 // ── Belly glow strips. [fix] were straight 2.4 m bars hanging 1.2–3.5 cm below the belly; now they follow it.

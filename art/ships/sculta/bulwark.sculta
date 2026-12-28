@@ -351,7 +351,7 @@ lip_in = metal(
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
-liner = carbon(
+liner = gun(
   revolve([(0, -2.15), (0.48, -2.25), (0.58, -2.65), (0.58291, -2.64927), (0.48208, -2.24784), (0, -2.147)], segs=32) | move(1.72, 0.66, 0)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
@@ -422,7 +422,7 @@ tail_nozzle = metal(
   revolve([(0.24, -2.4), (0.26, -2.55), (0.24, -2.65), (0.23853, -2.64971), (0.2585, -2.54995), (0.23851, -2.4002), (0.24, -2.4)], segs=28) | move(0, 0.78, 0)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
-tail_liner = carbon(
+tail_liner = gun(
   revolve([(0, -2.42), (0.18, -2.5), (0.22, -2.65), (0.2229, -2.64923), (0.18228, -2.49805), (0, -2.417)], segs=24) | move(0, 0.78, 0)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
