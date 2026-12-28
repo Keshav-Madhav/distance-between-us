@@ -180,10 +180,15 @@ const flange = (R, t, z) => ringMeridian([[z, R + t], [z + 0.866 * t, R - 0.5 * 
 // source of the diameters: 0.5 / 0.44 waist / 0.52 / 0.46.)
 {
   const g = (z, r) => [[z + 0.012, r], [z, r - 0.008], [z - 0.012, r]]   // a shallow V groove
-  const prof = [[EZ0 - 0.02, 0.4], [EZ0 - 0.08, 0.49], [EZ0 - 0.12, 0.5], [EZ0 - 0.38, 0.5], [EZ0 - 0.47, 0.45], [EZ0 - 0.73, 0.45], [EZ0 - 0.82, 0.52],
-    ...g(EZ0 - 0.97, 0.52), ...g(EZ0 - 1.12, 0.52), ...g(EZ0 - 1.27, 0.52), [EZ0 - 1.4, 0.52], [EZ0 - 1.49, 0.47], [EZ1 + 0.03, 0.47], [EZ1, 0.44], [EZ1, 0.0]]
-  part('casing', 'gun', revolve(prof, 32, EX, EY) + UPPER, { mirror: true, smooth: 20 })
-  part('casing_band', 'brass', ringMeridian([[EZ0 - 0.52, 0.462], [EZ0 - 0.68, 0.462], [EZ0 - 0.68, 0.445], [EZ0 - 0.52, 0.445]], 32, EX, EY) + UPPER, { mirror: true, smooth: 20 })
+  // (v2, after dd45120's critic — 'flat matte charcoal, evenly spaced rings like a bottle grip, the gold band looks like
+  //  tape, no metal tones': the compressor section bright steel between gunmetal ends, its grooves closing up toward the
+  //  back like real stages, the brass a narrow rounded ring.)
+  const prof = [[EZ0 - 0.02, 0.4], [EZ0 - 0.08, 0.49], [EZ0 - 0.12, 0.5], [EZ0 - 0.38, 0.5], [EZ0 - 0.47, 0.45], [EZ0 - 0.73, 0.45], [EZ0 - 0.82, 0.52], [EZ0 - 0.84, 0.52], [EZ0 - 0.84, 0.0]]
+  const comp = [[EZ0 - 0.84, 0.0], [EZ0 - 0.84, 0.52], ...g(EZ0 - 0.95, 0.52), ...g(EZ0 - 1.07, 0.52), ...g(EZ0 - 1.17, 0.52), ...g(EZ0 - 1.25, 0.52), ...g(EZ0 - 1.31, 0.52), [EZ0 - 1.38, 0.52], [EZ0 - 1.38, 0.0]]
+  const aft = [[EZ0 - 1.38, 0.0], [EZ0 - 1.38, 0.52], [EZ0 - 1.4, 0.52], [EZ0 - 1.49, 0.47], [EZ1 + 0.03, 0.47], [EZ1, 0.44], [EZ1, 0.0]]
+  part('casing', 'gun', `${revolve(prof, 32, EX, EY)}\n  | add(${revolve(aft, 32, EX, EY)})${UPPER}`, { mirror: true, smooth: 20 })
+  part('casing_comp', 'metal', revolve(comp, 32, EX, EY) + UPPER, { mirror: true, smooth: 20 })
+  part('casing_band', 'brass', ringMeridian([[EZ0 - 0.56, 0.45], [EZ0 - 0.575, 0.466], [EZ0 - 0.6, 0.472], [EZ0 - 0.625, 0.466], [EZ0 - 0.64, 0.45]], 32, EX, EY) + UPPER, { mirror: true, smooth: 50 })
   part('flange', 'metal', `${flange(0.455, 0.018, EZ0 - 0.49)}\n  | add(${flange(0.455, 0.018, EZ0 - 0.71)})${UPPER}`, { mirror: true, smooth: 60 })
 }
 { // canisters and straps; [cut] the outer strap is entirely inside its stage and canister (never seen)
