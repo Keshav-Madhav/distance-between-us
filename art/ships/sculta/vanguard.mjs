@@ -207,6 +207,14 @@ part('can_band', 'trim', ringMeridian([[EZ1 - 0.15, canR(EZ1 - 0.15) + 0.005], [
   // (deep in the bell, only its back shows: a 3-sided ring, one face to the back; Blender: 5 sides)
   part('lip_in', 'metal', ringMeridian([[z0 - L * 0.4 - 0.018, r * 0.86], [z0 - L * 0.4 + 0.009, r * 0.86 + 0.0156], [z0 - L * 0.4 + 0.009, r * 0.86 - 0.0156]], 28, EX, EY), { mirror: true, smooth: 60 })
 }
+{ // Nozzle petals (the user, 2026-12-28: 'more details, better models, micro details, more realistic'): the variable-geometry
+  // flaps round each exit — 14 gunmetal plates flared 10° out toward the back, narrow gaps between them, over the lip's tail.
+  const N = 14, r = 0.578, zc = NZ + 0.13
+  for (let i = 0; i < N; i++) {
+    const a = (i + 0.5) * 2 * Math.PI / N
+    part(`petal_${i + 1}`, 'gun', `box(0.226, 0.014, 0.27) | rot(10, 0, 0) | rot(0, 0, ${f(a * 180 / Math.PI - 90)}) | move(${f(EX + r * Math.cos(a))}, ${f(EY + r * Math.sin(a))}, ${f(zc)})`, { mirror: true, flat: true })
+  }
+}
 { // liner: [look] a 3 mm shell of the Blender cone (dark both sides, like the double-sided original); axis to axis
   const pl = [[NZ, 0.44], [-2.9, 0.36], [-2.8, 0.0]], back = shell(pl, 0.003)
   part('liner', 'carbon', revolve([[-2.8, 0], [-2.9, 0.36], [NZ, 0.44], back[0], back[1], [-2.797, 0]], 28, EX, EY), { mirror: true, smooth: 60 })
@@ -229,6 +237,11 @@ part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror
   const lp = [[NZ, 0.22], [-2.95, 0.18], [-2.85, 0.0]], lb = shell(lp, 0.003)
   part('tail_liner', 'carbon', revolve([[-2.85, 0], [-2.95, 0.18], [NZ, 0.22], lb[0], lb[1], [-2.847, 0]], 24, 0, cy), { smooth: 60 })
   part('tail_hot', 'hot', revolve([[-2.89, 0.15], [-2.91, 0.15]], 16, 0, cy), { smooth: 50 })
+  // (Its petals: ten round the centre thruster's exit.)
+  for (let i = 0; i < 10; i++) {
+    const a = (i + 0.5) * 2 * Math.PI / 10, r = 0.268
+    part(`tail_petal_${i + 1}`, 'gun', `box(0.148, 0.01, 0.17) | rot(9, 0, 0) | rot(0, 0, ${f(a * 180 / Math.PI - 90)}) | move(${f(r * Math.cos(a))}, ${f(cy + r * Math.sin(a))}, ${f(NZ + 0.08)})`, { flat: true })
+  }
 }
 // ── Belly glow strips. [fix] were straight 2.6 m bars hanging up to 3.2 cm below the belly at the front; now they follow it.
 {
