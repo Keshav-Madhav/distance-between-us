@@ -219,7 +219,9 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           if (uCloudSlab > 0.5) {
             // (Each level's height jittered per pixel by up to half a step, its edge softer: at a grazing angle the levels showed
             //  as 'stacks of horizontal stripes' in the low puffs — the critic after 9739c50.)
-            float lj = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+            // (The jitter smooth and tied to the sky, not per pixel: per pixel it left 'sandy speckle at the rims' that would
+            //  crawl as the clouds move — the critic after it.)
+            float lj = (fbm(d.xz / d.y * 2600.0 * 0.0031 + uCloudOff * 0.0031 + 11.0) - 0.5) * 1.6;
             for (int li = 3; li >= 1; li--) {
               float hk = (float(li) + lj * 0.9) / 3.0;
               vec2 cpL = d.xz / d.y * (2600.0 + 900.0 * hk) + uCloudOff;
