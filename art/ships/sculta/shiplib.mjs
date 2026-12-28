@@ -260,3 +260,14 @@ export const topFirst = (F, around, hidden = () => false, cut = 0) => (z) => {
 export const symLoft = (sec, zs, segs, sx, sy) => `loft(${list(zs.map((z) => `(${f(z)}, ${list(sec(z).map(([x, y]) => P2([x / sx, y / sy])), 64)})`), 1)}, segs=${segs}) | scale(${f(sx)}, ${f(sy)}, 1)`
 /** Offset an open meridian [(z, r)] by d to the left of its direction of travel (a thin shell's other side). */
 export const shellOffset = (pl, d) => { const left = (a, b) => norm2([-(b[1] - a[1]), b[0] - a[0]]); return pl.map((p, i) => { const n1 = i > 0 ? left(pl[i - 1], p) : null, n2 = i < pl.length - 1 ? left(p, pl[i + 1]) : null, n = norm2([(n1?.[0] ?? 0) + (n2?.[0] ?? 0), (n1?.[1] ?? 0) + (n2?.[1] ?? 0)]); return [p[0] + n[0] * d, p[1] + n[1] * d] }) }
+
+/** Nozzle petals (the user, 2026-12-28: 'better models, micro details'): n flat flaps round an exit at radius r about
+ *  (cx, cy), centred at z, each `len` long and `t` thick, tilted `tilt`° (+ flares out toward the back, − converges),
+ *  ~92% of the circumference covered. `part` and `f` are the ship script's own. (VANGUARD's won blind A/B 4-0-4 and 4-0.) */
+export function petalRing(part, { name, cx, cy, z, r, n, len, t = 0.014, tilt = 6, mat = 'gun', mirror = false, cover = 0.92 }) {
+  const w = 2 * Math.PI * r / n * cover
+  for (let i = 0; i < n; i++) {
+    const a = (i + 0.5) * 2 * Math.PI / n
+    part(`${name}_${i + 1}`, mat, `box(${f(w)}, ${f(t)}, ${f(len)}) | rot(${f(tilt)}, 0, 0) | rot(0, 0, ${f(a * 180 / Math.PI - 90)}) | move(${f(cx + r * Math.cos(a))}, ${f(cy + r * Math.sin(a))}, ${f(z)})`, { mirror, flat: true })
+  }
+}
