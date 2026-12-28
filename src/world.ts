@@ -2594,7 +2594,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
           // (FLASH FLOOD: the puddles mirror the sky — dark, they read as oil slicks on the grid, and as more flood.)
           vec3 mir = skyColor(vec3(Rp.x, abs(Rp.y), Rp.z)) * 0.55 * mix(0.3, 1.0, DAYK);
           #else
-          vec3 mir = mix(vec3(0.02, 0.035, 0.022), skyColor(Rp) * 0.6, smoothstep(0.04, 0.3, Rp.y)) * mix(0.3, 1.0, DAYK);
+          // (The forest wall it mirrors at a racer's grazing angle half lost in the mist — the horizon's haze in it: near
+          //  black, the pools were 'far too dark for that grazing angle, no sky in them', the blind critics.)
+          vec3 mir = mix(mix(vec3(0.02, 0.035, 0.022), skyColor(vec3(Rp.x, 0.03, Rp.z)) * 0.5, 0.5), skyColor(Rp) * 0.6, smoothstep(0.04, 0.3, Rp.y)) * mix(0.3, 1.0, DAYK);
           #endif
           #ifdef CFOREST
           mir = mix(mir, skyColor(vec3(Rp.x, abs(Rp.y), Rp.z)) * 0.8, cfHi);
