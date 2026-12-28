@@ -181,6 +181,8 @@ export class Canyon {
   readonly flat: Float64Array
   /** BLUE HOLLOW: how roofed each row is (0 open sky … 1 cave). */
   readonly roofK: Float64Array
+  /** The cave lamps' lenses (x, y, z …): main.ts lights the walls near the camera with them. */
+  readonly lampXYZ: number[] = []
   readonly m: number
   readonly st: Style
   /** The loop's middle (every loop is star-shaped about it). */
@@ -978,6 +980,7 @@ export class Canyon {
         const off = this.half[r] - 6
         const x = this.rx[r] + this.tz[r] * side * off, z = this.rz[r] - this.tx[r] * side * off
         v.set(x, groundH(x, z), z)
+        this.lampXYZ.push(x, v.y + 17, z)
         warm.setMatrixAt(k, m.compose(v, q, s))
         post.setMatrixAt(k, m.compose(v, q, s))
         const px = this.rx[r] + this.tz[r] * side * (off - 40), pz = this.rz[r] - this.tx[r] * side * (off - 40)

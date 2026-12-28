@@ -1137,6 +1137,9 @@ const caveRoof = new THREE.ShaderMaterial({
 // the others in their world's rock.
 /** BLUE HOLLOW's wall bands on (1) or off (0): tests. */
 const ICE_BAND = { value: 1 }
+/** BLUE HOLLOW's cave lamps nearest the camera (lens x, y, z; strength) — their warm light on the walls (gorgeWall). */
+const LAMP_U = { uLamps: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uLampN: { value: 0 } }
+const LAMP_BEST = new Float64Array(16), LAMP_IDX = new Int32Array(16)
 function gorgeWall(base: number, glow: [number, number, number], emissive = 0x000000, iceBands = false): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ color: base, emissive, roughness: 0.6, flatShading: true })
   // (In the world's own haze, as the land round them is: in three's fog — none here — they stood out of the
@@ -1167,6 +1170,19 @@ function gorgeWall(base: number, glow: [number, number, number], emissive = 0x00
         iceK = mix(1.0, (0.88 + 0.5 * bub) * (1.0 - 0.4 * dust), uBand);
       }
       diffuseColor.rgb *= iceK;`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n      totalEmissiveRadiance *= iceK;')
+      // The cave lamps' warm light on the ice near them, by the face's turn to each (they lit only pools on the floor; the
+      // walls stood as 'flat, untextured navy slabs, like a blockout' — rounds 15 and 16's art critics).
+      sh.uniforms.uLamps = LAMP_U.uLamps; sh.uniforms.uLampN = LAMP_U.uLampN
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uLamps[16];\nuniform float uLampN;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec3 lN = normalize(vWN), lAcc = vec3(0.0);
+        for (int i = 0; i < 16; i++) {
+          if (float(i) >= uLampN) break;
+          vec3 ld = uLamps[i].xyz - vFogW; float dl = length(ld);
+          lAcc += vec3(1.0, 0.55, 0.25) * max(dot(lN, ld / dl), 0.0) / (1.0 + dl * dl / 16900.0) * (1.0 - smoothstep(300.0, 460.0, dl));
+        }
+        totalEmissiveRadiance += diffuseColor.rgb * lAcc * 10.0;
+      }`)
     }
   }
   m.customProgramCacheKey = () => 'gorge-wall-hazed-' + glow.join('-') + (iceBands ? '-bands' : '')
@@ -7894,6 +7910,20 @@ function updateSpace(realDt = 1 / 60): void {
   // (CLOUD FOREST's sea only once the camera is out of the cloud's top: under it the slab is the cloud, and the sea's
   //  vertex work — its billows and the ground under each — went for nothing most of the race.)
   world.deck.visible = deckK > 0 && (!CFOREST || alt > CF.ceil - 40)
+  // BLUE HOLLOW's cave lamps: the 16 nearest the camera light the walls round them (gorgeWall).
+  if (canyon && canyon.style === 'ice' && canyon.lampXYZ.length) {
+    const L = canyon.lampXYZ, cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, best = LAMP_BEST
+    best.fill(Infinity); LAMP_IDX.fill(-1)
+    for (let i = 0; i < L.length; i += 3) {
+      const d = (L[i] - cx) ** 2 + (L[i + 1] - cy) ** 2 + (L[i + 2] - cz) ** 2
+      if (d >= best[15]) continue
+      let j = 15; while (j > 0 && best[j - 1] > d) { best[j] = best[j - 1]; LAMP_IDX[j] = LAMP_IDX[j - 1]; j-- }
+      best[j] = d; LAMP_IDX[j] = i
+    }
+    let n = 0
+    for (let j = 0; j < 16; j++) { const i = LAMP_IDX[j]; if (i < 0 || best[j] > 460 * 460 * 4) continue; LAMP_U.uLamps.value[n++].set(L[i], L[i + 1], L[i + 2], 1) }
+    LAMP_U.uLampN.value = n
+  }
   const du = (world.deck.material as THREE.ShaderMaterial).uniforms
   du.uDeck.value = deckK; du.uAlt.value = alt / 1000
   // CLOUD FOREST's sea in MONSOON's open world: near its region, once out of the cloud's top (docs/FREE-PLACES.md).
