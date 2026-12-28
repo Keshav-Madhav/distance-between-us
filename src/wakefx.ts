@@ -3,7 +3,7 @@
 // scatter's own (src/scatter.ts WAKE_U); the rooster tail off a river is the water's plume (src/wake.ts WakePlumes —
 // puffs of smoke behind a craft were FLASH FLOOD's lesson: cotton balls on the lens).
 import * as THREE from 'three'
-import type { Biome } from './terrain'
+import { SKY_GLSL, type Biome } from './terrain'
 
 interface StreakPt { t: number; lx: number; ly: number; lz: number; rx: number; ry: number; rz: number }
 /** One craft's streak: its points, its mesh. (Every racer near you leaves one — the chase camera never sees its own
@@ -55,17 +55,33 @@ export class WakeFx {
       const mesh = new THREE.Mesh(g, m2); mesh.frustumCulled = false; mesh.visible = false; this.group.add(mesh)
       this.strips.push({ key: null, pts: [], mesh, sp, sa, fed: false, edge: m2.uniforms.uE.value as THREE.Color })
     }
-    // Birds: a dark V each, flapping by its own phase, climbing away as a flock.
+    // Birds: each a gull's M — body, inner wing to the wrist, outer wing swept back to the tip — flapping by its own phase,
+    // the hand a beat behind the arm; climbing away as a flock. (A bare two-triangle V in flat 0.05 black, unfogged, read
+    // as 'flat black triangles' over the canopy — round 20's art critic: now brown-grey, a lit back, a dark belly, in the
+    // haze with distance.)
     const bg = new THREE.BufferGeometry()
-    bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0.5, -1.3, 0, -0.2, 0, 0, -0.35, 0, 0, 0.5, 0, 0, -0.35, 1.3, 0, -0.2]), 3))
+    const wing = (sx: number): number[] => {
+      const SL = [0.12 * sx, 0, 0.22], ST = [0.12 * sx, 0, -0.18], EL = [0.62 * sx, 0.04, 0.2], ET = [0.55 * sx, 0.02, -0.2], TP = [1.35 * sx, -0.02, -0.3]
+      return [...SL, ...EL, ...ET, ...SL, ...ET, ...ST, ...EL, ...TP, ...ET]
+    }
+    const body = [0, 0, 0.55, 0.1, 0, 0.05, 0, 0, -0.5, 0, 0, 0.55, 0, 0, -0.5, -0.1, 0, 0.05, -0.13, 0, -0.5, 0.13, 0, -0.5, 0, 0, -0.28]
+    bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...wing(1), ...wing(-1), ...body]), 3))
     this.phase = new THREE.InstancedBufferAttribute(new Float32Array(BIRDS), 1)
     bg.setAttribute('aPh', this.phase)
     const light = biome === 'ice'
     // (Faded out close to the camera: a flock passing a few metres off was four flat black triangles across a third of the
     //  view — round 5's art critic, RED MESA.)
-    const bm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color(light ? 0.85 : 0.05, light ? 0.88 : 0.05, light ? 0.9 : 0.06) } },
-      vertexShader: `uniform float uT; attribute float aPh; varying float vD; void main(){ vec3 p = position; p.y += sin(uT * 13.0 + aPh) * abs(p.x) * 0.7; vec4 w = instanceMatrix * vec4(p, 1.0); vD = distance(w.xyz, cameraPosition); gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: 'uniform vec3 uC; varying float vD; void main(){ float a = smoothstep(12.0, 45.0, vD); if (a < 0.01) discard; gl_FragColor = vec4(uC, a); }' })
+    const bm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color(light ? 0.85 : 0.1, light ? 0.88 : 0.09, light ? 0.9 : 0.085) } },
+      vertexShader: `uniform float uT; attribute float aPh; varying float vD; varying vec3 vW; void main(){ vec3 p = position; float ax = abs(p.x);
+        p.y += sin(uT * 13.0 + aPh) * min(ax, 0.6) * 0.75 + sin(uT * 13.0 + aPh - 0.9) * max(ax - 0.6, 0.0) * 0.9;
+        vec4 w = instanceMatrix * vec4(p, 1.0); vW = w.xyz; vD = distance(w.xyz, cameraPosition); gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: /* glsl */ `uniform vec3 uC; varying float vD; varying vec3 vW;
+        ${SKY_GLSL}
+        void main(){ float a = smoothstep(12.0, 45.0, vD); if (a < 0.01) discard;
+          vec3 N = normalize(cross(dFdx(vW), dFdy(vW))); N *= sign(N.y + 1e-4);
+          bool top = dot(N, cameraPosition - vW) > 0.0;
+          vec3 c = top ? uC * (1.4 + 2.2 * max(dot(N, SUN_DIR), 0.0)) : uC * 0.75;
+          gl_FragColor = vec4(applyFog(c, vW), a); }` })
     this.flock = new THREE.InstancedMesh(bg, bm, BIRDS); this.flock.count = 0; this.flock.frustumCulled = false
     this.flock.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.group.add(this.flock)
