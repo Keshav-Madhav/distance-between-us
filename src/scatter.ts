@@ -462,7 +462,10 @@ const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'hea
 const STRETCH = new Set(['rock', 'pebble', 'boulder', 'mound', 'drift', 'chip', 'pumice', 'heap', 'charred',
   // (The desert's hoodoos and CINDER's spires too: 'dozens of identical stubby totem posts like spam', 'identical black
   //  cones dotted about like traffic cones' — round 18's critic.)
-  'pillar', 'pillarB', 'tallpillar'])
+  'pillar', 'pillarB', 'tallpillar',
+  // (And RED MESA's scrubs — the agaves 'same-size copies'. Not the round bushes: stretched, they went 'squashed into
+  //  wide flat slabs, pancakes pressed onto the grass' — the blind critic, 4 views of 4.)
+  'scrub', 'bigscrub', 'giantscrub'])
 const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
 // (32: with the scatter's other uniform arrays, 48 neared WebGL2's 256-vector minimum — the code critic.)
 export const WAKE_N = 32
