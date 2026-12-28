@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from lance.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalCollar } from './shiplib.mjs'
+import { petalCollar, canopyFrame, pilotSeat } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   sheetLoft, capPlate, fillet, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -87,15 +87,9 @@ const FC = hullF(CAN)
   const zs = hullRows(FC, sec, 22, 0.0015)
   part('canopy', 'glass', symLoft(topFirst(FC, 28), zs, 24, 0.38, 0.34), { smooth: 50, note: `Canopy ${zs.length} rows (Blender 23), 24 around (28).` })
 }
-{ // [fix] canopy bows: lance.py's arcs (0.36 x 0.25 scaled) missed the glass — the rear one ran up to 6 cm inside it, the
-  // front one in and out of it. Now each follows the canopy's own section at its station, sitting on the glass.
-  ;[[1.7, 1], [0.6, 2]].forEach(([z, i]) => {
-    const [cx, cy, rx, ryt, , n] = FC.at(z), e = 2 / n, pts = []
-    for (let k = 0; k <= 8; k++) { const t = Math.PI * k / 8, c = Math.cos(t), s = Math.sin(t); const px = rx * Math.sign(c) * Math.abs(c) ** e, py = ryt * Math.abs(s) ** e
-      const nx = (Math.abs(c) ** (2 - e)) * Math.sign(c) / rx, ny = (Math.abs(s) ** (2 - e)) / ryt, l = Math.hypot(nx, ny) || 1; pts.push([cx + px + 0.006 * nx / l, cy + py + 0.006 * ny / l, z]) }
-    part(`canopy_bow_${i}`, 'gun', `tube([${pts.map(P3).join(', ')}], r=0.016, segs=6)`, { smooth: 80, note: i === 1 ? '[fix] Canopy bows on the glass.' : '' })
-  })
-}
+// Canopy frame (the fleet critic's 'goldfish bowl'; VANGUARD's flush bows and sill, won 6-0 — the old tube bows read as
+// hoops, and the rear one sat at the pilot's head): bows ahead of and behind the pilot, a sill along the glass base.
+canopyFrame(part, { C: CAN, F: FC, top, bows: [1.45, 0.17], z0: -0.45, z1: 2.35, sx: 0.38, sy: 0.34 })
 { // Pilot: lib.py pilot(M, 0, top(0.6) + 0.11, 0.55, 0.13), as ported for NEEDLE.
   const x = 0, y = top(0.6) + 0.11, z = 0.55, r = 0.13 * 1.2, R = 2 * r
   const sph = (rr) => `sphere(${f(rr)}, segs=12) | rot(90, 0, 0)`
@@ -109,7 +103,8 @@ const FC = hullF(CAN)
   part('helmet', 'helmet', sph(r) + place, { smooth: 80, note: 'Pilot (lib.py pilot(), as ported for NEEDLE).' })
   part('visor', 'carbon', `${sph(r * 1.03)} | intersect(_visor_zone)${place}`, { smooth: 80 })
   part('crest', 'trim', `${sph(r * 1.02)} | intersect(_crest_zone) | cut(_visor_zone)${place}`, { smooth: 80 })
-  part('shoulders', 'gun', `sphere(1, segs=12) | scale(${f(r * 2.2)}, ${f(r * 0.9)}, ${f(r * 1.0)}) | move(${f(x)}, ${f(y - r * 1.35)}, ${f(z - r * 0.3)}) | bisect(normal=(0, 1, 0), offset=${f(top(z - r * 0.3) - 0.02)}, clear_inner=true)`, { smooth: 80, note: '[cut] shoulders: only the part above the spine (the rest was buried).' })
+  // Seated (the fleet critic's 'ping-pong-ball pilot'; VANGUARD's, won 6-0): shoulders raised, a headrest.
+  pilotSeat(part, { x, y, z, r, top })
 }
 { // Livery: the top stripes (lance.py's 6-sided strip, 1.4 cm proud), on the spine's actual top line.
   const prof = [[1, 0], [0.9, 1], [-0.9, 1], [-1, 0], [-0.9, -1], [0.9, -1]].map(([u, v]) => [u * 0.06, v * 0.01])

@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from bulwark.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalCollar } from './shiplib.mjs'
+import { petalCollar, canopyFrame, pilotSeat } from './shiplib.mjs'
 import { f, P2, P3, stationFns, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   fillet, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -80,6 +80,8 @@ const flankX = (y, z) => { const [cx, cy, rx, ryt, , n] = FH.at(z), v = Math.abs
   const F = hullF(C), sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 28) }
   const zs = hullRows(F, sec, 20, 0.0015)
   part('canopy', 'glass', symLoft(topFirst(F, 28), zs, +(process.env.CANOPY_SEGS || 24), 0.46, 0.36), { smooth: 50, note: `Canopy: ${zs.length} rows (Blender 21), 24 around (Blender 28).` })
+  // Frame (the fleet critic's 'goldfish bowl'; VANGUARD's flush bows and sill, won 6-0): bows ahead of and behind the pilot.
+  canopyFrame(part, { C, F, top, bows: [1.85, 0.62], z0: 0.25, z1: 2.85, sx: 0.46, sy: 0.36 })
 }
 // ── Pilot: lib.py pilot(M, 0, top(1.2) + 0.12, 1.15, 0.14), as ported for NEEDLE and VANGUARD.
 {
@@ -95,8 +97,8 @@ const flankX = (y, z) => { const [cx, cy, rx, ryt, , n] = FH.at(z), v = Math.abs
   part('helmet', 'helmet', sph(r) + place, { smooth: 80, note: 'Pilot (lib.py pilot(), as ported for NEEDLE).' })
   part('visor', 'carbon', `${sph(r * 1.03)} | intersect(_visor_zone)${place}`, { smooth: 80 })
   part('crest', 'trim', `${sph(r * 1.02)} | intersect(_crest_zone) | cut(_visor_zone)${place}`, { smooth: 80 })
-  const sy = top(z - r * 0.3) - 0.03
-  part('shoulders', 'gun', `sphere(1, segs=12) | scale(${f(r * 2.2)}, ${f(r * 0.9)}, ${f(r * 1.0)}) | move(${f(x)}, ${f(y - r * 1.35)}, ${f(z - r * 0.3)}) | bisect(normal=(0, 1, 0), offset=${f(sy)}, clear_inner=true)`, { smooth: 80, note: '[cut] shoulders: only the part above the hump (the rest was buried in it).' })
+  // Seated (the fleet critic's 'ping-pong-ball pilot'; VANGUARD's, won 6-0): shoulders raised, a headrest.
+  pilotSeat(part, { x, y, z, r, top })
 }
 // ── Cockpit side vents. [fix] bulwark.py stood them upright at x = ±0.65 (with a 17° forward slant): the hump's flank
 // leans in, so their tops hung up to 7 cm off it. Now leaned in with the flank (same slant, same size and spacing),

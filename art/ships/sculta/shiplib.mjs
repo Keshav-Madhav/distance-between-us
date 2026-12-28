@@ -280,3 +280,29 @@ export function petalCollar(part, { name, cx, cy, z, r, n, len, t = 0.014, tilt 
   const z0 = z + len / 2, z1 = z - len / 2, r0 = (r - d) * k, r1 = (r + d) * k
   part(name, mat, ringMeridian([[z0, r0 - t / 2], [z0, r0 + t / 2], [z1, r1 + t / 2], [z1, r1 - t / 2]], n, cx, cy), { mirror, flat: true })
 }
+
+/** Canopy frame (VANGUARD's, won 6-0 twice): bows = the canopy grown `grow`, sliced 2w wide at each z in `bows`, with the
+ *  canopy cut out (flush on the glass by construction); a sill rail each side along the line where the glass meets the
+ *  hull (`top(z)`), from z0 to z1. C = the canopy's hullF stations, F = hullF(C). */
+export function canopyFrame(part, { C, F, top, bows, z0, z1, grow = 0.009, w = 0.022, sx = 0.4, sy = 0.34, mat = 'gun' }) {
+  // (The grown section's bottom half as deep as the glass's: with the same bottom the cut left coincident faces — non-manifold.)
+  const FB = hullF(C.map(([z, cx, cy, rx, ryt, ryb, n]) => [z, cx, cy, rx + grow, ryt + grow, ryb * 0.5, n]))
+  bows.forEach((zb, i) => part(`canopy_bow_${i + 1}`, mat, `${symLoft(topFirst(FB, 28), [zb - w, zb + w], 28, sx, sy)}\n  | cut(${symLoft(topFirst(F, 28), [zb - 2 * w, zb + 2 * w], 28, sx, sy)})`, { smooth: 50 }))
+  const SILL = [[0.012, 0], [0, 0.012], [-0.012, 0], [0, -0.012]], sill = []
+  for (let k = 0; k <= 24; k++) {
+    const z = z0 + (z1 - z0) * k / 24, [cx, cy, rx, ryt, , n] = F.at(z), q = (top(z) + 0.006 - cy) / ryt
+    if (q <= 0 || q >= 0.97) continue
+    const sn = q ** (n / 2), cs = Math.sqrt(1 - sn * sn)
+    sill.push([cx + rx * cs ** (2 / n) + 0.008, top(z) + 0.006, z])
+  }
+  if (sill.length > 1) part('canopy_sill', mat, sweepXY(SILL, sill), { mirror: true, smooth: 60 })
+}
+
+/** The pilot seated (VANGUARD's): shoulders raised out of the hull (cut 3 cm under its top) and a dark headrest behind
+ *  the helmet (x, y, z, radius r). */
+export function pilotSeat(part, { x, y, z, r, top, mat = 'gun' }) {
+  const sy = top(z - r * 0.3) - 0.03
+  part('shoulders', mat, `sphere(1, segs=14) | scale(${f(r * 2.4)}, ${f(r * 1.0)}, ${f(r * 1.05)}) | move(${f(x)}, ${f(y - r * 1.1)}, ${f(z - r * 0.25)}) | bisect(normal=(0, 1, 0), offset=${f(sy)}, clear_inner=true)`, { smooth: 80 })
+  const hy0 = top(z - r * 1.3) - 0.03, hy1 = y + 0.06
+  part('headrest', mat, `box(${f(r * 1.5)}, ${f(hy1 - hy0)}, 0.07) | move(${f(x)}, ${f((hy0 + hy1) / 2)}, ${f(z - r * 1.3)})`, { smooth: 30 })
+}
