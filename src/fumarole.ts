@@ -126,6 +126,8 @@ export class SteamColumns {
         varying vec3 vO;
         varying float vR;
         varying vec3 vNt;
+        varying float vK;
+        varying float vH;
         float sSeed, sR0, sH, sK;
         vec3 sO, sWind;
         // The column at height t (0–1) round the unit direction p: widening as it rises (×6 at the top, spreading flat
@@ -152,7 +154,7 @@ export class SteamColumns {
           float t = position.y;
           vec3 p0 = normalize(vec3(position.x, 0.0, position.z));
           vec3 w = colW(t, p0);
-          vSeed = sSeed; vW = w; vT = t; vN = p0; vO = sO; vR = sR0;
+          vSeed = sSeed; vW = w; vT = t; vN = p0; vO = sO; vR = sR0; vK = sK; vH = sH;
           // The surface's own normal, as it widens and leans (by differences along and round it), for its soft outline —
           // the upright cylinder's flat normal said 'facing you' where a leaning, widened top turns edge-on.
           vec3 p1 = vec3(p0.x * 0.9950 - p0.z * 0.0998, 0.0, p0.x * 0.0998 + p0.z * 0.9950);
@@ -172,6 +174,8 @@ export class SteamColumns {
         varying vec3 vN;
         varying float vSeed;
         varying vec3 vNt;
+        varying float vK;
+        varying float vH;
         void main() {
           vec3 V = normalize(cameraPosition - vW);
           float rim = abs(dot(V, normalize(vNt)));
@@ -179,7 +183,11 @@ export class SteamColumns {
           // silhouette soft, its lumps shaded (crisp folded edges and flat tops read as paper — round 2).
           float b = fbmT(vec2(atan(vN.z, vN.x) * 1.3 + vSeed * 7.0, vT * 2.4 - uTime * 0.25) * 1.7 + vSeed * 3.0);
           float a = pow(smoothstep(0.0, 0.9, rim), 1.5) * smoothstep(0.0, 0.06, vT) * smoothstep(0.15 + 0.55 * vT, 0.65 + 0.35 * vT, b + 0.3);
-          a *= 1.0 - smoothstep(0.6, 1.0, vT);
+          // (A spring's low mound dissolves at a height that wanders round it and drifts with time — billows, not a level cut:
+          //  'an opaque pale slab with a ruler-straight flat top, like a table', the critic after a03aa29. Columns as before.)
+          float bb = fbmT(vec2(atan(vN.z, vN.x) * 0.95 + vSeed * 5.0, uTime * 0.04 + vSeed) * 1.4);
+          float top0 = mix(0.2 + 0.6 * bb, 0.6, vK);
+          a *= 1.0 - smoothstep(top0, top0 + mix(0.22, 0.4, vK), vT);
           // Lit by the low sun on its sun side, the sky's grey in its shade; looking toward the sun through it, it glows.
           vec3 nN = normalize(vN + 0.6 * vec3(b - 0.5, 0.4, fract(b * 7.0) - 0.5));
           float lit = 0.5 + 0.5 * dot(nN, SUN_DIR);
@@ -188,6 +196,20 @@ export class SteamColumns {
           // (Only what would cross the lens dissolves — by the fragment's own distance: faded by the column's foot, the whole
           //  column was gone within ~200 m and you never passed a steaming chimney.)
           a *= smoothstep(20.0, 140.0, length(cameraPosition - vW));
+          // (Inside one — flying through a spring's mound — its walls all but gone: a hollow see-through shell seen from within,
+          //  leaning over you and cut by the near fade, was 'a huge pale wedge with a ruler-straight diagonal edge'. Mist from
+          //  inside is a thin haze, not walls. The camera against the column's own axis and radius at its height.)
+          {
+            float tc = (cameraPosition.y - vO.y) / vH;
+            if (tc > -0.3 && tc < 1.0) {
+              float tq = clamp(tc, 0.0, 1.0);
+              vec3 wind = vec3(0.55 + 0.4 * (vSeed - 0.5), 0.0, 0.25 + 0.8 * (fract(vSeed * 7.1) - 0.5));
+              vec2 axc = vO.xz + wind.xz * vH * tq * tq * (0.35 + 0.6 * fract(vSeed * 3.7));
+              float rc = vR * mix(1.9 - 1.1 * pow(tq, 1.4), 1.0 + 5.0 * pow(tq, 0.8), vK);
+              float ins = (1.0 - smoothstep(0.75, 1.05, length(cameraPosition.xz - axc) / rc)) * (1.0 - smoothstep(0.75, 1.0, tc));
+              a *= 1.0 - 0.85 * ins;
+            }
+          }
           c = applyFog(c, vW);
           gl_FragColor = vec4(c, a * 0.7);
         }`,
