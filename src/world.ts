@@ -1931,8 +1931,11 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float ridge = smoothstep(0.42, 0.22, mix(c1, c2, far));
             // (A little under white, warm: at 0.95 it clipped under the noon sun — 'blown out almost to pure white, the white
             //  craft vanishes into it, no contrast, no depth', rounds 18–20.)
-            // (Its crust's polygons crisper — 'push the crack contrast', the critic after.)
-            vec3 salt = mix(vec3(0.8, 0.78, 0.73), vec3(0.55, 0.5, 0.45), ridge);
+            // (The polygons edged by RAISED white ridges, a sliver of shadow beside each, the plates a shade darker — as a real
+            //  pan is: dark grooves read 'marble veins, dried mud', the critic after 0df8922.)
+            float c1s = dot(texture2D(tClay, (crP + vec2(0.3, 0.18)) / 9.0).rgb, vec3(0.333));
+            float ridgeS = smoothstep(0.42, 0.22, mix(c1s, c2, far));
+            vec3 salt = mix(vec3(0.74, 0.71, 0.66), vec3(0.93, 0.92, 0.88), ridge) * (1.0 - 0.3 * max(0.0, ridgeS - ridge) * (1.0 - far));
             alb = mix(alb, salt, smoothstep(0.3, 0.8, crL.z) * flatK);
             crPan = smoothstep(0.3, 0.8, crL.z) * flatK;
           }
