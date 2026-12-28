@@ -662,6 +662,9 @@ export class Craft {
       // (0x4e535c: hex is sRGB — 0x262a31 came to 0.02 linear, still black.)
       carbon: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x4e535c, roughness: 0.34, metalness: 0.25, envMap: env, envMapIntensity: 1.3 }),
       metal: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x9aa0a8, roughness: 0.12, metalness: 1, envMap: env, envMapIntensity: 1.5 }),
+      // (Brushed steel for machined casings: 'metal' is a mirror, and the steel compressor ribs in it read 'too shiny, a bottle
+      //  grip, a spring' — the casing critics, 2026-12-28.)
+      steel: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x8b9199, roughness: 0.42, metalness: 1, envMap: env, envMapIntensity: 1.3 }),
       // (Tinted and see-through: the pilot shows inside.)
       // (Smoked: a pale see-through canopy read as clear plastic on the white ships.)
       // (See-through: the pilot's helmet shows inside — a tinted, glossy, mostly clear canopy.)
@@ -676,7 +679,7 @@ export class Craft {
     for (const m of Object.values(mats)) engPatch(m, this.engU)
     carbonPatch(mats.carbon)
     panelPatch(mats.paint)
-    this.charMats = [mats.paint, mats.trim, mats.metal].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
+    this.charMats = [mats.paint, mats.trim, mats.metal, mats.steel].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
     mats.hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.42, 0.1) })
@@ -939,7 +942,7 @@ export class Craft {
           patchStandard(c as THREE.MeshStandardMaterial)
           if (k === 'paint') liveryPatch(c as THREE.MeshPhysicalMaterial, this.livU)
           damagePatch(c, this.burntU)
-          if (k === 'paint' || k === 'trim' || k === 'metal') (c as THREE.MeshStandardMaterial).color.lerp(_soot, 0.85)
+          if (k === 'paint' || k === 'trim' || k === 'metal' || k === 'steel') (c as THREE.MeshStandardMaterial).color.lerp(_soot, 0.85)
         }
         set[k] = c
       }

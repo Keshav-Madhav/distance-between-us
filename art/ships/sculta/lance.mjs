@@ -31,7 +31,7 @@ const TOL = +(process.env.TOL || 0.003)
 const enc = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)
 const MATS = {
   paint: [[0.86, 0.87, 0.88], 0.1, 0.35], trim: [[0.95, 0.42, 0.1], 0.2, 0.4], carbon: [[0.16, 0.17, 0.19], 0.4, 0.5],
-  metal: [[0.62, 0.64, 0.68], 1.0, 0.3], glass: [[0.06, 0.08, 0.11], 0.3, 0.08], gun: [[0.23, 0.25, 0.28], 0.8, 0.34],
+  metal: [[0.62, 0.64, 0.68], 1.0, 0.3], steel: [[0.55, 0.57, 0.6], 1.0, 0.42], glass: [[0.06, 0.08, 0.11], 0.3, 0.08], gun: [[0.23, 0.25, 0.28], 0.8, 0.34],
   brass: [[0.72, 0.53, 0.23], 0.9, 0.3], helmet: [[0.96, 0.96, 0.95], 0.1, 0.25],
   glow: [[0.4, 0.85, 1.0], 0, 0.3, true], hot: [[1.0, 0.55, 0.2], 0, 0.3, true],
 }
@@ -206,7 +206,7 @@ emit('# ── Under-slung engines (right side, mirrored).')
     const comp = [[-2.53, 0.0], [-2.53, 0.41], ...g(-2.63, 0.41), ...g(-2.74, 0.41), ...g(-2.83, 0.41), ...g(-2.9, 0.41), ...g(-2.96, 0.41), [-3.02, 0.41], [-3.02, 0.0]]
     const aft = [[-3.02, 0.0], [-3.02, 0.41], [-3.1, 0.4], [-3.1, 0.0]]
     part('ecasing', 'gun', `${revolve(fore, 28, EX, EY)}\n  | add(${revolve(aft, 28, EX, EY)})`, { mirror: true, smooth: 20 })
-    part('ecasing_comp', 'metal', revolve(comp, 28, EX, EY), { mirror: true, smooth: 20 })
+    part('ecasing_comp', 'steel', revolve(comp, 28, EX, EY), { mirror: true, smooth: 20 })   // (brushed steel: chrome ribs read 'too shiny, a bottle grip')
     part('ecasing_band', 'brass', ringMeridian([[-2.22, 0.36], [-2.235, 0.374], [-2.26, 0.38], [-2.285, 0.374], [-2.3, 0.36]], 28, EX, EY), { mirror: true, smooth: 50 })
     part('eflange', 'metal', `${flange3(0.37, 0.016, -2.15, 20, EX, EY)}\n  | add(${flange3(0.37, 0.016, -2.43, 20, EX, EY)})`, { mirror: true, smooth: 60 })
   }

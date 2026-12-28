@@ -8,6 +8,7 @@ def paint(p) = p | mat("paint", color=(0.93574, 0.94052, 0.94528), metallic=0.1,
 def trim(p) = p | mat("trim", color=(0.97769, 0.67998, 0.34919), metallic=0.2, roughness=0.4, double_sided=true)
 def carbon(p) = p | mat("carbon", color=(0.43663, 0.4492, 0.47312), metallic=0.4, roughness=0.5, double_sided=true)
 def metal(p) = p | mat("metal", color=(0.80947, 0.82098, 0.84339), metallic=1, roughness=0.3, double_sided=true)
+def steel(p) = p | mat("steel", color=(0.76738, 0.77971, 0.79774), metallic=1, roughness=0.42, double_sided=true)
 def glass(p) = p | mat("glass", color=(0.2717, 0.3133, 0.36556), metallic=0.3, roughness=0.08, double_sided=true)
 def gun(p) = p | mat("gun", color=(0.51688, 0.5371, 0.56573), metallic=0.8, roughness=0.34, double_sided=true)
 def brass(p) = p | mat("brass", color=(0.86504, 0.75478, 0.51688), metallic=0.9, roughness=0.3, double_sided=true)
@@ -331,7 +332,7 @@ ecasing = gun(
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=20, weighted=false)
 
-ecasing_comp = metal(
+ecasing_comp = steel(
   revolve([
       (0, -2.53), (0.41, -2.53), (0.41, -2.62), (0.403, -2.63), (0.41, -2.64), (0.41, -2.73), (0.403, -2.74), (0.41, -2.75),
       (0.41, -2.82), (0.403, -2.83), (0.41, -2.84), (0.41, -2.89), (0.403, -2.9), (0.41, -2.91), (0.41, -2.95), (0.403, -2.96),
