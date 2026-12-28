@@ -54,6 +54,9 @@ const FINAL = {
     // The cinematic moments (replay, the camera after your finish, a big wreck's wide shot, the photo finish, the menu):
     // film grain, a lens's fringe and vignette, halation round the highlights (0 … 1); and 2.39:1 bars (0 … 1).
     uCine: { value: 0 },
+    // G-VISION (trial, the user 2026-12-28): the edges going grey, dark, smeared and split as speed and g build — 'the
+    // faster you go the more g you feel the more your sight becomes bad'. 0 … 1, on top of the speed blur, never instead.
+    uGV: { value: 0 },
     uBars: { value: 0 },
     uCenter: { value: new THREE.Vector2(0.5, 0.52) },
     uSharpen: { value: 0.35 },
@@ -77,7 +80,7 @@ const FINAL = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac, uFxaa, uPlasma, uCine, uBars;
+    uniform float uSpeed, uBlur, uAberr, uStreak, uStreakT, uWhite, uDamage, uTime, uAspect, uExposure, uGrain, uSharpen, uVac, uFxaa, uPlasma, uCine, uBars, uGV;
     uniform vec2 uTexel;
     uniform vec2 uCenter;
     uniform vec3 uJet[3];
@@ -148,10 +151,11 @@ const FINAL = {
       // Radial blur: strength grows with r², so the middle (where you aim) stays sharp.
       // (A little more toward the edges only, never the middle: blur where you look lowers the speed felt.)
       float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r * (1.0 + 0.6 * smoothstep(0.45, 0.9, r));
+      amt += uGV * 0.07 * smoothstep(0.4, 1.0, r); // (G-VISION: the edges smear, the middle stays sharp)
       // (Cost: the old loop read 36 texels a pixel at full Retina resolution. Now the middle, where
       // there is no blur, reads 3; the edges read 6, the fringe riding in them.)
       // (The cinematic moments add a lens's fringe: nothing in the middle, a few pixels at the corners.)
-      vec2 ca = d * (uAberr * r * 2.0 + uCine * 0.0036 * r * r);
+      vec2 ca = d * (uAberr * r * 2.0 + uCine * 0.0036 * r * r + uGV * 0.022 * smoothstep(0.35, 1.0, r));
       vec3 c;
       if (amt < 0.0012) {
         // (No fringe to speak of — under a quarter texel, the middle of the frame at rest: one read.)
@@ -176,7 +180,7 @@ const FINAL = {
         // (The fringe no longer than 30% of the blur's own length, along which it runs: longer, red and blue landed as
         //  separate copies beside detailed shapes — 'yellow on one side, cyan on the other, a misaligned lens' — instead of
         //  merging into the smear. Blind 4-0.)
-        vec2 caB = d * min(uAberr * r * 2.0 + uCine * 0.0036 * r * r, amt * 0.3);
+        vec2 caB = d * (min(uAberr * r * 2.0 + uCine * 0.0036 * r * r, amt * 0.3) + uGV * 0.022 * smoothstep(0.35, 1.0, r));
         for (int i = 0; i < 6; i++) {
           float t = (float(i) + j) / 6.0;
           float w = 1.0 - t * 0.5;
@@ -268,6 +272,10 @@ const FINAL = {
       c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);
       // Tunnel vision: the vignette closes in with speed.
       c *= 1.0 - mix(0.2, 0.42, uSpeed * uSpeed) * smoothstep(mix(0.55, 0.32, uSpeed), 1.1, r);
+      // G-VISION: the sight closing in — the edges greying out, then going dark, the ring tightening as it builds.
+      { float gv = uGV * smoothstep(mix(0.9, 0.28, uGV), 1.2, r);
+        c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.92, 0.95, 1.0), min(1.0, gv * 0.9));
+        c *= 1.0 - 0.86 * gv; }
       // Cinematic: a lens's own vignette, soft, at rest too (the speed's tunnel above is something else).
       c *= 1.0 - uCine * 0.3 * smoothstep(0.42, 1.25, r);
       // Hurt: red at the edges.

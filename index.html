@@ -24,9 +24,11 @@
   #mach .kms { font-size: 13px; letter-spacing: 0.25em; opacity: 0.8; margin-top: 2px; font-variant-numeric: tabular-nums; }
   #mach .num { font-size: 64px; font-weight: 700; line-height: 0.95; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
   #bar { display: flex; gap: 4px; margin-top: 8px; justify-content: center; }
-  #bar i { width: 46px; height: 6px; background: rgba(255,255,255,0.14); transform: skewX(-20deg); transition: background 0.1s; }
+  #bar i { width: 28px; height: 6px; background: rgba(255,255,255,0.14); transform: skewX(-20deg); transition: background 0.1s; }
   #bar i.on { background: var(--hot); box-shadow: 0 0 10px var(--hot); }
   #bar i.on.white { background: #fff; box-shadow: 0 0 14px #fff; }
+  /* Past Mach 6 (hypersonic): cells 7-10 light in a hot cyan - the bar stopped at 6 while the races run to 10+ (the user). */
+  #bar i.on.hyper { background: #8fe9ff; box-shadow: 0 0 12px #8fe9ff, 0 0 3px #fff; }
   .tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); will-change: transform; font-size: 9px; font-weight: 700; letter-spacing: 0.18em; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,0.7); display: none; }
   .tag i { display: block; width: 0; height: 0; margin: 3px auto 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 9px solid var(--c); filter: drop-shadow(0 0 4px var(--c)); }
   .tag span { color: var(--c); }
@@ -1312,7 +1314,7 @@
   <div id="hhud"><div class="row"><span class="lab">ENERGY</span><div class="bar en"><i></i></div></div><div class="row"><span class="lab">HEAT</span><div class="bar ht"><i></i></div><b class="vent">VENT</b></div><div class="row"><span class="lab">MISSILES</span><div class="pips"></div></div></div>
   <div id="craftlives"></div>
   <div id="hull"><div class="lab">HULL</div><div class="track"><div class="fill"></div></div></div>
-  <div id="mach"><div id="grip"><i></i><b></b><span>GRIP</span></div><div class="lab">MACH</div><div class="num">0.00</div><div class="kms">0.00 KM/S</div><div id="bar"><i></i><i></i><i></i><i></i><i></i><i></i></div><div id="drift"><i></i><b style="left:34.6%"></b><b style="left:76.9%"></b></div></div>
+  <div id="mach"><div id="grip"><i></i><b></b><span>GRIP</span></div><div class="lab">MACH</div><div class="num">0.00</div><div class="kms">0.00 KM/S</div><div id="bar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div id="drift"><i></i><b style="left:34.6%"></b><b style="left:76.9%"></b></div></div>
 </div>
 <div id="title" class="screen hide">
   <header class="topbar">
@@ -1401,6 +1403,7 @@
   <label>FILM GRAIN <input id="g-grain" type="checkbox" checked /></label>
   <label title="Replays, the camera after your finish, big wrecks, the photo finish and the menu: film grain, a lens look and widescreen bars">CINEMATIC MOMENTS <input id="g-cine" type="checkbox" checked /></label>
   <label>CLOUD SHADOWS <input id="g-cloud" type="checkbox" checked /></label>
+  <label title="Trial: as speed and g build, the edges of your sight grey out, darken, blur and split">G-VISION (TRIAL) <input id="g-gv" type="checkbox" checked /></label>
   <div class="go">ESC TO RESUME</div>
 </div>
 <button id="pausebtn" aria-label="pause">❚❚</button>

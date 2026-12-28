@@ -2004,7 +2004,9 @@ let watchEl: HTMLElement | null = null
 let invertPitch = false
 /** The cinematic moments' look and bars, eased (0 … 1): the post's uCine / uBars. */
 let cineK = 0, barsK = 0
-const settings = { ghost: true, line: false, lineAhead: true, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, cinematic: true, cloud: true, calm: false, fhud: true }
+/** G-VISION (trial): its eased strength and the heading a frame ago (for the turn's g). */
+let gvK = 0, gvLastH = 0
+const settings = { ghost: true, line: false, lineAhead: true, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, gvision: !params.has('gv') || params.get('gv') !== '0', cinematic: true, cloud: true, calm: false, fhud: true }
 /** The flight HUD (pitch ladder, bank, altitude): made the first time a flight mode draws it (src/flighthud.ts). */
 let fhud: FlightHud | null = null
 let crashBreak = 0
@@ -4511,7 +4513,7 @@ player.onMach = (m) => {
   // (Not in THUNDERHEAD's dark: the callouts printed into the gate's curtain, over the storm.)
   // (Not over GO: the launch crosses Mach 5 within the count's last beat, and the two printed together.)
   if (!STORM && countT < 0.3) flash(`MACH ${m}`)
-  coneA = m === 1 ? 1.2 : 0.7
+  coneA = m === 1 ? 1.2 : m >= 7 ? 0.9 : 0.7
   shock.air(player.pos, player.fwd, player.vel, m === 1 ? 1.3 : 0.8 + m * 0.1, m === 1 ? 1.4 : 0.9)
   if (m === 1) {
     // Breaking the sound barrier off the line: the boom, a ring on the sand, the punch.
@@ -8126,6 +8128,7 @@ const applyGraphics = () => {
   settings.blur = +$<HTMLInputElement>('#g-blur').value / 100
   settings.sharp = +$<HTMLInputElement>('#g-sharp').value / 100
   settings.grain = $<HTMLInputElement>('#g-grain').checked
+  settings.gvision = $<HTMLInputElement>('#g-gv').checked && params.get('gv') !== '0'
   settings.cinematic = $<HTMLInputElement>('#g-cine').checked
   settings.calm = $<HTMLInputElement>('#g-calm').checked
   settings.cloud = $<HTMLInputElement>('#g-cloud').checked
@@ -8152,6 +8155,7 @@ try {
     $<HTMLInputElement>('#g-blur').value = String(Math.round(saved.blur * 100))
     $<HTMLInputElement>('#g-sharp').value = String(Math.round(saved.sharp * 100))
     $<HTMLInputElement>('#g-grain').checked = saved.grain
+    if (typeof saved.gvision === 'boolean') $<HTMLInputElement>('#g-gv').checked = saved.gvision
     if (typeof saved.cinematic === 'boolean') $<HTMLInputElement>('#g-cine').checked = saved.cinematic
     if (typeof saved.calm === 'boolean') $<HTMLInputElement>('#g-calm').checked = saved.calm
     $<HTMLInputElement>('#g-cloud').checked = saved.cloud
@@ -8160,7 +8164,7 @@ try {
     if (saved.fps) $<HTMLSelectElement>('#g-fps').value = saved.fps
   }
 } catch { /* fresh */ }
-for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-cine', '#g-calm', '#g-cloud', '#g-map', '#g-fhud']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
+for (const id of ['#g-fps', '#g-scale', '#g-dist', '#g-part', '#g-bloom', '#g-blur', '#g-sharp', '#g-grain', '#g-gv', '#g-cine', '#g-calm', '#g-cloud', '#g-map', '#g-fhud']) $(id).addEventListener('input', applyGraphics), $(id).addEventListener('change', applyGraphics)
 applyGraphics()
 // STEERING ASSIST changes the physics (grip, self-align, countersteer): saved, applied at boot, and the menu
 // shows the value in use (Firefox restored the menu's last pick on reload while the craft kept MEDIUM).
@@ -10246,6 +10250,15 @@ function frame(now: number): void {
   if (player.barrier === 'silence') white = Math.min(1, white + realDt * 1.6)
   else white = Math.max(0, white - realDt * (player.barrier === 'boom' ? 1.6 : 4))
   P.uSpeed.value = play ? s : 0
+  // G-VISION (trial): from ~Mach 1.5, full by Mach 8.5, and the g of the turn on top (heading's rate × speed): eased in and out.
+  {
+    const hd = player.heading - gvLastH; gvLastH = player.heading
+    const yawR = Math.abs(Math.atan2(Math.sin(hd), Math.cos(hd))) / Math.max(realDt, 1e-3)
+    const gLat = Math.min(20, (yawR * Math.hypot(player.vel.x, player.vel.z)) / 9.81)
+    const want = play && settings.gvision && !cine && !photo.on && !replayOn ? Math.min(1, Math.pow(Math.min(1, Math.max(0, (player.mach - 1.5) / 7)), 1.2) + Math.max(0, (gLat - 3) / 12) * 0.45) : 0
+    gvK += (want - gvK) * (1 - Math.exp(-realDt * (want > gvK ? 2.5 : 4)))
+    P.uGV.value = gvK * (1 - space.vac)
+  }
   // (CLOUD FOREST in the cloud: ×0.6 — the ferns and snags at the frame's edges are the only near detail there, and the blur
   //  smeared them to green mush: the art critic, round 3.)
   const cfBlur = CFOREST && camera.position.y > CF.base && camera.position.y < CF.ceil ? 0.6 : 1
@@ -10588,9 +10601,11 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     } else if (system && jumpState === 'spool') sub = `JUMP DRIVE · ${Math.min(100, Math.round((jumpT / JUMP_SPOOL) * 100))}% · ${jumpTo ? jumpTo.name : 'OPEN SPACE'}`
     setText(kmsEl, mode === 'free' && flight.cruise > 0 && jumpState === 'idle' ? `CRUISE · ${sub}` : sub)
   }
-  for (let i = 0; i < 6; i++) {
+  // (Ten cells: 1-6 as before, white once hypersonic; 7-10 a hot cyan as you go on past Mach 6 — the bar stopped at 6.)
+  for (let i = 0; i < barCells.length; i++) {
     barCells[i].classList.toggle('on', m >= i + 0.5 || m > i + 1)
-    barCells[i].classList.toggle('white', m >= 5.9)
+    barCells[i].classList.toggle('white', i < 6 && m >= 5.9)
+    barCells[i].classList.toggle('hyper', i >= 6)
   }
   // (In the water with hysteresis — on once over 0.15 m for 0.25 s, off after 0.6 s under 0.05: the chip and the ochre Mach
   //  number flickered ~28 times a race, many for 0.1–0.3 s — the art critic, round 2.)
