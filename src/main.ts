@@ -2310,6 +2310,10 @@ function makeVisual(r: Racer, i: number): void {
     if (air && r.ai) { t.near[0] = 300; t.near[1] = 3000; t.minW = 0.0032 }
     // (LOST CITY's pale paving: a rival's ribbon beside you read as lane paint — faded out over its nearest 150 m.)
     if (LOSTC && r.ai) { t.near[0] = 30; t.near[1] = 150 }
+    // (A rival's ribbon on the ground fades out far off, whole to 150 m, gone by 450: a rival 200–400 m off down
+    //  BLUE HOLLOW's far wall laid its 1.4 km of ribbon along the wall's foot, seen side-on, as 'a painted-on rose
+    //  stripe that ignores the lamps' — round 16's critics, three times. Its craft and flame stay; yours is untouched.)
+    if (!air && r.ai) { t.far[0] = 150; t.far[1] = 450 }
     trail.push(t)
   }
   const vapour: Trail[] = []

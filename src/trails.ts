@@ -24,7 +24,8 @@ const VERT = /* glsl */ `
     // (its least width per metre away).
     vec4 A = texelFetch(uPts, ivec2(${MAXN}, k), 0);
     vec4 C = texelFetch(uPts, ivec2(${MAXN + 2}, k), 0);
-    float wMin = texelFetch(uPts, ivec2(${MAXN + 3}, k), 0).x;
+    vec4 D = texelFetch(uPts, ivec2(${MAXN + 3}, k), 0);
+    float wMin = D.x;
     float head = A.x, len = A.y, n = A.z, clock = A.w;
     vCol = texelFetch(uPts, ivec2(${MAXN + 1}, k), 0);
     if (vCol.a <= 0.01 || len <= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vFade = 0.0; return; }
@@ -48,6 +49,7 @@ const VERT = /* glsl */ `
     // to the eye and reads as a streak only further back. (An ORBIT race's rivals: from 300 m to 3 km — their
     // ribbons, wide to be seen from far off, swept the screen as green and white wedges at the launch.)
     vFade = f * smoothstep(C.z, C.w, length(p - cameraPosition));
+    if (D.z > 0.0) vFade *= 1.0 - smoothstep(D.y, D.z, length(p - cameraPosition));
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`
 const frag = (additive: boolean) => /* glsl */ `
@@ -66,6 +68,8 @@ export class Trail {
   readonly near: [number, number] = [14, 70]
   /** Never narrower than this per metre away (0: no floor) — a ribbon still seen kilometres off. */
   minW = 0
+  /** Far off it fades out too: whole to `far[0]` m, gone by `far[1]` (0: never). */
+  readonly far: [number, number] = [0, 0]
   head = 0
   len = 0
   /** Its own clock: the sum of the steps it was pushed with (a point's age is the clock since it was laid). */
@@ -170,7 +174,7 @@ export class Trails {
       d[o] = t.head; d[o + 1] = t.len; d[o + 2] = t.n; d[o + 3] = t.clock
       d[o + 4] = t.color.r; d[o + 5] = t.color.g; d[o + 6] = t.color.b; d[o + 7] = t.strength
       d[o + 8] = t.width; d[o + 9] = t.maxAge; d[o + 10] = t.near[0]; d[o + 11] = t.near[1]
-      d[o + 12] = t.minW
+      d[o + 12] = t.minW; d[o + 13] = t.far[0]; d[o + 14] = t.far[1]
     }
     this.tex.needsUpdate = true
     this.dirty = false
