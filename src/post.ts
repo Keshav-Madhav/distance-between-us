@@ -34,6 +34,8 @@ const GRADE = BIOME === 'ice'
     ? { sh: 'vec3(0.9, 0.86, 0.93)', hi: 'vec3(1.12, 0.95, 0.8)', sat: '1.2', lift: '0.0' }
     : { sh: 'vec3(0.92, 0.98, 1.1)', hi: 'vec3(1.05, 1.0, 0.94)', sat: '1.12', lift: '0.0' }
 
+/** The light shafts' mask threshold (linear luminance after exposure), per world. */
+const RAYS_THR: [number, number] = BIOME === 'forest' ? [0.06, 0.5] : BIOME === 'jungle' ? [0.08, 0.6] : BIOME === 'ice' ? [0.2, 1.0] : BIOME === 'lava' ? [0.25, 1.2] : [0.35, 1.4]
 const FINAL = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -367,16 +369,19 @@ export class Post {
   private readonly raysMask = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
   private readonly raysRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
   private readonly raysMaskMat = new THREE.ShaderMaterial({
-    uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uScl: { value: new THREE.Vector2(1, 1) }, uMaxS: { value: new THREE.Vector2(1, 1) }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
+    uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uScl: { value: new THREE.Vector2(1, 1) }, uMaxS: { value: new THREE.Vector2(1, 1) }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, uExpo: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
-      uniform sampler2D tDiffuse; uniform vec2 uScl, uMaxS, uSun; uniform float uAspect; varying vec2 vUv;
+      uniform sampler2D tDiffuse; uniform vec2 uScl, uMaxS, uSun; uniform float uAspect, uExpo; varying vec2 vUv;
       void main() {
         vec3 c = texture2D(tDiffuse, min(vUv * uScl, uMaxS)).rgb;
         if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
-        float l = dot(min(c, vec3(16.0)), vec3(0.2126, 0.7152, 0.0722));
+        // (After the frame's exposure: the scene's linear light runs ~0.3 for GIANTS' sky and 2+ for a desert sun — a fixed
+        //  threshold found nothing in the grove.)
+        float l = dot(min(c, vec3(16.0)), vec3(0.2126, 0.7152, 0.0722)) * uExpo;
         vec2 dv = (vUv - uSun) * vec2(uAspect, 1.0);
-        gl_FragColor = vec4(vec3(smoothstep(0.42, 1.6, l) * exp(-dot(dv, dv) * 2.2)), 1.0);
+        // (Each world's own threshold, in its own light: GIANTS' grove is ~0.1–0.4 linear under its roof, a desert noon sun 2+.)
+        gl_FragColor = vec4(vec3(smoothstep(${RAYS_THR[0].toFixed(2)}, ${RAYS_THR[1].toFixed(2)}, l) * exp(-dot(dv, dv) * 2.2)), 1.0);
       }`,
     depthTest: false, depthWrite: false,
   })
@@ -517,7 +522,7 @@ export class Post {
       if (self.rays.k > 0.003) {
         const mm = self.raysMaskMat, bm = self.raysBlurMat
         mm.uniforms.tDiffuse.value = readBuffer.texture; mm.uniforms.uScl.value.copy(self.final0.uScl.value); mm.uniforms.uMaxS.value.copy(self.final0.uMaxS.value)
-        mm.uniforms.uSun.value.set(self.rays.u, self.rays.v); mm.uniforms.uAspect.value = self.raysMask.width / Math.max(1, self.raysMask.height)
+        mm.uniforms.uSun.value.set(self.rays.u, self.rays.v); mm.uniforms.uAspect.value = self.raysMask.width / Math.max(1, self.raysMask.height); mm.uniforms.uExpo.value = self.final.uniforms.uExposure.value
         bl._fsQuad.material = mm; renderer.setRenderTarget(self.raysMask); renderer.clear(); bl._fsQuad.render(renderer)
         bm.uniforms.tMask.value = self.raysMask.texture; bm.uniforms.uSun.value.set(self.rays.u, self.rays.v)
         bl._fsQuad.material = bm; renderer.setRenderTarget(self.raysRT); renderer.clear(); bl._fsQuad.render(renderer)

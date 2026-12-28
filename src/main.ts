@@ -2007,10 +2007,10 @@ let invertPitch = false
 let cineK = 0, barsK = 0
 const _raysV = new THREE.Vector3()
 /** Tests: ?fogb=0 turns the fog banks off (A/B). */
-let fogUniT = 0, fogbForce: number | null = null
+let fogUniT = 0, fogbForce: number | null = null, raysForce: number | null = null
 const FOGB_OFF = params.get('fogb') === '0' // (?fogb=0: off, for A/Bs)
 /** Tests: ?rays=K scales the light shafts (tuning). */
-const RAYS_MUL = params.has('rays') ? +(params.get('rays') ?? 1) : 0 // (off until tuned and judged: ?rays=K)
+const RAYS_MUL = params.has('rays') ? +(params.get('rays') ?? 1) : 1.4 // (?rays=0 off for A/Bs; ?rays=K tuning)
 /** G-VISION (trial): its eased strength and the heading a frame ago (for the turn's g). */
 let gvK = 0, gvBeat = 0, gvA = 0, gvAAdapt = 0, gvSAdapt = 0
 const gvV = new THREE.Vector3()
@@ -10511,10 +10511,13 @@ function frame(now: number): void {
       const u = _raysV.x * 0.5 + 0.5, v = _raysV.y * 0.5 + 0.5, off = Math.max(0, -u, u - 1, -v, v - 1)
       const sst = (a0: number, a1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a0) / (a1 - a0))); return t * t * (3 - 2 * t) }
       rk = Math.max(0, 1 - off / 0.45) * sst(-0.02, 0.06, SUN_DIR[1]) * (1 - 0.45 * sst(0.45, 0.9, SUN_DIR[1])) * SUN_DAYK * (1 - space.vac)
-      if (BIOME === 'city' || BIOME === 'space') rk = 0
+      // (GIANTS only: blind A/B, the shafts through the canopy 'read as real forest light' (2-0) but on open ground — CINDER,
+      //  POLAR SHELF, MONSOON — they were 'streaks smeared on the ground', starbursts on the lamps (0-5). They need a roof of
+      //  crowns to fall through.)
+      if (!GIANTS) rk = 0
       post.rays.u = u; post.rays.v = v
     }
-    post.rays.k = rk * 0.55 * RAYS_MUL
+    post.rays.k = rk * 0.55 * (raysForce ?? RAYS_MUL)
     post.rays.col.setRGB(SUN_LIGHT.sunCol[0], SUN_LIGHT.sunCol[1], SUN_LIGHT.sunCol[2]).multiplyScalar(0.35)
   }
   // FOG BANKS (applyFog): on above LOW, drifting with the clock, their floor the ground under the camera.
@@ -12502,6 +12505,8 @@ function restoreObj(o: object, st: Record<string, unknown>): void {
   }
 }
 const g = {
+  /** Tests (perf A/B): the light shafts' multiplier forced (0 off), null back to the URL's. */
+  setRays: (k: number | null) => { raysForce = k },
   /** Tests (perf A/B): the fog banks forced on (1) or off (0), null back to the URL's choice; their uniform attached now. */
   setFogBanks: (k: number | null) => { fogbForce = k; fogUniT = 0; MOUND_U.uFogBank.value.x = k ?? 0; scene.traverse((o) => { const ms = (o as THREE.Mesh).material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) { const sm = m as THREE.ShaderMaterial; if (sm.isShaderMaterial && sm.uniforms && !sm.uniforms.uFogBank && sm.fragmentShader.includes('uFogBank')) { sm.uniforms.uFogBank = MOUND_U.uFogBank; sm.needsUpdate = true } } }) },
   ready: true,
