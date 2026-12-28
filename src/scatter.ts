@@ -457,6 +457,9 @@ const CF_BROADLEAF = new Set(['fern', 'bigfern', 'hugefern', 'bush', 'reeds'])
 const SU_BASIN = new Set(['sulphur', 'pumice', 'flag'])
 const SOLID = new Set(['pebble', 'rock', 'bush', 'shrub', 'mound', 'drift', 'heap', 'clod', 'pillar', 'pillarB', 'ash', 'giantbush', 'snowman', 'chip'])
 /** The soft growth a fast craft's wake presses flat (rocks and the like stand). */
+/** Lumps each their own proportions (a stretch per axis by the instance's hash): one rock scaled up and down read as
+ *  'the same white low-poly lump cloned hundreds of times — popcorn', 'grey hex pebbles evenly sprinkled' (round 17). */
+const STRETCH = new Set(['rock', 'pebble', 'boulder', 'mound', 'drift', 'chip', 'pumice', 'heap', 'charred'])
 const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
 // (32: with the scatter's other uniform arrays, 48 neared WebGL2's 256-vector minimum — the code critic.)
 export const WAKE_N = 32
@@ -608,7 +611,7 @@ uniform vec4 uCrater;
 ${this.tex ? 'uniform highp sampler2D tScatP;' : ''}
 float scHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float scNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y); }
-vec3 scPos; float scS; float scA; float scT;
+vec3 scPos; float scS; float scA; float scT; vec3 scStr = vec3(1.0);
 uniform vec4 uPhClr[4]; uniform vec4 uPhClrR;
 // (The photo finish's clear ground: lod.ts PHOTO_CLEAR.)
 float scClear(vec2 p) {
@@ -734,7 +737,7 @@ float scClear(vec2 p) {
       }`
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\n${head}`)
-        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${this.tex ? placeTex : place}${WIND_K ? '\nscA = 0.6 + (scA / 6.2832 - 0.5) * 0.7; objectNormal = normalize(objectNormal * vec3(1.0 / 2.2, 1.0 / 0.6, 1.0));' : ''}\n{ float ca = cos(scA), sa = sin(scA); objectNormal.xz = mat2(ca, -sa, sa, ca) * objectNormal.xz; }`)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${this.tex ? placeTex : place}${STRETCH.has(k.name) ? '\nscStr = vec3(0.72 + 0.56 * fract(scA * 7.13), 0.68 + 0.64 * fract(scA * 13.71), 0.72 + 0.56 * fract(scA * 23.9)); objectNormal = normalize(objectNormal / scStr);' : ''}${WIND_K ? '\nscA = 0.6 + (scA / 6.2832 - 0.5) * 0.7; objectNormal = normalize(objectNormal * vec3(1.0 / 2.2, 1.0 / 0.6, 1.0));' : ''}\n{ float ca = cos(scA), sa = sin(scA); objectNormal.xz = mat2(ca, -sa, sa, ca) * objectNormal.xz; }`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           float ca = cos(scA), sa = sin(scA);${FLAG_K ? `
@@ -744,7 +747,7 @@ float scClear(vec2 p) {
           //  critic, POLAR SHELF.)
           // (Each its own length and width — the blind critic: 'perfectly parallel, all one width: planks, surfboards'.)
           { float r = (scA - 0.6) / 0.7 + 0.5; transformed.x *= 1.7 + 1.1 * fract(r * 13.7); transformed.z *= 0.8 + 0.4 * fract(r * 29.3); transformed.y *= 0.6; }` : ''}
-          transformed *= scS;
+          transformed *= scS * scStr;
           transformed.x += transformed.y * scT;
           transformed.xz = mat2(ca, -sa, sa, ca) * transformed.xz;
           transformed += scPos;
