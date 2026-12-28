@@ -3,6 +3,7 @@
 // Comments marked [fix] are deliberate departures from arrow.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
+import { petalRing } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   sheetLoft, capPlate, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -104,6 +105,8 @@ const flange3 = (R, t, z, segs, cx, cy) => ringMeridian([[z, R + t], [z + 0.866 
   const rb = 0.57 + (0.55 - 0.57) * (0.2 / 0.6)
   part('nozzle_band', 'trim', ringMeridian([[-3.1, rb + 0.03], [-3.074, rb - 0.015], [-3.126, rb - 0.015]], 36, EX, EY), { mirror: true, smooth: 60 })
   part('crown_base', 'gun', torusRing(0.5, 0.07, -3.72, 28, 5, EX, EY), { mirror: true, smooth: 60 })
+  // Nozzle petals (as VANGUARD's): 14 flaps from the crown ring back past the exit, converging a touch.
+  petalRing(part, { name: 'petal', cx: EX, cy: EY, z: -3.84, r: 0.556, n: 14, len: 0.22, t: 0.014, tilt: -3, mirror: true })
   const z0 = -3.7, r = 0.5, L = 0.42
   const lp = [[z0, r * 0.95], [z0 - L * 0.5, r * 1.02], [z0 - L, r * 1.12], [z0 - L - 0.03, r * 1.08], [z0 - L + 0.02, r * 1.0]], off = shell(lp, 0.003)
   part('lip', 'gun', ringMeridian([...lp, ...off.slice(0, 3).reverse()], 36, EX, EY), { mirror: true, smooth: 35, note: 'Bell and lip 36 around (Blender 40).' })
@@ -222,6 +225,7 @@ const eggLoft = (st, around, segs, sx, sy, hidden = () => false) => { const F = 
 { // Pod thruster at the spine's tail. [look] thin shells of the Blender lathes.
   const cy = 0.84, pl = [[-3.95, 0.24], [-4.12, 0.26], [-4.2, 0.24]], inner = shell(pl, 0.0015)
   part('pod_nozzle', 'metal', ringMeridian([...pl, ...inner.reverse()], 24, 0, cy), { smooth: 40 })
+  petalRing(part, { name: 'pod_petal', cx: 0, cy, z: -4.14, r: 0.258, n: 16, len: 0.12, t: 0.008, tilt: -2, cover: 0.97 })
   const lp = [[-4.2, 0.23], [-4.08, 0.2], [-3.97, 0.17]], li = shell(lp, 0.003)
   part('pod_liner', 'carbon', ringMeridian([...lp, ...li.reverse()], 24, 0, cy), { smooth: 50 })
   part('pod_hot', 'hot', revolve([[-3.97, 0.17], [-3.99, 0.17]], 20, 0, cy), { smooth: 50 })
