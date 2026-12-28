@@ -116,12 +116,14 @@ function damagePatch(m: THREE.Material, u: DmgU): void {
  *  own space (vDmgP: after damagePatch) — frames across the hull every ~1.15 m, seams along it every ~0.6 m (across the top
  *  and belly) or ~0.55 m (down the sides, chosen by the surface's own normal from the derivatives) — thin dark lines
  *  anti-aliased by fwidth and gone before they could shimmer far off; each panel a shade and a sheen of its own. */
+/** ?pnv=1: the v1 panel grid (A/B). */
+const PANEL_V1 = typeof location !== 'undefined' && new URLSearchParams(location.search).get('pnv') === '1'
 function panelPatch(m: THREE.Material): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
   m.customProgramCacheKey = () => 'panel-' + prevKey()
   m.onBeforeCompile = (sh, r) => {
     prev(sh, r)
-    const PANEL = `
+    const PANEL = PANEL_V1 ? `
       float pnTint = 0.5;
       {
         vec3 pp = vDmgP, nl = normalize(cross(dFdx(pp), dFdy(pp))), an = abs(nl);
@@ -133,9 +135,43 @@ function panelPatch(m: THREE.Material): void {
         vec2 cell = floor(q + 0.5);
         pnTint = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
         diffuseColor.rgb *= mix(1.0, 0.965 + 0.07 * pnTint, near) * (1.0 - 0.42 * seam);
+      }` : `
+      float pnTint = 0.5;
+      {
+        // v2 (the fleet critic, 2026-12-28: 'glossy white plastic with an even square grid on everything — graph paper';
+        // 'lay out panels that follow the shape: hatches, vents, recessed seams; vary the roughness; soot behind the
+        // exhausts, dust on the lower hull'): 2.3 m panels, some split along at a hashed point, some across, one in five
+        // with a small access hatch; stronger per-panel tint and roughness; heat soot round each nozzle (uNozP, engPatch);
+        // a faint grime on the faces that look down (vShipN, engPatch).
+        vec3 pp = vDmgP, nl = normalize(cross(dFdx(pp), dFdy(pp))), an = abs(nl);
+        vec2 sc = vec2(2.3, an.y > an.x ? 1.24 : 1.1);
+        vec2 Q = vec2(pp.z, an.y > an.x ? pp.x : pp.y) / sc, C = floor(Q), fq = fract(Q);
+        float h1 = fract(sin(dot(C, vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(sin(dot(C + 17.3, vec2(12.9898, 78.233))) * 43758.5453), h3 = fract(sin(dot(C + 41.7, vec2(12.9898, 78.233))) * 43758.5453);
+        float sz = h1 < 0.55 ? mix(0.32, 0.68, h2) : -1.0, sx = h3 < 0.35 ? 0.5 : -1.0;
+        vec2 dB = min(fq, 1.0 - fq) * sc;
+        float d = min(dB.x, dB.y);
+        if (sz > 0.0) d = min(d, abs(fq.x - sz) * sc.x);
+        if (sx > 0.0) d = min(d, abs(fq.y - sx) * sc.y);
+        float hz = 0.0;
+        if (h2 > 0.8) { vec2 hc = vec2(mix(0.28, 0.72, h3), mix(0.32, 0.68, h1)), hd = abs(fq - hc) * sc; float e = max(hd.x - 0.2, hd.y - 0.12); d = min(d, abs(e)); hz = step(e, 0.0); }
+        float fwm = length(fwidth(pp)), near = 1.0 - smoothstep(0.05, 0.16, fwm);
+        float seam = (1.0 - smoothstep(fwm * 0.7, fwm * 1.7 + 0.004, d)) * near;
+        vec2 sub = vec2(sz > 0.0 ? step(sz, fq.x) : 0.0, sx > 0.0 ? step(sx, fq.y) : 0.0);
+        pnTint = fract(sin(dot(C + sub * 3.1 + hz * 7.7, vec2(39.346, 11.135))) * 43758.5453);
+        diffuseColor.rgb *= mix(1.0, 0.95 + 0.1 * pnTint, near) * (1.0 - 0.42 * seam);
+        float soot = 0.0;
+        for (int i = 0; i < 3; i++) {
+          vec3 dn = pp - uNozP[i]; float rr = length(dn.xy), ang = atan(dn.y, dn.x);
+          float st = 0.55 + 0.45 * sin(ang * 11.0 + float(i) * 2.3) * sin(ang * 5.0 + 1.7);
+          soot = max(soot, step(-0.05, dn.z) * (1.0 - smoothstep(0.1, 1.1, dn.z)) * (1.0 - smoothstep(0.45, 1.25, rr)) * st);
+        }
+        diffuseColor.rgb *= 1.0 - 0.45 * soot;
+        float grime = smoothstep(-0.15, -0.7, normalize(vShipN).y);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.88, 0.85, 0.8), grime);
+        pnTint = clamp(pnTint + 0.6 * soot + 0.4 * grime, 0.0, 1.0);
       }`
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + PANEL)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n      roughnessFactor *= 0.85 + 0.3 * pnTint;')
+      .replace('#include <roughnessmap_fragment>', PANEL_V1 ? '#include <roughnessmap_fragment>\n      roughnessFactor *= 0.85 + 0.3 * pnTint;' : '#include <roughnessmap_fragment>\n      roughnessFactor *= 0.75 + 0.6 * pnTint;')
   }
 }
 
