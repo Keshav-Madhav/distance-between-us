@@ -1840,6 +1840,10 @@ export class Course {
     const dark = new THREE.MeshStandardMaterial({ color: 0x6e6b66, roughness: 0.5, metalness: 0.2, emissive: 0x5a5048 })
     // (Polar night: no warm desert bounce for metal to mirror — it went pure black. Painted, sky-lit.)
     if (BIOME !== 'desert') { dark.color.set(0x9aa6be); dark.metalness = 0; dark.roughness = 0.55; dark.emissive.set(0x23324c) }
+    // (Each world's own stone, not polar night's blue-grey everywhere: by LOST CITY's vine-hung arches the post read as 'a plain
+    //  blue box', on FAULTLINE's basalt 'a bare grey box — placeholder geometry', round 21's art critic.)
+    if (BIOME === 'jungle') { dark.color.set(0x8c947e); dark.emissive.set(0x26301f) }
+    if (BIOME === 'lava') { dark.color.set(0x6a5c54); dark.emissive.set(0x3a2218) }
     patchStandard(dark)
     // Panels: a seam every 9 m up the towers and each course of panels its own shade — 'every post still an untextured
     // box', the blind critic. Faded where the seams would alias. Its own program key: the other patched things keep theirs.
