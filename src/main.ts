@@ -2006,8 +2006,9 @@ let invertPitch = false
 /** The cinematic moments' look and bars, eased (0 … 1): the post's uCine / uBars. */
 let cineK = 0, barsK = 0
 const _raysV = new THREE.Vector3()
-/** Tests: the fog banks on with ?fogb=1 (off until judged). */
-const FOGB_OFF = params.get('fogb') !== '1' // (off until judged: ?fogb=1)
+/** Tests: ?fogb=0 turns the fog banks off (A/B). */
+let fogUniT = 0, fogbForce: number | null = null
+const FOGB_OFF = params.get('fogb') === '0' // (?fogb=0: off, for A/Bs)
 /** Tests: ?rays=K scales the light shafts (tuning). */
 const RAYS_MUL = params.has('rays') ? +(params.get('rays') ?? 1) : 0 // (off until tuned and judged: ?rays=K)
 /** G-VISION (trial): its eased strength and the heading a frame ago (for the turn's g). */
@@ -10517,7 +10518,10 @@ function frame(now: number): void {
     post.rays.col.setRGB(SUN_LIGHT.sunCol[0], SUN_LIGHT.sunCol[1], SUN_LIGHT.sunCol[2]).multiplyScalar(0.35)
   }
   // FOG BANKS (applyFog): on above LOW, drifting with the clock, their floor the ground under the camera.
-  MOUND_U.uFogBank.value.set(tier === 'low' || FOGB_OFF ? 0 : 1, time, groundH(camera.position.x, camera.position.z), 0)
+  MOUND_U.uFogBank.value.set(fogbForce !== null ? fogbForce : tier === 'low' || FOGB_OFF ? 0 : 1, time, groundH(camera.position.x, camera.position.z), 0)
+  // (Every shader that fogs gets the fog banks' uniform — those built with their own uniform lists, the canopy among them, stood
+  //  clear and dark inside a bank, a hard line across the trunks: added to any that lack it, now and as new ones appear.)
+  if ((!FOGB_OFF || fogbForce) && (fogUniT -= realDt) <= 0) { fogUniT = 2; scene.traverse((o) => { const ms = (o as THREE.Mesh).material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) { const sm = m as THREE.ShaderMaterial; if (sm.isShaderMaterial && sm.uniforms && !sm.uniforms.uFogBank && sm.fragmentShader.includes('uFogBank')) { sm.uniforms.uFogBank = MOUND_U.uFogBank; sm.needsUpdate = true } } }) }
   post.render(realDt)
   if (photo.on && photo.scanning) photoScanColumn()
   if (photo.on && photo.wantStill) photoStill()
@@ -12498,6 +12502,8 @@ function restoreObj(o: object, st: Record<string, unknown>): void {
   }
 }
 const g = {
+  /** Tests (perf A/B): the fog banks forced on (1) or off (0), null back to the URL's choice; their uniform attached now. */
+  setFogBanks: (k: number | null) => { fogbForce = k; fogUniT = 0; MOUND_U.uFogBank.value.x = k ?? 0; scene.traverse((o) => { const ms = (o as THREE.Mesh).material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) { const sm = m as THREE.ShaderMaterial; if (sm.isShaderMaterial && sm.uniforms && !sm.uniforms.uFogBank && sm.fragmentShader.includes('uFogBank')) { sm.uniforms.uFogBank = MOUND_U.uFogBank; sm.needsUpdate = true } } }) },
   ready: true,
   /** Tests: the instant replay (T), its state, its clip (S). */
   replay: () => instantReplay(), replayEnd: () => endInstantReplay(), replaySave: () => replaySave(),

@@ -2120,11 +2120,11 @@ export const REENTRY_ORBIT_SUN: number[] = (() => { const v = [-0.42, 0.22, 0.88
 /** FOG BANKS per world (applyFog's fogBanks): the layer's depth (m), density (per m), the noise's scale (per m) and the mist's
  *  tint over the horizon sky; none in YAKOU's night streets or in ORBIT. */
 const FB: { h: number; d: number; s: number; t: number[] } | null =
-  BIOME === 'desert' ? { h: 45, d: 0.0016, s: 0.0012, t: [1.04, 0.9, 0.76] } :
-  BIOME === 'ice' ? { h: 35, d: 0.0022, s: 0.0014, t: [0.95, 0.97, 1.02] } :
-  BIOME === 'lava' ? { h: 70, d: 0.0018, s: 0.001, t: [0.62, 0.46, 0.4] } :
-  BIOME === 'forest' ? { h: 60, d: 0.0026, s: 0.0012, t: [0.94, 0.95, 0.97] } :
-  BIOME === 'jungle' ? { h: 80, d: 0.003, s: 0.001, t: [0.86, 0.92, 0.88] } : null
+  // (Blind A/B, 8 views: CINDER won 'warm low haze, the mountains' feet sink into it, the lamps glow through'; MONSOON and POLAR
+  //  SHELF tied; VERDANT lost — a milky dome, sheets across the trunks (GIANTS has its own warm haze) — and RED MESA lost — 'a flat
+  //  white strip': its dust now thinner and warmer. None in VERDANT or POLAR SHELF.)
+  BIOME === 'desert' ? { h: 45, d: 0.0009, s: 0.0012, t: [0.98, 0.82, 0.64] } :
+  BIOME === 'lava' ? { h: 70, d: 0.0018, s: 0.001, t: [0.62, 0.46, 0.4] } : null // (MONSOON tied twice — it has its own mist: none)
 export const SKY_GLSL = /* glsl */ `${BIOME_DEF}
 ${LC_FREE ? LC_FREE_FNS : ''}
 ${CF_FREE ? CF_FREE_FNS : `#ifdef CFOREST
@@ -2443,13 +2443,19 @@ vec3 fogBanks(vec3 res, vec3 wpos, vec3 d, float dist) {
   if (y0 > top && y1 > top) return res;
   if (abs(dy) > 1e-3) { float tH = (top - y0) / dy; if (y0 > top) tA = clamp(tH, 0.0, 1.0); else if (y1 > top) tB = clamp(tH, 0.0, 1.0); }
   if (tB <= tA) return res;
+  // (From 40 m out: the craft and the ground beside it stay crisp unless you are deep in a bank — the first pass washed the
+  //  whole near plain pale.)
   float run = (tB - tA) * dist;
   vec2 dr = vec2(uFogBank.y * 4.0, uFogBank.y * 1.5);
   vec3 pm = cameraPosition + d * (0.5 * (tA + tB)), pe = cameraPosition + d * tB;
-  float bank = smoothstep(0.38, 0.7, 0.5 * (fbBank((pm.xz + dr) * ${FB.s.toFixed(5)}) + fbBank((pe.xz + dr) * ${FB.s.toFixed(5)} + 3.7)));
+  float bank = smoothstep(0.52, 0.68, 0.5 * (fbBank((pm.xz + dr) * ${FB.s.toFixed(5)}) + fbBank((pe.xz + dr) * ${FB.s.toFixed(5)} + 3.7)));
   float ym = max(0.0, 0.5 * (mix(y0, y1, tA) + mix(y0, y1, tB)) - base);
-  float dens = ${FB.d.toFixed(5)} * bank * exp(-2.2 * ym / ${FB.h.toFixed(1)});
-  float fb = (1.0 - exp(-run * dens)) * (1.0 - uMapView) * uFogBank.x;
+  // (Gone by the layer's top, smoothly: cut there at a tenth of its density it drew 'a hard-edged white band at trunk height'.)
+  float yq = clamp(ym / ${FB.h.toFixed(1)}, 0.0, 1.0);
+  float dens = ${(FB.d * 3.5).toFixed(5)} * bank * exp(-2.5 * yq) * (1.0 - yq) * (1.0 - yq);
+  // (Fading in with distance — the craft and the ground beside it crisp — not cut at 40 m: a hard sphere round the camera read as
+  //  'a dome of milky white with a hard round edge'.)
+  float fb = (1.0 - exp(-run * dens)) * smoothstep(25.0, 220.0, dist) * (1.0 - uMapView) * uFogBank.x;
   vec3 dn = d / max(dist, 1e-3);
   vec3 fc = skyColor(normalize(vec3(dn.x, 0.06, dn.z))) * vec3(${FB.t.map((v) => v.toFixed(3)).join(', ')});
   fc += SUN_COL * 0.16 * pow(max(dot(dn, SUN_DIR), 0.0), 4.0);

@@ -154,6 +154,7 @@ function patchStandardBase(mat: THREE.MeshStandardMaterial, opts: PatchOpts = {}
     // (The map's own view and CLOUD FOREST's sun share: without them the minimap drew every patched thing — landforms,
     //  boulders, trees, towers — under the slab's fog and MONSOON's mist, the code critic.)
     s.uniforms.uMapView = MOUND_U.uMapView
+    s.uniforms.uFogBank = MOUND_U.uFogBank // (the fog banks on props too: a mesa in a bank stood clear of it)
     if ('uSunK' in MOUND_U) (s.uniforms as Record<string, unknown>).uSunK = (MOUND_U as Record<string, unknown>).uSunK
     // (CLOUD FOREST's region in MONSOON's open world: its cloud's fog on every patched thing in it.)
     ;(s.uniforms as Record<string, unknown>).uCfFree = MOUND_U.uCfFree
