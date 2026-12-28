@@ -86,7 +86,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
     side: THREE.BackSide,
     depthWrite: false,
     // (Fades out as you climb to space: the space pass behind it shows through.)
-    uniforms: { uTime: { value: 0 }, uAurT: AUR_T, uCloudOff: { value: new THREE.Vector2() }, tNoise: { value: NOISE_TEX }, uAir: { value: 1 }, uDip: { value: 0 }, uCloudFade: { value: 1 }, ...MOUND_U, ...MOON_SKY_U, ...(CITY ? CITY_TINT_U : {}), uSkyM: SPACE_U.uSkyM },
+    uniforms: { uTime: { value: 0 }, uAurT: AUR_T, uCloudOff: { value: new THREE.Vector2() }, tNoise: { value: NOISE_TEX }, uAir: { value: 1 }, uDip: { value: 0 }, uCloudFade: { value: 1 }, uCloudSlab: { value: 1 }, ...MOUND_U, ...MOON_SKY_U, ...(CITY ? CITY_TINT_U : {}), uSkyM: SPACE_U.uSkyM },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -101,6 +101,7 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
       uniform float uAir;
       uniform float uDip;
       uniform float uCloudFade;
+      uniform float uCloudSlab;
       varying vec3 vDir;
       ${FBMT_GLSL}
       uniform mat3 uSkyM;
@@ -209,6 +210,31 @@ function skyMaterial(ground: boolean): THREE.ShaderMaterial {
           cc *= 1.0 - uEjDark;
           #endif
           c = mix(c, vec3(1.45, 1.42, 1.38) * SUN_TINT + vec3(1.0, 0.8, 0.55) * pow(s, 8.0) * 0.5, cir * 0.42 * uCloudFade);
+          #if !defined(BIOME_LAVA) && !defined(BIOME_JUNGLE) && !defined(BIOME_CITY) && !defined(BIOME_ICE) && !defined(STORM) && !defined(CFOREST)
+          // Their height: the same field met again 300, 600 and 900 m up (drawn top first), each a little narrower — the clouds
+          // tapering into domes, brighter as they climb into the sun. Overhead a base hides its own top; toward the horizon the
+          // levels part and a cloud shows its sides, and they slide over each other as you fly (one flat plane read as
+          // clouds painted on the sky — the user, 2026-12-28: 'fog and clouds').
+          if (uCloudSlab > 0.5) {
+            for (int li = 3; li >= 1; li--) {
+              float hk = float(li) / 3.0;
+              vec2 cpL = d.xz / d.y * (2600.0 + 900.0 * hk) + uCloudOff;
+              float bL = fbm(cpL * 0.00032);
+              float covL = smoothstep(0.52 + 0.1 * hk, 0.78 + 0.05 * hk, bL) * smoothstep(0.25, 0.55, fbm(cpL * 0.0016 + 3.0) + bL * 0.4) * uCloudFade;
+              #ifdef BALLOONS
+              covL *= 0.45;
+              #endif
+              float litL = clamp(fbm(cpL * 0.00032 + SUN_DIR.xz * 0.06) - bL + 0.55 + 0.12 * hk, 0.0, 1.0);
+              vec3 cL = mix(vec3(0.62, 0.68, 0.8) * mix(vec3(1.0), SUN_TINT, 0.5) * (0.9 + 0.25 * hk), vec3(1.9, 1.8, 1.65) * SUN_TINT, litL);
+              cL += vec3(1.0, 0.8, 0.55) * pow(s, 6.0) * 0.6;
+              cL = mix(cL, skyColor(vec3(d.x, 0.03, d.z)) * 1.08, (1.0 - smoothstep(0.02, 0.22, d.y)) * 0.65);
+              #ifdef NIGHT_SKY
+              cL *= mix(0.1, 1.0, smoothstep(-0.12, 0.25, SUN_DIR.y));
+              #endif
+              c = mix(c, cL, covL * fade * 0.9);
+            }
+          }
+          #endif
           c = mix(c, cc, cov * fade * 0.92);
         }
         // A bank of distant cloud along the horizon, above the mountains: tops lit on the sun's side,

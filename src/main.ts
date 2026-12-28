@@ -2007,7 +2007,7 @@ let invertPitch = false
 let cineK = 0, barsK = 0
 const _raysV = new THREE.Vector3()
 /** Tests: ?fogb=0 turns the fog banks off (A/B). */
-let fogUniT = 0, fogbForce: number | null = null, raysForce: number | null = null
+let fogUniT = 0, fogbForce: number | null = null, raysForce: number | null = null, slabForce: number | null = null
 const FOGB_OFF = params.get('fogb') === '0' // (?fogb=0: off, for A/Bs)
 /** Tests: ?rays=K scales the light shafts (tuning). */
 const RAYS_MUL = params.has('rays') ? +(params.get('rays') ?? 1) : 1.4 // (?rays=0 off for A/Bs; ?rays=K tuning)
@@ -7925,6 +7925,8 @@ function updateSpace(realDt = 1 / 60): void {
   //  with dithered steps: two cloud looks at once, the art critic.)
   const deckK = CFOREST && !spaceOff ? 1 : upHigh && !spaceOff ? THREE.MathUtils.smoothstep(alt, 1700, 2500) * (course.def.air?.model ? 1 - THREE.MathUtils.smoothstep(alt, 6500, 8500) : 1) : 0
   sm.uCloudFade.value = CFOREST ? 1 : 1 - deckK
+  // (The clouds' height levels: three more reads a sky pixel ×3 — not on LOW; ?slab=0 for A/Bs.)
+  sm.uCloudSlab.value = slabForce !== null ? slabForce : tier === 'low' || params.get('slab') === '0' ? 0 : 1
   // (CLOUD FOREST's sea only once the camera is out of the cloud's top: under it the slab is the cloud, and the sea's
   //  vertex work — its billows and the ground under each — went for nothing most of the race.)
   world.deck.visible = deckK > 0 && (!CFOREST || alt > CF.ceil - 40)
@@ -12505,6 +12507,8 @@ function restoreObj(o: object, st: Record<string, unknown>): void {
   }
 }
 const g = {
+  /** Tests (perf A/B): the clouds' height levels forced on (1) or off (0), null back to the tier's. */
+  setSlab: (k: number | null) => { slabForce = k; const u = (world.sky.material as THREE.ShaderMaterial).uniforms; if (k !== null) u.uCloudSlab.value = k },
   /** Tests (perf A/B): the light shafts' multiplier forced (0 off), null back to the URL's. */
   setRays: (k: number | null) => { raysForce = k },
   /** Tests (perf A/B): the fog banks forced on (1) or off (0), null back to the URL's choice; their uniform attached now. */
