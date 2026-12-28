@@ -3066,7 +3066,11 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   // The Sculta crown (art/env/sculta/canopy.mjs): the same seven lumps merged into one shell (no faces buried inside one
   // another), welded — each vertex shaded once, where the old crown's 420 (LOW 168) were each their own — and each vertex
   // given its own lump's round normal, as the old lumps had. With the same trunk, welded too.
-  const sculpted = (name: string): THREE.BufferGeometry | null => {
+  // The clustered crown's own lumps (crown2, art/env/sculta/canopy.mjs, PRINT=1): an irregular cluster — the seven above
+  // (the fallback crown's and CLOUD FOREST's, and the placements' seeded sequence) were an even ring under a cap: 'stacked
+  // pagoda discs'. (CLOUD FOREST keeps those: squat and wide in its cloud, the cluster went to 'boxy hedge blocks'.)
+  const ENV_LUMPS: [number, number, number, number, number][] = [[0.66,0.85,0,0.05,0],[0.3634,0.9266,-0.3461,0.1875,0.6571],[0.5567,0.7184,-0.4602,0.064,0.0498],[0.3611,0.7887,-0.404,-0.0212,-0.7137],[0.3322,0.6691,0.1178,0.131,-0.5507],[0.464,0.8803,0.701,-0.1104,-0.2578],[0.3947,0.6718,0.3621,0.0013,0.208],[0.5434,0.9351,-0.0245,-0.0104,0.6433],[0.4399,0.8,0.3639,0.4543,0.0643],[0.4471,0.8,-0.0328,0.4434,-0.2042],[0.462,0.7,0.0261,-0.22,0.0939]]
+  const sculpted = (name: string, LUMPS: [number, number, number, number, number][]): THREE.BufferGeometry | null => {
     const p = envProp(name)
     if (!p) return null
     const raw = new THREE.BufferGeometry()
@@ -3076,7 +3080,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
       const x = P.getX(i), y = P.getY(i), z = P.getZ(i)
       // (Its lump: the one whose surface it lies nearest; the normal, that ellipsoid's gradient there.)
       let best = Infinity, nx = 0, ny = 1, nz = 0
-      for (const [sc, sy, lx, ly, lz] of lumps) {
+      for (const [sc, sy, lx, ly, lz] of LUMPS) {
         const ex = (x - lx) / sc, ey = (y - ly) / (sc * sy), ez = (z - lz) / sc, e = Math.abs(Math.sqrt(ex * ex + ey * ey + ez * ez) - 1)
         if (e < best) { best = e; nx = ex / sc; ny = ey / (sc * sy); nz = ez / sc }
       }
@@ -3096,7 +3100,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
     geo.setIndex(ci.concat(ti))
     return geo
   }
-  const oldFull = crown(false), oldLow = crown(true), newFull = sculpted('crown_hi'), newLow = sculpted('crown_lo')
+  const oldFull = crown(false), oldLow = crown(true), newFull = CFOREST ? sculpted('crown_hi', lumps) : sculpted('crown2_hi', ENV_LUMPS), newLow = CFOREST ? sculpted('crown_lo', lumps) : sculpted('crown2_lo', ENV_LUMPS)
   const env = !!(newFull && newLow)
   const geo = env && ENV_ON.on ? newFull! : oldFull
   const mat = new THREE.ShaderMaterial({
