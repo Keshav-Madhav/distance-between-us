@@ -271,3 +271,12 @@ export function petalRing(part, { name, cx, cy, z, r, n, len, t = 0.014, tilt = 
     part(`${name}_${i + 1}`, mat, `box(${f(w)}, ${f(t)}, ${f(len)}) | rot(${f(tilt)}, 0, 0) | rot(0, 0, ${f(a * 180 / Math.PI - 90)}) | move(${f(cx + r * Math.cos(a))}, ${f(cy + r * Math.sin(a))}, ${f(z)})`, { mirror, flat: true })
   }
 }
+
+/** Petal collar: the petals as ONE sealed n-faceted ring (flat-shaded, so each facet reads as a plate) — critics kept
+ *  calling separate petals 'flat tiles stuck on, with a stepped edge'; a collar's outline stays a clean n-gon. Same
+ *  arguments as petalRing (r = the facets' mid radius, tangent; tilt + flares out toward the back). */
+export function petalCollar(part, { name, cx, cy, z, r, n, len, t = 0.014, tilt = 6, mat = 'gun', mirror = false }) {
+  const k = 1 / Math.cos(Math.PI / n), d = len / 2 * Math.tan(tilt * Math.PI / 180)
+  const z0 = z + len / 2, z1 = z - len / 2, r0 = (r - d) * k, r1 = (r + d) * k
+  part(name, mat, ringMeridian([[z0, r0 - t / 2], [z0, r0 + t / 2], [z1, r1 + t / 2], [z1, r1 - t / 2]], n, cx, cy), { mirror, flat: true })
+}

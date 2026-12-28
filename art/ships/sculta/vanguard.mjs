@@ -3,6 +3,7 @@
 // Comments marked [fix] are deliberate departures from vanguard.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
+import { petalCollar } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY,
   fillet, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -210,11 +211,8 @@ part('can_band', 'trim', ringMeridian([[EZ1 - 0.15, canR(EZ1 - 0.15) + 0.005], [
 { // Nozzle petals (the user, 2026-12-28: 'more details, better models, micro details, more realistic'): the variable-geometry
   // flaps round each exit — 14 gunmetal plates flared 10° out toward the back, narrow gaps between them, over the lip's tail.
   // (Tight to the lip, 6°: at 10° and r 0.578 some 'jut past the nacelle like loose shingles' — the critic after 1d86213.)
-  const N = 14, r = 0.566, zc = NZ + 0.12
-  for (let i = 0; i < N; i++) {
-    const a = (i + 0.5) * 2 * Math.PI / N
-    part(`petal_${i + 1}`, 'gun', `box(0.222, 0.014, 0.24) | rot(6, 0, 0) | rot(0, 0, ${f(a * 180 / Math.PI - 90)}) | move(${f(EX + r * Math.cos(a))}, ${f(EY + r * Math.sin(a))}, ${f(zc)})`, { mirror: true, flat: true })
-  }
+  // (One sealed 14-faceted collar, not 14 boxes: separate petals read 'flat tiles stuck on, with a stepped edge'.)
+  petalCollar(part, { name: 'petal', cx: EX, cy: EY, z: NZ + 0.12, r: 0.566, n: 14, len: 0.24, t: 0.014, tilt: 6, mirror: true })
 }
 { // liner: [look] a 3 mm shell of the Blender cone (dark both sides, like the double-sided original); axis to axis
   const pl = [[NZ, 0.44], [-2.9, 0.36], [-2.8, 0.0]], back = shell(pl, 0.003)
