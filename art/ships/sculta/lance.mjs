@@ -197,10 +197,19 @@ emit('# ── Under-slung engines (right side, mirrored).')
   // [fix] lance.py stacked the engine's stages with nothing between them (open gaps: the sky showed through between the
   // rings). A dark core shaft now runs from the can to the nozzle, like the top machinery's.
   part('ecore', 'gun', revolve([[-1.68, 0.28], [-3.09, 0.28]], 20, EX, EY), { mirror: true, smooth: 40 })
-  ;[[-1.75, -2.1, 0.4, 'gun'], [-2.2, -2.4, 0.36, 'brass'], [-2.5, -3.1, 0.41, 'gun']].forEach(([z0, z1, r, m], i) => {
-    part(`estage_${i + 1}`, m, revolve([[z0, r * 0.94], [z0 - 0.03, r], [z1 + 0.03, r], [z1, r * 0.94]], 24, EX, EY), { mirror: true, smooth: 40 })
-    part(`eflange_${i + 1}`, 'metal', flange3(r + 0.01, 0.018, z0 - 0.02, 20, EX, EY), { mirror: true, smooth: 60 })
-  })
+  // One continuous casing, as VANGUARD's (won 8-0 and 8-0 against separate drums — 'toy cans stacked'): the stages'
+  // diameters (0.4 / 0.36 waist / 0.41) joined by tapers, the big aft section steel with its grooves closing up aft,
+  // a rounded brass ring at the waist, flanges at the joints.
+  {
+    const g = (z, r) => [[z + 0.01, r], [z, r - 0.007], [z - 0.01, r]]
+    const fore = [[-1.7, 0.0], [-1.7, 0.3], [-1.76, 0.39], [-1.8, 0.4], [-2.06, 0.4], [-2.14, 0.36], [-2.44, 0.36], [-2.51, 0.41], [-2.53, 0.41], [-2.53, 0.0]]
+    const comp = [[-2.53, 0.0], [-2.53, 0.41], ...g(-2.63, 0.41), ...g(-2.74, 0.41), ...g(-2.83, 0.41), ...g(-2.9, 0.41), ...g(-2.96, 0.41), [-3.02, 0.41], [-3.02, 0.0]]
+    const aft = [[-3.02, 0.0], [-3.02, 0.41], [-3.1, 0.4], [-3.1, 0.0]]
+    part('ecasing', 'gun', `${revolve(fore, 28, EX, EY)}\n  | add(${revolve(aft, 28, EX, EY)})`, { mirror: true, smooth: 20 })
+    part('ecasing_comp', 'metal', revolve(comp, 28, EX, EY), { mirror: true, smooth: 20 })
+    part('ecasing_band', 'brass', ringMeridian([[-2.22, 0.36], [-2.235, 0.374], [-2.26, 0.38], [-2.285, 0.374], [-2.3, 0.36]], 28, EX, EY), { mirror: true, smooth: 50 })
+    part('eflange', 'metal', `${flange3(0.37, 0.016, -2.15, 20, EX, EY)}\n  | add(${flange3(0.37, 0.016, -2.43, 20, EX, EY)})`, { mirror: true, smooth: 60 })
+  }
   const pl = [[-3.1, 0.4], [-3.2, 0.42], [NZ + 0.05, 0.4], [NZ, 0.36]], inner = shell(pl, 0.003)
   part('enozzle', 'gun', revolve([[-3.1, 0], ...pl, ...inner.slice(1).reverse(), [-3.103, inner[0][1]], [-3.103, 0]], 28, EX, EY), { mirror: true, smooth: 30, note: '[look] nozzle: a 3 mm shell closed by a floor; 28 around (Blender 32).' })
   petalCollar(part, { name: 'epetal', cx: EX, cy: EY, z: -3.66, r: 0.412, n: 14, len: 0.3, t: 0.012, tilt: -2, mirror: true })
