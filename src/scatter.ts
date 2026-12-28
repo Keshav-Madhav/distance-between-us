@@ -359,7 +359,8 @@ const KINDS: Record<string, Kind[]> = {
     { name: 'bigscrub', build: sculpted(dryBush(), 'scrub_b', SCRUB_COL), cell: 11, grid: 64, density: 0.55, scale: [1.8, 3.2], tilt: 0.12 },
     { name: 'tumble', build: sculpted(tumbleweed(), 'tumble', SCRUB_COL), cell: 24, grid: 30, density: 0.4, scale: [0.9, 1.8] },
     // (Half of them now the tall spire — pillarB, last in the list so no other kind's layout moves.)
-    { name: 'pillar', build: hoodoo(), cell: 34, grid: 22, density: 0.2, scale: [0.6, 1.4], near: 30, tilt: 0.14 },
+    // (Sculpted: one eroded column, its bands painted by height — the drum stack read as 'turned, stacked lampshades'.)
+    { name: 'pillar', build: sculpted(hoodoo(), 'hoodoo_a', { ao: 0.25, jitter: 0.1, bands: [[0.24, [0.6, 0.25, 0.13]], [0.31, [0.78, 0.46, 0.27]], [0.56, [0.4, 0.15, 0.09]], [0.62, [0.78, 0.46, 0.27]], [0.84, [0.6, 0.25, 0.13]], [1.01, [0.34, 0.13, 0.08]]] }), cell: 34, grid: 22, density: 0.2, scale: [0.6, 1.4], near: 30, tilt: 0.14 },
     FLAGS,
     // Big fly-through scrub in the 30-300 m band (what fills the frame at speed is what passes there).
     { name: 'giantscrub', build: sculpted(dryBush(), 'scrub_c', SCRUB_COL), cell: 26, grid: 26, density: 0.45, scale: [4.0, 6.5], tilt: 0.12, near: 18 },

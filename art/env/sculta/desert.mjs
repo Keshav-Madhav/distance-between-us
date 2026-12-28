@@ -6,7 +6,7 @@
 // Triangle budget: the scatter draws every cell of its grid, so a prop's triangles are paid ~500 times a frame. The old
 // scrub was 11 three-sided cylinders and a ball, 152 triangles. Here a twig is a three-sided pyramid (4 triangles) and a
 // more stems for fewer triangles. (No booleans: each piece is its own part.)
-import { f, P3, rng, writer } from './envlib.mjs'
+import { f, P3, rng, writer, settle } from './envlib.mjs'
 
 // PREVIEW=1: each prop moved along x (a row to look at); the game's build has every prop at the origin.
 let px = 0
@@ -103,4 +103,27 @@ tussock('scrub_a', 11, { n: 22 })
 rosette('scrub_b', 23, { n: 17 })
 whips('scrub_c', 37, { n: 14 })
 tumbleweed('tumble', 53, { n: 30 })
+
+// RED MESA's little hoodoo, sculpted: one eroded column — stacked lumps that narrow up it and wander off its axis, a neck
+// pinched under a flat cap rock — merged into one shell (remesh) and decimated. Its bands are painted by height in the
+// game (src/envmodels.ts scatterGeometry `bands`). (The procedural one stacked lathe-turned drums, each rim out of line
+// with the next: 'turned, stacked lampshades', 'chess rooks' — round 18's critics.)
+const DEFS_H = ['def sand(p) = p | mat("sand", color=(0.6, 0.25, 0.13))']
+DEFS_H.forEach((d) => emit(d))
+function hoodooS(name, seed, { H = 4.1, r0 = 1.25, faces = 160 } = {}) {
+  const r = rng(seed), lumps = []
+  const N = 7
+  let ox = 0, oz = 0
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1)
+    const rad = r0 * (1 - 0.5 * t) * (0.86 + 0.28 * r()) * (i === N - 1 ? 0.62 : 1)
+    ox += (r() - 0.5) * 0.2; oz += (r() - 0.5) * 0.2
+    // (Game (x, y, z) is Sculta (x, -z, y).)
+    lumps.push(`sphere(1, segs=12) | scale(${f(rad)}, ${f(rad * (0.88 + 0.24 * r()))}, ${f((H / N) * 0.9)}) | move(${f(ox)}, ${f(-oz)}, ${f(t * H * 0.92)})`)
+  }
+  lumps.push(`sphere(1, segs=12) | scale(${f(r0 * 0.92)}, ${f(r0 * 0.78)}, 0.4) | move(${f(ox + 0.18)}, ${f(-oz + 0.05)}, ${f(H + 0.15)})`)
+  const make = (fc, k) => `sand((${lumps[0]})${lumps.slice(1).map((q) => ` | add(${q})`).join('')} | remesh(voxel_size=${f(0.07 * (1 + 0.08 * (k % 3)))}) | decimate(faces=${fc}))`
+  emit(`${name}__0 = ${settle(DEFS_H, name + '__0', make, faces)}`)
+}
+hoodooS('hoodoo_a', 71)
 W.save(new URL('./desert.sculta', import.meta.url).pathname)

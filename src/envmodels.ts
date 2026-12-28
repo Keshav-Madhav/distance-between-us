@@ -98,7 +98,9 @@ export function envProp(name: string): EnvProp | null { return PROPS.get(name) ?
  * toward the root and the underside (the light a bush's own mass keeps off its lower leaves), each facet a little
  * lighter or darker. `tint`: × per material key. `ao`: how dark the bottom is (0 none).
  */
-export function scatterGeometry(name: string, o: { tint?: Record<string, [number, number, number]>; col?: Record<string, [number, number, number]>; scale?: [number, number, number]; ao?: number; jitter?: number; warm?: boolean } = {}): THREE.BufferGeometry | null {
+/** `bands`: colour by height instead of material — [top of the band as a fraction of the prop's height, colour], bottom up
+ *  (RED MESA's sculpted hoodoo: its sandstone's layers, wandering a little round it). */
+export function scatterGeometry(name: string, o: { tint?: Record<string, [number, number, number]>; col?: Record<string, [number, number, number]>; scale?: [number, number, number]; ao?: number; jitter?: number; warm?: boolean; bands?: [number, [number, number, number]][] } = {}): THREE.BufferGeometry | null {
   const p = envProp(name)
   if (!p) return null
   const n = p.pos.length / 3, col = new Float32Array(n * 3)
@@ -110,7 +112,12 @@ export function scatterGeometry(name: string, o: { tint?: Record<string, [number
     a.fromArray(p.pos, t * 9); b.fromArray(p.pos, t * 9 + 3); c.fromArray(p.pos, t * 9 + 6)
     const cy = (a.y + b.y + c.y) / 3
     const ny = b.clone().sub(a).cross(c.clone().sub(a)).normalize().y
-    const key = p.mats[p.mat[t]], base = o.col?.[key] ?? p.colors[p.mat[t]], tn = o.tint?.[key] ?? [1, 1, 1]
+    const key = p.mats[p.mat[t]], tn = o.tint?.[key] ?? [1, 1, 1]
+    let base = o.col?.[key] ?? p.colors[p.mat[t]]
+    if (o.bands) {
+      const cx = (a.x + b.x + c.x) / 3, cz = (a.z + b.z + c.z) / 3, hq = cy / H + 0.035 * Math.sin(cx * 2.3 + cz * 1.7)
+      base = (o.bands.find((q) => hq < q[0]) ?? o.bands[o.bands.length - 1])[1]
+    }
     // (Height in the prop and how much the facet faces up: both darken the inner, lower leaves.)
     const k = (1 - ao + ao * THREE.MathUtils.smoothstep(cy, 0, H)) * (0.88 + 0.12 * ny), j0 = 1 - jit + 2 * jit * (((t * 7919) % 13) / 13)
     // (The dark end warm — brown, not grey: ART_STYLE, and the critics' "near-black green in shadow".)

@@ -102,3 +102,5 @@ tumble__29 = straw(cone(0.0275, 0, 0.495, segs=3, rot=(0, 141.7407, 153.6919), a
 tumble__30 = tcore(sphere(0.29, segs=6, at=(0.04, -0.03, 0.6)))
 tumble__31 = tcore(sphere(0.232, segs=6, at=(-0.13, 0.1, 0.66)))
 
+def sand(p) = p | mat("sand", color=(0.6, 0.25, 0.13))
+hoodoo_a__0 = sand((sphere(1, segs=12) | scale(1.3419, 1.3994, 0.5271) | move(-0.0681, -0.021, 0)) | add(sphere(1, segs=12) | scale(1.1424, 1.1908, 0.5271) | move(-0.1363, 0.0399, 0.6287)) | add(sphere(1, segs=12) | scale(0.9845, 1.0307, 0.5271) | move(-0.1501, -0.0487, 1.2573)) | add(sphere(1, segs=12) | scale(0.9482, 0.9542, 0.5271) | move(-0.1412, -0.1146, 1.886)) | add(sphere(1, segs=12) | scale(0.9396, 0.9489, 0.5271) | move(-0.1492, -0.1484, 2.5147)) | add(sphere(1, segs=12) | scale(0.7756, 0.8041, 0.5271) | move(-0.2278, -0.1674, 3.1433)) | add(sphere(1, segs=12) | scale(0.3408, 0.3556, 0.5271) | move(-0.3267, -0.1255, 3.772)) | add(sphere(1, segs=12) | scale(1.15, 0.975, 0.4) | move(-0.1467, -0.0755, 4.25)) | remesh(voxel_size=0.07) | decimate(faces=160))
