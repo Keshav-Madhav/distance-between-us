@@ -23,6 +23,8 @@ const FAR_DIST = 600
 export const CRAFT_LOD = { far: FAR_DIST }
 /** The engines' light on each hull (engPatch): off on LOW — ~2% of a SwiftShader frame for the ships in view. */
 export const ENG_LIGHT = { on: true }
+/** The throat heat's strength × the engines' light colour (engPatch); ?heat=K for A/B (0 off). */
+const THROAT_HEAT = (() => { const v = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('heat') : null; return v !== null && Number.isFinite(+v) ? +v : 0.4 })()
 const GLOW_KEYS = new Set(['glow', 'hot', 'neon'])
 const FAR_CACHE = new Map<number, { geo: THREE.BufferGeometry; spans: [string, number, number][]; glowing: boolean }[]>()
 const NOZZLE_Z = -4.45
@@ -184,11 +186,23 @@ function engPatch(m: THREE.Material, u: EngU): void {
   m.onBeforeCompile = (sh, r) => {
     prev(sh, r)
     Object.assign(sh.uniforms, u)
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngP;\nvarying vec3 vEngL;').replace('#include <project_vertex>', '#include <project_vertex>\nvEngL = (modelViewMatrix * vec4(uEngP, 1.0)).xyz - mvPosition.xyz;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngP;\nvarying vec3 vEngL;\nvarying vec3 vShipP;\nvarying vec3 vShipN;').replace('#include <project_vertex>', '#include <project_vertex>\nvEngL = (modelViewMatrix * vec4(uEngP, 1.0)).xyz - mvPosition.xyz;\nvShipP = transformed;\nvShipN = objectNormal;')
     // (uCut: another ship between the camera and you, screen-door faded — noise dither, which the temporal pass smooths:
     //  a friend's ship filled a third of the view from behind you — the UI critic, round 2.)
     sh.uniforms.uHlK = HL_KNEE
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngC;\nuniform float uCut;\nuniform float uHlK;\nvarying vec3 vEngL;').replace('void main() {', 'void main() {\n  if (uCut > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCut) discard;').replace('#include <lights_fragment_end>', `
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uEngC;\nuniform float uCut;\nuniform float uHlK;\nuniform vec3 uNozP[3];\nuniform float uHeatK;\nvarying vec3 vEngL;\nvarying vec3 vShipP;\nvarying vec3 vShipN;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      // The throat's heat (the liner critics: 'clean but flat; needs a hotter inner gradient'): faces inside a nozzle, facing
+      // its axis, glow in the flame's colour, hotter the deeper in (ship space: +z forward, the exits at uNozP).
+      if (uHeatK > 0.0 && uEngC.r + uEngC.g + uEngC.b > 0.0) {
+        float hq = 0.0;
+        for (int i = 0; i < 3; i++) {
+          vec3 d = vShipP - uNozP[i];
+          float rr = length(d.xy), nl = length(vShipN.xy);
+          float inw = nl > 1e-3 && rr > 1e-3 ? dot(vShipN.xy / nl, -d.xy / rr) : 0.0;
+          hq = max(hq, smoothstep(-0.02, 0.8, d.z) * (1.0 - smoothstep(1.0, 1.5, d.z)) * (1.0 - smoothstep(0.66, 0.78, rr)) * smoothstep(0.5, 0.9, inw) * smoothstep(0.3, 0.7, nl));
+        }
+        totalEmissiveRadiance += uEngC * uHeatK * hq * hq;
+      }`).replace('void main() {', 'void main() {\n  if (uCut > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCut) discard;').replace('#include <lights_fragment_end>', `
       #if defined( RE_Direct )
       if (uEngC.r + uEngC.g + uEngC.b > 0.0) {
         float ed = length(vEngL);
@@ -221,7 +235,7 @@ function engPatch(m: THREE.Material, u: EngU): void {
       #include <opaque_fragment>`)
   }
 }
-type EngU = { uEngP: { value: THREE.Vector3 }; uEngC: { value: THREE.Color }; uCut: { value: number } }
+type EngU = { uEngP: { value: THREE.Vector3 }; uEngC: { value: THREE.Color }; uCut: { value: number }; uNozP: { value: THREE.Vector3[] }; uHeatK: { value: number } }
 
 /** Liveries drawn on the paint in the ship's own space (x across, y up, z nose-forward). */
 function liveryPatch(m: THREE.MeshPhysicalMaterial, u: { uLiv: { value: number }; uLivC: { value: THREE.Color }; uLivC2: { value: THREE.Color } }): void {
@@ -710,7 +724,8 @@ export class Craft {
   }
 
   /** The engines' light on the hull (engPatch): where (the nozzles' middle, just behind them), its colour × strength. */
-  private readonly engU: EngU = { uEngP: { value: new THREE.Vector3(0, 0.4, NOZZLE_Z - 0.7) }, uEngC: { value: new THREE.Color(0, 0, 0) }, uCut: { value: 0 } }
+  private readonly engU: EngU = { uEngP: { value: new THREE.Vector3(0, 0.4, NOZZLE_Z - 0.7) }, uEngC: { value: new THREE.Color(0, 0, 0) }, uCut: { value: 0 },
+    uNozP: { value: [new THREE.Vector3(0, 0, -99), new THREE.Vector3(0, 0, -99), new THREE.Vector3(0, 0, -99)] }, uHeatK: { value: THROAT_HEAT } }
   /** How much of this ship is screen-door cut away (0 none … 1 all): another ship close in front of the camera. */
   setCut(v: number): void { this.engU.uCut.value = v }
   /** This ship's flame light colour (the palette's), the nozzle cores' own colour, and the gas's travel down the plume. */
@@ -781,6 +796,7 @@ export class Craft {
     // (The detailed parts cast no sun shadow themselves: the ship's one merged shadow proxy does — buildFar.)
     for (const [key, g] of G.hi) { const m = new THREE.Mesh(g, this.mats[key]); m.userData.noCast = true; this.hi.add(m) }
     spec.nozzles.forEach(([x, y], i) => this.nozzles[i].set(x, y, spec.nozzleZ - 0.1))
+    spec.nozzles.forEach(([x, y], i) => this.engU.uNozP.value[i].set(x, y, spec.nozzleZ))
     // (The engines' light: the nozzles' middle, weighted by their flames' size, 0.7 m behind them.)
     { let wx = 0, wy = 0, ws = 0; spec.nozzles.forEach(([x, y], i) => { const w = spec.nozzleR?.[i] ?? 1; wx += x * w; wy += y * w; ws += w }); this.engU.uEngP.value.set(wx / ws, wy / ws, spec.nozzleZ - 0.7) }
     const [wx, wy, wz] = spec.wingtip
