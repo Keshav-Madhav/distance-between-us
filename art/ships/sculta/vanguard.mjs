@@ -84,6 +84,14 @@ const top = monoCubic(zsSp, zsSp.map((z) => { const r = SPINE.find((q) => q[0] =
   const F = hullF(C), sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 28) }
   const zs = hullRows(F, sec, 20, 0.0015)
   part('canopy', 'glass', symLoft(topFirst(F, 28), zs, +(process.env.CANOPY_SEGS || 24), 0.4, 0.34), { smooth: 50, note: `Canopy: ${zs.length} rows (Blender 21), 24 around (Blender 28).` })
+  // Frame bows (the fleet critic, 2026-12-28: 'a goldfish-bowl canopy' — 'a tinted canopy with frame bows'): a windscreen
+  // bow ahead of the pilot and a rear bow, each the canopy's own upper section 1.5 cm proud, swept with a 4 cm diamond.
+  const BOW = [[0.02, 0], [0, 0.02], [-0.02, 0], [0, -0.02]]
+  ;[2.62, 1.42].forEach((zb, i) => {
+    const [cx, cy, rx, ryt, ryb, n] = F.at(zb), pts = superellipse(cx, cy, rx, ryt, ryb, n, 28).slice(0, 15)
+    const path = pts.map(([px, py]) => { const dx = px - cx, dy = py - cy, l = Math.hypot(dx, dy) || 1; return [cx + dx * (1 + 0.015 / l), cy + dy * (1 + 0.015 / l), zb] })
+    part(`canopy_bow_${i + 1}`, 'gun', sweepXY(BOW, path), { smooth: 60 })
+  })
 }
 // ── Pilot: lib.py pilot(M, 0, top(2.0) + 0.1, 1.95, 0.13) as NEEDLE's port (visor and crest on the sphere's own lines).
 {
@@ -99,9 +107,13 @@ const top = monoCubic(zsSp, zsSp.map((z) => { const r = SPINE.find((q) => q[0] =
   part('helmet', 'helmet', sph(r) + place, { smooth: 80, note: 'Pilot (lib.py pilot(), as ported for NEEDLE).' })
   part('visor', 'carbon', `${sph(r * 1.03)} | intersect(_visor_zone)${place}`, { smooth: 80 })
   part('crest', 'trim', `${sph(r * 1.02)} | intersect(_crest_zone) | cut(_visor_zone)${place}`, { smooth: 80 })
-  // [cut] shoulders: 80% of the ellipsoid is inside the spine; only the cap above y = spine top − 3 cm is kept.
+  // Shoulders raised and a headrest (the fleet critic, 2026-12-28: 'a ping-pong-ball pilot' — 'a helmet with shoulders, a
+  // seat back and a headrest'; the old shoulders were 80% inside the spine): a suited hump that shows above the spine (cut
+  // 3 cm under its top), a dark headrest behind the helmet.
   const sy = top(z - r * 0.3) - 0.03
-  part('shoulders', 'gun', `sphere(1, segs=12) | scale(${f(r * 2.2)}, ${f(r * 0.9)}, ${f(r * 1.0)}) | move(${f(x)}, ${f(y - r * 1.35)}, ${f(z - r * 0.3)}) | bisect(normal=(0, 1, 0), offset=${f(sy)}, clear_inner=true)`, { smooth: 80, note: '[cut] shoulders: only the part above the spine (the rest was buried in it).' })
+  part('shoulders', 'gun', `sphere(1, segs=14) | scale(${f(r * 2.4)}, ${f(r * 1.0)}, ${f(r * 1.05)}) | move(${f(x)}, ${f(y - r * 1.1)}, ${f(z - r * 0.25)}) | bisect(normal=(0, 1, 0), offset=${f(sy)}, clear_inner=true)`, { smooth: 80 })
+  const hy0 = top(z - r * 1.3) - 0.03, hy1 = y + 0.06
+  part('headrest', 'gun', `box(${f(r * 1.5)}, ${f(hy1 - hy0)}, 0.07) | move(${f(x)}, ${f((hy0 + hy1) / 2)}, ${f(z - r * 1.3)})`, { smooth: 30 })
 }
 
 // ── Wingtip end plates with vents. [look] rims and corners rounded like Blender's 2-segment bevel.

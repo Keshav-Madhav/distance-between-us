@@ -116,6 +116,8 @@ function damagePatch(m: THREE.Material, u: DmgU): void {
  *  own space (vDmgP: after damagePatch) — frames across the hull every ~1.15 m, seams along it every ~0.6 m (across the top
  *  and belly) or ~0.55 m (down the sides, chosen by the surface's own normal from the derivatives) — thin dark lines
  *  anti-aliased by fwidth and gone before they could shimmer far off; each panel a shade and a sheen of its own. */
+/** ?gl=0: the old clear canopy glass (A/B). */
+const GLASS_OLD = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gl') === '0'
 /** ?pnv=1: the v1 panel grid; ?pnv=2: v2 without the wear (A/B). */
 const PANEL_PV = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('pnv') : null
 const PANEL_V1 = PANEL_PV === '1', PANEL_WEAR = PANEL_PV !== '2'
@@ -715,7 +717,10 @@ export class Craft {
       // (Tinted and see-through: the pilot shows inside.)
       // (Smoked: a pale see-through canopy read as clear plastic on the white ships.)
       // (See-through: the pilot's helmet shows inside — a tinted, glossy, mostly clear canopy.)
-      glass: new THREE.MeshPhysicalMaterial({ color: 0x2a3b4c, roughness: 0.12, metalness: 0.2, clearcoat: 1, envMap: env, envMapIntensity: 1.2, transparent: true, opacity: 0.38, depthWrite: false }),
+      // (Tinted and reflective, the pilot a shape behind it: at 0.38 the clear bowl read 'a ping-pong-ball pilot under a
+      //  goldfish-bowl canopy' — the fleet critic, 2026-12-28. ?gl=0 for the old glass.)
+      glass: GLASS_OLD ? new THREE.MeshPhysicalMaterial({ color: 0x2a3b4c, roughness: 0.12, metalness: 0.2, clearcoat: 1, envMap: env, envMapIntensity: 1.2, transparent: true, opacity: 0.38, depthWrite: false })
+        : new THREE.MeshPhysicalMaterial({ color: 0x1a2733, roughness: 0.05, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.02, envMap: env, envMapIntensity: 1.9, transparent: true, opacity: 0.64, depthWrite: false }),
       brass: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0xb8863b, roughness: 0.3, metalness: 0.9, envMap: env, envMapIntensity: 1.4 }),
       helmet: new THREE.MeshPhysicalMaterial({ color: 0xf4f4f2, roughness: 0.25, metalness: 0.1, clearcoat: 1, envMap: env, envMapIntensity: 1.3 }),
       gun: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x3b4048, roughness: 0.34, metalness: 0.8, envMap: env, envMapIntensity: 1.3 }),
