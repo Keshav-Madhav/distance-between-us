@@ -145,8 +145,9 @@ const LT = RY + RH, LZ = (R0 + R1) / 2 - 0.15, CH = 0.2
   part('hot', 'hot', solidRev([[R1 + 0.035, 0.425], [R1 + 0.06, 0.425]], 32, RX, RY), { mirror: true, smooth: 50, note: 'Hot core: the liner\'s floor (it was behind the housing\'s end wall).' })
   // [fix] band: a 32-sided torus half sunk in the 40-sided nozzle; now a 3-sided ring on the nozzle, as proud as before.
   part('nozzle_band', 'trim', triRing(R1 - 0.12, 0.685, 0.63, 0.03, 36, RX, RY), { mirror: true, smooth: 60 })
-  // Nozzle petals (as VANGUARD's): 16 flaps hugging the lip's last 12 cm as it narrows 0.62 → 0.56 (26° in).
-  petalRing(part, { name: 'petal', cx: RX, cy: RY, z: NZ + 0.06, r: 0.604, n: 16, len: 0.14, t: 0.014, tilt: -26, mirror: true })
+  // Nozzle petals (as VANGUARD's): 16 flaps lying flush on the nozzle between the band and the lip's curl (v1 hugged the
+  // curl itself, 26° in: side flaps 'step past the rim'; flush-before-the-lip won 4-0 on LANCE and BULWARK).
+  petalRing(part, { name: 'petal', cx: RX, cy: RY, z: -2.215, r: 0.636, n: 16, len: 0.18, t: 0.014, tilt: -4, mirror: true })
 }
 { // Lift fan on top. [fix] collar: the housing's top rounds off toward its sides, so the collar's foot hung 3 cm over it
   // there; its walls now reach 12 cm into the housing all round. Rim: brute.py's torus (32 around, Blender 40).
