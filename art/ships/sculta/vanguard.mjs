@@ -174,10 +174,18 @@ part('eng_core', 'gun', ringMeridian([[EZ0 + 0.1, 0.36], [EZ0, 0.4], [EZ1, 0.4]]
 const STAGES = [[EZ0 - 0.05, EZ0 - 0.4, 0.5, 'gun'], [EZ0 - 0.5, EZ0 - 0.7, 0.44, 'brass'], [EZ0 - 0.8, EZ0 - 1.4, 0.52, 'gun'], [EZ0 - 1.5, EZ1 + 0.05, 0.46, 'carbon']]
 // lib.py ring(name, r + 0.01, 0.02, ..., 20, minor=3): a 3-sided torus (one corner out, two at ±120°).
 const flange = (R, t, z) => ringMeridian([[z, R + t], [z + 0.866 * t, R - 0.5 * t], [z - 0.866 * t, R - 0.5 * t]], 20, EX, EY)
-STAGES.forEach(([z0, z1, r, m], i) => {
-  part(`stage_${i + 1}`, m, revolve([[z0, r * 0.94], [z0 - 0.03, r], [z1 + 0.03, r], [z1, r * 0.94]], 26, EX, EY) + UPPER, { mirror: true, smooth: 40 })
-  if (m === 'brass') part('flange', 'metal', `${flange(r + 0.01, 0.02, z0 - 0.02)}\n  | add(${flange(r + 0.01, 0.02, z1 + 0.02)})${UPPER}`, { mirror: true, smooth: 60 })
-})
+// One continuous casing (round 22 + the pipes' critic: four separate drums in four colours with the core showing between
+// read 'toy cans stacked'; 'needs detail built into the casing itself'): the stages' diameters joined by tapers, three
+// stage grooves cut into the big section, the brass a band at the waist between its two flanges. (STAGES kept as the
+// source of the diameters: 0.5 / 0.44 waist / 0.52 / 0.46.)
+{
+  const g = (z, r) => [[z + 0.012, r], [z, r - 0.008], [z - 0.012, r]]   // a shallow V groove
+  const prof = [[EZ0 - 0.02, 0.4], [EZ0 - 0.08, 0.49], [EZ0 - 0.12, 0.5], [EZ0 - 0.38, 0.5], [EZ0 - 0.47, 0.45], [EZ0 - 0.73, 0.45], [EZ0 - 0.82, 0.52],
+    ...g(EZ0 - 0.97, 0.52), ...g(EZ0 - 1.12, 0.52), ...g(EZ0 - 1.27, 0.52), [EZ0 - 1.4, 0.52], [EZ0 - 1.49, 0.47], [EZ1 + 0.03, 0.47], [EZ1, 0.44], [EZ1, 0.0]]
+  part('casing', 'gun', revolve(prof, 32, EX, EY) + UPPER, { mirror: true, smooth: 20 })
+  part('casing_band', 'brass', ringMeridian([[EZ0 - 0.52, 0.462], [EZ0 - 0.68, 0.462], [EZ0 - 0.68, 0.445], [EZ0 - 0.52, 0.445]], 32, EX, EY) + UPPER, { mirror: true, smooth: 20 })
+  part('flange', 'metal', `${flange(0.455, 0.018, EZ0 - 0.49)}\n  | add(${flange(0.455, 0.018, EZ0 - 0.71)})${UPPER}`, { mirror: true, smooth: 60 })
+}
 { // canisters and straps; [cut] the outer strap is entirely inside its stage and canister (never seen)
   ;[[0.0, 0.09], [2.9, 0.08]].forEach(([a, rr], i) => {
     const x = EX + (0.52 + rr) * Math.cos(a), y = EY + (0.52 + rr) * Math.sin(a), zc = (EZ0 + EZ1) / 2

@@ -257,31 +257,25 @@ eng_core = gun(
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
-stage_1 = gun(
-  revolve([(0.47, -0.15), (0.5, -0.18), (0.5, -0.47), (0.47, -0.5)], segs=26) | move(0.98, 0.92, 0) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
+casing = gun(
+  revolve([
+      (0.4, -0.12), (0.49, -0.18), (0.5, -0.22), (0.5, -0.48), (0.45, -0.57), (0.45, -0.83), (0.52, -0.92), (0.52, -1.058),
+      (0.512, -1.07), (0.52, -1.082), (0.52, -1.208), (0.512, -1.22), (0.52, -1.232), (0.52, -1.358), (0.512, -1.37), (0.52, -1.382),
+      (0.52, -1.5), (0.47, -1.59), (0.47, -1.77), (0.44, -1.8), (0, -1.8)
+    ], segs=32) | move(0.98, 0.92, 0) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
   | mirror(x)
-  | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
+  | rot(90, 0, 0)) | smooth(angle=20, weighted=false)
 
-stage_2 = brass(
-  revolve([(0.4136, -0.6), (0.44, -0.63), (0.44, -0.77), (0.4136, -0.8)], segs=26) | move(0.98, 0.92, 0) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
+casing_band = brass(
+  revolve([(0.462, -0.62), (0.462, -0.78), (0.445, -0.78), (0.445, -0.62), (0.462, -0.62)], segs=32) | move(0.98, 0.92, 0) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
   | mirror(x)
-  | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
+  | rot(90, 0, 0)) | smooth(angle=20, weighted=false)
 
 flange = metal(
-  revolve([(0.47, -0.62), (0.44, -0.60268), (0.44, -0.63732), (0.47, -0.62)], segs=20) | move(0.98, 0.92, 0)
-    | add(revolve([(0.47, -0.78), (0.44, -0.76268), (0.44, -0.79732), (0.47, -0.78)], segs=20) | move(0.98, 0.92, 0)) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
+  revolve([(0.473, -0.59), (0.446, -0.57441), (0.446, -0.60559), (0.473, -0.59)], segs=20) | move(0.98, 0.92, 0)
+    | add(revolve([(0.473, -0.81), (0.446, -0.79441), (0.446, -0.82559), (0.473, -0.81)], segs=20) | move(0.98, 0.92, 0)) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
   | mirror(x)
   | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
-
-stage_3 = gun(
-  revolve([(0.4888, -0.9), (0.52, -0.93), (0.52, -1.47), (0.4888, -1.5)], segs=26) | move(0.98, 0.92, 0) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
-  | mirror(x)
-  | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
-
-stage_4 = carbon(
-  revolve([(0.4324, -1.6), (0.46, -1.63), (0.46, -1.72), (0.4324, -1.75)], segs=26) | move(0.98, 0.92, 0) | bisect(normal=(0, 1, 0), offset=0.97, clear_inner=true)
-  | mirror(x)
-  | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
 canister_1 = metal(
   revolve([(0.09, -0.45), (0.09, -1.45)], segs=12) | move(1.59, 0.92, 0)
