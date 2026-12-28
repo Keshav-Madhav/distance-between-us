@@ -8872,8 +8872,16 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
     _rq.copy(craft.body.quaternion); craft.body.quaternion.slerpQuaternions(R.bodyQ, _rq, e)
   }
   // Suspension squash on landing; a slow float bob on the ground effect.
-  const bob = p.airborne || wreck ? 0 : Math.sin(time * 1.9 + p.pos.x * 0.001) * 0.16 + Math.sin(time * 3.1) * 0.05
+  // (Riding a hover field: a float you can see — ±0.4 m at a crawl easing to ±0.2 m at Mach 4+, and a gentle pitch and roll
+  //  under a degree; at ±0.16 m on a ~10 m hull from a far camera it was 'a dead hover pinned in the centre' — the physics
+  //  critic; the user, 2026-12-28: 'subtle hover bob'.)
+  // (v2: ±0.42 m was still 'pinned dead centre, no hover float' on the straights from the chase camera 15–25 m back — the
+  //  motion critic: ±0.75 m easing to ±0.5 m with speed, a slow sideways drift on the field, and the float's tilt with it.)
+  const bobA = p.airborne || wreck ? 0 : THREE.MathUtils.lerp(0.75, 0.5, Math.min(1, p.mach / 4)), bph = p.pos.x * 0.001
+  const bob = (Math.sin(time * 1.5 + bph) * 0.72 + Math.sin(time * 2.6 + bph * 1.3) * 0.28) * bobA
   craft.body.position.y = -p.squash * 0.55 + bob
+  craft.body.position.x = (Math.sin(time * 0.83 + bph * 0.7) * 0.7 + Math.sin(time * 1.37 + bph) * 0.3) * bobA * 0.55
+  if (bobA > 0) { craft.body.rotation.x += Math.sin(time * 1.3 + bph * 2.1) * 0.02 * bobA / 0.75; craft.body.rotation.z += Math.sin(time * 0.83 + bph * 0.7 + 0.6) * 0.03 * bobA / 0.75 }
   craft.body.scale.set(1 + p.squash * 0.04, 1 - p.squash * 0.1, 1)
   craft.root.updateMatrixWorld(true)
   // (A wreck, or one rebuilding, keeps its detailed shape at any range: the far one is whole.)

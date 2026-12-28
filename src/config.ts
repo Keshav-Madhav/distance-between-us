@@ -83,7 +83,7 @@ export const CFG = {
     distBoost: 2.5,
     height: 4.3,
     /** Heading lag (1/s): the whip on turns. */
-    yawFollow: 6.5,
+    yawFollow: 4.8, // (6.5 → 4.8: a touch of lag in turns, the craft turning in the frame — the user, 2026-12-28)
     rollFollow: 0.22,
     /** The craft's height above the ground reaches the camera through a spring (1/s): a launch, a landing, a crest or a
      *  bump shows the craft rising and dropping in the frame before the camera catches up; along the ground it follows
