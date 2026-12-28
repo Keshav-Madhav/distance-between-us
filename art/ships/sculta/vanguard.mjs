@@ -84,14 +84,22 @@ const top = monoCubic(zsSp, zsSp.map((z) => { const r = SPINE.find((q) => q[0] =
   const F = hullF(C), sec = (z) => { const [cx, cy, rx, ryt, ryb, n] = F.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 28) }
   const zs = hullRows(F, sec, 20, 0.0015)
   part('canopy', 'glass', symLoft(topFirst(F, 28), zs, +(process.env.CANOPY_SEGS || 24), 0.4, 0.34), { smooth: 50, note: `Canopy: ${zs.length} rows (Blender 21), 24 around (Blender 28).` })
-  // Frame bows (the fleet critic, 2026-12-28: 'a goldfish-bowl canopy' — 'a tinted canopy with frame bows'): a windscreen
-  // bow ahead of the pilot and a rear bow, each the canopy's own upper section 1.5 cm proud, swept with a 4 cm diamond.
-  const BOW = [[0.02, 0], [0, 0.02], [-0.02, 0], [0, -0.02]]
+  // Frame (the fleet critic, 2026-12-28: 'a goldfish-bowl canopy' — 'a tinted canopy with frame bows'; then 'no sill rail
+  // joins the arches, so they end like stuck-on hoops', 'flat bands that hug the glass'): two bows, each the canopy
+  // grown 9 mm, sliced 4.4 cm wide, with the canopy cut out of it (flush on the glass by construction); a sill rail each
+  // side along the line where the glass meets the spine.
+  const FB = hullF(C.map(([z, cx, cy, rx, ryt, ryb, n]) => [z, cx, cy, rx + 0.009, ryt + 0.009, ryb, n]))
   ;[2.62, 1.42].forEach((zb, i) => {
-    const [cx, cy, rx, ryt, ryb, n] = F.at(zb), pts = superellipse(cx, cy, rx, ryt, ryb, n, 28).slice(0, 15)
-    const path = pts.map(([px, py]) => { const dx = px - cx, dy = py - cy, l = Math.hypot(dx, dy) || 1; return [cx + dx * (1 + 0.015 / l), cy + dy * (1 + 0.015 / l), zb] })
-    part(`canopy_bow_${i + 1}`, 'gun', sweepXY(BOW, path), { smooth: 60 })
+    part(`canopy_bow_${i + 1}`, 'gun', `${symLoft(topFirst(FB, 28), [zb - 0.022, zb + 0.022], 28, 0.4, 0.34)}\n  | cut(${symLoft(topFirst(F, 28), [zb - 0.04, zb + 0.04], 28, 0.4, 0.34)})`, { smooth: 50 })
   })
+  const SILL = [[0.012, 0], [0, 0.012], [-0.012, 0], [0, -0.012]], sill = []
+  for (let k = 0; k <= 16; k++) {
+    const z = 1.12 + (3.05 - 1.12) * k / 16, [cx, cy, rx, ryt, , n] = F.at(z), q = (top(z) + 0.006 - cy) / ryt
+    if (q <= 0 || q >= 0.97) continue
+    const sn = q ** (n / 2), cs = Math.sqrt(1 - sn * sn)
+    sill.push([cx + rx * cs ** (2 / n) + 0.008, top(z) + 0.006, z])
+  }
+  part('canopy_sill', 'gun', sweepXY(SILL, sill), { mirror: true, smooth: 60 })
 }
 // ── Pilot: lib.py pilot(M, 0, top(2.0) + 0.1, 1.95, 0.13) as NEEDLE's port (visor and crest on the sphere's own lines).
 {
