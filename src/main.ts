@@ -2011,7 +2011,8 @@ const FOGB_OFF = params.get('fogb') !== '1' // (off until judged: ?fogb=1)
 /** Tests: ?rays=K scales the light shafts (tuning). */
 const RAYS_MUL = params.has('rays') ? +(params.get('rays') ?? 1) : 0 // (off until tuned and judged: ?rays=K)
 /** G-VISION (trial): its eased strength and the heading a frame ago (for the turn's g). */
-let gvK = 0, gvLastH = 0
+let gvK = 0, gvBeat = 0, gvA = 0, gvAAdapt = 0, gvSAdapt = 0
+const gvV = new THREE.Vector3()
 const settings = { ghost: true, line: false, lineAhead: true, shadows: !params.has('noshadow'), fps: 'auto' as 'auto' | '60' | '120' | 'max', map: true, scale: 1, dist: 20, part: 1, bloom: true, blur: 1, sharp: 0.4, grain: true, gvision: !params.has('gv') || params.get('gv') !== '0', cinematic: true, cloud: true, calm: false, fhud: true }
 /** The flight HUD (pitch ladder, bank, altitude): made the first time a flight mode draws it (src/flighthud.ts). */
 let fhud: FlightHud | null = null
@@ -10256,14 +10257,30 @@ function frame(now: number): void {
   if (player.barrier === 'silence') white = Math.min(1, white + realDt * 1.6)
   else white = Math.max(0, white - realDt * (player.barrier === 'boom' ? 1.6 : 4))
   P.uSpeed.value = play ? s : 0
-  // G-VISION (trial): from ~Mach 1.5, full by Mach 8.5, and the g of the turn on top (heading's rate × speed): eased in and out.
+  // G-VISION (trial): what the pilot feels — speed, and the g of every change of velocity (turning, banking, braking, a kick, a
+  // spin, a loop) — with the body getting used to both: a speed held settles to ~half its first punch over ~8 s ('it starts
+  // to feel normal'), a steady turn's g to ~40% over ~4 s; any change spikes it fast and it ebbs back (the user, 2026-12-28:
+  // 'on turning or banking or spinning out or braking or doing a loop it should go intense then lowers'). From ~Mach 1.5;
+  // past full (Mach 8.5) on to ~2.2× by Mach 15+.
   {
-    const hd = player.heading - gvLastH; gvLastH = player.heading
-    const yawR = Math.abs(Math.atan2(Math.sin(hd), Math.cos(hd))) / Math.max(realDt, 1e-3)
-    const gLat = Math.min(20, (yawR * Math.hypot(player.vel.x, player.vel.z)) / 9.81)
-    const want = play && settings.gvision && !cine && !photo.on && !replayOn ? Math.min(1, Math.pow(Math.min(1, Math.max(0, (player.mach - 1.5) / 7)), 1.2) + Math.max(0, (gLat - 3) / 12) * 0.45) : 0
-    gvK += (want - gvK) * (1 - Math.exp(-realDt * (want > gvK ? 2.5 : 4)))
+    const gv = freeVel()
+    let aG = Math.hypot(gv.x - gvV.x, gv.y - gvV.y, gv.z - gvV.z) / Math.max(realDt, 1e-3) / 9.81
+    gvV.copy(gv)
+    if (!Number.isFinite(aG) || aG > 400 || realDt > 0.1) aG = 0 // (a reset, a rebase, a hitch: not a g)
+    gvA += (Math.min(aG, 80) - gvA) * (1 - Math.exp(-realDt * 10))
+    gvAAdapt += (gvA - gvAAdapt) * (1 - Math.exp(-realDt / 4))
+    const gFelt = Math.max(0, gvA - 0.6 * gvAAdapt)
+    const mach = Math.hypot(gv.x, gv.y, gv.z) / MACH
+    const sp = Math.pow(Math.max(0, (mach - 1.5) / 7), 1.15)
+    gvSAdapt += (sp - gvSAdapt) * (1 - Math.exp(-realDt / 8))
+    const sFelt = Math.max(0, sp - 0.5 * gvSAdapt)
+    const want = play && settings.gvision && !cine && !photo.on && !replayOn ? Math.min(2.2, sFelt + Math.min(1.3, Math.max(0, (gFelt - 4) / 22)) * 1.1) : 0
+    gvK += (want - gvK) * (1 - Math.exp(-realDt * (want > gvK ? 6 : 1.4)))
     P.uGV.value = gvK * (1 - space.vac)
+    // The heartbeat: a double thump (lub-dub), quickening from ~70 to ~160 a minute as it builds.
+    gvBeat += realDt * (70 + 45 * Math.min(2, gvK)) / 60
+    const bp = gvBeat % 1, th = (c0: number, w: number) => Math.exp(-(((bp - c0) / w) ** 2))
+    P.uGVPulse.value = Math.min(1, th(0.06, 0.05) + 0.65 * th(0.24, 0.05)) * Math.min(1, gvK)
   }
   // (CLOUD FOREST in the cloud: ×0.6 — the ferns and snags at the frame's edges are the only near detail there, and the blur
   //  smeared them to green mush: the art critic, round 3.)
