@@ -306,7 +306,15 @@ const crack = (): Build => () => {
   g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3))
   return merge([g])
 }
-const shard = (c: [number, number, number]): Build => () => col(new THREE.ConeGeometry(0.22, 0.9, 4).translate(0, 0.4, 0), c, 0.2)
+// Obsidian: a little cluster of broken glassy shards — a leaning blade, a smaller one off it, a chip fallen at their foot.
+// (One four-sided cone, scattered thick, read as 'identical black cones dotted about like traffic cones' — round 18.)
+const shard = (c: [number, number, number]): Build => () => {
+  const k = (m: number): [number, number, number] => [c[0] * m, c[1] * m, c[2] * m]
+  const a = new THREE.ConeGeometry(0.2, 0.85, 4).translate(0, 0.38, 0).rotateZ(0.25).scale(1.3, 1, 0.7)
+  const b = new THREE.ConeGeometry(0.14, 0.55, 3).translate(0, 0.25, 0).rotateZ(-0.5).rotateY(1.1).translate(0.18, 0, 0.08)
+  const d = new THREE.OctahedronGeometry(0.16, 0).scale(1.4, 0.5, 0.9).translate(-0.16, 0.06, 0.1)
+  return merge([col(a, c, 0.2), col(b, k(1.25), 0.2), col(d, k(0.85), 0.2)])
+}
 /** Lily pads: a clump of two or three round pads, each with its notch (a V to the centre), a slightly uneven edge, the rim
  *  turned up a touch, lighter green at the middle and darker at the rim. (One seven-sided disc read as 'hard-edged
  *  hexagons' — round 11's art critic.) Held 13 cm over the ground's height: the water's mesh runs a few cm over the exact
@@ -467,7 +475,7 @@ const STRETCH = new Set(['rock', 'pebble', 'boulder', 'mound', 'drift', 'chip', 
   'pillar', 'pillarB', 'tallpillar',
   // (And RED MESA's scrubs — the agaves 'same-size copies'. Not the round bushes: stretched, they went 'squashed into
   //  wide flat slabs, pancakes pressed onto the grass' — the blind critic, 4 views of 4.)
-  'scrub', 'bigscrub', 'giantscrub'])
+  'scrub', 'bigscrub', 'giantscrub', 'obsidian'])
 const SOFT = new Set(['tallgrass', 'tuft', 'flower', 'fern', 'bigfern', 'hugefern', 'reeds', 'scrub', 'bigscrub', 'giantscrub', 'shrub', 'bush', 'giantbush', 'lily'])
 // (32: with the scatter's other uniform arrays, 48 neared WebGL2's 256-vector minimum — the code critic.)
 export const WAKE_N = 32
