@@ -1929,7 +1929,9 @@ function terrainMaterial(shared: GroundUniforms, snap: { value: THREE.Vector2 },
             float far = smoothstep(200.0, 1200.0, length(vW - cameraPosition));
             float c1 = dot(texture2D(tClay, crP / 9.0).rgb, vec3(0.333)), c2 = dot(texture2D(tClay, crP / 47.0).rgb, vec3(0.333));
             float ridge = smoothstep(0.42, 0.22, mix(c1, c2, far));
-            vec3 salt = mix(vec3(0.95, 0.94, 0.91), vec3(0.72, 0.68, 0.64), ridge * 0.8);
+            // (A little under white, warm: at 0.95 it clipped under the noon sun — 'blown out almost to pure white, the white
+            //  craft vanishes into it, no contrast, no depth', rounds 18–20.)
+            vec3 salt = mix(vec3(0.8, 0.78, 0.73), vec3(0.62, 0.57, 0.52), ridge * 0.8);
             alb = mix(alb, salt, smoothstep(0.3, 0.8, crL.z) * flatK);
             crPan = smoothstep(0.3, 0.8, crL.z) * flatK;
           }
