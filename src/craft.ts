@@ -116,8 +116,9 @@ function damagePatch(m: THREE.Material, u: DmgU): void {
  *  own space (vDmgP: after damagePatch) — frames across the hull every ~1.15 m, seams along it every ~0.6 m (across the top
  *  and belly) or ~0.55 m (down the sides, chosen by the surface's own normal from the derivatives) — thin dark lines
  *  anti-aliased by fwidth and gone before they could shimmer far off; each panel a shade and a sheen of its own. */
-/** ?pnv=1: the v1 panel grid (A/B). */
-const PANEL_V1 = typeof location !== 'undefined' && new URLSearchParams(location.search).get('pnv') === '1'
+/** ?pnv=1: the v1 panel grid; ?pnv=2: v2 without the wear (A/B). */
+const PANEL_PV = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('pnv') : null
+const PANEL_V1 = PANEL_PV === '1', PANEL_WEAR = PANEL_PV !== '2'
 function panelPatch(m: THREE.Material): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
   m.customProgramCacheKey = () => 'panel-' + prevKey()
@@ -163,9 +164,19 @@ function panelPatch(m: THREE.Material): void {
         for (int i = 0; i < 3; i++) {
           vec3 dn = pp - uNozP[i]; float rr = length(dn.xy), ang = atan(dn.y, dn.x);
           float st = 0.55 + 0.45 * sin(ang * 11.0 + float(i) * 2.3) * sin(ang * 5.0 + 1.7);
-          soot = max(soot, step(-0.05, dn.z) * (1.0 - smoothstep(0.1, 1.1, dn.z)) * (1.0 - smoothstep(0.45, 1.25, rr)) * st);
+          soot = max(soot, step(-0.05, dn.z) * (1.0 - smoothstep(0.1, ${PANEL_WEAR ? '1.6' : '1.1'}, dn.z)) * (1.0 - smoothstep(0.45, ${PANEL_WEAR ? '1.4' : '1.25'}, rr)) * st);
         }
-        diffuseColor.rgb *= 1.0 - 0.45 * soot;
+        diffuseColor.rgb *= 1.0 - ${PANEL_WEAR ? '0.6' : '0.45'} * soot;${PANEL_WEAR ? `
+        // Wear (v2's critic: 'neither shows real wear — still clean white plastic'): fine dirt streaks trailing aft from each
+        // panel's front seam (the air drags dust back over the hull), and grime on the faces that meet the air.
+        {
+          float lat = an.y > an.x ? pp.x : pp.y;
+          float lane = floor(lat * 16.0), lh = fract(sin(lane * 91.7 + C.x * 13.1) * 43758.5453);
+          float stk = step(0.62, lh) * smoothstep(0.45, 1.0, fq.x) * (0.6 + 0.4 * sin(lat * 100.0 + lh * 6.0));
+          float edge = smoothstep(0.35, 0.85, normalize(vShipN).z);
+          diffuseColor.rgb *= (1.0 - 0.1 * stk * near) * mix(vec3(1.0), vec3(0.9, 0.88, 0.84), edge * 0.7);
+          pnTint = clamp(pnTint + 0.3 * stk + 0.3 * edge, 0.0, 1.0);
+        }` : ''}
         float grime = smoothstep(-0.15, -0.7, normalize(vShipN).y);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.88, 0.85, 0.8), grime);
         pnTint = clamp(pnTint + 0.6 * soot + 0.4 * grime, 0.0, 1.0);
