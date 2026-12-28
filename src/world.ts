@@ -3297,6 +3297,9 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
         if (worldCut(vW, gl_FragCoord.xy)) discard;
         // Leaves: clumps of foliage as bumps on the round mass, fading out with distance.
         float dist = length(vW - cameraPosition);
+        // (Dithered out at the lens: the trunks are drawn, not solid, off the corridor — a chase camera following a craft
+        //  off the line passed through one and the frame went black, THUNDERHEAD — the blind motion critic.)
+        if (dist < 9.0 && hash12(gl_FragCoord.xy) > smoothstep(3.0, 9.0, dist)) discard;
         float near = 1.0 - smoothstep(300.0, 1400.0, dist);
         float l1 = 0.5, l2 = 0.5;
         // (Not on LOW: sixteen hashes a pixel over most of MONSOON's screen, a fifth of a weak GPU's frame.)
