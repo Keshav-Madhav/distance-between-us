@@ -269,7 +269,7 @@ const sulphur = (): Build => () => {
   g.computeVertexNormals()
   return col(g, [0.74, 0.6, 0.2], 0.35)
 }
-const crack = (): Build => () => {
+const crack = (skirt = true): Build => () => {
   // A molten seam lying on the ground: hot at its heart, dull red at its lips, tapering to nothing at both ends and at
   // its fork's tip. (An even-width strip of one colour read as yellow road paint — the art critic; irregular bends and
   // a fork: three even zig-zags read as a letter Z close up.)
@@ -298,6 +298,8 @@ const crack = (): Build => () => {
       tri(a.c, a.r, b.c, HOT, LIP, HOT); tri(b.c, a.r, b.r, HOT, LIP, LIP)
       // Its glow on the rock beside it: a skirt out to four times its width, from the lips' red down to the dark crust's own
       // colour, a hair under the seam. ('Stickers pasted flat, no glow spilling onto the rock' — round 19's critic.)
+      // (Not on LOW: ~1.8M triangles a LOW frame across the passes with the spires and obsidian — its own shape there.)
+      if (!skirt) continue
       const out = (p: number[], c: number[]) => [c[0] + (p[0] - c[0]) * 4, 0.025, c[2] + (p[2] - c[2]) * 4]
       const al = out(a.l, a.c), bl = out(b.l, b.c), ar = out(a.r, a.c), br = out(b.r, b.c)
       const lo = (p: number[]) => [p[0], 0.026, p[2]]
@@ -428,7 +430,7 @@ const KINDS: Record<string, Kind[]> = {
     // (Warm grey, not lavender: as pale as they were they were the brightest things in the frame — the art critic.)
     // (SULPHUR SPRINGS: bleached sinter, a third as many — grey stones on its floor read as a desert's: round 2.)
     { name: 'pumice', build: lowRock(SULPH ? [0.86, 0.82, 0.7] : [0.44, 0.39, 0.34]), cell: 8, grid: 60, density: SULPH ? 0.12 : 0.35, scale: [0.4, 1.2], debris: true },
-    { name: 'crack', build: crack(), cell: 9, grid: 60, density: 0.5, scale: [1.2, 3.0], glow: true, debris: true },
+    { name: 'crack', build: Object.assign(crack(), { low: crack(false) }), cell: 9, grid: 60, density: 0.5, scale: [1.2, 3.0], glow: true, debris: true },
     { name: 'obsidian', build: shard([0.05, 0.05, 0.08]), cell: 8, grid: 60, density: 0.35, scale: [0.5, 1.4], tilt: 0.3 },
   ]),
   forest: SEEDED([
