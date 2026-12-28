@@ -3070,7 +3070,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
   // (the fallback crown's and CLOUD FOREST's, and the placements' seeded sequence) were an even ring under a cap: 'stacked
   // pagoda discs'. (CLOUD FOREST keeps those: squat and wide in its cloud, the cluster went to 'boxy hedge blocks'.)
   const ENV_LUMPS: [number, number, number, number, number][] = [[0.66,0.85,0,0.05,0],[0.3634,0.9266,-0.3461,0.1875,0.6571],[0.5567,0.7184,-0.4602,0.064,0.0498],[0.3611,0.7887,-0.404,-0.0212,-0.7137],[0.3322,0.6691,0.1178,0.131,-0.5507],[0.464,0.8803,0.701,-0.1104,-0.2578],[0.3947,0.6718,0.3621,0.0013,0.208],[0.5434,0.9351,-0.0245,-0.0104,0.6433],[0.4399,0.8,0.3639,0.4543,0.0643],[0.4471,0.8,-0.0328,0.4434,-0.2042],[0.462,0.7,0.0261,-0.22,0.0939]]
-  const sculpted = (name: string, LUMPS: [number, number, number, number, number][]): THREE.BufferGeometry | null => {
+  const sculpted = (name: string, LUMPS: [number, number, number, number, number][], low = false): THREE.BufferGeometry | null => {
     const p = envProp(name)
     if (!p) return null
     const raw = new THREE.BufferGeometry()
@@ -3087,7 +3087,11 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
       const l = Math.hypot(nx, ny, nz) || 1
       cn[i * 3] = nx / l; cn[i * 3 + 1] = ny / l; cn[i * 3 + 2] = nz / l
     }
-    const t = new THREE.CylinderGeometry(0.7, 1, 1, 6, 1, true).translate(0, 0.5, 0)
+    // (Its rings packed toward the foot for the buttress flare the vertex shader gives it — one ring top and bottom, the
+    //  trunks were 'bare poles', the blind critic. Four on HIGH, two on LOW, packed harder: eight added ~4M triangles a
+    //  LOW frame across the passes.)
+    const t = new THREE.CylinderGeometry(0.7, 1, 1, 6, low ? 2 : 4, true).translate(0, 0.5, 0)
+    { const tp0 = t.attributes.position as THREE.BufferAttribute; for (let i = 0; i < tp0.count; i++) tp0.setY(i, tp0.getY(i) ** (low ? 3 : 2)) }
     const cp = P.array as Float32Array, tp = t.attributes.position.array as Float32Array, tn = t.attributes.normal.array as Float32Array
     const nc = P.count, nt = tp.length / 3
     const geo = new THREE.BufferGeometry()
@@ -3100,7 +3104,7 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
     geo.setIndex(ci.concat(ti))
     return geo
   }
-  const oldFull = crown(false), oldLow = crown(true), newFull = CFOREST ? sculpted('crown_hi', lumps) : sculpted('crown2_hi', ENV_LUMPS), newLow = CFOREST ? sculpted('crown_lo', lumps) : sculpted('crown2_lo', ENV_LUMPS)
+  const oldFull = crown(false), oldLow = crown(true), newFull = CFOREST ? sculpted('crown_hi', lumps) : sculpted('crown2_hi', ENV_LUMPS), newLow = CFOREST ? sculpted('crown_lo', lumps, true) : sculpted('crown2_lo', ENV_LUMPS, true)
   const env = !!(newFull && newLow)
   const geo = env && ENV_ON.on ? newFull! : oldFull
   const mat = new THREE.ShaderMaterial({
@@ -3237,7 +3241,16 @@ function canopy(count: number, tile: number, shared: GroundUniforms, wind: { val
           #if defined(CFOREST) || defined(CF_FREE)
           tr *= max(cfEl, 0.45);
           #endif
+          #ifndef CFOREST
+          // A buttressed foot (flared over its first few metres) and a gentle bend of its own — straight, even poles read as
+          // 'crowns on bare poles', the blind critic. (CLOUD FOREST's lean and fork are its own.)
+          // (Each its own: the flares were 'all the same smooth bell'.)
+          tr *= 1.0 + mix(0.8, 2.0, hash12(instanceMatrix[3].xz + 59.3)) * exp(-lp.y * mix(18.0, 34.0, hash12(instanceMatrix[3].xz + 61.7)));
+          #endif
           w = vec3(o.x + lp.x * tr * k, g + lp.y * (lift + h * 0.5), o.z + lp.z * tr * k);
+          #ifndef CFOREST
+          { float ba = hash12(instanceMatrix[3].xz + 47.1) * 6.2832; w.xz += vec2(cos(ba), sin(ba)) * (2.0 + 3.0 * hash12(instanceMatrix[3].xz + 53.9)) * sin(lp.y * 3.1416) * k; }
+          #endif
         } else {
           #ifndef CFOREST
           // Each crown its own shape: a lobed, sometimes oval outline, flat to domed, a little tilted — one disc on every
