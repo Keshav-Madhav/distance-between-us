@@ -287,11 +287,13 @@ export function petalCollar(part, { name, cx, cy, z, r, n, len, t = 0.014, tilt 
 export function canopyFrame(part, { C, F, top, bows, z0, z1, grow = 0.009, w = 0.022, sx = 0.4, sy = 0.34, mat = 'gun' }) {
   // (The grown section's bottom half as deep as the glass's: with the same bottom the cut left coincident faces — non-manifold.)
   const FB = hullF(C.map(([z, cx, cy, rx, ryt, ryb, n]) => [z, cx, cy, rx + grow, ryt + grow, ryb * 0.5, n]))
-  bows.forEach((zb, i) => part(`canopy_bow_${i + 1}`, mat, `${symLoft(topFirst(FB, 28), [zb - w, zb + w], 28, sx, sy)}\n  | cut(${symLoft(topFirst(F, 28), [zb - 2 * w, zb + 2 * w], 28, sx, sy)})`, { smooth: 50 }))
+  // (Each bow clipped at the sill's height: its feet 'poked below the sill' — the cockpit critic after 93ef634.)
+  bows.forEach((zb, i) => part(`canopy_bow_${i + 1}`, mat, `${symLoft(topFirst(FB, 28), [zb - w, zb + w], 28, sx, sy)}\n  | cut(${symLoft(topFirst(F, 28), [zb - 2 * w, zb + 2 * w], 28, sx, sy)})\n  | bisect(normal=(0, 1, 0), offset=${f(top(zb) + 0.002)}, clear_inner=true)`, { smooth: 50 }))
   const SILL = [[0.012, 0], [0, 0.012], [-0.012, 0], [0, -0.012]], sill = []
-  for (let k = 0; k <= 24; k++) {
-    const z = z0 + (z1 - z0) * k / 24, [cx, cy, rx, ryt, , n] = F.at(z), q = (top(z) + 0.006 - cy) / ryt
-    if (q <= 0 || q >= 0.97) continue
+  // (48 samples, kept to q 0.995: at 24 and 0.97 'the front sills stop short'.)
+  for (let k = 0; k <= 48; k++) {
+    const z = z0 + (z1 - z0) * k / 48, [cx, cy, rx, ryt, , n] = F.at(z), q = (top(z) + 0.006 - cy) / ryt
+    if (q <= 0 || q >= 0.995) continue
     const sn = q ** (n / 2), cs = Math.sqrt(1 - sn * sn)
     sill.push([cx + rx * cs ** (2 / n) + 0.008, top(z) + 0.006, z])
   }

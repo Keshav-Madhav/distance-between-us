@@ -91,7 +91,8 @@ const FC = hullF(CAN)
 // hoops, and the rear one sat at the pilot's head): bows ahead of and behind the pilot, a sill along the glass base.
 canopyFrame(part, { C: CAN, F: FC, top, bows: [1.45, 0.17], z0: -0.45, z1: 2.35, sx: 0.38, sy: 0.34 })
 { // Pilot: lib.py pilot(M, 0, top(0.6) + 0.11, 0.55, 0.13), as ported for NEEDLE.
-  const x = 0, y = top(0.6) + 0.11, z = 0.55, r = 0.13 * 1.2, R = 2 * r
+  // (4 cm lower: the helmet's top (y + 1.08 r) stood 3 cm through the canopy top at z 0.55 — the cockpit critic, 2026-12-28.)
+  const x = 0, y = top(0.6) + 0.07, z = 0.55, r = 0.13 * 1.2, R = 2 * r
   const sph = (rr) => `sphere(${f(rr)}, segs=12) | rot(90, 0, 0)`
   const place = ` | scale(0.95, 1.08, 1.0) | move(${f(x)}, ${f(y)}, ${f(z)})`
   const t30 = Math.tan(Math.PI / 6), t15 = Math.tan(Math.PI / 12)
