@@ -110,7 +110,7 @@ tumbleweed('tumble', 53, { n: 30 })
 // with the next: 'turned, stacked lampshades', 'chess rooks' — round 18's critics.)
 const DEFS_H = ['def sand(p) = p | mat("sand", color=(0.6, 0.25, 0.13))']
 DEFS_H.forEach((d) => emit(d))
-function hoodooS(name, seed, { H = 4.1, r0 = 1.25, faces = 160 } = {}) {
+function hoodooS(name, seed, { H = 4.1, r0 = 1.25, faces = 160, cap = 0.92, capY = 0.78, capH = 0.4, tip = 0 } = {}) {
   const r = rng(seed), lumps = []
   const N = 7
   let ox = 0, oz = 0
@@ -121,9 +121,13 @@ function hoodooS(name, seed, { H = 4.1, r0 = 1.25, faces = 160 } = {}) {
     // (Game (x, y, z) is Sculta (x, -z, y).)
     lumps.push(`sphere(1, segs=12) | scale(${f(rad)}, ${f(rad * (0.88 + 0.24 * r()))}, ${f((H / N) * 0.9)}) | move(${f(ox)}, ${f(-oz)}, ${f(t * H * 0.92)})`)
   }
-  lumps.push(`sphere(1, segs=12) | scale(${f(r0 * 0.92)}, ${f(r0 * 0.78)}, 0.4) | move(${f(ox + 0.18)}, ${f(-oz + 0.05)}, ${f(H + 0.15)})`)
+  lumps.push(`sphere(1, segs=12) | scale(${f(r0 * cap)}, ${f(r0 * capY)}, ${f(capH)})${tip ? ` | rotate(${f(tip)}, 0, 0)` : ''} | move(${f(ox + 0.18)}, ${f(-oz + 0.05)}, ${f(H + 0.15)})`)
   const make = (fc, k) => `sand((${lumps[0]})${lumps.slice(1).map((q) => ` | add(${q})`).join('')} | remesh(voxel_size=${f(0.07 * (1 + 0.08 * (k % 3)))}) | decimate(faces=${fc}))`
   emit(`${name}__0 = ${settle(DEFS_H, name + '__0', make, faces)}`)
 }
 hoodooS('hoodoo_a', 71)
+// (The other two, as the procedural ones were: a tall slim spire under a big overhanging cap, a squat broad stump with its
+//  cap tipped — one shape everywhere read as 'one striped pillar stamped across the plain', round 13.)
+hoodooS('hoodoo_b', 83, { H: 5.6, r0: 0.9, cap: 1.35, capY: 1.15, capH: 0.45 })
+hoodooS('hoodoo_c', 97, { H: 2.4, r0: 1.7, cap: 0.85, capY: 0.72, capH: 0.38, tip: 12 })
 W.save(new URL('./desert.sculta', import.meta.url).pathname)

@@ -364,8 +364,8 @@ const KINDS: Record<string, Kind[]> = {
     FLAGS,
     // Big fly-through scrub in the 30-300 m band (what fills the frame at speed is what passes there).
     { name: 'giantscrub', build: sculpted(dryBush(), 'scrub_c', SCRUB_COL), cell: 26, grid: 26, density: 0.45, scale: [4.0, 6.5], tilt: 0.12, near: 18 },
-    { name: 'tallpillar', build: hoodoo(2), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true, tilt: 0.08 },
-    { name: 'pillarB', build: hoodoo(1), cell: 34, grid: 22, density: 0.17, scale: [0.6, 1.3], near: 30, tilt: 0.12 },
+    { name: 'tallpillar', build: sculpted(hoodoo(2), 'hoodoo_c', { ao: 0.25, jitter: 0.1, bands: [[0.24, [0.6, 0.25, 0.13]], [0.31, [0.78, 0.46, 0.27]], [0.56, [0.4, 0.15, 0.09]], [0.62, [0.78, 0.46, 0.27]], [0.84, [0.6, 0.25, 0.13]], [1.01, [0.34, 0.13, 0.08]]] }), cell: 70, grid: 16, density: 0.3, scale: [1.6, 2.8], far: true, tilt: 0.08 },
+    { name: 'pillarB', build: sculpted(hoodoo(1), 'hoodoo_b', { ao: 0.25, jitter: 0.1, bands: [[0.24, [0.6, 0.25, 0.13]], [0.31, [0.78, 0.46, 0.27]], [0.56, [0.4, 0.15, 0.09]], [0.62, [0.78, 0.46, 0.27]], [0.84, [0.6, 0.25, 0.13]], [1.01, [0.34, 0.13, 0.08]]] }), cell: 34, grid: 22, density: 0.17, scale: [0.6, 1.3], near: 30, tilt: 0.12 },
   ]),
   ice: SEEDED([
     // (Half: on the worn band's darker blue, white chips read as confetti — the world critic.)
