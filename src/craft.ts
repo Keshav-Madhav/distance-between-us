@@ -119,10 +119,13 @@ function carbonPatch(m: THREE.Material): void {
     prev(sh, r)
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
     {
+      // A 2/2 twill — the weave steps diagonally in pairs on any axis-facing panel — gently, the tows' own lines in each:
+      // an alternating 3D check at 0.72/1.26 read as 'a fine blue/grey checkerboard, a missing-texture placeholder'
+      // (round 17's critic, the worst bug of the round).
       vec3 cg = vDmgP / 0.05;
-      float ck = mod(floor(cg.x) + floor(cg.y) + floor(cg.z), 2.0);
+      float ck = step(mod(floor(cg.x) - floor(cg.z) + floor(cg.y), 4.0), 1.5);
       float tow = 0.5 + 0.5 * sin((ck > 0.5 ? cg.x + cg.y : cg.z - cg.y) * 12.566);
-      float wv = mix(0.72, 1.26, ck) * (0.88 + 0.12 * tow);
+      float wv = mix(0.86, 1.14, ck) * (0.9 + 0.1 * tow);
       diffuseColor.rgb *= mix(1.0, wv, 1.0 - smoothstep(0.25, 0.7, length(fwidth(cg))));
     }`)
   }
