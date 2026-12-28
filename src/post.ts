@@ -160,11 +160,11 @@ const FINAL = {
       // Radial blur: strength grows with r², so the middle (where you aim) stays sharp.
       // (A little more toward the edges only, never the middle: blur where you look lowers the speed felt.)
       float amt = uBlur * smoothstep(${BIOME === 'city' ? '0.1, 0.6' : '0.16, 0.85'}, r) * r * (1.0 + 0.6 * smoothstep(0.45, 0.9, r));
-      amt += uGV * (0.065 + 0.012 * uGVPulse) * smoothstep(0.4 - 0.05 * max(uGV - 1.0, 0.0), 1.0, r); // (G-VISION: the edges smear, the middle stays sharp)
+      amt += uGV * 0.065 * smoothstep(0.4 - 0.05 * max(uGV - 1.0, 0.0), 1.0, r); // (G-VISION: the edges smear, the middle stays sharp)
       // (Cost: the old loop read 36 texels a pixel at full Retina resolution. Now the middle, where
       // there is no blur, reads 3; the edges read 6, the fringe riding in them.)
       // (The cinematic moments add a lens's fringe: nothing in the middle, a few pixels at the corners.)
-      vec2 ca = d * (uAberr * r * 2.0 + uCine * 0.0036 * r * r + uGV * (0.022 + 0.006 * uGVPulse) * smoothstep(0.3, 1.0, r));
+      vec2 ca = d * (uAberr * r * 2.0 + uCine * 0.0036 * r * r + uGV * 0.022 * smoothstep(0.3, 1.0, r));
       vec3 c;
       if (amt < 0.0012) {
         // (No fringe to speak of — under a quarter texel, the middle of the frame at rest: one read.)
@@ -189,7 +189,7 @@ const FINAL = {
         // (The fringe no longer than 30% of the blur's own length, along which it runs: longer, red and blue landed as
         //  separate copies beside detailed shapes — 'yellow on one side, cyan on the other, a misaligned lens' — instead of
         //  merging into the smear. Blind 4-0.)
-        vec2 caB = d * (min(uAberr * r * 2.0 + uCine * 0.0036 * r * r, amt * 0.3) + uGV * (0.022 + 0.006 * uGVPulse) * smoothstep(0.3, 1.0, r));
+        vec2 caB = d * (min(uAberr * r * 2.0 + uCine * 0.0036 * r * r, amt * 0.3) + uGV * 0.022 * smoothstep(0.3, 1.0, r));
         for (int i = 0; i < 6; i++) {
           float t = (float(i) + j) / 6.0;
           float w = 1.0 - t * 0.5;
@@ -284,15 +284,16 @@ const FINAL = {
       // Tunnel vision: the vignette closes in with speed.
       c *= 1.0 - mix(0.2, 0.42, uSpeed * uSpeed) * smoothstep(mix(0.55, 0.32, uSpeed), 1.1, r);
       // G-VISION: the sight closing in — the edges greying out, then going dark, the ring tightening as it builds.
-      //  Past full (Mach 8.5 → 15+) it goes on: the ring closes further, throbbing with the heartbeat, the edges going red, then
-      //  black — 'at Mach 17 it felt not too intense', the user.
+      //  Past full (Mach 8.5 → 15+) it goes on: the ring closes further, the edges going red, then black — 'at Mach 17 it felt
+      //  not too intense', the user. (The heartbeat only a faint swell in the red and the dark now: 'THE PULSING IS TOO MUCH…
+      //  subtle it by a shit ton', the user — the ring and the blur no longer throb at all.)
       { float g1 = min(uGV, 1.0), g2 = clamp(uGV - 1.0, 0.0, 1.2);
-        float ring = smoothstep(mix(0.9, 0.28, g1) - 0.12 * g2 - 0.07 * uGVPulse * (0.3 + g2), 1.2, r);
+        float ring = smoothstep(mix(0.9, 0.28, g1) - 0.12 * g2, 1.2, r);
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(c, vec3(l) * vec3(0.92, 0.95, 1.0), min(1.0, g1 * ring * 0.9));
-        float red = ring * clamp(0.5 * smoothstep(0.3, 1.0, g1) + 0.7 * g2, 0.0, 1.0) * (0.55 + 0.45 * uGVPulse);
+        float red = ring * clamp(0.5 * smoothstep(0.3, 1.0, g1) + 0.7 * g2, 0.0, 1.0) * (0.94 + 0.06 * uGVPulse);
         c = mix(c, vec3(0.06 + l * 1.3, l * 0.12, l * 0.08), min(1.0, red));
-        c *= 1.0 - min(0.97, ring * (0.86 * g1 + 0.1 * g2 + 0.22 * uGVPulse * (0.5 * g1 + g2))); }
+        c *= 1.0 - min(0.97, ring * (0.86 * g1 + 0.1 * g2 + 0.025 * uGVPulse * (0.5 * g1 + g2))); }
       // Cinematic: a lens's own vignette, soft, at rest too (the speed's tunnel above is something else).
       c *= 1.0 - uCine * 0.3 * smoothstep(0.42, 1.25, r);
       // Hurt: red at the edges.
