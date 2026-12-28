@@ -6,6 +6,9 @@ await ctx.addInitScript(() => { try { localStorage.setItem('dbu-settings', JSON.
 const p = await ctx.newPage()
 const errs = []
 p.on('pageerror', (e) => errs.push(e.message))
+// (Shader compile failures too: three reports them as console errors, not page errors — a fragment missing a uniform
+//  passed this check, 2026-12-28.)
+p.on('console', (m) => { if (m.type() === 'error' && /Shader Error|WebGLProgram|ERROR: 0:/.test(m.text())) errs.push(m.text().slice(0, 300)) })
 p.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()) })
 for (const c of (process.argv[2] ?? 'sprint,frostline,caldera,greenway').split(',')) {
   await p.goto(`http://localhost:5417/?course=${c}`); await p.waitForFunction('window.__g && window.__g.ready', null, { timeout: 120000 }); await p.waitForTimeout(800)
