@@ -200,6 +200,9 @@ export class PartyUI {
     }
   }
 
+  /** The finder drawer is open (the title's 3D name steps back). */
+  get drawerOpen(): boolean { return this.drawer.classList.contains('on') }
+
   private editName(slot: HTMLElement): void {
     this.editing = true
     const b = slot.querySelector('b')!

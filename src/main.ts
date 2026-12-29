@@ -4,6 +4,7 @@ import { TurnArrows } from './cityarrows'
 import { CELL, DECK_Y, TRAIN_LINES, TRAIN_TRACK, TRAIN_Y, TRUNK_I, TRUNK_Y, uvOf, xzOf } from './citylayout'
 import { CityTrains, type RaceTrain } from './citytrain'
 import '@fontsource/chakra-petch/400.css'
+import '@fontsource/chakra-petch/500.css'
 import '@fontsource/chakra-petch/600.css'
 import '@fontsource/chakra-petch/700.css'
 import * as THREE from 'three'
@@ -41,6 +42,7 @@ import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Ta
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
 import { TitleName, liftCraft } from './titlename'
+import { TitleMenu, type MenuActions, type MenuHow, type MenuView, type PaintKey } from './titlemenu'
 import { Input } from './input'
 import { Post } from './post'
 import { Scatter, SCATTER_SLICES, WAKE_N, WAKE_U } from './scatter'
@@ -96,8 +98,18 @@ function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new 
 
 const STEP = 1 / 60
 const params = new URLSearchParams(location.search)
-// (The refined menu is the default (body.ui-c, the user's 'keep this', 2026-12-29); ?ui=old shows the previous one.)
-if (params.get('ui') === 'old') document.body.classList.remove('ui-c')
+// The menu's skin. The sharp title menu is the default (body.ui-k, src/titlemenu.ts — the user's pick, 2026-12-29); ?ui=old
+// shows the refined one it replaced (body.ui-c), ?ui=classic the plain one before that.
+{
+  const ui = params.get('ui')
+  if (ui === 'old') document.body.classList.replace('ui-k', 'ui-c')
+  else if (ui === 'classic') document.body.classList.remove('ui-k', 'ui-c')
+}
+const UI_K = document.body.classList.contains('ui-k')
+/** The sharp title menu (body.ui-k): built just before the first showCourse(). */
+let tmenu: TitleMenu | null = null
+/** The party as the sharp menu last drew it (netSync redraws it on a change). */
+let tmenuParty = ''
 /** An iPhone or iPad (iPadOS calls itself a Mac, with touch). */
 const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))
 /** A device short of memory — a phone, a tablet, or ≤ 4 GB: one world loaded at a time. Each world is a whole WebGL context
@@ -4832,7 +4844,8 @@ function updateHints(dt: number): void {
   if (want !== ctlHintShown) { ctlHintShown = want; ctlHintEl.style.display = play ? 'block' : 'none'; if (play) ctlHintEl.innerHTML = want }
   if (input.takeHelp() && play) toggleHints()
   // (A pad's quick chat in a party: the d-pad, up GG, right NICE ONE, down WAIT UP, left CATCH ME.)
-  { const dp = input.takeDpad(); if (dp >= 0 && party?.lobby) netChat(dp) }
+  // (Not on the sharp title menu: there the d-pad moves the focus — quick chat is 1–4.)
+  { const dp = input.takeDpad(); if (dp >= 0 && party?.lobby && !(tmenu && mode === 'title')) netChat(dp) }
   // (A pad's TAB, watching a party race: A, the next friend.)
   if (input.takePadA() && watchTarget()) watchIdx++
   const on = hintsPinned || hintsT > 0
@@ -5031,7 +5044,93 @@ function showCourse(): void {
     const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
     $('#tp-stats').innerHTML = cell(WORLDS.find((w) => w.id === BIOME)?.name ?? '', 'World') + cell('Hull', 'Damage') + cell('Space · C', 'Nose up · down') + cell(String(shards.total), 'Crystals found')
     $('#tp-info').textContent = ''
-  } else drawTrackPreview(COURSES[pickedCourse])
+  } else if (!tmenu) drawTrackPreview(COURSES[pickedCourse])
+  tmenu?.render(menuView())
+}
+/** A course's blurb (written as tags in capitals) as a sentence. */
+const blurbLine = (d: CourseDef): string => d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach')
+/** Gates for the whole race, as the race screen counts them (start and finish lines aside): the loaded course knows exactly. */
+const gatesOf = (d: CourseDef): number => (d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1)
+/** The old menu's key line for a mode, as [[keycaps], what] (its .keys row is the one source). */
+function keysOf(sel: string): [string[], string][] {
+  const out: [string[], string][] = []
+  let cur: [string[], string] | null = null
+  for (const n of document.querySelector(sel)?.childNodes ?? []) {
+    if (n instanceof HTMLElement && n.classList.contains('kc')) { cur = [(n.textContent ?? '').split(' '), '']; out.push(cur) }
+    else if (cur && n.nodeType === 3) cur[1] += n.textContent ?? ''
+  }
+  return out.map(([k, t]) => [k, t.trim().replace(/^./, (c) => c.toUpperCase())])
+}
+/** The old menu's HOW IT PLAYS list (a <dl>, or paragraphs) as [term, text] rows. */
+function howRows(sel: string): [string, string][] {
+  const box = document.querySelector(sel)
+  if (!box) return []
+  const dts = [...box.querySelectorAll('dt')]
+  if (dts.length) return dts.map((dt) => [(dt.textContent ?? '').trim(), dt.nextElementSibling?.innerHTML ?? ''])
+  return [...box.querySelectorAll('p')].map((p) => ['', p.innerHTML])
+}
+const RIVAL_VALS = [-0.7, 0, 1, 2.2, 4.5]
+/** What the sharp menu shows (src/titlemenu.ts): read from the game's own state on every showCourse(). */
+function menuView(): MenuView {
+  const raceList = (w: string) => COURSES.filter((c) => inMenuWorld(c, w as Biome, 'race'))
+  const worlds = WORLDS.map((w) => { const cs = raceList(w.id); return { id: w.id, name: w.name, blurb: w.blurb, raced: cs.filter((c) => bestOf(c.id) !== null).length, total: cs.length, fresh: worldAllNew(w.id), thumb: `url(./worlds/${w.id}.jpg)` } })
+  const next = nextCourseId()
+  const lobby = party?.lobby ?? null
+  const courses = COURSES.map((d, i) => ({ d, i })).filter(({ d }) => inMenuWorld(d, pickedWorld, 'race')).map(({ d, i }) => {
+    const b = bestOf(d.id), m = earnedMedal(d, b), laps = d.laps ?? 1
+    const flag = d.id === next ? 'Next up' : b === null && isNewCourse(d.id) && !worldAllNew(menuWorldOf(d)) ? 'New' : laps > 1 ? `${laps} laps` : ''
+    return { i, name: d.name, line: blurbLine(d) + '.', km: String(lineKm(d)), laps, best: b !== null ? fmtLap(b) : null, medal: m ? medalSvg(m, 14) : '', gold: fmtLap(medals(d, race.aiBoost)[0]), gates: gatesOf(d), racers: d.racers ?? 10, flag }
+  })
+  let how: MenuHow | null = null
+  const cdata = (...a: string[]) => a.map((x) => `<span>${x}</span>`).join('')
+  if (menuMode === 'hunt') {
+    if (lobby?.mode === 'hunt') how = { label: 'How it plays', value: 'Dogfight', line: cdata(`First to <b>${lobby.rules.frags}</b>`, `<b>${lobby.members.length}</b> pilots`), rows: howRows('#title .pt-dog'), keys: keysOf('#title .keys .hunt-keys') }
+    else {
+      let best = '—'
+      try { best = localStorage.getItem('dbu-hunt-best') ?? '—' } catch { /* blocked */ }
+      how = { label: 'How it plays', value: 'Six waves', line: cdata('Kills score <b>× Mach</b>', `Best <b>${best}</b>`), rows: howRows('#title .hunt-only.huntinfo:not(.pt-dog)'), keys: keysOf('#title .keys .hunt-keys') }
+    }
+  } else if (menuMode === 'free') {
+    how = IN_SYSTEM
+      ? { label: 'How it plays', value: 'The system', line: cdata('<b>5</b> worlds', 'Hold <b>Shift</b> to cruise'), rows: howRows('#title .free-only.huntinfo'), keys: keysOf('#title .keys .free-keys') }
+      : { label: 'How it plays', value: 'Open world', line: cdata(`Crystals <b>${shards.total}</b>`, 'Hard landings cost hull'), rows: howRows('#title .free-only.huntinfo'), keys: keysOf('#title .keys .free-keys') }
+  }
+  return {
+    mode: menuMode, worlds, world: pickedWorld, here: IN_SYSTEM ? 'space' : menuWorldOf(course.def),
+    courses, course: courses.findIndex((c) => c.i === pickedCourse),
+    ship: MODELS[shipPick], paint: { body: myPaint.body, trim: myPaint.trim, number: myPaint.number, livery: myPaint.livery ?? 0, finish: myPaint.finish ?? 0, flame: myPaint.flame ?? 0 },
+    sub: subMode, rival: Math.max(0, RIVAL_VALS.indexOf(race.aiBoost)), how,
+    party: lobby ? (party!.role === 'guest' ? 'guest' : 'host') : 'none',
+  }
+}
+/** The sharp menu's hands: the old menu's own buttons and pick functions, so saving, previews and starts are theirs. */
+const menuActions: MenuActions = {
+  mode: (m) => document.querySelector<HTMLButtonElement>(`#title .tabs button[data-mode="${m}"]`)?.click(),
+  world: (id) => document.querySelector<HTMLElement>(`#worlds .w[data-w="${id}"]`)?.click(),
+  // (Pointing at a world boots it behind the menu: the old tile's own hover, with its delay.)
+  worldHover: (id) => { if (!id) { clearTimeout(warmT); return } document.querySelector(`#worlds .w[data-w="${id}"]`)?.dispatchEvent(new PointerEvent('pointerenter')) },
+  course: (i, browse) => {
+    if (!browse) { ($('#courses').children[i] as HTMLElement | undefined)?.click(); return }
+    // (Stepped through by key: picked at once, booted behind the menu once the steps stop — a boot a step lagged.)
+    pickedCourse = i; showCourse()
+    clearTimeout(warmT)
+    if (COURSES[i] !== course.def) warmT = window.setTimeout(() => prewarm(COURSES[i].id, false, undefined, true), 600)
+  },
+  courseHover: (i) => { if (i === null) { clearTimeout(warmT); return } ($('#courses').children[i] as HTMLElement | undefined)?.dispatchEvent(new PointerEvent('pointerenter')) },
+  ship: (d) => pickShip(d),
+  paint: (k: PaintKey, v) => {
+    if (k === 'body' || k === 'trim') ($(`#sw-${k}`).children[(k === 'body' ? BODY_COLORS : TRIM_COLORS).indexOf(v as number)] as HTMLElement | undefined)?.click()
+    else if (k === 'number') { const inp = $<HTMLInputElement>('#num-in'); inp.value = String(v); inp.dispatchEvent(new Event('change')); showCourse() }
+    else ($(`#sw-${k}`).children[v as number] as HTMLElement | undefined)?.click()
+  },
+  // (The old tabs' handler doesn't redraw the menu: it only had the rivals' row to show or hide.)
+  sub: (s) => { document.querySelector<HTMLButtonElement>(`#submodes button[data-sub="${s}"]`)?.click(); showCourse() },
+  rival: (i) => document.querySelectorAll<HTMLButtonElement>('#rivalpick button')[i]?.click(),
+  start: () => $('#start').click(),
+  route: (i) => { const d = COURSES[i]; if (!d) return null; const { xs, zs } = centerline(d); return { xs, zs, loop: !!d.loop } },
+  party: () => document.getElementById('pt-btn')?.click(),
+  news: () => $('#open-news').click(),
+  settings: () => $('#open-settings').click(),
 }
 /** The whole course, start at the bottom, finish at the top; across exaggerated so bends read. */
 /** The menu's course map: drawn once per course into an offscreen layer (true scale on a gridded
@@ -5169,14 +5268,14 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
     : { x: tx, y: ty, arc, L, u, loop: !!d.loop }
   // Header and stats.
   $('#tp-name').textContent = d.name
-  $('#tp-blurb').textContent = d.blurb.split(' · ').map((t) => t.toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/\bmach\b/g, 'Mach')
+  $('#tp-blurb').textContent = blurbLine(d)
   let turning = 0, rmin = Infinity
   for (let i = 1; i < N - 1; i++) { const r = 1 / Math.max(1e-7, kap[i]); if (r < 6000) turning += arc[i + 1] - arc[i]; rmin = Math.min(rmin, r) }
   const spires = d.loop ? 0 : (() => { let n = 0; for (let i = 1; i < N; i++) if (zs[i] > 4000) { const gp = d.spireGap(zs[i] / 1000); if (gp) n += (arc[i] - arc[i - 1]) / ((gp[0] + gp[1]) / 2) } return Math.round(n) })()
   const cell = (v: string, l: string) => `<div><b>${v}</b><small>${l}</small></div>`
   // (Gates for the whole race, as the race screen counts them: the loaded course knows exactly.)
   // (Counted as the race counts them, start and finish lines aside: the menu said 35 where the HUD said 33.)
-  const gates = d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
+  const gates = gatesOf(d)
   const ctype = d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint'
   // (?ui=c: five stats — distance captioned as such, the course type a tag by the name; 'turning 7%, tightest 2.6 km mean
   //  nothing to a player' — the menu critic.)
@@ -8074,7 +8173,7 @@ function resize(): void {
   camera.updateProjectionMatrix()
 }
 addEventListener('resize', resize)
-addEventListener('resize', () => { if (mode === 'title') drawTrackPreview(COURSES[pickedCourse]) })
+addEventListener('resize', () => { if (mode === 'title' && !tmenu) drawTrackPreview(COURSES[pickedCourse]) })
 applyTier()
 await breathe()
 
@@ -8313,14 +8412,31 @@ const renderPos = new THREE.Vector3()
 let lastPlace = 0, posHold = 0
 let attractYaw = 0
 let orbitYaw = -0.65, orbitPitch = 0.12, orbitKey = 0, orbitKeyP = 0
-// The title's world name drawn in depth, between the land and the craft (prototype behind ?tname=x,y,width,lines).
-const titleName = params.has('tname') ? new TitleName() : null
+// The title's world name drawn in depth, between the land and the craft: the sharp menu's (body.ui-k), or the prototype's
+// placement behind ?tname=x,y,width,lines (any skin) for tuning.
+const titleName = params.has('tname') || UI_K ? new TitleName() : null
+/** The name's opacity: it steps back while a sheet or a drawer is open. */
+let nameFade = 1
+/** Where the sharp menu's world name sits, in px of a 900-high frame (the title's field of view is vertical, so the craft's
+ *  size and place scale with the height at any aspect): its centre right of the frame's centre, and its baseline from the
+ *  top. Per ship (how high its hull stands on screen), then per world (which letters the hull crosses). ?nx= / ?nb= tune. */
+// (Each ship's baseline 18 px above the highest its top nozzle rides on screen through the title flight's banks — probed:
+//  the plume is light added over whatever it crosses, and a letter it crosses goes white ('RED MFSA' in a mockup) — which
+//  leaves the hull over the letters' feet.)
+// (NEEDLE 468 → 420 and the ice's centre 52 → 70: its fin hid POLAR's R — now it cuts the gap between the words.)
+const NAME_BASE = [452, 467, 458, 474, 425, 420, 463]
+const NAME_DX: Record<string, number> = { desert: 8, ice: 70, city: -48 }
+/** This page's world (the name shown): an ORBIT race's or the system's is ORBIT. */
+const TITLE_WORLD = IN_SYSTEM ? 'space' : menuWorldOf(course.def)
+const TITLE_NAME = WORLDS.find((w) => w.id === TITLE_WORLD)?.name ?? worldName()
+const NAME_NX = params.has('nx') ? Number(params.get('nx')) : null, NAME_NB = params.has('nb') ? Number(params.get('nb')) : null
+const tPauseEl = $('#pause'), tNewsEl = $('#news')
 if (titleName) scene.add(titleName.mesh)
 {
   // Drag on the menu background to turn the view.
   let drag = false, lx = 0, ly = 0
   // (The menu overlay covers the canvas: catch the drag on it, outside its panels.)
-  $('#title').addEventListener('pointerdown', (e) => { if (mode === 'title' && !(e.target as HTMLElement).closest('.menu, .preview')) { drag = true; lx = e.clientX; ly = e.clientY } })
+  $('#title').addEventListener('pointerdown', (e) => { if (mode === 'title' && !(e.target as HTMLElement).closest('.menu, .preview, .k-ui, .howpanel, #pt-drawer, #pt-card')) { drag = true; lx = e.clientX; ly = e.clientY } })
   addEventListener('pointerup', () => (drag = false))
   addEventListener('pointermove', (e) => {
     if (!drag || mode !== 'title') return
@@ -9583,8 +9699,10 @@ function frame(now: number): void {
 
   if (titleName && mode !== 'title' && titleName.mesh.visible) { titleName.mesh.visible = false; liftCraft(myCraft.root, false) }
   if (mode === 'title') {
-    if (!$('#title').classList.contains('hunt') && !$('#title').classList.contains('free')) animTrackPreview(now)
-    // A fixed orbit round the ship as it flies (← → and ↑ ↓, or drag, turn it): locked to the ship,
+    // (The pad drives the menu only when nothing is over it: settings, WHAT'S NEW.)
+    if (tmenu) { if (tPauseEl.classList.contains('hide') && tNewsEl.classList.contains('hide')) tmenu.poll() }
+    else if (!$('#title').classList.contains('hunt') && !$('#title').classList.contains('free')) animTrackPreview(now)
+    // A fixed orbit round the ship as it flies (drag turns it — and ← → ↑ ↓ in the older skins): locked to the ship,
     // so the desert streams past at Mach 4.
     void attractYaw
     orbitYaw += orbitKey * realDt * 1.6
@@ -9599,14 +9717,27 @@ function frame(now: number): void {
     camera.fov = 42
     camera.updateProjectionMatrix()
     if (titleName) {
-      const tn = params.get('tname')!.split(',').map(Number)
-      titleName.x = tn[0] || 0; titleName.y = tn[1] || 0; titleName.width = tn[2] || 0.86
-      titleName.set(worldName(), params.get('tcol') ? `#${params.get('tcol')}` : '#fff5ea', (tn[3] === 2 ? 2 : 1))
+      const mat = titleName.mesh.material as THREE.MeshBasicMaterial
       titleName.mesh.visible = true; liftCraft(myCraft.root, true)
       // (Its light set against the frame's exposure so the ACES curve lands it near white — 1.0 read grey — but kept under
       //  the bloom's threshold (2.4): above it the letters bloomed into a white fog over half the frame.)
-      ;(titleName.mesh.material as THREE.MeshBasicMaterial).color.setScalar(Math.min(2.1, Number(params.get('tlum') ?? 1.5) / Math.max(0.05, post.final.uniforms.uExposure.value)))
-      titleName.place(camera)
+      mat.color.setScalar(Math.min(2.1, Number(params.get('tlum') ?? 1.5) / Math.max(0.05, post.final.uniforms.uExposure.value)))
+      if (params.has('tname')) {
+        const tn = params.get('tname')!.split(',').map(Number)
+        titleName.x = tn[0] || 0; titleName.y = tn[1] || 0; titleName.width = tn[2] || 0.86
+        titleName.set(worldName(), params.get('tcol') ? `#${params.get('tcol')}` : '#fff5ea', (tn[3] === 2 ? 2 : 1))
+        titleName.place(camera)
+      } else {
+        // The sharp menu's: one line, a fixed cap height (120 / 900 of the frame), no wider than 60% of it, placed so the
+        // hull crosses the letters' feet and the plume runs under the baseline (NAME_BASE, NAME_DX).
+        titleName.setCap(TITLE_NAME)
+        const back = tmenu?.dim || !tPauseEl.classList.contains('hide') || !tNewsEl.classList.contains('hide') || !!partyUI?.drawerOpen
+        // (0.25: its light is ~1.5× the frame's white, so the mockup's 35% read brighter in the game.)
+        nameFade += ((back ? 0.25 : 1) - nameFade) * Math.min(1, realDt * 9)
+        mat.opacity = nameFade
+        const cx = (NAME_NX ?? NAME_DX[TITLE_WORLD] ?? 0) / 900, base = (NAME_NB ?? NAME_BASE[shipPick] ?? 458) / 900
+        tmenu?.setNameBox(titleName.placeCap(camera, cx, base, 120 / 900, 0.6, innerWidth, innerHeight))
+      }
     }
   } else if (replayOn) {
     // (The replay's own cameras only (rcam, below): the race camera ran under it every frame — it framed your ship with its
@@ -11610,6 +11741,14 @@ addEventListener('keydown', (e) => {
     // the race).
     if (!$('#pause').classList.contains('hide')) { if (e.code === 'Escape') $('#p-close').click(); return }
     if (e.code === 'Escape' && $('#paint-drawer').classList.contains('open')) { $('#paint-btn').click(); return }
+    // The sharp menu (body.ui-k) owns the arrows, Tab, Enter, Esc and Q / E (src/titlemenu.ts) — the view turns round the
+    // ship by dragging. (Not while WHAT'S NEW is open, nor typing a name in the party's box.)
+    if (tmenu) {
+      if (!$('#news').classList.contains('hide') || e.target instanceof HTMLInputElement) return
+      if (tmenu.key(e.code, e.shiftKey, e)) return
+      if (e.code === 'KeyH') (document.querySelector('.tabs button[data-mode=hunt]') as HTMLElement | null)?.click()
+      return
+    }
     // Arrows turn the view round the ship (the menu is for the mouse).
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { orbitKey = e.code === 'ArrowLeft' ? 1 : -1; e.preventDefault(); return }
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { orbitKeyP = e.code === 'ArrowUp' ? 1 : -1; e.preventDefault(); return }
@@ -11848,6 +11987,11 @@ if (IN_SYSTEM) {
   const pl = PLANETS.find((q) => q.biome === 'desert')!
   sysPos.copy(pl.pos).addScaledVector(_sn.copy(pl.pos).negate().normalize(), PLANET_R + 2.2e7)
 }
+if (UI_K) tmenu = new TitleMenu(menuActions, {
+  body: BODY_COLORS, trim: TRIM_COLORS, liveries: LIVERIES, finishes: FINISHES, flames: FLAMES,
+  flameCols: ['#ffad3a', '#47a8ff', '#4be08a', '#a56bff', '#f4f0ea'],
+  rivals: [...document.querySelectorAll('#rivalpick button')].map((b) => b.textContent ?? ''),
+})
 showCourse()
 // Picked a different course on the title: it has loaded — straight into the race.
 try { if (sessionStorage.getItem('dbu-go')) { sessionStorage.removeItem('dbu-go'); startRace() } } catch { /* blocked */ }
@@ -12136,6 +12280,11 @@ function netSync(): void {
     shipName: (n) => MODELS[n] ?? '?',
     courseName: (id) => COURSES.find((c) => c.id === id)?.name ?? id.toUpperCase(),
   })
+  // (The sharp menu follows the party: in one or not, host or guest, the dogfight's numbers — its view is drawn on showCourse.)
+  if (tmenu && mode === 'title') {
+    const sig = L ? `${P.role}|${L.mode}|${L.members.length}|${L.rules.frags}` : ''
+    if (sig !== tmenuParty) { tmenuParty = sig; tmenu.render(menuView()) }
+  }
   if (!L) {
     if (net) { netEnd(); if (mode === 'race') toTitle() }
     if (netWasIn && P.error) partyUI?.notice(P.error)

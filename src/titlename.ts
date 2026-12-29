@@ -60,6 +60,71 @@ export class TitleName {
     this.tex.needsUpdate = true
   }
 
+  /** The title menu's name (body.ui-k): one line, tracked out 0.04 em, a soft dark lift under it (the mockup's drop shadow,
+   *  baked into the texture: it darkens the ground behind the letters through the same premultiplied blend). Measured for
+   *  placeCap: the cap height, the baseline and the ink's left / right edges, in canvas pixels. */
+  private cap = { px: 1, base: 0, l: 0, r: 0 }
+  setCap(text: string, colour = '#f4efe8'): void {
+    const key = `cap|${text}|${colour}`
+    if (key === this.text) return
+    this.text = key
+    const row = text.toUpperCase()
+    const g = this.canvas.getContext('2d')!
+    const px = 320, font = `700 ${px}px "Chakra Petch", system-ui, sans-serif`
+    g.font = font
+    const track = px * 0.04
+    const capPx = g.measureText('H').actualBoundingBoxAscent || px * 0.7
+    // (Tracking: the canvas's own letterSpacing where there is one, else letter by letter — kerning lost, tracking kept.)
+    const native = typeof (g as unknown as { letterSpacing?: string }).letterSpacing === 'string'
+    const widths = [...row].map((ch) => g.measureText(ch).width)
+    const adv = native ? (() => { (g as unknown as { letterSpacing: string }).letterSpacing = `${track}px`; const w = g.measureText(row).width; (g as unknown as { letterSpacing: string }).letterSpacing = '0px'; return w - track })() : widths.reduce((a, b) => a + b, 0) + track * (row.length - 1)
+    const pad = Math.ceil(px * 0.36)
+    this.canvas.width = Math.min(4096, Math.ceil(adv + pad * 2))
+    this.canvas.height = Math.ceil(capPx + pad * 2)
+    const base = pad + capPx
+    g.font = font
+    g.textBaseline = 'alphabetic'
+    g.fillStyle = colour
+    // (The lift: dy 10, blur 14 at a 120 px cap, #0a0712 at 34% — the mockup's, scaled to this texture's cap.)
+    const k = capPx / 120
+    g.shadowColor = 'rgba(10,7,18,0.34)'; g.shadowBlur = 28 * k; g.shadowOffsetY = 10 * k; g.shadowOffsetX = 0
+    if (native) { (g as unknown as { letterSpacing: string }).letterSpacing = `${track}px`; g.fillText(row, pad, base); (g as unknown as { letterSpacing: string }).letterSpacing = '0px' }
+    else { let x = pad; [...row].forEach((ch, i) => { g.fillText(ch, x, base); x += widths[i] + track }) }
+    g.shadowColor = 'transparent'
+    // (The ink's edges: the first and last glyphs' own bearings, so the name centres on what is drawn.)
+    const m0 = g.measureText(row[0] ?? 'H'), m1 = g.measureText(row[row.length - 1] ?? 'H')
+    const l = pad - (m0.actualBoundingBoxLeft ?? 0)
+    const r = pad + adv - (widths[widths.length - 1] ?? 0) + (m1.actualBoundingBoxRight ?? widths[widths.length - 1] ?? 0)
+    this.cap = { px: capPx, base, l, r }
+    this.aspect = this.canvas.width / this.canvas.height
+    this.tex.dispose()
+    this.tex.needsUpdate = true
+  }
+
+  /** Locks the plane to the camera so the name's cap height is `cap` of the frame's height (its ink no wider than `maxW` of
+   *  its width), the ink centred `cx` frame heights right of the frame's centre, the baseline `base` frame heights down from
+   *  its top. (In frame heights: the craft's size and place on screen scale with the height at any aspect — the title's
+   *  field of view is vertical.) Returns the ink's box in CSS pixels (left, top, width, height) for the menu's hit area. */
+  private box: [number, number, number, number] = [0, 0, 0, 0]
+  placeCap(camera: THREE.PerspectiveCamera, cx: number, base: number, cap: number, maxW: number, vw: number, vh: number): [number, number, number, number] {
+    const h = 2 * this.dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+    const fw = h * camera.aspect
+    const C = this.cap
+    let s = (cap * h) / C.px
+    const inkW = (C.r - C.l) * s
+    if (inkW > maxW * fw) s *= (maxW * fw) / inkW
+    this.mesh.scale.set(this.canvas.width * s, this.canvas.height * s, 1)
+    this.mesh.position.copy(camera.position)
+    this.mesh.quaternion.copy(camera.quaternion)
+    this.mesh.translateX(cx * h - ((C.l + C.r) / 2 - this.canvas.width / 2) * s)
+    this.mesh.translateY((0.5 - base) * h + (C.base - this.canvas.height / 2) * s)
+    this.mesh.translateZ(-this.dist)
+    this.mesh.updateMatrixWorld()
+    const k = vh / h, w = (C.r - C.l) * s * k, ch = C.px * s * k, b = this.box
+    b[0] = vw / 2 + cx * vh - w / 2; b[1] = base * vh - ch; b[2] = w; b[3] = ch
+    return b
+  }
+
   /** Keeps the plane locked to the camera at the chosen screen place. */
   place(camera: THREE.PerspectiveCamera): void {
     const h = 2 * this.dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
