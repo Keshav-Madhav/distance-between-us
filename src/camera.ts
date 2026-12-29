@@ -122,6 +122,28 @@ export class ChaseCam {
       const o = this.obs[i]
       for (let k = 0; k < 8 && hyp(this.crashPos.x - o.x, this.crashPos.z - o.z) < o.cr + 3; k++) this.crashPos.lerp(at, 0.25)
     }
+    // Nor looking at the wreck THROUGH rock: as the orbit swung round, the spire the craft had hit came between the lens
+    // and the wreck — ~4 near-black frames of its shadowed flank (the tour critic, round 22). In toward the wreck along
+    // the sight line until no spire stands across it (one that only touches the line within 2 m of the wreck — the one it
+    // lies against — doesn't count); the spring then carries on from there.
+    {
+      const mx = (this.crashPos.x + at.x) / 2, mz = (this.crashPos.z + at.z) / 2, my = (this.crashPos.y + at.y) / 2
+      const m = world.near(mx, mz, my, hyp(this.crashPos.x - at.x, this.crashPos.z - at.z) / 2 + 4, this.obs)
+      const blocked = (): boolean => {
+        const dx = at.x - this.crashPos.x, dz = at.z - this.crashPos.z, L2 = dx * dx + dz * dz, L = Math.sqrt(L2)
+        if (L < 3) return false
+        for (let i = 0; i < m; i++) {
+          const o = this.obs[i]
+          const t = THREE.MathUtils.clamp(((o.x - this.crashPos.x) * dx + (o.z - this.crashPos.z) * dz) / L2, 0, 1)
+          if (t > 1 - 2 / L) continue
+          if (hyp(this.crashPos.x + dx * t - o.x, this.crashPos.z + dz * t - o.z) < o.cr + 0.8) return true
+        }
+        return false
+      }
+      let moved = false
+      for (let k = 0; k < 10 && m > 0 && blocked(); k++) { this.crashPos.lerp(at, 0.22); moved = true }
+      if (moved) this.crashRel.copy(this.crashPos).sub(at)
+    }
     this.crashPos.y = Math.max(this.crashPos.y, groundH(this.crashPos.x, this.crashPos.z) + 2)
     cam.position.copy(this.crashPos)
     cam.up.set(0, 1, 0)
