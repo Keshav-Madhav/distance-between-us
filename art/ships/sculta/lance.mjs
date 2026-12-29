@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from lance.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalCollar, canopyFrame, pilotSeat, lightKit } from './shiplib.mjs'
+import { petalCollar, canopyFrame, pilotSeat, lightKit, spineVent } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   sheetLoft, capPlate, fillet, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -241,6 +241,9 @@ emit('# ── Under-slung engines (right side, mirrored).')
 }
 // ── Light accents (the user's pick, 2026-12-29; VANGUARD's kit): team-colour rims on the nozzle lips (no tip lenses).
 // (Just behind each exit, the lip's own size: on the collar seam they read 'jagged, flickering, surfaces fighting'.)
+// ── Top-deck spine vent (VANGUARD's; the user's greebles pick, 2026-12-29): won its blind A/B 2-0 ('a believable heat
+// vent', 'it belongs'; from the other angles it can't be seen). VENT=0 builds without it.
+if (process.env.VENT !== '0') spineVent(part, top, { z0: -0.7, drop: 0.006 })
 lightKit(part, { rims: [{ x: 0, y: MY, z: NZ - 0.006, r: 0.405 }, { x: EX, y: EY, z: NZ - 0.006, r: 0.365, mirror: true }] })
 
 // ── Game hooks. Names and values as lance.py. [fix] number@0.45: lance.py's spot put the upright 0.45 m number plane
