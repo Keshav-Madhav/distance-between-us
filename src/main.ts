@@ -92,6 +92,7 @@ import { ReplayBuffer, ReplayCam } from './replay'
 import { PilotWorld, pilotAt, crewWord, holding, momentPilot, Route, type Pilot, type Where } from './pilots'
 import { StyleRun, type StyleEvent } from './style'
 import { WorldEvents, EVENT_WORD } from './events'
+import { pauseSet, skinScreens } from './screens'
 /** '#rrggbb' for a colour, cached (built per frame before: garbage on every HUD tick). */
 const hexOf = new Map<number, string>()
 function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new THREE.Color(c).getHexString(); hexOf.set(c, h) } return h }
@@ -106,6 +107,8 @@ const params = new URLSearchParams(location.search)
   else if (ui === 'classic') document.body.classList.remove('ui-k', 'ui-c')
 }
 const UI_K = document.body.classList.contains('ui-k')
+// (Its pause screen, results and drawers too — src/screens.ts; before the buttons are wired below.)
+if (UI_K) skinScreens()
 /** The sharp title menu (body.ui-k): built just before the first showCourse(). */
 let tmenu: TitleMenu | null = null
 /** The party as the sharp menu last drew it (netSync redraws it on a change). */
@@ -5701,10 +5704,19 @@ sliderVals()
   $('#news-close').onclick = () => { panel.classList.add('hide'); $('#title').classList.remove('newsopen') }
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode === 'title' && !panel.classList.contains('hide')) { panel.classList.add('hide'); $('#title').classList.remove('newsopen'); e.stopPropagation() } }, true)
 }
-$('#p-close').onclick = () => { $('#pause').classList.add('hide'); setTimeout(() => { if ($('#pause').classList.contains('hide')) $('#pause').classList.remove('from-title') }, 320) }
+$('#p-close').onclick = () => {
+  // (The sharp skin's pause screen: its drawer shuts, the pause stays.)
+  if ($('#pause').classList.contains('set-open')) { pauseSet(false); return }
+  $('#pause').classList.add('hide'); setTimeout(() => { if ($('#pause').classList.contains('hide')) $('#pause').classList.remove('from-title') }, 320)
+}
 $('#p-resume').onclick = () => setPaused(false)
 $('#p-restart').onclick = () => { setPaused(false); if (party?.lobby) { if (party.role === 'host') netHostStart(course.def.id); return } if (mode === 'hunt') startHunt(); else if (mode === 'free') { if (IN_SYSTEM) startSystem(); else startFree() } else startRace() }
 $('#p-menu').onclick = () => toTitle()
+// The sharp skin's pause screen (src/screens.ts): SETTINGS opens the settings drawer; REPLAY resumes into the instant replay.
+if (UI_K) {
+  $('#p-settings').onclick = () => pauseSet(true)
+  $('#p-replay').onclick = () => { if (!paused || !replayCan()) return; setPaused(false); instantReplay() }
+}
 $('#pausebtn').onclick = () => { if (mode !== 'title' && !overlay) setPaused(!paused) }
 /** The results' big button: NEXT COURSE where there is one (the user, 2026-12-26), else RACE / HUNT AGAIN, REMATCH. */
 function bigBtn(id: string): void { for (const b of ['#b-next', '#b-again']) $(b).classList.toggle('big', b === id) }
@@ -11719,6 +11731,8 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'KeyT' && !e.repeat && (mode === 'race' || mode === 'free' || mode === 'hunt') && (overlay || !paused) && replayCan()) { instantReplay(); return }
+  // (The sharp skin's pause screen offers REPLAY · T: it resumes into it.)
+  if (UI_K && e.code === 'KeyT' && !e.repeat && paused && !overlay && (mode === 'race' || mode === 'free' || mode === 'hunt') && !$('#pause').classList.contains('hide')) { $('#p-replay').click(); return }
   // (A pilot's dare: Y to race, N to let it go; N in a dash gives it up.)
   if (dare.slot && !paused) { if (e.code === 'KeyY') { dareTake(); return } if (e.code === 'KeyN') { if (dare.slot.pilot) dare.cool.set(dare.slot.pilot.id, performance.now() + 300000); dareOff(); return } }
   if (dash.slot && e.code === 'KeyN' && !paused) { dashEnd(false); return }
@@ -11736,6 +11750,8 @@ addEventListener('keydown', (e) => {
     // (A lost hunt's card stays: Esc left a dead craft under a frozen HUD, and the R / Enter it offered did nothing — the bug hunt.)
     if (overlay && mode === 'hunt') return
     if (overlay) { leaveResults(); overlay = false; spectate = false; player.cooling = false; $('#over').classList.add('hide'); cam.snap(player.heading); if (mode === 'race') { keptFlying = true; pop('R  RACE AGAIN  ·  ESC  PAUSE') } return }
+    // (The sharp skin's settings drawer over the pause screen: Esc shuts it first, then resumes.)
+    if (paused && $('#pause').classList.contains('set-open')) { pauseSet(false); return }
     setPaused(!paused)
   }
   if (mode === 'title') {
@@ -11747,6 +11763,8 @@ addEventListener('keydown', (e) => {
     // ship by dragging. (Not while WHAT'S NEW is open, nor typing a name in the party's box.)
     if (tmenu) {
       if (!$('#news').classList.contains('hide') || e.target instanceof HTMLInputElement) return
+      // (The party's finder drawer: Esc · Close, as the other drawers.)
+      if (e.code === 'Escape' && document.getElementById('pt-drawer')?.classList.contains('on')) { (document.querySelector('#pt-drawer [data-close]') as HTMLElement | null)?.click(); return }
       if (tmenu.key(e.code, e.shiftKey, e)) return
       if (e.code === 'KeyH') (document.querySelector('.tabs button[data-mode=hunt]') as HTMLElement | null)?.click()
       return
