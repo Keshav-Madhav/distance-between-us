@@ -58,7 +58,13 @@ emit('')
 // ── Body: the delta as one lens-section loft (vanguard.py WING).
 const WING = [[5.2, 0, BY - 0.04, 0.12, 0.05, 0.05, 1.8], [4.4, 0, BY - 0.02, 0.62, 0.14, 0.12, 1.9], [2.8, 0, BY, 1.35, 0.26, 0.18, 1.9],
   [0.8, 0, BY, 2.35, 0.32, 0.22, 1.9], [-1.1, 0, BY, 3.05, 0.34, 0.23, 1.9], [-1.5, 0, BY, 3.15, 0.32, 0.22, 1.9], [-2.35, 0, BY, 3.15, 0.26, 0.2, 1.9], [-2.55, 0, BY, 2.4, 0.12, 0.1, 1.8]]
-const FB = hullF(WING, 0.05)
+// SIL=1: the faster silhouette under test (the user, 2026-12-29: 'retry faster silhouette… dont be scared of changing the
+// ship shape drastically'): the nose a metre longer and SR-71 thin, the wing's span moved aft for more sweep and wider
+// tips, the spine stretched to the new nose and flatter. The real lofts, not bolt-ons (the bolt-on mockup was rejected).
+const SIL = process.env.SIL !== '0'   // (won blind A/B 8-0 from eight angles — 'a Concorde-style dart', 'an SR-71 lance' — so it is the default; SIL=0 the old)
+const WING_F = [[6.05, 0, BY - 0.05, 0.04, 0.02, 0.02, 1.8], [5.4, 0, BY - 0.04, 0.22, 0.07, 0.06, 1.8], [4.2, 0, BY - 0.02, 0.6, 0.16, 0.12, 1.9], [2.6, 0, BY, 1.15, 0.24, 0.17, 1.9],
+  [0.6, 0, BY, 2.0, 0.3, 0.21, 1.9], [-1.1, 0, BY, 2.85, 0.33, 0.22, 1.9], [-1.7, 0, BY, 3.3, 0.3, 0.2, 1.9], [-2.35, 0, BY, 3.4, 0.24, 0.18, 1.9], [-2.55, 0, BY, 2.4, 0.12, 0.1, 1.8]]
+const FB = hullF(SIL ? WING_F : WING, 0.05)
 const secB = (z) => { const [cx, cy, rx, ryt, ryb, n] = FB.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 64) }
 const zB = hullRows(FB, secB, 60, TOL)
 const SEG_B = +(process.env.BODY_SEGS || 48)
@@ -69,7 +75,11 @@ part('body', 'paint', symLoft(topFirst(FB, 64), zB, SEG_B, 3.15, 0.34), { smooth
 //    section's bottom is a chord 12° up its flanks (still inside the body), so the samples go to the visible top.
 const SPINE = [[5.0, 0, BY, 0.1, 0.05, 0.05, 2.0], [4.0, 0, BY + 0.04, 0.42, 0.3, 0.12, 2.4], [2.0, 0, BY + 0.08, 0.58, 0.52, 0.14, 2.6],
   [-0.5, 0, BY + 0.08, 0.6, 0.54, 0.14, 2.8], [-2.2, 0, BY + 0.06, 0.52, 0.44, 0.12, 2.6], [-2.85, 0, BY + 0.06, 0.34, 0.28, 0.12, 2.2]]
-const FS = hullF(SPINE, 0.05)
+// (the spine's needle runs 25 cm past the wing's point and is thicker at its root: the two ended near each other and read
+//  'two stacked needles, forked'; from low ahead 'a stick')
+const SPINE_F = [[6.3, 0, BY - 0.03, 0.05, 0.03, 0.03, 2.0], [5.0, 0, BY + 0.02, 0.27, 0.16, 0.1, 2.2], [3.8, 0, BY + 0.05, 0.42, 0.28, 0.12, 2.4], [2.0, 0, BY + 0.07, 0.56, 0.46, 0.14, 2.6],
+  [-0.5, 0, BY + 0.07, 0.58, 0.46, 0.14, 2.8], [-2.2, 0, BY + 0.06, 0.52, 0.4, 0.12, 2.6], [-2.85, 0, BY + 0.06, 0.34, 0.26, 0.12, 2.2]]
+const FS = hullF(SIL ? SPINE_F : SPINE, 0.05)
 const secS = (z) => { const [cx, cy, rx, ryt, ryb, n] = FS.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 32) }
 const zS = hullRows(FS, secS, 50, TOL)
 const SEG_S = +(process.env.SPINE_SEGS || 24)
@@ -118,15 +128,17 @@ const top = monoCubic(zsSp, zsSp.map((z) => { const r = SPINE.find((q) => q[0] =
   const tip = fillet([[-1.445, BY - 0.11], [-1.445, BY + 0.11], [-2.395, BY + 0.11], [-2.395, BY - 0.11]], 0.03)
   emit(`_tip_cap = gun(${plateRound(tip, 0.1, 'x', 3.13, 0.03, 2)})`)
   const slots = [-0.3, -0.1, 0.1, 0.3].map((dz) => `carbon(box(0.04, 0.06, 0.12, at=(3.18, ${f(BY)}, ${f(-1.92 + dz)})))`)
-  partRaw('tip_cap', `_tip_cap${slots.map((s) => ` | cut(${s})`).join('')} | flat()`, { mirror: true, note: '[look] flat shaded, as the Blender box was.' })
+  // (none on the faster wing: its tips are pointed, and the plate made for the old flat tip read 'two floating stubs')
+  if (!SIL) partRaw('tip_cap', `_tip_cap${slots.map((s) => ` | cut(${s})`).join('')} | flat()`, { mirror: true, note: '[look] flat shaded, as the Blender box was.' })
 }
 // ── Wing panels. [fix] vanguard.py set them as flat 12 mm boxes at a straight-line height: the middle sat 3–5 cm inside the
 // wing (only a sliver of the outer edge showed, floating ~2 cm proud). Now each is laid on the wing: an 8 mm plate on
 // the wing's own curve (6 mm proud), same 0.6 x 0.5 size, same centre, same 23° yaw.
 {
-  const FBraw = stationFns(WING)
+  // (on the active wing: with SIL the panels follow its narrower mid-span — at the old spans they hung past the edge)
+  const FBraw = stationFns(SIL ? WING_F : WING), FBold = stationFns(WING)
   const surf = (x, z) => { const [cx, cy, rx, ryt, , n] = FBraw.at(z), u = Math.abs((x - cx) / rx); return cy + ryt * (1 - u ** n) ** (1 / n) }
-  ;[[1.9, 0.6], [2.4, -0.6]].forEach(([x0, z0], i) => {
+  ;[[1.9, 0.6], [2.4, -0.6]].map(([x0, z0]) => [x0 * FBraw.at(z0)[2] / FBold.at(z0)[2], z0]).forEach(([x0, z0], i) => {
     const yaw = -0.4, c = Math.cos(yaw), s = Math.sin(yaw), N = 3, rows = []
     if (PANELS === 'old') { part(`wing_panel_${i + 1}`, 'carbon', `box(0.6, 0.012, 0.5) | rot(0, ${f(yaw * 180 / Math.PI)}, 0) | move(${f(x0)}, ${f(BY + 0.27 - 0.06 * x0)}, ${f(z0)})`, { mirror: true, flat: true }); return }
     // PANELS=dash: only the strip the old box showed (its outer edge, where the wing fell below its top), laid on the wing
