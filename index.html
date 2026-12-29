@@ -431,6 +431,14 @@
   #tp-info { font-size: 10px; letter-spacing: 0.15em; line-height: 1.8; opacity: 0.8; margin-top: 8px; }
   #over .btns, #pause .btns { display: flex; gap: 10px; margin-top: 26px; }
   #pause .btns { margin: 0 0 20px; }
+  /* (Where you stand, on the pause screen — it was only the settings list, even right after a crash: the UI critic.) */
+  #p-status { display: flex; gap: 2px; margin: -6px 0 18px; width: 400px; box-sizing: border-box; }   /* (the button row's width) */
+  #p-status:empty, #pause.from-title #p-status { display: none; }
+  #p-status div { flex: 1 1 0; min-width: 0; padding: 8px 6px; background: rgba(8,5,4,0.62); text-align: center; }
+  #p-status b { display: block; font-size: 18px; font-weight: 600; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #p-status b small { font-size: 12px; font-weight: 600; opacity: 0.75; }
+  #p-status b.bad { color: var(--red); }
+  #p-status span { font-size: 10px; letter-spacing: 0.3em; opacity: 0.7; }
   #p-close { margin-bottom: 20px; display: none; }
   #pause.from-title #p-close { display: block; }
   #pause.from-title #pause-btns, #pause.from-title .go { display: none; }
@@ -1369,6 +1377,7 @@
 </div>
 <div id="pause" class="screen hide">
   <h1 class="paused">PAUSED</h1>
+  <div id="p-status"></div>
   <div class="btns" id="pause-btns"><button id="p-resume" class="big">RESUME</button><button id="p-restart">RESTART</button><button id="p-menu">MENU</button></div>
   <button id="p-close" class="big">✕ CLOSE</button>
   <h2>SETTINGS</h2>

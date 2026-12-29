@@ -5477,6 +5477,13 @@ function setPaused(on: boolean): void {
   $('#pause').classList.remove('from-title')
   // (From the top: it opened wherever the settings drawer was last scrolled to.)
   if (on) { $('#pause').scrollTop = 0; sliderVals() }
+  // Where you stand: place, time, distance to go, hull (a race in progress only).
+  { const st = $('#p-status'), me = race.racers[0]
+    if (on && mode === 'race' && race.state === 'racing' && me && !me.finished) {
+      const c = (v: string, l: string, bad = false) => `<div><b${bad ? ' class="bad"' : ''}>${v}</b><span>${l}</span></div>`
+      st.innerHTML = c(`P${placeOf(me)}<small>/${race.racers.length}</small>`, 'POSITION') + c(fmtLap(race.clock + me.penalty), 'TIME') + c(`${(race.toGo(me) / 1000).toFixed(1)}<small> KM</small>`, 'TO GO')
+        + c(player.crashing || me.waitRepair ? 'WRECKED' : `${Math.round(player.hull)}%`, 'HULL', player.crashing || !!me.waitRepair || player.hull < 35)
+    } else st.innerHTML = '' }
   sound.suspend(on)
   last = performance.now()
 }
