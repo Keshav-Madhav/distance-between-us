@@ -2266,7 +2266,9 @@ const BODY_COLORS = [0xeef1f4, 0x1b1d24, 0x16324a, 0x8a1c22, 0xd9c3a0, 0x1f3a2a,
 const TRIM_COLORS = [0xff5a14, 0xff3fa4, 0x29d3ff, 0x7dff3a, 0xffc21a, 0xa96bff, 0xff3b30, 0xf2f2f2, 0x3dffc5]
 const myPaint: Paint = (() => {
   try { const v = JSON.parse(localStorage.getItem('dbu-paint') || 'null'); if (v && typeof v.body === 'number' && typeof v.trim === 'number') return { body: v.body, trim: v.trim, number: typeof v.number === 'string' && /^\d{2}$/.test(v.number) ? v.number : '07', livery: v.livery ?? 1, finish: v.finish ?? 0, flame: v.flame ?? 0 } } catch { /* fresh */ }
-  return { body: 0xeef1f4, trim: 0xff5a14, number: '07', livery: 1, finish: 0, flame: 0 }
+  // (A new player starts in RACE — the user's livery pick from the ship mockups, 2026-12-29; it won its blind A/Bs 4-0-1
+  //  twice. A saved paint keeps its own.)
+  return { body: 0xeef1f4, trim: 0xff5a14, number: '07', livery: 7, finish: 0, flame: 0 }
 })()
 const PAINTS: Paint[] = [
   myPaint,
