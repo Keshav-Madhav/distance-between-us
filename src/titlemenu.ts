@@ -526,12 +526,15 @@ export class TitleMenu {
    *  the gutters, extra height into the window between the strips. */
   layout(): void {
     const W = innerWidth, H = innerHeight
-    const s = (this.s = Math.min(W / 1600, H / 900))
+    // (Small windows: the row may close up to 1480 wide (every gap still ≥ 14 px) and the window between the strips give up
+    //  height, so a 1366 × 768 laptop reads ~12 px instead of ~11; extra width still goes to the gutters.)
+    const s0 = Math.min(W / 1600, H / 900)
+    const s = (this.s = s0 >= 1 ? s0 : Math.min(W / 1480, H / 820, 1))
     const wl = W / s, hl = H / s
     const t = document.getElementById('title')!.style
     t.setProperty('--ks', String(s)); t.setProperty('--kwl', `${wl}px`); t.setProperty('--khl', `${hl}px`)
     this.el.style.setProperty('--botY', `${hl - 136}px`)
-    this.el.style.setProperty('--ex', `${Math.max(0, wl - 1600)}px`)
+    this.el.style.setProperty('--ex', `${Math.max(-120, wl - 1600)}px`)
     const tr = this.q('.k-wtrack')
     if (tr) { const r = this.rect(tr); this.el.style.setProperty('--wx', `${r.x + r.w / 2}px`) }
     this.place(true)
