@@ -2438,7 +2438,10 @@ float fbNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
   return mix(mix(fbHash(i), fbHash(i + vec2(1.0, 0.0)), f.x), mix(fbHash(i + vec2(0.0, 1.0)), fbHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbBank(vec2 p) { return fbNoise(p) * 0.65 + fbNoise(p * 2.7 + 5.3) * 0.35; }
 vec3 fogBanks(vec3 res, vec3 wpos, vec3 d, float dist) {
-  float base = uFogBank.z - 8.0, top = base + ${FB.h.toFixed(1)};
+  // (Its floor the ground under the camera — or the point's own ground where that lies lower: from over a plateau the
+  //  canyon below, hundreds of metres under the layer's floor, sat 'inside' it at full density and went to flat pale
+  //  sheets cut along the plateau's contour — 'a weird fog ghost world', the user, over RED MESA's canyon at Mach 11.)
+  float base = min(uFogBank.z, wpos.y) - 8.0, top = base + ${FB.h.toFixed(1)};
   float y0 = cameraPosition.y, y1 = wpos.y, tA = 0.0, tB = 1.0, dy = y1 - y0;
   if (y0 > top && y1 > top) return res;
   if (abs(dy) > 1e-3) { float tH = (top - y0) / dy; if (y0 > top) tA = clamp(tH, 0.0, 1.0); else if (y1 > top) tB = clamp(tH, 0.0, 1.0); }
