@@ -62,6 +62,7 @@ const WING = [[5.2, 0, BY - 0.04, 0.12, 0.05, 0.05, 1.8], [4.4, 0, BY - 0.02, 0.
 // ship shape drastically'): the nose a metre longer and SR-71 thin, the wing's span moved aft for more sweep and wider
 // tips, the spine stretched to the new nose and flatter. The real lofts, not bolt-ons (the bolt-on mockup was rejected).
 const SIL = process.env.SIL !== '0'   // (won blind A/B 8-0 from eight angles — 'a Concorde-style dart', 'an SR-71 lance' — so it is the default; SIL=0 the old)
+const SLOT = process.env.SLOT !== '0'   // the slot exhaust (2026-12-29): won the chase view ('round-slot-round, a booster built in'); SLOT=0 the round centre thruster
 const WING_F = [[6.05, 0, BY - 0.05, 0.04, 0.02, 0.02, 1.8], [5.4, 0, BY - 0.04, 0.22, 0.07, 0.06, 1.8], [4.2, 0, BY - 0.02, 0.6, 0.16, 0.12, 1.9], [2.6, 0, BY, 1.15, 0.24, 0.17, 1.9],
   [0.6, 0, BY, 2.0, 0.3, 0.21, 1.9], [-1.1, 0, BY, 2.85, 0.33, 0.22, 1.9], [-1.7, 0, BY, 3.3, 0.3, 0.2, 1.9], [-2.35, 0, BY, 3.4, 0.24, 0.18, 1.9], [-2.55, 0, BY, 2.4, 0.12, 0.1, 1.8]]
 const FB = hullF(SIL ? WING_F : WING, 0.05)
@@ -78,7 +79,7 @@ const SPINE = [[5.0, 0, BY, 0.1, 0.05, 0.05, 2.0], [4.0, 0, BY + 0.04, 0.42, 0.3
 // (the spine's needle runs 25 cm past the wing's point and is thicker at its root: the two ended near each other and read
 //  'two stacked needles, forked'; from low ahead 'a stick')
 const SPINE_F = [[6.3, 0, BY - 0.03, 0.05, 0.03, 0.03, 2.0], [5.0, 0, BY + 0.02, 0.27, 0.16, 0.1, 2.2], [3.8, 0, BY + 0.05, 0.42, 0.28, 0.12, 2.4], [2.0, 0, BY + 0.07, 0.56, 0.46, 0.14, 2.6],
-  [-0.5, 0, BY + 0.07, 0.58, 0.46, 0.14, 2.8], [-2.2, 0, BY + 0.06, 0.52, 0.4, 0.12, 2.6], [-2.85, 0, BY + 0.06, 0.34, 0.26, 0.12, 2.2]]
+  [-0.5, 0, BY + 0.07, 0.58, 0.46, 0.14, 2.8], [-2.2, 0, BY + 0.06, 0.52, 0.4, 0.12, 2.6], SLOT ? [-2.85, 0, BY + 0.06, 0.48, 0.2, 0.12, 3.2] : [-2.85, 0, BY + 0.06, 0.34, 0.26, 0.12, 2.2]]   // (SLOT: the tail flattens and widens into the slot exhaust)
 const FS = hullF(SIL ? SPINE_F : SPINE, 0.05)
 const secS = (z) => { const [cx, cy, rx, ryt, ryb, n] = FS.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 32) }
 const zS = hullRows(FS, secS, 50, TOL)
@@ -273,7 +274,18 @@ part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror
 }
 
 // ── Centre thruster at the spine's tail. [look] thin shells of the Blender lathes.
-{
+// (SLOT, 2026-12-29 — the fleet critic: 'VANGUARD, BULWARK and BRUTE all show big-small-big round nozzles; from behind
+//  VANGUARD is just three cans': the small round centre thruster becomes a wide flat slot between the two cans — a
+//  linear exhaust, its plume a flat slot too.)
+if (SLOT) {
+  const cy = BY + 0.08, se = (z, rx, ry) => `(${f(z)}, [${superellipse(0, cy, rx, ry, ry, 4, 64).map(P2).join(', ')}])`
+  const lof = (rows) => `loft([${rows.join(', ')}], segs=64)`
+  part('tail_nozzle', 'metal', `${lof([se(NZ, 0.44, 0.15), se(-3.0, 0.46, 0.165), se(-2.78, 0.44, 0.15)])} | cut(${lof([se(NZ - 0.05, 0.4, 0.11), se(-2.88, 0.4, 0.11)])})`, { smooth: 40 })
+  part('tail_liner', 'gun', `${lof([se(-2.9, 0.405, 0.115), se(-2.88, 0.405, 0.115)])}`, { smooth: 40 })
+  // (v3: the hot core across the whole bore, 15 cm in from the exit — 37 cm deep and small, the slot read dark inside,
+  //  'a chrome handle', and vanished from low behind)
+  part('tail_hot', 'hot', `${lof([se(NZ + 0.16, 0.402, 0.112), se(NZ + 0.18, 0.402, 0.112)])}`, { smooth: 40 })
+} else {
   const cy = BY + 0.1
   const pl = [[-2.8, 0.24], [-3.0, 0.26], [NZ, 0.24]], inner = shell(pl, 0.0015)   // (1.5 mm: its exit rim shows)
   part('tail_nozzle', 'metal', ringMeridian([...pl, ...inner.reverse()], 28, 0, cy), { smooth: 40 })
@@ -308,7 +320,10 @@ part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror
     // bar and tip lights at the same weight; the strokes on the engine tops gone ('look like cracks').
     const LW = [[0.015, 0], [0, 0.015], [-0.015, 0], [0, -0.015]]
     part('nozzle_light', 'neon', torusRing(0.47, 0.018, NZ + 0.012, 48, 5, EX, EY), { mirror: true, smooth: 60 })
-    part('tail_light', 'neon', torusRing(0.262, 0.015, NZ + 0.03, 32, 5, 0, BY + 0.1), { smooth: 60 })
+    // (the slot's rim v2: 4 cm, not 2 — from low behind it 'drowned in the engine glare')
+    if (SLOT) { const se = (z, rx, ry) => `(${f(z)}, [${superellipse(0, BY + 0.08, rx, ry, ry, 4, 64).map(P2).join(', ')}])`
+      part('tail_light', 'neon', `loft([${se(NZ + 0.004, 0.475, 0.185)}, ${se(NZ + 0.03, 0.475, 0.185)}], segs=64) | cut(loft([${se(NZ - 0.006, 0.435, 0.145)}, ${se(NZ + 0.04, 0.435, 0.145)}], segs=64))`, { smooth: 40 }) }
+    else part('tail_light', 'neon', torusRing(0.262, 0.015, NZ + 0.03, 32, 5, 0, BY + 0.1), { smooth: 60 })
     // (v5: no trailing-edge bar — buried in the wing for most of its run, it showed as 'a decal stub ending in a dot')
     const le = []
     for (let k = 0; k <= 80; k++) { const z = 5.12 - (5.12 + 2.25) * k / 80, [cx, cy, rx] = FB.at(z); le.push([cx + rx + 0.008, cy, z]) }   // (v4: to the nose tip)
@@ -331,7 +346,7 @@ part('hot', 'hot', revolve([[-2.84, 0.25], [-2.86, 0.25]], 16, EX, EY), { mirror
 // Now on the outer can's outer side, behind the trim band and above the nacelle's flank: 95–98% of the digits show from
 // the side and the 3/4 views. The plane is 3 mm clear of the can's widest point (a flat decal on a 0.56 m can: its digits
 // stand 0.7 cm off at their foot, 5 cm at their top); the tail of the '7' runs 7 cm past the can's end over the nozzle.
-const hooks = [['nozzle_0', [-EX, EY, NZ]], ['nozzle_1@0.45', [0, BY + 0.1, NZ]], ['nozzle_2', [EX, EY, NZ]], ['wingtip', [3.18, BY, -1.9]], ['number@0.55', [1.543, 0.99, -2.65]]]
+const hooks = [['nozzle_0', [-EX, EY, NZ]], ...(SLOT ? [['nozzle_1@0.25', [0, BY + 0.08, NZ]], ['sqjet_1@3.4', [0, BY + 0.08, NZ]]] : [['nozzle_1@0.45', [0, BY + 0.1, NZ]]]), ['nozzle_2', [EX, EY, NZ]], ['wingtip', [3.18, BY, -1.9]], ['number@0.55', [1.543, 0.99, -2.65]]]
 emit('# Game hooks (empty nodes, added after export by hooks.mjs from vanguard-hooks.json):')
 for (const [n, p] of hooks) emit(`#   ${n.padEnd(14)} ${P3(p)}`)
 
