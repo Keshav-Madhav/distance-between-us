@@ -57,7 +57,7 @@ const FLAME_LIGHT: [number, number, number][] = [[1, 0.393, 0.129], [0.3, 0.6, 1
 /** …and where its bands fall (radius 0…1): white→middle, middle→edge colour, edge→dark rim. Amber's glow lives in the middle
  *  40%, its outer 60% falling to near-dark ('flood-lit edge to edge, a flat yellow plate'); blue's wider spread is the one
  *  the HALO critic called 'yes — the best this craft has looked'. */
-const ION_STOPS: [number, number, number, number, number, number][] = [[0.05, 0.22, 0.16, 0.42, 0.36, 0.62], [0.07, 0.3, 0.24, 0.58, 0.52, 0.84], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1]]
+const ION_STOPS: [number, number, number, number, number, number][] = [[0.05, 0.3, 0.25, 0.62, 0.62, 0.98], [0.07, 0.34, 0.3, 0.68, 0.66, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1]]   // (pass 2: amber and blue glow out to the rim — the ion grid in front breaks it into lit holes; without it, a wide glow read 'a flat yellow plate')
 const ION_RAMP: [number, number, number, number, number, number][] = [[1, 0, 0.1, 0.85, 1.5, 1], [1.1, 1, 0.18, 0.6, 1.7, 0.55], [1, 0.6, 0.25, 0.7, 1.5, 0.7], [1, 0.6, 0.25, 0.7, 1.5, 0.7], [0.8, 0, 0.3, 0.85, 1.5, 0.6]]   // (+ the white centre's gain, + the spike's: in the ramp, blue's spike 'blew out into a white blob at the exit')   // (+ the middle's gain: blue's bright middle tone-mapped to 'pastel, one value rim to centre')   // (blue v2: amber's structure, white → saturated blue → dark rim; a lit rim + pale middle stayed 'an eyeball')
 const HOT_COLS: [number, number, number][] = [[1.5, 0.42, 0.1], [0.3, 0.7, 1.8], [0.4, 1.5, 0.4], [1.2, 0.35, 1.6], [1.6, 1.6, 1.7]]
 
@@ -223,6 +223,7 @@ function carbonPatch(m: THREE.Material): void {
  *  edges', 'a fried egg', 'a bullseye'). uIonG: the core's centre (x, y) and half-axes in ship space (halo.mjs CORE·RX,
  *  CORE·RY). */
 const _ionE = new THREE.Color()
+const _navy = new THREE.Color(0x18223a)
 type IonU = { uIonA: { value: THREE.Color }; uIonB: { value: THREE.Color }; uIonC: { value: THREE.Color }; uIonG: { value: THREE.Vector4 }; uIonRim: { value: number }; uIonS: { value: THREE.Vector4 }; uIonS2: { value: THREE.Vector2 }; uIonSpk: { value: THREE.Vector2 } }
 function ionPatch(m: THREE.MeshBasicMaterial, u: IonU): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
@@ -600,10 +601,10 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
       attribute vec2 aCenter;
       attribute float aR;
       attribute float aDz;
-      attribute vec2 aSoft;
+      attribute vec4 aSoft;
       uniform float uLen, uWid, uNz;
       uniform vec2 uLag;
-      varying vec2 vSoft;
+      varying vec4 vSoft;
       varying vec2 vUv;
       varying vec3 vN;
       varying vec3 vV;
@@ -638,7 +639,7 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
       varying vec3 vN;
       varying vec3 vV;
       varying vec3 vAx;
-      varying vec2 vSoft;
+      varying vec4 vSoft;
       void main() {
         float t = vUv.y;
         // How squarely the tube's side faces you — and, looked at from behind (or ahead), down its length: a gas is
@@ -677,13 +678,17 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
           // (Its own colour, saturated: the core carries the white.)
           // (Bright enough that its bloom still lays the warm glow round and behind the ship the user liked — at 0.6 the
           //  race start's orange pool was gone.)
-          vec3 c = mix(uEdge, uCore, clamp(0.1 + (1.0 - t) * 0.3 * body, 0.0, 1.0)) * br * body * 1.0;
+          vec3 c = mix(uEdge, uCore, clamp(0.1 + (1.0 - t) * 0.3 * body, 0.0, 1.0) * (1.0 - vSoft.w)) * br * body * 1.0;
         #endif
         // A tint: a rival's colour, or the drift charge's, brighter at the core.
         c = mix(c, uTint * br * body * 1.1, uTintA);
         // (Per nozzle: a fade-in over its first vSoft.x metres and a gain — HALO's wide ion sheath, a glow round the spike, not
         //  a hard-edged white tube out of the exit.)
         c *= (vSoft.x > 0.0 ? smoothstep(0.0, vSoft.x, t * uLen) : 1.0) * vSoft.y;
+        // (…and pulse rings travelling back along it, 1.6 m apart at 5 m/s — about 3 a second past any point, soft, gone
+        //  toward the tip: HALO's ion beat, the critic's 'pulse rings, subtle, not strobing'. vSoft.w: its colour pulled
+        //  toward the flame's deep edge colour — a coloured sheath round the white core.)
+        if (vSoft.z > 0.0) { float q = fract((t * uLen - uTime * 5.0) / 1.6) - 0.5; c *= 1.0 + vSoft.z * exp(-q * q * 60.0) * smoothstep(0.0, 0.06, t) * (1.0 - t); }
         // (Faded out within a few metres of the camera: a low view behind a long plume looked along its shell — flat
         //  see-through sheets across the frame, the critic.)
         // (Dimmed by an event's fog like light through it: a rival kilometres off in a storm or the ash had its hull fogged
@@ -694,9 +699,10 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
 }
 
 /** Unit tubes (radius 1, 12 rings along the length, uv.y 0 at the nozzle → 1 at the tip), one per nozzle: shaped and
- *  stretched in the vertex shader. dz: each plume's start ahead of nz; soft: its fade-in (metres) and gain; a nozzle whose
+ *  stretched in the vertex shader. dz: each plume's start ahead of nz; soft: its fade-in (metres), gain, pulse rings and
+ *  pull toward the edge colour; a nozzle whose
  *  scale is 0 gets no tube. */
-function flameGeometry(radius: number, nozzles: [number, number][], nz: number, scale?: number[], square?: number[], dz?: number[], soft?: [number, number][]): THREE.BufferGeometry {
+function flameGeometry(radius: number, nozzles: [number, number][], nz: number, scale?: number[], square?: number[], dz?: number[], soft?: [number, number, number, number][]): THREE.BufferGeometry {
   const list: THREE.BufferGeometry[] = []
   for (const [i, [x, y]] of nozzles.entries()) {
     if (scale?.[i] === 0) continue
@@ -707,7 +713,7 @@ function flameGeometry(radius: number, nozzles: [number, number][], nz: number, 
     const n = pos.count
     const c = new Float32Array(n * 2), r = new Float32Array(n)
     g.setAttribute('aDz', new THREE.BufferAttribute(new Float32Array(n).fill(dz?.[i] ?? 0), 1))
-    { const [fi, gn] = soft?.[i] ?? [0, 1], a = new Float32Array(n * 2); for (let k = 0; k < n; k++) { a[k * 2] = fi; a[k * 2 + 1] = gn } g.setAttribute('aSoft', new THREE.BufferAttribute(a, 2)) }
+    { const sv = soft?.[i] ?? [0, 1, 0, 0], a = new Float32Array(n * 4); for (let k = 0; k < n; k++) a.set(sv, k * 4); g.setAttribute('aSoft', new THREE.BufferAttribute(a, 4)) }
     for (let k = 0; k < n; k++) {
       uv.setY(k, 1 - uv.getY(k))
       // (A squared plume from a square-cornered exhaust: the circle remapped to a squircle, n = 4 — a round flame out of
@@ -801,6 +807,9 @@ export class Craft {
     // 'bare': the hull paint without the livery pattern (the paint's own colour and finish, panel seams, wear) — for parts
     // a position-painted stripe would cross like ribbon (HALO's ring: 'the crosswise ring stripes read as gift ribbon').
     mats.bare = (mats.paint as THREE.MeshPhysicalMaterial).clone()
+    // 'belly': HALO's underside and leading edges — the body colour darkened toward navy (setPaint), its finish, no livery:
+    // the light breaks at the chine (the HALO critic, pass 2: 'a thin ink line, the same light above and below').
+    mats.belly = (mats.paint as THREE.MeshPhysicalMaterial).clone()
     for (const m of Object.values(mats)) patchStandard(m as THREE.MeshStandardMaterial)
     liveryPatch(mats.paint as THREE.MeshPhysicalMaterial, this.livU)
     for (const m of Object.values(mats)) damagePatch(m, this.dmgU)
@@ -808,7 +817,8 @@ export class Craft {
     carbonPatch(mats.carbon)
     panelPatch(mats.paint)
     panelPatch(mats.bare)
-    this.charMats = [mats.paint, mats.bare, mats.trim, mats.metal, mats.steel].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
+    panelPatch(mats.belly)
+    this.charMats = [mats.paint, mats.bare, mats.belly, mats.trim, mats.metal, mats.steel].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
     mats.hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.42, 0.1) })
@@ -896,7 +906,7 @@ export class Craft {
     pm.roughness = F.r; pm.metalness = F.mt; pm.clearcoat = F.cc; pm.clearcoatRoughness = F.ccr; pm.envMapIntensity = F.env
     pm.iridescence = F.ir; pm.iridescenceIOR = 1.6; pm.iridescenceThicknessRange = [200, 600]
     if (irChanged) pm.needsUpdate = true
-    { const bm = m.bare as THREE.MeshPhysicalMaterial | undefined
+    for (const bm of [m.bare, m.belly] as (THREE.MeshPhysicalMaterial | undefined)[]) {
       if (bm) { bm.roughness = F.r; bm.metalness = F.mt; bm.clearcoat = F.cc; bm.clearcoatRoughness = F.ccr; bm.envMapIntensity = F.env; bm.iridescence = F.ir; bm.iridescenceIOR = 1.6; bm.iridescenceThicknessRange = [200, 600]; if (irChanged) bm.needsUpdate = true } }
     // Exhaust.
     const fl = FLAME_COLS[p.flame ?? 0] ?? FLAME_COLS[0]
@@ -915,6 +925,10 @@ export class Craft {
     this.engCol.setRGB(...(FLAME_LIGHT[p.flame ?? 0] ?? FLAME_LIGHT[0]))
     ;(m.paint as THREE.MeshStandardMaterial).color.set(p.body)
     ;(m.bare as THREE.MeshStandardMaterial | undefined)?.color.set(p.body)
+    // (The belly darker and duller than the paint's finish: glossy, it mirrored the sky and read light grey — the light has
+    //  to break at the chine.)
+    { const b = m.belly as THREE.MeshPhysicalMaterial | undefined
+      if (b) { b.color.set(p.body).multiplyScalar(0.12).lerp(_navy, 0.7); b.roughness = Math.max(F.r, 0.5); b.metalness = Math.min(F.mt, 0.25); b.clearcoat = F.cc * 0.3; b.envMapIntensity = F.env * 0.4 } }
     ;(m.trim as THREE.MeshStandardMaterial).color.set(p.trim)
     ;(m.trim as THREE.MeshStandardMaterial).emissive.set(p.trim)
     ;(m.neon as THREE.MeshBasicMaterial).color.set(p.trim).multiplyScalar(3.2)
@@ -1090,7 +1104,7 @@ export class Craft {
           patchStandard(c as THREE.MeshStandardMaterial)
           if (k === 'paint') liveryPatch(c as THREE.MeshPhysicalMaterial, this.livU)
           damagePatch(c, this.burntU)
-          if (k === 'paint' || k === 'bare' || k === 'trim' || k === 'metal' || k === 'steel') (c as THREE.MeshStandardMaterial).color.lerp(_soot, 0.85)
+          if (k === 'paint' || k === 'bare' || k === 'belly' || k === 'trim' || k === 'metal' || k === 'steel') (c as THREE.MeshStandardMaterial).color.lerp(_soot, 0.85)
         }
         set[k] = c
       }

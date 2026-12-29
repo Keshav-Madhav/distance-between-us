@@ -23,8 +23,9 @@ export interface ShipSpec {
   nozzleDz?: number[]
   /** Per nozzle: the hot core's flame size, when it differs from nozzleR (0 = a sheath with no core — HALO's). */
   nozzleCoreR?: number[]
-  /** Per nozzle: [its plume's fade-in from the nozzle (metres; 0 = none), its brightness × this]. */
-  nozzleSoft?: [number, number][]
+  /** Per nozzle: [its plume's fade-in from the nozzle (metres; 0 = none), its brightness × this, travelling pulse rings'
+   *  strength (0 = none), its sheath's colour pulled toward the flame's edge colour (0 … 1)]. */
+  nozzleSoft?: [number, number, number, number][]
   wingtip: [number, number, number]
   /** Where the racing numbers sit (right side; mirrored). */
   number: { pos: [number, number, number]; rotY: number; tilt: number; size: number }
