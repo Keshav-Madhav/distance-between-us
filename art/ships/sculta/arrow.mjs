@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from arrow.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalRing, petalCollar, lightKit, spineVent } from './shiplib.mjs'
+import { petalRing, petalCollar, lightKit } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   sheetLoft, capPlate, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -255,8 +255,6 @@ const eggLoft = (st, around, segs, sx, sy, hidden = () => false) => { const F = 
 }
 // ── Light accents (the user's pick, 2026-12-29; VANGUARD's kit): team-colour rims on the nozzle lips (no tip lenses).
 // (The main rims just behind the collar's end, its own size: on the collar seam they read 'jagged, flickering'.)
-// ── Top-deck spine vent (VANGUARD's; the user's greebles pick, 2026-12-29). VENT=1 while on test.
-if (process.env.VENT === '1') spineVent(part, top, { z0: -0.15, drop: 0.02 })
 lightKit(part, { rims: [{ x: EX, y: EY, z: -3.965, r: 0.552, mirror: true }, { x: 0, y: 0.84, z: -4.19, r: 0.245 }] })
 
 // ── Game hooks (empties; added by hooks.mjs). Same names and positions as arrow.py (its race number already shows in
