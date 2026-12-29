@@ -13,6 +13,7 @@ def gun(p) = p | mat("gun", color=(0.51688, 0.5371, 0.56573), metallic=0.8, roug
 def brass(p) = p | mat("brass", color=(0.86504, 0.75478, 0.51688), metallic=0.9, roughness=0.3, double_sided=true)
 def glow(p) = p | mat("glow", color=(0.66519, 0.93092, 1), metallic=0, roughness=0.3, emissive=(0.66519, 0.93092, 1), emissive_strength=3, double_sided=true)
 def hot(p) = p | mat("hot", color=(1, 0.76738, 0.48453), metallic=0, roughness=0.3, emissive=(1, 0.76738, 0.48453), emissive_strength=3, double_sided=true)
+def neon(p) = p | mat("neon", color=(0.97769, 0.67998, 0.34919), metallic=0, roughness=0.3, emissive=(0.97769, 0.67998, 0.34919), emissive_strength=3, double_sided=true)
 def helmet(p) = p | mat("helmet", color=(0.98221, 0.98221, 0.97769), metallic=0.1, roughness=0.25, double_sided=true)
 
 _frim = trim(loft([
@@ -664,6 +665,15 @@ post_mount = gun(
 bumper_glow = glow(
   box(1.8, 0.012, 0.06) | move(0, 0.09, 4.95)
   | rot(90, 0, 0)) | flat()
+
+rim_light_1 = neon(
+  revolve([(0.573, -2.438), (0.56056, -2.42088), (0.54044, -2.42742), (0.54044, -2.44858), (0.56056, -2.45512), (0.573, -2.438)], segs=48) | move(2.05, 1.1, 0)
+  | mirror(x)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
+
+rim_light_2 = neon(
+  revolve([(0.338, -2.44), (0.32556, -2.42288), (0.30544, -2.42942), (0.30544, -2.45058), (0.32556, -2.45712), (0.338, -2.44)], segs=48) | move(0, 0.94, 0)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
 # Game hooks (empty nodes, added after export by hooks.mjs from brute-hooks.json):
 #   nozzle_0       (-2.05, 1.1, -2.45)

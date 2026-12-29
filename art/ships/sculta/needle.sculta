@@ -14,6 +14,7 @@ def brass(p) = p | mat("brass", color=(0.86504, 0.75478, 0.51688), metallic=0.9,
 def helmet(p) = p | mat("helmet", color=(0.98221, 0.98221, 0.97769), metallic=0.1, roughness=0.25, double_sided=true)
 def glow(p) = p | mat("glow", color=(0.66519, 0.93092, 1), metallic=0, roughness=0.3, emissive=(0.66519, 0.93092, 1), emissive_strength=3, double_sided=true)
 def hot(p) = p | mat("hot", color=(1, 0.76738, 0.48453), metallic=0, roughness=0.3, emissive=(1, 0.76738, 0.48453), emissive_strength=3, double_sided=true)
+def neon(p) = p | mat("neon", color=(0.97769, 0.67998, 0.34919), metallic=0, roughness=0.3, emissive=(0.97769, 0.67998, 0.34919), emissive_strength=3, double_sided=true)
 
 # ── Body: exact (every point of the 12-sided section kept: a thin sheet; Sculta lofts would resample the
 #    section and shave its soft corners by up to 2.6 cm, which let engine stage 1 show through the hull).
@@ -851,6 +852,15 @@ fin = _fin | mirror(x) | rot(90, 0, 0) | smooth(angle=40)
 fin_tip = _fin_tip | mirror(x) | rot(90, 0, 0) | smooth(angle=40)
 
 fin_root = _fin_root | mirror(x) | rot(90, 0, 0) | smooth(angle=70, weighted=false)
+
+rim_light_1 = neon(
+  revolve([(0.643, -4.11), (0.63056, -4.09288), (0.61044, -4.09942), (0.61044, -4.12058), (0.63056, -4.12712), (0.643, -4.11)], segs=48) | move(0, 0.83, 0)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
+
+rim_light_2 = neon(
+  revolve([(0.268, -4.19), (0.25556, -4.17288), (0.23544, -4.17942), (0.23544, -4.20058), (0.25556, -4.20712), (0.268, -4.19)], segs=48) | move(1.7, 0.62, 0)
+  | mirror(x)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
 # Game hooks (empty nodes, added after export by hooks.mjs from hooks.json):
 #   nozzle_0@0.6   (-1.7, 0.62, -4.2)

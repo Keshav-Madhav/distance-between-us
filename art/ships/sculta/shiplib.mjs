@@ -308,3 +308,12 @@ export function pilotSeat(part, { x, y, z, r, top, mat = 'gun' }) {
   const hy0 = top(z - r * 1.3) - 0.03, hy1 = y + 0.06
   part('headrest', mat, `box(${f(r * 1.5)}, ${f(hy1 - hy0)}, 0.07) | move(${f(x)}, ${f((hy0 + hy1) / 2)}, ${f(z - r * 1.3)})`, { smooth: 30 })
 }
+
+/** Light kit (VANGUARD's, four blind rounds, 5-0 twice): team-colour 'neon' — thin unbroken rims seated on nozzle lips
+ *  and nav lenses at the wingtips. rims: [{ x, y, z, r, mirror }]; tip: [x, y, z] (right side, mirrored). */
+// (No tip lenses by default: on every ship they read 'flat orange lollipops', floating or clipping — the rollout critics.
+//  Rims 18 mm: at 12 they were '1px, aliased' and invisible on two ships.)
+export function lightKit(part, { rims = [], tip = null, w = 0.018 }) {
+  rims.forEach((m, i) => part(`rim_light_${i + 1}`, 'neon', torusRing(m.r, w, m.z, 48, 5, m.x, m.y), { mirror: !!m.mirror, smooth: 60 }))
+  if (tip) part('tip_light', 'neon', `sphere(0.085, segs=14) | scale(0.8, 0.8, 1.7) | move(${f(tip[0])}, ${f(tip[1])}, ${f(tip[2])})`, { mirror: true, smooth: 60 })
+}
