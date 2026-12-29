@@ -75,7 +75,7 @@ const PRIM_VERT = /* glsl */ `
     vec2 lo, hi;
     if (type < 0.5) { lo = min(a, b) - ext; hi = max(a, b) + ext; }
     else if (type < 1.5) { lo = a - b - ext; hi = a + b + ext; }
-    else { lo = a - 16.0 - ext; hi = a + 16.0 + ext; }
+    else { lo = a - 22.0 - ext; hi = a + 22.0 + ext; }   // (the arrow's reach, 1.4×)
     vec2 p = mix(lo, hi, position.xy * 0.5 + 0.5);
     vPx = p; vAB = vec4(a, b); vS = iS; vF = iF; vK = iK; vG = iG;
     gl_Position = clipOf(p);
@@ -86,7 +86,7 @@ const PRIM_FRAG = /* glsl */ `
   float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0); return length(pa - ba * h); }
   // The arrow the canvas drew: (0, 15) (9, −10) (0, −5) (−9, −10). (Signed distance to a polygon: iq.)
   float sdArrow(vec2 p) {
-    vec2 v[4]; v[0] = vec2(0.0, 15.0); v[1] = vec2(9.0, -10.0); v[2] = vec2(0.0, -5.0); v[3] = vec2(-9.0, -10.0);
+    vec2 v[4]; v[0] = vec2(0.0, 21.0); v[1] = vec2(12.6, -14.0); v[2] = vec2(0.0, -7.0); v[3] = vec2(-12.6, -14.0);   // (1.4× the canvas's)
     float d = dot(p - v[0], p - v[0]); float s = 1.0;
     for (int i = 0; i < 4; i++) {
       int j = i == 0 ? 3 : i - 1;

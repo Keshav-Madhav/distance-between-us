@@ -4751,6 +4751,8 @@ function updateTips(dt: number): void {
   // (None in a race's last ~6 km: CLOUD FOREST's second jump lands there, and its "In the air…" tip sat over FINAL GATE and
   //  the finish — the art critic, round 3.)
   if (mode === 'race' && race.toGo(me) < 6000) { tips.hide(); return }
+  // (Nor while you're wrecked: a steering tip sat over the wreck and its REPAIR prompt — the UI critic, 2026-12-29.)
+  if (player.crashing || me.waitRepair) { tips.hide(); return }
   const lapI = (course.finishI - course.startI) / (course.def.laps ?? 1)
   c.mode = mode; c.course = course.def.id; c.t = runTime
   c.km = mode === 'race' ? (((me.idx - course.startI) % lapI) * 40) / 1000 : 0
@@ -11513,7 +11515,8 @@ function drawMini(): void {
     if (!r.ai || r.p.dead) continue
     m.capsule(r.p.pos.x, r.p.pos.z, r.p.pos.x, r.p.pos.z, 7, racerRGBA(r.color), true, 2.5, MC.ring)
   }
-  m.arrow(player.pos.x, player.pos.z, Math.PI - (player.heading - mapView.ang), MC.me, 2.5, MC.white, 14, MC.me)
+  // (White, outlined dark: the orange arrow on orange sand vanished — the UI critic, 2026-12-29; drawn 1.4× in the shader.)
+  m.arrow(player.pos.x, player.pos.z, Math.PI - (player.heading - mapView.ang), MC.white, 3, MC.ring, 14, MC.me)
   const sy = MH - 24, sx0 = 24, sx1 = MW - 24
   const span = course.finishI - course.startI
   const xAt = (i: number) => sx0 + ((Math.max(course.startI, Math.min(course.finishI, i)) - course.startI) / span) * (sx1 - sx0)

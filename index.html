@@ -135,6 +135,8 @@
   #drift b { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,0.6); }
   #hull { position: absolute; left: 4vw; bottom: 5.5vh; width: 220px; }
   #hull .lab, #score .lab { font-size: 11px; letter-spacing: 0.4em; opacity: 0.7; }
+  /* (Dark backing on the small labels: on the salt flat km/h, GRIP and HULL vanished — the UI critic.) */
+  #mach .lab, #mach .kms, #grip span, #hull .lab { text-shadow: 0 1px 3px rgba(0,0,0,0.8), 0 0 10px rgba(0,0,0,0.55); opacity: 0.92; }
   #hull .track { height: 8px; background: rgba(255,255,255,0.12); margin-top: 6px; transform: skewX(-20deg); }
   #hull .fill { height: 100%; width: 100%; background: var(--ice); box-shadow: 0 0 10px var(--ice); transition: width 0.15s, background 0.2s; }
   #hull.low .fill { background: var(--red); box-shadow: 0 0 12px var(--red); }
@@ -1213,6 +1215,9 @@
   /* (Fixed cell widths: the digits drew proportional, and the strip drifted sideways as TO GO counted down.) */
   #race > div:nth-child(1) { min-width: 108px; } #race > div:nth-child(2) { min-width: 160px; } #race > div:nth-child(3) { min-width: 172px; }
   #count.go { color: var(--hot); }
+  /* (The digits: big, orange, outlined dark — white 120 px over a white horizon, smaller than the 0.00 below, they read
+     weak — the UI critic, 2026-12-29. The words keep their plate.) */
+  #count:not(.word) { font-size: 200px; color: var(--hot); -webkit-text-stroke: 2.5px rgba(12,7,4,0.72); paint-order: stroke fill; text-shadow: 0 4px 16px rgba(0,0,0,0.5), 0 0 40px rgba(255,120,40,0.6); }   /* (the outline softer: at 4 px 'a bit sticker-cheap') */
   #count.word { font-size: 30px; letter-spacing: 0.32em; text-indent: 0.32em; white-space: nowrap; }
   #count.word small { display: table; margin: 12px auto 0; padding: 5px 14px; font-size: 13px; letter-spacing: 0.3em; text-indent: 0.3em; color: #f4ece4; background: rgba(8,5,4,0.62); text-shadow: none; } /* (a plate: thin white on the horizon ran into the mesas — round 3) */
   #arrow[data-k=crystal] { border-bottom-color: #ffd24a; }
