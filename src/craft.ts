@@ -686,7 +686,7 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
 
 /** Unit tubes (radius 1, 12 rings along the length, uv.y 0 at the nozzle → 1 at the tip), one per nozzle: shaped and
  *  stretched in the vertex shader. */
-function flameGeometry(radius: number, nozzles: [number, number][], nz: number, scale?: number[]): THREE.BufferGeometry {
+function flameGeometry(radius: number, nozzles: [number, number][], nz: number, scale?: number[], square?: boolean[]): THREE.BufferGeometry {
   const list: THREE.BufferGeometry[] = []
   for (const [i, [x, y]] of nozzles.entries()) {
     const g = new THREE.CylinderGeometry(1, 1, 1, 18, 12, true)
@@ -697,6 +697,9 @@ function flameGeometry(radius: number, nozzles: [number, number][], nz: number, 
     const c = new Float32Array(n * 2), r = new Float32Array(n)
     for (let k = 0; k < n; k++) {
       uv.setY(k, 1 - uv.getY(k))
+      // (A squared plume from a square-cornered exhaust: the circle remapped to a squircle, n = 4 — a round flame out of
+      //  BRUTE's square throats read as 'a placeholder', the critic.)
+      if (square?.[i]) { const px = pos.getX(k), py = pos.getY(k); pos.setXY(k, Math.sign(px) * Math.sqrt(Math.abs(px)), Math.sign(py) * Math.sqrt(Math.abs(py))) }
       // (x, y: the unit circle; the vertex shader puts z along the plume itself.)
       c[k * 2] = x; c[k * 2 + 1] = y; r[k] = radius * (scale?.[i] ?? 1)
     }
@@ -950,7 +953,7 @@ export class Craft {
     // Flames: two draws for all three nozzles.
     // (The sheath 0.40 — at 0.48 the long plume filled a third of a close view; the core 0.26.)
     for (const [r, m] of [[0.4, this.flameMat], [0.26, this.innerMat]] as const) {
-      const f = new THREE.Mesh(flameGeometry(r, spec.nozzles, spec.nozzleZ, spec.nozzleR), m)
+      const f = new THREE.Mesh(flameGeometry(r, spec.nozzles, spec.nozzleZ, spec.nozzleR, spec.nozzleSq), m)
       m.uniforms.uNz.value = spec.nozzleZ
       f.frustumCulled = false
       f.renderOrder = 5

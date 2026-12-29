@@ -117,6 +117,11 @@ emit('')
 }
 
 // ── Rear modules: boxy, taller, a lift fan on top, the exhaust at the back.
+// (SQ, 2026-12-29 — the fleet critic: 'VANGUARD, BULWARK and BRUTE all show big-small-big round nozzles; the rear is all
+//  the player sees': BRUTE's boxy modules end in square-cornered exhausts — squircle nozzle, liner, rings, band and rim.)
+const SQ = process.env.SQ !== '0'   // (won blind 2-0-1: 'heavy industrial hardware, a rear view no other racer has'; SQ=0 the round ones)
+const sqr = (z, h, n = 4) => [z, arcRes(squircle(RX, RY, h, h, h, n), SEG_R)]
+const sqRing = (z0, z1, ho, hi) => `${loftOf([sqr(z0, ho), sqr(z1, ho)], SEG_R)} | cut(${loftOf([sqr(z0 - 0.01, hi), sqr(z1 + 0.01, hi)], SEG_R)})`
 const LT = RY + RH, LZ = (R0 + R1) / 2 - 0.15, CH = 0.2
 { // Housing, rim and nozzle are one solid; the nozzle's dark liner and the lift fan's well are cut into it.
   // [fix] brute.py left the housing open at its front (the bay side: one looked into the hollow module round the core)
@@ -134,20 +139,31 @@ const LT = RY + RH, LZ = (R0 + R1) / 2 - 0.15, CH = 0.2
   emit(`_rfront = paint(${loftOf(zA.map(at(HR)), SEG_R)})`)
   emit(`_rrim = trim(${loftOf([[R0 - 0.45 - step, sec(HR)(R0 - 0.45 - step)], ...[R0 - 0.45, R0 - 0.12].map(at(RR)), [R0 - 0.119, sec(HR)(R0 - 0.119)]], SEG_R)})`)
   emit(`_rback = paint(${loftOf(zC.map(at(HR)), SEG_R)})`)
-  emit(`_nozzle = metal(${solidRev([[R1 + 0.08, 0.605], [R1 - 0.1, 0.64], [NZ + 0.12, 0.62], [NZ, 0.56], [NZ + 0.05, 0.51]], 36, RX, RY)})`)
   const k = (0.46 - 0.5) / ((R1 - 0.1) - (NZ + 0.05))   // liner wall slope, through brute.py's (NZ + 0.05, 0.5) and (R1 − 0.1, 0.46)
-  emit(`_liner = carbon(${solidRev([[NZ - 0.1, 0.5 - k * 0.15], [R1 - 0.1, 0.46], [R1 + 0.05, 0.415]], 36, RX, RY)})`)
+  if (SQ) {
+    emit(`_nozzle = metal(${loftOf([sqr(NZ, 0.56), sqr(NZ + 0.12, 0.62), sqr(R1 - 0.1, 0.64), sqr(R1 + 0.08, 0.605)], SEG_R)})`)
+    emit(`_liner = carbon(${loftOf([sqr(NZ - 0.1, 0.5 - k * 0.15), sqr(R1 - 0.1, 0.46), sqr(R1 + 0.05, 0.415)], SEG_R)})`)
+  } else {
+    emit(`_nozzle = metal(${solidRev([[R1 + 0.08, 0.605], [R1 - 0.1, 0.64], [NZ + 0.12, 0.62], [NZ, 0.56], [NZ + 0.05, 0.51]], 36, RX, RY)})`)
+    emit(`_liner = carbon(${solidRev([[NZ - 0.1, 0.5 - k * 0.15], [R1 - 0.1, 0.46], [R1 + 0.05, 0.415]], 36, RX, RY)})`)
+  }
   emit(`_well = carbon(${vert(`${solidRev([[-0.1, 0.64], [0.3, 0.64]], 36, 0, 0)} | rot(0, 0, 5)`, RX, LT, LZ)})`)   // (turned half a step: no vertex on the housing's top centre line)
   partRaw('rear_house', '_rfront | add(_rrim) | add(_rback) | add(_nozzle) | cut(_liner) | cut(_well)', { mirror: true, smooth: 50, note: `Rear housing ${zA.length + zC.length + 4} rows × ${SEG_R} (Blender 21 × 32 + rim 4), rim and nozzle in one solid; liner and lift-fan well cut in.` })
   // [fix] turbine rings: tori floating 1.4 cm and 2.6 cm inside the liner; now 3-sided rings on its wall (same inner edge).
   const wall = (z) => (z <= R1 - 0.1 ? 0.5 + k * (z - (NZ + 0.05)) : 0.46 + (0.415 - 0.46) * (z - (R1 - 0.1)) / 0.15)
+  if (SQ) {
+    ;[[NZ + 0.3, 0.41], [NZ + 0.48, 0.35]].forEach(([z, rA], i) => part(`turbine_${i + 1}`, 'gun', sqRing(z - 0.03, z + 0.03, wall(z) + 0.01, rA), { mirror: true, smooth: 40 }))
+    part('hot', 'hot', loftOf([sqr(R1 + 0.035, 0.425), sqr(R1 + 0.06, 0.425)], SEG_R), { mirror: true, smooth: 40 })
+  } else {
   ;[[NZ + 0.3, 0.41], [NZ + 0.48, 0.35]].forEach(([z, rA], i) => part(`turbine_${i + 1}`, 'gun', ringMeridian([[z, rA], [z + 0.03, wall(z + 0.03) + 0.01], [z - 0.03, wall(z - 0.03) + 0.01]], 28, RX, RY), { mirror: true, smooth: 60 }))
   part('hot', 'hot', solidRev([[R1 + 0.035, 0.425], [R1 + 0.06, 0.425]], 32, RX, RY), { mirror: true, smooth: 50, note: 'Hot core: the liner\'s floor (it was behind the housing\'s end wall).' })
+  }
   // [fix] band: a 32-sided torus half sunk in the 40-sided nozzle; now a 3-sided ring on the nozzle, as proud as before.
-  part('nozzle_band', 'trim', triRing(R1 - 0.12, 0.685, 0.63, 0.03, 36, RX, RY), { mirror: true, smooth: 60 })
+  if (SQ) part('nozzle_band', 'trim', sqRing(R1 - 0.15, R1 - 0.09, 0.665, 0.6), { mirror: true, smooth: 40 })
+  else part('nozzle_band', 'trim', triRing(R1 - 0.12, 0.685, 0.63, 0.03, 36, RX, RY), { mirror: true, smooth: 60 })
   // Nozzle petals (as VANGUARD's): 16 flaps lying flush on the nozzle between the band and the lip's curl (v1 hugged the
   // curl itself, 26° in: side flaps 'step past the rim'; flush-before-the-lip won 4-0 on LANCE and BULWARK).
-  petalCollar(part, { name: 'petal', cx: RX, cy: RY, z: -2.215, r: 0.636, n: 16, len: 0.18, t: 0.014, tilt: -4, mirror: true })
+  if (!SQ) petalCollar(part, { name: 'petal', cx: RX, cy: RY, z: -2.215, r: 0.636, n: 16, len: 0.18, t: 0.014, tilt: -4, mirror: true })
 }
 { // Lift fan on top. [fix] collar: the housing's top rounds off toward its sides, so the collar's foot hung 3 cm over it
   // there; its walls now reach 12 cm into the housing all round. Rim: brute.py's torus (32 around, Blender 40).
@@ -290,7 +306,8 @@ emit('')
   part('bumper_glow', 'glow', boxAt([1.8, 0.012, 0.06], [0, 0.09, F0 + 0.95]), { flat: true })
 }
 // ── Light accents (the user's pick, 2026-12-29; VANGUARD's kit): team-colour rims on the nozzle lips (no tip lenses).
-lightKit(part, { rims: [{ x: RX, y: RY, z: NZ + 0.012, r: 0.555, mirror: true }, { x: 0, y: 0.94, z: NZ + 0.01, r: 0.32 }] })
+lightKit(part, { rims: [...(SQ ? [] : [{ x: RX, y: RY, z: NZ + 0.012, r: 0.555, mirror: true }]), { x: 0, y: 0.94, z: NZ + 0.01, r: 0.32 }] })
+if (SQ) part('rim_light_sq', 'neon', sqRing(NZ + 0.004, NZ + 0.022, 0.578, 0.538), { mirror: true, smooth: 40 })
 
 // ── Game hooks (empties; added by hooks.mjs). Names as brute.py.
 // [fix] number: brute.py's spot put the upper third of the digits behind the access panel (2 cm proud of the flank):
@@ -300,7 +317,7 @@ lightKit(part, { rims: [{ x: RX, y: RY, z: NZ + 0.012, r: 0.555, mirror: true },
 const numFit = (() => { const xs = (y) => { const v = (y - RY) / (y < RY ? RH * 0.97 : RH); return RX + RH * (1 - Math.abs(v) ** 5) ** 0.2 }
   const Py = RY - 0.4, t = 3.4 * Math.PI / 180, vs = Array.from({ length: 101 }, (_, k) => -0.1875 + 0.40625 * k / 100)   // the 0.8 m number's digits, plane v
   return [+Math.max(...vs.map((v) => xs(Py + v * Math.cos(t)) + 0.003 - v * Math.sin(t))).toFixed(4), Py, R0 - 1.0] })()
-const hooks = [['nozzle_0', [-RX, RY, NZ]], ['nozzle_1@0.5', [0, 0.94, NZ]], ['nozzle_2', [RX, RY, NZ]], ['wingtip', [RX + RH, RY + 0.3, R1 + 0.3]],
+const hooks = [['nozzle_0', [-RX, RY, NZ]], ['nozzle_1@0.5', [0, 0.94, NZ]], ['nozzle_2', [RX, RY, NZ]], ...(SQ ? [['sqjet_0', [-RX, RY, NZ]], ['sqjet_2', [RX, RY, NZ]]] : []), ['wingtip', [RX + RH, RY + 0.3, R1 + 0.3]],
   ['number', numFit], ['numtilt@3.4', numFit]]
 emit('# Game hooks (empty nodes, added after export by hooks.mjs from brute-hooks.json):')
 for (const [nm, p] of hooks) emit(`#   ${nm.padEnd(14)} ${P3(p)}`)

@@ -16,6 +16,8 @@ export interface ShipSpec {
   nozzleZ: number
   /** Per-nozzle flame size (1 = full); a small centre thruster gets a small flame. */
   nozzleR?: number[]
+  /** Per nozzle: a squared plume (a square-cornered exhaust — BRUTE's): the tube's circle remapped to a squircle. */
+  nozzleSq?: boolean[]
   wingtip: [number, number, number]
   /** Where the racing numbers sit (right side; mirrored). */
   number: { pos: [number, number, number]; rotY: number; tilt: number; size: number }
