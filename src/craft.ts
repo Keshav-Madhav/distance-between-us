@@ -38,7 +38,7 @@ export interface Paint {
   finish?: number
   flame?: number
 }
-export const LIVERIES = ['SOLID', 'STRIPES', 'SPLIT', 'CHEVRON', 'NOSE', 'CAMO', 'PINSTRIPE'] as const
+export const LIVERIES = ['SOLID', 'STRIPES', 'SPLIT', 'CHEVRON', 'NOSE', 'CAMO', 'PINSTRIPE', 'RACE'] as const
 export const FINISHES = ['GLOSS', 'MATTE', 'METALLIC', 'CHROME', 'PEARL'] as const
 export const FLAMES = ['AMBER', 'BLUE', 'GREEN', 'VIOLET', 'WHITE'] as const
 const FLAME_COLS: [[number, number, number], [number, number, number]][] = [
@@ -295,6 +295,7 @@ function liveryPatch(m: THREE.MeshPhysicalMaterial, u: { uLiv: { value: number }
     Object.assign(sh.uniforms, u)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLivP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLivP = position;')
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLivP;\nuniform float uLiv;\nuniform vec3 uLivC;\nuniform vec3 uLivC2;').replace('#include <color_fragment>', `#include <color_fragment>
+      float livMatte = 0.0;
       {
         vec3 q = vLivP; float ax = abs(q.x); float mk = 0.0; vec3 lc = uLivC;
         int L = int(uLiv + 0.5);
@@ -304,8 +305,23 @@ function liveryPatch(m: THREE.MeshPhysicalMaterial, u: { uLiv: { value: number }
         else if (L == 4) mk = max(smoothstep(1.6, 1.75, q.z), smoothstep(2.9, 3.05, ax));
         else if (L == 5) { vec3 c = floor(q * vec3(1.4, 2.2, 1.1)); float h = fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453); mk = step(0.5, h); lc = uLivC2; }
         else if (L == 6) mk = max(1.0 - smoothstep(0.03, 0.05, abs(q.y - 0.28)), (1.0 - smoothstep(0.025, 0.045, ax)) * smoothstep(0.3, 0.45, q.y));
+        else if (L == 7) {
+          // RACE (the user, 2026-12-29: 'bolder liveries' — what the chase camera sees): the spine's top a dark carbon
+          // deck edged by a team-colour pinstripe, a big swept team-colour chevron across each wing.
+          // (v4: round 2 — the dark deck lost from the side, ahead and above to the plain twin stripes ('make the craft look
+          //  longer'), whose fault was 'the wings bare white'. So: the twin nose-to-tail stripes, crisp and matte (no salmon
+          //  wash), plus the bold wing chevrons on the flat panels; no deck.)
+          float fq = length(fwidth(q)) * 0.75;
+          float stripe = (1.0 - smoothstep(0.115 - fq, 0.115 + fq, abs(ax - 0.34))) * smoothstep(0.25 - fq * 2.0, 0.25 + fq * 2.0, q.y);   // (v5: a taped bottom edge, not an airbrushed fade)
+          vec3 nS = normalize(vShipN);
+          float flatP = smoothstep(0.8, 0.9, abs(nS.y));
+          float cz = q.z + 0.85 * ax - 0.55, wing = smoothstep(0.66, 0.8, ax) * (1.0 - smoothstep(2.95, 3.05, ax)) * flatP;
+          float chev = max(1.0 - smoothstep(0.28 - fq, 0.28 + fq, abs(cz)), 1.0 - smoothstep(0.1 - fq, 0.1 + fq, abs(cz - 0.62))) * wing;
+          livMatte = max(stripe, chev) * 0.8;
+          mk = max(stripe, chev);
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, lc, mk);
-      }`)
+      }`).replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n      #ifdef USE_CLEARCOAT\n      material.clearcoat *= 1.0 - 0.85 * livMatte;\n      #endif\n      material.roughness = mix(material.roughness, 0.5, livMatte);')
   }
 }
 
@@ -734,17 +750,22 @@ export class Craft {
       helmet: new THREE.MeshPhysicalMaterial({ color: 0xf4f4f2, roughness: 0.25, metalness: 0.1, clearcoat: 1, envMap: env, envMapIntensity: 1.3 }),
       gun: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x3b4048, roughness: 0.34, metalness: 0.8, envMap: env, envMapIntensity: 1.3 }),
     }
+    // 'bare': the hull paint without the livery pattern (the paint's own colour and finish, panel seams, wear) — for parts
+    // a position-painted stripe would cross like ribbon (HALO's ring: 'the crosswise ring stripes read as gift ribbon').
+    mats.bare = (mats.paint as THREE.MeshPhysicalMaterial).clone()
     for (const m of Object.values(mats)) patchStandard(m as THREE.MeshStandardMaterial)
     liveryPatch(mats.paint as THREE.MeshPhysicalMaterial, this.livU)
     for (const m of Object.values(mats)) damagePatch(m, this.dmgU)
     for (const m of Object.values(mats)) engPatch(m, this.engU)
     carbonPatch(mats.carbon)
     panelPatch(mats.paint)
-    this.charMats = [mats.paint, mats.trim, mats.metal, mats.steel].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
+    panelPatch(mats.bare)
+    this.charMats = [mats.paint, mats.bare, mats.trim, mats.metal, mats.steel].map((m) => ({ m: m as THREE.MeshStandardMaterial, base: (m as THREE.MeshStandardMaterial).color.clone() }))
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
     mats.hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.42, 0.1) })
-    mats.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(paint.trim).multiplyScalar(2.4) })
+    // (×3.2, not ×2.4: the light strips bloom from the chase camera in daylight; at ×4.5 the orange blew out to 'mustard'.)
+    mats.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(paint.trim).multiplyScalar(3.2) })
     for (const k of ['glow', 'hot', 'neon']) gonePatch(mats[k], this.dmgU)
 
     this.mats = mats
@@ -821,6 +842,8 @@ export class Craft {
     pm.roughness = F.r; pm.metalness = F.mt; pm.clearcoat = F.cc; pm.clearcoatRoughness = F.ccr; pm.envMapIntensity = F.env
     pm.iridescence = F.ir; pm.iridescenceIOR = 1.6; pm.iridescenceThicknessRange = [200, 600]
     if (irChanged) pm.needsUpdate = true
+    { const bm = m.bare as THREE.MeshPhysicalMaterial | undefined
+      if (bm) { bm.roughness = F.r; bm.metalness = F.mt; bm.clearcoat = F.cc; bm.clearcoatRoughness = F.ccr; bm.envMapIntensity = F.env; bm.iridescence = F.ir; bm.iridescenceIOR = 1.6; bm.iridescenceThicknessRange = [200, 600]; if (irChanged) bm.needsUpdate = true } }
     // Exhaust.
     const fl = FLAME_COLS[p.flame ?? 0] ?? FLAME_COLS[0]
     this.flameMat.uniforms.uCore.value.setRGB(...fl[0]); this.flameMat.uniforms.uEdge.value.setRGB(...fl[1])
@@ -829,9 +852,10 @@ export class Craft {
     this.hotBase.setRGB(...(HOT_COLS[p.flame ?? 0] ?? HOT_COLS[0]))
     this.engCol.setRGB(...(FLAME_LIGHT[p.flame ?? 0] ?? FLAME_LIGHT[0]))
     ;(m.paint as THREE.MeshStandardMaterial).color.set(p.body)
+    ;(m.bare as THREE.MeshStandardMaterial | undefined)?.color.set(p.body)
     ;(m.trim as THREE.MeshStandardMaterial).color.set(p.trim)
     ;(m.trim as THREE.MeshStandardMaterial).emissive.set(p.trim)
-    ;(m.neon as THREE.MeshBasicMaterial).color.set(p.trim).multiplyScalar(2.4)
+    ;(m.neon as THREE.MeshBasicMaterial).color.set(p.trim).multiplyScalar(3.2)
     for (const c of this.charMats) c.base.copy(c.m.color)
     this.char = -1
     if (this.burnt) { for (const m of Object.values(this.burnt)) m.dispose(); this.burnt = null }
@@ -1003,7 +1027,7 @@ export class Craft {
           patchStandard(c as THREE.MeshStandardMaterial)
           if (k === 'paint') liveryPatch(c as THREE.MeshPhysicalMaterial, this.livU)
           damagePatch(c, this.burntU)
-          if (k === 'paint' || k === 'trim' || k === 'metal' || k === 'steel') (c as THREE.MeshStandardMaterial).color.lerp(_soot, 0.85)
+          if (k === 'paint' || k === 'bare' || k === 'trim' || k === 'metal' || k === 'steel') (c as THREE.MeshStandardMaterial).color.lerp(_soot, 0.85)
         }
         set[k] = c
       }
