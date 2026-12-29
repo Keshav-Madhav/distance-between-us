@@ -9733,8 +9733,9 @@ function frame(now: number): void {
         // hull crosses the letters' feet and the plume runs under the baseline (NAME_BASE, NAME_DX).
         titleName.setCap(TITLE_NAME)
         const back = tmenu?.dim || !tPauseEl.classList.contains('hide') || !tNewsEl.classList.contains('hide') || !!partyUI?.drawerOpen
-        // (0.25: its light is ~1.5× the frame's white, so the mockup's 35% read brighter in the game.)
-        nameFade += ((back ? 0.25 : 1) - nameFade) * Math.min(1, realDt * 9)
+        // (0.12: its light is ~1.9× the frame's white — at 0.25, over the desert, the letters behind the settings and the
+        //  lists still read near-white, not stepped back.)
+        nameFade += ((back ? 0.12 : 1) - nameFade) * Math.min(1, realDt * 9)
         mat.opacity = nameFade
         const cx = (NAME_NX ?? NAME_DX[TITLE_WORLD] ?? 0) / 900, base = (NAME_NB ?? NAME_BASE[shipPick] ?? 458) / 900
         tmenu?.setNameBox(titleName.placeCap(camera, cx, base, 120 / 900, 0.6, innerWidth, innerHeight))
