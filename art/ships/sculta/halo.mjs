@@ -90,6 +90,8 @@ part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0
   // (v11: no coplanar faces at the exit — the band's face 8 mm proud of the nacelle's and covering it, the glowing lip
   //  inside both; they z-fought into 'a ragged, torn' edge)
   part('exit_lip_glow', 'hot', `${ringMeridian([[RZ1 + 0.035, 0.728], [RZ1 - 0.01, 0.728], [RZ1 - 0.01, 0.7], [RZ1 + 0.035, 0.7]], 128)}${place}`, { smooth: 42 })
+  // (v28: a glowing rim on the band's trailing edge, 2 cm, that shows in profile — side-on the nacelle was 'a dead white jug')
+  part('exit_rim_glow', 'hot', `${ringMeridian([[RZ1 - 0.006, 0.792], [RZ1 - 0.026, 0.792], [RZ1 - 0.026, 0.744], [RZ1 - 0.006, 0.744]], 128)}${place}`, { smooth: 42 })
   part('nacelle_hot', 'trim',   // (v12: the team colour — the steel read as 'a plastic blue-grey band, a hairdryer')
     `${ringMeridian([[RZ1 + 0.15 * c, 0.955], [RZ1 + 0.05 * c, 0.855], [RZ1 - 0.008, 0.79], [RZ1 - 0.008, 0.745], [RZ1 + 0.05 * c, 0.8], [RZ1 + 0.15 * c, 0.92]], 72)}${place}`, { smooth: 30 })
   // the aerospike: faceted bright metal, from inside the duct to well past the lip, a hot tip
@@ -108,7 +110,8 @@ part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0
     part('plug_root', 'ionc', revolve([[-2.1, 0], [-2.1, 0.22], [z0, 0.22], [za, rAt(za)], [za, 0]], 72, 0, BY), { smooth: 40 })
     // (v24: no dark section — the rest of the spike glows in the flame's hot colour (amber: cherry-orange), white at the
     //  root: its gunmetal middle 'floated with a hard dark end, a stick in the fire')
-    part('plug', 'hot', revolve([[za, 0], [za, rAt(za)], [NZ, 0]], 72, 0, BY), { smooth: 40 }) }
+    // (v28: the whole spike in the core's ramp — white-hot on the axis: in 'hot' it was 'a dull pale stub' side-on)
+    part('plug', 'ionc', revolve([[za, 0], [za, rAt(za)], [NZ, 0]], 72, 0, BY), { smooth: 40 }) }
   // (v22: in the core's ramp, white-hot on the axis: the spike grows out of the brightest point; 'hot' turned navy with the
   //  blue exhaust — 'a pupil')
   part('plug_ring', 'ionc', revolve([[RZ1 + 0.61, 0.2], [RZ1 + 0.61, 0.28], [RZ1 + 0.5, 0.26], [RZ1 + 0.5, 0.2]], 72, 0, BY), { smooth: 40 })

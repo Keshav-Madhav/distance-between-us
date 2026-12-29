@@ -149,6 +149,10 @@ exit_lip_glow = hot(
   revolve([(0.728, -2.865), (0.728, -2.91), (0.7, -2.91), (0.7, -2.865), (0.728, -2.865)], segs=128) | scale(1.09, 0.78, 1) | move(0, 1.05, 0)
   | rot(90, 0, 0)) | smooth(angle=42, weighted=false)
 
+exit_rim_glow = hot(
+  revolve([(0.792, -2.906), (0.792, -2.926), (0.744, -2.926), (0.744, -2.906), (0.792, -2.906)], segs=128) | scale(1.09, 0.78, 1) | move(0, 1.05, 0)
+  | rot(90, 0, 0)) | smooth(angle=42, weighted=false)
+
 nacelle_hot = trim(
   revolve([(0.955, -2.705), (0.855, -2.835), (0.79, -2.908), (0.745, -2.908), (0.8, -2.835), (0.92, -2.705), (0.955, -2.705)], segs=72) | scale(1.09, 0.78, 1) | move(0, 1.05, 0)
   | rot(90, 0, 0)) | smooth(angle=30, weighted=false)
@@ -157,7 +161,7 @@ plug_root = ionc(
   revolve([(0, -2.1), (0.22, -2.1), (0.22, -2.3), (0.10667, -2.85), (0, -2.85)], segs=72) | move(0, 1.05, 0)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
-plug = hot(
+plug = ionc(
   revolve([(0, -2.85), (0.10667, -2.85), (0, -3.95)], segs=72) | move(0, 1.05, 0)
   | rot(90, 0, 0)) | smooth(angle=40, weighted=false)
 
