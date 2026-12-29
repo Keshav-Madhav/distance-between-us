@@ -401,11 +401,11 @@ body.ui-k #pt-card { left: 50%; top: calc(80px * var(--ks)); }
 /* the course's and the ship's one-liners, quiet, under their data */
 #tk .k-line { height: 18px; margin-top: 3px; font-size: 13px; font-weight: 400; letter-spacing: .01em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tk .s-ship .k-line { width: 230px; }
-/* a world with something new: a small orange square by its name */
-#tk .k-world .k-new { display: inline-block; width: 5px; height: 5px; margin: 0 0 7px 5px; background: var(--go); vertical-align: middle; }
+/* a world with something new: a small orange square at its name's shoulder (out of the flow: the row stays centred) */
+#tk .k-world .k-new { position: absolute; right: 3px; top: calc(50% - 9px); width: 4px; height: 4px; background: var(--go); opacity: .9; }
 /* the game's wordmark: a small tab hanging from the top strip's left end (over the sky it was lost) */
-#tk .k-mark { position: absolute; left: 0; top: var(--topH); padding: 9px 22px 10px 48px; font-size: 12px; font-weight: 600; letter-spacing: .24em; line-height: 1; color: rgba(244,239,232,.82); background: var(--strip); backdrop-filter: blur(2px); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); pointer-events: none; white-space: nowrap; transition: opacity .25s; }
-#tk .k-mark b { font-weight: 600; color: var(--go); }
+#tk .k-mark { position: absolute; left: 0; top: var(--topH); padding: 9px 22px 10px 48px; font-size: 13px; font-weight: 700; letter-spacing: .24em; line-height: 1; color: rgba(244,239,232,.92); background: var(--strip); backdrop-filter: blur(2px); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); pointer-events: none; white-space: nowrap; transition: opacity .25s; }
+#tk .k-mark b { font-weight: 700; color: var(--go); }
 #tk.state-world .k-mark, #tk.state-course .k-mark, #tk.state-paint .k-mark, #tk.state-how .k-mark { opacity: .3; }
 `
 
@@ -536,7 +536,10 @@ export class TitleMenu {
     addEventListener('resize', () => this.layout())
     this.layout()
     // (Measured again once the fonts are in: the hint and the ring are placed by measuring text.)
-    void document.fonts?.ready.then(() => { this.fit(); this.layout() })
+    void document.fonts?.ready.then(() => { this.fit(); this.layout(); const cl = this.q('.k-cline'); if (cl.dataset.full) this.fitLine(cl, cl.dataset.full) })
+    // (The course's line is first set while the title is still hidden — no width to measure: fitted again when it gets one.)
+    const cl = this.q('.k-cline')
+    new ResizeObserver(() => { if (cl.clientWidth && cl.dataset.full) this.fitLine(cl, cl.dataset.full) }).observe(cl)
   }
 
   /** The 1600 × 900 design scaled to the window: by its height, or its width if that is narrower; extra width goes into
@@ -585,7 +588,7 @@ export class TitleMenu {
     if (race && c) {
       this.q('.k-cname').textContent = c.name
       this.q('.k-cidx').innerHTML = `<span>Course <span class="n">${tn(v.course + 1)}</span> of ${tn(v.courses.length)}${c.laps > 1 ? ` · ${tn(c.laps)} laps` : ''}</span>`
-      this.q('.k-cline').textContent = c.line
+      this.fitLine(this.q('.k-cline'), c.line)
       this.q('.s-course .k-cdata').innerHTML = `<span><b>${tn(c.km)}</b><span class="u">km</span></span><span>Best <b>${c.best ? tn(c.best) : '—'}</b></span><span>${MEDAL}Gold target <b>${tn(c.gold)}</b></span>`
     }
     // how it plays
@@ -851,6 +854,20 @@ export class TitleMenu {
     hx = Math.max(st.kb ? 36 : 48, Math.min((st.kb ? wl - 36 : wl - 48) - hw, hx))
     hint.style.transform = `translate(${Math.round(hx)}px,${Math.round(hy)}px)`
     hint.classList.add('show')
+  }
+
+  /** A one-liner too long for its slot is cut back to its last whole clause that fits (at a comma, a dash or a full
+   *  stop) — never mid-phrase behind an ellipsis. Measured unscaled (the whole menu scales by one transform); strictly: a
+   *  0.6 px overflow still drew the ellipsis.) */
+  private fitLine(el: HTMLElement, text: string): void {
+    el.dataset.full = text
+    el.textContent = text
+    if (el.scrollWidth <= el.clientWidth) return
+    const parts = text.replace(/[.\s]+$/, '').split(/(?<=[,;—])\s+|\s+(?=[—–-]\s)/)
+    for (let n = parts.length - 1; n >= 1; n--) {
+      el.textContent = parts.slice(0, n).join(' ').replace(/[,;\s—–-]+$/, '') + '.'
+      if (el.scrollWidth <= el.clientWidth) return
+    }
   }
 
   /** The world's name on screen (CSS px): an invisible button over it opens the worlds. */

@@ -4880,7 +4880,7 @@ let countT = 0
 // beside it, the ship picker (the ship on screen changes as you pick), START, SETTINGS.
 // (Kept across a world switch — a page swap: picking a world used to drop you back to RACE.)
 let menuMode: 'race' | 'hunt' | 'free' = (() => { try { const m = sessionStorage.getItem('dbu-mode'); return m === 'hunt' || m === 'free' ? m : 'race' } catch { return 'race' } })()
-const SHIP_DESC = ['Classic hull, balanced lines', 'Classic hull, heavy, side pods', 'Classic hull, needle nose and canards', 'Lofted hull, twin-fin arrow', 'Lofted hull, wide and heavy', 'Lofted hull, long, one tall fin']
+const SHIP_DESC = ['Classic hull, balanced lines', 'Classic hull, heavy, side pods', 'Classic hull, needle nose and canards', 'Lofted hull, twin-fin arrow', 'Lofted hull, wide and heavy', 'Lofted hull, long, one tall fin', 'Ion drive, one great ring']
 function showCourse(): void {
   const title = $('#title')
   title.classList.toggle('hunt', menuMode === 'hunt')
