@@ -292,12 +292,15 @@ const FINAL = {
       //  not too intense', the user. (The heartbeat only a faint swell in the red and the dark now: 'THE PULSING IS TOO MUCH…
       //  subtle it by a shit ton', the user — the ring and the blur no longer throb at all.)
       { float g1 = min(uGV, 1.0), g2 = clamp(uGV - 1.0, 0.0, 1.2);
-        float ring = smoothstep(mix(0.9, 0.28, g1) - 0.12 * g2, 1.2, r);
+        // (Lighter and hardly red now: 'way less red, it should be light black so it's less conscious and more subconscious,
+        //  still there for sure', the user 2026-12-30 — the ring starts further out, the grey-out and the dark are about
+        //  half, and the red is a faint warmth in the dark (a fifth of its old strength), not red painted over the edges.)
+        float ring = smoothstep(mix(0.95, 0.42, g1) - 0.08 * g2, 1.25, r);
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        c = mix(c, vec3(l) * vec3(0.92, 0.95, 1.0), min(1.0, g1 * ring * 0.9));
-        float red = ring * clamp(0.5 * smoothstep(0.3, 1.0, g1) + 0.7 * g2, 0.0, 1.0) * (0.94 + 0.06 * uGVPulse);
-        c = mix(c, vec3(0.06 + l * 1.3, l * 0.12, l * 0.08), min(1.0, red));
-        c *= 1.0 - min(0.97, ring * (0.86 * g1 + 0.1 * g2 + 0.025 * uGVPulse * (0.5 * g1 + g2))); }
+        c = mix(c, vec3(l) * vec3(0.92, 0.95, 1.0), min(1.0, g1 * ring * 0.35));
+        float red = ring * clamp(0.12 * smoothstep(0.3, 1.0, g1) + 0.16 * g2, 0.0, 0.3) * (0.94 + 0.06 * uGVPulse);
+        c = mix(c, c * vec3(0.95, 0.55, 0.5), min(1.0, red));
+        c *= 1.0 - min(0.55, ring * (0.38 * g1 + 0.12 * g2 + 0.02 * uGVPulse * (0.5 * g1 + g2))); }
       // Cinematic: a lens's own vignette, soft, at rest too (the speed's tunnel above is something else).
       c *= 1.0 - uCine * 0.3 * smoothstep(0.42, 1.25, r);
       // Hurt: red at the edges.
