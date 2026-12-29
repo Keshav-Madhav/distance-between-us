@@ -148,8 +148,10 @@ const FINAL = {
           float al = dot(q, dir), ac = dot(q, perp);
           if (al > -R && al < L) {
             float w = R * (1.0 + max(al, 0.0) / L * 2.5);
-            // (From a little behind the nozzle: the flame's root stays crisp — wobbled from the lip, it read as smeared.)
-            acc += (1.0 - smoothstep(0.0, L, al)) * smoothstep(-R * 0.5, R * 2.5, al) * exp(-(ac * ac) / (w * w));
+            // (From a little behind the nozzle: the flame's root stays crisp — wobbled from the lip, it read as smeared. From
+            //  0.4 R past it, not 0.5 R before it: screen-space, it bent the hull round the nozzles too — rims 'serrated,
+            //  torn into a sawtooth', the '07' warped into a '3' — blind A/B 3-1-2, 2026-12-29.)
+            acc += (1.0 - smoothstep(0.0, L, al)) * smoothstep(R * 0.4, R * 3.0, al) * exp(-(ac * ac) / (w * w));
           }
         }
         if (acc > 0.001) {
