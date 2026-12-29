@@ -4845,6 +4845,8 @@ const standRows: Racer[] = []
 /** The standings as shown (with hysteresis), and how long each has been ahead of the one shown above it. */
 const dispOrder: Racer[] = [], upT = new Map<Racer, number>()
 let posShown = 0, posShownT = -9
+let gapsTop = -1
+const gapsEl = document.getElementById('gaps') as HTMLElement
 const standEls = Array.from({ length: 10 }, () => {
   const el = document.createElement('div'), name = document.createElement('span'), gap = document.createElement('span')
   gap.className = 'g'; el.append(name, gap); standEl.append(el)
@@ -10828,12 +10830,17 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const top = standRows[0], lead = top ? race.progress(top) : 0
       // Ten rows at most: with a bigger field, the top three and the six around you.
       const N = race.racers.length, myP = myShown
-      let shown = 0, prevGap = 0
+      let shown = 0, prevGap = 0, lastK = -1, jumps = 0
+      // (Racing: five rows — the leader, the two ahead of you, you, the one behind; the top five while you're in it. The
+      //  ten-row board at ~11 px said your place a fourth way — the UI critic; the user's pick, 2026-12-29. The whole
+      //  field again once anyone has finished.)
+      const slim = !me.finished && !(top && top.finished), pick = (k: number) => (myP <= 4 ? k < 5 : k === 0 || (k >= myP - 3 && k <= myP))
       for (let k = 0; top && k < N && shown < standEls.length; k++) {
         if (!standRows[k]) continue
-        if (N > standEls.length && k >= 3 && Math.abs(k + 1 - myP) > 3 && !(myP <= 7 && k < 10)) continue
+        if (slim ? !pick(k) : N > standEls.length && k >= 3 && Math.abs(k + 1 - myP) > 3 && !(myP <= 7 && k < 10)) continue
         const r = standRows[k], row = standEls[shown++]
         row.el.style.display = ''
+        const jump = lastK >= 0 && k > lastK + 1; lastK = k; if (jump) jumps++
         // (Never under the row above, never negative: the order shown lags the true one by its hysteresis, and against a
         //  shown top that wasn't leading the gaps read "+-0.83" and out of order — the art critic, round 3b.)
         let gs = ''
@@ -10847,8 +10854,13 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
         if (row.who !== r || row.c !== r.color) { row.who = r; row.c = r.color; row.el.className = r === race.racers[0] ? 'me' : r.pilot ? 'pilot' : ''; row.el.style.setProperty('--c', hex(r.color)) }
         if (row.name.textContent !== name) row.name.textContent = name
         if (row.gap.textContent !== gap) row.gap.textContent = gap
+        // (After the class reset above: a gap in the ranks opens a small space.)
+        if (row.el.classList.contains('jump') !== jump) row.el.classList.toggle('jump', jump)
       }
       for (let k = shown; k < standEls.length; k++) standEls[k].el.style.display = 'none'
+      // (The ahead/behind line just under the board, however many rows it has — at a fixed 228 px it floated ~130 px
+      //  below the five-row board: the critic.)
+      { const h = slim ? shown * 27 + jumps * 8 - 6 : 228; if (h !== gapsTop) { gapsTop = h; gapsEl.style.top = `calc(var(--edge-y, 4vh) + ${h}px)` } }
       // Who is just ahead and just behind, in seconds at your speed.
       const ahead = standRows[myP - 2], behind = standRows[myP]
       // (The standings' own divisor: below ~Mach 2.3 the two read the same gap up to 2.7× apart.)
