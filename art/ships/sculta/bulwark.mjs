@@ -52,7 +52,18 @@ emit('')
 // [fix] nose: the Blender loft was open at the tip (a 10 x 6 cm hole); the front 5 cm now close in a quarter ellipse.
 const WING = [[5.0, 0, BY - 0.05, 0.05, 0.03, 0.03, 1.8], [4.0, 0, BY - 0.02, 0.45, 0.14, 0.12, 1.9], [2.2, 0, BY, 0.95, 0.24, 0.2, 1.9],
   [0.8, 0, BY, 1.15, 0.26, 0.2, 1.9], [0.0, 0, BY, 2.9, 0.24, 0.2, 1.9], [-1.0, 0, BY, 3.55, 0.22, 0.18, 1.9], [-1.3, 0, BY, 3.6, 0.2, 0.17, 1.9], [-1.85, 0, BY, 3.6, 0.18, 0.15, 1.9], [-2.0, 0, BY, 2.4, 0.09, 0.08, 1.8]]
-const FB = hullF(WING, 0.05), FBraw = stationFns(WING)
+// SIL=1: the faster silhouette under test (the user, 2026-12-29: 'retry faster silhouette… dont be scared of changing the
+// ship shape drastically'): one continuous swept leading edge instead of the crank, the tips raked back, the nose a metre
+// longer and thinner; the hump lower (HUMP_F).
+const SIL = process.env.SIL !== '0'   // (won blind A/B 8-0 from eight angles — 'one solid arrowhead', 'low and mean' — so it is the default; SIL=0 the old)
+// (v2: the leading edge inboard ahead of z 1 so it passes behind the intake lips — it 'ran straight into the intake face';
+//  the wing's point set back behind the hump's needle — the thin plate showed as 'a dark flap' from low behind)
+// (v3: the nose back to one needle — the wing's, with thicker sections so it is no 'thin flap' — the hump's own needle made
+//  'two stacked points'; a station at z 0.95 holds the leading edge at 1.1 m, inboard of the intake lips, until it is
+//  behind the intakes' fronts, then it sweeps out into the pods' flanks)
+const WING_F = [[6.0, 0, BY - 0.05, 0.05, 0.035, 0.03, 1.8], [4.8, 0, BY - 0.03, 0.3, 0.13, 0.1, 1.8], [3.2, 0, BY - 0.01, 0.68, 0.2, 0.16, 1.9], [1.6, 0, BY, 1.0, 0.25, 0.2, 1.9], [0.95, 0, BY, 1.1, 0.25, 0.2, 1.9],
+  [0.4, 0, BY, 2.3, 0.25, 0.2, 1.9], [-0.8, 0, BY, 3.3, 0.22, 0.18, 1.9], [-1.3, 0, BY, 3.7, 0.2, 0.17, 1.9], [-1.85, 0, BY, 3.75, 0.17, 0.15, 1.9], [-2.0, 0, BY, 2.4, 0.09, 0.08, 1.8]]
+const FB = hullF(SIL ? WING_F : WING, 0.05), FBraw = stationFns(SIL ? WING_F : WING)
 const secB = (z) => { const [cx, cy, rx, ryt, ryb, n] = FB.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 64) }
 const zB = hullRows(FB, secB, 60, TOL)
 const SEG_B = +(process.env.BODY_SEGS || 40)
@@ -65,7 +76,9 @@ const wingBot = (x, z) => { const [cx, cy, rx, , ryb, n] = FBraw.at(z), u = Math
 //    section's bottom is a chord (inside the body), so the samples go to the visible top.
 const HUMP = [[4.4, 0, BY, 0.1, 0.05, 0.05, 2.0], [3.4, 0, BY + 0.04, 0.46, 0.34, 0.12, 2.6], [1.6, 0, BY + 0.06, 0.62, 0.6, 0.14, 3.0],
   [-0.4, 0, BY + 0.06, 0.66, 0.6, 0.14, 3.2], [-1.05, 0, BY + 0.05, 0.6, 0.4, 0.12, 3.0], [-1.3, 0, BY + 0.05, 0.42, 0.18, 0.1, 2.6]]
-const FH = hullF(HUMP)
+const HUMP_F = [[5.2, 0, BY, 0.08, 0.04, 0.04, 2.0], [3.8, 0, BY + 0.03, 0.42, 0.26, 0.1, 2.6], [1.6, 0, BY + 0.05, 0.6, 0.46, 0.13, 3.0],
+  [-0.4, 0, BY + 0.05, 0.64, 0.46, 0.13, 3.2], [-1.05, 0, BY + 0.05, 0.58, 0.32, 0.12, 3.0], [-1.3, 0, BY + 0.05, 0.42, 0.16, 0.1, 2.6]]
+const FH = hullF(SIL ? HUMP_F : HUMP)
 const secH = (z) => { const [cx, cy, rx, ryt, ryb, n] = FH.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 36) }
 const zH = hullRows(FH, secH, 50, TOL)
 const SEG_H = +(process.env.HUMP_SEGS || 24)
