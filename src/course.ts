@@ -1276,16 +1276,12 @@ MEDAL_H.reentry = 64.5
 // (YAKOU's six from the solver, 2026-12-08 — bench-verified, human-drivable; SENBON, SKYWAY, AVALANCHE, LAST TRAIN to come.)
 /** The course's length as flown (km, whole): along its line, not its straight span (def.km) — FLASH FLOOD's meanders
  *  made a "92 km" course whose HUD began at 94.0 to go. Loops and courses without a line keep def.km. */
-const LINE_KM = new Map<string, number>()
 export function lineKm(d: CourseDef): number {
+  // (The race's own distance: Course puts the finish RACE × 1.02 along the line's arc (finishI), so the HUD's 'to go'
+  //  starts there — the line's whole length out to z = km read 181 on THE SPRINT while its HUD began at 168.5 (the UI
+  //  critic, 2026-12-29): its line weaves between spires, more than 2% longer than its span.)
   if (d.loop || !d.xAt) return d.km
-  let v = LINE_KM.get(d.id)
-  if (v === undefined) {
-    let L = 0, px = d.xAt(0)
-    for (let z = 100; z <= d.km * 1000; z += 100) { const x = d.xAt(z); L += Math.hypot(100, x - px); px = x }
-    LINE_KM.set(d.id, (v = Math.round(L / 1000)))
-  }
-  return v
+  return Math.round(d.km * 1.02)
 }
 export const IDEAL_T: Record<string, number> = {'caldera': 43.88, 'canyon': 23.92, 'circuit': 48.72, 'drag': 45.15, 'dry-river': 29.52, 'faultline': 30.27, 'frostline': 49.25, 'greenway': 43.65, 'icecave': 27.28, 'icefall': 41.53, 'magma': 22.72, 'mistriver': 26.92, 'obsidian': 39.33, 'oval': 55.12, 'riverrun': 27.77, 'sprint': 45.67, 'timberline': 37.15, 'understory': 38.77, 'whiteout': 28.37, 'whitewater': 22.13, 'neon': 24.6, 'scramble': 47.5, 'lantern': 16.78, 'mirror': 22.48, 'rainline': 48.85, 'bullet': 22.45, 'thunderhead': 31.0, 'avalanche': 40.85, 'lasttrain': 27.7, 'flashflood': 32.32, 'lostcity': 23.72, 'cloudforest': 23.68, 'ejecta': 28.95, 'sulphur': 19.77, 'giants': 22.53, 'balloons': 19.65, 'blackice': 21.15, 'crossing': 25.13}
 /** Medal times (gold, silver, bronze) as multiples of IDEAL — the same bar on every course (2026-11-26). Set so a
