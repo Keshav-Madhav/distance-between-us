@@ -5098,7 +5098,7 @@ function menuView(): MenuView {
   return {
     mode: menuMode, worlds, world: pickedWorld, here: IN_SYSTEM ? 'space' : menuWorldOf(course.def),
     courses, course: courses.findIndex((c) => c.i === pickedCourse),
-    ship: MODELS[shipPick], paint: { body: myPaint.body, trim: myPaint.trim, number: myPaint.number, livery: myPaint.livery ?? 0, finish: myPaint.finish ?? 0, flame: myPaint.flame ?? 0 },
+    ship: MODELS[shipPick], shipLine: SHIP_DESC[shipPick], paint: { body: myPaint.body, trim: myPaint.trim, number: myPaint.number, livery: myPaint.livery ?? 0, finish: myPaint.finish ?? 0, flame: myPaint.flame ?? 0 },
     sub: subMode, rival: Math.max(0, RIVAL_VALS.indexOf(race.aiBoost)), how,
     party: lobby ? (party!.role === 'guest' ? 'guest' : 'host') : 'none',
   }

@@ -52,6 +52,8 @@ export interface MenuView {
   /** Index into courses (−1: none). */
   course: number
   ship: string
+  /** The ship's one-line tagline. */
+  shipLine: string
   paint: MenuPaint
   sub: SubMode
   /** 0 EASY … 4 IMPOSSIBLE */
@@ -87,6 +89,8 @@ export interface MenuStatic {
   rivals: string[]
 }
 
+/** The bottom strip's height (design px): 136 + a line for the course's and the ship's one-liners. */
+const BOT_H = 152
 const SUBS: SubMode[] = ['race', 'trial', 'duel']
 const SUB_NAME: Record<SubMode, string> = { race: 'Grand prix', trial: 'Time trial', duel: 'Duel' }
 const MODE_NAME: Record<MenuMode, string> = { race: 'Race', hunt: 'Hunt', free: 'Free roam' }
@@ -171,13 +175,13 @@ body.ui-k #pt-card { left: 50%; top: calc(80px * var(--ks)); }
 
 /* bottom strip, in decision order: course | ship | format · rival skill | start */
 #tk .k-bot { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .25s; }
-#tk .k-stop { position: absolute; top: calc(var(--botY) + 16px); height: 94px; transition: opacity .25s; pointer-events: auto; }
+#tk .k-stop { position: absolute; top: calc(var(--botY) + 16px); height: 114px; transition: opacity .25s; pointer-events: auto; }
 #tk .s-course, #tk .s-how { left: 48px; width: 368px; }
 #tk .s-ship { left: calc(468px + var(--ex) * .2653); width: 200px; }
 #tk .s-format { left: calc(720px + var(--ex) * .5306); width: 300px; }
 #tk .s-rival { left: calc(1054px + var(--ex) * .7041); width: 188px; }
 #tk .s-keys { left: calc(720px + var(--ex) * .5306); width: calc(522px + var(--ex) * .1735); pointer-events: none; }
-#tk .s-start { left: calc(1300px + var(--ex)); top: calc(var(--botY) + 26px); width: 252px; height: auto; }
+#tk .s-start { left: calc(1300px + var(--ex)); top: calc(var(--botY) + 30px); width: 252px; height: auto; }
 #tk .k-vr.v1 { left: calc(442px + var(--ex) * .1327); }
 #tk .k-vr.v2 { left: calc(694px + var(--ex) * .398); }
 /* mouse: a hairline outline under the pointer, nothing else */
@@ -393,6 +397,16 @@ body.ui-k #pt-card { left: 50%; top: calc(80px * var(--ks)); }
 #tk.guest .k-modes, #tk.guest .k-worlds, #tk.guest .s-course, #tk.guest .s-format { pointer-events: none; opacity: .55; }
 #tk.guest .s-course .k-lab::after { content: ' · Host picks'; white-space: pre; color: var(--go); }
 @media (prefers-reduced-motion: reduce) { #tk *, #tk *::before, #tk *::after { animation: none !important; transition: none !important; } }
+
+/* the course's and the ship's one-liners, quiet, under their data */
+#tk .k-line { height: 18px; margin-top: 3px; font-size: 13px; font-weight: 400; letter-spacing: .01em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tk .s-ship .k-line { width: 230px; }
+/* a world with something new: a small orange square by its name */
+#tk .k-world .k-new { display: inline-block; width: 5px; height: 5px; margin: 0 0 7px 5px; background: var(--go); vertical-align: middle; }
+/* the game's wordmark: a small tab hanging from the top strip's left end (over the sky it was lost) */
+#tk .k-mark { position: absolute; left: 0; top: var(--topH); padding: 9px 22px 10px 48px; font-size: 12px; font-weight: 600; letter-spacing: .24em; line-height: 1; color: rgba(244,239,232,.82); background: var(--strip); backdrop-filter: blur(2px); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); pointer-events: none; white-space: nowrap; transition: opacity .25s; }
+#tk .k-mark b { font-weight: 600; color: var(--go); }
+#tk.state-world .k-mark, #tk.state-course .k-mark, #tk.state-paint .k-mark, #tk.state-how .k-mark { opacity: .3; }
 `
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -443,6 +457,7 @@ export class TitleMenu {
       <div class="k-vr v1"></div><div class="k-vr v2"></div>
       <div class="k-slotbg sb-course"></div><div class="k-slotbg sb-paint"></div>
       <button class="k-namehit" aria-label="All worlds"></button>
+      <div class="k-mark k-ui" aria-hidden="true">THE DISTANCE BETWEEN <b>US</b></div>
       <header class="k-top k-ui">
         <nav class="k-modes k-scale" role="radiogroup" aria-label="Mode">${(['race', 'hunt', 'free'] as MenuMode[]).map((m) => `<button class="k-opt" role="radio" data-mode="${m}">${MODE_NAME[m]}</button>`).join('')}</nav>
         <nav class="k-worlds" aria-label="World"><button class="k-qe" data-qe="-1" aria-label="Previous world">${K('Q')}</button><span class="k-wtrack k-scale" role="radiogroup"></span><button class="k-qe" data-qe="1" aria-label="Next world">${K('E')}</button></nav>
@@ -461,6 +476,7 @@ export class TitleMenu {
             <button class="k-arr r" data-step="1" aria-label="Next course">${ARRR}</button>
           </div>
           <div class="k-sub k-cdata"></div>
+          <div class="k-line k-cline"></div>
         </div>
         <div class="k-stop s-how" data-stop="how">
           <div class="k-lab k-hlab">How it plays</div>
@@ -475,6 +491,7 @@ export class TitleMenu {
             <button class="k-arr r" data-step="1" aria-label="Next ship">${ARRR}</button>
           </div>
           <div class="k-sub"><button class="k-paint" data-sheet="paint" aria-haspopup="dialog"><span class="chip"></span>Paint<svg class="k-go" viewBox="0 0 5 9" aria-hidden="true"><path d="M0 0l5 4.5L0 9z"/></svg></button></div>
+          <div class="k-line k-sline"></div>
         </div>
         <div class="k-stop s-format" data-stop="format">
           <div class="k-lab">Format</div>
@@ -533,7 +550,7 @@ export class TitleMenu {
     const wl = W / s, hl = H / s
     const t = document.getElementById('title')!.style
     t.setProperty('--ks', String(s)); t.setProperty('--kwl', `${wl}px`); t.setProperty('--khl', `${hl}px`)
-    this.el.style.setProperty('--botY', `${hl - 136}px`)
+    this.el.style.setProperty('--botY', `${hl - BOT_H}px`)
     this.el.style.setProperty('--ex', `${Math.max(-120, wl - 1600)}px`)
     const tr = this.q('.k-wtrack')
     if (tr) { const r = this.rect(tr); this.el.style.setProperty('--wx', `${r.x + r.w / 2}px`) }
@@ -553,10 +570,10 @@ export class TitleMenu {
     // modes
     for (const b of this.el.querySelectorAll<HTMLElement>('.k-modes .k-opt')) { const on = b.dataset.mode === v.mode; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)) }
     // worlds
-    const wk = v.worlds.map((w) => w.id + w.name).join() + '|' + v.world
+    const wk = v.worlds.map((w) => w.id + w.name + (w.fresh ? '*' : '')).join() + '|' + v.world
     if (this.keys.worlds !== wk) {
       this.keys.worlds = wk
-      this.q('.k-wtrack').innerHTML = v.worlds.map((w) => `<button class="k-world k-opt${w.id === v.world ? ' on' : ''}" role="radio" aria-checked="${w.id === v.world}" data-w="${esc(w.id)}">${esc(w.name)}</button>`).join('')
+      this.q('.k-wtrack').innerHTML = v.worlds.map((w) => `<button class="k-world k-opt${w.id === v.world ? ' on' : ''}" role="radio" aria-checked="${w.id === v.world}" data-w="${esc(w.id)}">${esc(w.name)}${w.fresh && w.id !== v.world ? '<i class="k-new" aria-label="new"></i>' : ''}</button>`).join('')
       requestAnimationFrame(() => this.layout())
     }
     // bottom row: which stops show
@@ -568,6 +585,7 @@ export class TitleMenu {
     if (race && c) {
       this.q('.k-cname').textContent = c.name
       this.q('.k-cidx').innerHTML = `<span>Course <span class="n">${tn(v.course + 1)}</span> of ${tn(v.courses.length)}${c.laps > 1 ? ` · ${tn(c.laps)} laps` : ''}</span>`
+      this.q('.k-cline').textContent = c.line
       this.q('.s-course .k-cdata').innerHTML = `<span><b>${tn(c.km)}</b><span class="u">km</span></span><span>Best <b>${c.best ? tn(c.best) : '—'}</b></span><span>${MEDAL}Gold target <b>${tn(c.gold)}</b></span>`
     }
     // how it plays
@@ -581,6 +599,7 @@ export class TitleMenu {
     }
     // ship + paint chip
     this.q('.k-sname').textContent = v.ship
+    this.q('.k-sline').textContent = v.shipLine
     this.q<HTMLElement>('.k-paint .chip').style.background = `linear-gradient(135deg, ${hexS(v.paint.body)} 0 50%, ${hexS(v.paint.trim)} 50% 100%)`
     // format
     for (const b of this.el.querySelectorAll<HTMLElement>('.k-fseg .k-opt')) {
@@ -824,7 +843,7 @@ export class TitleMenu {
     hin.innerHTML = st.kb ? this.hintFor() : `<span>${K('Tab')}Change the setup</span><span>${K(AR.u)}World</span>`
     hint.classList.remove('down')
     const hw = this.rect(hint).w
-    const wl = innerWidth / this.s, botY = innerHeight / this.s - 136
+    const wl = innerWidth / this.s, botY = innerHeight / this.s - BOT_H
     let hx = 0, hy = 0
     if (!st.kb) { const b = this.rect(this.q('.k-start')); hx = b.x + b.w - hw; hy = b.y + b.h + 10 }
     else if (R && st.row === 'top') { hint.classList.add('down'); hx = R.x; hy = 64; if (st.tfocus.startsWith('u')) hx = R.x + R.w - hw }
