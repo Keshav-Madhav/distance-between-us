@@ -14,6 +14,7 @@ def gun(p) = p | mat("gun", color=(0.51688, 0.5371, 0.56573), metallic=0.8, roug
 def brass(p) = p | mat("brass", color=(0.86504, 0.75478, 0.51688), metallic=0.9, roughness=0.3, double_sided=true)
 def helmet(p) = p | mat("helmet", color=(0.98221, 0.98221, 0.97769), metallic=0.1, roughness=0.25, double_sided=true)
 def hot(p) = p | mat("hot", color=(1, 0.76738, 0.48453), metallic=0, roughness=0.3, emissive=(1, 0.76738, 0.48453), emissive_strength=3, double_sided=true)
+def neon(p) = p | mat("neon", color=(0.97769, 0.67998, 0.34919), metallic=0, roughness=0.3, emissive=(0.97769, 0.67998, 0.34919), emissive_strength=3, double_sided=true)
 
 # ── Engine cans: one skin split by material along its length (flush bands), as arrow.py.
 _duct = carbon(revolve([(0.597, 6.2), (0.597, 6), (0.587, 5.7), (0.577, 5.4)], segs=48) | move(1.78, 0.78, 0))
@@ -661,6 +662,15 @@ pod_liner = gun(
 pod_hot = hot(
   revolve([(0.17, -3.97), (0.17, -3.99)], segs=20) | move(0, 0.84, 0)
   | rot(90, 0, 0)) | smooth(angle=50, weighted=false)
+
+rim_light_1 = neon(
+  revolve([(0.57, -3.965), (0.55756, -3.94788), (0.53744, -3.95442), (0.53744, -3.97558), (0.55756, -3.98212), (0.57, -3.965)], segs=48) | move(1.78, 0.78, 0)
+  | mirror(x)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
+
+rim_light_2 = neon(
+  revolve([(0.263, -4.19), (0.25056, -4.17288), (0.23044, -4.17942), (0.23044, -4.20058), (0.25056, -4.20712), (0.263, -4.19)], segs=48) | move(0, 0.84, 0)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
 # Game hooks (empty nodes, added after export by hooks.mjs from arrow-hooks.json):
 #   nozzle_0       (-1.78, 0.78, -4.2)

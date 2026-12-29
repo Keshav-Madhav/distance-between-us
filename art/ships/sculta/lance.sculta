@@ -15,6 +15,7 @@ def brass(p) = p | mat("brass", color=(0.86504, 0.75478, 0.51688), metallic=0.9,
 def helmet(p) = p | mat("helmet", color=(0.98221, 0.98221, 0.97769), metallic=0.1, roughness=0.25, double_sided=true)
 def glow(p) = p | mat("glow", color=(0.66519, 0.93092, 1), metallic=0, roughness=0.3, emissive=(0.66519, 0.93092, 1), emissive_strength=3, double_sided=true)
 def hot(p) = p | mat("hot", color=(1, 0.76738, 0.48453), metallic=0, roughness=0.3, emissive=(1, 0.76738, 0.48453), emissive_strength=3, double_sided=true)
+def neon(p) = p | mat("neon", color=(0.97769, 0.67998, 0.34919), metallic=0, roughness=0.3, emissive=(0.97769, 0.67998, 0.34919), emissive_strength=3, double_sided=true)
 
 # ── Fuselage: 23 rows (Blender 61), within 3 mm.
 fuselage = paint(
@@ -449,6 +450,15 @@ keel = gun(
     | add(extrude2d([(0.03028, 0.61995), (0.01514, 0.66), (-0.01514, 0.66), (-0.03028, 0.61995), (-0.01514, 0.57985), (0.01514, 0.57985)], -3.2, -3.197))
     | add(extrude2d([(0.03024, 0.63991), (0.01512, 0.67996), (-0.01512, 0.67996), (-0.03024, 0.63991), (-0.01512, 0.59983), (0.01512, 0.59983)], 0.197, 0.2))
   | rot(90, 0, 0)) | smooth(angle=50, weighted=false)
+
+rim_light_1 = neon(
+  revolve([(0.423, -3.906), (0.41056, -3.88888), (0.39044, -3.89542), (0.39044, -3.91658), (0.41056, -3.92312), (0.423, -3.906)], segs=48) | move(0, 1.05, 0)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
+
+rim_light_2 = neon(
+  revolve([(0.383, -3.906), (0.37056, -3.88888), (0.35044, -3.89542), (0.35044, -3.91658), (0.37056, -3.92312), (0.383, -3.906)], segs=48) | move(0.62, 0.42, 0)
+  | mirror(x)
+  | rot(90, 0, 0)) | smooth(angle=60, weighted=false)
 
 # Game hooks (empty nodes, added after export by hooks.mjs from lance-hooks.json):
 #   nozzle_0@0.7   (-0.62, 0.42, -3.9)
