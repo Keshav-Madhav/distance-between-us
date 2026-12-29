@@ -57,7 +57,7 @@ const FLAME_LIGHT: [number, number, number][] = [[1, 0.393, 0.129], [0.3, 0.6, 1
 /** …and where its bands fall (radius 0…1): white→middle, middle→edge colour, edge→dark rim. Amber's glow lives in the middle
  *  40%, its outer 60% falling to near-dark ('flood-lit edge to edge, a flat yellow plate'); blue's wider spread is the one
  *  the HALO critic called 'yes — the best this craft has looked'. */
-const ION_STOPS: [number, number, number, number, number, number][] = [[0.05, 0.3, 0.25, 0.62, 0.62, 0.98], [0.07, 0.34, 0.3, 0.68, 0.66, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1]]   // (pass 2: amber and blue glow out to the rim — the ion grid in front breaks it into lit holes; without it, a wide glow read 'a flat yellow plate')
+const ION_STOPS: [number, number, number, number, number, number][] = [[0.04, 0.2, 0.15, 0.48, 0.45, 0.95], [0.06, 0.26, 0.22, 0.56, 0.52, 0.98], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1]]   // (pass 2: amber and blue glow out to the rim — the ion grid in front breaks it into lit holes; without it, a wide glow read 'a flat yellow plate')   // (pass 3: white only in the very centre, soft to amber, dimming outward — the grid's opening showed 'a hard-edged flat white disc')
 const ION_RAMP: [number, number, number, number, number, number][] = [[1, 0, 0.1, 0.85, 1.5, 1], [1.1, 1, 0.18, 0.6, 1.7, 0.55], [1, 0.6, 0.25, 0.7, 1.5, 0.7], [1, 0.6, 0.25, 0.7, 1.5, 0.7], [0.8, 0, 0.3, 0.85, 1.5, 0.6]]   // (+ the white centre's gain, + the spike's: in the ramp, blue's spike 'blew out into a white blob at the exit')   // (+ the middle's gain: blue's bright middle tone-mapped to 'pastel, one value rim to centre')   // (blue v2: amber's structure, white → saturated blue → dark rim; a lit rim + pale middle stayed 'an eyeball')
 const HOT_COLS: [number, number, number][] = [[1.5, 0.42, 0.1], [0.3, 0.7, 1.8], [0.4, 1.5, 0.4], [1.2, 0.35, 1.6], [1.6, 1.6, 1.7]]
 
@@ -223,7 +223,7 @@ function carbonPatch(m: THREE.Material): void {
  *  edges', 'a fried egg', 'a bullseye'). uIonG: the core's centre (x, y) and half-axes in ship space (halo.mjs CORE·RX,
  *  CORE·RY). */
 const _ionE = new THREE.Color()
-const _navy = new THREE.Color(0x18223a)
+const _navy = new THREE.Color(0x34465f)
 type IonU = { uIonA: { value: THREE.Color }; uIonB: { value: THREE.Color }; uIonC: { value: THREE.Color }; uIonG: { value: THREE.Vector4 }; uIonRim: { value: number }; uIonS: { value: THREE.Vector4 }; uIonS2: { value: THREE.Vector2 }; uIonSpk: { value: THREE.Vector2 } }
 function ionPatch(m: THREE.MeshBasicMaterial, u: IonU): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
@@ -239,6 +239,30 @@ function ionPatch(m: THREE.MeshBasicMaterial, u: IonU): void {
   ic = mix(ic, uIonC * uIonRim, smoothstep(uIonS2.x, uIonS2.y, ir));
   ic *= vIonP.z < uIonSpk.x ? uIonSpk.y : 1.0;   // the spike, aft of the core face: its own gain per flame
   vec4 diffuseColor = vec4( ic, opacity );`)
+  }
+}
+
+/** HALO's ion grid: lit dark metal up close; as its cells shrink on screen (metres a pixel from fwidth) it takes the core's
+ *  own radial ramp as its light and loses its own colour, so at race distance the grid melts into the glow behind it —
+ *  the HALO critic, pass 3: twelve-dozen hex holes 'turn to orange speckle at 60 px, will shimmer in motion'. */
+function gridPatch(m: THREE.MeshStandardMaterial, u: IonU): void {
+  const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => 'grid-' + prevKey()
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    Object.assign(sh.uniforms, u)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGrP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrP = position;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGrP;\nuniform vec3 uIonA, uIonB, uIonC;\nuniform vec4 uIonG, uIonS;\nuniform vec2 uIonS2;\nuniform float uIonRim;\nfloat gridK;')
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( diffuse, opacity );
+  // (a cell is ~18 cm: whole at 10+ px, gone at 4)
+  gridK = smoothstep(0.018, 0.045, length(fwidth(vGrP)) * 0.6);
+  diffuseColor.rgb *= 1.0 - gridK;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  { float ir = length((vGrP.xy - uIonG.xy) / uIonG.zw);
+    vec3 ic = mix(uIonA, uIonB, smoothstep(uIonS.x, uIonS.y, ir));
+    ic = mix(ic, uIonC, smoothstep(uIonS.z, uIonS.w, ir));
+    ic = mix(ic, uIonC * uIonRim, smoothstep(uIonS2.x, uIonS2.y, ir));
+    totalEmissiveRadiance += ic * gridK; }`)
   }
 }
 
@@ -810,10 +834,13 @@ export class Craft {
     // 'belly': HALO's underside and leading edges — the body colour darkened toward navy (setPaint), its finish, no livery:
     // the light breaks at the chine (the HALO critic, pass 2: 'a thin ink line, the same light above and below').
     mats.belly = (mats.paint as THREE.MeshPhysicalMaterial).clone()
+    // 'grid': HALO's ion grid (gridPatch) — dark lit metal, melting into the core's glow as it gets small on screen.
+    mats.grid = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color: 0x1a2230, roughness: 0.75, metalness: 0.2, envMap: env, envMapIntensity: 0.4 })   // (dull: its holes' walls caught the sky as bright slivers)
     for (const m of Object.values(mats)) patchStandard(m as THREE.MeshStandardMaterial)
     liveryPatch(mats.paint as THREE.MeshPhysicalMaterial, this.livU)
     for (const m of Object.values(mats)) damagePatch(m, this.dmgU)
     for (const m of Object.values(mats)) engPatch(m, this.engU)
+    gridPatch(mats.grid as THREE.MeshStandardMaterial, this.ionU)
     carbonPatch(mats.carbon)
     panelPatch(mats.paint)
     panelPatch(mats.bare)
@@ -928,7 +955,7 @@ export class Craft {
     // (The belly darker and duller than the paint's finish: glossy, it mirrored the sky and read light grey — the light has
     //  to break at the chine.)
     { const b = m.belly as THREE.MeshPhysicalMaterial | undefined
-      if (b) { b.color.set(p.body).multiplyScalar(0.12).lerp(_navy, 0.7); b.roughness = Math.max(F.r, 0.5); b.metalness = Math.min(F.mt, 0.25); b.clearcoat = F.cc * 0.3; b.envMapIntensity = F.env * 0.4 } }
+      if (b) { b.color.set(p.body).multiplyScalar(0.25).lerp(_navy, 0.65); b.roughness = Math.max(F.r, 0.4); b.metalness = Math.min(F.mt, 0.3); b.clearcoat = F.cc * 0.5; b.envMapIntensity = F.env * 0.6 } }   // (pass 3: charcoal-blue, not near-black — 'it will merge with dark and night tracks')
     ;(m.trim as THREE.MeshStandardMaterial).color.set(p.trim)
     ;(m.trim as THREE.MeshStandardMaterial).emissive.set(p.trim)
     ;(m.neon as THREE.MeshBasicMaterial).color.set(p.trim).multiplyScalar(3.2)
@@ -1054,7 +1081,7 @@ export class Craft {
       const col = geo.attributes.color as THREE.BufferAttribute
       for (const [key, at, n] of spans) {
         const m = this.mats[key] as THREE.MeshStandardMaterial | undefined
-        const c = key === 'glass' ? glass : m?.color ?? glass
+        const c = key === 'glass' ? glass : key === 'grid' ? (this.mats.ionc as THREE.MeshBasicMaterial).color : m?.color ?? glass
         for (let i = at; i < at + n; i++) col.setXYZ(i, c.r, c.g, c.b)
       }
       col.needsUpdate = true
