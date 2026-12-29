@@ -95,6 +95,8 @@ function hex(c: number): string { let h = hexOf.get(c); if (!h) { h = '#' + new 
 
 const STEP = 1 / 60
 const params = new URLSearchParams(location.search)
+// (The refined menu is the default (body.ui-c, the user's 'keep this', 2026-12-29); ?ui=old shows the previous one.)
+if (params.get('ui') === 'old') document.body.classList.remove('ui-c')
 /** An iPhone or iPad (iPadOS calls itself a Mac, with touch). */
 const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))
 /** A device short of memory — a phone, a tablet, or ≤ 4 GB: one world loaded at a time. Each world is a whole WebGL context
@@ -5174,7 +5176,15 @@ function drawTrackPreview(d: (typeof COURSES)[number]): void {
   // (Gates for the whole race, as the race screen counts them: the loaded course knows exactly.)
   // (Counted as the race counts them, start and finish lines aside: the menu said 35 where the HUD said 33.)
   const gates = d === course.def ? course.cps.length - 2 : d.gatesAt ? d.gatesAt.length : Math.round((d.km * 1000 * (d.laps ?? 1)) / d.gateEvery) - 1
-  $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
+  const ctype = d.loop ? ((d.laps ?? 1) > 1 ? `Loop, ${d.laps} laps` : 'Loop') : d.chase || d.id === 'avalanche' ? 'Chase' : d.drag ? 'Drag' : 'Sprint'
+  // (?ui=c: five stats — distance captioned as such, the course type a tag by the name; 'turning 7%, tightest 2.6 km mean
+  //  nothing to a player' — the menu critic.)
+  if (document.body.classList.contains('ui-c')) {
+    // (No tag when the name already says it — THE SPRINT · SPRINT: the critic.)
+    $('#tp-name').innerHTML = d.name.toUpperCase().includes(ctype.toUpperCase()) ? d.name : `${d.name}<i class="ctype">${ctype}</i>`
+    $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, 'Distance') + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d, race.aiBoost)[0])}`, 'Gold time')
+  } else
+  $('#tp-stats').innerHTML = cell(`${lineKm(d)} km`, ctype) + cell(String(gates), 'Gates') + cell(String(d.racers ?? 10), 'Racers') +
     cell(`${Math.round((turning / L) * 100)}%`, 'Turning') + cell(rmin > 20000 ? 'Straight' : `${(rmin / 1000).toFixed(1)} km`, 'Tightest') +
     (d.jumps.length ? cell(String(d.jumps.length), 'Jumps') : spires ? cell(`~${spires}`, 'Spires') : '') + cell(bestOf(d.id) !== null ? fmtLap(bestOf(d.id)!) : '—', 'Your best') + cell(`${medalSvg(3, 14)}${fmtLap(medals(d, race.aiBoost)[0])}`, 'Gold time')
   const best = bestOf(d.id)
