@@ -40,6 +40,7 @@ import { ENV_SETS, loadEnvSets } from './envmodels'
 import { CANNON, Cannon, interceptT, MISSILE, Missiles, Rounds, segDist, type Target } from './hunt/weapons'
 import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
+import { TitleName, liftCraft } from './titlename'
 import { Input } from './input'
 import { Post } from './post'
 import { Scatter, SCATTER_SLICES, WAKE_N, WAKE_U } from './scatter'
@@ -8312,6 +8313,9 @@ const renderPos = new THREE.Vector3()
 let lastPlace = 0, posHold = 0
 let attractYaw = 0
 let orbitYaw = -0.65, orbitPitch = 0.12, orbitKey = 0, orbitKeyP = 0
+// The title's world name drawn in depth, between the land and the craft (prototype behind ?tname=x,y,width,lines).
+const titleName = params.has('tname') ? new TitleName() : null
+if (titleName) scene.add(titleName.mesh)
 {
   // Drag on the menu background to turn the view.
   let drag = false, lx = 0, ly = 0
@@ -9577,6 +9581,7 @@ function frame(now: number): void {
   // (No shock cone where there is no air.)
   myCraft.setCone(mode === 'title' || photo.on || (mode === 'race' && spectate && race.racers[0].finished) ? 0 : Math.max(coneA, nearMach1) * (1 - space.vac), time)
 
+  if (titleName && mode !== 'title' && titleName.mesh.visible) { titleName.mesh.visible = false; liftCraft(myCraft.root, false) }
   if (mode === 'title') {
     if (!$('#title').classList.contains('hunt') && !$('#title').classList.contains('free')) animTrackPreview(now)
     // A fixed orbit round the ship as it flies (← → and ↑ ↓, or drag, turn it): locked to the ship,
@@ -9593,6 +9598,16 @@ function frame(now: number): void {
     camera.lookAt(renderPos.x - tmp.x * 0.4, renderPos.y + 1.6, renderPos.z - tmp.z * 0.4)
     camera.fov = 42
     camera.updateProjectionMatrix()
+    if (titleName) {
+      const tn = params.get('tname')!.split(',').map(Number)
+      titleName.x = tn[0] || 0; titleName.y = tn[1] || 0; titleName.width = tn[2] || 0.86
+      titleName.set(worldName(), params.get('tcol') ? `#${params.get('tcol')}` : '#fff5ea', (tn[3] === 2 ? 2 : 1))
+      titleName.mesh.visible = true; liftCraft(myCraft.root, true)
+      // (Its light set against the frame's exposure so the ACES curve lands it near white — 1.0 read grey — but kept under
+      //  the bloom's threshold (2.4): above it the letters bloomed into a white fog over half the frame.)
+      ;(titleName.mesh.material as THREE.MeshBasicMaterial).color.setScalar(Math.min(2.1, Number(params.get('tlum') ?? 1.5) / Math.max(0.05, post.final.uniforms.uExposure.value)))
+      titleName.place(camera)
+    }
   } else if (replayOn) {
     // (The replay's own cameras only (rcam, below): the race camera ran under it every frame — it framed your ship with its
     //  speed lens and shake, and the replay's eased ~10% of the way from there.)
