@@ -57,7 +57,7 @@ const FLAME_LIGHT: [number, number, number][] = [[1, 0.393, 0.129], [0.3, 0.6, 1
 /** …and where its bands fall (radius 0…1): white→middle, middle→edge colour, edge→dark rim. Amber's glow lives in the middle
  *  40%, its outer 60% falling to near-dark ('flood-lit edge to edge, a flat yellow plate'); blue's wider spread is the one
  *  the HALO critic called 'yes — the best this craft has looked'. */
-const ION_STOPS: [number, number, number, number, number, number][] = [[0.05, 0.22, 0.16, 0.42, 0.36, 0.62], [0.12, 0.5, 0.38, 0.82, 0.8, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1]]
+const ION_STOPS: [number, number, number, number, number, number][] = [[0.05, 0.22, 0.16, 0.42, 0.36, 0.62], [0.07, 0.3, 0.24, 0.58, 0.52, 0.84], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1]]
 const ION_RAMP: [number, number, number, number, number, number][] = [[1, 0, 0.1, 0.85, 1.5, 1], [1.25, 1, 0.35, 0.6, 1.5, 0.5], [1, 0.6, 0.25, 0.7, 1.5, 0.7], [1, 0.6, 0.25, 0.7, 1.5, 0.7], [0.8, 0, 0.3, 0.85, 1.5, 0.6]]   // (+ the white centre's gain, + the spike's: in the ramp, blue's spike 'blew out into a white blob at the exit')   // (+ the middle's gain: blue's bright middle tone-mapped to 'pastel, one value rim to centre')   // (blue v2: amber's structure, white → saturated blue → dark rim; a lit rim + pale middle stayed 'an eyeball')
 const HOT_COLS: [number, number, number][] = [[1.5, 0.42, 0.1], [0.3, 0.7, 1.8], [0.4, 1.5, 0.4], [1.2, 0.35, 1.6], [1.6, 1.6, 1.7]]
 
