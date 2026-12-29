@@ -8423,8 +8423,9 @@ let nameFade = 1
 // (Each ship's baseline 18 px above the highest its top nozzle rides on screen through the title flight's banks — probed:
 //  the plume is light added over whatever it crosses, and a letter it crosses goes white ('RED MFSA' in a mockup) — which
 //  leaves the hull over the letters' feet.)
-// (NEEDLE 468 → 420 and the ice's centre 52 → 70: its fin hid POLAR's R — now it cuts the gap between the words.)
-const NAME_BASE = [452, 467, 458, 474, 425, 420, 463]
+// (NEEDLE 468 → 420 and the ice's centre 52 → 70: its fin hid POLAR's R — now it cuts the gap between the words. HALO
+//  463 → 448: at the low point of its bank the ring hid YAKOU's K below the waist.)
+const NAME_BASE = [452, 467, 458, 474, 425, 420, 448]
 const NAME_DX: Record<string, number> = { desert: 8, ice: 70, city: -48 }
 /** This page's world (the name shown): an ORBIT race's or the system's is ORBIT. */
 const TITLE_WORLD = IN_SYSTEM ? 'space' : menuWorldOf(course.def)
