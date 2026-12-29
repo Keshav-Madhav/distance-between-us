@@ -5085,18 +5085,19 @@ function menuView(): MenuView {
     return { i, name: d.name, line: blurbLine(d) + '.', km: String(lineKm(d)), laps, best: b !== null ? fmtLap(b) : null, medal: m ? medalSvg(m, 14) : '', gold: fmtLap(medals(d, race.aiBoost)[0]), gates: gatesOf(d), racers: d.racers ?? 10, flag }
   })
   let how: MenuHow | null = null
-  const cdata = (...a: string[]) => a.map((x) => `<span>${x}</span>`).join('')
+  // (The course slot in HUNT and FREE ROAM: what it is, one line, its numbers — as a course's distance / gates / best.)
+  const label = 'How it plays'
   if (menuMode === 'hunt') {
-    if (lobby?.mode === 'hunt') how = { label: 'How it plays', value: 'Dogfight', line: cdata(`First to <b>${lobby.rules.frags}</b>`, `<b>${lobby.members.length}</b> pilots`), rows: howRows('#title .pt-dog'), keys: keysOf('#title .keys .hunt-keys') }
+    if (lobby?.mode === 'hunt') how = { label, value: 'Dogfight', line: 'Shoot your friends down, first to the kill count wins', cells: [['First to', String(lobby.rules.frags)], ['Pilots', String(lobby.members.length)]], none: '', sketch: 'hunt', rows: howRows('#title .pt-dog'), keys: keysOf('#title .keys .hunt-keys') }
     else {
-      let best = '—'
-      try { best = localStorage.getItem('dbu-hunt-best') ?? '—' } catch { /* blocked */ }
-      how = { label: 'How it plays', value: 'Six waves', line: cdata('Kills score <b>× Mach</b>', `Best <b>${best}</b>`), rows: howRows('#title .hunt-only.huntinfo:not(.pt-dog)'), keys: keysOf('#title .keys .hunt-keys') }
+      let best = ''
+      try { best = localStorage.getItem('dbu-hunt-best') ?? '' } catch { /* blocked */ }
+      how = { label, value: 'Six waves', line: 'Kills score more the faster you fly', cells: [['Waves', '6'], ['Score', 'Kills × Mach'], ['Your best', best]], none: 'No score', sketch: 'hunt', rows: howRows('#title .hunt-only.huntinfo:not(.pt-dog)'), keys: keysOf('#title .keys .hunt-keys') }
     }
   } else if (menuMode === 'free') {
     how = IN_SYSTEM
-      ? { label: 'How it plays', value: 'The system', line: cdata('<b>5</b> worlds', 'Hold <b>Shift</b> to cruise'), rows: howRows('#title .free-only.huntinfo'), keys: keysOf('#title .keys .free-keys') }
-      : { label: 'How it plays', value: 'Open world', line: cdata(`Crystals <b>${shards.total}</b>`, 'Hard landings cost hull'), rows: howRows('#title .free-only.huntinfo'), keys: keysOf('#title .keys .free-keys') }
+      ? { label, value: 'The system', line: 'A star and its worlds, hold Shift to cruise between them', cells: [['Worlds', '5'], ['Cruise', 'Hold Shift']], none: '', sketch: 'free', rows: howRows('#title .free-only.huntinfo'), keys: keysOf('#title .keys .free-keys') }
+      : { label, value: 'Open world', line: 'Anywhere in the world, no gates, no clock', cells: [['Crystals', String(shards.total)], ['Hull', 'Hard landings cost it']], none: '', sketch: 'free', rows: howRows('#title .free-only.huntinfo'), keys: keysOf('#title .keys .free-keys') }
   }
   return {
     mode: menuMode, worlds, world: pickedWorld, here: IN_SYSTEM ? 'space' : menuWorldOf(course.def),
@@ -8436,9 +8437,11 @@ let nameFade = 1
 //  the plume is light added over whatever it crosses, and a letter it crosses goes white ('RED MFSA' in a mockup) — which
 //  leaves the hull over the letters' feet.)
 // (NEEDLE 468 → 420 and the ice's centre 52 → 70: its fin hid POLAR's R — now it cuts the gap between the words. HALO
-//  463 → 448: at the low point of its bank the ring hid YAKOU's K below the waist.)
-const NAME_BASE = [452, 467, 458, 474, 425, 420, 448]
-const NAME_DX: Record<string, number> = { desert: 8, ice: 70, city: -48 }
+//  463 → 448: at the low point of its bank the ring hid YAKOU's K below the waist. ARROW 474 → 448: at the top of its bank its
+//  hull covered the lower half of every letter, ORBIT's most. ORBIT's centre 0 → −80: LANCE's fin swallowed the thin I —
+//  now it crosses the T's stem, under its bar.)
+const NAME_BASE = [452, 467, 458, 448, 425, 420, 448]
+const NAME_DX: Record<string, number> = { desert: 8, ice: 70, city: -48, space: -80 }
 /** This page's world (the name shown): an ORBIT race's or the system's is ORBIT. */
 const TITLE_WORLD = IN_SYSTEM ? 'space' : menuWorldOf(course.def)
 const TITLE_NAME = WORLDS.find((w) => w.id === TITLE_WORLD)?.name ?? worldName()
