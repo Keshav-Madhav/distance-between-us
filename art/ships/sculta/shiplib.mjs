@@ -317,3 +317,14 @@ export function lightKit(part, { rims = [], tip = null, w = 0.018 }) {
   rims.forEach((m, i) => part(`rim_light_${i + 1}`, 'neon', torusRing(m.r, w, m.z, 48, 5, m.x, m.y), { mirror: !!m.mirror, smooth: 60 }))
   if (tip) part('tip_light', 'neon', `sphere(0.085, segs=14) | scale(0.8, 0.8, 1.7) | move(${f(tip[0])}, ${f(tip[1])}, ${f(tip[2])})`, { mirror: true, smooth: 60 })
 }
+
+/** The top-deck spine vent (VANGUARD's, the user's greebles pick 2026-12-29, won 3-0-2 twice): a dark carbon floor laid on
+ *  the hull inside a raised gunmetal lip, n carbon slats raked back 28°, centred between the RACE livery stripes (the
+ *  lip is 31 cm wide; the stripes' inner edges sit at |x| 0.225). z0 is the front slat; top(z) the deck height there. */
+export function spineVent(part, top, { z0, n = 5, st = 0.19, x = 0, drop = 0 }) {
+  // drop: how far a peaked deck falls away under the lip's edges — floor and lip grow down by it so neither floats there
+  const z1 = z0 - (n - 1) * st, vc = (z0 + z1) / 2, L = z0 - z1 + 0.24
+  part('vent_floor', 'carbon', `box(0.25, ${f(0.012 + drop)}, ${f(L - 0.01)}) | move(${f(x)}, ${f(top(vc) + 0.003 - drop / 2)}, ${f(vc)})`, { flat: true })
+  part('vent_lip', 'gun', `box(0.31, ${f(0.034 + drop)}, ${f(L + 0.05)}) | cut(box(0.25, 0.2, ${f(L - 0.01)})) | move(${f(x)}, ${f(top(vc) + 0.004 - drop / 2)}, ${f(vc)})`, { flat: true })
+  for (let i = 0; i < n; i++) { const z = z0 - i * st; part(`vent_${i + 1}`, 'carbon', `box(0.235, 0.026, 0.075) | rot(-28, 0, 0) | move(${f(x)}, ${f(top(z) + 0.016)}, ${f(z)})`, { flat: true }) }
+}

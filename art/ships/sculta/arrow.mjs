@@ -3,7 +3,7 @@
 // Comments marked [fix] are deliberate departures from arrow.py (flaws of the Blender model); [look] keep the old look
 // where Sculta would otherwise change it; [cut] geometry the Blender model spent triangles on that no camera can see.
 import fs from 'node:fs'
-import { petalRing, petalCollar, lightKit } from './shiplib.mjs'
+import { petalRing, petalCollar, lightKit, spineVent } from './shiplib.mjs'
 import { f, P2, P3, stationFns, monoCubic, cosSteps, superellipse, revolve, ringMeridian, torusRing, plateRound, sweepXY, rotGame,
   sheetLoft, capPlate, uniq, thin, adaptiveRows, hullF, hullRows, topFirst, symLoft, shellOffset as shell } from './shiplib.mjs'
 
@@ -28,6 +28,7 @@ const patch = (grid, t) => `sheet([${grid.map((r) => `[${r.map(P3).join(', ')}]`
 
 // ── Parameters (arrow.py) ─────────────────────────────────────────────────────────────────────────
 const EX = 1.78, EY = 0.78, NZ = -4.2, CR = 1.4
+const SIL = process.env.SIL !== '0'   // the faster-silhouette pass (2026-12-29): needle nose, raked fins — won blind 3-1, then (v2, rounder) 5-0; SIL=0 the old
 const MZ = (z) => -2.6 + (z + 2.6) * (CR + 2.6) / 3.3
 const TOL = +(process.env.TOL || 0.003), SEG_C = +(process.env.CAN_SEGS || 48)
 
@@ -131,8 +132,11 @@ const flange3 = (R, t, z, segs, cx, cy) => ringMeridian([[z, R + t], [z + 0.866 
 }
 { // Side vane outboard of each engine sweeping into a fin, its tip, the talon pylon and the fin root fairing.
   const at = `${rotGame(0, -0.3, 0)} | move(${f(EX + 0.84)}, 0, ${f(CR + 1.85)})`
-  part('fin', 'paint', `${plateRound([[0.0, 0.62], [0.0, 1.0], [-1.2, 1.26], [-1.5, 1.0], [-1.2, 0.66]], 0.2, 'x', 0, 0.06, 2)}${at}`, { mirror: true, smooth: 35 })
-  part('fin_tip', 'trim', `${plateRound([[-1.12, 1.24], [-1.22, 1.27], [-1.52, 1.0], [-1.38, 0.98]], 0.22, 'x', 0, 0.05, 2)}${at}`, { mirror: true, smooth: 35 })
+  // (SIL: taller and raked well back)
+  const FIN = SIL ? [[0.0, 0.62], [0.0, 1.0], [-1.5, 1.42], [-1.85, 1.12], [-1.3, 0.66]] : [[0.0, 0.62], [0.0, 1.0], [-1.2, 1.26], [-1.5, 1.0], [-1.2, 0.66]]
+  const FTIP = SIL ? [[-1.4, 1.392], [-1.52, 1.43], [-1.87, 1.12], [-1.72, 1.1]] : [[-1.12, 1.24], [-1.22, 1.27], [-1.52, 1.0], [-1.38, 0.98]]
+  part('fin', 'paint', `${plateRound(FIN, 0.2, 'x', 0, 0.06, 2)}${at}`, { mirror: true, smooth: 35 })
+  part('fin_tip', 'trim', `${plateRound(FTIP, 0.22, 'x', 0, 0.05, 2)}${at}`, { mirror: true, smooth: 35 })
   const chined = (ST, PR, steps) => { const F = stationFns(ST), s = (z) => { const [cx, cy, a, t, b] = F.at(z); return PR.map(([u, v]) => [cx + u * a, cy + (v >= 0 ? v * t : v * b)]) }; return [s, adaptiveRows(cosSteps(F.z0, F.z1, steps), s, 0.004)] }
   { const [s, zs] = chined([[CR + 2.7, EX + 0.62, EY, 0.03, 0.05, 0.05], [CR + 2.0, EX + 0.74, EY + 0.03, 0.15, 0.24, 0.2], [CR + 1.2, EX + 0.78, EY + 0.03, 0.14, 0.22, 0.18], [CR + 0.65, EX + 0.7, EY + 0.03, 0.04, 0.08, 0.06]], [[1, 0], [0.3, 1], [-1, 0.7], [-1, -0.7], [0.3, -1]], 30)
     part('talon_pylon', 'paint', sheetPart(s, zs), { mirror: true, smooth: 60, note: `Talon pylon ${zs.length} rows (Blender 31), exact as a sheet.` }) }
@@ -154,7 +158,9 @@ const flange3 = (R, t, z, segs, cx, cy) => ringMeridian([[z, R + t], [z + 0.866 
 
 // ── Centre spine: hard-chined, flat-topped (arrow.py's 12-sided section), exact as a thin sheet.
 const HEX = [[1.0, 0.0], [0.82, 0.55], [0.5, 0.92], [0.0, 1.0], [-0.5, 0.92], [-0.82, 0.55], [-1.0, 0.0], [-0.7, -0.55], [-0.3, -0.95], [0.0, -1.0], [0.3, -0.95], [0.7, -0.55]]
-const SPINE = [[6.2, 0, 0.8, 0.05, 0.03, 0.02], [5.4, 0, 0.82, 0.56, 0.16, 0.1], [3.6, 0, 0.84, 0.68, 0.38, 0.26], [1.2, 0, 0.9, 0.76, 0.56, 0.3],
+// (SIL, the faster-silhouette pass 2026-12-29: the spine runs on 1.3 m past the cans as an SR-71 needle between them —
+//  VANGUARD's needle won 8-0 — instead of a blunt 0.8 m cone level with the intakes)
+const SPINE = [...(SIL ? [[7.3, 0, 0.79, 0.06, 0.05, 0.04], [6.3, 0, 0.81, 0.3, 0.15, 0.1]]   /* (v2, blind 3-1: 'wire-thin', 'a flat plank' from low ahead: rounder, deeper, 20 cm shorter) */ : [[6.2, 0, 0.8, 0.05, 0.03, 0.02]]), [5.4, 0, 0.82, 0.56, 0.16, 0.1], [3.6, 0, 0.84, 0.68, 0.38, 0.26], [1.2, 0, 0.9, 0.76, 0.56, 0.3],
   [-0.8, 0, 0.9, 0.88, 0.58, 0.3], [-2.6, 0, 0.88, 1.0, 0.56, 0.28], [-3.6, 0, 0.86, 0.94, 0.46, 0.28], [-4.1, 0, 0.84, 0.66, 0.3, 0.26]]
 const FS = stationFns(SPINE), spSec = (z) => { const [cx, cy, a, t, b] = FS.at(z); return HEX.map(([u, v]) => [cx + u * a, cy + (v >= 0 ? v * t : v * b)]) }
 const zSp = adaptiveRows(cosSteps(FS.z0, FS.z1, 56), spSec, TOL)
@@ -249,6 +255,8 @@ const eggLoft = (st, around, segs, sx, sy, hidden = () => false) => { const F = 
 }
 // ── Light accents (the user's pick, 2026-12-29; VANGUARD's kit): team-colour rims on the nozzle lips (no tip lenses).
 // (The main rims just behind the collar's end, its own size: on the collar seam they read 'jagged, flickering'.)
+// ── Top-deck spine vent (VANGUARD's; the user's greebles pick, 2026-12-29). VENT=1 while on test.
+if (process.env.VENT === '1') spineVent(part, top, { z0: -0.15, drop: 0.02 })
 lightKit(part, { rims: [{ x: EX, y: EY, z: -3.965, r: 0.552, mirror: true }, { x: 0, y: 0.84, z: -4.19, r: 0.245 }] })
 
 // ── Game hooks (empties; added by hooks.mjs). Same names and positions as arrow.py (its race number already shows in
