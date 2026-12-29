@@ -2302,7 +2302,8 @@ await shipsP
 bootMark('models')
 function makeVisual(r: Racer, i: number): void {
   // Your ship: the one picked on the title (saved); the field: a spread of all six.
-  const craft = new Craft(env, PAINTS[i], i === 0 ? shipPick : (i * 7) % MODELS.length)
+  // (i % models: the same ships as (i * 7) % 6 gave with six models — with seven, (i * 7) % 7 sent every rival to VANGUARD)
+  const craft = new Craft(env, PAINTS[i], i === 0 ? shipPick : i % MODELS.length)
   scene.add(craft.root)
   const trail: Trail[] = []
   const nT = r.ai ? 1 : 3
@@ -10244,6 +10245,9 @@ function frame(now: number): void {
     project(proj.copy(tmp).addScaledVector(player.fwd, -12))
     P.uJetDir.value.set((proj.x - ax) * camera.aspect, proj.y - ay)
     if (P.uJetDir.value.lengthSq() < 1e-6) k = 0
+    // (HALO's ion drive throws no hot gas, so no shimmer — its wobble sat on the glowing engine face, which the chase
+    //  camera looks straight into, and every HALO critic called the face's edges 'torn paper', 'wobbly, melted')
+    if (MODELS[myCraft.model] === 'HALO') k = 0
     P.uJetK.value = Math.min(1.4, k) * (1 - space.vac) // (no hot air to shimmer in vacuum)
   }
   const play = mode !== 'title'

@@ -14,7 +14,7 @@ import { buildModelArrays, type ModelArrays } from './shipbuild'
 import { GLB_MODELS, loadShipGlb } from './glbship'
 
 /** The ships: three classics (the first model, refined) and three lofted. */
-export const MODELS = ['VANGUARD', 'BULWARK', 'LANCE', 'ARROW', 'BRUTE', 'NEEDLE'] as const
+export const MODELS = ['VANGUARD', 'BULWARK', 'LANCE', 'ARROW', 'BRUTE', 'NEEDLE', 'HALO'] as const
 
 const LOD_DIST = 260
 /** Past this the whole ship is two draws (lit, glowing), its colours baked in: ~9 px tall here. */
@@ -25,7 +25,7 @@ export const CRAFT_LOD = { far: FAR_DIST }
 export const ENG_LIGHT = { on: true }
 /** The throat heat's strength × the engines' light colour (engPatch); ?heat=K for A/B (0 off). */
 const THROAT_HEAT = (() => { const v = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('heat') : null; return v !== null && Number.isFinite(+v) ? +v : 0.4 })()
-const GLOW_KEYS = new Set(['glow', 'hot', 'neon'])
+const GLOW_KEYS = new Set(['glow', 'hot', 'neon', 'ion', 'ionc'])
 const FAR_CACHE = new Map<number, { geo: THREE.BufferGeometry; spans: [string, number, number][]; glowing: boolean }[]>()
 const NOZZLE_Z = -4.45
 
@@ -51,6 +51,14 @@ const FLAME_COLS: [[number, number, number], [number, number, number]][] = [
 /** Each flame's light (its hue, brightest channel 1): on the hull round the nozzles, and on the ground behind (amber is
  *  the ground's old orange glow exactly, 1.4 · 0.55 · 0.18 — the user liked it). */
 const FLAME_LIGHT: [number, number, number][] = [[1, 0.393, 0.129], [0.3, 0.6, 1], [0.38, 1, 0.42], [0.78, 0.32, 1], [0.92, 0.94, 1]]
+/** HALO's ion core ramp per flame: [gain, the middle's colour (0 = the flame's core colour, 1 = its edge colour), the rim's
+ *  brightness, the middle's own gain]. Amber: a dark rim reads as heat in a throat; blue with a navy rim and a pale middle read as 'an eyeball'
+ *  (cyan-white centre, electric-blue middle, a lit rim). */
+/** …and where its bands fall (radius 0…1): white→middle, middle→edge colour, edge→dark rim. Amber's glow lives in the middle
+ *  40%, its outer 60% falling to near-dark ('flood-lit edge to edge, a flat yellow plate'); blue's wider spread is the one
+ *  the HALO critic called 'yes — the best this craft has looked'. */
+const ION_STOPS: [number, number, number, number, number, number][] = [[0.05, 0.22, 0.16, 0.42, 0.36, 0.62], [0.12, 0.5, 0.38, 0.82, 0.8, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1], [0.1, 0.4, 0.3, 0.7, 0.65, 1]]
+const ION_RAMP: [number, number, number, number][] = [[1, 0, 0.1, 0.85], [1.25, 1, 0.35, 0.6], [1, 0.6, 0.25, 0.7], [1, 0.6, 0.25, 0.7], [0.8, 0, 0.3, 0.85]]   // (+ the middle's gain: blue's bright middle tone-mapped to 'pastel, one value rim to centre')   // (blue v2: amber's structure, white → saturated blue → dark rim; a lit rim + pale middle stayed 'an eyeball')
 const HOT_COLS: [number, number, number][] = [[1.5, 0.42, 0.1], [0.3, 0.7, 1.8], [0.4, 1.5, 0.4], [1.2, 0.35, 1.6], [1.6, 1.6, 1.7]]
 
 /** Crash damage, in the ship's own space: torn holes where pieces came away (value noise over the hull, cut
@@ -210,6 +218,27 @@ function carbonPatch(m: THREE.Material): void {
 }
 
 /** The unlit parts (lights, hot metal, neon): the gone regions only. */
+/** HALO's ion core: one disc whose colour falls off radially from its centre — white-hot, the flame's core colour, its
+ *  deep edge colour, then dark at the rim — instead of flat bands (the HALO critics, rounds 11-18: 'flat bands with hard
+ *  edges', 'a fried egg', 'a bullseye'). uIonG: the core's centre (x, y) and half-axes in ship space. */
+const _ionE = new THREE.Color()
+type IonU = { uIonA: { value: THREE.Color }; uIonB: { value: THREE.Color }; uIonC: { value: THREE.Color }; uIonG: { value: THREE.Vector4 }; uIonRim: { value: number }; uIonS: { value: THREE.Vector4 }; uIonS2: { value: THREE.Vector2 } }
+function ionPatch(m: THREE.MeshBasicMaterial, u: IonU): void {
+  const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => 'ion-' + prevKey()
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    Object.assign(sh.uniforms, u)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vIonP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvIonP = position.xy;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vIonP;\nuniform vec3 uIonA, uIonB, uIonC;\nuniform vec4 uIonG, uIonS;\nuniform vec2 uIonS2;\nuniform float uIonRim;')
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `float ir = length((vIonP - uIonG.xy) / uIonG.zw);
+  vec3 ic = mix(uIonA, uIonB, smoothstep(uIonS.x, uIonS.y, ir));
+  ic = mix(ic, uIonC, smoothstep(uIonS.z, uIonS.w, ir));
+  ic = mix(ic, uIonC * uIonRim, smoothstep(uIonS2.x, uIonS2.y, ir));
+  vec4 diffuseColor = vec4( ic, opacity );`)
+  }
+}
+
 function gonePatch(m: THREE.Material, u: DmgU): void {
   const prev = m.onBeforeCompile.bind(m), prevKey = m.customProgramCacheKey.bind(m)
   m.customProgramCacheKey = () => 'gone-' + prevKey()
@@ -695,6 +724,7 @@ export class Craft {
   private readonly flameMat: THREE.ShaderMaterial
   private readonly innerMat: THREE.ShaderMaterial
   private readonly glow: THREE.MeshBasicMaterial
+  private readonly ionU: IonU = { uIonA: { value: new THREE.Color() }, uIonB: { value: new THREE.Color() }, uIonC: { value: new THREE.Color() }, uIonG: { value: new THREE.Vector4(0, 1.05, 0.654, 0.468) }, uIonRim: { value: 0.18 }, uIonS: { value: new THREE.Vector4(0.12, 0.5, 0.38, 0.82) }, uIonS2: { value: new THREE.Vector2(0.8, 1) } }
   readonly cone: THREE.Mesh
   private readonly coneMat: THREE.ShaderMaterial
 
@@ -764,9 +794,15 @@ export class Craft {
     this.glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 3.2) })
     mats.glow = this.glow
     mats.hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.42, 0.1) })
+    // HALO's ion face: a saturated electric blue (glow's 0.3/1.6/3.2 tone-maps to 'a pale ice-white disc' — the HALO critic)
+    // HALO's ion core takes the exhaust's colours (set in setPaint): 'ion' the flame's deep edge colour, 'ionc' its
+    // white-hot core — a fixed blue core over the default amber plume read as 'a painted bullseye' (the HALO critic).
+    mats.ion = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 0.5, 0.1) })
+    mats.ionc = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.5, 0.8) })
+    ionPatch(mats.ionc as THREE.MeshBasicMaterial, this.ionU)
     // (×3.2, not ×2.4: the light strips bloom from the chase camera in daylight; at ×4.5 the orange blew out to 'mustard'.)
     mats.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(paint.trim).multiplyScalar(3.2) })
-    for (const k of ['glow', 'hot', 'neon']) gonePatch(mats[k], this.dmgU)
+    for (const k of ['glow', 'hot', 'neon', 'ion', 'ionc']) gonePatch(mats[k], this.dmgU)
 
     this.mats = mats
     this.farLit.envMap = env
@@ -849,6 +885,13 @@ export class Craft {
     this.flameMat.uniforms.uCore.value.setRGB(...fl[0]); this.flameMat.uniforms.uEdge.value.setRGB(...fl[1])
     this.innerMat.uniforms.uCore.value.setRGB(...fl[0]).multiplyScalar(1.15); this.innerMat.uniforms.uEdge.value.setRGB(fl[0][0] * 0.6, fl[0][1] * 0.6, fl[0][2] * 0.7)
     ;(m.hot as THREE.MeshBasicMaterial).color.setRGB(...(HOT_COLS[p.flame ?? 0] ?? HOT_COLS[0]))
+    ;(m.ion as THREE.MeshBasicMaterial | undefined)?.color.setRGB(...fl[1]); (m.ionc as THREE.MeshBasicMaterial | undefined)?.color.setRGB(...fl[0])
+    { // the ion core's ramp, scaled per flame so each reads equally bright (blue at amber's gain was 'a milky veil')
+      const [k, mid, rim, mg] = ION_RAMP[p.flame ?? 0] ?? ION_RAMP[0]
+      this.ionU.uIonA.value.setRGB(...fl[0]).multiplyScalar(1.5 * k)
+      this.ionU.uIonB.value.setRGB(...fl[0]).lerp(_ionE.setRGB(...fl[1]), mid).multiplyScalar(mg * k)
+      this.ionU.uIonC.value.setRGB(...fl[1]).multiplyScalar(0.8 * k); this.ionU.uIonRim.value = rim
+      const st = ION_STOPS[p.flame ?? 0] ?? ION_STOPS[0]; this.ionU.uIonS.value.set(st[0], st[1], st[2], st[3]); this.ionU.uIonS2.value.set(st[4], st[5]) }   // (the old flat disc: ×2.2 'a 100 W lightbulb'; ×1: at ×1 the core measured 253/240/212 — the hull's white, no bloom: 'just white paint')
     this.hotBase.setRGB(...(HOT_COLS[p.flame ?? 0] ?? HOT_COLS[0]))
     this.engCol.setRGB(...(FLAME_LIGHT[p.flame ?? 0] ?? FLAME_LIGHT[0]))
     ;(m.paint as THREE.MeshStandardMaterial).color.set(p.body)
