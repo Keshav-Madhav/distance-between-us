@@ -169,6 +169,8 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .k-rail { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 8px; --trk: -10px; }
 #tk .k-wcard { --pl: 0px; --pr: 0px; position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; transition: flex-grow .3s var(--ease); }
 #tk .k-wcard .th { display: block; width: 100%; height: 44px; background-size: cover; background-position: 50% 62%; filter: saturate(.85) brightness(.8); transition: filter .2s, height .3s var(--ease); }
+/* (ORBIT's picture is space — near-black dimmed like the rest: lifted so it reads as a world, its star and planets showing.) */
+#tk .k-wcard[data-w="space"] .th, #tk .k-wrow .th[style*="space.jpg"] { filter: saturate(1.05) brightness(1.45) contrast(1.1); }
 #tk .k-wcard .pl { display: flex; flex-direction: column; justify-content: center; height: 24px; padding: 0 10px; background: var(--panel); box-shadow: inset 0 1px 0 rgba(244,239,232,.12); white-space: nowrap; overflow: hidden; transition: height .3s var(--ease); }
 #tk .k-wcard .l1 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 #tk .k-wcard .pl b { font-size: 13px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); transition: color .15s; overflow: hidden; text-overflow: ellipsis; }
@@ -844,16 +846,18 @@ export class TitleMenu {
     const du = Math.max(1, u1 - u0)
     let dw = Math.max(1, w1 - w0)
     const kx = Math.min(180 / du, 80 / dw)
-    let ky = r.loop ? kx : Math.max(kx, Math.min(kx * 2, 20 / dw))
+    let ky = r.loop ? kx : Math.max(kx, Math.min(kx * 6, 46 / dw))
+    // (A near-straight line across at up to 6× its true scale, filling about half the box: at 2× (a fifth of it) THE SPRINT
+    //  was 'a thin squiggle in a mostly empty square' — the blind critic. A schematic, not a survey.)
     // (Drawn across at more than true scale, a weave's small wiggles read as a zigzag: the across offsets eased a little.)
     if (ky > kx * 1.2) {
       for (let pass = 0; pass < 8; pass++) for (let i = 1; i < n - 1; i++) w[i] = (w[i - 1] + 2 * w[i] + w[i + 1]) / 4
       w0 = Math.min(...w); w1 = Math.max(...w); dw = Math.max(1, w1 - w0)
-      ky = Math.max(kx, Math.min(kx * 2, 20 / dw))
+      ky = Math.max(kx, Math.min(kx * 6, 46 / dw))
     }
     const P = (i: number): [number, number] => [100 + (u[i] - (u0 + u1) / 2) * kx, 50 - (w[i] - (w0 + w1) / 2) * ky]
     const pts = Array.from({ length: n }, (_, i) => P(i))
-    let s = `<path d="M${pts.map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L')}${r.loop ? ' Z' : ''}" fill="none" stroke="#ff6a1a" stroke-width="1.8" stroke-linejoin="round"/>`
+    let s = `<path d="M${pts.map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L')}${r.loop ? ' Z' : ''}" fill="none" stroke="#ff6a1a" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="square"/>`
     // gates: evenly along the drawn line (a lap's worth on a loop raced more than once), each a tick across it
     const arc = [0]
     for (let i = 1; i < n; i++) arc.push(arc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
@@ -865,7 +869,7 @@ export class TitleMenu {
       const t = (at - arc[j]) / Math.max(1e-6, arc[j + 1] - arc[j]), p = pts[j], p2 = pts[j + 1]
       const x = p[0] + (p2[0] - p[0]) * t, y = p[1] + (p2[1] - p[1]) * t
       let nx = -(p2[1] - p[1]), ny = p2[0] - p[0]; const m = Math.hypot(nx, ny) || 1; nx /= m; ny /= m
-      s += `<line x1="${(x - nx * 2.8).toFixed(2)}" y1="${(y - ny * 2.8).toFixed(2)}" x2="${(x + nx * 2.8).toFixed(2)}" y2="${(y + ny * 2.8).toFixed(2)}" stroke="rgba(244,239,232,.5)" stroke-width="1"/>`
+      s += `<line x1="${(x - nx * 3.6).toFixed(2)}" y1="${(y - ny * 3.6).toFixed(2)}" x2="${(x + nx * 3.6).toFixed(2)}" y2="${(y + ny * 3.6).toFixed(2)}" stroke="rgba(244,239,232,.55)" stroke-width="1.3"/>`
     }
     const [sx, sy] = pts[0], [ex, ey] = pts[n - 1]
     s += `<rect x="${(sx - 4).toFixed(1)}" y="${(sy - 4).toFixed(1)}" width="8" height="8" fill="#0d0c15" stroke="#f4efe8" stroke-width="1.4"/>`
