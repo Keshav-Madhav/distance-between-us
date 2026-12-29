@@ -220,7 +220,8 @@ function carbonPatch(m: THREE.Material): void {
 /** The unlit parts (lights, hot metal, neon): the gone regions only. */
 /** HALO's ion core: one disc whose colour falls off radially from its centre — white-hot, the flame's core colour, its
  *  deep edge colour, then dark at the rim — instead of flat bands (the HALO critics, rounds 11-18: 'flat bands with hard
- *  edges', 'a fried egg', 'a bullseye'). uIonG: the core's centre (x, y) and half-axes in ship space. */
+ *  edges', 'a fried egg', 'a bullseye'). uIonG: the core's centre (x, y) and half-axes in ship space (halo.mjs CORE·RX,
+ *  CORE·RY). */
 const _ionE = new THREE.Color()
 type IonU = { uIonA: { value: THREE.Color }; uIonB: { value: THREE.Color }; uIonC: { value: THREE.Color }; uIonG: { value: THREE.Vector4 }; uIonRim: { value: number }; uIonS: { value: THREE.Vector4 }; uIonS2: { value: THREE.Vector2 }; uIonSpk: { value: THREE.Vector2 } }
 function ionPatch(m: THREE.MeshBasicMaterial, u: IonU): void {
@@ -598,8 +599,11 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
     vertexShader: /* glsl */ `
       attribute vec2 aCenter;
       attribute float aR;
+      attribute float aDz;
+      attribute vec2 aSoft;
       uniform float uLen, uWid, uNz;
       uniform vec2 uLag;
+      varying vec2 vSoft;
       varying vec2 vUv;
       varying vec3 vN;
       varying vec3 vV;
@@ -607,11 +611,12 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
       varying float vDepth;
       void main() {
         vUv = uv;
+        vSoft = aSoft;
         float t = uv.y;
         vAx = normalize(normalMatrix * vec3(0.0, 0.0, 1.0));
         // A plume's outline: out a little off the nozzle, then in to a point (a straight cone read as a traffic cone).
         float prof = pow(1.0 - t, 0.62) * (1.0 + 0.7 * t * (1.0 - t));
-        vec3 p = vec3(aCenter + position.xy * aR * uWid * prof, uNz - t * uLen);
+        vec3 p = vec3(aCenter + position.xy * aR * uWid * prof, uNz + aDz - t * uLen);
         // Swept back by the turn: the far end lags where the ship was.
         p.xy += uLag * t * t * uLen;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -633,6 +638,7 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
       varying vec3 vN;
       varying vec3 vV;
       varying vec3 vAx;
+      varying vec2 vSoft;
       void main() {
         float t = vUv.y;
         // How squarely the tube's side faces you — and, looked at from behind (or ahead), down its length: a gas is
@@ -675,6 +681,9 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
         #endif
         // A tint: a rival's colour, or the drift charge's, brighter at the core.
         c = mix(c, uTint * br * body * 1.1, uTintA);
+        // (Per nozzle: a fade-in over its first vSoft.x metres and a gain — HALO's wide ion sheath, a glow round the spike, not
+        //  a hard-edged white tube out of the exit.)
+        c *= (vSoft.x > 0.0 ? smoothstep(0.0, vSoft.x, t * uLen) : 1.0) * vSoft.y;
         // (Faded out within a few metres of the camera: a low view behind a long plume looked along its shell — flat
         //  see-through sheets across the frame, the critic.)
         // (Dimmed by an event's fog like light through it: a rival kilometres off in a storm or the ash had its hull fogged
@@ -685,16 +694,20 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color, inner: boolean): TH
 }
 
 /** Unit tubes (radius 1, 12 rings along the length, uv.y 0 at the nozzle → 1 at the tip), one per nozzle: shaped and
- *  stretched in the vertex shader. */
-function flameGeometry(radius: number, nozzles: [number, number][], nz: number, scale?: number[], square?: number[]): THREE.BufferGeometry {
+ *  stretched in the vertex shader. dz: each plume's start ahead of nz; soft: its fade-in (metres) and gain; a nozzle whose
+ *  scale is 0 gets no tube. */
+function flameGeometry(radius: number, nozzles: [number, number][], nz: number, scale?: number[], square?: number[], dz?: number[], soft?: [number, number][]): THREE.BufferGeometry {
   const list: THREE.BufferGeometry[] = []
   for (const [i, [x, y]] of nozzles.entries()) {
+    if (scale?.[i] === 0) continue
     const g = new THREE.CylinderGeometry(1, 1, 1, 18, 12, true)
     // (Cylinder: y up, uv.y 1 at the top. Laid along z, the top at the nozzle — uv.y flipped so 0 is the nozzle.)
     g.rotateX(-Math.PI / 2)
     const uv = g.attributes.uv as THREE.BufferAttribute, pos = g.attributes.position as THREE.BufferAttribute
     const n = pos.count
     const c = new Float32Array(n * 2), r = new Float32Array(n)
+    g.setAttribute('aDz', new THREE.BufferAttribute(new Float32Array(n).fill(dz?.[i] ?? 0), 1))
+    { const [fi, gn] = soft?.[i] ?? [0, 1], a = new Float32Array(n * 2); for (let k = 0; k < n; k++) { a[k * 2] = fi; a[k * 2 + 1] = gn } g.setAttribute('aSoft', new THREE.BufferAttribute(a, 2)) }
     for (let k = 0; k < n; k++) {
       uv.setY(k, 1 - uv.getY(k))
       // (A squared plume from a square-cornered exhaust: the circle remapped to a squircle, n = 4 — a round flame out of
@@ -729,7 +742,7 @@ export class Craft {
   private readonly flameMat: THREE.ShaderMaterial
   private readonly innerMat: THREE.ShaderMaterial
   private readonly glow: THREE.MeshBasicMaterial
-  private readonly ionU: IonU = { uIonA: { value: new THREE.Color() }, uIonB: { value: new THREE.Color() }, uIonC: { value: new THREE.Color() }, uIonG: { value: new THREE.Vector4(0, 1.05, 0.654, 0.468) }, uIonRim: { value: 0.18 }, uIonS: { value: new THREE.Vector4(0.12, 0.5, 0.38, 0.82) }, uIonS2: { value: new THREE.Vector2(0.8, 1) }, uIonSpk: { value: new THREE.Vector2(-2.32, 1) } }
+  private readonly ionU: IonU = { uIonA: { value: new THREE.Color() }, uIonB: { value: new THREE.Color() }, uIonC: { value: new THREE.Color() }, uIonG: { value: new THREE.Vector4(0, 1.05, 0.741, 0.530) }, uIonRim: { value: 0.18 }, uIonS: { value: new THREE.Vector4(0.12, 0.5, 0.38, 0.82) }, uIonS2: { value: new THREE.Vector2(0.8, 1) }, uIonSpk: { value: new THREE.Vector2(-2.32, 1) } }
   readonly cone: THREE.Mesh
   private readonly coneMat: THREE.ShaderMaterial
 
@@ -953,8 +966,9 @@ export class Craft {
     this.buildFar(G.hi)
     // Flames: two draws for all three nozzles.
     // (The sheath 0.40 — at 0.48 the long plume filled a third of a close view; the core 0.26.)
-    for (const [r, m] of [[0.4, this.flameMat], [0.26, this.innerMat]] as const) {
-      const f = new THREE.Mesh(flameGeometry(r, spec.nozzles, spec.nozzleZ, spec.nozzleR, spec.nozzleSq), m)
+    // (The core takes its own sizes where a ship gives them — HALO's wide sheath has none.)
+    for (const [r, m, sc] of [[0.4, this.flameMat, spec.nozzleR], [0.26, this.innerMat, spec.nozzleCoreR ?? spec.nozzleR]] as const) {
+      const f = new THREE.Mesh(flameGeometry(r, spec.nozzles, spec.nozzleZ, sc, spec.nozzleSq, spec.nozzleDz, spec.nozzleSoft), m)
       m.uniforms.uNz.value = spec.nozzleZ
       f.frustumCulled = false
       f.renderOrder = 5

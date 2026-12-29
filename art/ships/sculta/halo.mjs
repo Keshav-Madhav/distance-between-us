@@ -21,6 +21,7 @@ const NZ = -3.95                 // the aerospike plug's tip (v12-13: 0.7 m shor
 const RZ0 = -1.6, RZ1 = -2.9     // the nacelle's intake lip and trailing lip (v7: 30% longer)
 const RX = 1.09, RY = 0.78       // the nacelle's half-width and half-height (v7: 15% narrower)
 const PX = RX, PY = BY + 0.04     // the side engine pods, on the ring at 3 and 9 o'clock (the ring through their middles)
+const CORE = 0.68, SPK = 0.2      // the glowing core's radius (of the bore's ellipse) and the aerospike's root radius (v28: 0.6, 0.16)
 
 const enc = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)
 const MATS = {
@@ -67,10 +68,83 @@ const FC = hullF(CAN)
   pilotSeat(part, { x, y, z, r, top })
 }
 
-// ── Delta foreplanes ahead of the canopy (thin flat plates, swept).
-// (the 2D outline's second coordinate becomes game −z under rot(−90, 0, 0): positive = aft. Every earlier HALO's flat
-//  parts — wings, pylons, strakes — were built forward of where they were meant to be by this sign.)
-part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0.5], [0.16, 0.62]].map(P2).join(', ')}], -0.02, 0.02) | rot(-90, 0, 0) | move(0, ${f(BY - 0.02)}, 4.6)`, { mirror: true, flat: true })
+// ── v29 (the user: 'more definition near the front and wings'): real airfoils with gunmetal leading edges, and a knife
+//    chine from the nose along the forebody that grows into a strake and runs into the wing's leading edge — one crisp
+//    edge line nose to wingtip. (The v28 wings and foreplanes were flat 10 cm / 4 cm boards, flat-shaded.)
+// A wing panel's station: [x (span), z of its leading edge, chord, thickness]. Lofted spanwise, K× thick (even arc-length
+// samples round the nose), scaled back.
+const naca = (u) => 10 * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1015 * u ** 4)   // max ≈ 1
+const stationAt = (root, tip, x) => root.map((v, i) => v + (tip[i] - v) * (x - root[0]) / (tip[0] - root[0]))
+const airfoil = (root, tip, y, { K = 6, m = 18, segs = 36 } = {}) => {
+  const us = [...Array(m + 1).keys()].map((i) => (1 - Math.cos(Math.PI * i / m)) / 2)
+  const sec = ([, zle, c, t]) => { const h = t / 2 * K, X = (u) => -zle + c * u
+    return [...us.map((u) => [X(u), -h * naca(u)]), ...[...us].reverse().slice(0, m).map((u) => [X(u), h * naca(u)])] }
+  return `loft([${[root, tip].map((s) => `(${f(s[0])}, [${sec(s).map(P2).join(', ')}])`).join(',\n  ')}], segs=${segs}) | scale(1, ${f(1 / K)}, 1) | rot(0, 90, 0) | move(0, ${f(y)}, 0)`
+}
+// The wing's section: a blunt trailing edge TAU of its depth (from behind the chase camera sees the wing edge-on: a sharp
+// trailing edge read as a hairline, the v28 board's 10 cm slab end as cardboard). Kept exact as a sheet, so the trailing
+// edge's corners stay crisp (loft's resample cut them); the tip closed by a plate.
+const TAU = 0.4, blunt = (u) => (naca(u) + TAU * u * u) / (1 + TAU * 0.09)
+const airfoilSheet = (root, tip, y, shape, m = 20) => {
+  const us = [...Array(m + 1).keys()].map((i) => (1 - Math.cos(Math.PI * i / m)) / 2)
+  const sec = ([x, zle, c, t]) => [...us.map((u) => [x, y - t / 2 * shape(u), zle - c * u]), ...[...us].reverse().slice(0, m).map((u) => [x, y + t / 2 * shape(u), zle - c * u])]
+  return `sheet([${[root, tip].map((s) => `[${sec(s).map(P3).join(', ')}]`).join(',\n  ')}], t=0.004, wrap_u=true)`
+}
+const tipPlate = ([x, zle, c, t], y, shape, m = 20) => {
+  const us = [...Array(m + 1).keys()].map((i) => (1 - Math.cos(Math.PI * i / m)) / 2)
+  const pts = [...us.map((u) => [c * u - zle, -t / 2 * shape(u)]), ...[...us].reverse().slice(0, m).map((u) => [c * u - zle, t / 2 * shape(u)])]
+  return `extrude2d([${pts.map(P2).join(', ')}], ${f(x - 0.003)}, ${f(x + 0.001)}) | rot(0, 90, 0) | move(0, ${f(y)}, 0)`
+}
+// The leading edge's cap: a thin shell d proud of the airfoil over its front w metres (upper and lower), from span x0 to x1.
+const leCap = (root, tip, y, x0, x1, w, { d = 0.004, n = 8, rows = 3, t = 0.004, shape = naca } = {}) => {
+  const R = []
+  for (let k = 0; k < rows; k++) {
+    const [x, zle, c, th] = stationAt(root, tip, x0 + (x1 - x0) * k / (rows - 1)), uc = w / c, h = th / 2
+    const P = (s) => { const u = uc * s * s; return [zle - c * u, (s < 0 ? 1 : -1) * h * shape(u)] }   // s −1 (upper) … 0 (nose) … 1 (lower)
+    const row = []
+    for (let i = -n; i <= n; i++) {
+      const s = i / n, a = P(Math.max(-1, s - 0.01)), b = P(Math.min(1, s + 0.01)), [z, yy] = P(s)
+      const tz = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tz, ty) || 1
+      row.push([x, y + yy + d * tz / l, z - d * ty / l])
+    }
+    R.push(row)
+  }
+  return `sheet([${R.map((r) => `[${r.map(P3).join(', ')}]`).join(',\n  ')}], t=${f(t)})`
+}
+// A control surface's hinge line: a dark strip w wide laid d proud on the upper (sg 1) or lower (−1) skin at chord fraction u.
+const hinge = (root, tip, y, x0, x1, u, w, sg, { d = 0.003, t = 0.003, shape = naca } = {}) => {
+  const R = [x0, x1].map((x) => { const [, zle, c, th] = stationAt(root, tip, x), du = w / c / 2
+    return [u - du, u, u + du].map((q) => [x, y + sg * (th / 2 * shape(q) + d), zle - c * q]) })
+  return `sheet([${R.map((r) => `[${r.map(P3).join(', ')}]`).join(', ')}], t=${f(t)})`
+}
+// The wing's leading edge in plan: x at z (straight, root (0.32, 0.9) to tip (1.78, −0.9)).
+const WROOT = [0.32, 0.9, 2.52, 0.14], WTIP = [1.78, -0.9, 0.6, 0.05]
+const xLE = (z) => WROOT[0] + (WROOT[1] - z) * (WTIP[0] - WROOT[0]) / (WROOT[1] - WTIP[1])
+
+// ── Chine: a rhombus-section blade along the hull's widest line (a rhombus keeps its four corners through loft's resample),
+//    its edge out from the nose tip, widening past the canopy into a strake that meets the wing's leading edge (and runs
+//    on buried just behind it). A gunmetal bead seats on its edge — the same metal as the wings' leading edges.
+{
+  const w = monoCubic([1.6, 2.6, 3.6, 4.4, 5.0, 5.35], [0.115, 0.1, 0.085, 0.065, 0.035, 0.008])
+  const zsK = [-0.25, 0.1, 0.3, 0.55, 1.0, 1.6, 2.0, 2.4, 3.0, 3.6, 4.4, 5.0, 5.35]
+  const xo = monoCubic(zsK, zsK.map((z) => z < 0.2 ? xLE(z) - 0.03 : z === 0.3 ? 0.83 : z === 0.55 ? 0.74 : z === 1.0 ? 0.69 : FF.at(z)[2] + w(z)))
+  const b = monoCubic([-0.25, 1.0, 3.0, 5.35], [0.02, 0.02, 0.016, 0.01])
+  const ss = (a, c, x) => { const t = Math.min(1, Math.max(0, (x - a) / (c - a))); return t * t * (3 - 2 * t) }
+  const yc = (z) => { const cy = FF.at(z)[1]; return cy + (BY - cy) * ss(1.0, 0.2, z) }
+  const zs = []; for (let z = -0.25; z < 5.351; z += 0.1) zs.push(+z.toFixed(3))
+  const rhomb = (z, o, a, bb) => `(${f(z)}, [${[[o, yc(z)], [o - a, yc(z) + bb], [o - 2 * a, yc(z)], [o - a, yc(z) - bb]].map(P2).join(', ')}])`
+  part('chine', 'paint', `loft([${zs.map((z) => rhomb(z, xo(z), (xo(z) - FF.at(z)[2] + 0.05) / 2, b(z))).join(',\n  ')}], segs=8)`, { mirror: true, smooth: 30 })
+  part('chine_edge', 'gun', `loft([${zs.map((z) => rhomb(z, xo(z) + 0.004, 0.036, 0.017)).join(',\n  ')}], segs=8)`, { mirror: true, smooth: 30 })
+}
+
+// ── Delta foreplanes ahead of the canopy, out of the chine: airfoils (5 cm root, 1.6 cm tip) with gunmetal leading edges.
+// (The flat parts still built from 2D outlines: the outline's second coordinate becomes game −z under rot(−90, 0, 0),
+//  positive = aft — every earlier HALO's flat parts were built forward of where they were meant to be by this sign.)
+{
+  const root = [0.16, 4.6, 0.62, 0.05], tip = [0.78, 4.22, 0.12, 0.016]
+  part('foreplane', 'paint', airfoil(root, tip, BY - 0.02, { segs: 28 }), { mirror: true, smooth: 45 })
+  part('foreplane_edge', 'gun', leCap(root, tip, BY - 0.02, 0.3, 0.775, 0.035, { n: 6, rows: 2 }), { mirror: true, smooth: 50 })
+}
 
 // ── v7 (the v6 critic: from the chase cam 'a desk fan — a white hoop, a dark blob and a frosted disc'): a real engine
 //    nacelle — a thick rolled intake lip, widest 30% back, the rear tapering to 0.8 with its last third in heat-stained
@@ -106,15 +180,16 @@ part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0
   // (v23: the spike flares out of the white-hot collar and is white-hot in its first and last thirds — the core's ramp is
   //  white on the axis — dark gunmetal only in its middle third: a dark root in the brightest spot read as 'a pupil', and
   //  side-on 'a thin grey skewer' with a gap before the plume; 16 cm, not 13)
-  { const z0 = RZ1 + 0.6, L = z0 - NZ, za = z0 - L / 3, zb = z0 - 2 * L / 3, r0 = 0.16, rAt = (z) => r0 * (z - NZ) / L
-    part('plug_root', 'ionc', revolve([[-2.1, 0], [-2.1, 0.22], [z0, 0.22], [za, rAt(za)], [za, 0]], 72, 0, BY), { smooth: 40 })
+  // (v29, the user: 'the thruster can be bigger and better': 20 cm at the root, not 16, out of a wider collar)
+  { const z0 = RZ1 + 0.6, L = z0 - NZ, za = z0 - L / 3, r0 = SPK, rAt = (z) => r0 * (z - NZ) / L
+    part('plug_root', 'ionc', revolve([[-2.1, 0], [-2.1, r0 + 0.06], [z0, r0 + 0.06], [za, rAt(za)], [za, 0]], 72, 0, BY), { smooth: 40 })
     // (v24: no dark section — the rest of the spike glows in the flame's hot colour (amber: cherry-orange), white at the
     //  root: its gunmetal middle 'floated with a hard dark end, a stick in the fire')
     // (v28: the whole spike in the core's ramp — white-hot on the axis: in 'hot' it was 'a dull pale stub' side-on)
     part('plug', 'ionc', revolve([[za, 0], [za, rAt(za)], [NZ, 0]], 72, 0, BY), { smooth: 40 }) }
   // (v22: in the core's ramp, white-hot on the axis: the spike grows out of the brightest point; 'hot' turned navy with the
   //  blue exhaust — 'a pupil')
-  part('plug_ring', 'ionc', revolve([[RZ1 + 0.61, 0.2], [RZ1 + 0.61, 0.28], [RZ1 + 0.5, 0.26], [RZ1 + 0.5, 0.2]], 72, 0, BY), { smooth: 40 })
+  part('plug_ring', 'ionc', revolve([[RZ1 + 0.61, SPK + 0.04], [RZ1 + 0.61, SPK + 0.12], [RZ1 + 0.5, SPK + 0.1], [RZ1 + 0.5, SPK + 0.04]], 72, 0, BY), { smooth: 40 })
   // (v9, 'nothing in the throat glows — a fan guard'): a charred-gunmetal liner over the throat with bright bronze edges on
   //  its two steps; the grid disc white-hot ('hot', it brightens with the throttle), no dark spokes; six thin graphite
   //  vanes, evenly spaced at one angle, placed on the ellipse unscaled (the scaled ones skewed to 'random angles').
@@ -122,7 +197,9 @@ part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0
   part('throat_liner', 'gun', `${ringMeridian([[RZ0 - 0.08 * c, 0.85], [RZ0 - 0.55 * c, 0.79], [RZ1 + 0.03, 0.734], [RZ1 + 0.03, 0.722], [RZ0 - 0.55 * c, 0.78], [RZ0 - 0.08 * c, 0.84]], 72)}${place}`, { smooth: 42 })
   // (v14: no shared faces — each step buried 2 cm into the liner, its glowing edge a ring of its own inside it, not
   //  stacked on its face: they z-fought into 'wobbly, ragged rings, torn paper')
-  ;[[RZ1 + 0.24, 0.75, 0.66], [RZ1 + 0.44, 0.68, 0.59]].forEach(([z, ro, ri], i) => {
+  // (v29: the core 0.68 of the bore, not 0.6 — 'the thruster can be bigger': the steps thinner lips round it, the inner
+  //  one's edge just over the core's)
+  ;[[RZ1 + 0.24, 0.75, CORE + 0.014], [RZ1 + 0.44, 0.77, CORE - 0.026]].forEach(([z, ro, ri], i) => {
     part(`throat_step_${i + 1}`, 'gun',   // (carbon's weave read as 'grey checker stipple, a ribbed hose' — v22 back to gunmetal)
       `${ringMeridian([[z + 0.02, ro], [z - 0.02, ro], [z - 0.02, ri + 0.016], [z + 0.02, ri + 0.016]], 128)}${place}`, { smooth: 42 })
     if (false) part(`throat_edge_${i + 1}`, 'hot',   // (v17: no glowing step edges at all — thin bright lines alias into 'torn paper, onion rings'; the exit lip is the one glowing edge)   // (v16: only the innermost step's edge glows — six bright/dark bands read as 'a bullseye, a Swiss roll')
@@ -138,7 +215,7 @@ part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0
   //  bullseye' whatever their colours)
   // (v19: one disc; the game shades it as a radial ramp — white-hot centre, the flame's core colour, its deep colour,
   //  dark at the rim (craft.ts ionPatch) — flat bands of any colour read as 'a fried egg', 'a bullseye')
-  part('core_centre', 'ionc', `${revolve([[zg + 0.01, 0], [zg + 0.01, 0.6], [zg - 0.01, 0.6], [zg - 0.01, 0]], 128, 0, 0)}${place}`, { smooth: 42 })
+  part('core_centre', 'ionc', `${revolve([[zg + 0.01, 0], [zg + 0.01, CORE], [zg - 0.01, CORE], [zg - 0.01, 0]], 128, 0, 0)}${place}`, { smooth: 42 })   // (its half-axes CORE·RX, CORE·RY are craft.ts's uIonG)
   // (v10: the vanes gone — 'still the fan guard')
   // the intake: a dark lining just inside the lip and a spinner cone round the fuselage
   // (v11: the liner 2 cm inside the nacelle's wall — at 1 mm it z-fought as 'black shards through the orange lip' — and a
@@ -148,7 +225,13 @@ part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0
   part('spinner', 'gun', revolve([[RZ0 + 0.25, 0], [RZ0 + 0.25, 0.08], [RZ0 + 0.05, 0.5], [RZ0 - 0.2, 0.58], [RZ0 - 0.2, 0]], 36, 0, BY), { smooth: 40 })
   // the delta: span ~1.6x the nacelle, trailing edge at the intake lip, glowing tip fins (aft-positive 2D under rot(-90,0,0))
   const ws = 1.78
-  part('wing', 'paint', `extrude2d([${[[0.32, -0.9], [ws, 0.9], [ws, 1.5], [0.32, -RZ0 + 0.02]].map(P2).join(', ')}], -0.05, 0.05) | rot(-90, 0, 0) | move(0, ${f(BY)}, 0)`, { mirror: true, flat: true })
+  // (v29: an airfoil, 14 cm at the root to 5 at the tip, a blunt trailing edge, its leading edge capped in gunmetal from
+  //  where the strake meets it out to the tip fin — the flat 10 cm board read as cardboard, side-on it all but vanished)
+  part('wing', 'paint', airfoilSheet(WROOT, WTIP, BY, blunt), { mirror: true, smooth: 45 })
+  part('wing_tip', 'paint', tipPlate(WTIP, BY, blunt), { mirror: true, flat: true })
+  part('wing_edge', 'gun', leCap(WROOT, WTIP, BY, 0.8, ws - 0.01, 0.075, { shape: blunt }), { mirror: true, smooth: 50 })
+  // the elevons' hinge line, top and bottom, at 78% chord (from behind the wing read as one blank white blade)
+  ;[1, -1].forEach((sg, i) => part(`wing_hinge_${i ? 'bottom' : 'top'}`, 'carbon', hinge(WROOT, WTIP, BY, 0.5, 1.76, 0.78, 0.025, sg, { shape: blunt }), { mirror: true, flat: true }))
   part('tip_fin', 'paint', `extrude2d([${[[0, 0], [0.42, 0.25], [0.42, 0.5], [0, 0.55]].map(([y, z]) => P2([z, y])).join(', ')}], -0.025, 0.025) | rot(0, 90, 0) | move(${f(ws)}, ${f(BY + 0.04)}, -0.95)`, { mirror: true, flat: true })
   part('tip_glow', 'neon', `box(0.03, 0.4, 0.03) | rot(${f(-31)}, 0, 0) | move(${f(ws + 0.01)}, ${f(BY + 0.25)}, -1.07)`, { mirror: true, flat: true })
   // dorsal and ventral strakes from the fuselage into the nacelle's lip
@@ -168,7 +251,13 @@ part('foreplane', 'paint', `extrude2d(${'['}${[[0.16, 0], [0.78, 0.38], [0.78, 0
 // (v26: from mid-spike again — the exit-plane plume of v24-25 'covered the core' and blew blue to white (blind 4-3 for the
 //  slim beam); the glowing spike now bridges nacelle to beam, so it no longer reads 'detached, a grey rod in the gap')
 const AX = [0, BY, +((RZ1 + NZ) / 2).toFixed(3)]   // (v20: from mid-spike — from its tip it was 'cut off from the core, bare spike before it'; at the exit it swallowed the spike)   // (v13: the plume starts at the spike's tip — round it, 'the plume shell swallows it')
-const hooks = [['nozzle_0@0.02', AX], ['nozzle_1@0.5', AX], ['nozzle_2@0.02', AX], ['wingtip', [1.8, BY, -1.2]], ['number@0.5', [0.6, BY + 0.12, -0.6]]]
+// (v29, the user: 'the thruster can be bigger and better'): the hot beam from mid-spike a fifth wider, and round it a wide
+//  soft ion sheath out of the whole exit — sheath only (core_0@0: no hot core in it, so end-on it lays a glow over the core
+//  face instead of covering it, v24-25's fault); nozzle_0 keeps its own z (glbship nozzleDz).
+const EX = [0, BY, +(RZ1 - 0.02).toFixed(3)]
+//  (v29b: the sheath fades in over its first 50 cm and burns at half strength — at full strength from the exit plane it
+//   blew the spike out to a white blob side-on, and its tube's start showed as a glassy bell in the throat from low behind)
+const hooks = [['nozzle_0@1.25', EX], ['core_0@0', EX], ['soft_0@0.5', EX], ['gain_0@0.5', EX], ['nozzle_1@0.6', AX], ['nozzle_2@0.02', AX], ['wingtip', [1.8, BY, -1.2]], ['number@0.5', [0.6, BY + 0.12, -0.6]]]
 emit('# Game hooks (empty nodes, added after export by hooks.mjs from halo-hooks.json):')
 for (const [nm, p] of hooks) emit(`#   ${nm.padEnd(14)} ${P3(p)}`)
 fs.writeFileSync(new URL('./halo.sculta', import.meta.url), out.join('\n') + '\n')

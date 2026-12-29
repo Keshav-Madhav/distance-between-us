@@ -19,6 +19,12 @@ export interface ShipSpec {
   /** Per nozzle: a squared plume (a square-cornered exhaust — BRUTE's): the tube's circle remapped to a squircle, its
    *  width × this (a slot); 0 = round. */
   nozzleSq?: number[]
+  /** Per nozzle: where its plume starts, ahead (+) of nozzleZ (HALO's wide sheath leaves the exit, its beam mid-spike). */
+  nozzleDz?: number[]
+  /** Per nozzle: the hot core's flame size, when it differs from nozzleR (0 = a sheath with no core — HALO's). */
+  nozzleCoreR?: number[]
+  /** Per nozzle: [its plume's fade-in from the nozzle (metres; 0 = none), its brightness × this]. */
+  nozzleSoft?: [number, number][]
   wingtip: [number, number, number]
   /** Where the racing numbers sit (right side; mirrored). */
   number: { pos: [number, number, number]; rotY: number; tilt: number; size: number }

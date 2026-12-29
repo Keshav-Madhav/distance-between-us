@@ -87,9 +87,12 @@ export function parseShipGlb(model: number, buf: ArrayBuffer): ModelArrays {
   const H = (name: string, d: [number, number, number]) => hooks.get(name)?.toArray() as [number, number, number] ?? d
   const nz = [0, 1, 2].map((i) => H(`nozzle_${i}`, [(i - 1) * 1.5, 0.6, -4.2]))
   const num = H('number', [1.5, 0.8, 0])
+  const nozzleR = [0, 1, 2].map((i) => hookVal.get(`nozzle_${i}`) ?? 1)
   return {
     model, hi, lo: hi.map(([k, p, n]) => [k, p.slice(), n.slice()]),
-    spec: { nozzles: nz.map((q) => [q[0], q[1]] as [number, number]), nozzleZ: nz[1][2], nozzleR: [0, 1, 2].map((i) => hookVal.get(`nozzle_${i}`) ?? 1), nozzleSq: [0, 1, 2].map((i) => (hooks.has(`sqjet_${i}`) ? hookVal.get(`sqjet_${i}`) ?? 1 : 0)), wingtip: H('wingtip', [3, 0.6, -3]), number: { pos: num, rotY: Math.PI / 2, tilt: ((hookVal.get('numtilt') ?? 0) * Math.PI) / 180, size: hookVal.get('number') ?? 0.8 } },
+    // (nozzleDz: each nozzle's own z against the middle one's — 0 on every ship but HALO; core_N@v: that nozzle's hot core
+    //  size; soft_N@m, gain_N@v: its plume's fade-in from the nozzle and its brightness.)
+    spec: { nozzles: nz.map((q) => [q[0], q[1]] as [number, number]), nozzleZ: nz[1][2], nozzleR, nozzleSq: [0, 1, 2].map((i) => (hooks.has(`sqjet_${i}`) ? hookVal.get(`sqjet_${i}`) ?? 1 : 0)), nozzleDz: nz.map((q) => q[2] - nz[1][2]), nozzleCoreR: [0, 1, 2].map((i) => hookVal.get(`core_${i}`) ?? nozzleR[i]), nozzleSoft: [0, 1, 2].map((i) => [hookVal.get(`soft_${i}`) ?? 0, hookVal.get(`gain_${i}`) ?? 1] as [number, number]), wingtip: H('wingtip', [3, 0.6, -3]), number: { pos: num, rotY: Math.PI / 2, tilt: ((hookVal.get('numtilt') ?? 0) * Math.PI) / 180, size: hookVal.get('number') ?? 0.8 } },
   }
 }
 
