@@ -61,7 +61,8 @@ const SIL = process.env.SIL !== '0'   // (won blind A/B 8-0 from eight angles �
 // (v3: the nose back to one needle — the wing's, with thicker sections so it is no 'thin flap' — the hump's own needle made
 //  'two stacked points'; a station at z 0.95 holds the leading edge at 1.1 m, inboard of the intake lips, until it is
 //  behind the intakes' fronts, then it sweeps out into the pods' flanks)
-const WING_F = [[6.0, 0, BY - 0.05, 0.05, 0.035, 0.03, 1.8], [4.8, 0, BY - 0.03, 0.3, 0.13, 0.1, 1.8], [3.2, 0, BY - 0.01, 0.68, 0.2, 0.16, 1.9], [1.6, 0, BY, 1.0, 0.25, 0.2, 1.9], [0.95, 0, BY, 1.1, 0.25, 0.2, 1.9],
+const WING_F = [[6.0, 0, BY - 0.05, 0.05, 0.035, 0.03, 1.8], [4.8, 0, BY - 0.03, 0.3, 0.13, 0.1, 1.8], [3.2, 0, BY - 0.01, 0.68, 0.2, 0.16, 1.9], [1.6, 0, BY, 0.98, 0.25, 0.2, 1.9], [0.95, 0, BY, 1.0, 0.25, 0.2, 1.9], [0.68, 0, BY, 1.06, 0.25, 0.2, 1.9],   // (v4: held inboard of the ducts until behind the fans (z 0.75) — the wing's solid showed
+  //  through the open intake mouth as 'a white knob / lump inside the intake face')
   [0.4, 0, BY, 2.3, 0.25, 0.2, 1.9], [-0.8, 0, BY, 3.3, 0.22, 0.18, 1.9], [-1.3, 0, BY, 3.7, 0.2, 0.17, 1.9], [-1.85, 0, BY, 3.75, 0.17, 0.15, 1.9], [-2.0, 0, BY, 2.4, 0.09, 0.08, 1.8]]
 const FB = hullF(SIL ? WING_F : WING, 0.05), FBraw = stationFns(SIL ? WING_F : WING)
 const secB = (z) => { const [cx, cy, rx, ryt, ryb, n] = FB.at(z); return superellipse(cx, cy, rx, ryt, ryb, n, 64) }
