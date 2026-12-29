@@ -117,7 +117,10 @@ canopyFrame(part, { C: CAN, F: FC, top, bows: [1.45, 0.17], z0: -0.45, z1: 2.35,
 // ── Wings: thin, swept, mid-fuselage (right side, mirrored). lance.py lofted 9 sections of a linear taper: two do.
 // [fix] the tip runs 3 cm into its end cap (lance.py's tip face lay in the cap's inner face, and its corners poked
 // through the cap's rounded edges).
-const WR = [0.5, 0.5, 2.6, 0.06], WT = [3.0, -1.3, 0.75, 0.025]
+// SIL=1: the faster silhouette under test (the user, 2026-12-29): a longer root reaching further forward and the tip raked
+// well back — a much stronger sweep; the tip cap and the edge lines follow the wing's own sections.
+const SIL = process.env.SIL !== '0'   // (won blind A/B 6-1 from eight angles — 'faster, meaner and better proportioned', 'a dart' — so it is the default; SIL=0 the old)
+const WR = SIL ? [0.5, 1.4, 3.4, 0.065] : [0.5, 0.5, 2.6, 0.06], WT = SIL ? [3.0, -2.0, 0.8, 0.025] : [3.0, -1.3, 0.75, 0.025]
 const wingAt = (x) => { const u = (x - WR[0]) / (WT[0] - WR[0]); return [WR[1] + (WT[1] - WR[1]) * u, WR[2] + (WT[2] - WR[2]) * u, WR[3] + (WT[3] - WR[3]) * u] }
 const wingY = (c, th) => th * (1.0 - c) ** 0.6 * (c * 4) ** 0.5 * 0.9   // lance.py's half-thickness at chord fraction c
 const wingTop = (x, z) => { const [le, ch, th] = wingAt(x); return FY - 0.14 + wingY(Math.min(1, Math.max(0, (le - z) / ch)), th) }
@@ -134,11 +137,13 @@ const wingTop = (x, z) => { const [le, ch, th] = wingAt(x); return FY - 0.14 + w
 { // [fix] wing_edge: lance.py's straight tube floated 8 mm off the wing at its root (half sunk at the tip); flap_line
   // floated 0.5–1.7 cm. Both now on the wing's top, same plan lines, half round (their lower halves are in the wing).
   const line = (a, b, r, lift) => { const pts = []; for (let k = 0; k <= 6; k++) { const u = k / 6, x = a[0] + (b[0] - a[0]) * u, z = a[1] + (b[1] - a[1]) * u; pts.push([x, wingTop(x, z) + lift, z]) } return pts.sort((p, q) => p[2] - q[2]) }
-  part('wing_edge', 'trim', sweepXY(halfRound(0.02), line([0.62, 0.38], [2.95, -1.33], 0.02, -0.002)), { mirror: true, smooth: 60 })
-  part('flap_line', 'gun', sweepXY(halfRound(0.012), line([1.2, -1.65], [2.7, -1.95], 0.012, -0.002)), { mirror: true, smooth: 60 })
+  const le = (x) => wingAt(x)[0], te = (x) => wingAt(x)[0] - wingAt(x)[1]
+  part('wing_edge', 'trim', sweepXY(halfRound(0.02), line([0.62, le(0.62) - 0.0336], [SIL ? 2.99 : 2.95, le(SIL ? 2.99 : 2.95) - 0.066], 0.02, -0.002)), { mirror: true, smooth: 60 })
+  part('flap_line', 'gun', sweepXY(halfRound(0.012), line([1.2, te(1.2) + 0.2094 * wingAt(1.2)[1]], [2.7, te(2.7) + 0.06 * wingAt(2.7)[1]], 0.012, -0.002)), { mirror: true, smooth: 60 })
   // wingtip end cap: lance.py's box with a 2-segment bevel, flat shaded
   const chamfer = (pts, r) => pts.flatMap((v, i) => { const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length], la = Math.hypot(a[0] - v[0], a[1] - v[1]), lb = Math.hypot(b[0] - v[0], b[1] - v[1]); return [[v[0] + (a[0] - v[0]) * r / la, v[1] + (a[1] - v[1]) * r / la], [v[0] + (b[0] - v[0]) * r / lb, v[1] + (b[1] - v[1]) * r / lb]] })
-  emit(`_tipcap = gun(${plateRound(chamfer([[-1.305, FY - 0.175], [-1.305, FY - 0.105], [-2.055, FY - 0.105], [-2.055, FY - 0.175]], 0.02), 0.06, 'x', 3.03, 0.02, 2)})`)
+  { const zl = WT[1] - 0.005, zt = WT[1] - WT[2] - 0.005
+  emit(`_tipcap = gun(${plateRound(chamfer([[zl, FY - 0.175], [zl, FY - 0.105], [zt, FY - 0.105], [zt, FY - 0.175]], 0.02), 0.06, 'x', 3.03, 0.02, 2)})`) }
   partRaw('wingtip_cap', '_tipcap | flat()', { mirror: true })
 }
 
