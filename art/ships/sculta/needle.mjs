@@ -39,6 +39,7 @@ const uniq = (zs) => [...new Set(zs.map((z) => +z.toFixed(6)))].sort((a, b) => a
 const thin = (path, tol = 0.001) => { const keep = new Set([0, path.length - 1]); const rec = (i, j) => { let w = -1, wk = -1; for (let k = i + 1; k < j; k++) { const u = (path[k][2] - path[i][2]) / (path[j][2] - path[i][2]), e = Math.hypot(path[i][0] + (path[j][0] - path[i][0]) * u - path[k][0], path[i][1] + (path[j][1] - path[i][1]) * u - path[k][1]); if (e > w) { w = e; wk = k } } if (w > tol) { keep.add(wk); rec(i, wk); rec(wk, j) } }; rec(0, path.length - 1); return [...keep].sort((a, b) => a - b).map((i) => path[i]) }
 
 // ── Parameters (needle.py) ────────────────────────────────────────────────────────────────────────
+const SIL = process.env.SIL !== '0'   // the faster-silhouette pass (2026-12-29): winglets raked back and canted down — won blind 6-0; SIL=0 the old
 const NZ = -4.2, BY = 1.05, EZ0 = -1.0, EZ1 = -3.55, PX = 1.7, PY = 0.62, CZ0 = 0.5, GY = 0.48, EY = BY - 0.22
 const SHEET = 0.003, SKIN = SHEET / 2   // the exact hulls are thin sheets: the outer skin sits SKIN outside the section
 
@@ -269,14 +270,19 @@ petalCollar(part, { name: 'petal', cx: 0, cy: EY, z: NZ + 0.18, r: 0.668, n: 18,
 { // Winglets. [look] rims rounded like Blender's 2-segment bevel, tip cap corners rounded too. [fix] the winglet's end
   // is tucked 3 cm inside its (5 mm thicker) tip cap, so no face is shared any more (Blender's coincident end faces
   // z-fought orange/white), and the root starts at PX + 0.30, inside the pod skin (was 2.3 cm outside: a hairline gap).
-  const tipEnd = [[PX + 1.1, -3.05], [PX + 1.15, -2.75]]
+  // (SIL: 25 cm more span, the tip 35 cm further aft, the root's leading edge 15 cm forward, the whole winglet canted 16°
+  //  down about its root — flat side plates read as 'an X-wing'; a raked, drooped tip reads as attack)
+  const tipEnd = SIL ? [[PX + 1.25, -3.42], [PX + 1.3, -3.12]]   // (v2: span −10 cm and the cant 16° → 9°: the tip hung below the pod's belly from low behind, 'like it would scrape')
+    : [[PX + 1.1, -3.05], [PX + 1.15, -2.75]]
   // root edges extended along their own lines from PX + 0.36 in to PX + 0.30 (the planform outside the pod is unchanged)
   const ext = (o, e, x) => [x, o[1] + (e[1] - o[1]) * (x - o[0]) / (e[0] - o[0])]
-  const root = [ext([PX + 0.36, -1.8], tipEnd[1], PX + 0.30), ext([PX + 0.36, -2.7], tipEnd[0], PX + 0.30)]
+  const root = [ext([PX + 0.36, SIL ? -1.65 : -1.8], tipEnd[1], PX + 0.30), ext([PX + 0.36, -2.7], tipEnd[0], PX + 0.30)]
+  const cant = SIL ? ` | move(${f(-(PX + 0.3))}, ${f(-PY)}, 0) | rot(0, 0, -9) | move(${f(PX + 0.3)}, ${f(PY)}, 0)` : ''
   const pull = (e, toward, d) => { const v = norm2([toward[0] - e[0], toward[1] - e[1]]); return [e[0] + v[0] * d, e[1] + v[1] * d] }
   const wl = [root[0], root[1], pull(tipEnd[0], root[1], 0.03), pull(tipEnd[1], root[0], 0.03)]   // end tucked 3 cm inside the tip
-  emit(`_winglet = paint(${plateRound(wl, 0.05, 'y', PY, 0.015)})`)
-  emit(`_winglet_tip = trim(${plateRound(fillet([[PX + 0.95, -2.95], ...tipEnd, [PX + 1.02, -2.72]], 0.035), 0.06, 'y', PY, 0.01, 2)})`)
+  emit(`_winglet = paint(${plateRound(wl, 0.05, 'y', PY, 0.015)}${cant})`)
+  const tc = SIL ? [[PX + 1.1, -3.32], [PX + 1.17, -3.09]] : [[PX + 0.95, -2.95], [PX + 1.02, -2.72]]
+  emit(`_winglet_tip = trim(${plateRound(fillet([tc[0], ...tipEnd, tc[1]], 0.035), 0.06, 'y', PY, 0.01, 2)}${cant})`)
   partRaw('winglet', '_winglet', { mirror: true, smooth: 40, weighted: true })
   partRaw('winglet_tip', '_winglet_tip', { mirror: true, smooth: 40, weighted: true })
 }
@@ -306,7 +312,7 @@ lightKit(part, { rims: [{ x: 0, y: EY, z: NZ + 0.09, r: 0.625 }, { x: PX, y: PY,
 // ── Game hooks (empties; added to the GLB by hooks.mjs — Sculta has no empty nodes).
 const hooks = [
   ['nozzle_0@0.6', [-PX, PY, NZ]], ['nozzle_1@0.95', [0, EY, NZ]], ['nozzle_2@0.6', [PX, PY, NZ]],
-  ['wingtip', [PX + 1.12, PY, -2.9]],
+  ['wingtip', SIL ? [+(PX + 0.3 + 0.97 * Math.cos(9 * Math.PI / 180)).toFixed(3), +(PY - 0.97 * Math.sin(9 * Math.PI / 180)).toFixed(3), -3.27] : [PX + 1.12, PY, -2.9]],
   // [fix] the number lies flush on the fin's outer face: numtilt@<deg> (src/glbship.ts; its position is ignored) leans
   // the plane by the fin's 24.06° cant (craft.ts rotateX(tilt) after the side's ±π/2: + tips its face down-out, the
   // same both sides), its centre 3 mm off the face (0.05 at its thickest) at the same station, 0.55 up the fin. The
