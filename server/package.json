@@ -1,0 +1,19 @@
+{
+  "name": "dbu-online",
+  "private": true,
+  "type": "module",
+  "description": "The Distance Between Us: a tiny online backend (Cloudflare Worker + D1, free plan).",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787 --var BOARD_CACHE_S:0",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "floors": "node scripts/floors.mjs",
+    "types": "wrangler types",
+    "typecheck": "../node_modules/.bin/tsc -p .",
+    "smoke": "node test/smoke.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

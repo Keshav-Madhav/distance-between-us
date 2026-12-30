@@ -1,0 +1,38 @@
+# The Distance Between Us: online backend (Cloudflare Workers Free + D1 free). See README.md for the deploy steps.
+name = "dbu-online"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+# Browser origins allowed to call the API (comma list, no trailing slash). The last one is the public site's
+# origin: the game's GitHub Pages domain (public/CNAME). Change it if the game is served from somewhere else.
+ALLOWED_ORIGINS = "http://localhost:5417,http://localhost:4417,https://distance-between-us.keshav-madhav.com"
+# rule=max/windowSeconds. create: new players per IP; rename: per player; finish / finishIp: finished runs per
+# player / per IP; start: run tokens per player (in memory, best effort).
+RATE_LIMITS = "create=5/3600,rename=6/3600,finish=40/600,finishIp=120/600,start=120/300"
+# Seconds a board response may be cached by browsers and the edge (0 = off).
+BOARD_CACHE_S = "15"
+# Days a finished run is kept once it is no one's personal best and holds no replay (daily cron; 0 = forever).
+RUN_KEEP_DAYS = "180"
+# Secrets, never in this file (set once per deploy target):
+#   npx wrangler secret put RUN_SECRET   # HMAC key for run tokens + IP hashing: a long random string
+#   npx wrangler secret put ADMIN_KEY    # moderation key, sent as the X-Admin-Key header
+# For `wrangler dev`, put both in server/.dev.vars (git-ignored); see .dev.vars.example.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dbu"
+# REPLACE this placeholder with the id printed by `npx wrangler d1 create dbu` (README step 3).
+# (Local dev and the smoke test don't need a real id: `--local` uses a SQLite file under .wrangler/.)
+database_id = "1905b5b2-19dc-4be5-8bde-7f3b1968ab7b"
+migrations_dir = "migrations"
+
+# Daily: purge old rate-limit windows (src/index.ts `scheduled`). Cron Triggers are included in Workers Free.
+[triggers]
+crons = ["17 4 * * *"]
+
+# Workers Logs (free plan: included, 3-day retention). The worker never logs request bodies or tokens.
+[observability]
+enabled = true

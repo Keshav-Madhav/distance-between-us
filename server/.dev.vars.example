@@ -1,0 +1,3 @@
+# Copy to .dev.vars for `wrangler dev` (local only, git-ignored). Production secrets are set with `wrangler secret put`.
+RUN_SECRET=dev-run-secret-change-me-0123456789
+ADMIN_KEY=dev-admin-key-change-me-0123456789

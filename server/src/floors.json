@@ -1,0 +1,216 @@
+{
+ "formula": "floorMs = floor(0.97 x min(IDEAL_T, lines/<c>.json, lines/<c>-rogue.json, valid solver runs) seconds, to 10 ms); no optimal run: 0.6 x MEDAL_H",
+ "generated": "2026-12-30",
+ "courses": {
+  "sprint": {
+   "floorMs": 38830,
+   "bestMs": 40033,
+   "source": "rogue"
+  },
+  "dry-river": {
+   "floorMs": 25940,
+   "bestMs": 26750,
+   "source": "rogue"
+  },
+  "drag": {
+   "floorMs": 43630,
+   "bestMs": 44983,
+   "source": "rogue"
+  },
+  "circuit": {
+   "floorMs": 31120,
+   "bestMs": 32083,
+   "source": "rogue"
+  },
+  "oval": {
+   "floorMs": 50810,
+   "bestMs": 52383,
+   "source": "rogue"
+  },
+  "canyon": {
+   "floorMs": 21290,
+   "bestMs": 21950,
+   "source": "rogue"
+  },
+  "icecave": {
+   "floorMs": 25050,
+   "bestMs": 25833,
+   "source": "rogue"
+  },
+  "magma": {
+   "floorMs": 20870,
+   "bestMs": 21517,
+   "source": "rogue"
+  },
+  "whitewater": {
+   "floorMs": 20400,
+   "bestMs": 21033,
+   "source": "rogue"
+  },
+  "frostline": {
+   "floorMs": 42290,
+   "bestMs": 43600,
+   "source": "rogue"
+  },
+  "icefall": {
+   "floorMs": 36060,
+   "bestMs": 37183,
+   "source": "rogue"
+  },
+  "caldera": {
+   "floorMs": 38180,
+   "bestMs": 39367,
+   "source": "rogue"
+  },
+  "faultline": {
+   "floorMs": 28040,
+   "bestMs": 28917,
+   "source": "rogue"
+  },
+  "greenway": {
+   "floorMs": 37860,
+   "bestMs": 39033,
+   "source": "rogue"
+  },
+  "riverrun": {
+   "floorMs": 25460,
+   "bestMs": 26250,
+   "source": "rogue"
+  },
+  "whiteout": {
+   "floorMs": 26410,
+   "bestMs": 27233,
+   "source": "rogue"
+  },
+  "obsidian": {
+   "floorMs": 36050,
+   "bestMs": 37167,
+   "source": "rogue"
+  },
+  "timberline": {
+   "floorMs": 31730,
+   "bestMs": 32717,
+   "source": "rogue"
+  },
+  "mistriver": {
+   "floorMs": 24000,
+   "bestMs": 24750,
+   "source": "rogue"
+  },
+  "understory": {
+   "floorMs": 33690,
+   "bestMs": 34733,
+   "source": "rogue"
+  },
+  "thunderhead": {
+   "floorMs": 26020,
+   "bestMs": 26833,
+   "source": "rogue"
+  },
+  "flashflood": {
+   "floorMs": 28920,
+   "bestMs": 29817,
+   "source": "rogue"
+  },
+  "lostcity": {
+   "floorMs": 22730,
+   "bestMs": 23433,
+   "source": "rogue"
+  },
+  "ejecta": {
+   "floorMs": 25650,
+   "bestMs": 26450,
+   "source": "rogue"
+  },
+  "balloons": {
+   "floorMs": 18940,
+   "bestMs": 19533,
+   "source": "rogue"
+  },
+  "giants": {
+   "floorMs": 21420,
+   "bestMs": 22083,
+   "source": "rogue"
+  },
+  "sulphur": {
+   "floorMs": 19060,
+   "bestMs": 19650,
+   "source": "rogue"
+  },
+  "cloudforest": {
+   "floorMs": 22450,
+   "bestMs": 23150,
+   "source": "rogue"
+  },
+  "reentry": {
+   "floorMs": 55410,
+   "bestMs": 57133,
+   "source": "ideal"
+  },
+  "aurora": {
+   "floorMs": 115330,
+   "bestMs": 118900,
+   "source": "rogue"
+  },
+  "blackice": {
+   "floorMs": 20120,
+   "bestMs": 20750,
+   "source": "rogue"
+  },
+  "crossing": {
+   "floorMs": 24210,
+   "bestMs": 24967,
+   "source": "rogue"
+  },
+  "avalanche": {
+   "floorMs": 37790,
+   "bestMs": 38967,
+   "source": "rogue"
+  },
+  "neon": {
+   "floorMs": 23570,
+   "bestMs": 24300,
+   "source": "rogue"
+  },
+  "scramble": {
+   "floorMs": 31580,
+   "bestMs": 32567,
+   "source": "rogue"
+  },
+  "lantern": {
+   "floorMs": 16210,
+   "bestMs": 16717,
+   "source": "rogue"
+  },
+  "mirror": {
+   "floorMs": 21670,
+   "bestMs": 22350,
+   "source": "rogue"
+  },
+  "rainline": {
+   "floorMs": 46590,
+   "bestMs": 48033,
+   "source": "rogue"
+  },
+  "skyway": {
+   "floorMs": 56480,
+   "bestMs": 58233,
+   "source": "rogue"
+  },
+  "bullet": {
+   "floorMs": 21550,
+   "bestMs": 22217,
+   "source": "rogue"
+  },
+  "senbon": {
+   "floorMs": 14120,
+   "bestMs": 14567,
+   "source": "rogue"
+  },
+  "lasttrain": {
+   "floorMs": 26430,
+   "bestMs": 27250,
+   "source": "rogue"
+  }
+ }
+}
