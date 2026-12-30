@@ -76,7 +76,7 @@ export interface MenuView {
  *  board, ← → one at a time); YOUR PLACE under it (every format) opens the board. */
 export interface MenuOnline {
   /** TIME TRIAL: the ghost picked — its name and one line (place · gap); null: none to race yet. */
-  ghost: { name: string; sub: string } | null
+  ghost: { name: string; sub: string; off?: boolean } | null
   /** Your place on this course and format's board; null: no time there yet. */
   place: { rank: number; total: number } | null
 }
@@ -487,7 +487,8 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 /* ───────── online (src/onlineui.ts; #tk.online only): GHOST in the rival slot, YOUR PLACE under it, the board ───────── */
 #tk { --gh: #8fd8ff; }
 #tk .s-rival.ghost .k-row { height: 38px; }
-#tk .s-rival.ghost .k-rval { font-size: 17px; }
+/* (A runner's name runs to 16 characters: tighter tracking and narrower arrows give it room before it shrinks.) */
+#tk .s-rival.ghost .k-rval { width: 124px; font-size: 17px; letter-spacing: .02em; } #tk .s-rival.ghost .k-arr { width: 20px; }
 #tk .k-rlab .gdrop { display: inline-flex; margin-left: 8px; }
 #tk .k-rlab .gdrop svg { width: 10px; height: 6px; stroke: rgba(244,239,232,.7); fill: none; stroke-width: 1.6; stroke-linecap: square; transition: transform .25s var(--ease); }
 #tk.state-board .k-rlab .gdrop svg { transform: rotate(180deg); stroke: var(--text); }
@@ -499,8 +500,11 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 /* (Easier to spot: GHOST in the ghosts' own blue, so the slot reads as something new, not the rival-skill picker.) */
 #tk .s-rival.ghost .k-rlab { color: var(--gh); } #tk .s-rival.ghost .k-rlab .gdrop svg { stroke: var(--gh); }
 /* (YOUR PLACE in the slot's own label row, right-aligned: under the slot, the keyboard ring round GHOST cut through it — the user.) */
-#tk .k-place { position: absolute; left: calc(var(--xRival) + 64px); top: calc(var(--botY) + 16px); width: 100px; height: 18px; display: none; flex-direction: row; justify-content: flex-end; align-items: baseline; gap: 6px; pointer-events: auto; transition: opacity .25s; }
+/* (As wide as its words, its right edge on the slot's: a fixed 100 px box drew its hover frame through RIVAL SKILL and GHOST ▾.
+    No time there: nothing — 'YOU NO TIME' ran into RIVAL SKILL, and YOUR BEST in the course slot already says it.) */
+#tk .k-place { position: absolute; left: calc(var(--xRival) + 164px); top: calc(var(--botY) + 16px); transform: translateX(-100%); height: 18px; display: none; flex-direction: row; justify-content: flex-end; align-items: baseline; gap: 6px; pointer-events: auto; transition: opacity .25s; }
 #tk.online.m-race .k-place { display: flex; }
+#tk.online.m-race .k-place.empty { display: none; }
 #tk .k-place > span { font-size: 12px; font-weight: 600; letter-spacing: .09em; line-height: 18px; text-transform: uppercase; color: rgba(244,239,232,.58); white-space: nowrap; }
 #tk .k-place > b { display: flex; align-items: baseline; gap: 4px; height: 18px; line-height: 18px; font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
 #tk .k-place > b small { display: none; }
@@ -739,10 +743,10 @@ export class TitleMenu {
       const g = v.online!.ghost
       const lab = `Ghost<span class="gdrop"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4"/></svg></span>`
       if (this.q('.k-rlab').innerHTML !== lab) this.q('.k-rlab').innerHTML = lab
-      this.q('.k-rval').textContent = g ? g.name : 'No ghost'
+      this.q('.k-rval').textContent = g ? g.name.replace(/#\d+$/, '') : 'No ghost' // (the #tag only tells twins apart: the board shows it)
       const gs = this.q('.k-gsub'), sub = g ? g.sub : 'Race to post a time'
       if (gs.innerHTML !== sub) gs.innerHTML = sub
-      gs.classList.toggle('off', !g)
+      gs.classList.toggle('off', !g || !!g.off)
     } else {
       if (this.q('.k-rlab').textContent !== 'Rival skill') this.q('.k-rlab').textContent = 'Rival skill'
       this.q('.k-rval').textContent = trial ? '—' : this.S.rivals[v.rival] ?? ''
@@ -751,9 +755,11 @@ export class TitleMenu {
     // YOUR PLACE (online): on this course and format's board
     if (v.online) {
       const pl = v.online.place, b = this.q('.k-place > b')
-      const h = pl ? `#${tn(pl.rank)} <small>of ${tn(pl.total)}</small><svg viewBox="0 0 6 10"><path d="M1 1l4 4-4 4"/></svg>` : 'No time'
+      // (The rank in plain figures: in the fixed digit cells #1 read '# 1'.)
+      const h = pl ? `#${pl.rank} <small>of ${pl.total}</small><svg viewBox="0 0 6 10"><path d="M1 1l4 4-4 4"/></svg>` : 'No time'
       if (b.innerHTML !== h) b.innerHTML = h
       b.classList.toggle('none', !pl)
+      this.q('.k-place').classList.toggle('empty', !pl)
     }
     // the mode's keys (HUNT, FREE ROAM): two lines, the first three on the first
     if (v.how) {
@@ -952,12 +958,12 @@ export class TitleMenu {
     if (!el) return
     el.style.fontSize = max + 'px'
     let fs = max
-    while (el.scrollWidth > el.clientWidth + 1 && fs > min) { fs -= 0.5; el.style.fontSize = fs + 'px' }
+    while (el.scrollWidth > el.clientWidth && fs > min) { fs -= 0.5; el.style.fontSize = fs + 'px' }
   }
   /** Long values shrink to their slot (down to a floor), so nothing runs under an arrow. */
   private fit(): void {
     const f = (sel: string, max: number, min: number) => this.shrink(this.q(sel), max, min)
-    f('.k-cname', 26, 19); f('.k-sname', 19, 16); f('.k-stag', 13, 12); f('.k-rval', 17, 15)
+    f('.k-cname', 26, 19); f('.k-sname', 19, 16); f('.k-stag', 13, 12); f('.k-rval', 17, this.q('.s-rival').classList.contains('ghost') ? 12.5 : 15)
     // (START: a label too long beside its keycap gives the keycap's room up first, then shrinks.)
     const sb = this.q('.k-start'), big = this.q('.k-start .big')
     sb.classList.remove('long'); f('.k-start .big', 20, 17)
@@ -1084,7 +1090,12 @@ export class TitleMenu {
     const hw = this.rect(hint).w
     const wl = innerWidth / this.s
     let hx = 0, hy = 0
-    if (!st.kb) { const b = this.rect(this.q('.k-start')); hx = b.x + b.w - hw; hy = b.y + b.h + 12 }
+    if (!st.kb) {
+      const b = this.rect(this.q('.k-start')); hx = b.x + b.w - hw; hy = b.y + b.h + 12
+      // (Online, its 'B Board' makes the line longer than START: it reached left under the GHOST / RIVAL slot, and that slot's
+      //  hover frame ran through its TAB key — at 1280 × 720 well into it. It sits just below that frame instead.)
+      if (this.v.online && this.v.mode === 'race' && this.v.party === 'none') { const r = this.rect(this.q('.s-rival')); if (r.w && hx < r.x + r.w + 18) hy = Math.max(hy, r.y + r.h + 11) }
+    }
     else if (!R) { /* (a sheet: the hint is hidden) */ }
     else if (st.row === 'band' && st.band === 'utils') { hx = R.x + R.w - hw; hy = BAND_H - 1 } // hangs from the band, under the utilities
     else if (st.row === 'band') { hx = R.x; hy = R.y + R.h - 1 } // hangs below the chosen world

@@ -70,6 +70,13 @@ const store = {
   set(k: string, v: unknown): void { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* full or blocked */ } },
 }
 const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+/** A player's name with its #tag (a taken name's: NOVA-27#4821) small and dim — beside a place it read 'NOVA-27#4821 #12',
+ *  two numbers alike. */
+const nm = (d: string) => { const m = /^(.*?)(#\d{1,5})$/.exec(String(d)); return m ? `${esc(m[1])}<i class="tg">${m[2]}</i>` : esc(d) }
+/** A name without its #tag — in the race there is one ghost, and the tag only crowded the split and the arrow's chip. */
+const bare = (d: string) => String(d).replace(/#\d{1,5}$/, '')
+/** Cut to n letters with an ellipsis (the chart's labels have a fixed margin: a 16-letter name ran out of the panel). */
+const short = (d: string, n: number) => (d.length > n + 1 ? d.slice(0, n) + '…' : d)
 /** Digits in fixed cells (Chakra Petch has no tabular figures; the menu's .d). */
 const tn = (s: string | number) => esc(String(s)).replace(/\d/g, (d) => `<i class="d">${d}</i>`)
 const K = (s: string) => `<span class="k-key">${s}</span>`
@@ -83,7 +90,8 @@ const DICE = '<svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const day = (t: number) => { const d = new Date(t); return `${MONTHS[d.getMonth()]} ${d.getDate()}` }
 const hexS = (c: number) => '#' + c.toString(16).padStart(6, '0')
-const gapS = (d: number) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(3)}`
+/** A gap, signed (a tie to the ms: no sign — '+0.000' read as slower). */
+const gapS = (d: number) => `${Math.abs(d) < 0.0005 ? '' : d < 0 ? '−' : '+'}${Math.abs(d).toFixed(3)}`
 const SUB_NAME: Record<Sub, string> = { race: 'Grand prix', trial: 'Time trial', duel: 'Duel' }
 const SUBS: Sub[] = ['race', 'trial', 'duel']
 type Tab = 'top' | 'near' | 'yours'
@@ -111,6 +119,7 @@ const CSS = /* css */ `
   clip-path: polygon(evenodd,0 0,100% 0,100% 100%,var(--c) 100%,0 calc(100% - var(--c)),0 0,1px 1px,calc(100% - 1px) 1px,calc(100% - 1px) calc(100% - 1px),calc(var(--c) + .41px) calc(100% - 1px),1px calc(100% - var(--c) - .41px),1px 1px); }
 #tk .ob-frame .cap { position: absolute; z-index: 2; left: 12px; top: 12px; display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 8px; background: rgba(8,7,14,.72); font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--soft); }
 #tk .ob-frame .cap i { width: 6px; height: 6px; background: var(--gh); box-shadow: 0 0 6px var(--gh); }
+#tk .ob-frame.noghost .cap { display: none; }
 #tk .ob-tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); text-align: center; white-space: nowrap; pointer-events: none; display: none; z-index: 2; }
 #tk .ob-tag .chip { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 9px; background: rgba(8,7,14,.78); box-shadow: inset 0 0 0 1px rgba(143,216,255,.28); font-size: 12px; font-weight: 700; letter-spacing: .16em; color: var(--gh); text-transform: uppercase; }
 #tk .ob-tag .chip small { font-size: 12px; font-weight: 600; letter-spacing: .06em; color: rgba(143,216,255,.7); }
@@ -124,9 +133,12 @@ const CSS = /* css */ `
 
 /* the ghost card */
 #tk .gc-name { display: flex; align-items: center; gap: 10px; height: 30px; }
-#tk .gc-name b { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; margin-left: -1px; background: rgba(8,7,14,.6); box-shadow: inset 0 0 0 1px rgba(143,216,255,.45); font-size: 20px; font-weight: 700; letter-spacing: .14em; color: var(--gh); text-transform: uppercase; max-width: 230px; overflow: hidden; white-space: nowrap; }
+/* (A long name ends in an ellipsis inside its chip, the place beside it kept: a 16-letter name with its #tag was cut off
+    mid-letter at a fixed 230 px.) */
+#tk .gc-name b { display: block; flex: 0 1 auto; min-width: 0; height: 30px; line-height: 30px; padding: 0 10px; margin-left: -1px; background: rgba(8,7,14,.6); box-shadow: inset 0 0 0 1px rgba(143,216,255,.45); font-size: 20px; font-weight: 700; letter-spacing: .14em; color: var(--gh); text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tk .gc-name .ob-flag { flex: none; }
 #tk .gc-name b.mine { color: var(--text); box-shadow: inset 0 0 0 1px rgba(244,239,232,.4); }
-#tk .gc-name .rk { font-size: 15px; font-weight: 600; color: var(--soft); white-space: nowrap; }
+#tk .gc-name .rk { flex: none; font-size: 15px; font-weight: 600; color: var(--soft); white-space: nowrap; }
 #tk .gc-time { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 30px; font-weight: 600; letter-spacing: .02em; line-height: 1; }
 #tk .gc-gaps { margin-top: 8px; font-size: 14px; color: var(--muted); }
 #tk .gc-gaps b { font-weight: 600; color: var(--soft); }
@@ -151,19 +163,33 @@ const CSS = /* css */ `
 #tk .ob-ystat b { display: flex; align-items: baseline; gap: 8px; font-size: 22px; font-weight: 600; color: var(--text); white-space: nowrap; }
 #tk .ob-ystat b small { font-size: 13px; font-weight: 500; letter-spacing: .04em; text-transform: none; color: var(--muted); }
 #tk .gt2 { font-weight: 700; letter-spacing: .12em; color: var(--gh); }
+/* (NEXT UP: a long name gives way, ellipsed, before its place and gap do.) */
+#tk .gc-row .v .gt2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } #tk .gc-row .v .gt2 + em { flex: none; }
+#tk i.tg, body.ui-k #over i.tg { font-style: normal; font-size: .74em; font-weight: 500; letter-spacing: .04em; opacity: .62; margin-left: 1px; }
 
 /* the panel: header · tabs · table · keys */
-#tk .bhd { display: flex; align-items: center; gap: 22px; height: 92px; padding: 0 24px; border-bottom: 1px solid var(--hair); flex: none; }
+#tk .bhd { display: flex; align-items: center; gap: 18px; height: 92px; padding: 0 24px; border-bottom: 1px solid var(--hair); flex: none; }
 #tk .bhd .map { position: relative; width: 118px; height: 62px; flex: none; background-color: rgba(244,239,232,.03);
   background-image: linear-gradient(rgba(244,239,232,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(244,239,232,.05) 1px,transparent 1px); background-size: 16px 15.5px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.22); }
 #tk .bhd .map svg { position: absolute; left: 7px; top: 6px; width: 104px; height: 50px; overflow: visible; }
 #tk .bhd .ttl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-#tk .bhd .ttl b { font-size: 24px; font-weight: 600; letter-spacing: .04em; line-height: 1; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
-#tk .bhd .ttl span { font-size: 14px; color: var(--soft); white-space: nowrap; }
+#tk .bhd .ttl b { font-size: 24px; font-weight: 600; letter-spacing: .04em; line-height: 1; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#tk .bhd .ttl span { font-size: 14px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (A fixed width: sized to each title, the ‹ › arrows jumped sideways as you flipped courses — the next click missed them.) */
+#tk .bhd .ttl { width: 236px; }
+#tk.narrow .bhd .ttl { width: 180px; }
+#tk .bhd .ttl .wn { font-style: normal; }
+/* (1280 × 720: the header ran out of room — the course's line slid under the ‹ › arrows and the title cut to THE SPRI…;
+    tighter there, and the world's name, on the band above anyway, left out of the line.) */
+#tk.narrow .bhd { gap: 14px; padding: 0 18px; }
+#tk.narrow .bhd .ttl .wn { display: none; }
+#tk.narrow .bhd .cells2 { margin-left: 2px; }
+#tk.narrow .bhd .cells2 > span { padding: 0 10px; }
+#tk .bhd .ttl, #tk .bhd .pager, #tk .bhd .cells2 { flex: none; }
 #tk .bhd .pager { display: flex; margin-left: -6px; flex: none; }
 #tk .bhd .pager .k-arr { width: 30px; height: 40px; justify-content: center; }
 #tk .bhd .cells2 { display: flex; margin-left: 8px; flex: none; }
-#tk .bhd .cells2 > span { display: flex; flex-direction: column; justify-content: space-between; height: 40px; padding: 0 18px; box-shadow: inset 1px 0 0 var(--hair); }
+#tk .bhd .cells2 > span { display: flex; flex-direction: column; justify-content: space-between; height: 40px; padding: 0 16px; box-shadow: inset 1px 0 0 var(--hair); }
 #tk .bhd .cells2 span span { font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: rgba(244,239,232,.58); white-space: nowrap; }
 #tk .bhd .cells2 b { display: flex; align-items: baseline; gap: 7px; font-size: 17px; font-weight: 600; white-space: nowrap; }
 #tk .bhd .cells2 b small { font-size: 13px; font-weight: 500; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
@@ -180,6 +206,7 @@ const CSS = /* css */ `
 #tk .bbody { flex: 1; min-height: 0; overflow: hidden; }
 #tk .bcols, #tk .brow2 { display: grid; grid-template-columns: 64px minmax(0, 1fr) 210px 170px 140px 120px; align-items: center; padding: 0 32px; }
 #tk.narrow .bcols, #tk.narrow .brow2 { grid-template-columns: 56px minmax(0, 1fr) 180px 150px 120px 112px; padding: 0 24px; }
+#tk.narrow .brow2 { height: 34px; }
 #tk .bcols { height: 32px; font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid rgba(244,239,232,.08); }
 #tk .bcols span:nth-child(n+4) { text-align: right; }
 #tk .brow2 { position: relative; width: 100%; height: 38px; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); border-bottom: 1px solid rgba(244,239,232,.06); }
@@ -197,7 +224,7 @@ const CSS = /* css */ `
 #tk .brow2.me .rk, #tk .brow2.me .tm { color: var(--text); }
 #tk .brow2.foc { color: var(--text); background: rgba(143,216,255,.07); box-shadow: inset 0 1px 0 rgba(143,216,255,.3), inset 0 -1px 0 rgba(143,216,255,.3); }
 #tk .brow2.foc.me { box-shadow: inset 3px 0 0 var(--go), inset 0 1px 0 rgba(143,216,255,.3), inset 0 -1px 0 rgba(143,216,255,.3); }
-#tk .brow2.foc:not(.me) .nm b { display: inline-flex; align-items: center; height: 26px; margin-left: -8px; padding: 0 7px; background: rgba(8,7,14,.6); box-shadow: inset 0 0 0 1px rgba(143,216,255,.45); letter-spacing: .12em; color: var(--gh); }
+#tk .brow2.foc:not(.me) .nm b { display: inline-block; height: 26px; line-height: 26px; margin-left: -8px; padding: 0 7px; background: rgba(8,7,14,.6); box-shadow: inset 0 0 0 1px rgba(143,216,255,.45); letter-spacing: .12em; color: var(--gh); }
 #tk .brow2 .gbtn { justify-self: end; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px 0 5px; box-shadow: inset 0 0 0 1px rgba(143,216,255,.55); font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--gh); }
 #tk .brow2 .gbtn .k-key { height: 18px; min-width: 18px; color: var(--gh); border-color: rgba(143,216,255,.55); }
 #tk .ob-flag { display: inline-flex; align-items: center; height: 18px; padding: 0 4px; border: 1px solid rgba(244,239,232,.3); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); flex: none; white-space: nowrap; }
@@ -213,7 +240,11 @@ const CSS = /* css */ `
 #tk .yrs2 { padding: 16px 24px 0; }
 #tk .ychart2 { display: block; width: 100%; height: 140px; margin-top: 8px; overflow: visible; }
 #tk .ycols { display: grid; grid-template-columns: 1fr 380px; gap: 32px; margin-top: 20px; }
-#tk.narrow .ycols { grid-template-columns: 1fr 330px; gap: 24px; }
+#tk.narrow .ycols { grid-template-columns: 1fr 330px; gap: 24px; margin-top: 12px; }
+/* (1280 × 720: the last achievement sat on the keys line, its rule cut off.) */
+#tk.narrow .yrs2 { padding-top: 12px; }
+#tk.narrow .arow { height: 35px; }
+#tk.narrow .hrow { height: 32px; }
 #tk .hrow, #tk .hcap { display: grid; grid-template-columns: 110px 130px 120px 1fr; align-items: center; }
 #tk .hcap { height: 28px; font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid rgba(244,239,232,.08); }
 #tk .hrow { height: 36px; font-size: 14px; color: var(--soft); border-bottom: 1px solid rgba(244,239,232,.06); }
@@ -245,11 +276,18 @@ const CSS = /* css */ `
 #tk.state-board .ob-toast, #tk.sheet-open .ob-toast { opacity: 0; }
 
 /* ═════ the race: the split vs the ghost under TIME, the edge arrow ═════ */
-#gsplit { position: absolute; left: 50%; transform: translateX(-50%); display: none; grid-template-columns: 1fr auto 1fr; align-items: center; height: 48px; padding: 0 14px; box-sizing: border-box;
-  background: var(--glass, rgba(24,24,32,.86)); box-shadow: inset 0 1px 0 rgba(244,239,232,.12); font-family: 'Chakra Petch', system-ui, sans-serif; pointer-events: none; z-index: 2; }
-#gsplit.on { display: grid; }
+/* (Hung inside the TIME strip itself, edge to edge: sized to the strip at each gate, it sat 2–3 px in from its sides as the
+    strip's width followed TO GO's digits.) */
+#race > #gsplit, #gsplit { position: absolute; left: 0; right: 0; top: 100%; transform: none; display: none; grid-template-columns: 1fr auto 1fr; align-items: center; height: 48px; padding: 0 14px; box-sizing: border-box;
+  margin: 0; border: 0; border-radius: 0; background: var(--glass, rgba(24,24,32,.86)); box-shadow: inset 0 1px 0 rgba(244,239,232,.12); font-family: 'Chakra Petch', system-ui, sans-serif; pointer-events: none; z-index: 2; text-align: left; }
+#race > #gsplit.on, #gsplit.on { display: grid; }
+/* the online ghost's in-race tag: a dark chip, as the mockup (the game's bare 9 px tag text vanished against ice and sky) */
+#tags .tag.og.far span { display: none; }
+#tags .tag.og:not(.far) span { display: inline-block; padding: 3px 7px 3px 8px; background: rgba(8,7,14,.8); box-shadow: inset 0 0 0 1px rgba(143,216,255,.34); font-size: 11px; letter-spacing: .16em; text-shadow: none; }
 #gsplit span { font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: rgba(244,239,232,.62); white-space: nowrap; }
-#gsplit span:last-child { text-align: right; color: rgba(143,216,255,.85); overflow: hidden; text-overflow: ellipsis; }
+#gsplit span:last-child { text-align: right; color: rgba(143,216,255,.85); overflow: hidden; text-overflow: ellipsis; letter-spacing: .14em; }
+/* (A long name tighter, so it fits whole: KESTREL-JUNIPER7 ended in an ellipsis.) */
+#gsplit span.long { letter-spacing: .06em; }
 #gsplit b { font-size: 32px; font-weight: 700; letter-spacing: .01em; line-height: 1; padding: 0 12px; font-variant-numeric: tabular-nums; }
 #gsplit.behind b { color: #ff6a5a; } #gsplit.ahead b { color: #6cc2ff; }
 #gedge { position: absolute; left: 0; top: 0; display: none; flex-direction: column; align-items: center; gap: 4px; transform: translate(-50%, -50%); pointer-events: none; font-family: 'Chakra Petch', system-ui, sans-serif; z-index: 2; }
@@ -264,8 +302,11 @@ body.ui-k #over .ogline { margin-top: 14px; min-height: 22px; font-size: 13px; f
 body.ui-k #over .d, #gsplit .d { display: inline-block; width: .6em; text-align: center; font-style: normal; }
 body.ui-k #over .ogline .gn { color: #8fd8ff; }
 body.ui-k #over .ogline b { font-weight: 600; color: var(--ktext); }
-body.ui-k #over .ogline .lk { display: inline-flex; align-items: center; gap: 7px; vertical-align: -6px; color: var(--ksoft); }
-body.ui-k #over .ogline .lk .kk { height: 20px; min-width: 20px; }
+/* (On the line's own baseline: at vertical-align −6 px, 'N RENAME' sat 6 px below the words before it.) */
+body.ui-k #over .ogline .lk { display: inline-flex; align-items: baseline; gap: 7px; vertical-align: baseline; color: var(--ksoft); }
+body.ui-k #over .ogline .lk .kk { height: 20px; min-width: 20px; align-self: center; }
+body.ui-k #over .ogline .er { color: #ff8a7a; }
+body.ui-k #over.ornm #dl-inputs { visibility: hidden; }
 body.ui-k #over.oghost #res { display: none; }
 body.ui-k #ores { margin-top: 24px; min-width: 440px; border-collapse: collapse; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 body.ui-k #ores td { height: 33px; padding: 0 14px; border-bottom: 1px solid rgba(244,239,232,.08); color: var(--ksoft); text-align: left; white-space: nowrap; }
@@ -278,13 +319,14 @@ body.ui-k #ores .gt { color: #8fd8ff; }
 body.ui-k #ores .oflag { display: inline-flex; align-items: center; height: 18px; margin-left: 10px; padding: 0 4px; vertical-align: 1px; border: 1px solid rgba(244,239,232,.3); font-size: 12px; font-weight: 600; letter-spacing: .08em; }
 body.ui-k #ores .oflag.you { border-color: rgba(255,106,26,.6); color: var(--kgo); }
 body.ui-k #ores .oflag.gh { border-color: rgba(143,216,255,.5); color: #8fd8ff; }
-body.ui-k #ores .ned { display: inline-flex; align-items: center; height: 27px; margin: 0 0 0 -8px; background: rgba(244,239,232,.06); box-shadow: inset 0 0 0 1px rgba(244,239,232,.85); vertical-align: middle; }
-body.ui-k #ores .ned button { all: unset; cursor: pointer; width: 22px; height: 27px; display: flex; align-items: center; justify-content: center; color: var(--ktext); }
-body.ui-k #ores .ned button svg { width: 7px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; }
-body.ui-k #ores .ned .w { min-width: 70px; text-align: center; letter-spacing: .1em; color: var(--ktext); }
-body.ui-k #ores .ned .nn { padding: 0 6px 0 2px; color: var(--kmuted); }
-body.ui-k #ores .ned .dice { width: 28px; box-shadow: inset 1px 0 0 rgba(244,239,232,.3); }
-body.ui-k #ores .ned .dice svg { width: 14px; height: 14px; stroke-width: 1.3; }
+body.ui-k #over .ned { display: inline-flex; align-items: center; height: 27px; margin: 0 0 0 -8px; background: rgba(244,239,232,.06); box-shadow: inset 0 0 0 1px rgba(244,239,232,.85); vertical-align: middle; }
+body.ui-k #over .ned button { all: unset; cursor: pointer; width: 22px; height: 27px; display: flex; align-items: center; justify-content: center; color: var(--ktext); }
+body.ui-k #over .ned button svg { width: 7px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+body.ui-k #over .ned .w { min-width: 70px; text-align: center; letter-spacing: .1em; color: var(--ktext); }
+body.ui-k #over .ned .nn { padding: 0 6px 0 2px; color: var(--kmuted); }
+body.ui-k #over .ned .dice { width: 28px; box-shadow: inset 1px 0 0 rgba(244,239,232,.3); }
+body.ui-k #over .ned .dice svg { width: 14px; height: 14px; stroke-width: 1.3; }
+body.ui-k #over .ogline .ned { margin: -3px 0 0 4px; letter-spacing: .1em; }
 body.ui-k #over .btns.og { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 560px; max-width: 560px; }
 body.ui-k #over .btns.og .big { grid-column: 1 / -1; }
 body.ui-k #over .btns.og #b-again { display: none; }
@@ -293,8 +335,9 @@ body.ui-k #over .btns #b-ghost[hidden] { display: none; }
 `
 
 export class OnlineUI implements MenuBoard {
-  private boards = new Map<string, { t: number; b: O.Board | null; busy: boolean }>()
-  private hist: { t: number; h: O.History | null; busy: boolean } = { t: 0, h: null, busy: false }
+  /** Boards by course | format | week; err: its last fetch failed (the board can't be reached — not 'loading'). */
+  private boards = new Map<string, { t: number; b: O.Board | null; busy: boolean; err?: boolean }>()
+  private hist: { t: number; h: O.History | null; busy: boolean; err?: boolean } = { t: 0, h: null, busy: false }
   private tapes = new Map<number, O.GhostReplay & { raw?: Uint8Array }>()
   private tapeBusy = new Map<number, Promise<(O.GhostReplay & { raw?: Uint8Array }) | null>>()
   private me: { id: string; display: string } | null = O.storedPlayer()
@@ -307,8 +350,11 @@ export class OnlineUI implements MenuBoard {
   /** This race: the game's run id, its ticket (or why there is none), the ghost raced, the finish's outcome. */
   private run: { id: number; course: string; sub: Sub; ticket: Promise<O.RunTicket | null> | null; ghost: GhostInfo | null; gates: number[] | null; ghostTime: number | null; prevRank: number | null; created: boolean } | null = null
   private last: { id: number; course: string; sub: Sub; timeMs: number; ghost: GhostInfo | null; outcome: Promise<O.Submitted>; done: O.Submitted | null; created: boolean; prevRank: number | null; md: number } | null = null
-  private res: { ctx: ResultsCtx; next: GhostInfo | null; renaming: { w: number; n: number } | null; firstName: string | null } | null = null
+  private res: { ctx: ResultsCtx; next: GhostInfo | null; renaming: { w: number; n: number } | null; firstName: string | null; note?: string | null } | null = null
+  private noteT = 0
   private splitShown = -1
+  /** The edge arrow's width (its name chip's), measured when the name changes. */
+  private edgeW = 90
   private retryT = 0
   private starting = false
   /** The board opened before its data came: NEAR YOU once it shows you a place. */
@@ -334,22 +380,26 @@ export class OnlineUI implements MenuBoard {
     this.wire()
     // the race: under the TIME readout, and the edge arrow (in the HUD layer)
     const hud = document.getElementById('hud') ?? document.body
-    this.split = document.createElement('div'); this.split.id = 'gsplit'; this.split.innerHTML = '<span></span><b></b><span></span>'; hud.appendChild(this.split)
+    this.split = document.createElement('div'); this.split.id = 'gsplit'; this.split.innerHTML = '<span></span><b></b><span></span>'; (document.getElementById('race') ?? hud).appendChild(this.split)
     this.edge = document.createElement('div'); this.edge.id = 'gedge'; this.edge.innerHTML = '<svg viewBox="0 0 26 16"><path d="M1 1l12 13L25 1"/></svg><span></span>'; hud.appendChild(this.edge)
     menu.board = this
-    addEventListener('resize', () => { if (this.menu.boardOpen) this.layout() })
+    addEventListener('resize', () => { if (this.menu.boardOpen) { this.layout(); this.render() } })
     // (Lost finishes go up when the network is back: on load, every minute, and when the browser says it's online.)
     addEventListener('online', () => this.flush())
     setInterval(() => this.flush(), 60_000)
     setTimeout(() => this.flush(), 4000)
+    // (A pre-booted world drew its menu while still asleep, asked for nothing, and kept 'No ghost' until a key or the mouse
+    //  redrew it: once it's the one on screen, the menu redraws and the board is fetched.)
+    setInterval(() => { if (this.wantWake && this.host.awake() && this.host.onTitle()) { this.wantWake = false; this.host.refresh(); if (this.menu.boardOpen) this.render() } }, 500)
   }
+  private wantWake = false
 
   // ───────────────────────── data ─────────────────────────
   private bkey(course: string, sub: Sub, week: boolean): string { return `${course}|${sub}|${week ? 'w' : 'a'}` }
-  /** The board of a course + format (top 20, you, six either side of you), fetched when stale; null until it comes. */
+  /** The board of a course + format (top 20, you, ten either side of you), fetched when stale; null until it comes. */
   private boardOf(course: string, sub: Sub, week = false): O.Board | null {
     const k = this.bkey(course, sub, week), e = this.boards.get(k)
-    if ((!e || (!e.busy && Date.now() - e.t > BOARD_TTL)) && this.host.awake()) this.fetchBoard(course, sub, week)
+    if (!e || (!e.busy && Date.now() - e.t > BOARD_TTL)) { if (this.host.awake()) this.fetchBoard(course, sub, week); else this.wantWake = true }
     return e?.b ?? null
   }
   private fetchBoard(course: string, sub: Sub, week: boolean): Promise<void> {
@@ -358,8 +408,9 @@ export class OnlineUI implements MenuBoard {
     e.busy = true; this.boards.set(k, e)
     // (since: on the hour, so a minute's views share the server's cache.)
     const since = week ? Math.floor((Date.now() - WEEK) / 3_600_000) * 3_600_000 : undefined
-    return O.board(course, { sub, limit: 20, around: !!this.me, span: 6, since }).then((b) => {
-      e.busy = false; e.t = Date.now()
+    // (Ten either side of you — the server's most: with six, NEAR YOU at the foot of a board showed you and six rows.)
+    return O.board(course, { sub, limit: 20, around: !!this.me, span: 10, since }).then((b) => {
+      e.busy = false; e.t = Date.now(); e.err = !b
       if (b) { e.b = b; this.cacheNext(course, sub, b) }
       this.changed()
     })
@@ -368,7 +419,7 @@ export class OnlineUI implements MenuBoard {
     if (!this.me) return null
     if (!this.hist.busy && Date.now() - this.hist.t > HIST_TTL && this.host.awake()) {
       this.hist.busy = true
-      void O.history(undefined, 50).then((h) => { this.hist = { t: Date.now(), h: h ?? this.hist.h, busy: false }; this.changed() })
+      void O.history(undefined, 50).then((h) => { this.hist = { t: Date.now(), h: h ?? this.hist.h, busy: false, err: !h }; this.changed() })
     }
     return this.hist.h
   }
@@ -451,6 +502,8 @@ export class OnlineUI implements MenuBoard {
     if (c?.g.runId === g.runId) return
     void this.prefetch(g).then((t) => { if (t?.raw) store.set(K_GCACHE + course, { g, b64: b64enc(t.raw) }) })
   }
+  /** That board's last fetch failed (offline, the server down): it says so rather than 'loading'. */
+  private failed(course: string, sub: Sub, week = false): boolean { return !!this.boards.get(this.bkey(course, sub, week))?.err }
   private cachedNext(course: string): GhostInfo | null { return store.get<{ g: GhostInfo } | null>(K_GCACHE + course, null)?.g ?? null }
 
   // ───────────────────────── the menu ─────────────────────────
@@ -465,11 +518,18 @@ export class OnlineUI implements MenuBoard {
     this.showToast()
     if (sub !== 'trial') return { ghost: null, place }
     const g = this.chosen(c.id)
-    if (!g) return { ghost: null, place }
-    if (g === 'me') return { ghost: { name: 'Your best', sub: mine ? `Your best · <span class="gk">#${tn(mine.rank)}</span>` : 'Your best on this device' }, place }
+    if (!g) {
+      // (Not 'Race to post a time' while the board is still on its way — a world just switched to read 'No ghost' with
+      //  ghosts on its board — nor when it can't be reached, nor when it has times but kept no ghost.)
+      if (!b) return { ghost: this.failed(c.id, sub) ? { name: 'No ghost', sub: 'The board is offline', off: true } : { name: '—', sub: 'Loading the board', off: true }, place }
+      return { ghost: b.total ? { name: 'No ghost', sub: 'None kept here yet', off: true } : null, place }
+    }
+    // (Ranks in plain figures: in the fixed digit cells #11 read '# 1 1'.)
+    // (Your best's line: its place and time — 'YOUR BEST / Your best · #52' said it twice.)
+    if (g === 'me') return { ghost: { name: 'Your best', sub: mine ? `<span class="gk">#${mine.rank}</span> · ${tn(this.host.fmt(mine.timeMs / 1000))}` : 'Saved on this device' }, place }
     const d = mine ? (g.timeMs - mine.timeMs) / 1000 : null
-    const sub2 = g.rank === 1 ? (d !== null ? `Record · ${tn(Math.abs(d).toFixed(3))} faster` : `Record · ${tn(this.host.fmt(g.timeMs / 1000))}`)
-      : d !== null ? `<span class="gk">#${tn(g.rank)}</span> · ${tn(Math.abs(d).toFixed(3))} ${d < 0 ? 'faster' : 'slower'}` : `<span class="gk">#${tn(g.rank)}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}`
+    const sub2 = g.rank === 1 ? (d !== null ? `Record · ${tn(Math.abs(d).toFixed(3))} ${d < 0 ? 'faster' : 'slower'}` : `Record · ${tn(this.host.fmt(g.timeMs / 1000))}`)
+      : d !== null ? `<span class="gk">#${g.rank}</span> · ${d === 0 ? 'your time, tied' : `${tn(Math.abs(d).toFixed(3))} ${d < 0 ? 'faster' : 'slower'}`}` : `<span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}`
     return { ghost: { name: g.name, sub: sub2 }, place }
   }
   /** ← → on GHOST: one runner at a time (+1 a faster one). */
@@ -492,12 +552,12 @@ export class OnlineUI implements MenuBoard {
       const e = this.focused()
       if (!e) return null
       if (!this.frameRect) { const f = this.els.frame.getBoundingClientRect(); this.frameRect = [f.left, f.top, f.width, f.height] }
-      return { where: 'frame', label: e === 'me' || e.player === this.me?.id ? 'Your best' : `${esc(e.display)} <small>#${tn(e.rank)}</small>`, rect: this.frameRect }
+      return { where: 'frame', label: e === 'me' || e.player === this.me?.id ? 'Your best' : `${nm(e.display)} <small>#${e.rank}</small>`, rect: this.frameRect }
     }
     if (this.host.sub() !== 'trial' || !this.menu.ghostFocus) return null
     const g = this.chosen(this.host.picked().id)
     if (!g) return null
-    return { where: 'menu', label: g === 'me' ? 'Your best' : `${esc(g.name)} <small>#${tn(g.rank)}</small>` }
+    return { where: 'menu', label: g === 'me' ? 'Your best' : `${nm(g.name)} <small>#${g.rank}</small>` }
   }
   /** Where the preview ghost is on screen (CSS px; null: hidden). */
   previewTag(at: [number, number] | null, label = ''): void {
@@ -516,7 +576,8 @@ export class OnlineUI implements MenuBoard {
   /** A one-line toast on the menu for each new unlock, told once. */
   private showToast(): void {
     const q = store.get<string[]>(K_TOAST, [])
-    if (!q.length || this.toastT || !this.host.onTitle()) return
+    // (Not under the open board: B from the results opens it at once, and the toast ran out unseen behind it.)
+    if (!q.length || this.toastT || !this.host.onTitle() || this.menu.boardOpen) return
     const [t, ...rest] = q
     store.set(K_TOAST, rest)
     this.els.toast.innerHTML = t
@@ -545,16 +606,30 @@ export class OnlineUI implements MenuBoard {
     const narrow = tk.classList.contains('narrow'), bTop = 160, bBot = hl - 16, bLW = narrow ? 372 : 404
     const bFB = this.bd.tab === 'yours' ? bBot - 16 - 236 : bTop + (narrow ? 262 : 300)
     for (const [k, v] of Object.entries({ bTop, bBot, bLW, bFB, m })) tk.style.setProperty('--' + k, `${v}px`)
+    // (The rows the table holds: 13 at 1600 × 900; at 1280 × 720 the 13th hung half under the keys line — there, rows a
+    //  little shorter and as many as fit. Header 92, tabs 48, keys 46, column heads 32.)
+    this.cap = Math.max(6, Math.floor((bBot - bTop - 92 - 48 - 46 - 32 - 2) / (narrow ? 34 : 38)))
     this.frameRect = null
   }
+  /** Rows the board's table holds at this size. */
+  private cap = 13
   private list(): { b: O.Board | null; rows: O.BoardEntry[]; mine: O.BoardEntry | null } {
     // (THIS WEEK is TOP's and NEAR YOU's: YOURS is all your runs.)
     const c = this.cur(), b = this.boardOf(c.id, this.bd.sub, this.bd.week && this.bd.tab !== 'yours'), mine = this.mine(b)
     const all = this.entries(b)
     let rows: O.BoardEntry[]
-    if (this.bd.tab === 'near' && mine) { const k = all.findIndex((e) => e.player === mine.player); rows = all.slice(Math.max(0, k - 6), k + 7) }
-    // (TOP: the first 13 — or, you further down, the first 11, the gap's line and you.)
-    else { const top = b?.top ?? []; rows = mine && !top.slice(0, 13).some((e) => e.player === mine.player) ? [...top.slice(0, 11), mine] : top.slice(0, 13) }
+    if (this.bd.tab === 'near' && mine) {
+      // (A full table round you, from the unbroken run of places you're in: near the top it showed you and six below, half
+      //  the table empty.)
+      const k = Math.max(0, all.findIndex((e) => e.player === mine.player))
+      let a = k, z = k
+      while (a > 0 && all[a].rank - all[a - 1].rank <= 1) a--
+      while (z < all.length - 1 && all[z + 1].rank - all[z].rank <= 1) z++
+      const n = this.cap, s = Math.max(a, Math.min(k - (n >> 1), z - n + 1))
+      rows = all.slice(s, Math.min(z + 1, s + n))
+    }
+    // (TOP: as many as the table holds — or, you further down, two fewer, the gap's line and you.)
+    else { const top = b?.top ?? [], n = this.cap; rows = mine && !top.slice(0, n).some((e) => e.player === mine.player) ? [...top.slice(0, n - 2), mine] : top.slice(0, n) }
     return { b, rows, mine }
   }
   /** The entry the card shows: the focused row, or on YOURS you. */
@@ -573,18 +648,24 @@ export class OnlineUI implements MenuBoard {
     const total = b?.total ?? 0
     const pct = mine && total ? Math.max(1, Math.round((mine.rank / total) * 100)) : 0
     const rec = b?.top[0]
+    // (THIS WEEK: the week's best and your place in it, said so — they read as the record and your all-time place.)
+    const wk = this.bd.week && this.bd.tab !== 'yours'
+    // (The all-time board too, to know whether the week's first holds the record — its WR chip.)
+    if (wk) this.boardOf(c.id, sub, false)
     E.hd.innerHTML = `<span class="map"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid meet">${this.host.mapSvg(c.i)}</svg></span>` +
-      `<span class="ttl"><b>${esc(c.name)}</b><span>${esc(c.world)} · ${tn(c.km)} km · ${b ? `${tn(total)} runner${total === 1 ? '' : 's'}` : 'loading'}</span></span>` +
+      // (Offline: said so, and no 'NO TIMES YET' for a board that wasn't read — it said 'loading' for good.)
+      `<span class="ttl"><b>${esc(c.name)}</b><span><i class="wn">${esc(c.world)} · </i>${tn(c.km)} km · ${b ? (total ? `${tn(total)} runner${total === 1 ? '' : 's'}` : 'no runners yet') : this.failed(c.id, sub, wk) ? 'board offline' : 'loading'}</span></span>` +
       `<span class="pager"><button class="k-arr l" data-cs="-1" aria-label="Previous course">${ARRL}</button><button class="k-arr r" data-cs="1" aria-label="Next course">${ARRR}</button></span>` +
-      `<span class="cells2"><span><span>Record</span>${rec ? `<b><em>${tn(this.host.fmt(rec.timeMs / 1000))}</em><small>${esc(rec.display)}</small></b>` : '<b><small>No times yet</small></b>'}</span>` +
-      `<span><span>Your place</span>${mine ? `<b><em>#${tn(mine.rank)}</em><small>top ${tn(pct)}%</small></b>` : '<b><small>No time yet</small></b>'}</span></span>` +
+      `<span class="cells2"><span><span>${wk ? "Week's best" : 'Record'}</span>${rec ? `<b><em>${tn(this.host.fmt(rec.timeMs / 1000))}</em><small>${nm(rec.display)}</small></b>` : `<b><small>${b ? 'No times yet' : '—'}</small></b>`}</span>` +
+      // (Top n % only in the board's top half: last of 121 read 'TOP 100%'.)
+      `<span><span>${wk ? 'This week' : 'Your place'}</span>${mine ? `<b><em>#${mine.rank}</em><small>${pct <= 50 ? `top ${pct}%` : `of ${total}`}</small></b>` : `<b><small>${b ? 'No time yet' : '—'}</small></b>`}</span></span>` +
       `<span class="fsw k-scale">${SUBS.map((s) => `<button class="k-opt${s === sub ? ' on' : ''}" data-fm="${s}">${SUB_NAME[s]}</button>`).join('')}</span>`
     E.tabs.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => { o.classList.toggle('on', o.dataset.tab === this.bd.tab); o.style.display = o.dataset.tab === 'near' && !mine ? 'none' : '' })
     E.filt.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => o.classList.toggle('on', (o.dataset.week === '1') === this.bd.week))
     E.filt.style.visibility = this.bd.tab === 'yours' ? 'hidden' : ''
     let h = ''
     if (this.bd.tab === 'yours') h = this.yoursHtml(c, sub, mine, b)
-    else if (!b) h = `<div class="bempty">${O.lastError() ? 'The board is out of reach right now. Your runs are kept and post when it is back.' : 'Loading the board…'}</div>`
+    else if (!b) h = `<div class="bempty">${this.failed(c.id, sub, wk) ? 'The board is out of reach right now. It comes back by itself when the connection does.' : 'Loading the board…'}</div>`
     else if (!rows.length) h = `<div class="bempty">${this.bd.week ? 'No times set here this week yet.' : 'No times here yet. Race it and yours is the record.'}</div>`
     else {
       if (!rows.some((e) => e.player === this.bd.foc)) this.bd.foc = (this.bd.tab === 'near' && mine ? mine.player : rows[0].player)
@@ -596,19 +677,25 @@ export class OnlineUI implements MenuBoard {
         prev = e.rank
         const isMe = !!mine && e.player === mine.player, foc = e.player === this.bd.foc
         const sp = O.parseShip(e.ship), t = e.timeMs / 1000, md = tt ? (t <= gold ? 3 : t <= silver ? 2 : t <= bronze ? 1 : 0) : 0
-        const fl = e.rank === 1 ? '<span class="ob-flag wr">WR</span>' : isMe ? '<span class="ob-flag you">You</span>' : ''
+        // (WR only on the record itself — THIS WEEK's first may not hold it; and YOU beside it when it's yours.)
+        const fl = (e.rank === 1 && (!wk || this.isRecord(c.id, sub, e)) ? '<span class="ob-flag wr">WR</span>' : '') + (isMe ? '<span class="ob-flag you">You</span>' : '')
         const tail = foc && tt && !isMe ? (e.ghost ? `<span class="gbtn">${K('G')}Race</span>` : '<span class="ng">No ghost</span>') : `<span class="dt">${day(e.at)}</span>`
-        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}" data-p="${esc(e.player)}"><span class="rk">${tn(e.rank)}</span><span class="nm"><b>${esc(e.display)}</b>${fl}</span>` +
+        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}" data-p="${esc(e.player)}"><span class="rk">${tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
           `<span class="shp">${this.swatch(sp)}${esc(sp.model)}</span><span class="tm">${md ? this.host.medalSvg(md, 13) : ''}<em>${tn(this.host.fmt(t))}</em></span>` +
           `<span class="g1">${isMe || !mine ? '—' : tn(gapS((e.timeMs - mine.timeMs) / 1000))}</span>${tail}</button>`
       }
     }
     E.body.innerHTML = h
+    // (No runner to preview — an empty board: the frame is just the world, without its GHOST PREVIEW caption.)
+    E.frame.classList.toggle('noghost', !this.focused())
     this.renderCard(c, sub, mine, b)
     E.foot.innerHTML = this.bd.tab === 'yours'
       ? `${tt && c.id === this.host.here().id && this.host.hasLocalGhost() ? `<span>${K('G')}Race your best</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
-      : `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span><span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt ? `<span>${K('G')}Race the ghost</span>` : ''}<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
+      // (An empty board: no runner to step to, no ghost to race — Enter races the course.)
+      : `${rows.length ? `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt && rows.length ? `<span>${K('G')}Race the ghost</span>` : b && !rows.length && !this.bd.week ? `<span>${K('Enter')}Race</span>` : ''}<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
   }
+  /** This entry is the course's all-time record (the all-time board as last fetched). */
+  private isRecord(course: string, sub: Sub, e: O.BoardEntry): boolean { const t = this.boards.get(this.bkey(course, sub, false))?.b?.top[0]; return !!t && t.runId === e.runId }
   private swatch(sp: { body: number; trim: number }): string {
     const P = this.host.palette
     if (sp.body < 0 || sp.trim < 0) return '<span class="ob-sw"><i style="background:rgba(244,239,232,.2)"></i><i style="background:rgba(244,239,232,.2)"></i></span>'
@@ -622,23 +709,36 @@ export class OnlineUI implements MenuBoard {
       const nx = mine ? this.entries(b).filter((e) => e.rank < mine.rank && e.ghost).pop() : null
       box.innerHTML = `<div class="ob-ylab"><span>You on this course</span><span>${SUB_NAME[sub]}</span></div>` +
         `<div class="ob-ystat"><div><small>Ghosts beaten</small><b><em>${tn(st.beaten)}</em></b></div><div><small>Time flown</small><b><em>${tn(Math.round(st.flown / 60))}</em><small>min</small></b></div></div>` +
-        `<div class="gc-row" style="border-bottom:0"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${esc(nx.display)}</span><em>#${tn(nx.rank)} · ${tn(((mine!.timeMs - nx.timeMs) / 1000).toFixed(3))} s faster</em>` : `<em>${mine ? 'Nobody ahead with a ghost' : 'Race to post a time'}</em>`}</span></div>` +
+        `<div class="gc-row" style="border-bottom:0"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${nm(nx.display)}</span><em>#${nx.rank} · ${tn(((mine!.timeMs - nx.timeMs) / 1000).toFixed(3))} s faster</em>` : `<em>${mine ? (mine.rank === 1 ? 'Nobody: you hold the record' : 'Nobody ahead with a ghost') : b ? 'Race to post a time' : '—'}</em>`}</span></div>` +
         (tt && here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : '')
       return
     }
     const f = this.focused()
-    if (!f || f === 'me') { box.innerHTML = `<div class="gc-gaps">${b ? 'Pick a runner on the board.' : 'Loading the board…'}</div>`; return }
+    if (!f || f === 'me') {
+      // (An empty board said 'Pick a runner on the board.' — there was none to pick.)
+      const empty = !!b && !this.list().rows.length
+      box.innerHTML = !b ? `<div class="gc-gaps">${this.failed(c.id, sub, this.bd.week) ? 'The board is out of reach right now.' : 'Loading the board…'}</div>`
+        : empty ? `<div class="gc-gaps" style="margin-top:4px">${this.bd.week ? 'Nothing this week. W shows all time.' : 'No ghost to chase yet. The first time set here becomes the one others race.'}</div>` +
+          (this.bd.week ? '' : `<button class="gc-go" data-go="race"><span>Race ${esc(c.name)}</span>${K('Enter')}</button>`)
+        : '<div class="gc-gaps">Pick a runner on the board.</div>'
+      return
+    }
     const isMe = !!mine && f.player === mine.player, t = f.timeMs / 1000, rec = b?.top[0]
     const [gold, silver, bronze] = this.host.medalTimes(c.id), md = tt ? (t <= gold ? 3 : t <= silver ? 2 : t <= bronze ? 1 : 0) : 0
     const onRec = rec ? (f.timeMs - rec.timeMs) / 1000 : 0
-    const gaps = !mine ? (f.rank === 1 ? 'The record · no time of yours here yet' : `<b>+${tn(onRec.toFixed(3))}</b> on the record · no time of yours yet`)
-      : isMe ? (f.rank === 1 ? 'Your best · the record' : `Your best · <b>+${tn(onRec.toFixed(3))}</b> on the record`)
-      : f.rank === 1 ? `The record · <b>${tn(Math.abs(t - mine.timeMs / 1000).toFixed(3))} s ${f.timeMs < mine.timeMs ? 'faster' : 'slower'}</b> than you`
-      : `<b>${tn(Math.abs(t - mine.timeMs / 1000).toFixed(3))} s ${f.timeMs < mine.timeMs ? 'faster' : 'slower'}</b> than you · <b>+${tn(onRec.toFixed(3))}</b> on the record`
+    // (THIS WEEK's first is the week's best, not the record; and with you holding it, '+x on the record' only said the
+    //  'x s slower than you' before it again.)
+    const wk = this.bd.week, R1 = wk ? "This week's best" : 'The record', r1 = wk ? "this week's best" : 'the record'
+    const vsYou = !mine ? '' : f.timeMs === mine.timeMs ? '<b>Tied</b> with you' : `<b>${tn(Math.abs(t - mine.timeMs / 1000).toFixed(3))} s ${f.timeMs < mine.timeMs ? 'faster' : 'slower'}</b> than you`
+    const gaps = !mine ? (f.rank === 1 ? `${R1} · no time of yours here yet` : `<b>+${tn(onRec.toFixed(3))}</b> on ${r1} · no time of yours yet`)
+      : isMe ? (f.rank === 1 ? `Your best · ${r1}` : `Your best · <b>+${tn(onRec.toFixed(3))}</b> on ${r1}`)
+      : f.rank === 1 ? `${R1} · ${vsYou}`
+      : mine.rank === 1 ? vsYou
+      : `${vsYou} · <b>+${tn(onRec.toFixed(3))}</b> on ${r1}`
     const sp = O.parseShip(f.ship)
-    const go = tt && !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${esc(f.display)}</span>${K('G')}</button>` : '<div class="gc-note">No ghost kept for this run</div>')
+    const go = tt && !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '<div class="gc-note">No ghost kept for this run</div>')
       : tt && isMe && here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : !tt ? '<div class="gc-note">Ghosts race in Time trial</div>' : ''
-    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : ''}">${esc(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">#${tn(f.rank)} of ${tn(b?.total ?? 0)}</span></div>` +
+    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : ''}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">#${f.rank} of ${b?.total ?? 0}</span></div>` +
       `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gaps}</div>` +
       `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em></span></div>` +
       `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div></div>` + go
@@ -649,7 +749,8 @@ export class OnlineUI implements MenuBoard {
     const [gold, silver, bronze] = this.host.medalTimes(c.id)
     let chart = ''
     if (runs.length) {
-      const W = 1036, t0 = runs[0].created, t1 = Math.max(t0 + 86_400_000, runs[runs.length - 1].created)
+      // (The axis ends at your last run: padded to a day, one run's chart read DEC 31 · DEC 31 · JAN 1 — tomorrow.)
+      const W = 1036, t0 = runs[0].created, t1 = Math.max(t0 + 3_600_000, runs[runs.length - 1].created)
       const nx = mine ? this.entries(b).filter((e) => e.rank < mine.rank && e.ghost).pop() : null
       const lo = Math.min(...runs.map((r) => r.timeMs), sub === 'trial' ? gold * 1000 : Infinity, nx?.timeMs ?? Infinity) - 600, hi = Math.max(...runs.map((r) => r.timeMs)) + 600
       const X = (t: number) => 8 + ((t - t0) / (t1 - t0)) * (W - 130), Y = (ms: number) => 8 + ((hi - ms) / (hi - lo)) * 112
@@ -662,16 +763,20 @@ export class OnlineUI implements MenuBoard {
       path += ` H${X(t1).toFixed(1)}`
       const lines: string[] = []
       if (sub === 'trial') { const gy = Y(gold * 1000); lines.push(`<line x1="0" x2="${W - 120}" y1="${gy.toFixed(1)}" y2="${gy.toFixed(1)}" stroke="rgba(255,192,97,.6)" stroke-dasharray="4 4"/>`, T(W - 114, gy + 4, `GOLD ${this.host.fmt(gold)}`, '#ffc061')) }
-      if (nx) { const ny = Y(nx.timeMs); lines.push(`<line x1="0" x2="${W - 120}" y1="${ny.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="rgba(143,216,255,.6)" stroke-dasharray="2 4"/>`, T(W - 114, ny + 4, `${nx.display} #${nx.rank}`, '#8fd8ff')) }
+      if (nx) { const ny = Y(nx.timeMs); lines.push(`<line x1="0" x2="${W - 120}" y1="${ny.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="rgba(143,216,255,.6)" stroke-dasharray="2 4"/>`, T(W - 114, ny + 4, `${short(bare(nx.display), 9)} #${nx.rank}`, '#8fd8ff')) }
       const e = pbs[pbs.length - 1]
       chart = `<svg class="ychart2" viewBox="0 0 ${W} 140" aria-label="Your best over time">` + lines.join('') +
         runs.map((r) => `<rect x="${(X(r.created) - 2).toFixed(1)}" y="${(Y(r.timeMs) - 2).toFixed(1)}" width="4" height="4" fill="rgba(244,239,232,.3)"/>`).join('') +
         `<path d="${path}" fill="none" stroke="#ff6a1a" stroke-width="2"/>` +
         pbs.map(([d, t]) => `<rect x="${(X(d) - 3).toFixed(1)}" y="${(Y(t) - 3).toFixed(1)}" width="6" height="6" fill="#0d0c15" stroke="#ff6a1a" stroke-width="1.5"/>`).join('') +
         T(X(t1) - 8, Y(e[1]) - 10, this.host.fmt(e[1] / 1000), '#f4efe8', 'end') +
-        T(0, 139, day(t0).toUpperCase(), 'rgba(244,239,232,.5)') + T(X((t0 + t1) / 2), 139, day((t0 + t1) / 2).toUpperCase(), 'rgba(244,239,232,.5)', 'middle') + T(X(t1), 139, day(t1).toUpperCase(), 'rgba(244,239,232,.5)', 'end') +
-        (pbs.length > 1 ? T(X(pbs[0][0]) + 10, Y(pbs[0][1]) + 4, `${this.host.fmt(pbs[0][1] / 1000)} · first run`, 'rgba(244,239,232,.6)', 'start', 500) : '') + '</svg>'
-    } else chart = `<div class="bempty" style="padding:24px 0 8px">${this.me ? (h ? 'No runs of yours here yet.' : 'Loading your runs…') : 'Race a course to start your history.'}</div>`
+        // (A date once each: the middle one only when it falls on a day of its own.)
+        T(0, 139, day(t0).toUpperCase(), 'rgba(244,239,232,.5)') +
+        (t1 - t0 >= 3 * 86_400_000 && day((t0 + t1) / 2) !== day(t0) && day((t0 + t1) / 2) !== day(t1) ? T(X((t0 + t1) / 2), 139, day((t0 + t1) / 2).toUpperCase(), 'rgba(244,239,232,.5)', 'middle') : '') +
+        (day(t1) !== day(t0) ? T(X(t1), 139, day(t1).toUpperCase(), 'rgba(244,239,232,.5)', 'end') : '') +
+        // (The first run's label above its line: on it, a long first stretch ran straight through the words.)
+        (pbs.length > 1 ? T(X(pbs[0][0]) + 10, Y(pbs[0][1]) - 7, `${this.host.fmt(pbs[0][1] / 1000)} · first run`, 'rgba(244,239,232,.6)', 'start', 500) : '') + '</svg>'
+    } else chart = `<div class="bempty" style="padding:24px 0 8px">${this.me ? (h ? 'No runs of yours here yet.' : this.hist.err ? 'Your runs show here when the board is back online.' : 'Loading your runs…') : 'Race a course to start your history.'}</div>`
     const bestT = runs.length ? Math.min(...runs.map((r) => r.timeMs)) : 0
     const latest = [...runs].reverse().slice(0, 6)
     let bestThen = Infinity
@@ -684,7 +789,7 @@ export class OnlineUI implements MenuBoard {
     const first = runs.length ? runs[0].created : 0
     return `<div class="yrs2"><div class="ob-ylab"><span>Best over time</span><span>${runs.length ? `${tn(runs.length)} run${runs.length === 1 ? '' : 's'} since ${day(first)}${runs.length > 1 ? ` · −${tn(((runs[0].timeMs - bestT) / 1000).toFixed(3))} s` : ''}` : ''}</span></div>${chart}` +
       `<div class="ycols"><div><div class="ob-ylab" style="margin-bottom:6px"><span>Your runs</span><span>latest first</span></div>` +
-      `<div class="hcap"><span>Date</span><span>Time</span><span>Vs best</span><span></span></div>` +
+      (latest.length ? `<div class="hcap"><span>Date</span><span>Time</span><span>Vs best</span><span></span></div>` : `<div class="hrow"><span class="dd" style="grid-column:1/-1">${!h && this.me ? '—' : 'None yet'}</span></div>`) +
       latest.map((r) => `<div class="hrow"><span class="dd">${day(r.created)}</span><span class="t">${tn(this.host.fmt(r.timeMs / 1000))}</span><span class="dd">${r.timeMs === bestT ? '—' : '+' + tn(((r.timeMs - bestT) / 1000).toFixed(3))}</span>` +
         `<span class="f">${r.timeMs === bestT ? '<span class="ob-flag you">Best</span>' : thenBest.has(r.id) ? '<span class="ob-flag">Best then</span>' : ''}</span></div>`).join('') +
       `</div><div><div class="ob-ylab" style="margin-bottom:6px"><span>Achievements here</span><span>${tn(got)} of ${tn(ACH.length)}</span></div>` +
@@ -729,7 +834,10 @@ export class OnlineUI implements MenuBoard {
   /** G (or Enter): race the focused ghost — TIME TRIAL. Enter elsewhere: the race, as START. */
   private go(enter: boolean, who?: string): void {
     const c = this.cur(), tt = this.bd.sub === 'trial'
-    if (!tt) { if (enter) { this.menu.toggleBoard(false); this.host.raceOn(c.i, this.bd.sub) } return }
+    if (!tt) { if (enter || who === 'race') { this.menu.toggleBoard(false); this.host.raceOn(c.i, this.bd.sub) } return }
+    // (An empty board's Enter — or its card's RACE — did nothing: it races the course, no ghost to chase yet.)
+    const { b: lb, rows: lr } = this.list()
+    if ((enter || who === 'race') && lb && !lr.length && !this.bd.week) { this.setPick(c.id, null); this.menu.toggleBoard(false); this.host.raceOn(c.i, 'trial'); return }
     const { mine } = this.list()
     let g: GhostInfo | 'me' | null = null
     const f = who === 'me' || this.bd.tab === 'yours' ? 'me' : who ? this.list().rows.find((e) => e.player === who) ?? null : this.focused()
@@ -877,24 +985,25 @@ export class OnlineUI implements MenuBoard {
   hud(passed: number, clock: number, finished: boolean): void {
     const run = this.run
     if (!run?.gates || !run.ghost) { if (this.split.classList.contains('on')) { this.split.classList.remove('on'); document.body.classList.remove('gsplit') } return }
-    if (passed === this.splitShown || passed < 1) return
+    // (passed counts the start line too: the game's own GATE 4/32 chip was this strip's GATE 5, and crossing the start
+    //  showed a 'GATE 1' split before gate 1.)
+    if (passed === this.splitShown || passed < 2) return
     const gt = run.gates[passed]
     if (gt === undefined) return
     this.splitShown = passed
     const d = clock - gt, el = this.split
     const race = document.getElementById('race')
     if (race) {
-      const r = race.getBoundingClientRect()
-      el.style.top = `${Math.round(r.bottom)}px`; el.style.width = `${Math.max(300, Math.round(r.width))}px`
       // (The warnings banner — MISSED GATE, WIDE OF THE GATE — hangs just under the strip: it steps below the split.)
+      const r = race.getBoundingClientRect()
       document.body.style.setProperty('--gsplit-b', `${Math.round(r.bottom + 48)}px`)
     }
     document.body.classList.add('gsplit')
     el.className = `on ${d > 0 ? 'behind' : 'ahead'}`
     const [a, b, c] = el.children as unknown as HTMLElement[]
-    a.textContent = finished ? 'Finish' : `Gate ${passed}`
+    a.textContent = finished ? 'Finish' : `Gate ${passed - 1}`
     b.textContent = `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(2)}`
-    c.textContent = run.ghost.name
+    c.textContent = bare(run.ghost.name); c.classList.toggle('long', c.textContent.length > 12)
   }
   /** The ghost off-screen: an arrow at the screen's edge toward it (CSS px), with its name; null: hidden. */
   edgeArrow(at: { x: number; y: number; angle: number } | null): void {
@@ -902,11 +1011,13 @@ export class OnlineUI implements MenuBoard {
     if (!at || !run?.ghost) { if (this.edge.classList.contains('on')) this.edge.classList.remove('on'); return }
     const el = this.edge
     el.classList.add('on')
-    el.style.left = `${at.x.toFixed(0)}px`; el.style.top = `${at.y.toFixed(0)}px`
+    const sp = el.lastElementChild as HTMLElement
+    // (Its width measured once per name: centred 70 px from the edge, a long name's chip ran off the screen.)
+    if (sp.textContent !== bare(run.ghost.name)) { sp.textContent = bare(run.ghost.name); this.edgeW = el.offsetWidth }
+    const hw = this.edgeW / 2 + 10
+    el.style.left = `${Math.max(hw, Math.min(innerWidth - hw, at.x)).toFixed(0)}px`; el.style.top = `${at.y.toFixed(0)}px`
     const svg = el.firstElementChild as SVGElement
     svg.style.transform = `rotate(${(at.angle - 90).toFixed(0)}deg)`
-    const sp = el.lastElementChild as HTMLElement
-    if (sp.textContent !== run.ghost.name) sp.textContent = run.ghost.name
   }
   /** The ghost's in-race tag: its name (null: no online ghost this race). */
   ghostName(): string | null { return this.run?.ghost?.name ?? null }
@@ -924,12 +1035,16 @@ export class OnlineUI implements MenuBoard {
     this.res = { ctx, next: null, renaming: null, firstName: null }
     this.resultsRefresh()
   }
+  /** The rename editor: ‹ WORD › -NN and the dice (in TIME TRIAL's ladder row; elsewhere in the line itself). */
+  private nameEditor(rn: { w: number; n: number }): string {
+    return `<span class="ned"><button data-rn="-1">${ARRL}</button><span class="w">${esc(O.NAME_WORDS[rn.w])}</span><button data-rn="1">${ARRR}</button><span class="nn">-${rn.n}</span><button class="dice" data-rn="d">${DICE}</button></span>`
+  }
   private clearResults(): void {
     const over = document.getElementById('over')
     if (!over) return
-    over.classList.remove('oghost')
+    over.classList.remove('oghost', 'ornm')
     const go = over.querySelector<HTMLElement>('.go')
-    if (go) delete go.dataset.og
+    if (go) { delete go.dataset.og; delete go.dataset.orig }
     document.getElementById('ogline')?.remove()
     document.getElementById('ores')?.remove()
     document.getElementById('b-ghost')?.remove()
@@ -944,6 +1059,8 @@ export class OnlineUI implements MenuBoard {
   private resultsRefresh(): void {
     const R = this.res, L = this.last, over = document.getElementById('over')
     if (!R || !L || !over || over.classList.contains('hide') || L.id !== R.ctx.id) return
+    // (Renaming: SAVE INPUTS out of the way — the rename keys' longer line reached its corner at 1280 × 720.)
+    over.classList.toggle('ornm', !!R.renaming)
     const tt = L.sub === 'trial', o = L.done
     const stats = document.getElementById('over-stats')!
     let line = document.getElementById('ogline')
@@ -951,28 +1068,41 @@ export class OnlineUI implements MenuBoard {
     const b = this.boards.get(this.bkey(L.course, L.sub, false))?.b ?? null
     const posted = o && 'result' in o ? o.result : null
     const ghost = L.ghost, beat = !!ghost && L.timeMs < ghost.timeMs
-    const by = ghost ? `<span class="gn">${esc(ghost.name)}</span>&nbsp;by ${tn((Math.abs(ghost.timeMs - L.timeMs) / 1000).toFixed(3))} s · ` : ''
+    // (GRAND PRIX / DUEL: which board — 'NOW #1 OF 1' under '5TH PLACE' read as a second, contradicting place.)
+    const by = ghost ? `<span class="gn">${nm(ghost.name)}</span>&nbsp;by ${tn((Math.abs(ghost.timeMs - L.timeMs) / 1000).toFixed(3))} s · ` : tt ? '' : `${SUB_NAME[L.sub]} board · `
     // the line
     let h: string
     const firstTime = !!posted && !store.get(K_NAMED, false)
     if (!o) h = `${by}Posting…`
+    // (GRAND PRIX / DUEL have no ladder to hold the editor: N opened it out of sight, the keys taken by nothing seen. There
+    //  it sits in the line.)
+    else if (posted && R.renaming && !tt) h = `Your name on the board&nbsp;${this.nameEditor(R.renaming)}`
     else if (posted && (firstTime || R.renaming)) {
       if (!R.renaming) { store.set(K_NAMED, true); R.firstName = O.storedPlayer()?.display ?? '' }
-      h = `On the board as&nbsp;<b>${esc(R.firstName || O.storedPlayer()?.display || '')}</b>&nbsp;· #${tn(posted.rank)} of ${tn(posted.total)} · <span class="lk">${KK('N')}Rename</span>`
-    } else if (R.firstName && posted) h = `On the board as&nbsp;<b>${esc(O.storedPlayer()?.display || R.firstName)}</b>&nbsp;· #${tn(posted.rank)} of ${tn(posted.total)} · <span class="lk">${KK('N')}Rename</span>`
+      h = `On the board as&nbsp;<b>${nm(R.firstName || O.storedPlayer()?.display || '')}</b>&nbsp;· ${R.note ? `<span class="er">${R.note}</span>` : `#${posted.rank} of ${posted.total}`} · <span class="lk">${KK('N')}Rename</span>`
+    } else if (R.firstName && posted) h = `On the board as&nbsp;<b>${nm(O.storedPlayer()?.display || R.firstName)}</b>&nbsp;· ${R.note ? `<span class="er">${R.note}</span>` : `#${posted.rank} of ${posted.total}`} · <span class="lk">${KK('N')}Rename</span>`
     else if (posted) {
-      const up = posted.improved && L.prevRank && L.prevRank > posted.rank ? `, up ${tn(L.prevRank - posted.rank)}` : ''
-      h = `${by}${posted.improved ? `Now&nbsp;<b>#${tn(posted.rank)}</b>&nbsp;of ${tn(posted.total)}${up}` : `Your best stays&nbsp;<b>#${tn(posted.rank)}</b>&nbsp;of ${tn(posted.total)}`}`
+      // (Ranks in plain figures: in the fixed digit cells #1 read '# 1'.)
+      const up = posted.improved && L.prevRank && L.prevRank > posted.rank ? `, up ${L.prevRank - posted.rank}` : posted.total === 1 ? ', the only one on it' : ''
+      h = `${by}${posted.improved ? `${by ? 'now' : 'Now'}&nbsp;<b>#${posted.rank}</b>&nbsp;of ${posted.total}${up}` : `${by ? 'your' : 'Your'} best stays&nbsp;<b>#${posted.rank}</b>&nbsp;of ${posted.total}`}`
     } else if ('queued' in o) {
       h = `${by}Saved · posts when online`
       // (Tried again while the card is up: back online, the line turns into your place.)
       clearTimeout(this.retryT); this.retryT = window.setTimeout(() => this.flush(), 8000)
     }
     else if ('refused' in o && (o.refused === 'offline' || o.refused === 'network' || o.refused === 'timeout' || o.refused === 'no_player')) h = `${by}Offline · this run stays on this device`
-    else if ('refused' in o) h = `${by}Not posted · ${esc(o.refused === 'time_too_fast' ? 'faster than the course allows' : o.refused === 'banned' ? 'this player is banned' : o.refused === 'rate_limited' ? 'too many runs, try again soon' : o.refused.replace(/_/g, ' '))}`
+    else if ('refused' in o) h = `${by}Not posted · ${esc(o.refused === 'time_too_fast' ? 'faster than the course allows' : o.refused === 'banned' ? 'this player is banned' : o.refused === 'rate_limited' ? 'too many runs, try again soon' : o.refused === 'time_implausible' ? 'its clock ran ahead of real time' : o.refused.replace(/_/g, ' '))}`
     else h = ''
     if (line.innerHTML !== h) line.innerHTML = h
-    if (!tt) return
+    if (!tt) {
+      // (Renaming: its keys in the hint line. A 'B Board' there too ran into SAVE INPUTS at 1280 × 720 — B still works.)
+      const go = over.querySelector<HTMLElement>('.go')
+      if (go) {
+        if (R.renaming) { go.dataset.orig ??= go.innerHTML; const rh = `<span class="kc">←→</span>WORD <span class="kc">D</span>NEW NAME <span class="kc">ENTER</span>KEEP <span class="kc">ESC</span>CANCEL`; if (go.innerHTML !== rh) go.innerHTML = rh }
+        else if (go.dataset.orig !== undefined) { go.innerHTML = go.dataset.orig; delete go.dataset.orig }
+      }
+      return
+    }
     // TIME TRIAL: the headline, the ladder slice, RACE the next ghost
     over.classList.add('oghost')
     if (ghost) document.getElementById('over-h')!.textContent = beat ? 'GHOST BEATEN' : 'GHOST WINS'
@@ -994,11 +1124,13 @@ export class OnlineUI implements MenuBoard {
     if (!tbl) { tbl = document.createElement('table'); tbl.id = 'ores'; document.getElementById('res')!.after(tbl) }
     const meT = ladder.find((x) => x.me)?.t ?? L.timeMs
     const nameCell = (x: (typeof ladder)[number]) => {
-      if (x.me && R.renaming) { const w = O.NAME_WORDS[R.renaming.w]; return `<span class="ned"><button data-rn="-1">${ARRL}</button><span class="w">${esc(w)}</span><button data-rn="1">${ARRR}</button><span class="nn">-${R.renaming.n}</span><button class="dice" data-rn="d">${DICE}</button></span><span class="oflag you">You</span>` }
-      return x.me ? `${esc(x.name)}<span class="oflag you">You</span>` : x.ghost ? `<span class="gt">${esc(x.name)}</span><span class="oflag gh">Ghost</span>` : esc(x.name)
+      if (x.me && R.renaming) return `${this.nameEditor(R.renaming)}<span class="oflag you">You</span>`
+      return x.me ? `${nm(x.name)}<span class="oflag you">You</span>` : x.ghost ? `<span class="gt">${nm(x.name)}</span><span class="oflag gh">Ghost</span>` : nm(x.name)
     }
     const rows = ladder.map((x) => `<tr class="${x.me ? 'me' : ''}"><td class="rk">${x.rk === null ? '—' : tn(x.rk)}</td><td>${nameCell(x)}</td><td class="tm">${x.me ? tn(this.host.fmt(x.t / 1000)) : tn(gapS((x.t - meT) / 1000))}</td></tr>`).join('')
     if (tbl.innerHTML !== rows) tbl.innerHTML = rows
+    // (No board seen yet and nothing posted: no ladder — not an empty table's gap.)
+    tbl.style.display = ladder.length ? '' : 'none'
     // the next ghost up: the runner just ahead of you with one (offline: the one cached)
     let next: GhostInfo | null = null
     if (posted && me) { const up = all.filter((e) => e.ghost && e.rank < me.rank && e.player !== me.player); const e = up[up.length - 1]; if (e) next = this.info(e, L.course, 'trial') }
@@ -1008,7 +1140,7 @@ export class OnlineUI implements MenuBoard {
     const btns = over.querySelector('.btns') as HTMLElement
     let gb = document.getElementById('b-ghost') as HTMLButtonElement | null
     if (!gb) { gb = document.createElement('button'); gb.id = 'b-ghost'; gb.addEventListener('click', () => this.raceNext()); btns.prepend(gb) }
-    const label = next ? `RACE ${esc(next.name)}<em>#${tn(next.rank)}</em>` : this.host.hasLocalGhost() ? 'RACE YOUR BEST' : 'RACE AGAIN'
+    const label = next ? `RACE ${nm(next.name)}<em>#${next.rank}</em>` : this.host.hasLocalGhost() ? 'RACE YOUR BEST' : 'RACE AGAIN'
     if (gb.innerHTML !== label) gb.innerHTML = label
     gb.classList.add('big'); gb.hidden = false
     btns.classList.add('og')
@@ -1043,6 +1175,12 @@ export class OnlineUI implements MenuBoard {
         R.renaming = null
         void O.rename(name).then((p) => {
           if (p) { R.firstName = p.display; this.me = O.storedPlayer(); for (const e of this.boards.values()) e.t = 0; this.hist.t = 0 }
+          // (A refused or lost rename went by in silence, the old name back as if nothing happened: it says so, a moment.)
+          else {
+            const code = O.lastError()?.code
+            R.note = code === 'name_rejected' || code === 'name_invalid' ? 'That name was refused · pick another' : code === 'rate_limited' ? 'Too many renames · try again soon' : 'Rename failed · offline?'
+            clearTimeout(this.noteT); this.noteT = window.setTimeout(() => { if (this.res === R) { R.note = null; this.resultsRefresh() } }, 4500)
+          }
           const L = this.last
           if (p && L) void this.fetchBoard(L.course, L.sub, false).then(() => this.resultsRefresh())
           this.resultsRefresh()
@@ -1056,6 +1194,7 @@ export class OnlineUI implements MenuBoard {
     if (code === 'KeyN' && R.firstName) {
       const cur = (O.storedPlayer()?.display ?? '').split('#')[0], m = /^(.*)-(\d{1,2})$/.exec(cur)
       R.renaming = { w: Math.max(0, O.NAME_WORDS.indexOf(m ? m[1] : cur)), n: m ? +m[2] : 1 + Math.floor(Math.random() * 98) }
+      R.note = null
       this.resultsRefresh(); return true
     }
     if (code === 'KeyB') { this.host.toMenu(true); return true }

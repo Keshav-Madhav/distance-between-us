@@ -6706,7 +6706,7 @@ function startRace(): void {
   OUI?.raceEnd()
   const og = OUI && !baking && onlineGhost && onlineGhost.info.course === course.def.id && subMode === 'trial' ? onlineGhost : null
   if (og) ghostPlay = og.baked.pose
-  if (OUI) { const span = ghostTag.querySelector('span'); if (span) span.textContent = og ? og.info.name : 'GHOST · BEST' }
+  if (OUI) { const span = ghostTag.querySelector('span'); if (span) span.textContent = og ? og.info.name.replace(/#\d{1,5}$/, '') : 'GHOST · BEST'; ghostTag.classList.toggle('og', !!og) }
   if (OUI && !baking) { const id = runId, oui = OUI; queueMicrotask(() => { if (id === runId && !runIsReplay && mode === 'race' && !net) oui.raceStart(id, course.def.id, subMode, shipCode(MODELS[shipPick], Math.max(0, BODY_COLORS.indexOf(myPaint.body)), Math.max(0, TRIM_COLORS.indexOf(myPaint.trim))), og) }) }
   if (settings.line || settings.lineAhead) raceLine.load(course.def.id)
   { const v = visuals.get(ghostP)!; v.craft.root.visible = false; for (const t of v.trail) t.reset() }
@@ -9808,11 +9808,13 @@ function frame(now: number): void {
       // of the frame (or of the view's left), as far off as fits the frame, flying as you do.
       const v = visuals.get(ghostP)!, gp = ghostP, W = innerWidth, H = innerHeight, r = pv.rect
       camera.updateMatrixWorld()
-      const sx = r ? r[0] + r[2] * 0.5 : W * 0.17, sy = r ? r[1] + r[3] * 0.66 : H * 0.57
+      // (On the menu further left and a little further off: at 17 % across it flew half behind the world's name — the twin and
+      //  its tag under the R of RED MESA. Lower wasn't a way out: further off on the ground is higher on the screen.)
+      const sx = r ? r[0] + r[2] * 0.5 : W * 0.115, sy = r ? r[1] + r[3] * 0.66 : H * 0.58
       _pvDir.set((sx / W) * 2 - 1, -(sy / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize()
       const cd = camera.position.distanceTo(renderPos), lift = renderPos.y - groundH(renderPos.x, renderPos.z)
       let d = _pvDir.y < -1e-3 ? (renderPos.y - camera.position.y) / _pvDir.y : cd * 2
-      d = THREE.MathUtils.clamp(d, cd * (r ? 1.6 : 1.9), cd * (r ? 2.6 : 2.6))
+      d = THREE.MathUtils.clamp(d, cd * (r ? 1.6 : 2.5), cd * (r ? 2.6 : 3.4))
       gp.pos.copy(camera.position).addScaledVector(_pvDir, d)
       gp.pos.y = Math.max(gp.pos.y, groundH(gp.pos.x, gp.pos.z) + lift)
       gp.prev.copy(gp.pos); gp.heading = gp.prevHeading = heading; gp.bank = gp.prevBank = 0; gp.pitch = gp.prevPitch = 0
@@ -11206,10 +11208,20 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
           if (proj.z > 1 && Math.hypot(dx, dy) < 0.15) { dx = dx * 0.3; dy = -1 }
           const W2 = innerWidth / 2, H2 = innerHeight / 2, sx = dx * W2, sy = -dy * H2
           const k = Math.min((W2 - 70) / Math.max(1e-3, Math.abs(sx)), (H2 - 70) / Math.max(1e-3, Math.abs(sy)))
-          let ex = W2 + sx * k
-          const ey = H2 + sy * k, us = Math.min(innerWidth / 1600, innerHeight / 900)
+          let ex = W2 + sx * k, ey = H2 + sy * k
+          const us = Math.min(innerWidth / 1600, innerHeight / 900)
           // (Along the bottom, never over the speed readout in its middle: beside it, on the ghost's side.)
           if (ey > innerHeight - 140 * us && Math.abs(ex - W2) < 330 * us) ex = W2 + (ex < W2 || (ex === W2 && dx <= 0) ? -1 : 1) * 350 * us
+          // (Clear of the next gate's arrow when both point the same way — round a bend the ghost ahead and the gate mostly
+          //  do, and the name chip sat on the gate's triangle — and of the map and standings in the top corners. The arrow
+          //  with its chip is about 92 × 44 px.)
+          if (gateArrowAt.on) {
+            const gx = gateArrowAt.x, gy = gateArrowAt.y
+            if (Math.abs(ex - W2) > W2 - 80) { if (Math.abs(ex - gx) < 64 && Math.abs(ey - gy) < 42) ey = gy + (ey >= gy ? 42 : -42) }
+            else if (Math.abs(ey - gy) < 42 && Math.abs(ex - gx) < 66) ex = gx + (ex >= gx ? 66 : -66)
+          }
+          for (const el of [mini, standEl]) { const r = rectOf(el); if (r.width && ex + 46 > r.left - 8 && ex - 46 < r.right + 8 && ey + 24 > r.top - 8 && ey - 24 < r.bottom + 8) ey = r.bottom + 32 }
+          ey = Math.min(innerHeight - 30, Math.max(30, ey))
           OUI.edgeArrow({ x: ex, y: ey, angle: (Math.atan2(sy, sx) * 180) / Math.PI })
         }
       }
@@ -11477,7 +11489,7 @@ function arrowTo(p: THREE.Vector3, label: string, kind = ''): void {
   let x = p.x, y = p.y
   if (behind) { x = -x; y = -y }
   const on = !behind && Math.abs(x) < 0.9 && Math.abs(y) < 0.9
-  if (on || !label) { arrowEl.style.display = 'none'; arrowLbl.style.display = 'none'; return }
+  if (on || !label) { arrowEl.style.display = 'none'; arrowLbl.style.display = 'none'; gateArrowAt.on = false; return }
   let a = Math.atan2(y, x)
   // (Never down on the speed readout: a target below and behind clamped it to the bottom centre, over the MACH number —
   //  FREE ROAM climbing, 36 of 40 samples: the bug hunt. Pointing that way it moves out to the lower corners.)
@@ -11496,6 +11508,7 @@ function arrowTo(p: THREE.Vector3, label: string, kind = ''): void {
   if (arrowLbl.textContent !== label && (hudTxt || !wasOn)) { arrowLbl.textContent = label; arrowLblW = arrowLbl.offsetWidth }
   const lw = arrowLblW || 120, lh = 14
   const px = (ex * 0.5 + 0.5) * innerWidth, py = (-ey * 0.5 + 0.5) * innerHeight
+  gateArrowAt.on = true; gateArrowAt.x = px; gateArrowAt.y = py
   // (Stepped in by half its own width: at the right edge it sat under its own arrow.)
   let lx = px - Math.cos(a) * (lw / 2 + 34) - lw / 2, ly = py + Math.sin(a) * 36 - lh / 2
   lx = Math.min(innerWidth - lw - 16, Math.max(16, lx)); ly = Math.min(innerHeight - lh - 16, Math.max(16, ly))
@@ -11524,6 +11537,8 @@ function rectOf(el: Element): DOMRect {
   return r
 }
 let arrowLblW = 0
+/** Where the gate arrow is on screen (CSS px): the online ghost's edge arrow keeps clear of it. */
+const gateArrowAt = { on: false, x: 0, y: 0 }
 {
   const drop = () => rectCache.clear()
   addEventListener('resize', drop)
