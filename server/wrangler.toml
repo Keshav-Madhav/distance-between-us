@@ -10,8 +10,9 @@ preview_urls = false
 # origin: the game's GitHub Pages domain (public/CNAME). Change it if the game is served from somewhere else.
 ALLOWED_ORIGINS = "http://localhost:5417,http://localhost:4417,https://distance-between-us.keshav-madhav.com"
 # rule=max/windowSeconds. create: new players per IP; rename: per player; finish / finishIp: finished runs per
-# player / per IP; start: run tokens per player (in memory, best effort).
-RATE_LIMITS = "create=5/3600,rename=6/3600,finish=40/600,finishIp=120/600,start=120/300"
+# player / per IP; start: run tokens per player; read: GETs (boards, ghosts, history) per IP, a token bucket.
+# (start and read are counted in memory per isolate, best effort: they write nothing to D1.)
+RATE_LIMITS = "create=5/3600,rename=6/3600,finish=40/600,finishIp=120/600,start=120/300,read=60/60"
 # Seconds a board response may be cached by browsers and the edge (0 = off).
 BOARD_CACHE_S = "15"
 # Days a finished run is kept once it is no one's personal best and holds no replay (daily cron; 0 = forever).
@@ -27,7 +28,21 @@ database_name = "dbu"
 # REPLACE this placeholder with the id printed by `npx wrangler d1 create dbu` (README step 3).
 # (Local dev and the smoke test don't need a real id: `--local` uses a SQLite file under .wrangler/.)
 database_id = "1905b5b2-19dc-4be5-8bde-7f3b1968ab7b"
+# `wrangler dev --remote` (and `d1 ... --remote --preview`) use this one instead: a separate throwaway database for
+# tests on Cloudflare's real runtime, so test data never reaches the live boards (test/smoke.mjs, test/adversarial.mjs
+# with DBU_D1=preview refuse to run if it is missing or equals database_id).
+preview_database_id = "412b1e20-5ddd-4f03-9c62-d32b28ce09b1"
 migrations_dir = "migrations"
+
+# Public reads per IP across isolates (src/index.ts readLimit; the RATE_LIMITS `read` bucket is per isolate only).
+# Counted at the edge, nothing written to D1. Accepted on this (free) account in a remote preview, 2026-12-30.
+# period must be 10 or 60 (seconds); namespace_id is any number unique to this account.
+[[ratelimits]]
+name = "READ_RL"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 120
+  period = 60
 
 # Daily: purge old rate-limit windows (src/index.ts `scheduled`). Cron Triggers are included in Workers Free.
 [triggers]

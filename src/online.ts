@@ -8,15 +8,20 @@
 //
 // Replays: the run's input tape (main.ts inputRec: 3 numbers a sim step — steer/turn, strafe/pitch, button bits) packed
 // as 'DBU1' + a small JSON header + byte-shuffled float32 planes, then gzip (CompressionStream) where the browser has
-// it: a 40 s run is ~2-5 KB. decodeReplay gives back main.ts's ReplayFile shape (steps: number[][]), so a downloaded
-// ghost plays through the same path as a loaded replay file.
+// it: ~200 bytes a second of analog steering at most (measured: SPRINT's 115 s autopilot run 23 KB), less on keys.
+// decodeReplay gives back main.ts's ReplayFile shape (steps: number[][]), so a downloaded ghost plays through the same
+// path as a loaded replay file.
+//
+// Nothing here throws: every call resolves to its result or to null (offline, refused, unreachable, timed out after
+// 9 s, a garbled reply); lastError() says why. Safe to call from the game loop without a try.
 
 export type Sub = 'race' | 'trial' | 'duel'
 export interface OnlinePlayer { id: string; name: string; tag: number; display: string; created?: number }
 export interface BoardEntry { rank: number; player: string; name: string; tag: number; display: string; timeMs: number; ship: string; at: number; runId: number; ghost: boolean }
 export interface Board { course: string; sub: Sub; total: number; top: BoardEntry[]; me: BoardEntry | null; around: BoardEntry[] | null }
 export interface RunTicket { runToken: string; expiresAt: number }
-export interface FinishResult { runId: number; course: string; sub: Sub; timeMs: number; rank: number; total: number; pb: number; improved: boolean; ghostKept: boolean }
+/** duplicate: this run was already stored (a retried finish); the result is the stored run's. */
+export interface FinishResult { runId: number; course: string; sub: Sub; timeMs: number; rank: number; total: number; pb: number; improved: boolean; ghostKept: boolean; duplicate?: boolean }
 export interface HistoryRun { id: number; course: string; sub: Sub; ship: string; timeMs: number; created: number; ghost: boolean }
 export interface History { player: OnlinePlayer; runs: HistoryRun[]; pbs: { course: string; sub: Sub; timeMs: number; at: number; runId: number; ship: string }[] }
 export interface Achievement { id: string; at: number }
@@ -28,7 +33,8 @@ export interface ReplayTape extends ReplayInfo { steps: ArrayLike<number> | numb
 export interface GhostReplay extends ReplayInfo { game: 'dbu-inputs'; v: 1; steps: number[][]; flat: Float32Array }
 
 export class OnlineError extends Error {
-  /** The server's error code (time_too_fast, rate_limited, token_expired, …), or network / bad_response. */
+  /** The server's error code (time_too_fast, rate_limited, token_expired, …), or network / timeout / bad_response /
+   *  already_submitted / no_player / client. */
   code: string
   status: number
   retryAfter?: number
@@ -46,9 +52,26 @@ export function onlineEnabled(): boolean { return api !== '' }
 /** Tools and tests only: point this module at a server (the game itself reads VITE_DBU_API). */
 export function setApiBase(url: string | null): void { api = (url ?? '').trim().replace(/\/+$/, '') }
 
+// Every call below resolves — to its result, or to null when offline, when the server refuses, or when anything at all
+// goes wrong (no network, a stalled connection, a 500, a garbled reply): nothing here ever throws into the game.
+// Why the last call failed is kept for the UI: lastError().
+let lastErr: OnlineError | null = null
+/** Why the last online call returned null (null after a success). */
+export function lastError(): OnlineError | null { return lastErr }
+async function safe<T>(f: () => Promise<T | null>): Promise<T | null> {
+  try {
+    const v = await f()
+    lastErr = null
+    return v
+  } catch (e) {
+    lastErr = e instanceof OnlineError ? e : new OnlineError('client', 0, e instanceof Error ? e.message : String(e))
+    return null
+  }
+}
+
 // ── the stored identity ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const K_ID = 'dbu-online-id', K_TOKEN = 'dbu-online-token', K_NAME = 'dbu-online-name'
+const K_ID = 'dbu-online-id', K_TOKEN = 'dbu-online-token', K_NAME = 'dbu-online-name', K_BASE = 'dbu-online-base'
 const mem = new Map<string, string>()
 function get(k: string): string | null { try { return localStorage.getItem(k) } catch { return mem.get(k) ?? null } }
 function put(k: string, v: string | null): void {
@@ -64,88 +87,175 @@ export function storedPlayer(): { id: string; display: string } | null {
   return id && get(K_TOKEN) ? { id, display: get(K_NAME) ?? '' } : null
 }
 /** Drop this browser's online identity (the player stays on the server; without the token nobody can use it). */
-export function forgetPlayer(): void { put(K_ID, null); put(K_TOKEN, null); put(K_NAME, null) }
+export function forgetPlayer(): void { put(K_ID, null); put(K_TOKEN, null); put(K_NAME, null); put(K_BASE, null) }
 
 // ── requests ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A request gives up after this long (a stalled connection would otherwise hang the call forever). */
+const TIMEOUT_MS = 9000
+/** A finish lost to the network or a 5xx is sent once more after this long. */
+const RETRY_MS = 1500
+function timeoutSignal(): AbortSignal | undefined {
+  try {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(TIMEOUT_MS)
+    const c = new AbortController()
+    setTimeout(() => c.abort(), TIMEOUT_MS)
+    return c.signal
+  } catch { return undefined }
+}
+const failed = (e: unknown) => (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')
+  ? new OnlineError('timeout', 0, 'the online service did not answer in time')
+  : new OnlineError('network', 0, 'the online service is unreachable'))
 
 async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  if (auth) { const c = creds()!; headers.Authorization = `Bearer ${c.id}:${c.token}` }
+  if (auth) {
+    const c = creds()
+    if (!c) throw new OnlineError('no_player', 0, 'no online player on this browser')
+    headers.Authorization = `Bearer ${c.id}:${c.token}`
+  }
   let res: Response
-  try { res = await fetch(api + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }) } catch { throw new OnlineError('network', 0, 'the online service is unreachable') }
+  try { res = await fetch(api + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: timeoutSignal() }) } catch (e) { throw failed(e) }
   if (!res.ok) {
     let e: { code?: string; message?: string; retryAfter?: number } | undefined
     try { e = ((await res.json()) as { error?: typeof e }).error } catch { /* not JSON */ }
-    throw new OnlineError(e?.code ?? `http_${res.status}`, res.status, e?.message ?? res.statusText, e?.retryAfter)
+    // The server no longer knows this player (or the token is wrong): forget it; the next call that needs a player
+    // makes a new one under the same name (ensurePlayer).
+    if (res.status === 401 && auth) { put(K_ID, null); put(K_TOKEN, null) }
+    throw new OnlineError(typeof e?.code === 'string' ? e.code : `http_${res.status}`, res.status, typeof e?.message === 'string' ? e.message : res.statusText, typeof e?.retryAfter === 'number' ? e.retryAfter : undefined)
   }
-  try { return (await res.json()) as T } catch { throw new OnlineError('bad_response', res.status, 'the server sent something unreadable') }
+  let v: unknown
+  try { v = await res.json() } catch { throw new OnlineError('bad_response', res.status, 'the server sent something unreadable') }
+  if (!v || typeof v !== 'object') throw new OnlineError('bad_response', res.status, 'the server sent something unreadable')
+  return v as T
+}
+
+async function makePlayer(name: string): Promise<OnlinePlayer> {
+  const r = await call<OnlinePlayer & { token: string }>('POST', '/v1/players', { name })
+  if (typeof r.id !== 'string' || typeof r.token !== 'string') throw new OnlineError('bad_response', 201, 'the server sent something unreadable')
+  put(K_ID, r.id); put(K_TOKEN, r.token); put(K_NAME, r.display); put(K_BASE, r.name)
+  return { id: r.id, name: r.name, tag: r.tag, display: r.display, created: r.created }
+}
+let remaking: Promise<OnlinePlayer> | null = null
+/** A player to act as: the stored one, or — if the server forgot it (a 401) — a new one under the same name. */
+async function ensurePlayer(): Promise<boolean> {
+  if (creds()) return true
+  const base = get(K_BASE)
+  if (!base) return false
+  remaking ??= makePlayer(base).finally(() => { remaking = null })
+  await remaking
+  return true
 }
 
 /** Makes this browser's anonymous player (and remembers it). Name: 2–16 characters; a taken name gets a #1234 tag. */
 export async function createPlayer(name: string): Promise<OnlinePlayer | null> {
-  if (!api) return null
-  const r = await call<OnlinePlayer & { token: string }>('POST', '/v1/players', { name })
-  put(K_ID, r.id); put(K_TOKEN, r.token); put(K_NAME, r.display)
-  return { id: r.id, name: r.name, tag: r.tag, display: r.display, created: r.created }
+  return safe(async () => (api ? makePlayer(name) : null))
 }
 /** The stored player as the server knows it (checks the token still works). */
 export async function me(): Promise<OnlinePlayer | null> {
-  if (!api || !creds()) return null
-  const r = await call<OnlinePlayer>('GET', '/v1/players/me', undefined, true)
-  put(K_NAME, r.display)
-  return r
+  return safe(async () => {
+    if (!api || !(await ensurePlayer())) return null
+    const r = await call<OnlinePlayer>('GET', '/v1/players/me', undefined, true)
+    put(K_NAME, r.display)
+    return r
+  })
 }
 export async function rename(name: string): Promise<OnlinePlayer | null> {
-  if (!api || !creds()) return null
-  const r = await call<OnlinePlayer>('PATCH', '/v1/players/me', { name }, true)
-  put(K_NAME, r.display)
-  return r
+  return safe(async () => {
+    if (!api || !(await ensurePlayer())) return null
+    const r = await call<OnlinePlayer>('PATCH', '/v1/players/me', { name }, true)
+    put(K_NAME, r.display); put(K_BASE, r.name)
+    return r
+  })
 }
 
 /** Call when the race begins (at the countdown, not after GO): the server times the run from here. Valid 30 min. */
 export async function startRun(course: string, sub: Sub, ship: string): Promise<RunTicket | null> {
-  if (!api || !creds()) return null
-  return call<RunTicket>('POST', '/v1/runs/start', { course, sub, ship }, true)
+  return safe(async () => {
+    if (!api || !(await ensurePlayer())) return null
+    return call<RunTicket>('POST', '/v1/runs/start', { course, sub, ship }, true)
+  })
 }
-/** Call at the finish: the run's time (ms, as the game shows it, penalties in) and its input tape for the ghost. */
+/** Replays the server takes (as sent, gzip'd) and steps a tape may hold unpacked (server/src/index.ts MAX_REPLAY,
+ *  MAX_TAPE): a bigger one is left out, and the run still counts. */
+const MAX_REPLAY = 64 * 1024
+const MAX_STEPS = 43_000
+/** Call at the finish: the run's time (ms, as the game shows it, penalties in) and its input tape for the ghost.
+ *  A finish lost to the network or a server error is sent once more; if the first one did arrive, the server answers
+ *  the second with the first's result (duplicate: true). A replay the server refuses is dropped and the run sent
+ *  without it. */
 export async function finishRun(runToken: string, timeMs: number, tape?: ReplayTape | null, meta?: { rivals?: string | number; assist?: number; engine?: string; v?: string }): Promise<FinishResult | null> {
-  if (!api || !creds()) return null
-  const replay = tape ? toBase64(await encodeReplay(tape)) : undefined
-  return call<FinishResult>('POST', '/v1/runs/finish', { runToken, timeMs: Math.round(timeMs), replay, meta }, true)
+  return safe(async () => {
+    if (!api || !creds()) return null
+    let replay: string | undefined
+    if (tape) {
+      try {
+        const b = tape.steps.length / (Array.isArray((tape.steps as number[][])[0]) ? 1 : 3) <= MAX_STEPS ? await encodeReplay(tape) : null
+        if (b && b.length <= MAX_REPLAY) replay = toBase64(b)
+      } catch { /* sent without its replay */ }
+    }
+    const send = () => call<FinishResult>('POST', '/v1/runs/finish', { runToken, timeMs: Math.round(timeMs), replay, meta }, true)
+    let retried = false
+    for (;;) {
+      try { return await send() } catch (e) {
+        if (!(e instanceof OnlineError)) throw e
+        if (replay !== undefined && (e.code === 'replay_invalid' || e.code === 'replay_too_large' || e.code === 'payload_too_large')) { replay = undefined; continue }
+        if (retried && e.code === 'token_used') throw new OnlineError('already_submitted', 409, 'this run was already submitted')
+        const transient = e.code === 'network' || e.code === 'timeout' || e.code === 'bad_response' || e.status >= 500
+        if (retried || !transient) throw e
+        retried = true
+        await new Promise((r) => setTimeout(r, RETRY_MS))
+      }
+    }
+  })
 }
 
-/** A course's board: the top `limit` (≤ 50) and, with `around` (true = you, or a player id), the entries round them. */
+/** A course's board: the top `limit` (≤ 20) and, with `around` (true = you, or a player id), the entries round them. */
 export async function board(course: string, opts: { sub?: Sub; limit?: number; around?: boolean | string } = {}): Promise<Board | null> {
-  if (!api) return null
-  const q = new URLSearchParams({ sub: opts.sub ?? 'race', limit: String(opts.limit ?? 10) })
-  const around = opts.around === true ? creds()?.id : opts.around || undefined
-  if (around) q.set('around', around)
-  return call<Board>('GET', `/v1/boards/${encodeURIComponent(course)}?${q}`)
+  return safe(async () => {
+    if (!api) return null
+    const q = new URLSearchParams({ sub: opts.sub ?? 'race', limit: String(opts.limit ?? 10) })
+    const around = opts.around === true ? creds()?.id : opts.around || undefined
+    if (around) q.set('around', around)
+    return call<Board>('GET', `/v1/boards/${encodeURIComponent(course)}?${q}`)
+  })
 }
 /** A run's ghost (kept for personal bests and each board's 50 fastest), decoded; null if offline or not kept. */
 export async function ghost(runId: number): Promise<GhostReplay | null> {
-  if (!api) return null
-  let res: Response
-  try { res = await fetch(`${api}/v1/ghosts/${runId}`) } catch { throw new OnlineError('network', 0, 'the online service is unreachable') }
-  if (res.status === 404) return null
-  if (!res.ok) throw new OnlineError(`http_${res.status}`, res.status, res.statusText)
-  return decodeReplay(new Uint8Array(await res.arrayBuffer()))
+  return safe(async () => {
+    if (!api) return null
+    let res: Response
+    try { res = await fetch(`${api}/v1/ghosts/${encodeURIComponent(String(runId))}`, { signal: timeoutSignal() }) } catch (e) { throw failed(e) }
+    if (res.status === 404) return null
+    if (!res.ok) throw new OnlineError(`http_${res.status}`, res.status, res.statusText)
+    let bytes: Uint8Array
+    try { bytes = new Uint8Array(await res.arrayBuffer()) } catch (e) { throw failed(e) }
+    const g = await decodeReplay(bytes)
+    if (!g) throw new OnlineError('bad_response', res.status, 'the ghost is not a replay')
+    return g
+  })
 }
 /** A player's recent runs and personal bests (default: yours). */
 export async function history(playerId?: string, limit = 20): Promise<History | null> {
-  const id = playerId ?? creds()?.id
-  if (!api || !id) return null
-  return call<History>('GET', `/v1/players/${encodeURIComponent(id)}/history?limit=${limit}`)
+  return safe(async () => {
+    const id = playerId ?? creds()?.id
+    if (!api || !id) return null
+    return call<History>('GET', `/v1/players/${encodeURIComponent(id)}/history?limit=${limit}`)
+  })
 }
 export async function achievements(): Promise<Achievement[] | null> {
-  if (!api || !creds()) return null
-  return (await call<{ achievements: Achievement[] }>('GET', '/v1/players/me/achievements', undefined, true)).achievements
+  return safe(async () => {
+    if (!api || !(await ensurePlayer())) return null
+    return (await call<{ achievements: Achievement[] }>('GET', '/v1/players/me/achievements', undefined, true)).achievements ?? null
+  })
 }
 /** Reports unlocks (client-side, unverified; up to 50 ids a call). */
 export async function unlockAchievements(ids: string[]): Promise<{ added: number; achievements: Achievement[] } | null> {
-  if (!api || !creds() || !ids.length) return null
-  return call<{ added: number; achievements: Achievement[] }>('POST', '/v1/players/me/achievements', { ids }, true)
+  return safe(async () => {
+    if (!api || !ids.length || !(await ensurePlayer())) return null
+    return call<{ added: number; achievements: Achievement[] }>('POST', '/v1/players/me/achievements', { ids }, true)
+  })
 }
 
 // ── the replay format ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -167,8 +277,11 @@ function flatten(steps: ArrayLike<number> | number[][]): Float32Array {
   return Float32Array.from({ length: a.length - (a.length % 3) }, (_, i) => a[i])
 }
 
-/** Packs a run's inputs (and gzips them where the browser can). */
-export async function encodeReplay(tape: ReplayTape): Promise<Uint8Array> {
+/** Packs a run's inputs (and gzips them where the browser can); null if they can't be packed. */
+export async function encodeReplay(tape: ReplayTape): Promise<Uint8Array | null> {
+  try { return await encode(tape) } catch { return null }
+}
+async function encode(tape: ReplayTape): Promise<Uint8Array> {
   const flat = flatten(tape.steps), n = flat.length / 3
   let bytesFlags = true
   for (let i = 0; i < n; i++) { const f = flat[i * 3 + 2]; if (!(Number.isInteger(f) && f >= 0 && f <= 255)) { bytesFlags = false; break } }
@@ -193,6 +306,9 @@ export async function encodeReplay(tape: ReplayTape): Promise<Uint8Array> {
 
 /** Unpacks a replay (gzip'd or raw) into main.ts's ReplayFile shape; null if it isn't one. */
 export async function decodeReplay(bytes: Uint8Array): Promise<GhostReplay | null> {
+  try { return await decode(bytes) } catch { return null }
+}
+async function decode(bytes: Uint8Array): Promise<GhostReplay | null> {
   let b = bytes
   if (b.length > 2 && b[0] === 0x1f && b[1] === 0x8b) { const u = await gunzip(b); if (!u) return null; b = u }
   if (b.length < 6 || MAGIC.some((m, i) => b[i] !== m)) return null

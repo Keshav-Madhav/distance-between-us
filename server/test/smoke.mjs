@@ -6,6 +6,9 @@
 // It wipes the LOCAL database first (never a remote one), forges aged run tokens with the RUN_SECRET from .dev.vars (to
 // test finishes without waiting out a race), and uses one fake CF-Connecting-IP per player (local dev passes it through;
 // in production Cloudflare sets it). Ends with the per-request worker time from the dev server's traces.
+// DBU_D1=preview: the worker is `wrangler dev --remote` on the PREVIEW database (wrangler.toml preview_database_id,
+// never the production one: checked below); the wipe goes there. Cloudflare sets the real CF-Connecting-IP there, so
+// every request shares one IP: start it with generous create / finishIp / read limits; the per-IP checks are skipped.
 import { readFileSync } from 'node:fs'
 import { createHmac, randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -17,6 +20,7 @@ const serverDir = join(here, '..')
 const API = (process.env.DBU_API ?? 'http://127.0.0.1:8787').replace(/\/+$/, '')
 const LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(API)
 if (!LOCAL) { console.error('smoke.mjs wipes its database: local dev servers only'); process.exit(2) }
+const PREVIEW = process.env.DBU_D1 === 'preview'
 const vars = Object.fromEntries(readFileSync(join(serverDir, '.dev.vars'), 'utf8').split('\n').filter((l) => /^\w+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]))
 const SECRET = vars.RUN_SECRET, ADMIN = vars.ADMIN_KEY
 const floors = JSON.parse(readFileSync(join(serverDir, 'src', 'floors.json'), 'utf8')).courses
@@ -30,12 +34,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ipN = 0
 const runTag = randomBytes(2).readUInt16BE(0) % 200
 const freshIp = () => `10.${runTag}.${Math.floor(++ipN / 250)}.${ipN % 250}`
+const skip = (what) => console.log(`  skip ${what} (preview: one shared IP)`)
 
 async function req(method, path, { body, auth, ip, origin, admin, raw, headers = {} } = {}) {
   const h = { ...headers }
   if (body !== undefined) h['Content-Type'] = 'application/json'
   if (auth) h.Authorization = `Bearer ${auth.id}:${auth.token}`
-  if (ip) h['CF-Connecting-IP'] = ip
+  // (Reads are limited per IP: those not tied to a player get an IP of their own.)
+  h['CF-Connecting-IP'] = ip ?? (method === 'GET' ? freshIp() : '10.250.0.1')
   if (origin) h.Origin = origin
   if (admin) h['X-Admin-Key'] = admin
   const res = await fetch(API + path, { method, headers: h, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) })
@@ -69,7 +75,11 @@ async function finish(p, token, timeMs, replay, extra = {}) {
 }
 
 // ── 0. a clean local database ──
-const d1 = (sql) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--json', '--command', sql], { cwd: serverDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+const toml = readFileSync(join(serverDir, 'wrangler.toml'), 'utf8')
+const prodId = /^database_id\s*=\s*"([^"]+)"/m.exec(toml)?.[1], previewId = /^preview_database_id\s*=\s*"([^"]+)"/m.exec(toml)?.[1]
+if (PREVIEW && (!previewId || previewId === prodId)) { console.error('DBU_D1=preview needs a preview_database_id (not the production id) in wrangler.toml'); process.exit(2) }
+const where = PREVIEW ? ['--remote', '--preview'] : ['--local']
+const d1 = (sql) => JSON.parse(execFileSync(join(serverDir, 'node_modules', '.bin', 'wrangler'), ['d1', 'execute', 'DB', ...where, '--json', '--command', sql], { cwd: serverDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
 if (!process.argv.includes('--keep')) {
   d1('DELETE FROM runs; DELETE FROM pbs; DELETE FROM boards; DELETE FROM achievements; DELETE FROM ratelimits; DELETE FROM players;')
   // Two year-old runs (the cron prunes old runs that are no one's best and hold no replay): one a best, one not.
@@ -85,12 +95,17 @@ console.log('health, routing, CORS')
   check((await req('GET', '/v1/nope')).status === 404, 'unknown route → 404 not_found')
   const m = await req('PUT', '/v1/runs/start')
   check(m.status === 405 && code(m) === 'method_not_allowed', 'wrong method → 405 method_not_allowed')
-  const pre = await req('OPTIONS', '/v1/runs/start', { origin: 'http://localhost:5417', headers: { 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' } })
-  check(pre.status === 204 && pre.headers.get('Access-Control-Allow-Origin') === 'http://localhost:5417' && /Authorization/.test(pre.headers.get('Access-Control-Allow-Headers') ?? ''), 'preflight from an allowed origin → 204 + CORS')
-  const ok = await req('GET', '/v1/health', { origin: 'https://distance-between-us.keshav-madhav.com' })
-  check(ok.status === 200 && ok.headers.get('Access-Control-Allow-Origin') === 'https://distance-between-us.keshav-madhav.com', 'GET from the public site origin → ACAO set')
-  const bad = await req('GET', '/v1/health', { origin: 'https://evil.example' })
-  check(bad.status === 403 && code(bad) === 'origin_not_allowed' && !bad.headers.get('Access-Control-Allow-Origin'), 'other origin → 403 origin_not_allowed')
+  // (wrangler's remote-preview proxy refuses any request with a foreign Origin itself — "Disallowed remote preview
+  //  request" — so the worker's CORS can only be checked locally.)
+  if (PREVIEW) console.log('  skip CORS checks (preview: the wrangler proxy blocks Origin headers)')
+  else {
+    const pre = await req('OPTIONS', '/v1/runs/start', { origin: 'http://localhost:5417', headers: { 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' } })
+    check(pre.status === 204 && pre.headers.get('Access-Control-Allow-Origin') === 'http://localhost:5417' && /Authorization/.test(pre.headers.get('Access-Control-Allow-Headers') ?? ''), 'preflight from an allowed origin → 204 + CORS')
+    const ok = await req('GET', '/v1/health', { origin: 'https://distance-between-us.keshav-madhav.com' })
+    check(ok.status === 200 && ok.headers.get('Access-Control-Allow-Origin') === 'https://distance-between-us.keshav-madhav.com', 'GET from the public site origin → ACAO set')
+    const bad = await req('GET', '/v1/health', { origin: 'https://evil.example' })
+    check(bad.status === 403 && code(bad) === 'origin_not_allowed' && !bad.headers.get('Access-Control-Allow-Origin'), 'other origin → 403 origin_not_allowed')
+  }
 }
 
 console.log('players: create, names, auth, rename')
@@ -110,10 +125,13 @@ for (const [name, want] of [['A', 'name_invalid'], ['x'.repeat(17), 'name_invali
 {
   const r = await req('POST', '/v1/players', { raw: '{nope', headers: { 'Content-Type': 'application/json' }, ip: freshIp() })
   check(r.status === 400 && code(r) === 'bad_json', 'malformed JSON → 400 bad_json')
-  const ip = freshIp(), got = []
-  for (let i = 0; i < 6; i++) got.push(await req('POST', '/v1/players', { body: { name: `Flood ${i}` }, ip }))
-  const last = got[5]
-  check(got.slice(0, 5).every((x) => x.status === 201) && last.status === 429 && code(last) === 'rate_limited' && Number(last.headers.get('Retry-After')) > 0, 'create: 6th from one IP in an hour → 429 rate_limited + Retry-After', got.map((x) => x.status).join(','))
+  if (PREVIEW) skip('create: 6th from one IP in an hour → 429')
+  else {
+    const ip = freshIp(), got = []
+    for (let i = 0; i < 6; i++) got.push(await req('POST', '/v1/players', { body: { name: `Flood ${i}` }, ip }))
+    const last = got[5]
+    check(got.slice(0, 5).every((x) => x.status === 201) && last.status === 429 && code(last) === 'rate_limited' && Number(last.headers.get('Retry-After')) > 0, 'create: 6th from one IP in an hour → 429 rate_limited + Retry-After', got.map((x) => x.status).join(','))
+  }
 }
 {
   const r = await req('GET', '/v1/players/me', { auth: A })
@@ -176,12 +194,12 @@ console.log('finish: rejections')
   check(r.status === 422 && code(r) === 'time_implausible', 'time longer than the real time since the token → 422 time_implausible', `${r.status} ${code(r)}`)
   r = await finish(A, forge(A.id, COURSE, SUB, 60_000), 20000.5)
   check(r.status === 400 && code(r) === 'bad_request', 'fractional timeMs → 400 bad_request')
-  r = await finish(A, forge(A.id, COURSE, SUB, 60_000), FLOOR + 5000, Buffer.from(randomBytes(210 * 1024)).toString('base64'))
-  check(r.status === 413 && code(r) === 'replay_too_large', 'replay over 200 KB → 413 replay_too_large', `${r.status} ${code(r)}`)
+  r = await finish(A, forge(A.id, COURSE, SUB, 60_000), FLOOR + 5000, Buffer.from(randomBytes(65 * 1024 + 1)).toString('base64'))
+  check(r.status === 413 && code(r) === 'replay_too_large', 'replay over 64 KB → 413 replay_too_large', `${r.status} ${code(r)}`)
   r = await finish(A, forge(A.id, COURSE, SUB, 60_000), FLOOR + 5000, Buffer.from('definitely not a replay, just text').toString('base64'))
   check(r.status === 400 && code(r) === 'replay_invalid', 'replay that is not a DBU tape → 400 replay_invalid')
   r = await req('POST', '/v1/runs/finish', { auth: A, raw: JSON.stringify({ runToken: fresh, timeMs: 20000, replay: 'A'.repeat(320_000) }), headers: { 'Content-Type': 'application/json' } })
-  check(r.status === 413 && code(r) === 'payload_too_large', 'request body over 300 KB → 413 payload_too_large')
+  check(r.status === 413 && code(r) === 'payload_too_large', 'request body over ~90 KB → 413 payload_too_large')
 }
 
 console.log('finish: real runs (waiting out the race clock)')
@@ -201,7 +219,11 @@ const tapes = new Map()
   check(res[D.id].status === 200 && res[D.id].data.rank === 4 && res[D.id].data.total === 4, 'fourth finisher: rank 4 of 4', JSON.stringify(res[D.id].data))
   A.pbRun = a.data.runId
   const again = await finish(A, tickets[A.id], times.get(A.id))
-  check(again.status === 409 && code(again) === 'token_used', 'the same run token twice → 409 token_used')
+  check(again.status === 200 && again.data.duplicate === true && again.data.runId === a.data.runId && again.data.rank === 1, 'the same finish sent twice (a retry) → 200, the first run\'s result, duplicate: true', JSON.stringify(again.data))
+  const other = await finish(A, tickets[A.id], times.get(A.id) + 1)
+  check(other.status === 409 && code(other) === 'token_used', 'the same run token with another time → 409 token_used')
+  const runsA = (await req('GET', `/v1/admin/runs?player=${A.id}`, { admin: ADMIN })).data.runs
+  check(runsA.length === 1, 'still one run stored for that token', `${runsA.length}`)
 }
 {
   // More of the board, from tokens aged like real races.
@@ -336,9 +358,10 @@ console.log('client module (src/online.ts) against the server')
   check(rn?.display === 'Wrapper Two' && online.storedPlayer()?.display === 'Wrapper Two', 'rename')
   const t = await online.startRun('canyon', 'trial', 'HALO')
   check(typeof t?.runToken === 'string', 'startRun')
-  let err = null
-  try { await online.finishRun(t.runToken, floors.canyon.floorMs + 3000) } catch (e) { err = e }
-  check(err instanceof online.OnlineError && err.code === 'time_implausible' && err.status === 422, 'finishRun surfaces server errors as OnlineError(code)')
+  let threw = false, res
+  try { res = await online.finishRun(t.runToken, floors.canyon.floorMs + 3000) } catch { threw = true }
+  const err = online.lastError()
+  check(!threw && res === null && err instanceof online.OnlineError && err.code === 'time_implausible' && err.status === 422, 'finishRun: a refusal resolves null, lastError() says why (OnlineError code)')
   const id = online.storedPlayer().id
   const fr = await online.finishRun(forge(id, 'canyon', 'trial', 90_000, 'HALO'), floors.canyon.floorMs + 3000, tape('canyon', 'trial', 1600, 2))
   check(fr?.improved === true && fr.rank === 1 && fr.ghostKept === true, 'finishRun with a tape → result', JSON.stringify(fr))
@@ -354,8 +377,9 @@ console.log('client module (src/online.ts) against the server')
 
 console.log('cron')
 {
-  const r = await fetch(`${API}/cdn-cgi/local/scheduled`)
-  check(r.status === 200, 'scheduled handler runs')
+  let r = await fetch(`${API}/cdn-cgi/local/scheduled`)
+  if (r.status !== 200) r = await fetch(`${API}/__scheduled`) // wrangler dev --remote --test-scheduled
+  check(r.status === 200, 'scheduled handler runs', `${r.status}`)
   if (!process.argv.includes('--keep')) {
     const left = d1(`SELECT nonce FROM runs WHERE nonce LIKE 'old-%'`)[0].results.map((x) => x.nonce)
     const rl = d1(`SELECT COUNT(*) AS n FROM ratelimits`)[0].results[0].n
@@ -373,18 +397,23 @@ try {
   const own = all.map((r) => Math.max(0, r[0])).sort((a, b) => a - b)
   console.log(`  all ${own.length} requests above: median ${own[own.length >> 1]} ms`)
   const H = await newPlayer('Timer')
-  const big = Buffer.concat([Buffer.from('DBU1'), randomBytes(190 * 1024)]).toString('base64')
+  // The biggest replay the server takes: random analog inputs (the least compressible), just under 64 KB.
+  const noisy = (n) => ({ course: 'drag', sub: 'race', steps: Array.from({ length: n }, (_, i) => [Math.sin(i * 1.7) * Math.random(), Math.random() - 0.5, i % 7]) })
+  let bigN = 9000, bigBytes
+  for (;;) { bigBytes = await online.encodeReplay(noisy(bigN)); if (bigBytes.length <= 64 * 1024) break; bigN -= 300 }
+  const big = Buffer.from(bigBytes).toString('base64'), bigMs = Math.ceil((bigN - 900) / 0.06) + 1000
+  console.log(`  (big replay: ${bigN} steps, ${bigBytes.length} bytes, for a ${bigMs} ms run)`)
   const small = await replayOf(tape('drag', 'race', 3000, 1))
   const kinds = [
     ['GET board + around', () => req('GET', `/v1/boards/${COURSE}?limit=10&around=${C.id}`)],
     ['POST runs/start', () => req('POST', '/v1/runs/start', { auth: H, body: { course: 'drag', sub: 'race', ship: 'LANCE' } })],
     ['POST runs/finish 5 KB', () => finish(H, forge(H.id, 'drag', 'race', 120_000), floors.drag.floorMs + 9000, small)],
-    ['POST runs/finish 190 KB', () => finish(H, forge(H.id, 'drag', 'race', 120_000), floors.drag.floorMs + 9000, big)],
+    ['POST runs/finish 64 KB', () => finish(H, forge(H.id, 'drag', 'race', bigMs + 5000), bigMs, big)],
     ['GET ghost', () => req('GET', `/v1/ghosts/${A.oldPb}`)],
   ]
   for (const [name, run] of kinds) {
     await fetch(`${obs}/clear`, { method: 'POST' })
-    for (let i = 0; i < 8; i++) await run()
+    for (let i = 0; i < 8; i++) { const r = await run(); if (r.status !== 200) console.log(`  (${name}: ${r.status} ${code(r)})`) }
     const t = (await q(`SELECT s.duration_ms - COALESCE((SELECT SUM(c.duration_ms) FROM spans c WHERE c.parent_id = s.span_id), 0) FROM spans s WHERE s.parent_id IS NULL AND s.service = 'dbu-online'`)).map((r) => Math.max(0, r[0])).sort((a, b) => a - b)
     console.log(`  ${name.padEnd(24)} min ${t[0]} ms, median ${t[t.length >> 1]} ms (${t.length} requests)`)
   }

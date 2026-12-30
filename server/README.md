@@ -37,10 +37,10 @@ Auth is `Authorization: Bearer <id>:<token>`. Errors are `{"error":{"code","mess
 | `GET /v1/players/me` | Returns who the token belongs to. |
 | `PATCH /v1/players/me` `{name}` | Renames the player. |
 | `POST /v1/runs/start` `{course, sub, ship}` | Returns `{runToken, expiresAt}`: HMAC-signed over player, course, format, ship, issue time and a nonce. Valid for 30 min. Call it at the countdown. |
-| `POST /v1/runs/finish` `{runToken, timeMs, replay?, meta?}` | Checks the run, stores it, updates the best and returns `{runId, rank, total, pb, improved, ghostKept}`. |
-| `GET /v1/boards/:course?sub=race&limit=10&around=<id>` | Returns `{total, top[], me, around[]}`. `around[]` holds up to two entries either side of that player. Cached for `BOARD_CACHE_S` seconds. |
+| `POST /v1/runs/finish` `{runToken, timeMs, replay?, meta?}` | Checks the run, stores it, updates the best and returns `{runId, rank, total, pb, improved, ghostKept}`. The same finish sent again (a retry after a lost response) gets the first one's result with `duplicate: true`; the token with another time gets 409 `token_used`. Never two runs. |
+| `GET /v1/boards/:course?sub=race&limit=10&around=<id>` | Returns `{total, top[], me, around[]}`. `limit` is at most 20. `around[]` holds up to two entries either side of that player. Ties rank by time, then who set it first, then player id. Cached for `BOARD_CACHE_S` seconds. |
 | `GET /v1/ghosts/:runId` | Returns the replay bytes. Decode them with `decodeReplay` in `src/online.ts`. Returns 404 if the replay wasn't kept. |
-| `GET /v1/players/:id/history?limit=20` | Returns the player's newest runs and personal bests. |
+| `GET /v1/players/:id/history?limit=20` | Returns the player's newest runs (at most 50) and personal bests. |
 | `GET` / `POST /v1/players/me/achievements` `{ids:[]}` | Lists or records unlocks. These are client-reported and not verified. |
 | `DELETE /v1/runs/:id` (admin) | Deletes a run. If it was the player's best, their next best run takes its place. |
 | `POST /v1/players/:id/ban` (admin) `{banned?: false}` | Bans or unbans. A ban takes the player off every board and stops their ghosts being served. An unban rebuilds their bests. |
@@ -58,7 +58,12 @@ The server re-simulates nothing. It checks:
 - At least `timeMs − 3 s` of real time has passed since the token was issued.
 - `timeMs` is no faster than the course's floor.
 - The player has finished at most 40 runs in 10 min, and the IP at most 120. A new player per IP is allowed 5 times an hour. Limits are in `RATE_LIMITS`.
-- The replay is at most 200 KB and is a DBU tape.
+- The replay is at most 64 KB as sent, and unpacks (gzip trailer size first, then inflated with a cap) to a well-formed
+  DBU tape of this course and format, exactly as long as its header says, every input finite, with no more steps than
+  the time allows (60 a second plus 15 s of grid). Every replay kept can be played.
+
+Bodies must be `application/json` (or none): a form or `text/plain` post, which a page elsewhere could send without a
+preflight, gets 415. Bodies are read only up to their cap, chunked or not.
 
 Runs within 2% of the floor get flag 1, and runs sent without a replay get flag 2. Both show up for moderators.
 
@@ -73,12 +78,15 @@ fall back to `0.6 × MEDAL_H`; none needs that today.
 ### Replays
 
 `finishRun` packs the game's input tape (main.ts `inputRec`: 3 numbers a step) into `DBU1` + a JSON header + byte-shuffled float32
-planes, gzipped with `CompressionStream`. A 40 s run comes to about 2–5 KB. Float32 is lossless here because the game plays
-every replay from a Float32Array.
+planes, gzipped with `CompressionStream`. Measured with the autopilot's analog steering (the least compressible input):
+about 200 bytes per second of racing, so SPRINT's 115 s run is 23 KB and SKYWAY's 49 s run 9.7 KB; ORBIT races about
+5 bytes a second; key steering is smaller. The 64 KB cap holds a 5-minute analog run; a longer one is sent without its
+replay and still counts. Float32 is lossless here because the game plays every replay from a Float32Array.
 
 The server keeps the replay of every personal best, plus the 50 fastest runs per course and format. Other runs keep no
-replay. A daily cron drops runs older than `RUN_KEEP_DAYS` (180) that are no one's best and hold no replay, and clears
-old rate-limit counters.
+replay. A finish trims only what it changed (the best it replaced, and the replay it pushed out of the 50 fastest), so
+it reads tens of rows, not the board. A daily cron sweeps any replay two finishes at once left over, drops runs older
+than `RUN_KEEP_DAYS` (180) that are no one's best and hold no replay, and clears old rate-limit counters.
 
 ## Moderating
 
@@ -95,19 +103,26 @@ curl -s -X POST "$API/v1/players/<id>/ban" -H "X-Admin-Key: $KEY" -H 'Content-Ty
 ## Free-plan limits at this scale (< 500 players)
 
 - **Workers: 100,000 requests a day.** A race costs 2 requests (start and finish), plus board views. 500 players racing 30 times
-  a day is about 30k requests. Past the cap, requests fail until 00:00 UTC. The client then throws `OnlineError` and the
-  game plays on offline.
-- **CPU: 10 ms a request.** Time spent waiting on D1 doesn't count. Local measurement put requests at about 1 ms of
-  worker time. The heaviest one, a finish with a 200 KB replay, decodes it natively (`Uint8Array.fromBase64`).
+  a day is about 30k requests. Past the cap, requests fail until 00:00 UTC. The client's calls then resolve to null
+  (`lastError()` says why) and the game plays on offline.
+- **CPU: 10 ms a request.** Time spent waiting on D1 doesn't count. Local workerd puts requests at about 1 ms of worker
+  time. The heaviest, a finish with a full 64 KB replay (base64, gunzip, the tape check, the HMAC), is about 1.3 ms of
+  CPU (3-4 ms wall locally on a loaded machine); on Cloudflare's runtime (a remote preview) 140 such heavy requests all
+  passed with no CPU-limit errors (2026-12-30).
 - **D1: 5 million rows read and 100,000 rows written a day; 500 MB per database (5 GB per account).** A finish writes about
   6–10 rows (rate counters, the run and its index entries, the best when it improves), so about 10k finishes a day.
-  A board view reads roughly 3 rows per entry shown, plus one per player ahead of the `around` player. The per-board
-  totals are kept in a table, so nothing counts a whole board on every view.
+  Rows read, measured on real D1 (a 200-entry board): a board view 61 (20 entries × 3 + the total); with `around`
+  for a player outside the top 20, 61 + one index entry per player ahead + ~20 (276 for the last of 200); a ghost 2;
+  a history 10–45; a finish ~60 + one index entry per player ahead of it (68 at rank 4, 258 at rank 201). Before
+  2026-12-30 those were 368 for a board view (limit 50 + around), 485–726 for a finish (it re-counted the board and
+  scanned every kept replay). Boards are memoised in each isolate for `BOARD_CACHE_S` (0 rows on a repeat), and public
+  GETs are limited per IP (`read`, in memory, plus the `READ_RL` rate-limiting binding), so a flood of reads can't
+  spend the day's rows.
 - **Storage:** a kept replay is about 2–6 KB. Even 500 players × 30 bests is about 75 MB. Runs without replays are about
   150 bytes each and are pruned after 180 days.
 - **Edge cache:** board responses go through the Cache API. Cloudflare documents it as working on custom domains, and
-  on `workers.dev` it may do nothing. Browsers still cache for `BOARD_CACHE_S`. If boards ever get busy, add a custom
-  domain such as `api.<your domain>` in the dashboard.
+  on `workers.dev` it does nothing, which is why each isolate also memoises boards. Browsers still cache for
+  `BOARD_CACHE_S`. If boards ever get busy, add a custom domain such as `api.<your domain>` in the dashboard.
 - **Cron Triggers and Workers Logs** are included in the free plan. The worker never logs request bodies, tokens or IP
   addresses; rate limits store only a keyed hash of the IP.
 
@@ -126,6 +141,24 @@ aged run tokens with the local `RUN_SECRET`, so it can test finishes without wai
 start→finish pair does wait about 15 s. It ends by printing the worker time per request, taken from the dev server's
 traces.
 
+`test/adversarial.mjs` throws hostile input at every endpoint (malformed and giant bodies, gzip bombs, forged and
+reused tokens, look-alike and SQL-looking names, foreign origins, wrong admin keys) and checks the board's bookkeeping
+(ties, bans, deletions, concurrent finishes, replay retention, the cron). It needs short rate windows, a board memo and
+the rows-read header, and prints the D1 rows read per request kind:
+
+```sh
+npx wrangler dev --local --port 8787 --var BOARD_CACHE_S:2 --var DEBUG_METRICS:1 \
+  --var RATE_LIMITS:create=3/10,rename=3/10,finish=12/10,finishIp=1000/600,start=10/10,read=30/10
+node test/adversarial.mjs
+```
+
+On Cloudflare's real runtime, against the throwaway `dbu-preview` database (`preview_database_id`; the live `dbu`
+is never touched): `npx wrangler d1 migrations apply DB --remote --preview`, then the same `wrangler dev` with
+`--remote --test-scheduled` instead of `--local`, and `DBU_D1=preview node test/…`. Cloudflare sets the real
+`CF-Connecting-IP` there, so for the smoke test pass generous `create`, `finishIp` and `read` limits; the suites skip the
+CORS checks there, because wrangler's preview proxy refuses foreign `Origin` headers itself. (With `preview_database_id`
+set, `--local` also keys its SQLite file by it: run `npx wrangler d1 migrations apply DB --local` once more.)
+
 Type-check the worker with the game's TypeScript: `npm run typecheck` (`../node_modules/.bin/tsc -p .`).
 `worker-configuration.d.ts` is generated by `npx wrangler types`; re-run that after changing `wrangler.toml`.
 
@@ -135,4 +168,10 @@ Type-check the worker with the game's TypeScript: `npm run typecheck` (`../node_
 - At the finish, call `finishRun(ticket.runToken, me.finishTime * 1000, { course, sub: subMode, rivals: String(race.aiBoost),
   assist: player.assist, engine: ENGINE, countdown: gridRec > 30, grid: race.gridLen, time: me.finishTime, steps: inputRec })`.
   These are the same fields `downloadRun` saves.
-- A ghost from `ghost(runId)` has the shape of `ReplayFile`, so it plays through `playReplay`.
+- A ghost from `ghost(runId)` has the shape of `ReplayFile`, so it plays through `playReplay` (checked end to end on
+  2026-12-30: a raced SENBON run, finished with its tape, downloaded as a ghost and loaded through LOAD FILE, finished in
+  exactly the same time).
+- Every call resolves, never throws: its result, or null when offline, refused, unreachable or timed out (9 s).
+  `lastError()` says why (`time_too_fast`, `rate_limited`, `network`, `timeout`, `already_submitted`, …). A finish lost
+  to the network or a 5xx is sent once more. A 401 forgets the stored player; the next call makes a new one under the
+  same name.
