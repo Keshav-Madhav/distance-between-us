@@ -5090,7 +5090,10 @@ function menuView(): MenuView {
   const next = nextCourseId()
   const lobby = party?.lobby ?? null
   const courses = COURSES.map((d, i) => ({ d, i })).filter(({ d }) => inMenuWorld(d, pickedWorld, 'race')).map(({ d, i }) => {
-    const b = bestOf(d.id), m = earnedMedal(d, b), laps = d.laps ?? 1
+    // (Online: the better of this device's best and your best on the board for this format — run on another device or
+    //  browser, the menu still said this one's slower time.)
+    const lb = bestOf(d.id), ob = OUI?.onlineBest(d.id, subMode) ?? null, b = lb === null ? ob : ob === null ? lb : Math.min(lb, ob)
+    const m = earnedMedal(d, b), laps = d.laps ?? 1
     const flag = d.id === next ? 'Next up' : b === null && isNewCourse(d.id) && !worldAllNew(menuWorldOf(d)) ? 'New' : laps > 1 ? `${laps} laps` : ''
     return { i, name: d.name, line: blurbLine(d) + '.', km: String(lineKm(d)), laps, best: b !== null ? fmtLap(b) : null, medal: m ? medalSvg(m, 14) : '', gold: fmtLap(medals(d, race.aiBoost)[0]), gates: gatesOf(d), racers: d.racers ?? 10, flag }
   })
@@ -6706,7 +6709,7 @@ function startRace(): void {
   OUI?.raceEnd()
   const og = OUI && !baking && onlineGhost && onlineGhost.info.course === course.def.id && subMode === 'trial' ? onlineGhost : null
   if (og) ghostPlay = og.baked.pose
-  if (OUI) { const span = ghostTag.querySelector('span'); if (span) span.textContent = og ? og.info.name.replace(/#\d{1,5}$/, '') : 'GHOST · BEST'; ghostTag.classList.toggle('og', !!og) }
+  if (OUI) { const span = ghostTag.querySelector('span'); if (span) span.textContent = og ? og.info.name.replace(/#\d{1,5}$/, '') : 'GHOST · BEST'; ghostTag.classList.toggle('og', !!og); document.body.classList.toggle('ogtt', subMode === 'trial') }
   if (OUI && !baking) { const id = runId, oui = OUI; queueMicrotask(() => { if (id === runId && !runIsReplay && mode === 'race' && !net) oui.raceStart(id, course.def.id, subMode, shipCode(MODELS[shipPick], Math.max(0, BODY_COLORS.indexOf(myPaint.body)), Math.max(0, TRIM_COLORS.indexOf(myPaint.trim))), og) }) }
   if (settings.line || settings.lineAhead) raceLine.load(course.def.id)
   { const v = visuals.get(ghostP)!; v.craft.root.visible = false; for (const t of v.trail) t.reset() }
@@ -13139,6 +13142,8 @@ const g = {
   /** Tests: the next race's online ghost (src/onlineui.ts): its name, baked finish, gates. */
   /** Tests: a ghost's tape baked as an online ghost is (bakeGhost); then back to the menu. */
   bakeTest: (t: GhostReplay, stream = true) => { const t0 = performance.now(); const b = bakeGhost(t, stream); const ms = Math.round(performance.now() - t0); const out = b ? { time: b.time, gates: b.gates.length, n: b.pose.length, ms } : { err: bakeErr, ms }; toTitle(); return out },
+  /** Tests: the online layer (src/onlineui.ts), or null in a build without one. */
+  oui: () => OUI,
   get onlineGhost() { return onlineGhost ? { name: onlineGhost.info.name, runId: onlineGhost.info.runId, timeMs: onlineGhost.info.timeMs, baked: onlineGhost.baked.time, gates: onlineGhost.baked.gates.length } : null },
   free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, jump: () => jumpPress(), get marks() { return sysMarks.map((m) => ({ n: m.name, cls: m.cls, on: m.on, x: Math.round(m.x), y: Math.round(m.y), d: Math.round(m.dist / 1e6) })) }, flare: (t = 0) => { if (!system) return; if (system.flareT < 0) { system.flareNext = 0; system.stepFlare(STEP, sysPos) } system.flareT = t; system.stepFlare(0, sysPos) }, moonGround: (j: number, x: number, y: number, z: number) => moonGround(j, new THREE.Vector3(x, y, z)), get jumpDbg() { return { state: jumpState, t: jumpT, left: jumpLeft, v: jumpV, k: jumpK, to: jumpTo?.name ?? null, run: jumpRun } }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */

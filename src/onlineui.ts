@@ -70,9 +70,9 @@ const store = {
   set(k: string, v: unknown): void { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* full or blocked */ } },
 }
 const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-/** A player's name with its #tag (a taken name's: NOVA-27#4821) small and dim — beside a place it read 'NOVA-27#4821 #12',
- *  two numbers alike. */
-const nm = (d: string) => { const m = /^(.*?)(#\d{1,5})$/.exec(String(d)); return m ? `${esc(m[1])}<i class="tg">${m[2]}</i>` : esc(d) }
+/** A player's name with its tag (a taken name's: NOVA-27#4821) small and dim after a gap, without its '#' — beside a place it
+ *  read 'NOVA-27#4821 #12', two numbers alike. */
+const nm = (d: string) => { const m = /^(.*?)#(\d{1,5})$/.exec(String(d)); return m ? `${esc(m[1])}<i class="tg">${m[2]}</i>` : esc(d) }
 /** A name without its #tag — in the race there is one ghost, and the tag only crowded the split and the arrow's chip. */
 const bare = (d: string) => String(d).replace(/#\d{1,5}$/, '')
 /** Cut to n letters with an ellipsis (the chart's labels have a fixed margin: a 16-letter name ran out of the panel). */
@@ -93,6 +93,12 @@ const hexS = (c: number) => '#' + c.toString(16).padStart(6, '0')
 /** A gap, signed (a tie to the ms: no sign — '+0.000' read as slower). */
 const gapS = (d: number) => `${Math.abs(d) < 0.0005 ? '' : d < 0 ? '−' : '+'}${Math.abs(d).toFixed(3)}`
 const SUB_NAME: Record<Sub, string> = { race: 'Grand prix', trial: 'Time trial', duel: 'Duel' }
+const BOARD_NAME: Record<Sub, string> = { race: 'GP board', trial: 'Time trial board', duel: 'Duel board' }
+/** Seconds: the figures, then a lower-case s (the lines are set in capitals: 'BY 34.673 S' read as a unit of its own). */
+const secs = (v: number, d = 3) => `${tn(v.toFixed(d))}&nbsp;<span class="u">s</span>`
+/** The rename keys: ← → as two keycaps, as everywhere else. */
+const RENAME_KEYS = `<span class="kp" data-k="ARROWS" data-l="WORD"><span class="ks">${KK('←')}${KK('→')}</span>Word</span><span class="kp" data-k="D" data-l="NEW NAME">${KK('D')}New name</span>` +
+  `<span class="kp" data-k="ENTER" data-l="KEEP">${KK('Enter')}Keep</span><span class="kp" data-k="ESC" data-l="CANCEL">${KK('Esc')}Cancel</span>`
 const SUBS: Sub[] = ['race', 'trial', 'duel']
 type Tab = 'top' | 'near' | 'yours'
 /** This course's achievements (ids `<course>.<kind>`): kind, title, icon (20 × 20). */
@@ -121,8 +127,8 @@ const CSS = /* css */ `
 #tk .ob-frame .cap i { width: 6px; height: 6px; background: var(--gh); box-shadow: 0 0 6px var(--gh); }
 #tk .ob-frame.noghost .cap { display: none; }
 #tk .ob-tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); text-align: center; white-space: nowrap; pointer-events: none; display: none; z-index: 2; }
-#tk .ob-tag .chip { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 9px; background: rgba(8,7,14,.78); box-shadow: inset 0 0 0 1px rgba(143,216,255,.28); font-size: 12px; font-weight: 700; letter-spacing: .16em; color: var(--gh); text-transform: uppercase; }
-#tk .ob-tag .chip small { font-size: 12px; font-weight: 600; letter-spacing: .06em; color: rgba(143,216,255,.7); }
+#tk .ob-tag .chip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; background: rgba(8,7,14,.78); box-shadow: inset 0 0 0 1px rgba(143,216,255,.28); font-size: 14px; font-weight: 700; letter-spacing: .16em; color: var(--gh); text-transform: uppercase; }
+#tk .ob-tag .chip small { font-size: 14px; font-weight: 600; letter-spacing: .06em; color: var(--gh); }
 #tk .ob-tag > i { display: block; width: 0; height: 0; margin: 4px auto 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 9px solid var(--gh); filter: drop-shadow(0 0 4px var(--gh)); }
 #tk .ob-card, #tk .ob-panel { background: var(--line); padding: 1px; pointer-events: auto; }
 #tk .ob-card > .in, #tk .ob-panel > .in { position: relative; height: 100%; background: var(--panel); }
@@ -148,7 +154,13 @@ const CSS = /* css */ `
 #tk .gc-row .v { display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; }
 #tk .gc-row .v em { overflow: hidden; text-overflow: ellipsis; }
 #tk .ob-sw { display: inline-flex; gap: 2px; flex: none; } #tk .ob-sw i { width: 12px; height: 12px; display: block; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
-#tk .gc-note { position: absolute; left: 22px; right: 22px; bottom: 26px; font-size: 14px; color: var(--muted); }
+/* (Under the card's rows, not pinned to its foot.) */
+#tk .gc-note { margin-top: 16px; font-size: 14px; color: var(--muted); }
+#tk .gc-head { font-size: 15px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--soft); }
+#tk .gc-name .rk .gk, #tk .gc-row .gk { color: var(--gh); }
+/* the preview's empty state: a runner who kept no ghost */
+#tk .ob-frame .nog { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; background: rgba(8,7,14,.72); box-shadow: inset 0 0 0 1px rgba(244,239,232,.22); font-size: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); white-space: nowrap; }
+#tk .ob-frame .nog:empty { display: none; }
 #tk .gc-go { position: absolute; left: 22px; right: 22px; bottom: 20px; height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 22px; background: var(--go); color: #130803;
   font-size: 18px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; clip-path: polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c)); transition: filter .15s; }
 #tk .gc-go:hover { filter: brightness(1.07); }
@@ -156,6 +168,9 @@ const CSS = /* css */ `
 #tk .gc-go .k-key { color: #130803; border-color: rgba(19,8,3,.6); }
 #tk .ob-ylab { display: flex; justify-content: space-between; align-items: center; height: 18px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 #tk .ob-ylab span:last-child { font-weight: 500; letter-spacing: .04em; color: var(--faint); }
+/* (The chart's grey squares said nothing: a key for them.) */
+#tk .ob-ylab .lg { display: inline-flex; align-items: center; gap: 6px; margin-left: 18px; font-weight: 500; letter-spacing: .06em; color: var(--faint); }
+#tk .ob-ylab .lg i { width: 5px; height: 5px; background: rgba(244,239,232,.4); }
 #tk .ob-ystat { display: grid; grid-template-columns: 1fr 1fr; margin-top: 4px; }
 #tk .ob-ystat > div { display: flex; flex-direction: column; justify-content: center; gap: 6px; height: 66px; padding-left: 14px; border-bottom: 1px solid rgba(244,239,232,.08); box-shadow: inset 1px 0 0 var(--hair); }
 #tk .ob-ystat > div:nth-child(odd) { padding-left: 0; box-shadow: none; }
@@ -165,7 +180,8 @@ const CSS = /* css */ `
 #tk .gt2 { font-weight: 700; letter-spacing: .12em; color: var(--gh); }
 /* (NEXT UP: a long name gives way, ellipsed, before its place and gap do.) */
 #tk .gc-row .v .gt2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } #tk .gc-row .v .gt2 + em { flex: none; }
-#tk i.tg, body.ui-k #over i.tg { font-style: normal; font-size: .74em; font-weight: 500; letter-spacing: .04em; opacity: .62; margin-left: 1px; }
+/* (The tag after a gap, no '#': 'KESTREL-JUNIPER7#4821 #2' glued one number to the name and read as two places.) */
+#tk i.tg, body.ui-k #over i.tg { font-style: normal; font-size: .74em; font-weight: 500; letter-spacing: .04em; opacity: .55; margin-left: 6px; }
 
 /* the panel: header · tabs · table · keys */
 #tk .bhd { display: flex; align-items: center; gap: 18px; height: 92px; padding: 0 24px; border-bottom: 1px solid var(--hair); flex: none; }
@@ -233,6 +249,11 @@ const CSS = /* css */ `
 #tk .bsep { height: 24px; display: flex; align-items: center; gap: 12px; padding: 0 24px; font-size: 13px; font-weight: 500; color: var(--faint); border-bottom: 1px solid rgba(244,239,232,.06); }
 #tk .bsep::before, #tk .bsep::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
 #tk .bempty { padding: 28px 32px; font-size: 15px; color: var(--muted); line-height: 1.6; }
+/* empty, offline, loading: one block in the middle of the list */
+#tk .bblock { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding-bottom: 32px; text-align: center; }
+#tk .bblock b { font-size: 20px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text); }
+#tk .bblock span { font-size: 15px; color: var(--muted); }
+#tk .bblock span.pv { color: var(--soft); }
 #tk .ob-panel .k-foot { flex: none; gap: 22px; padding: 0 24px; height: 46px; }
 #tk .ob-panel .k-foot .rt { margin-left: auto; }
 #tk .ob-panel .k-foot .ks { display: flex; gap: 3px; } #tk .ob-panel .k-foot > span { display: flex; align-items: center; gap: 8px; }
@@ -265,8 +286,8 @@ const CSS = /* css */ `
 
 /* the preview ghost's tag on the menu (it flies ahead of your craft while GHOST is focused) */
 #tk .ob-ptag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: none; display: none; }
-#tk .ob-ptag .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; background: rgba(8,7,14,.78); box-shadow: inset 0 0 0 1px rgba(143,216,255,.28); font-size: 12px; font-weight: 700; letter-spacing: .14em; color: var(--gh); text-transform: uppercase; }
-#tk .ob-ptag .chip small { font-weight: 600; letter-spacing: .06em; color: rgba(143,216,255,.7); }
+#tk .ob-ptag .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: rgba(8,7,14,.78); box-shadow: inset 0 0 0 1px rgba(143,216,255,.28); font-size: 14px; font-weight: 700; letter-spacing: .14em; color: var(--gh); text-transform: uppercase; }
+#tk .ob-ptag .chip small { font-size: 14px; font-weight: 600; letter-spacing: .06em; color: var(--gh); }
 #tk .ob-ptag > i { display: block; width: 0; height: 0; margin: 3px auto 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--gh); }
 /* the menu's one-line toast: an unlock, told once, under the world band */
 #tk .ob-toast { position: absolute; left: 50%; top: calc(var(--bandH) + 14px); transform: translate(-50%, -6px); height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: rgba(13,12,21,.92); box-shadow: inset 0 0 0 1px rgba(244,239,232,.28);
@@ -281,6 +302,9 @@ const CSS = /* css */ `
 #race > #gsplit, #gsplit { position: absolute; left: 0; right: 0; top: 100%; transform: none; display: none; grid-template-columns: 1fr auto 1fr; align-items: center; height: 48px; padding: 0 14px; box-sizing: border-box;
   margin: 0; border: 0; border-radius: 0; background: var(--glass, rgba(24,24,32,.86)); box-shadow: inset 0 1px 0 rgba(244,239,232,.12); font-family: 'Chakra Petch', system-ui, sans-serif; pointer-events: none; z-index: 2; text-align: left; }
 #race > #gsplit.on, #gsplit.on { display: grid; }
+/* (TIME TRIAL, online: no POS cell — 1/1 — nor the one-line standings, '1 YOU LEADER': a race against the clock and a
+    ghost, as the design's strip of TO GO and TIME only.) */
+body.ogtt #race > div:first-child, body.ogtt #stand { display: none !important; }
 /* the online ghost's in-race tag: a dark chip, as the mockup (the game's bare 9 px tag text vanished against ice and sky) */
 #tags .tag.og.far span { display: none; }
 #tags .tag.og:not(.far) span { display: inline-block; padding: 3px 7px 3px 8px; background: rgba(8,7,14,.8); box-shadow: inset 0 0 0 1px rgba(143,216,255,.34); font-size: 11px; letter-spacing: .16em; text-shadow: none; }
@@ -292,7 +316,8 @@ const CSS = /* css */ `
 #gsplit.behind b { color: #ff6a5a; } #gsplit.ahead b { color: #6cc2ff; }
 #gedge { position: absolute; left: 0; top: 0; display: none; flex-direction: column; align-items: center; gap: 4px; transform: translate(-50%, -50%); pointer-events: none; font-family: 'Chakra Petch', system-ui, sans-serif; z-index: 2; }
 #gedge.on { display: flex; }
-#gedge svg { width: 34px; height: 20px; fill: none; stroke: #8fd8ff; stroke-width: 3; stroke-linecap: square; filter: drop-shadow(0 0 6px rgba(143,216,255,.7)); }
+/* (The chevron on a dark plate, 2 px: bare and glowing it was lost on bright ground and sky, the ghost behind you most.) */
+#gedge svg { width: 26px; height: 16px; padding: 6px 7px; box-sizing: content-box; background: rgba(8,7,14,.72); fill: none; stroke: #8fd8ff; stroke-width: 2.2; stroke-linecap: square; }
 #gedge span { padding: 2px 7px; background: rgba(8,7,14,.72); font-size: 12px; font-weight: 700; letter-spacing: .16em; color: #8fd8ff; white-space: nowrap; }
 body.gsplit #warn { top: calc(var(--gsplit-b, 140px) + 12px); }
 body.replay #gsplit, body.replay #gedge, body.photo #gedge, body.bigwreck #gsplit, body.bigwreck #gedge { visibility: hidden !important; }
@@ -306,6 +331,12 @@ body.ui-k #over .ogline b { font-weight: 600; color: var(--ktext); }
 body.ui-k #over .ogline .lk { display: inline-flex; align-items: baseline; gap: 7px; vertical-align: baseline; color: var(--ksoft); }
 body.ui-k #over .ogline .lk .kk { height: 20px; min-width: 20px; align-self: center; }
 body.ui-k #over .ogline .er { color: #ff8a7a; }
+body.ui-k #over .ogline .u, #tk .u { text-transform: none; }
+body.ui-k #over #ogline2 { margin-top: 4px; }
+body.ui-k #over .go .ks { display: inline-flex; gap: 3px; }
+body.ui-k #ores .oflag.nb { border-color: var(--kgo); color: var(--kgo); margin-left: 6px; }
+/* (One card width in every online variant, as the design's 836.) */
+body.ui-k #over.oon .card { box-sizing: border-box; width: 836px; min-width: 0; padding-left: 40px; padding-right: 40px; }
 body.ui-k #over.ornm #dl-inputs { visibility: hidden; }
 body.ui-k #over.oghost #res { display: none; }
 body.ui-k #ores { margin-top: 24px; min-width: 440px; border-collapse: collapse; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
@@ -322,8 +353,8 @@ body.ui-k #ores .oflag.gh { border-color: rgba(143,216,255,.5); color: #8fd8ff; 
 body.ui-k #over .ned { display: inline-flex; align-items: center; height: 27px; margin: 0 0 0 -8px; background: rgba(244,239,232,.06); box-shadow: inset 0 0 0 1px rgba(244,239,232,.85); vertical-align: middle; }
 body.ui-k #over .ned button { all: unset; cursor: pointer; width: 22px; height: 27px; display: flex; align-items: center; justify-content: center; color: var(--ktext); }
 body.ui-k #over .ned button svg { width: 7px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; }
-body.ui-k #over .ned .w { min-width: 70px; text-align: center; letter-spacing: .1em; color: var(--ktext); }
-body.ui-k #over .ned .nn { padding: 0 6px 0 2px; color: var(--kmuted); }
+body.ui-k #over .ned .w { min-width: 96px; padding: 0 4px; text-align: center; letter-spacing: .1em; color: var(--ktext); }
+body.ui-k #over .ned .nn { font-style: normal; color: var(--kmuted); }
 body.ui-k #over .ned .dice { width: 28px; box-shadow: inset 1px 0 0 rgba(244,239,232,.3); }
 body.ui-k #over .ned .dice svg { width: 14px; height: 14px; stroke-width: 1.3; }
 body.ui-k #over .ogline .ned { margin: -3px 0 0 4px; letter-spacing: .1em; }
@@ -348,11 +379,13 @@ export class OnlineUI implements MenuBoard {
   private split: HTMLElement
   private edge: HTMLElement
   /** This race: the game's run id, its ticket (or why there is none), the ghost raced, the finish's outcome. */
-  private run: { id: number; course: string; sub: Sub; ticket: Promise<O.RunTicket | null> | null; ghost: GhostInfo | null; gates: number[] | null; ghostTime: number | null; prevRank: number | null; created: boolean } | null = null
-  private last: { id: number; course: string; sub: Sub; timeMs: number; ghost: GhostInfo | null; outcome: Promise<O.Submitted>; done: O.Submitted | null; created: boolean; prevRank: number | null; md: number } | null = null
-  private res: { ctx: ResultsCtx; next: GhostInfo | null; renaming: { w: number; n: number } | null; firstName: string | null; note?: string | null } | null = null
+  private run: { id: number; course: string; sub: Sub; ticket: Promise<O.RunTicket | null> | null; ghost: GhostInfo | null; gates: number[] | null; ghostTime: number | null; prevRank: number | null; prevMs: number | null; created: boolean } | null = null
+  private last: { id: number; course: string; sub: Sub; timeMs: number; ghost: GhostInfo | null; outcome: Promise<O.Submitted>; done: O.Submitted | null; created: boolean; prevRank: number | null; prevMs: number | null; md: number } | null = null
+  private res: { ctx: ResultsCtx; next: GhostInfo | null; renaming: { w: number; n: number } | null; firstName: string | null; note?: string | null; lastB?: O.Board; refetch?: number } | null = null
   private noteT = 0
   private splitShown = -1
+  /** The split's name sized for this race. */
+  private splitFit = false
   /** The edge arrow's width (its name chip's), measured when the name changes. */
   private edgeW = 90
   private retryT = 0
@@ -368,7 +401,7 @@ export class OnlineUI implements MenuBoard {
     this.root = menu.el
     const add = (cls: string, html = '', tag = 'div') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; this.root.appendChild(e); return e }
     const dim = add('ob-dim')
-    const frame = add('ob-frame', '<div class="shade"></div><span class="cap"><i></i>Ghost preview</span>')
+    const frame = add('ob-frame', '<div class="shade"></div><span class="cap"><i></i>Ghost preview</span><span class="nog"></span>')
     const tag = add('ob-tag', '<span class="chip"></span><i></i>')
     const card = add('ob-card k-board k-ui', '<div class="in"></div>', 'section')
     const panel = add('ob-panel k-board k-ui', `<div class="in"><header class="bhd"></header><div class="btabrow"><div class="btabs k-scale" role="tablist">
@@ -452,6 +485,9 @@ export class OnlineUI implements MenuBoard {
   private ghostList(course: string): (GhostInfo | 'me')[] {
     const b = this.boardOf(course, 'trial'), mine = this.mine(b)
     const list: (GhostInfo | 'me')[] = this.entries(b).filter((e) => e.ghost && e.player !== this.me?.id).map((e) => this.info(e, course, 'trial'))
+    // (Offline: the ghost kept on this device is on offer too — the board's card offered it, the menu only your best.)
+    const kept = !b ? this.cachedNext(course) : null
+    if (kept) list.push(kept)
     if (this.host.hasLocalGhost() && course === this.host.here().id) {
       const at = mine ? list.findIndex((g) => g !== 'me' && g.rank > mine.rank) : -1
       list.splice(at < 0 ? list.length : at, 0, 'me')
@@ -502,6 +538,8 @@ export class OnlineUI implements MenuBoard {
     if (c?.g.runId === g.runId) return
     void this.prefetch(g).then((t) => { if (t?.raw) store.set(K_GCACHE + course, { g, b64: b64enc(t.raw) }) })
   }
+  /** Your best on a course's board for a format (s), as last fetched; null if none known. */
+  onlineBest(course: string, sub: Sub): number | null { const m = this.mine(this.boards.get(this.bkey(course, sub, false))?.b ?? null); return m ? m.timeMs / 1000 : null }
   /** That board's last fetch failed (offline, the server down): it says so rather than 'loading'. */
   private failed(course: string, sub: Sub, week = false): boolean { return !!this.boards.get(this.bkey(course, sub, week))?.err }
   private cachedNext(course: string): GhostInfo | null { return store.get<{ g: GhostInfo } | null>(K_GCACHE + course, null)?.g ?? null }
@@ -528,8 +566,9 @@ export class OnlineUI implements MenuBoard {
     // (Your best's line: its place and time — 'YOUR BEST / Your best · #52' said it twice.)
     if (g === 'me') return { ghost: { name: 'Your best', sub: mine ? `<span class="gk">#${mine.rank}</span> · ${tn(this.host.fmt(mine.timeMs / 1000))}` : 'Saved on this device' }, place }
     const d = mine ? (g.timeMs - mine.timeMs) / 1000 : null
-    const sub2 = g.rank === 1 ? (d !== null ? `Record · ${tn(Math.abs(d).toFixed(3))} ${d < 0 ? 'faster' : 'slower'}` : `Record · ${tn(this.host.fmt(g.timeMs / 1000))}`)
-      : d !== null ? `<span class="gk">#${g.rank}</span> · ${d === 0 ? 'your time, tied' : `${tn(Math.abs(d).toFixed(3))} ${d < 0 ? 'faster' : 'slower'}`}` : `<span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}`
+    // (N.NNN s faster — the seconds said, as on the board and the results.)
+    const sub2 = g.rank === 1 ? (d !== null ? `Record · ${tn(Math.abs(d).toFixed(3))} s ${d < 0 ? 'faster' : 'slower'}` : `Record · ${tn(this.host.fmt(g.timeMs / 1000))}`)
+      : d !== null ? `<span class="gk">#${g.rank}</span> · ${d === 0 ? 'your time, tied' : `${tn(Math.abs(d).toFixed(3))} s ${d < 0 ? 'faster' : 'slower'}`}` : `<span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}`
     return { ghost: { name: g.name, sub: sub2 }, place }
   }
   /** ← → on GHOST: one runner at a time (+1 a faster one). */
@@ -551,6 +590,9 @@ export class OnlineUI implements MenuBoard {
     if (this.menu.boardOpen) {
       const e = this.focused()
       if (!e) return null
+      // (A run that kept no ghost flew one in the frame anyway: none now — the frame says so, render() — and you only with a
+      //  ghost of yours on this device.)
+      if (!this.previewable(e)) return null
       if (!this.frameRect) { const f = this.els.frame.getBoundingClientRect(); this.frameRect = [f.left, f.top, f.width, f.height] }
       return { where: 'frame', label: e === 'me' || e.player === this.me?.id ? 'Your best' : `${nm(e.display)} <small>#${e.rank}</small>`, rect: this.frameRect }
     }
@@ -559,6 +601,10 @@ export class OnlineUI implements MenuBoard {
     if (!g) return null
     return { where: 'menu', label: g === 'me' ? 'Your best' : `${nm(g.name)} <small>#${g.rank}</small>` }
   }
+  /** G has a ghost to race: the focused runner's, or — you focused — the next one up from you, or your best here. */
+  private canRace(): boolean { const f = this.focused(), { b, mine } = this.list(); if (!f) return false; if (f === 'me' || (mine && f.player === mine.player)) return (f !== 'me' && !!this.nextAbove(b, f)) || this.previewable(f); return f.ghost }
+  /** The focused entry has a ghost to show (and race): a run that kept one; you, with your best's on this device. */
+  private previewable(e: O.BoardEntry | 'me'): boolean { return e === 'me' || e.player === this.me?.id ? this.host.hasLocalGhost() && this.cur().id === this.host.here().id : e.ghost }
   /** Where the preview ghost is on screen (CSS px; null: hidden). */
   previewTag(at: [number, number] | null, label = ''): void {
     if (!at && this.els.tag.style.display !== 'block' && this.els.ptag.style.display !== 'block') return
@@ -593,7 +639,7 @@ export class OnlineUI implements MenuBoard {
     const b = this.boardOf(c.id, sub)
     this.bd.tab = this.mine(b) ? 'near' : 'top'
     this.nearWhenReady = !b
-    if (sub === 'trial') { const g = this.chosen(c.id); this.bd.foc = g === 'me' ? this.me?.id ?? '' : g?.player ?? '' }
+    if (sub === 'trial') { const g = this.chosen(c.id); this.bd.foc = g && g !== 'me' ? g.player : '' }
     this.layout()
     this.render()
   }
@@ -604,7 +650,9 @@ export class OnlineUI implements MenuBoard {
     const tk = this.menu.el, cs = getComputedStyle(tk), title = getComputedStyle(document.getElementById('title')!)
     const m = parseFloat(cs.getPropertyValue('--m')) || 48, hl = parseFloat(title.getPropertyValue('--khl')) || 900
     const narrow = tk.classList.contains('narrow'), bTop = 160, bBot = hl - 16, bLW = narrow ? 372 : 404
-    const bFB = this.bd.tab === 'yours' ? bBot - 16 - 236 : bTop + (narrow ? 262 : 300)
+    // (The card as tall as its fullest content — name, time, gaps, SHIP, SET, NEXT UP, RACE — the preview above it taller:
+    //  a fixed 300 px preview left ~200 px of nothing under SET.)
+    const bFB = this.bd.tab === 'yours' ? bBot - 16 - 236 : bBot - 16 - 336
     for (const [k, v] of Object.entries({ bTop, bBot, bLW, bFB, m })) tk.style.setProperty('--' + k, `${v}px`)
     // (The rows the table holds: 13 at 1600 × 900; at 1280 × 720 the 13th hung half under the keys line — there, rows a
     //  little shorter and as many as fit. Header 92, tabs 48, keys 46, column heads 32.)
@@ -665,10 +713,13 @@ export class OnlineUI implements MenuBoard {
     E.filt.style.visibility = this.bd.tab === 'yours' ? 'hidden' : ''
     let h = ''
     if (this.bd.tab === 'yours') h = this.yoursHtml(c, sub, mine, b)
-    else if (!b) h = `<div class="bempty">${this.failed(c.id, sub, wk) ? 'The board is out of reach right now. It comes back by itself when the connection does.' : 'Loading the board…'}</div>`
-    else if (!rows.length) h = `<div class="bempty">${this.bd.week ? 'No times set here this week yet.' : 'No times here yet. Race it and yours is the record.'}</div>`
+    // (Offline, loading, nobody on it: one block in the middle of the list — a title, a line, and 'your times post' only
+    //  when some are waiting to.)
+    else if (!b) { const n = O.pending(); h = this.failed(c.id, sub, wk) ? blockH('Board offline', 'It comes back by itself when the connection does.', n ? `Your ${n === 1 ? 'saved time posts' : `${n} saved times post`} when you're back.` : '') : blockH('Loading the board…', '') }
+    else if (!rows.length) h = this.bd.week ? blockH('No times this week', 'W shows all time.') : blockH('No times yet', 'Race it and yours is the record.')
     else {
-      if (!rows.some((e) => e.player === this.bd.foc)) this.bd.foc = (this.bd.tab === 'near' && mine ? mine.player : rows[0].player)
+      // (NEAR YOU opens on the runner just above you — the next one to race — so the card and the preview aren't you.)
+      if (!rows.some((e) => e.player === this.bd.foc)) { const k = mine ? rows.findIndex((e) => e.player === mine.player) : -1; this.bd.foc = (this.bd.tab === 'near' && k >= 0 ? rows[Math.max(0, k - 1)] : rows[0]).player }
       const [gold, silver, bronze] = this.host.medalTimes(c.id)
       h = '<div class="bcols"><span>#</span><span>Runner</span><span>Ship</span><span>Time</span><span>Vs you</span><span>Set</span></div>'
       let prev = 0
@@ -680,19 +731,27 @@ export class OnlineUI implements MenuBoard {
         // (WR only on the record itself — THIS WEEK's first may not hold it; and YOU beside it when it's yours.)
         const fl = (e.rank === 1 && (!wk || this.isRecord(c.id, sub, e)) ? '<span class="ob-flag wr">WR</span>' : '') + (isMe ? '<span class="ob-flag you">You</span>' : '')
         const tail = foc && tt && !isMe ? (e.ghost ? `<span class="gbtn">${K('G')}Race</span>` : '<span class="ng">No ghost</span>') : `<span class="dt">${day(e.at)}</span>`
-        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}" data-p="${esc(e.player)}"><span class="rk">${tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
+        // (A time equal to its neighbour's: the same place, marked '=' — the server orders a tie by who set it first.)
+        const ti = rows.indexOf(e), tieUp = ti > 0 && rows[ti - 1].timeMs === e.timeMs && rows[ti - 1].rank === e.rank - 1, tieDn = ti < rows.length - 1 && rows[ti + 1].timeMs === e.timeMs && rows[ti + 1].rank === e.rank + 1
+        let tr = e.rank; for (let j = ti; j > 0 && rows[j - 1].timeMs === e.timeMs && rows[j - 1].rank === rows[j].rank - 1; j--) tr = rows[j - 1].rank
+        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}" data-p="${esc(e.player)}"><span class="rk">${tieUp || tieDn ? `=${tn(tr)}` : tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
           `<span class="shp">${this.swatch(sp)}${esc(sp.model)}</span><span class="tm">${md ? this.host.medalSvg(md, 13) : ''}<em>${tn(this.host.fmt(t))}</em></span>` +
           `<span class="g1">${isMe || !mine ? '—' : tn(gapS((e.timeMs - mine.timeMs) / 1000))}</span>${tail}</button>`
       }
     }
     E.body.innerHTML = h
-    // (No runner to preview — an empty board: the frame is just the world, without its GHOST PREVIEW caption.)
-    E.frame.classList.toggle('noghost', !this.focused())
+    // (No runner to preview — an empty board: the frame is just the world, without its GHOST PREVIEW caption; a runner who
+    //  kept no ghost: the frame says so, no twin flying in it.)
+    const fe = this.focused(), pv = !!fe && this.previewable(fe)
+    E.frame.classList.toggle('noghost', !pv)
+    const nog = E.frame.querySelector<HTMLElement>('.nog')!, nt = fe && !pv ? (fe === 'me' || fe.player === this.me?.id ? 'No ghost of yours on this device' : 'No ghost kept for this run') : ''
+    if (nog.textContent !== nt) nog.textContent = nt
+    this.fitNames(E.body)
     this.renderCard(c, sub, mine, b)
     E.foot.innerHTML = this.bd.tab === 'yours'
       ? `${tt && c.id === this.host.here().id && this.host.hasLocalGhost() ? `<span>${K('G')}Race your best</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
       // (An empty board: no runner to step to, no ghost to race — Enter races the course.)
-      : `${rows.length ? `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt && rows.length ? `<span>${K('G')}Race the ghost</span>` : b && !rows.length && !this.bd.week ? `<span>${K('Enter')}Race</span>` : ''}<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
+      : `${rows.length ? `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt && rows.length && this.canRace() ? `<span>${K('G')}Race the ghost</span>` : b && !rows.length && !this.bd.week ? `<span>${K('Enter')}Race</span>` : !b && tt && this.cachedNext(c.id) ? `<span>${K('G')}Race the kept ghost</span>` : ''}<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
   }
   /** This entry is the course's all-time record (the all-time board as last fetched). */
   private isRecord(course: string, sub: Sub, e: O.BoardEntry): boolean { const t = this.boards.get(this.bkey(course, sub, false))?.b?.top[0]; return !!t && t.runId === e.runId }
@@ -709,18 +768,20 @@ export class OnlineUI implements MenuBoard {
       const nx = mine ? this.entries(b).filter((e) => e.rank < mine.rank && e.ghost).pop() : null
       box.innerHTML = `<div class="ob-ylab"><span>You on this course</span><span>${SUB_NAME[sub]}</span></div>` +
         `<div class="ob-ystat"><div><small>Ghosts beaten</small><b><em>${tn(st.beaten)}</em></b></div><div><small>Time flown</small><b><em>${tn(Math.round(st.flown / 60))}</em><small>min</small></b></div></div>` +
-        `<div class="gc-row" style="border-bottom:0"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${nm(nx.display)}</span><em>#${nx.rank} · ${tn(((mine!.timeMs - nx.timeMs) / 1000).toFixed(3))} s faster</em>` : `<em>${mine ? (mine.rank === 1 ? 'Nobody: you hold the record' : 'Nobody ahead with a ghost') : b ? 'Race to post a time' : '—'}</em>`}</span></div>` +
+        `<div class="gc-row" style="border-bottom:0"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${nm(nx.display)}</span><em><span class="gk">#${nx.rank}</span> · ${secs((mine!.timeMs - nx.timeMs) / 1000)} faster</em>` : `<em>${mine ? (mine.rank === 1 ? 'Nobody: you hold the record' : 'Nobody ahead with a ghost') : b ? 'No time yet' : '—'}</em>`}</span></div>` +
         (tt && here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : '')
       return
     }
     const f = this.focused()
     if (!f || f === 'me') {
-      // (An empty board said 'Pick a runner on the board.' — there was none to pick.)
-      const empty = !!b && !this.list().rows.length
-      box.innerHTML = !b ? `<div class="gc-gaps">${this.failed(c.id, sub, this.bd.week) ? 'The board is out of reach right now.' : 'Loading the board…'}</div>`
-        : empty ? `<div class="gc-gaps" style="margin-top:4px">${this.bd.week ? 'Nothing this week. W shows all time.' : 'No ghost to chase yet. The first time set here becomes the one others race.'}</div>` +
-          (this.bd.week ? '' : `<button class="gc-go" data-go="race"><span>Race ${esc(c.name)}</span>${K('Enter')}</button>`)
-        : '<div class="gc-gaps">Pick a runner on the board.</div>'
+      // (No board to read — offline, loading — or nobody on it: what this device holds instead of the list's sentence again —
+      //  your best here and the ghost kept for offline, and the race to run.)
+      const empty = !!b && !this.list().rows.length, lb = this.host.localBest(c.id), cg = tt ? this.cachedNext(c.id) : null
+      const best = `<div class="gc-row"><span>Your best</span><span class="v"><em>${lb !== null ? `${tn(this.host.fmt(lb))} · on this device` : 'No time yet'}</em></span></div>`
+      const kept = tt && !b ? `<div class="gc-row"><span>Ghost</span><span class="v">${cg ? `<span class="gt2">${nm(cg.name)}</span><em><span class="gk">#${cg.rank}</span> · ${tn(this.host.fmt(cg.timeMs / 1000))}</em>` : '<em>None kept on this device</em>'}</span></div>` : ''
+      const head = !b ? (this.failed(c.id, sub, this.bd.week) ? 'On this device' : 'Loading the board…') : 'You on this course'
+      const go = this.bd.week && b ? '' : tt && !b && cg && here ? `<button class="gc-go" data-go="cached"><span>Race ${nm(cg.name)}</span>${K('G')}</button>` : `<button class="gc-go" data-go="race"><span>Race ${esc(c.name)}</span>${K('Enter')}</button>`
+      box.innerHTML = (!b || empty) ? `<div class="gc-head">${head}</div><div class="gc-rows">${best}${kept}</div>${go}` : '<div class="gc-gaps">Pick a runner on the board.</div>'
       return
     }
     const isMe = !!mine && f.player === mine.player, t = f.timeMs / 1000, rec = b?.top[0]
@@ -729,19 +790,34 @@ export class OnlineUI implements MenuBoard {
     // (THIS WEEK's first is the week's best, not the record; and with you holding it, '+x on the record' only said the
     //  'x s slower than you' before it again.)
     const wk = this.bd.week, R1 = wk ? "This week's best" : 'The record', r1 = wk ? "this week's best" : 'the record'
-    const vsYou = !mine ? '' : f.timeMs === mine.timeMs ? '<b>Tied</b> with you' : `<b>${tn(Math.abs(t - mine.timeMs / 1000).toFixed(3))} s ${f.timeMs < mine.timeMs ? 'faster' : 'slower'}</b> than you`
-    const gaps = !mine ? (f.rank === 1 ? `${R1} · no time of yours here yet` : `<b>+${tn(onRec.toFixed(3))}</b> on ${r1} · no time of yours yet`)
-      : isMe ? (f.rank === 1 ? `Your best · ${r1}` : `Your best · <b>+${tn(onRec.toFixed(3))}</b> on ${r1}`)
+    const vsYou = !mine ? '' : f.timeMs === mine.timeMs ? '<b>Tied</b> with you' : `<b>${secs(Math.abs(t - mine.timeMs / 1000))} ${f.timeMs < mine.timeMs ? 'faster' : 'slower'}</b> than you`
+    const gaps = !mine ? (f.rank === 1 ? `${R1} · no time of yours here yet` : `<b>+${secs(onRec)}</b> on ${r1} · no time of yours yet`)
+      : isMe ? (f.rank === 1 ? `Your best · ${r1}` : `Your best · <b>+${secs(onRec)}</b> on ${r1}`)
       : f.rank === 1 ? `${R1} · ${vsYou}`
       : mine.rank === 1 ? vsYou
-      : `${vsYou} · <b>+${tn(onRec.toFixed(3))}</b> on ${r1}`
+      : `${vsYou} · <b>+${secs(onRec)}</b> on ${r1}`
     const sp = O.parseShip(f.ship)
-    const go = tt && !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '<div class="gc-note">No ghost kept for this run</div>')
-      : tt && isMe && here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : !tt ? '<div class="gc-note">Ghosts race in Time trial</div>' : ''
-    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : ''}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">#${f.rank} of ${b?.total ?? 0}</span></div>` +
+    // (You focused: the next ghost up from you and RACE it — not ~200 px of nothing under SET; a runner without a ghost: the
+    //  note right under its rows, not pinned to the card's foot.)
+    const nx = isMe && tt ? this.nextAbove(b, f) : null
+    const next = isMe && tt ? `<div class="gc-row"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${nm(nx.display)}</span><em><span class="gk">#${nx.rank}</span> · ${secs((f.timeMs - nx.timeMs) / 1000)} faster</em>` : `<em>${f.rank === 1 ? 'Nobody: you hold the record' : 'Nobody ahead with a ghost'}</em>`}</span></div>` : ''
+    const go = !tt ? '<div class="gc-note">Ghosts race in TIME TRIAL</div>'
+      : !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '<div class="gc-note">No ghost kept for this run</div>')
+      : nx ? `<button class="gc-go" data-go="${esc(nx.player)}"><span>Race ${nm(nx.display)}</span>${K('G')}</button>`
+      : here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : ''
+    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : ''}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe ? `#${f.rank}` : `<span class="gk">#${f.rank}</span>`} of ${b?.total ?? 0}</span></div>` +
       `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gaps}</div>` +
       `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em></span></div>` +
-      `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div></div>` + go
+      `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div>${next}</div>` + go
+    this.fitNames(box)
+  }
+  /** The runner just ahead of an entry with a ghost (the next one to race), from the board as known. */
+  private nextAbove(b: O.Board | null, e: O.BoardEntry): O.BoardEntry | null { return this.entries(b).filter((x) => x.rank < e.rank && x.ghost && x.player !== e.player).pop() ?? null }
+  /** One rule for a name too long for its place: smaller first, down to a floor, then the ellipsis. */
+  private fitNames(root: HTMLElement): void {
+    for (const [sel, max, min] of [['.gc-name b', 20, 15], ['.gc-go > span:first-child', 18, 14], ['.gt2', 14, 12], ['.brow2 .nm b', 15, 12]] as [string, number, number][]) {
+      for (const el of root.querySelectorAll<HTMLElement>(sel)) { el.style.fontSize = ''; let fs = max; while (el.scrollWidth > el.clientWidth && fs > min) { fs -= 0.5; el.style.fontSize = fs + 'px' } }
+    }
   }
   private yoursHtml(c: HostCourse, sub: Sub, mine: O.BoardEntry | null, b: O.Board | null): string {
     const h = this.histOf()
@@ -776,7 +852,7 @@ export class OnlineUI implements MenuBoard {
         (day(t1) !== day(t0) ? T(X(t1), 139, day(t1).toUpperCase(), 'rgba(244,239,232,.5)', 'end') : '') +
         // (The first run's label above its line: on it, a long first stretch ran straight through the words.)
         (pbs.length > 1 ? T(X(pbs[0][0]) + 10, Y(pbs[0][1]) - 7, `${this.host.fmt(pbs[0][1] / 1000)} · first run`, 'rgba(244,239,232,.6)', 'start', 500) : '') + '</svg>'
-    } else chart = `<div class="bempty" style="padding:24px 0 8px">${this.me ? (h ? 'No runs of yours here yet.' : this.hist.err ? 'Your runs show here when the board is back online.' : 'Loading your runs…') : 'Race a course to start your history.'}</div>`
+    } else chart = `<div class="bempty" style="padding:24px 0 8px">${this.me ? (h ? 'No time yet. Race it to start your history here.' : this.hist.err ? 'Your runs show here when the board is back online.' : 'Loading your runs…') : 'No time yet. Race it to start your history here.'}</div>`
     const bestT = runs.length ? Math.min(...runs.map((r) => r.timeMs)) : 0
     const latest = [...runs].reverse().slice(0, 6)
     let bestThen = Infinity
@@ -787,9 +863,9 @@ export class OnlineUI implements MenuBoard {
     const got = ACH.filter(([k]) => ach[`${c.id}.${k}`]).length
     const need = (k: string) => k === 'bronze' ? `Beat ${this.host.fmt(bronze)}` : k === 'silver' ? `Beat ${this.host.fmt(silver)}` : k === 'gold' ? `Beat ${this.host.fmt(gold)}` : k === 'ghost' ? 'Beat a ghost' : k === 'top10' ? 'Top tenth of the board' : 'Finish once'
     const first = runs.length ? runs[0].created : 0
-    return `<div class="yrs2"><div class="ob-ylab"><span>Best over time</span><span>${runs.length ? `${tn(runs.length)} run${runs.length === 1 ? '' : 's'} since ${day(first)}${runs.length > 1 ? ` · −${tn(((runs[0].timeMs - bestT) / 1000).toFixed(3))} s` : ''}` : ''}</span></div>${chart}` +
+    return `<div class="yrs2"><div class="ob-ylab"><span>Best over time${runs.length > 1 ? '<span class="lg"><i></i>Other runs</span>' : ''}</span><span>${runs.length ? `${tn(runs.length)} run${runs.length === 1 ? '' : 's'} since ${day(first)}${runs.length > 1 ? ` · −${secs((runs[0].timeMs - bestT) / 1000)}` : ''}` : ''}</span></div>${chart}` +
       `<div class="ycols"><div><div class="ob-ylab" style="margin-bottom:6px"><span>Your runs</span><span>latest first</span></div>` +
-      (latest.length ? `<div class="hcap"><span>Date</span><span>Time</span><span>Vs best</span><span></span></div>` : `<div class="hrow"><span class="dd" style="grid-column:1/-1">${!h && this.me ? '—' : 'None yet'}</span></div>`) +
+      (latest.length ? `<div class="hcap"><span>Date</span><span>Time</span><span>Vs best</span><span></span></div>` : `<div class="hrow"><span class="dd" style="grid-column:1/-1">${!h && this.me ? '—' : 'No time yet'}</span></div>`) +
       latest.map((r) => `<div class="hrow"><span class="dd">${day(r.created)}</span><span class="t">${tn(this.host.fmt(r.timeMs / 1000))}</span><span class="dd">${r.timeMs === bestT ? '—' : '+' + tn(((r.timeMs - bestT) / 1000).toFixed(3))}</span>` +
         `<span class="f">${r.timeMs === bestT ? '<span class="ob-flag you">Best</span>' : thenBest.has(r.id) ? '<span class="ob-flag">Best then</span>' : ''}</span></div>`).join('') +
       `</div><div><div class="ob-ylab" style="margin-bottom:6px"><span>Achievements here</span><span>${tn(got)} of ${tn(ACH.length)}</span></div>` +
@@ -835,18 +911,20 @@ export class OnlineUI implements MenuBoard {
   private go(enter: boolean, who?: string): void {
     const c = this.cur(), tt = this.bd.sub === 'trial'
     if (!tt) { if (enter || who === 'race') { this.menu.toggleBoard(false); this.host.raceOn(c.i, this.bd.sub) } return }
-    // (An empty board's Enter — or its card's RACE — did nothing: it races the course, no ghost to chase yet.)
-    const { b: lb, rows: lr } = this.list()
-    if ((enter || who === 'race') && lb && !lr.length && !this.bd.week) { this.setPick(c.id, null); this.menu.toggleBoard(false); this.host.raceOn(c.i, 'trial'); return }
-    const { mine } = this.list()
+    const { b: lb, rows: lr, mine } = this.list()
+    const race = (g: GhostInfo | 'me' | null) => { this.setPick(c.id, g); this.menu.toggleBoard(false); this.host.raceOn(c.i, 'trial') }
+    // (An empty board's Enter — or its card's RACE — did nothing: it races the course, no ghost to chase yet. Offline, the
+    //  ghost kept on this device, or the course.)
+    if (!lb && (enter || who === 'race' || who === 'cached' || !who)) { const cg = this.cachedNext(c.id); if (who === 'race' || (!cg && enter)) race(null); else if (cg && c.id === this.host.here().id) race(cg); return }
+    if ((enter || who === 'race') && !lr.length && !this.bd.week) { race(null); return }
     let g: GhostInfo | 'me' | null = null
-    const f = who === 'me' || this.bd.tab === 'yours' ? 'me' : who ? this.list().rows.find((e) => e.player === who) ?? null : this.focused()
-    if (f === 'me' || (f && mine && f.player === mine.player)) g = this.host.hasLocalGhost() && c.id === this.host.here().id ? 'me' : null
-    else if (f && f.ghost) g = this.info(f, c.id, 'trial')
-    if (!g) return
-    this.setPick(c.id, g)
-    this.menu.toggleBoard(false)
-    this.host.raceOn(c.i, 'trial')
+    const f = who === 'me' || this.bd.tab === 'yours' ? 'me' : who ? this.entries(lb).find((e) => e.player === who) ?? null : this.focused()
+    // (You focused: G races the next ghost up from you — your best only when nobody ahead kept one.)
+    if (f === 'me' || (f && mine && f.player === mine.player)) {
+      const nx = f !== 'me' && who !== 'me' ? this.nextAbove(lb, f) : null
+      g = nx ? this.info(nx, c.id, 'trial') : this.host.hasLocalGhost() && c.id === this.host.here().id ? 'me' : null
+    } else if (f && f.ghost) g = this.info(f, c.id, 'trial')
+    if (g) race(g)
   }
   private wire(): void {
     const E = this.els
@@ -893,9 +971,9 @@ export class OnlineUI implements MenuBoard {
   /** startRace (not a replay): a run token for the board, the player made first if this browser has none. */
   raceStart(id: number, course: string, sub: Sub, ship: string, ghost: { info: GhostInfo; baked: Baked } | null): void {
     const prev = this.mine(this.boards.get(this.bkey(course, sub, false))?.b ?? null)
-    const run = { id, course, sub, ticket: null as Promise<O.RunTicket | null> | null, ghost: sub === 'trial' ? ghost?.info ?? null : null, gates: sub === 'trial' ? ghost?.baked.gates ?? null : null, ghostTime: ghost?.baked.time ?? null, prevRank: prev?.rank ?? null, created: false }
+    const run = { id, course, sub, ticket: null as Promise<O.RunTicket | null> | null, ghost: sub === 'trial' ? ghost?.info ?? null : null, gates: sub === 'trial' ? ghost?.baked.gates ?? null : null, ghostTime: ghost?.baked.time ?? null, prevRank: prev?.rank ?? null, prevMs: prev?.timeMs ?? null, created: false }
     this.run = run
-    this.splitShown = -1
+    this.splitShown = -1; this.splitFit = false
     this.split.classList.remove('on')
     this.edge.classList.remove('on')
     run.ticket = (async () => {
@@ -921,7 +999,7 @@ export class OnlineUI implements MenuBoard {
       if (!ticket) return { refused: O.lastError()?.code ?? 'offline' }
       return O.submitRun(ticket, timeMs, { ...info, steps: tape }, { rivals: info.rivals, assist: info.assist, engine: info.engine, v: 'web', course, sub })
     })()
-    const last = { id, course, sub, timeMs, ghost: run.ghost, outcome, done: null as O.Submitted | null, created: run.created, prevRank: run.prevRank, md: info.md }
+    const last = { id, course, sub, timeMs, ghost: run.ghost, outcome, done: null as O.Submitted | null, created: run.created, prevRank: run.prevRank, prevMs: run.prevMs, md: info.md }
     this.last = last
     // the local record: time flown, ghosts beaten, unlocks
     const stats = store.get<Record<string, { beaten: number; flown: number }>>(K_STATS, {}), sk = `${course}|${sub}`
@@ -1004,6 +1082,8 @@ export class OnlineUI implements MenuBoard {
     a.textContent = finished ? 'Finish' : `Gate ${passed - 1}`
     b.textContent = `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(2)}`
     c.textContent = bare(run.ghost.name); c.classList.toggle('long', c.textContent.length > 12)
+    // (One rule for long names: smaller first, to a floor, then the ellipsis — measured once a race.)
+    if (!this.splitFit) { this.splitFit = true; c.style.fontSize = ''; let fs = 12; while (c.scrollWidth > c.clientWidth && fs > 9.5) { fs -= 0.5; c.style.fontSize = fs + 'px' } }
   }
   /** The ghost off-screen: an arrow at the screen's edge toward it (CSS px), with its name; null: hidden. */
   edgeArrow(at: { x: number; y: number; angle: number } | null): void {
@@ -1037,15 +1117,17 @@ export class OnlineUI implements MenuBoard {
   }
   /** The rename editor: ‹ WORD › -NN and the dice (in TIME TRIAL's ladder row; elsewhere in the line itself). */
   private nameEditor(rn: { w: number; n: number }): string {
-    return `<span class="ned"><button data-rn="-1">${ARRL}</button><span class="w">${esc(O.NAME_WORDS[rn.w])}</span><button data-rn="1">${ARRR}</button><span class="nn">-${rn.n}</span><button class="dice" data-rn="d">${DICE}</button></span>`
+    // (The arrows round the whole name, its number dim inside: '‹ UMBRA › -40' read as if › led to the number.)
+    return `<span class="ned"><button data-rn="-1">${ARRL}</button><span class="w">${esc(O.NAME_WORDS[rn.w])}<i class="nn">-${rn.n}</i></span><button data-rn="1">${ARRR}</button><button class="dice" data-rn="d">${DICE}</button></span>`
   }
   private clearResults(): void {
     const over = document.getElementById('over')
     if (!over) return
-    over.classList.remove('oghost', 'ornm')
+    over.classList.remove('oghost', 'ornm', 'oon')
     const go = over.querySelector<HTMLElement>('.go')
     if (go) { delete go.dataset.og; delete go.dataset.orig }
     document.getElementById('ogline')?.remove()
+    document.getElementById('ogline2')?.remove()
     document.getElementById('ores')?.remove()
     document.getElementById('b-ghost')?.remove()
     const btns = over.querySelector('.btns')
@@ -1059,28 +1141,31 @@ export class OnlineUI implements MenuBoard {
   private resultsRefresh(): void {
     const R = this.res, L = this.last, over = document.getElementById('over')
     if (!R || !L || !over || over.classList.contains('hide') || L.id !== R.ctx.id) return
-    // (Renaming: SAVE INPUTS out of the way — the rename keys' longer line reached its corner at 1280 × 720.)
+    // (Renaming: SAVE INPUTS out of the way — the rename keys' longer line reached its corner at 1280 × 720. And one card
+    //  width in every online variant — 836, as the design — not 708 to 850 with its content.)
     over.classList.toggle('ornm', !!R.renaming)
+    over.classList.add('oon')
     const tt = L.sub === 'trial', o = L.done
     const stats = document.getElementById('over-stats')!
     let line = document.getElementById('ogline')
     if (!line) { line = document.createElement('div'); line.id = 'ogline'; line.className = 'ogline'; stats.after(line) }
-    const b = this.boards.get(this.bkey(L.course, L.sub, false))?.b ?? null
+    let line2 = document.getElementById('ogline2')
+    if (!line2) { line2 = document.createElement('div'); line2.id = 'ogline2'; line2.className = 'ogline'; line.after(line2) }
+    // (The board refetched after posting can be lost to a slow server — the ladder vanished with it: the board as last seen
+    //  meanwhile, and a few more tries.)
+    let b = this.boards.get(this.bkey(L.course, L.sub, false))?.b ?? null
+    if (b) R.lastB = b
+    else if (R.lastB) {
+      b = R.lastB
+      if ((R.refetch ?? 0) < 3 && !this.boards.get(this.bkey(L.course, L.sub, false))?.busy) { R.refetch = (R.refetch ?? 0) + 1; window.setTimeout(() => { if (this.res === R) void this.fetchBoard(L.course, L.sub, false).then(() => this.resultsRefresh()) }, 2500) }
+    }
     const posted = o && 'result' in o ? o.result : null
     const ghost = L.ghost, beat = !!ghost && L.timeMs < ghost.timeMs
-    // (GRAND PRIX / DUEL: which board — 'NOW #1 OF 1' under '5TH PLACE' read as a second, contradicting place.)
-    const by = ghost ? `<span class="gn">${nm(ghost.name)}</span>&nbsp;by ${tn((Math.abs(ghost.timeMs - L.timeMs) / 1000).toFixed(3))} s · ` : tt ? '' : `${SUB_NAME[L.sub]} board · `
-    // the line
+    // (GRAND PRIX / DUEL: which board — 'NOW #1 OF 1' under '10TH PLACE' read as a second, contradicting place.)
+    const by = ghost ? `<span class="gn">${nm(ghost.name)}</span>&nbsp;by ${secs(Math.abs(ghost.timeMs - L.timeMs) / 1000)} · ` : tt ? '' : `${BOARD_NAME[L.sub]} · `
+    // line 1: this run against the board
     let h: string
-    const firstTime = !!posted && !store.get(K_NAMED, false)
     if (!o) h = `${by}Posting…`
-    // (GRAND PRIX / DUEL have no ladder to hold the editor: N opened it out of sight, the keys taken by nothing seen. There
-    //  it sits in the line.)
-    else if (posted && R.renaming && !tt) h = `Your name on the board&nbsp;${this.nameEditor(R.renaming)}`
-    else if (posted && (firstTime || R.renaming)) {
-      if (!R.renaming) { store.set(K_NAMED, true); R.firstName = O.storedPlayer()?.display ?? '' }
-      h = `On the board as&nbsp;<b>${nm(R.firstName || O.storedPlayer()?.display || '')}</b>&nbsp;· ${R.note ? `<span class="er">${R.note}</span>` : `#${posted.rank} of ${posted.total}`} · <span class="lk">${KK('N')}Rename</span>`
-    } else if (R.firstName && posted) h = `On the board as&nbsp;<b>${nm(O.storedPlayer()?.display || R.firstName)}</b>&nbsp;· ${R.note ? `<span class="er">${R.note}</span>` : `#${posted.rank} of ${posted.total}`} · <span class="lk">${KK('N')}Rename</span>`
     else if (posted) {
       // (Ranks in plain figures: in the fixed digit cells #1 read '# 1'.)
       const up = posted.improved && L.prevRank && L.prevRank > posted.rank ? `, up ${L.prevRank - posted.rank}` : posted.total === 1 ? ', the only one on it' : ''
@@ -1094,12 +1179,30 @@ export class OnlineUI implements MenuBoard {
     else if ('refused' in o) h = `${by}Not posted · ${esc(o.refused === 'time_too_fast' ? 'faster than the course allows' : o.refused === 'banned' ? 'this player is banned' : o.refused === 'rate_limited' ? 'too many runs, try again soon' : o.refused === 'time_implausible' ? 'its clock ran ahead of real time' : o.refused.replace(/_/g, ' '))}`
     else h = ''
     if (line.innerHTML !== h) line.innerHTML = h
+    // line 2, under it (it replaced line 1 — the ghost and your place gone on a first finish): your name on the board
+    if (posted && !store.get(K_NAMED, false) && !R.renaming) { store.set(K_NAMED, true); R.firstName = O.storedPlayer()?.display ?? '' }
+    // (GRAND PRIX / DUEL have no ladder to hold the editor: N opened it out of sight. There it sits in this line.)
+    const h2 = posted && R.renaming && !tt ? `Your name on the board&nbsp;${this.nameEditor(R.renaming)}`
+      : posted && R.firstName ? `On the board as&nbsp;<b>${nm(O.storedPlayer()?.display || R.firstName)}</b>${R.note ? `&nbsp;· <span class="er">${R.note}</span>` : ''}&nbsp;· <span class="lk">${KK('N')}Rename</span>` : ''
+    if (line2.innerHTML !== h2) line2.innerHTML = h2
+    line2.style.display = h2 ? '' : 'none'
+    const go = over.querySelector<HTMLElement>('.go')
     if (!tt) {
-      // (Renaming: its keys in the hint line. A 'B Board' there too ran into SAVE INPUTS at 1280 × 720 — B still works.)
-      const go = over.querySelector<HTMLElement>('.go')
+      // (Key chips on the buttons, as TIME TRIAL's card: R on RACE AGAIN — so not a second time in the line under them — and
+      //  M on MENU; B Board in the line instead.)
+      const ba = document.getElementById('b-again'), bm = document.getElementById('b-menu')
+      if (ba && !ba.hidden && !ba.querySelector('.kk')) ba.innerHTML = `${KK('R')}Race again`
+      if (bm && !bm.querySelector('.kk')) bm.innerHTML = `${KK('M')}Menu`
       if (go) {
-        if (R.renaming) { go.dataset.orig ??= go.innerHTML; const rh = `<span class="kc">←→</span>WORD <span class="kc">D</span>NEW NAME <span class="kc">ENTER</span>KEEP <span class="kc">ESC</span>CANCEL`; if (go.innerHTML !== rh) go.innerHTML = rh }
-        else if (go.dataset.orig !== undefined) { go.innerHTML = go.dataset.orig; delete go.dataset.orig }
+        if (R.renaming) { go.dataset.orig ??= go.innerHTML; if (go.innerHTML !== RENAME_KEYS) go.innerHTML = RENAME_KEYS }
+        else {
+          if (go.dataset.orig !== undefined) { go.innerHTML = go.dataset.orig; delete go.dataset.orig }
+          // (raw, as the game wrote it, or already as keycaps — screens.ts hints() turns it into those)
+          go.innerHTML = go.innerHTML.replace('<span class="kc">R</span>RACE AGAIN ', '').replace('<span class="kc">ESC</span>', go.innerHTML.includes('BOARD') ? '<span class="kc">ESC</span>' : '<span class="kc">B</span>BOARD <span class="kc">ESC</span>')
+          go.querySelector('.kp[data-k="R"]')?.remove()
+          const esc0 = go.querySelector('.kp[data-k="ESC"]')
+          if (esc0 && !go.querySelector('.kp[data-k="B"]')) esc0.insertAdjacentHTML('beforebegin', `<span class="kp" data-k="B" data-l="BOARD">${KK('B')}Board</span>`)
+        }
       }
       return
     }
@@ -1108,26 +1211,16 @@ export class OnlineUI implements MenuBoard {
     if (ghost) document.getElementById('over-h')!.textContent = beat ? 'GHOST BEATEN' : 'GHOST WINS'
     const me = this.mine(b)
     const all = this.entries(b)
-    let ladder: { rk: number | null; name: string; t: number; me?: boolean; ghost?: boolean }[] = []
-    if (posted && me) {
-      const k = all.findIndex((e) => e.player === me.player)
-      const near = all.slice(Math.max(0, k - 1), k + 2)
-      ladder = near.map((e) => ({ rk: e.rank, name: e.display, t: e.timeMs, me: e.player === me.player, ghost: !!ghost && e.player === ghost.player }))
-    } else if (b && !posted) {
-      // (Not posted: the board as last seen, you slotted in by this run's time, your place to come.)
-      const others = all.filter((e) => e.player !== this.me?.id)
-      const k = others.findIndex((e) => e.timeMs > L.timeMs), at = k < 0 ? others.length : k
-      const up = others[at - 1], dn = others[at]
-      ladder = [...(up ? [{ rk: up.rank, name: up.display, t: up.timeMs, ghost: !!ghost && up.player === ghost.player }] : []), { rk: null, name: O.storedPlayer()?.display || 'You', t: L.timeMs, me: true }, ...(dn ? [{ rk: dn.rank, name: dn.display, t: dn.timeMs, ghost: !!ghost && dn.player === ghost.player }] : [])]
-    }
+    // (NEW BEST beside you in the ladder when this run is one: posted, the server says; else, faster than your board time.)
+    const pb = posted ? posted.improved : L.prevMs === null || L.timeMs < L.prevMs
+    const ladder = this.ladderOf(all, L.timeMs, ghost)
     let tbl = document.getElementById('ores')
     if (!tbl) { tbl = document.createElement('table'); tbl.id = 'ores'; document.getElementById('res')!.after(tbl) }
-    const meT = ladder.find((x) => x.me)?.t ?? L.timeMs
-    const nameCell = (x: (typeof ladder)[number]) => {
-      if (x.me && R.renaming) return `${this.nameEditor(R.renaming)}<span class="oflag you">You</span>`
-      return x.me ? `${nm(x.name)}<span class="oflag you">You</span>` : x.ghost ? `<span class="gt">${nm(x.name)}</span><span class="oflag gh">Ghost</span>` : nm(x.name)
+    const nameCell = (x: LadderRow) => {
+      if (x.me) return `${R.renaming ? this.nameEditor(R.renaming) : nm(O.storedPlayer()?.display || 'You')}<span class="oflag you">You</span>${pb && !R.renaming ? '<span class="oflag nb">New best</span>' : ''}`
+      return x.ghost ? `<span class="gt">${nm(x.name)}</span><span class="oflag gh">Ghost</span>` : nm(x.name)
     }
-    const rows = ladder.map((x) => `<tr class="${x.me ? 'me' : ''}"><td class="rk">${x.rk === null ? '—' : tn(x.rk)}</td><td>${nameCell(x)}</td><td class="tm">${x.me ? tn(this.host.fmt(x.t / 1000)) : tn(gapS((x.t - meT) / 1000))}</td></tr>`).join('')
+    const rows = ladder.map((x) => `<tr class="${x.me ? 'me' : ''}"><td class="rk">${x.tie ? '=' : ''}${tn(x.rk)}</td><td>${nameCell(x)}</td><td class="tm">${x.me ? tn(this.host.fmt(x.t / 1000)) : tn(gapS((x.t - L.timeMs) / 1000))}</td></tr>`).join('')
     if (tbl.innerHTML !== rows) tbl.innerHTML = rows
     // (No board seen yet and nothing posted: no ladder — not an empty table's gap.)
     tbl.style.display = ladder.length ? '' : 'none'
@@ -1148,10 +1241,37 @@ export class OnlineUI implements MenuBoard {
     bn.classList.remove('big')
     if (!bn.querySelector('.kk')) bn.innerHTML = `${KK('C')}Next course`
     if (!bm.querySelector('.kk')) bm.innerHTML = `${KK('M')}Menu`
-    const go = over.querySelector('.go') as HTMLElement
-    const goH = R.renaming ? `<span class="kc">${'←→'}</span>WORD <span class="kc">D</span>NEW NAME <span class="kc">ENTER</span>KEEP <span class="kc">ESC</span>CANCEL`
-      : `<span class="kc">ENTER</span>${next ? `RACE ${esc(next.name)}` : this.host.hasLocalGhost() ? 'RACE YOUR BEST' : 'RACE AGAIN'} <span class="kc">R</span>RACE AGAIN <span class="kc">B</span>BOARD <span class="kc">ESC</span>KEEP FLYING`
+    if (!go) return
+    const goH = R.renaming ? RENAME_KEYS
+      : `<span class="kc">ENTER</span>${next ? `RACE ${esc(bare(next.name))}` : this.host.hasLocalGhost() ? 'RACE YOUR BEST' : 'RACE AGAIN'} <span class="kc">R</span>RACE AGAIN <span class="kc">B</span>BOARD <span class="kc">ESC</span>KEEP FLYING`
     if (go.dataset.og !== goH) { go.dataset.og = goH; go.innerHTML = goH }
+  }
+  /** The results' ladder: the board without your own entry, this run slotted in by its time at the place it would take, three
+   *  rows round it (you first or last at the ends) — so YOU shows this run's time, not your best's — and the ghost you raced
+   *  kept in view at the far end when it isn't next to you. A time equal to its neighbour's is marked '='. */
+  private ladderOf(all: O.BoardEntry[], timeMs: number, ghost: GhostInfo | null): LadderRow[] {
+    const myId = this.me?.id, mineE = all.find((e) => e.player === myId)
+    const others = all.filter((e) => e.player !== myId)
+    if (!others.length && !all.length) return []
+    // (others' places without your entry, then one down for those this run sits above)
+    const oRank = (e: O.BoardEntry) => e.rank - (mineE && e.rank > mineE.rank ? 1 : 0)
+    const k = others.findIndex((e) => e.timeMs > timeMs), at = k < 0 ? others.length : k
+    const myRank = at > 0 ? oRank(others[at - 1]) + 1 : 1
+    const row = (e: O.BoardEntry): LadderRow => { const r = oRank(e); return { rk: r >= myRank ? r + 1 : r, name: e.display, t: e.timeMs, player: e.player, ghost: !!ghost && e.player === ghost.player } }
+    const combined: LadderRow[] = [...others.slice(0, at).map(row), { rk: myRank, name: '', t: timeMs, player: myId ?? '', me: true }, ...others.slice(at).map(row)]
+    const mi = at, n = combined.length
+    const s0 = Math.max(0, Math.min(mi - 1, n - 3))
+    let rows = combined.slice(s0, s0 + 3)
+    if (ghost && !rows.some((x) => x.ghost)) {
+      const gi = combined.findIndex((x) => x.ghost)
+      if (gi >= 0 && gi < mi && mi >= 1) rows = [combined[gi], ...(mi - 1 !== gi ? [combined[mi - 1]] : []), combined[mi]].slice(-3)
+      // (the ghost you beat, further down: the runner above you kept — the next to race — then you, then the ghost)
+      else if (gi > mi) rows = mi >= 1 ? [combined[mi - 1], combined[mi], combined[gi]] : [combined[mi], ...(mi + 1 !== gi ? [combined[mi + 1]] : []), combined[gi]]
+    }
+    for (let i = 0; i < rows.length; i++) rows[i].tie = (i > 0 && rows[i - 1].t === rows[i].t && rows[i - 1].rk + 1 === rows[i].rk) || (i < rows.length - 1 && rows[i + 1].t === rows[i].t && rows[i].rk + 1 === rows[i + 1].rk)
+    // (tied places read as one: the later of a tie shows the first one's number)
+    for (let i = 1; i < rows.length; i++) if (rows[i].tie && rows[i - 1].tie && rows[i - 1].t === rows[i].t) rows[i].rk = rows[i - 1].rk
+    return rows
   }
   /** RACE <the next ghost> (Enter on the card): picked, then raced here. */
   private raceNext(): void {
@@ -1190,6 +1310,8 @@ export class OnlineUI implements MenuBoard {
       }
       return true
     }
+    // (GRAND PRIX / DUEL: N, B, and M — the MENU button's chip; the rest is the game's own.)
+    if (this.last?.sub !== 'trial' && code === 'KeyM') { this.host.toMenu(false); return true }
     if (this.last?.sub !== 'trial' && code !== 'KeyN' && code !== 'KeyB') return false
     if (code === 'KeyN' && R.firstName) {
       const cur = (O.storedPlayer()?.display ?? '').split('#')[0], m = /^(.*)-(\d{1,2})$/.exec(cur)
@@ -1214,6 +1336,10 @@ export class OnlineUI implements MenuBoard {
   }
 }
 
+/** The board's middle-of-the-list block: a title and a line or two (empty, offline, loading). */
+function blockH(t: string, a: string, b2 = ''): string { return `<div class="bblock"><b>${t}</b>${a ? `<span>${a}</span>` : ''}${b2 ? `<span class="pv">${b2}</span>` : ''}</div>` }
+/** A row of the results' ladder. */
+interface LadderRow { rk: number; name: string; t: number; player: string; me?: boolean; ghost?: boolean; tie?: boolean }
 /** What showResults tells the online layer about the card it just drew. */
 export interface ResultsCtx { id: number; replay: boolean }
 

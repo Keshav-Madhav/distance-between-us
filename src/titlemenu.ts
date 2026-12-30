@@ -499,6 +499,7 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .s-rival.ghost .k-rlab, #tk .s-rival.ghost .k-rval { cursor: pointer; }
 /* (Easier to spot: GHOST in the ghosts' own blue, so the slot reads as something new, not the rival-skill picker.) */
 #tk .s-rival.ghost .k-rlab { color: var(--gh); } #tk .s-rival.ghost .k-rlab .gdrop svg { stroke: var(--gh); }
+#tk .s-rival.ghost.noghost .k-arr { opacity: .28; pointer-events: none; }
 /* (YOUR PLACE in the slot's own label row, right-aligned: under the slot, the keyboard ring round GHOST cut through it — the user.) */
 /* (As wide as its words, its right edge on the slot's: a fixed 100 px box drew its hover frame through RIVAL SKILL and GHOST ▾.
     No time there: nothing — 'YOU NO TIME' ran into RIVAL SKILL, and YOUR BEST in the course slot already says it.) */
@@ -744,9 +745,11 @@ export class TitleMenu {
       const lab = `Ghost<span class="gdrop"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4"/></svg></span>`
       if (this.q('.k-rlab').innerHTML !== lab) this.q('.k-rlab').innerHTML = lab
       this.q('.k-rval').textContent = g ? g.name.replace(/#\d+$/, '') : 'No ghost' // (the #tag only tells twins apart: the board shows it)
-      const gs = this.q('.k-gsub'), sub = g ? g.sub : 'Race to post a time'
+      const gs = this.q('.k-gsub'), sub = g ? g.sub : 'No times yet'
       if (gs.innerHTML !== sub) gs.innerHTML = sub
       gs.classList.toggle('off', !g || !!g.off)
+      // (No ghost to step to: its ‹ › dimmed, as a slot that has nothing to change.)
+      this.q('.s-rival').classList.toggle('noghost', !g || !!g.off)
     } else {
       if (this.q('.k-rlab').textContent !== 'Rival skill') this.q('.k-rlab').textContent = 'Rival skill'
       this.q('.k-rval').textContent = trial ? '—' : this.S.rivals[v.rival] ?? ''
@@ -1093,8 +1096,9 @@ export class TitleMenu {
     if (!st.kb) {
       const b = this.rect(this.q('.k-start')); hx = b.x + b.w - hw; hy = b.y + b.h + 12
       // (Online, its 'B Board' makes the line longer than START: it reached left under the GHOST / RIVAL slot, and that slot's
-      //  hover frame ran through its TAB key — at 1280 × 720 well into it. It sits just below that frame instead.)
-      if (this.v.online && this.v.mode === 'race' && this.v.party === 'none') { const r = this.rect(this.q('.s-rival')); if (r.w && hx < r.x + r.w + 18) hy = Math.max(hy, r.y + r.h + 11) }
+      //  hover frame ran through its TAB key — at 1280 × 720 well into it. It sits just below that frame instead — in every
+      //  mode, so the line keeps one height from RACE to HUNT and FREE ROAM.)
+      if (this.v.online && this.v.party === 'none') hy = b.y + b.h + 23
     }
     else if (!R) { /* (a sheet: the hint is hidden) */ }
     else if (st.row === 'band' && st.band === 'utils') { hx = R.x + R.w - hw; hy = BAND_H - 1 } // hangs from the band, under the utilities
