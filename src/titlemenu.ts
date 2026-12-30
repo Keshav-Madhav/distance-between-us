@@ -496,14 +496,17 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .k-gsub.off { color: var(--faint); }
 #tk .s-rival.ghost .k-rscale, #tk .s-rival.ghost .k-rnote { display: none; } #tk .s-rival.ghost .k-gsub { display: block; }
 #tk .s-rival.ghost .k-rlab, #tk .s-rival.ghost .k-rval { cursor: pointer; }
-#tk .k-place { position: absolute; left: var(--xRival); top: calc(var(--botY) + 101px); width: 164px; height: 34px; display: none; flex-direction: column; justify-content: space-between; pointer-events: auto; transition: opacity .25s; }
+/* (Easier to spot: GHOST in the ghosts' own blue, so the slot reads as something new, not the rival-skill picker.) */
+#tk .s-rival.ghost .k-rlab { color: var(--gh); } #tk .s-rival.ghost .k-rlab .gdrop svg { stroke: var(--gh); }
+/* (YOUR PLACE in the slot's own label row, right-aligned: under the slot, the keyboard ring round GHOST cut through it — the user.) */
+#tk .k-place { position: absolute; left: calc(var(--xRival) + 64px); top: calc(var(--botY) + 16px); width: 100px; height: 18px; display: none; flex-direction: row; justify-content: flex-end; align-items: baseline; gap: 6px; pointer-events: auto; transition: opacity .25s; }
 #tk.online.m-race .k-place { display: flex; }
-#tk .k-place > span { font-size: 12px; font-weight: 600; letter-spacing: .09em; line-height: 14px; text-transform: uppercase; color: rgba(244,239,232,.58); white-space: nowrap; }
-#tk .k-place > b { display: flex; align-items: baseline; gap: 6px; height: 20px; font-size: 17px; font-weight: 600; color: var(--text); white-space: nowrap; }
-#tk .k-place > b small { font-size: 13px; font-weight: 500; color: var(--muted); }
-#tk .k-place > b.none { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+#tk .k-place > span { font-size: 12px; font-weight: 600; letter-spacing: .09em; line-height: 18px; text-transform: uppercase; color: rgba(244,239,232,.58); white-space: nowrap; }
+#tk .k-place > b { display: flex; align-items: baseline; gap: 4px; height: 18px; line-height: 18px; font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
+#tk .k-place > b small { display: none; }
+#tk .k-place > b.none { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 #tk .k-place > b svg { width: 6px; height: 10px; margin-left: 2px; stroke: var(--muted); fill: none; stroke-width: 1.6; align-self: center; }
-#tk .k-place::before { content: ""; position: absolute; left: -12px; right: -12px; top: -5px; bottom: -5px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.18); opacity: 0; transition: opacity .16s; }
+#tk .k-place::before { content: ""; position: absolute; left: -6px; right: -6px; top: -3px; bottom: -3px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.18); opacity: 0; transition: opacity .16s; }
 #tk:not(.kb) .k-place:hover::before { opacity: 1; }
 #tk.state-course .k-place, #tk.state-how .k-place, #tk.state-paint .k-place { opacity: .3; }
 #tk.state-board .k-bot, #tk.state-board .k-vr, #tk.state-board .k-shipbar, #tk.state-board .k-place, #tk.state-board .k-hint, #tk.state-board .k-ring { visibility: hidden; }
@@ -630,7 +633,7 @@ export class TitleMenu {
           </div>
           <div class="k-sub"><div class="k-rscale k-scale" aria-hidden="true">${S.rivals.map(() => '<i class="k-opt"></i>').join('')}</div><span class="k-rnote">Against your ghost</span><span class="k-gsub"></span></div>
         </div>
-        <button class="k-place" data-board="1" aria-label="The board"><span>Your place</span><b class="none">No time yet</b></button>
+        <button class="k-place" data-board="1" aria-label="Your place on the board"><span>You</span><b class="none">No time</b></button>
         <div class="k-stop s-keys"><div class="k-lab">Controls</div><div class="k-ctl"></div></div>
         <div class="k-stop s-start" data-stop="start"><button class="k-start" data-go="1"><span class="lbl"><span class="big">Start race</span><span class="sm"></span></span><span class="k-key">Enter</span></button></div>
       </footer>
@@ -748,7 +751,7 @@ export class TitleMenu {
     // YOUR PLACE (online): on this course and format's board
     if (v.online) {
       const pl = v.online.place, b = this.q('.k-place > b')
-      const h = pl ? `#${tn(pl.rank)} <small>of ${tn(pl.total)}</small><svg viewBox="0 0 6 10"><path d="M1 1l4 4-4 4"/></svg>` : 'No time yet'
+      const h = pl ? `#${tn(pl.rank)} <small>of ${tn(pl.total)}</small><svg viewBox="0 0 6 10"><path d="M1 1l4 4-4 4"/></svg>` : 'No time'
       if (b.innerHTML !== h) b.innerHTML = h
       b.classList.toggle('none', !pl)
     }
