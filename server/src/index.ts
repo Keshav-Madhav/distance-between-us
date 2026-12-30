@@ -50,6 +50,11 @@ const MAX_FINISH_BODY = Math.ceil(MAX_REPLAY / 3) * 4 + 4096
 const MAX_BODY = 4096
 /** Boards: entries a request may ask for, and how many the in-isolate memo keeps per board. */
 const BOARD_MAX = 20
+/** Boards: entries either side of the `around` player (span), at most. */
+const SPAN_MAX = 10
+/** A `since` board (bests set since a moment, e.g. this week) reaches back at most this far (ms), floored to a minute
+ *  (so the memo, the edge cache and the browser share one key for a minute's requests). */
+const SINCE_MAX = 31 * 86_400_000
 /** In-isolate memos hold at most this many boards / around-views before starting over. */
 const MEMO_MAX = 500
 /** Replays kept per course + format besides every personal best. */
@@ -483,6 +488,8 @@ const boardTtl = (env: Bindings) => Math.max(0, Math.floor(Number(env.BOARD_CACH
 interface Memo<T> { exp: number; v: T }
 const boardMemo = new Map<string, Memo<{ total: number; top: Entry[] }>>()
 const aroundMemo = new Map<string, Memo<{ me: Entry | null; around: Entry[] | null }>>()
+/** `since` boards: every entry of the window's board (a week of one course + format is small). */
+const sinceMemo = new Map<string, Memo<Entry[]>>()
 function memoGet<T>(map: Map<string, Memo<T>>, k: string, now: number): T | undefined {
   const e = map.get(k)
   if (e && e.exp > now) return e.v
@@ -494,8 +501,9 @@ function forgetBoard(course: string, sub: string): void {
   const k = `${course}|${sub}`
   boardMemo.delete(k)
   for (const a of aroundMemo.keys()) if (a.startsWith(k + '|')) aroundMemo.delete(a)
+  for (const a of sinceMemo.keys()) if (a.startsWith(k + '|')) sinceMemo.delete(a)
 }
-function forgetAll(): void { boardMemo.clear(); aroundMemo.clear() }
+function forgetAll(): void { boardMemo.clear(); aroundMemo.clear(); sinceMemo.clear() }
 
 async function board(url: URL, course: string, env: Bindings, m: Metrics): Promise<Response> {
   if (!isCourse(course)) throw fail(404, 'course_unknown', 'unknown course')
@@ -504,6 +512,16 @@ async function board(url: URL, course: string, env: Bindings, m: Metrics): Promi
   const lim = Math.min(BOARD_MAX, Math.max(1, Math.floor(Number(url.searchParams.get('limit') ?? 10)) || 10))
   const around = url.searchParams.get('around')
   if (around !== null && !ID_RE.test(around)) throw fail(400, 'bad_request', 'around must be a player id')
+  // span: entries either side of the around player (default 2).
+  const spanQ = url.searchParams.get('span')
+  const span = spanQ === null ? 2 : /^\d{1,2}$/.test(spanQ) ? Number(spanQ) : 0
+  if (span < 1 || span > SPAN_MAX) throw fail(400, 'bad_request', `span must be 1-${SPAN_MAX}`)
+  const sinceQ = url.searchParams.get('since')
+  if (sinceQ !== null) {
+    const since = Math.floor(Number(sinceQ) / 60_000) * 60_000
+    if (!/^\d{1,15}$/.test(sinceQ) || !Number.isFinite(since) || since < Date.now() - SINCE_MAX) throw fail(400, 'bad_request', 'since must be a time in ms, at most 31 days ago')
+    return boardSince(course, sub, since, lim, around, span, env, m)
+  }
   const db = env.DB, ttl = boardTtl(env), now = Date.now(), key = `${course}|${sub}`
   let b = ttl ? memoGet(boardMemo, key, now) : undefined
   if (!b) {
@@ -517,19 +535,20 @@ async function board(url: URL, course: string, env: Bindings, m: Metrics): Promi
   }
   let a: { me: Entry | null; around: Entry[] | null } | undefined
   if (around) {
-    a = ttl ? memoGet(aroundMemo, `${key}|${around}`, now) : undefined
+    const ak = `${key}|${around}|${span}`
+    a = ttl ? memoGet(aroundMemo, ak, now) : undefined
     if (!a) {
       const i = b.top.findIndex((e) => e.player === around), whole = b.top.length >= b.total
-      // From the top list when it holds the player and the two after (or is the whole board): no reads at all.
-      if (i >= 0 && (i + 2 < b.top.length || whole)) a = { me: b.top[i], around: b.top.slice(Math.max(0, i - 2), i + 3) }
+      // From the top list when it holds the player and the `span` after (or is the whole board): no reads at all.
+      if (i >= 0 && (i + span < b.top.length || whole)) a = { me: b.top[i], around: b.top.slice(Math.max(0, i - span), i + span + 1) }
       else if (i < 0 && whole) a = { me: null, around: null }
       else {
-        // Index-only rank (pbs_rank), then two either side: reads ~ rank entries of the index + a few rows.
+        // Index-only rank (pbs_rank), then `span` either side: reads ~ rank entries of the index + a few rows.
         const mine = '(SELECT time_ms, at, player FROM pbs WHERE course = ?1 AND sub = ?2 AND player = ?3)'
         const res = await db.batch([
           db.prepare(`SELECT m.*, ${RANK('q', 'm', '?1', '?2')} AS rank FROM (${ENTRY} WHERE p.course = ?1 AND p.sub = ?2 AND p.player = ?3) m`).bind(course, sub, around),
-          db.prepare(`${ENTRY} WHERE p.course = ?1 AND p.sub = ?2 AND (p.time_ms, p.at, p.player) < ${mine} ORDER BY p.time_ms DESC, p.at DESC, p.player DESC LIMIT 2`).bind(course, sub, around),
-          db.prepare(`${ENTRY} WHERE p.course = ?1 AND p.sub = ?2 AND (p.time_ms, p.at, p.player) > ${mine} ORDER BY p.time_ms, p.at, p.player LIMIT 2`).bind(course, sub, around),
+          db.prepare(`${ENTRY} WHERE p.course = ?1 AND p.sub = ?2 AND (p.time_ms, p.at, p.player) < ${mine} ORDER BY p.time_ms DESC, p.at DESC, p.player DESC LIMIT ?4`).bind(course, sub, around, span),
+          db.prepare(`${ENTRY} WHERE p.course = ?1 AND p.sub = ?2 AND (p.time_ms, p.at, p.player) > ${mine} ORDER BY p.time_ms, p.at, p.player LIMIT ?4`).bind(course, sub, around, span),
         ])
         track(m, res)
         const mr = res[0].results[0] as EntryRow | undefined
@@ -540,17 +559,40 @@ async function board(url: URL, course: string, env: Bindings, m: Metrics): Promi
           a = { me, around: [...before, me, ...after] }
         } else a = { me: null, around: null }
       }
-      if (ttl) memoPut(aroundMemo, `${key}|${around}`, a, now + ttl * 1000)
+      if (ttl) memoPut(aroundMemo, ak, a, now + ttl * 1000)
     }
   }
   return json({ course, sub, total: b.total, top: b.top.slice(0, lim), me: a?.me ?? null, around: a?.around ?? null }, 200, ttl ? `public, max-age=${ttl}` : 'no-store')
+}
+
+/** A board of the bests set since a moment (this week): each player's fastest run of the course + format created since
+ *  then (not banned), ranked as the all-time board is (time, then who set it first, then the player id). Read from the
+ *  runs in the window (index runs_board), so it costs ~ one row per run in it; memoised like the boards. The entries'
+ *  runId is that run's (ghost: whether it still holds a replay). */
+async function boardSince(course: string, sub: string, since: number, lim: number, around: string | null, span: number, env: Bindings, m: Metrics): Promise<Response> {
+  const db = env.DB, ttl = boardTtl(env), now = Date.now(), key = `${course}|${sub}|s${since}`
+  let rows = ttl ? memoGet(sinceMemo, key, now) : undefined
+  if (!rows) {
+    // (SQLite: with one MIN() the bare columns come from that row — its created, id and ship.)
+    const res = await db.prepare(`WITH w AS (SELECT player, MIN(time_ms) AS time_ms, created AS at, id AS run_id, ship FROM runs WHERE course = ?1 AND sub = ?2 AND created >= ?3 GROUP BY player)
+      SELECT w.player, w.time_ms, w.at, w.run_id, w.ship, pl.name, pl.tag, (SELECT r.replay IS NOT NULL FROM runs r WHERE r.id = w.run_id) AS ghost
+      FROM w JOIN players pl ON pl.id = w.player WHERE pl.banned = 0 ORDER BY w.time_ms, w.at, w.player`).bind(course, sub, since).all()
+    track(m, res)
+    rows = (res.results as unknown as EntryRow[]).map((r, i) => entry(r, i + 1))
+    if (ttl) memoPut(sinceMemo, key, rows, now + ttl * 1000)
+  }
+  const i = around ? rows.findIndex((e) => e.player === around) : -1
+  const me = i >= 0 ? rows[i] : null
+  return json({ course, sub, since, total: rows.length, top: rows.slice(0, lim), me, around: around ? (me ? rows.slice(Math.max(0, i - span), i + span + 1) : null) : null }, 200, ttl ? `public, max-age=${ttl}` : 'no-store')
 }
 
 /** Boards through the edge cache (on a custom domain; a no-op elsewhere is fine). Cached without CORS headers. */
 async function cachedBoard(req: Request, url: URL, course: string, env: Bindings, ctx: ExecutionContext, m: Metrics): Promise<Response> {
   if (!boardTtl(env)) return board(url, course, env, m)
   const k = new URL(url.origin + url.pathname)
-  for (const p of ['sub', 'limit', 'around']) { const v = url.searchParams.get(p); if (v !== null) k.searchParams.set(p, v) }
+  for (const p of ['sub', 'limit', 'around', 'span']) { const v = url.searchParams.get(p); if (v !== null) k.searchParams.set(p, v) }
+  // (since floored to the minute, as board() reads it: a minute's requests share one cache entry.)
+  { const v = url.searchParams.get('since'); if (v !== null) k.searchParams.set('since', /^\d{1,15}$/.test(v) ? String(Math.floor(Number(v) / 60_000) * 60_000) : v) }
   const key = new Request(k.toString(), { method: 'GET' })
   const hit = await caches.default.match(key)
   if (hit) return new Response(hit.body, hit)

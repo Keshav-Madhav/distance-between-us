@@ -1,6 +1,6 @@
 // The online boards' client (server/: a Cloudflare Worker + D1 — server/README.md). Inert unless the build sets
 // VITE_DBU_API (the Worker's URL): without it every call returns null at once, no request is made, and the game plays
-// exactly as offline. Nothing imports this yet (the online UI will).
+// exactly as offline. src/onlineui.ts is its UI (built only when the build sets VITE_DBU_API).
 //
 // Identity: an anonymous player — an id and a random token, kept in localStorage (dbu-online-*); the server stores only
 // the token's hash. A run: startRun() when the race begins (the countdown) → a signed run token; finishRun() at the
@@ -12,13 +12,20 @@
 // decodeReplay gives back main.ts's ReplayFile shape (steps: number[][]), so a downloaded ghost plays through the same
 // path as a loaded replay file.
 //
+// Lost finishes: submitRun() sends a finish like finishRun(), and when the network (or a 5xx) eats it even after the
+// retry, keeps it — token, time, the packed replay — in a small queue in localStorage (dbu-online-queue, at most 6),
+// sent again by flushQueue() (the UI calls it on the menu and after each race) until the run token expires (30 min).
+//
+// The board's paint swatch: the ship goes up as shipCode(model, body, trim) — 'VANGUARD_3_7', the model and its two
+// palette indices (the server stores it as the ship, 1-16 of A-Z 0-9 _ -); parseShip() reads it back.
+//
 // Nothing here throws: every call resolves to its result or to null (offline, refused, unreachable, timed out after
 // 9 s, a garbled reply); lastError() says why. Safe to call from the game loop without a try.
 
 export type Sub = 'race' | 'trial' | 'duel'
 export interface OnlinePlayer { id: string; name: string; tag: number; display: string; created?: number }
 export interface BoardEntry { rank: number; player: string; name: string; tag: number; display: string; timeMs: number; ship: string; at: number; runId: number; ghost: boolean }
-export interface Board { course: string; sub: Sub; total: number; top: BoardEntry[]; me: BoardEntry | null; around: BoardEntry[] | null }
+export interface Board { course: string; sub: Sub; total: number; top: BoardEntry[]; me: BoardEntry | null; around: BoardEntry[] | null; since?: number }
 export interface RunTicket { runToken: string; expiresAt: number }
 /** duplicate: this run was already stored (a retried finish); the result is the stored run's. */
 export interface FinishResult { runId: number; course: string; sub: Sub; timeMs: number; rank: number; total: number; pb: number; improved: boolean; ghostKept: boolean; duplicate?: boolean }
@@ -31,6 +38,8 @@ export interface ReplayInfo { course: string; sub?: Sub; rivals?: string; assist
 export interface ReplayTape extends ReplayInfo { steps: ArrayLike<number> | number[][] }
 /** A decoded ghost: main.ts's ReplayFile (play it with playReplay), plus the inputs flat. */
 export interface GhostReplay extends ReplayInfo { game: 'dbu-inputs'; v: 1; steps: number[][]; flat: Float32Array }
+/** A queued finish's outcome (submitRun): the server's result, or kept to send later, or refused (why). */
+export type Submitted = { result: FinishResult } | { queued: true } | { refused: string }
 
 export class OnlineError extends Error {
   /** The server's error code (time_too_fast, rate_limited, token_expired, …), or network / timeout / bad_response /
@@ -181,48 +190,116 @@ export async function startRun(course: string, sub: Sub, ship: string): Promise<
  *  MAX_TAPE): a bigger one is left out, and the run still counts. */
 const MAX_REPLAY = 64 * 1024
 const MAX_STEPS = 43_000
+type Meta = { rivals?: string | number; assist?: number; engine?: string; v?: string }
+/** A tape packed and base64'd for a finish (undefined: none, too long, or it couldn't be packed — the run still counts). */
+async function packTape(tape?: ReplayTape | null): Promise<string | undefined> {
+  if (!tape) return undefined
+  try {
+    const b = tape.steps.length / (Array.isArray((tape.steps as number[][])[0]) ? 1 : 3) <= MAX_STEPS ? await encodeReplay(tape) : null
+    if (b && b.length <= MAX_REPLAY) return toBase64(b)
+  } catch { /* sent without its replay */ }
+  return undefined
+}
+const transient = (e: OnlineError) => e.code === 'network' || e.code === 'timeout' || e.code === 'bad_response' || e.status >= 500
+/** The finish request, sent once more after a network error or a 5xx; a replay the server refuses is dropped. Throws. */
+async function sendFinish(runToken: string, timeMs: number, replay: string | undefined, meta?: Meta, retry = true): Promise<FinishResult> {
+  const send = () => call<FinishResult>('POST', '/v1/runs/finish', { runToken, timeMs: Math.round(timeMs), replay, meta }, true)
+  let retried = !retry
+  for (;;) {
+    try { return await send() } catch (e) {
+      if (!(e instanceof OnlineError)) throw e
+      if (replay !== undefined && (e.code === 'replay_invalid' || e.code === 'replay_too_large' || e.code === 'payload_too_large')) { replay = undefined; continue }
+      if (retried && e.code === 'token_used') throw new OnlineError('already_submitted', 409, 'this run was already submitted')
+      if (retried || !transient(e)) throw e
+      retried = true
+      await new Promise((r) => setTimeout(r, RETRY_MS))
+    }
+  }
+}
 /** Call at the finish: the run's time (ms, as the game shows it, penalties in) and its input tape for the ghost.
  *  A finish lost to the network or a server error is sent once more; if the first one did arrive, the server answers
  *  the second with the first's result (duplicate: true). A replay the server refuses is dropped and the run sent
  *  without it. */
-export async function finishRun(runToken: string, timeMs: number, tape?: ReplayTape | null, meta?: { rivals?: string | number; assist?: number; engine?: string; v?: string }): Promise<FinishResult | null> {
+export async function finishRun(runToken: string, timeMs: number, tape?: ReplayTape | null, meta?: Meta): Promise<FinishResult | null> {
   return safe(async () => {
     if (!api || !creds()) return null
-    let replay: string | undefined
-    if (tape) {
-      try {
-        const b = tape.steps.length / (Array.isArray((tape.steps as number[][])[0]) ? 1 : 3) <= MAX_STEPS ? await encodeReplay(tape) : null
-        if (b && b.length <= MAX_REPLAY) replay = toBase64(b)
-      } catch { /* sent without its replay */ }
-    }
-    const send = () => call<FinishResult>('POST', '/v1/runs/finish', { runToken, timeMs: Math.round(timeMs), replay, meta }, true)
-    let retried = false
-    for (;;) {
-      try { return await send() } catch (e) {
-        if (!(e instanceof OnlineError)) throw e
-        if (replay !== undefined && (e.code === 'replay_invalid' || e.code === 'replay_too_large' || e.code === 'payload_too_large')) { replay = undefined; continue }
-        if (retried && e.code === 'token_used') throw new OnlineError('already_submitted', 409, 'this run was already submitted')
-        const transient = e.code === 'network' || e.code === 'timeout' || e.code === 'bad_response' || e.status >= 500
-        if (retried || !transient) throw e
-        retried = true
-        await new Promise((r) => setTimeout(r, RETRY_MS))
-      }
-    }
+    return sendFinish(runToken, timeMs, await packTape(tape), meta)
   })
 }
 
-/** A course's board: the top `limit` (≤ 20) and, with `around` (true = you, or a player id), the entries round them. */
-export async function board(course: string, opts: { sub?: Sub; limit?: number; around?: boolean | string } = {}): Promise<Board | null> {
+// ── the queue of finishes the network ate ───────────────────────────────────────────────────────────────────────────
+interface Queued { runToken: string; exp: number; timeMs: number; replay?: string; meta?: Meta; course?: string; sub?: Sub; at: number }
+const K_QUEUE = 'dbu-online-queue', QUEUE_MAX = 6
+function readQueue(): Queued[] {
+  try { const q = JSON.parse(get(K_QUEUE) ?? '[]') as Queued[]; return Array.isArray(q) ? q.filter((x) => x && typeof x.runToken === 'string' && typeof x.timeMs === 'number') : [] } catch { return [] }
+}
+function writeQueue(q: Queued[]): void {
+  // (A full localStorage refuses the write: the oldest go first.)
+  for (let n = Math.min(q.length, QUEUE_MAX); n >= 0; n--) {
+    try { if (n === 0) put(K_QUEUE, null); else localStorage.setItem(K_QUEUE, JSON.stringify(q.slice(-n))); return } catch { /* smaller */ }
+  }
+}
+/** Finishes waiting to be sent (lost to the network), for this course and format if given. */
+export function pending(course?: string, sub?: Sub): number { return readQueue().filter((x) => (!course || x.course === course) && (!sub || x.sub === sub)).length }
+/** A finish that must not be lost: sent as finishRun sends it, and kept in the queue if the network (or a 5xx) eats it
+ *  (flushQueue sends it later, until its token expires). `ticket.expiresAt` bounds how long it is kept. */
+export async function submitRun(ticket: RunTicket, timeMs: number, tape?: ReplayTape | null, meta?: Meta & { course?: string; sub?: Sub }): Promise<Submitted> {
+  if (!api) return { refused: 'offline' }
+  let replay: string | undefined
+  try { replay = await packTape(tape) } catch { replay = undefined }
+  const m: Meta | undefined = meta ? { rivals: meta.rivals, assist: meta.assist, engine: meta.engine, v: meta.v } : undefined
+  try {
+    if (!creds()) throw new OnlineError('no_player', 0, 'no online player on this browser')
+    const result = await sendFinish(ticket.runToken, timeMs, replay, m)
+    lastErr = null
+    return { result }
+  } catch (e) {
+    const err = e instanceof OnlineError ? e : new OnlineError('client', 0, e instanceof Error ? e.message : String(e))
+    lastErr = err
+    if (!transient(err) || Date.now() > ticket.expiresAt) return { refused: err.code }
+    writeQueue([...readQueue(), { runToken: ticket.runToken, exp: ticket.expiresAt, timeMs, replay, meta: m, course: meta?.course, sub: meta?.sub, at: Date.now() }])
+    return { queued: true }
+  }
+}
+let flushing: Promise<FinishResult[]> | null = null
+/** Sends the queued finishes, oldest first; stops at the first one the network still eats. Expired or refused ones are
+ *  dropped. Resolves to the results of those that went (empty when none did, or offline). */
+export function flushQueue(): Promise<FinishResult[]> {
+  flushing ??= (async () => {
+    const done: FinishResult[] = []
+    if (!api) return done
+    let q = readQueue()
+    while (q.length) {
+      const x = q[0]
+      if (Date.now() > x.exp) { q = q.slice(1); writeQueue(q); continue }
+      try { done.push({ ...(await sendFinish(x.runToken, x.timeMs, x.replay, x.meta, false)) }); lastErr = null } catch (e) {
+        const err = e instanceof OnlineError ? e : new OnlineError('client', 0, String(e))
+        lastErr = err
+        if (transient(err)) break
+      }
+      q = readQueue().filter((y) => y.runToken !== x.runToken)
+      writeQueue(q)
+    }
+    return done
+  })().finally(() => { flushing = null })
+  return flushing
+}
+
+/** A course's board: the top `limit` (≤ 20) and, with `around` (true = you, or a player id), the `span` (≤ 10, default
+ *  2) entries either side of them. `since` (ms): the bests set since then (this week), not of all time. */
+export async function board(course: string, opts: { sub?: Sub; limit?: number; around?: boolean | string; span?: number; since?: number } = {}): Promise<Board | null> {
   return safe(async () => {
     if (!api) return null
     const q = new URLSearchParams({ sub: opts.sub ?? 'race', limit: String(opts.limit ?? 10) })
     const around = opts.around === true ? creds()?.id : opts.around || undefined
     if (around) q.set('around', around)
+    if (around && opts.span) q.set('span', String(Math.max(1, Math.min(10, Math.round(opts.span)))))
+    if (opts.since !== undefined) q.set('since', String(Math.max(0, Math.floor(opts.since))))
     return call<Board>('GET', `/v1/boards/${encodeURIComponent(course)}?${q}`)
   })
 }
 /** A run's ghost (kept for personal bests and each board's 50 fastest), decoded; null if offline or not kept. */
-export async function ghost(runId: number): Promise<GhostReplay | null> {
+export async function ghost(runId: number): Promise<(GhostReplay & { raw: Uint8Array }) | null> {
   return safe(async () => {
     if (!api) return null
     let res: Response
@@ -233,7 +310,7 @@ export async function ghost(runId: number): Promise<GhostReplay | null> {
     try { bytes = new Uint8Array(await res.arrayBuffer()) } catch (e) { throw failed(e) }
     const g = await decodeReplay(bytes)
     if (!g) throw new OnlineError('bad_response', res.status, 'the ghost is not a replay')
-    return g
+    return { ...g, raw: bytes }
   })
 }
 /** A player's recent runs and personal bests (default: yours). */
@@ -256,6 +333,30 @@ export async function unlockAchievements(ids: string[]): Promise<{ added: number
     if (!api || !ids.length || !(await ensurePlayer())) return null
     return call<{ added: number; achievements: Achievement[] }>('POST', '/v1/players/me/achievements', { ids }, true)
   })
+}
+
+// ── names and ships ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+const WORDS = ['EMBER', 'NOVA', 'SABLE', 'HALCYON', 'WISP', 'RIDGE', 'MOTH', 'ALDER', 'QUILL', 'TALON', 'LARK', 'ORCA', 'DUNE', 'PIKE', 'FENNEL', 'BRISK',
+  'JUNO', 'KITE', 'WREN', 'LUMEN', 'COMET', 'VESPER', 'CINDER', 'ONYX', 'RAVEN', 'HERON', 'FLINT', 'MARLIN', 'ASPEN', 'CEDAR', 'DRIFT', 'GALE', 'IRIS',
+  'JADE', 'KESTREL', 'LYNX', 'MESA', 'NIMBUS', 'OSPREY', 'PRISM', 'QUARTZ', 'RUNE', 'TUNDRA', 'UMBRA', 'VELA', 'WILLOW', 'ZEPHYR', 'AZURE', 'BLAZE',
+  'CORVID', 'DELTA', 'ECHO', 'FABLE', 'GLINT', 'INDIGO', 'JUNIPER', 'LOTUS', 'MIRAGE', 'NOMAD', 'SOLACE']
+/** The words a generated name is made of (the rename picker steps through them). */
+export const NAME_WORDS: readonly string[] = WORDS
+/** A generated name — a word and a number, EMBER-41 — the server tags it if it's taken (EMBER-41#1234). */
+export function makeName(word?: string, n?: number): string {
+  const w = word ?? WORDS[Math.floor(Math.random() * WORDS.length)]
+  return `${w}-${n ?? 1 + Math.floor(Math.random() * 98)}`
+}
+/** The ship as sent with a run: its model and paint (palette indices) — the board shows the paint as a swatch. */
+export function shipCode(model: string, body: number, trim: number): string {
+  const m = model.replace(/[^A-Za-z0-9]/g, '').slice(0, 9).toUpperCase() || 'SHIP'
+  return body >= 0 && trim >= 0 && body < 100 && trim < 100 ? `${m}_${Math.round(body)}_${Math.round(trim)}` : m
+}
+/** A board entry's ship back as its model and paint (−1 where it carries none). */
+export function parseShip(code: string): { model: string; body: number; trim: number } {
+  const m = /^([A-Z0-9]+)(?:_(\d{1,2})_(\d{1,2}))?$/i.exec(code ?? '')
+  return m ? { model: m[1].toUpperCase(), body: m[2] ? +m[2] : -1, trim: m[3] ? +m[3] : -1 } : { model: String(code ?? '').toUpperCase(), body: -1, trim: -1 }
 }
 
 // ── the replay format ───────────────────────────────────────────────────────────────────────────────────────────────

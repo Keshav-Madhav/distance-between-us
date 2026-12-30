@@ -257,6 +257,31 @@ console.log('boards')
   check((await req('GET', `/v1/boards/${COURSE}?around=../x`)).status === 400, 'bad around → 400')
 }
 
+console.log('boards: span, since (this week)')
+{
+  const s3 = await req('GET', `/v1/boards/${COURSE}?sub=${SUB}&limit=1&around=${C.id}&span=3`)
+  check(s3.status === 200 && s3.data.top.length === 1 && (s3.data.around ?? []).map((x) => x.rank).join() === '1,2,3,4,5,6', 'span=3 → three either side (clipped to the board)', JSON.stringify((s3.data.around ?? []).map((x) => x.rank)))
+  const s1 = await req('GET', `/v1/boards/${COURSE}?sub=${SUB}&around=${C.id}&span=1`)
+  check((s1.data.around ?? []).map((x) => x.rank).join() === '3,4,5' && s1.data.me?.player === C.id, 'span=1 → one either side')
+  for (const bad of ['0', '11', 'x', '2.5']) check((await req('GET', `/v1/boards/${COURSE}?around=${C.id}&span=${bad}`)).status === 400, `span=${bad} → 400`)
+  // B's runs, and A's best run, moved 10 days back: this week's board has no B, and A at A's best run of the week.
+  const DAY = 86_400_000
+  d1(`UPDATE runs SET created = created - ${10 * DAY} WHERE (player = '${B.id}' AND course = '${COURSE}' AND sub = '${SUB}') OR id = ${A.pbRun}`)
+  const since = Date.now() - 7 * DAY
+  const wk = await req('GET', `/v1/boards/${COURSE}?sub=${SUB}&since=${since}&limit=10&around=${C.id}&span=1`)
+  const wt = wk.data.top ?? []
+  check(wk.status === 200 && wk.data.total === 5 && wt.map((x) => x.player).join() === [A.id, E.id, C.id, D.id, F.id].join() && wt.map((x) => x.rank).join() === '1,2,3,4,5', 'since=<a week ago> → only runs set since, each player once, ranked', JSON.stringify(wt.map((x) => [x.rank, x.display, x.timeMs])))
+  check(wt[0].timeMs === FLOOR + 380 && wt[0].runId !== A.pbRun && wt[0].display === 'RACER PRIME', "a player's best of the week, not their all-time best (that run is older)", JSON.stringify(wt[0]))
+  check(wk.data.me?.rank === 3 && (wk.data.around ?? []).map((x) => x.player).join() === [E.id, C.id, D.id].join(), 'since + around + span: me and one either side, by this week\'s ranks')
+  const all = await req('GET', `/v1/boards/${COURSE}?sub=${SUB}&limit=10`)
+  check(all.data.total === 6 && all.data.top[1].player === B.id && all.data.top[0].runId === A.pbRun, 'the all-time board is unchanged')
+  const later = await req('GET', `/v1/boards/${COURSE}?sub=${SUB}&since=${Date.now() + DAY}`)
+  check(later.status === 200 && later.data.total === 0 && later.data.top.length === 0, 'since in the future → an empty board')
+  check((await req('GET', `/v1/boards/${COURSE}?since=${Date.now() - 40 * DAY}`)).status === 400, 'since over 31 days ago → 400')
+  check((await req('GET', `/v1/boards/${COURSE}?since=yesterday`)).status === 400, 'since not a number → 400')
+  d1(`UPDATE runs SET created = created + ${10 * DAY} WHERE (player = '${B.id}' AND course = '${COURSE}' AND sub = '${SUB}') OR id = ${A.pbRun}`)
+}
+
 console.log('ghosts')
 {
   // (A's first best, beaten since, is still among this course's 50 fastest replays: it stays.)

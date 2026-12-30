@@ -43,6 +43,8 @@ import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
 import { TitleName, liftCraft } from './titlename'
 import { TitleMenu, type MenuActions, type MenuHow, type MenuView, type PaintKey } from './titlemenu'
+import { onlineEnabled, shipCode, type GhostReplay } from './online'
+import { OnlineUI, type Baked, type GhostInfo } from './onlineui'
 import { Input } from './input'
 import { Post } from './post'
 import { Scatter, SCATTER_SLICES, WAKE_N, WAKE_U } from './scatter'
@@ -113,6 +115,12 @@ if (UI_K) skinScreens()
 let tmenu: TitleMenu | null = null
 /** The party as the sharp menu last drew it (netSync redraws it on a change). */
 let tmenuParty = ''
+/** The online boards' UI (src/onlineui.ts): only with the sharp menu, and only when the build has a server (VITE_DBU_API). */
+let OUI: OnlineUI | null = null
+/** The next race's online ghost (TIME TRIAL, src/onlineui.ts): a board run's tape, baked into a recording (bakeGhost). */
+let onlineGhost: { info: GhostInfo; baked: Baked } | null = null
+/** A ghost's tape is running through the sim (bakeGhost): the race's events are quiet, nothing is posted. */
+let baking = false
 /** An iPhone or iPad (iPadOS calls itself a Mac, with touch). */
 const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))
 /** A device short of memory — a phone, a tablet, or ≤ 4 GB: one world loaded at a time. Each world is a whole WebGL context
@@ -503,7 +511,7 @@ addEventListener('message', (e) => {
     const pr = pend ? readReplay(JSON.parse(pend)) : null
     if (pr && pr.course === course.def.id) { try { sessionStorage.removeItem('dbu-replay') } catch { /* blocked */ } startReplay(pr) }
     // (Woken straight into a race: its menu gone at once, not faded over 0.7 s — through the cross-fade it read as a second UI.)
-    else if (e.data.go === true || e.data.go === '1') { $('#title').classList.add('instant'); startRace(); requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant'))) }
+    else if (e.data.go === true || e.data.go === '1') { $('#title').classList.add('instant'); goRace(); requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant'))) }
     // Flying in or out: a stand-in state until the real one arrives (dbu-arrive) with the cross-fade.
     else if (e.data.go === 'live-arrive' || e.data.go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
   }
@@ -2068,7 +2076,7 @@ const flyingCam = () => (mode === 'free' && freeAir) || mode === 'hunt' || IN_SY
 const huntObs: import('./world').Obstacle[] = []
 
 bootMark('pre-race')
-const race = new Race(course, player, {
+const race = new Race(course, player, quietWhileBaking({
   /** An ORBIT race: burnt up in the air, or into the debris — a fireball where it went, its hull torn open;
    *  the wreck carries on along its path (race.ts), yours waiting for its repair. */
   wrecked(r, kind) {
@@ -2214,6 +2222,8 @@ const race = new Race(course, player, {
       slowmoT = 1.2
       sound.slowmo(1)
       resultsSoon()
+      // (Online: the run posted with its tape — complete now: nothing is recorded past the line.)
+      if (OUI && !runIsReplay && !net) OUI.raceFinished(runId, r.finishTime, Float32Array.from(inputRec), { course: course.def.id, sub: subMode, rivals: String(race.aiBoost), assist: player.assist, engine: ENGINE, countdown: gridRec > 30, grid: race.gridLen, time: +r.finishTime.toFixed(3), md: medalOf(course.def, r.finishTime, race.aiBoost) })
     } else queueMicrotask(() => pop(`${r.name} FINISHED P${placeOf(r)}${tiedOf(r) ? ' · TIE' : ''}`))
   },
   pad(r) {
@@ -2273,7 +2283,7 @@ const race = new Race(course, player, {
     if (!perfect) cam.punch += 2.5
     shake(perfect ? 0.6 : 0.35)
   },
-})
+}))
 // THUNDERHEAD's fallen trees: solid once down (src/stormtrees.ts), for every racer, in every sim.
 const gH = (a: number, b: number) => groundH(a, b)
 if (STORM) world.stormNear = (x, z, y, range, out, n) => (race.stormT ? stormNear(race.stormTrees, race.stormT, race.clock, gH, x, z, y, range, out, n) : n)
@@ -5105,6 +5115,7 @@ function menuView(): MenuView {
     ship: MODELS[shipPick], shipLine: SHIP_DESC[shipPick], paint: { body: myPaint.body, trim: myPaint.trim, number: myPaint.number, livery: myPaint.livery ?? 0, finish: myPaint.finish ?? 0, flame: myPaint.flame ?? 0 },
     sub: subMode, rival: Math.max(0, RIVAL_VALS.indexOf(race.aiBoost)), how,
     party: lobby ? (party!.role === 'guest' ? 'guest' : 'host') : 'none',
+    online: OUI && !lobby ? OUI.menuView() : null,
   }
 }
 /** The sharp menu's hands: the old menu's own buttons and pick functions, so saving, previews and starts are theirs. */
@@ -5135,6 +5146,7 @@ const menuActions: MenuActions = {
   party: () => document.getElementById('pt-btn')?.click(),
   news: () => $('#open-news').click(),
   settings: () => $('#open-settings').click(),
+  ghost: (d) => OUI?.ghostStep(d),
 }
 /** The whole course, start at the bottom, finish at the top; across exaggerated so bends read. */
 /** The menu's course map: drawn once per course into an offscreen layer (true scale on a gridded
@@ -5580,7 +5592,49 @@ function menuStart(): void {
   try { localStorage.setItem('dbu-course-' + biomeOf(COURSES[pickedCourse].id), COURSES[pickedCourse].id) } catch { /* blocked */ }
   if (swapPending) return
   if (COURSES[pickedCourse] !== course.def) { swapTo(COURSES[pickedCourse].id, true); return }
-  startRace()
+  goRace()
+}
+/** A race from the menu (START, Enter, a world booted to race): online, TIME TRIAL's ghost is fetched and baked first. */
+function goRace(): void {
+  if (!OUI || party?.lobby) { startRace(); return }
+  // (After a bake the world had streamed out to its finish: the grid's own back at once, not as it comes into view.)
+  OUI.beforeRace(() => { startRace(); if (onlineGhost) world.update(player.pos, 0, undefined, player.vel) })
+}
+/** The race's events while a ghost bakes: none (no flash, no fanfare, no results — that run is never seen). */
+function quietWhileBaking<T extends object>(ev: T): T {
+  const NOOP = () => {}
+  return new Proxy(ev, { get: (t, k) => { const f = (t as Record<string | symbol, unknown>)[k]; return baking && typeof f === 'function' ? NOOP : f } })
+}
+/** An online ghost's tape (src/onlineui.ts) run through the sim, fast and unseen, as a replay of it would play: its
+ *  recording for the game's ghost (ghostRec, every other step), the race clock at each gate it passed, its finish. The race
+ *  that follows starts fresh (startRace). Null if it doesn't finish (another course, a tape the sim can't play). */
+let bakeErr = ''
+function bakeGhost(t: GhostReplay, stream = true): Baked | null {
+  const r = readReplay(t)
+  bakeErr = !r ? 'not a replay' : r.course !== course.def.id ? 'another course' : ''
+  if (!r || r.course !== course.def.id || mode === 'race' && !overlay && race.state === 'racing') return null
+  const was = mode, auto = autopilot
+  baking = true; autopilot = false
+  try {
+    // (Without its browser: a replay from another engine warns that it may drift — not this unseen one.)
+    startReplay({ ...r, engine: undefined })
+    const me = race.racers[0], gates: number[] = []
+    let passed = me.passed
+    for (let i = 0; i < 60 * 900 && !me.finished && replayIn; i++) {
+      simStep()
+      // (The world streams round the craft as it goes, as a race's frames stream it: its rocks and props are solid, and
+      //  without them a tape split from its run within seconds. Every 15 steps, as fastSim: measured the same run.)
+      if (stream && i % 15 === 0) world.update(player.pos, 0, undefined, player.vel)
+      if (me.passed !== passed) { passed = me.passed; gates[passed] = race.clock + me.penalty }
+    }
+    const pose = me.finished ? validGhost(new Float32Array(ghostRec)) : null
+    if (!pose) bakeErr = me.finished ? 'no recording' : `did not finish (${race.state}, ${Math.round(race.toGo(me))} m to go, ${replayAt} steps)`
+    return pose ? { pose, gates, time: me.finishTime } : null
+  } catch (e) { bakeErr = e instanceof Error ? e.message : String(e); return null } finally {
+    baking = false; autopilot = auto
+    // (The race after it starts as one from the menu would — AVALANCHE's intro whole, not a restart's.)
+    mode = was
+  }
 }
 function setPaused(on: boolean): void {
   paused = on
@@ -5606,6 +5660,7 @@ function setPaused(on: boolean): void {
 /** Back to the menu: everything off, the ship idling on the grid. */
 function toTitle(): void {
   leaveMoment()
+  OUI?.raceEnd()
   if (netWatching) { netWatching = false; document.body.classList.remove('watching'); if (forced === NO_CONTROL) forced = null }
   // (The host leaving a race for the menu takes the party back to its lobby.)
   if (party?.role === 'host' && party.lobby && party.lobby.state !== 'lobby') { netAward(); party.set({ state: 'lobby' }) }
@@ -6406,6 +6461,7 @@ function showResults(): void {
   //  centred card hid it completely — the art critic, round 3b.)
   $('#over').classList.toggle('side', !!course.def.air?.model)
   $('#over').classList.remove('hide')
+  OUI?.results(me0.finished && !buriedMe && !net ? { id: runId, replay: runIsReplay } : null)
 }
 function showHuntOver(won = false): void {
   if (mode !== 'hunt') return
@@ -6422,6 +6478,7 @@ function showHuntOver(won = false): void {
   // (Its own buttons: RACE AGAIN restarted the hunt and NEXT COURSE left it for a race elsewhere — the bug hunt.)
   $('#b-again').textContent = 'HUNT AGAIN'; ($('#b-next') as HTMLElement).hidden = true; $('#over').classList.add('huntover'); bigBtn('#b-again')
   $('#b-menu').textContent = 'MENU'; delete ($('#over .btns') as HTMLElement).dataset.pt
+  OUI?.results(null)
   $('#over').classList.remove('hide')
 }
 
@@ -6644,6 +6701,13 @@ function startRace(): void {
   replayIn = null; forced = null
   ghostRec = []; ghostStep = 0; inputRec = []; gridRec = 0; replayAt = 0; runIsReplay = false
   ghostPlay = settings.ghost ? loadGhost() : null
+  // Online, TIME TRIAL: the ghost picked off the board (baked before the start), raced in your best's place; the run gets
+  // its token for the board (not a replay — set just after this returns — nor a party race, nor a ghost's bake).
+  OUI?.raceEnd()
+  const og = OUI && !baking && onlineGhost && onlineGhost.info.course === course.def.id && subMode === 'trial' ? onlineGhost : null
+  if (og) ghostPlay = og.baked.pose
+  if (OUI) { const span = ghostTag.querySelector('span'); if (span) span.textContent = og ? og.info.name : 'GHOST · BEST' }
+  if (OUI && !baking) { const id = runId, oui = OUI; queueMicrotask(() => { if (id === runId && !runIsReplay && mode === 'race' && !net) oui.raceStart(id, course.def.id, subMode, shipCode(MODELS[shipPick], Math.max(0, BODY_COLORS.indexOf(myPaint.body)), Math.max(0, TRIM_COLORS.indexOf(myPaint.trim))), og) }) }
   if (settings.line || settings.lineAhead) raceLine.load(course.def.id)
   { const v = visuals.get(ghostP)!; v.craft.root.visible = false; for (const t of v.trail) t.reset() }
   for (const r of race.racers) visuals.get(r.p)!.lastDust.copy(r.p.pos)
@@ -8421,6 +8485,8 @@ let frames = 0, fpsT = 0, fps = 0, lastMs = 16
 const tmp = new THREE.Vector3()
 const nozzleW = new THREE.Vector3()
 const proj = new THREE.Vector3()
+/** The menu's ghost preview: the view's ray through its place on screen (src/onlineui.ts preview). */
+const _pvDir = new THREE.Vector3()
 const renderPos = new THREE.Vector3()
 let lastPlace = 0, posHold = 0
 let attractYaw = 0
@@ -9559,6 +9625,7 @@ function frame(now: number): void {
   photoDrawT = race.clock - (1 - alpha) * STEP
 
   // Your best run's ghost: placed from the recording at this step (between two samples), drawn like a racer.
+  let pv: ReturnType<OnlineUI['preview']> = null
   {
     const v = visuals.get(ghostP)!, gp = ghostP
     const on = mode === 'race' && !!ghostPlay && race.state !== 'grid'
@@ -9581,7 +9648,10 @@ function frame(now: number): void {
       // (Appearing: its trail and dust start where it is, not from wherever it was last — the world's origin.)
       if (v.craft.root.visible && !was) { v.lastDust.copy(gp.pos); for (const t of v.trail) t.reset() }
       if (v.craft.root.visible) drawRacer(gp, 1, dt, false)
-    } else v.craft.root.visible = false
+    } else if (OUI && mode === 'title' && (pv = OUI.preview())) {
+      // (Online, on the menu: the preview twin — placed once the title's camera has moved, below: placed here, a frame
+      //  behind a camera flying at Mach 4, it sat on top of your craft.)
+    } else { v.craft.root.visible = false; OUI?.previewTag(null) }
   }
 
   contact.begin()
@@ -9732,6 +9802,27 @@ function frame(now: number): void {
     camera.lookAt(renderPos.x - tmp.x * 0.4, renderPos.y + 1.6, renderPos.z - tmp.z * 0.4)
     camera.fov = 42
     camera.updateProjectionMatrix()
+    if (pv && OUI) {
+      // Online: the ghost you'd race, a see-through twin of your craft — in the opened board's frame (through the hole in
+      // its shade), or ahead of you on the left while GHOST has the focus. Placed by the screen: on the ground under a point
+      // of the frame (or of the view's left), as far off as fits the frame, flying as you do.
+      const v = visuals.get(ghostP)!, gp = ghostP, W = innerWidth, H = innerHeight, r = pv.rect
+      camera.updateMatrixWorld()
+      const sx = r ? r[0] + r[2] * 0.5 : W * 0.17, sy = r ? r[1] + r[3] * 0.66 : H * 0.57
+      _pvDir.set((sx / W) * 2 - 1, -(sy / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize()
+      const cd = camera.position.distanceTo(renderPos), lift = renderPos.y - groundH(renderPos.x, renderPos.z)
+      let d = _pvDir.y < -1e-3 ? (renderPos.y - camera.position.y) / _pvDir.y : cd * 2
+      d = THREE.MathUtils.clamp(d, cd * (r ? 1.6 : 1.9), cd * (r ? 2.6 : 2.6))
+      gp.pos.copy(camera.position).addScaledVector(_pvDir, d)
+      gp.pos.y = Math.max(gp.pos.y, groundH(gp.pos.x, gp.pos.z) + lift)
+      gp.prev.copy(gp.pos); gp.heading = gp.prevHeading = heading; gp.bank = gp.prevBank = 0; gp.pitch = gp.prevPitch = 0
+      if (!v.craft.root.visible) v.lastDust.copy(gp.pos)
+      v.craft.root.visible = true
+      for (const t of v.trail) t.reset()
+      drawRacer(gp, 1, realDt, false)
+      project(proj.set(gp.pos.x, gp.pos.y + 2.6, gp.pos.z))
+      OUI.previewTag(proj.z < 1 ? [(proj.x * 0.5 + 0.5) * W, (-proj.y * 0.5 + 0.5) * H] : null, pv.label)
+    }
     if (titleName) {
       const mat = titleName.mesh.material as THREE.MeshBasicMaterial
       titleName.mesh.visible = true; liftCraft(myCraft.root, true)
@@ -9750,7 +9841,7 @@ function frame(now: number): void {
         const back = tmenu?.dim || !tPauseEl.classList.contains('hide') || !tNewsEl.classList.contains('hide') || !!partyUI?.drawerOpen
         // (0.12: its light is ~1.9× the frame's white — at 0.25, over the desert, the letters behind the settings and the
         //  lists still read near-white, not stepped back.)
-        nameFade += ((back ? 0.12 : 1) - nameFade) * Math.min(1, realDt * 9)
+        nameFade += ((tmenu?.boardOpen ? 0 : back ? 0.12 : 1) - nameFade) * Math.min(1, realDt * 9)
         mat.opacity = nameFade
         const cx = (NAME_NX ?? NAME_DX[TITLE_WORLD] ?? 0) / 900, base = (NAME_NB ?? NAME_BASE[shipPick] ?? 458) / 900
         tmenu?.setNameBox(titleName.placeCap(camera, cx, base, 120 / 900, 0.6, innerWidth, innerHeight))
@@ -11065,6 +11156,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // (The clock reads to the millisecond — new every frame, and the race panel repainted with it: at the HUD's
     //  text rate; the final time at once.)
     if (txt || me.finished) setText($('#r-time'), fmtLap(me.finished ? me.finishTime : race.clock + me.penalty))
+    OUI?.hud(me.passed, me.finished ? me.finishTime : race.clock + me.penalty, me.finished)
     const [tx, tz] = course.tangent(me.idx)
     const along = player.vel.x * tx + player.vel.z * tz
     wrongT = race.state === 'racing' && !player.crashing && player.ghost <= 0 && along < -0.3 * player.speed && player.speed > 100 ? wrongT + dt : 0
@@ -11103,6 +11195,24 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const on = v.craft.root.visible && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < 4000
       ghostTag.style.display = on ? 'block' : 'none'
       if (on) moveTag(ghostTag, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
+      // (Online: the ghost off the screen — behind you, beside — an arrow at the edge toward it, with its name.)
+      if (OUI) {
+        // (Within 8 km: further off, the split says it — an arrow at a ghost 30 km behind points at nothing.)
+        const off = v.craft.root.visible && OUI.ghostName() !== null && race.state === 'racing' && !race.racers[0].finished && dist < 8000 && !(proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1)
+        if (!off) OUI.edgeArrow(null)
+        else {
+          // (Behind the camera the projection turns over: the direction flips.)
+          let dx = proj.z > 1 ? -proj.x : proj.x, dy = proj.z > 1 ? -proj.y : proj.y
+          if (proj.z > 1 && Math.hypot(dx, dy) < 0.15) { dx = dx * 0.3; dy = -1 }
+          const W2 = innerWidth / 2, H2 = innerHeight / 2, sx = dx * W2, sy = -dy * H2
+          const k = Math.min((W2 - 70) / Math.max(1e-3, Math.abs(sx)), (H2 - 70) / Math.max(1e-3, Math.abs(sy)))
+          let ex = W2 + sx * k
+          const ey = H2 + sy * k, us = Math.min(innerWidth / 1600, innerHeight / 900)
+          // (Along the bottom, never over the speed readout in its middle: beside it, on the ghost's side.)
+          if (ey > innerHeight - 140 * us && Math.abs(ex - W2) < 330 * us) ex = W2 + (ex < W2 || (ex === W2 && dx <= 0) ? -1 : 1) * 350 * us
+          OUI.edgeArrow({ x: ex, y: ey, angle: (Math.atan2(sy, sx) * 180) / Math.PI })
+        }
+      }
     }
     for (const { r, d } of tagEls) {
       // (Racers out of this race show no tag.)
@@ -11734,6 +11844,8 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'KeyT' && !e.repeat && (mode === 'race' || mode === 'free' || mode === 'hunt') && (overlay || !paused) && replayCan()) { instantReplay(); return }
+  // (Online results: RACE the next ghost on Enter, C / M / B, N and the rename picker's keys — src/onlineui.ts.)
+  if (OUI && overlay && mode === 'race' && !paused && !e.repeat && OUI.resultsKey(e.code)) { e.preventDefault(); return }
   // (The sharp skin's pause screen offers REPLAY · T: it resumes into it.)
   if (UI_K && e.code === 'KeyT' && !e.repeat && paused && !overlay && (mode === 'race' || mode === 'free' || mode === 'hunt') && !$('#pause').classList.contains('hide')) { $('#p-replay').click(); return }
   // (A pilot's dare: Y to race, N to let it go; N in a dash gives it up.)
@@ -12015,9 +12127,43 @@ if (UI_K) tmenu = new TitleMenu(menuActions, {
   flameCols: ['#ffad3a', '#47a8ff', '#4be08a', '#a56bff', '#f4f0ea'],
   rivals: [...document.querySelectorAll('#rivalpick button')].map((b) => b.textContent ?? ''),
 })
+// The online boards (src/onlineui.ts): only when the build has a server — without it nothing here is made, nothing asked.
+if (tmenu && onlineEnabled()) {
+  const hc = (d: CourseDef) => ({ i: COURSES.indexOf(d), id: d.id, name: d.name, km: String(lineKm(d)), world: (WORLDS.find((w) => w.id === menuWorldOf(d))?.name ?? '').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) })
+  const tm = tmenu
+  OUI = new OnlineUI({
+    here: () => hc(course.def),
+    picked: () => hc(COURSES[pickedCourse] ?? course.def),
+    courses: () => COURSES.filter((d) => inMenuWorld(d, pickedWorld, 'race')).map(hc),
+    sub: () => subMode,
+    menuMode: () => menuMode,
+    mapSvg: (i) => { const d = COURSES[i]; return d ? tm.mapFor(i, gatesOf(d), d.laps ?? 1) : '' },
+    medalTimes: (id) => { const d = COURSES.find((c) => c.id === id); return d ? medals(d, 0) : [0, 0, 0] },
+    medalSvg: (k, size) => medalSvg(k, size),
+    fmt: (t) => fmtLap(t),
+    localBest: (id) => bestOf(id),
+    hasLocalGhost: () => !!loadGhost(),
+    awake: () => woken && !dormant && !sleeping,
+    onTitle: () => mode === 'title' && !$('#title').classList.contains('hide'),
+    palette: { body: BODY_COLORS, trim: TRIM_COLORS },
+    bake: (t) => bakeGhost(t),
+    setGhost: (g) => { onlineGhost = g },
+    start: () => startRace(),
+    raceOn: (i, sub) => {
+      if (subMode !== sub) menuActions.sub(sub)
+      pickedCourse = i; menuMode = 'race'
+      menuStart()
+    },
+    refresh: () => { if (mode === 'title') showCourse() },
+    toMenu: (board) => { toTitle(); if (board) requestAnimationFrame(() => tm.toggleBoard(true)) },
+    nextCourse: () => $('#b-next').click(),
+    replay: () => $('#b-replay').click(),
+  }, tmenu)
+  $('#over').addEventListener('click', (e) => { OUI?.resultsClick(e.target as HTMLElement) })
+}
 showCourse()
 // Picked a different course on the title: it has loaded — straight into the race.
-try { if (sessionStorage.getItem('dbu-go')) { sessionStorage.removeItem('dbu-go'); startRace() } } catch { /* blocked */ }
+try { if (sessionStorage.getItem('dbu-go')) { sessionStorage.removeItem('dbu-go'); goRace() } } catch { /* blocked */ }
 // A replay loaded on another course: this is its course — play it.
 try {
   const pend = sessionStorage.getItem('dbu-replay')
@@ -12028,7 +12174,7 @@ if (window.parent !== window) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const go = params.get('go')
     if (WARM) { dormant = true; window.parent.postMessage({ type: 'dbu-ready' }, location.origin); return }
-    if (go === '1') { $('#title').classList.add('instant'); startRace(); requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant'))) }
+    if (go === '1') { $('#title').classList.add('instant'); goRace(); requestAnimationFrame(() => requestAnimationFrame(() => $('#title').classList.remove('instant'))) }
     // A live handover: already flying (shaders warm) at a stand-in state; the real one arrives with the
     // cross-fade (dbu-arrive).
     else if (go === 'live-arrive' || go === 'live-sys') { menuMode = 'free'; showCourse(); applyHandoff({ alt: 1500000, speed: 2e5, pitch: -0.3, sx: 1, sy: 0.3, sz: 0, biome: 'desert', keys: [] }) }
@@ -12519,6 +12665,7 @@ function pvpEnd(winner: number): void {
   $('#res').innerHTML = rows.map((x, i) => `<tr${x.s === net!.mySlot ? ' class="me"' : ''}><td>${i + 1}</td><td style="color:${hex(net!.bySlot.get(x.s)?.color ?? 0xffffff)};font-weight:700">${pvpName(x.s)}</td><td>${x.k} KILLS · ${x.d} DEATHS</td></tr>`).join('')
   resultsOpen = false
   ;($('#dl-inputs') as HTMLAnchorElement).hidden = true
+  OUI?.results(null)
   $('#b-again').textContent = 'REMATCH'; ($('#b-next') as HTMLElement).hidden = true; bigBtn('#b-again'); delete ($('#over .btns') as HTMLElement).dataset.pt
   $('#over').classList.add('huntover'); $('#over').classList.remove('hide')
   sound.fanfare(won)
@@ -12972,6 +13119,12 @@ const g = {
   speedFx: (v: boolean) => { speedFx = v },
   setSpeed: (v: number) => { testSpeed = v },
   get craftPos() { return visuals.get(player)!.craft.root.position },
+  /** Tests: the ghost's player (your best's, an online one's, the menu's preview twin). */
+  get ghostP() { return ghostP },
+  /** Tests: the next race's online ghost (src/onlineui.ts): its name, baked finish, gates. */
+  /** Tests: a ghost's tape baked as an online ghost is (bakeGhost); then back to the menu. */
+  bakeTest: (t: GhostReplay, stream = true) => { const t0 = performance.now(); const b = bakeGhost(t, stream); const ms = Math.round(performance.now() - t0); const out = b ? { time: b.time, gates: b.gates.length, n: b.pose.length, ms } : { err: bakeErr, ms }; toTitle(); return out },
+  get onlineGhost() { return onlineGhost ? { name: onlineGhost.info.name, runId: onlineGhost.info.runId, timeMs: onlineGhost.info.timeMs, baked: onlineGhost.baked.time, gates: onlineGhost.baked.gates.length } : null },
   free: () => startFree(), system: () => startSystem(), get sys() { return { pos: sysPos, planets: PLANETS, near: system?.nearest(sysPos), mat: system?.mat, plain: system?.matPlain, moons: MOONS, comet: system?.comet, belt, dust, space } }, cometAt: (t: number) => { cometT = t; system?.comet.at(t) }, jump: () => jumpPress(), get marks() { return sysMarks.map((m) => ({ n: m.name, cls: m.cls, on: m.on, x: Math.round(m.x), y: Math.round(m.y), d: Math.round(m.dist / 1e6) })) }, flare: (t = 0) => { if (!system) return; if (system.flareT < 0) { system.flareNext = 0; system.stepFlare(STEP, sysPos) } system.flareT = t; system.stepFlare(0, sysPos) }, moonGround: (j: number, x: number, y: number, z: number) => moonGround(j, new THREE.Vector3(x, y, z)), get jumpDbg() { return { state: jumpState, t: jumpT, left: jumpLeft, v: jumpV, k: jumpK, to: jumpTo?.name ?? null, run: jumpRun } }, get cruiseDbg() { return { armed: cruiseArmed, rearm: cruiseRearm, steadyT, cruise: flight.cruise, ramp: cruiseRamp, burner: fc.burner, pitch: fc.pitch, turn: fc.turn, forced: flyForced } }, fly: () => takeOff(0.3), get freeAir() { return freeAir },
   /** Tests: one HUNT spawn search from (x, z, heading) — how long it took, and where it put you. */
   spawnProbe: (x: number, z: number, h: number, away = true) => { const t0 = performance.now(); huntSpawn(x, z, h, away); return { ms: performance.now() - t0, x: flight.pos.x, z: flight.pos.z, y: flight.pos.y, h: Math.atan2(flight.fwd.x, flight.fwd.z) } },

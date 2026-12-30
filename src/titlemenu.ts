@@ -69,6 +69,23 @@ export interface MenuView {
   rival: number
   how: MenuHow | null
   party: 'none' | 'host' | 'guest'
+  /** The online boards (src/onlineui.ts), only when the build has them (VITE_DBU_API): absent, the menu is as it was. */
+  online?: MenuOnline | null
+}
+/** What the online layer adds to the bottom bar: in TIME TRIAL the rival slot is the GHOST you race (a runner off the
+ *  board, ← → one at a time); YOUR PLACE under it (every format) opens the board. */
+export interface MenuOnline {
+  /** TIME TRIAL: the ghost picked — its name and one line (place · gap); null: none to race yet. */
+  ghost: { name: string; sub: string } | null
+  /** Your place on this course and format's board; null: no time there yet. */
+  place: { rank: number; total: number } | null
+}
+/** The opened board (src/onlineui.ts draws it inside the menu): the menu routes keys to it while it is open. */
+export interface MenuBoard {
+  open(): void
+  close(): void
+  /** A key while open: true if taken; 'close' to close it. */
+  key(k: string, shift: boolean, e?: KeyboardEvent): boolean | 'close'
 }
 export interface MenuActions {
   mode(m: MenuMode): void
@@ -87,6 +104,8 @@ export interface MenuActions {
   party(): void
   news(): void
   settings(): void
+  /** TIME TRIAL, online: step the ghost through the board (+1: a faster runner). */
+  ghost?(d: number): void
 }
 export interface MenuStatic {
   body: number[]
@@ -465,6 +484,32 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .sh-paint .k-foot { gap: 16px; padding: 0 20px; }
 #tk.narrow .sh-paint .k-foot { gap: 12px; padding: 0 16px; }
 
+/* ───────── online (src/onlineui.ts; #tk.online only): GHOST in the rival slot, YOUR PLACE under it, the board ───────── */
+#tk { --gh: #8fd8ff; }
+#tk .s-rival.ghost .k-row { height: 38px; }
+#tk .s-rival.ghost .k-rval { font-size: 17px; }
+#tk .k-rlab .gdrop { display: inline-flex; margin-left: 8px; }
+#tk .k-rlab .gdrop svg { width: 10px; height: 6px; stroke: rgba(244,239,232,.7); fill: none; stroke-width: 1.6; stroke-linecap: square; transition: transform .25s var(--ease); }
+#tk.state-board .k-rlab .gdrop svg { transform: rotate(180deg); stroke: var(--text); }
+#tk .k-gsub { display: none; width: 164px; height: 22px; line-height: 22px; text-align: center; font-size: 13px; font-weight: 500; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tk .k-gsub .gk { color: var(--gh); font-weight: 600; }
+#tk .k-gsub.off { color: var(--faint); }
+#tk .s-rival.ghost .k-rscale, #tk .s-rival.ghost .k-rnote { display: none; } #tk .s-rival.ghost .k-gsub { display: block; }
+#tk .s-rival.ghost .k-rlab, #tk .s-rival.ghost .k-rval { cursor: pointer; }
+#tk .k-place { position: absolute; left: var(--xRival); top: calc(var(--botY) + 101px); width: 164px; height: 34px; display: none; flex-direction: column; justify-content: space-between; pointer-events: auto; transition: opacity .25s; }
+#tk.online.m-race .k-place { display: flex; }
+#tk .k-place > span { font-size: 12px; font-weight: 600; letter-spacing: .09em; line-height: 14px; text-transform: uppercase; color: rgba(244,239,232,.58); white-space: nowrap; }
+#tk .k-place > b { display: flex; align-items: baseline; gap: 6px; height: 20px; font-size: 17px; font-weight: 600; color: var(--text); white-space: nowrap; }
+#tk .k-place > b small { font-size: 13px; font-weight: 500; color: var(--muted); }
+#tk .k-place > b.none { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+#tk .k-place > b svg { width: 6px; height: 10px; margin-left: 2px; stroke: var(--muted); fill: none; stroke-width: 1.6; align-self: center; }
+#tk .k-place::before { content: ""; position: absolute; left: -12px; right: -12px; top: -5px; bottom: -5px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.18); opacity: 0; transition: opacity .16s; }
+#tk:not(.kb) .k-place:hover::before { opacity: 1; }
+#tk.state-course .k-place, #tk.state-how .k-place, #tk.state-paint .k-place { opacity: .3; }
+#tk.state-board .k-bot, #tk.state-board .k-vr, #tk.state-board .k-shipbar, #tk.state-board .k-place, #tk.state-board .k-hint, #tk.state-board .k-ring { visibility: hidden; }
+#tk.state-board .k-railwrap, #tk.state-board .k-utils { opacity: .4; }
+#tk.state-board .k-mark { opacity: .3; }
+
 /* a guest in a LAN party: the host picks the mode, the world, the course and the format */
 #tk.guest .k-mlist, #tk.guest .k-railwrap, #tk.guest .s-course, #tk.guest .s-format { pointer-events: none; opacity: .55; }
 #tk.guest .s-course .k-lab::after { content: ' · Host picks'; white-space: pre; color: var(--go); }
@@ -498,7 +543,7 @@ const SKETCH = {
 
 type Row = 'band' | 'ship' | 'bot'
 type Stop = 'mode' | 'course' | 'format' | 'rival' | 'start'
-type Sheet = 'course' | 'paint' | 'world' | 'how' | null
+type Sheet = 'course' | 'paint' | 'world' | 'how' | 'board' | null
 
 export class TitleMenu {
   readonly el: HTMLElement
@@ -527,6 +572,8 @@ export class TitleMenu {
   private m = 48
   private placeT = 0
   private q = <T extends HTMLElement = HTMLElement>(sel: string) => this.el.querySelector(sel) as T
+  /** The online board, when the build has one (src/onlineui.ts sets it). */
+  board: MenuBoard | null = null
 
   constructor(private a: MenuActions, private S: MenuStatic) {
     const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style)
@@ -575,14 +622,15 @@ export class TitleMenu {
           <div class="k-row"><div class="k-fseg k-scale" role="radiogroup" aria-label="Format">${SUBS.map((s) => `<button class="k-opt" role="radio" data-sub="${s}">${SUB_NAME[s]}</button>`).join('')}</div></div>
         </div>
         <div class="k-stop s-rival" data-stop="rival">
-          <div class="k-lab">Rival skill</div>
+          <div class="k-lab k-rlab">Rival skill</div>
           <div class="k-row">
             <button class="k-arr l" data-step="-1" aria-label="Easier rivals">${ARRL}</button>
             <span class="k-val k-rval"></span>
             <button class="k-arr r" data-step="1" aria-label="Harder rivals">${ARRR}</button>
           </div>
-          <div class="k-sub"><div class="k-rscale k-scale" aria-hidden="true">${S.rivals.map(() => '<i class="k-opt"></i>').join('')}</div><span class="k-rnote">Against your ghost</span></div>
+          <div class="k-sub"><div class="k-rscale k-scale" aria-hidden="true">${S.rivals.map(() => '<i class="k-opt"></i>').join('')}</div><span class="k-rnote">Against your ghost</span><span class="k-gsub"></span></div>
         </div>
+        <button class="k-place" data-board="1" aria-label="The board"><span>Your place</span><b class="none">No time yet</b></button>
         <div class="k-stop s-keys"><div class="k-lab">Controls</div><div class="k-ctl"></div></div>
         <div class="k-stop s-start" data-stop="start"><button class="k-start" data-go="1"><span class="lbl"><span class="big">Start race</span><span class="sm"></span></span><span class="k-key">Enter</span></button></div>
       </footer>
@@ -680,11 +728,30 @@ export class TitleMenu {
       // (A party has no TIME TRIAL: no ghost of a race with friends.)
       b.style.display = b.dataset.sub === 'trial' && v.party !== 'none' ? 'none' : ''
     }
-    // rival skill (TIME TRIAL has none: the slot says why, its arrows gone)
-    const trial = v.sub === 'trial'
-    this.q('.s-rival').classList.toggle('off', trial)
-    this.q('.k-rval').textContent = trial ? '—' : this.S.rivals[v.rival] ?? ''
+    // rival skill (TIME TRIAL has none: the slot says why, its arrows gone) — online, TIME TRIAL's is the ghost you race
+    const trial = v.sub === 'trial', gm = this.ghostMode()
+    this.q('.s-rival').classList.toggle('off', trial && !gm)
+    this.q('.s-rival').classList.toggle('ghost', gm)
+    if (gm) {
+      const g = v.online!.ghost
+      const lab = `Ghost<span class="gdrop"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4"/></svg></span>`
+      if (this.q('.k-rlab').innerHTML !== lab) this.q('.k-rlab').innerHTML = lab
+      this.q('.k-rval').textContent = g ? g.name : 'No ghost'
+      const gs = this.q('.k-gsub'), sub = g ? g.sub : 'Race to post a time'
+      if (gs.innerHTML !== sub) gs.innerHTML = sub
+      gs.classList.toggle('off', !g)
+    } else {
+      if (this.q('.k-rlab').textContent !== 'Rival skill') this.q('.k-rlab').textContent = 'Rival skill'
+      this.q('.k-rval').textContent = trial ? '—' : this.S.rivals[v.rival] ?? ''
+    }
     this.el.querySelectorAll('.k-rscale .k-opt').forEach((t, i) => t.classList.toggle('on', i === v.rival))
+    // YOUR PLACE (online): on this course and format's board
+    if (v.online) {
+      const pl = v.online.place, b = this.q('.k-place > b')
+      const h = pl ? `#${tn(pl.rank)} <small>of ${tn(pl.total)}</small><svg viewBox="0 0 6 10"><path d="M1 1l4 4-4 4"/></svg>` : 'No time yet'
+      if (b.innerHTML !== h) b.innerHTML = h
+      b.classList.toggle('none', !pl)
+    }
     // the mode's keys (HUNT, FREE ROAM): two lines, the first three on the first
     if (v.how) {
       const ks = v.how.keys.map(([k, w]) => `<span><span class="ks">${k.map((x) => K(esc(x))).join('')}</span>${esc(w)}</span>`)
@@ -926,13 +993,15 @@ export class TitleMenu {
   }
 
   // ───────────────────────── state ─────────────────────────
+  /** Online, TIME TRIAL: the rival slot is the ghost you race. */
+  private ghostMode(): boolean { const v = this.v; return !!v?.online && v.mode === 'race' && v.sub === 'trial' && v.party === 'none' }
   /** The bottom bar's stops, left to right. */
   private order(): Stop[] {
     const v = this.v
     if (!v) return ['start']
     if (v.mode !== 'race') return v.how ? ['mode', 'course', 'start'] : ['mode', 'start']
-    // (No RIVAL SKILL in a party — the host's rules — nor in TIME TRIAL, which has none.)
-    return v.party !== 'none' || v.sub === 'trial' ? ['mode', 'course', 'format', 'start'] : ['mode', 'course', 'format', 'rival', 'start']
+    // (No RIVAL SKILL in a party — the host's rules — nor in TIME TRIAL, which has none: online, its GHOST.)
+    return v.party !== 'none' || (v.sub === 'trial' && !this.ghostMode()) ? ['mode', 'course', 'format', 'start'] : ['mode', 'course', 'format', 'rival', 'start']
   }
   /** The utilities on show (PARTY only where the game has it). */
   private utils(): number[] { return this.q('.k-util[data-u="0"]').classList.contains('hide') ? [1, 2] : [0, 1, 2] }
@@ -946,7 +1015,7 @@ export class TitleMenu {
     const ut = this.utils()
     this.el.querySelectorAll<HTMLElement>('.k-util').forEach((u) => u.classList.toggle('f-util', st.row === 'band' && st.band === 'utils' && +u.dataset.u! === ut[st.util]))
     this.el.className = `m-${v?.mode ?? 'race'} r-${st.row}` + (this.narrow ? ' narrow' : '') + (st.kb ? ' kb' : '') + (st.sheet ? ` sheet-open state-${st.sheet}` : '') +
-      (v && v.party !== 'none' ? ' party' : '') + (v?.party === 'guest' ? ' guest' : '') + (v && v.mode !== 'race' && !v.how ? ' nohow' : '')
+      (v && v.party !== 'none' ? ' party' : '') + (v?.party === 'guest' ? ' guest' : '') + (v && v.mode !== 'race' && !v.how ? ' nohow' : '') + (v?.online ? ' online' : '')
     this.place(false)
     // (Again once a world card has finished growing: the ring and the hint go round its new size.)
     clearTimeout(this.placeT); this.placeT = window.setTimeout(() => this.place(false), 340)
@@ -965,6 +1034,7 @@ export class TitleMenu {
     if (st.sheet === 'paint') return `<span>${UD}Setting</span><span>${LR}Change</span><span>${K('Enter')}Done</span><span>${K('Esc')}Cancel</span>`
     if (st.sheet === 'world') return `<span>${UD}Browse</span><span>${K('Enter')}Choose</span><span>${K('Esc')}Close</span>`
     if (st.sheet === 'how') return `<span>${K('Enter')}Done</span><span>${K('Esc')}Close</span>`
+    if (st.sheet === 'board') return ''
     if (st.row === 'band') {
       if (st.band === 'utils') return `<span>${LR}${this.utils().length === 3 ? "Party, What's new, Settings" : "What's new, Settings"}</span><span>${K('Enter')}Open</span>`
       return `<span>${LR}Change world</span><span>${K(AR.d)}Ship</span><span>${K('Enter')}${this.wpend >= 0 ? 'Go there' : 'Race'}</span>`
@@ -972,12 +1042,12 @@ export class TitleMenu {
     if (st.row === 'ship') return st.ship === 'ship' ? `<span>${LR}Change ship</span><span>${K(AR.u)}World</span><span>${K('Tab')}Paint</span>` : `<span>${K(AR.u)}Open paint</span><span>${K(AR.d)}Back</span><span>${K('Tab')}Ship</span>`
     const o = this.order(), f = st.focus, race = v?.mode === 'race'
     const next = o[(o.indexOf(f) + 1) % o.length]
-    const NAME: Record<Stop, string> = { mode: 'Mode', course: race ? 'Course' : 'How it plays', format: 'Format', rival: 'Rival skill', start: 'Start' }
+    const NAME: Record<Stop, string> = { mode: 'Mode', course: race ? 'Course' : 'How it plays', format: 'Format', rival: this.ghostMode() ? 'Ghost' : 'Rival skill', start: 'Start' }
     const tab = `<span>${K('Tab')}${NAME[next]}</span>`
     if (f === 'mode') return `<span>${LR}Race, Hunt or Free roam</span>${tab}`
     if (f === 'course') return race ? `<span>${LR}Change course</span><span>${K(AR.d)}All courses</span>${tab}` : `<span>${K(AR.d)}How it plays</span>${tab}`
     if (f === 'format') return `<span>${LR}Change format</span>${tab}`
-    if (f === 'rival') return `<span>${LR}Easier or harder</span>${tab}`
+    if (f === 'rival') return this.ghostMode() ? `<span>${LR}Slower or faster ghost</span><span>${K(AR.d)}Board</span>${tab}` : `<span>${LR}Easier or harder</span>${tab}`
     return `<span>${K('Enter')}${race ? 'Race' : 'Start'}</span><span>${K(AR.u)}Ship</span>${tab}`
   }
 
@@ -1004,7 +1074,7 @@ export class TitleMenu {
     const R = st.kb && !st.sheet ? this.focusRect() : null
     if (R) { ring.style.transform = `translate(${R.x}px,${R.y}px)`; ring.style.width = R.w + 'px'; ring.style.height = R.h + 'px' }
     ring.classList.toggle('show', !!R)
-    const h = st.kb ? this.hintFor() : `<span>${K('Tab')}Change the setup</span><span>${QE}World</span>`
+    const h = st.kb ? this.hintFor() : this.v.online && this.v.mode === 'race' && this.board ? `<span>${K('Tab')}Setup</span><span>${K('B')}Board</span><span>${QE}World</span>` : `<span>${K('Tab')}Change the setup</span><span>${QE}World</span>`
     if (hin.innerHTML !== h) hin.innerHTML = h
     const f = st.focus
     hint.classList.toggle('down', !!R && (st.row === 'band' || (st.row === 'bot' && (f === 'format' || f === 'rival' || f === 'start'))))
@@ -1064,7 +1134,8 @@ export class TitleMenu {
     else if (f === 'format' && v.party !== 'guest') {
       const subs = SUBS.filter((s) => s !== 'trial' || v.party === 'none'), i = subs.indexOf(v.sub)
       const j = Math.max(0, Math.min(subs.length - 1, i + d)); if (j !== i) this.a.sub(subs[j])
-    } else if (f === 'rival' && v.sub !== 'trial') { const j = Math.max(0, Math.min(this.S.rivals.length - 1, v.rival + d)); if (j !== v.rival) this.a.rival(j) }
+    } else if (f === 'rival' && this.ghostMode()) this.a.ghost?.(d)
+    else if (f === 'rival' && v.sub !== 'trial') { const j = Math.max(0, Math.min(this.S.rivals.length - 1, v.rival + d)); if (j !== v.rival) this.a.rival(j) }
   }
   /** Q / E, ← → on the band, the Q / E keycaps: the next world is chosen on the band at once (its picture grows, it boots
    *  behind the menu) and gone to once the steps stop — stepping through four worlds is one switch, not four. */
@@ -1102,12 +1173,22 @@ export class TitleMenu {
     if (s === 'course') { if (v.mode !== 'race' || v.party === 'guest') return; st.row = 'bot'; st.focus = 'course'; st.sel = Math.max(0, v.course) }
     if (s === 'paint') { st.row = 'ship'; st.ship = 'paint'; this.paint0 = { ...v.paint } }
     if (s === 'how') { if (!v.how) return; st.row = 'bot'; st.focus = 'course' }
+    if (s === 'board') { if (!this.board || !v.online || v.mode !== 'race' || v.party !== 'none') return; this.goWorld(); st.row = 'bot'; if (this.ghostMode()) st.focus = 'rival' }
     // (Closing it goes back to the row it was opened from.)
     if (s === 'world') { if (v.party === 'guest') return; this.goWorld(); this.rowBefore = st.row; st.row = 'band'; st.band = 'world'; st.wsel = Math.max(0, v.worlds.findIndex((w) => w.id === v.world)) }
     st.sheet = s
     this.refresh()
+    if (s === 'board') this.board!.open()
   }
+  /** Opens (or closes) the online board, as B does. */
+  toggleBoard(open: boolean): void { if (!this.v) return; if (open && this.st.sheet !== 'board') { if (this.st.sheet) this.closeSheet(); this.openSheet('board') } else if (!open && this.st.sheet === 'board') this.closeSheet() }
+  get boardOpen(): boolean { return this.st.sheet === 'board' }
+  /** Online, TIME TRIAL: GHOST has the focus (keys) or the pointer — its preview flies ahead of your craft. */
+  get ghostFocus(): boolean { const st = this.st; return this.ghostMode() && !st.sheet && ((st.kb && st.row === 'bot' && st.focus === 'rival') || (!st.kb && !!this.q('.s-rival')?.matches(':hover'))) }
+  /** A course's track map (the course slot's), for the board's header. */
+  mapFor(i: number, gates: number, laps: number): string { return this.mapSvg({ i, gates, laps } as MenuCourse) }
   private closeSheet(): void {
+    if (this.st.sheet === 'board') this.board?.close()
     if (this.st.sheet === 'course') this.a.courseHover(null)
     if (this.st.sheet === 'world') { this.a.worldHover(null); this.st.row = this.rowBefore }
     this.st.sheet = null; this.paint0 = null; this.refresh()
@@ -1172,6 +1253,14 @@ export class TitleMenu {
       if (DIRS.includes(k)) { pd(); return true }
       return false
     }
+    if (st.sheet === 'board') {
+      const r = this.board ? this.board.key(k, shift, e) : 'close'
+      if (r === 'close' || k === 'Escape' || (k === 'KeyB' && !r)) { pd(); this.closeSheet(); return true }
+      if (r || DIRS.includes(k)) pd()
+      // (The board is modal: nothing leaks to the game's own keys — H, the world's Q / E.)
+      return true
+    }
+    if (k === 'KeyB' && this.board && v.online && v.mode === 'race' && v.party === 'none' && !st.sheet) { this.openSheet('board'); return true }
     if (k === 'KeyQ' || k === 'KeyE') { this.stepWorld(k === 'KeyQ' ? -1 : 1); return true }
     if (k === 'Tab') {
       pd()
@@ -1192,6 +1281,7 @@ export class TitleMenu {
       if (st.row === 'band') { this.goWorld(); this.goRow('ship') }
       else if (st.row === 'ship') this.goRow('bot')
       else if (st.focus === 'course') this.openSheet(v.mode === 'race' ? 'course' : 'how')
+      else if (st.focus === 'rival' && this.ghostMode()) this.openSheet('board')
       return true
     }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
@@ -1249,7 +1339,7 @@ export class TitleMenu {
     addEventListener('pointerdown', (e) => {
       this.setKb(false)
       const t = e.target as HTMLElement
-      if (this.st.sheet && !t.closest?.('#tk .k-sheet, #tk .k-bot, #tk .k-shipbar, #tk .k-railwrap, #tk .k-namehit')) this.closeSheet()
+      if (this.st.sheet && !t.closest?.('#tk .k-sheet, #tk .k-bot, #tk .k-shipbar, #tk .k-railwrap, #tk .k-namehit, #tk .k-board, #tk .k-place')) this.closeSheet()
     })
     // (Hover parks the hidden focus, so a later key carries on from there.)
     el.querySelectorAll<HTMLElement>('.k-stop').forEach((s) => s.addEventListener('pointerenter', () => { if (this.st.kb || this.st.sheet || !s.dataset.stop) return; this.st.row = 'bot'; this.st.focus = s.dataset.stop as Stop }))
@@ -1278,8 +1368,11 @@ export class TitleMenu {
       const t = e.target as HTMLElement, v = this.v
       if (!v) return
       const st = this.st
+      // (Online, TIME TRIAL: the GHOST label or name opens the board.)
+      if (this.ghostMode() && t.closest('.s-rival .k-rlab, .s-rival .k-rval')) { st.row = 'bot'; st.focus = 'rival'; this.toggleBoard(st.sheet !== 'board'); return }
       const b = t.closest<HTMLElement>('button')
       if (!b) return
+      if (b.dataset.board) { this.toggleBoard(st.sheet !== 'board'); return }
       if (b.classList.contains('k-namehit')) {
         const p = this.namePress; this.namePress = null
         if (p && Math.abs(p[0] - e.clientX) + Math.abs(p[1] - e.clientY) > 5) return // (a drag round the craft)
