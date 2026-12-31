@@ -87,7 +87,7 @@ import { SHOCK_VIEW, Shock } from './shock'
 import { CityMirror } from './cityreflect'
 import { DEFAULT_RULES, getParty, type Lobby, type Party } from './net/party'
 import { NetTrack, packCraft, packSys, PK_CRAFT, PK_SYS, readCraft, readSys, SNAP_BYTES } from './net/remote'
-import { partyColor, PartyUI } from './partyui'
+import { AI_LEVELS, partyColor, PartyUI } from './partyui'
 import { FlightHud } from './flighthud'
 import { BigWrecks, hugeOf } from './bigwreck'
 import { ReplayBuffer, ReplayCam } from './replay'
@@ -5149,6 +5149,8 @@ function menuView(): MenuView {
     ship: MODELS[shipPick], shipLine: SHIP_DESC[shipPick], paint: { body: myPaint.body, trim: myPaint.trim, number: myPaint.number, livery: myPaint.livery ?? 0, finish: myPaint.finish ?? 0, flame: myPaint.flame ?? 0 },
     sub: subMode, rival: Math.max(0, RIVAL_VALS.indexOf(race.aiBoost)), how,
     party: lobby ? (party!.role === 'guest' ? 'guest' : 'host') : 'none',
+    // (In a party the rival-skill slot shows the host's rivals rule, not a gap.)
+    partyRivals: lobby?.mode === 'race' ? (lobby.rules.ai === 0 ? 'None' : `${lobby.rules.ai < 0 ? 'Fill' : lobby.rules.ai} · ${['Easy', 'Normal', 'Hard', 'Elite'][Math.max(0, AI_LEVELS.indexOf(lobby.rules.aiLevel as typeof AI_LEVELS[number]))]}`) : lobby?.mode === 'duel' ? 'None' : null,
     online: OUI && !lobby ? OUI.menuView() : null,
   }
 }
@@ -12605,7 +12607,7 @@ function netSync(): void {
   })
   // (The sharp menu follows the party: in one or not, host or guest, the dogfight's numbers — its view is drawn on showCourse.)
   if (tmenu && mode === 'title') {
-    const sig = L ? `${P.role}|${L.mode}|${L.members.length}|${L.rules.frags}` : ''
+    const sig = L ? `${P.role}|${L.mode}|${L.members.length}|${L.rules.frags}|${L.rules.ai}|${L.rules.aiLevel}` : ''
     if (sig !== tmenuParty) { tmenuParty = sig; tmenu.render(menuView()) }
   }
   if (!L) {

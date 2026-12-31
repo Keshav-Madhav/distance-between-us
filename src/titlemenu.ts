@@ -71,6 +71,8 @@ export interface MenuView {
   rival: number
   how: MenuHow | null
   party: 'none' | 'host' | 'guest'
+  /** In a party (race, duel): its rivals — the host's rule ('None', '4 · Hard', 'Fill · Elite') — shown in the rival slot. */
+  partyRivals?: string | null
   /** The online boards (src/onlineui.ts), only when the build has them (VITE_DBU_API): absent, the menu is as it was. */
   online?: MenuOnline | null
 }
@@ -313,9 +315,13 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .s-keys { left: var(--xFormat); width: calc(var(--xRival) + 164px - var(--xFormat)); height: 86px; display: none; pointer-events: none; }
 #tk .s-start { left: var(--xStart); top: calc(var(--botY) + 26px); width: var(--startW); height: 62px; }
 #tk .k-stop:not(.s-start):not(.s-keys)::before { content: ""; position: absolute; left: -12px; right: -12px; top: -6px; bottom: -6px; opacity: 0; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(244,239,232,.18); transition: opacity .16s; }
-#tk:not(.kb):not(.sheet-open) .k-stop:not(.s-start):not(.s-keys):not(.off):hover::before { opacity: 1; }
+#tk:not(.kb):not(.sheet-open) .k-stop:not(.s-start):not(.s-keys):not(.off):not(.pty):hover::before { opacity: 1; }
 #tk .k-stop:hover .k-lab, #tk.kb .f-on .k-lab { color: var(--soft); }
-#tk.m-hunt .s-format, #tk.m-hunt .s-rival, #tk.m-free .s-format, #tk.m-free .s-rival, #tk.party .s-rival { display: none; }
+#tk.m-hunt .s-format, #tk.m-hunt .s-rival, #tk.m-free .s-format, #tk.m-free .s-rival, #tk.party:not(.prv) .s-rival { display: none; }
+/* (In a party the rival slot shows the host's rivals rule — read-only, so no arrows and no scale: the bar had a gap there.) */
+#tk .s-rival.pty .k-arr, #tk .s-rival.pty .k-rscale { display: none; }
+#tk .s-rival.pty .k-rval { width: 164px; }
+#tk .s-rival.pty .k-rnote { display: block; }
 #tk.m-hunt .s-keys, #tk.m-free .s-keys { display: block; }
 #tk.nohow .s-course, #tk.nohow .k-vr.v2 { display: none; }
 
@@ -773,10 +779,16 @@ export class TitleMenu {
       b.style.display = b.dataset.sub === 'trial' && v.party !== 'none' ? 'none' : ''
     }
     // rival skill (TIME TRIAL has none: the slot says why, its arrows gone) — online, TIME TRIAL's is the ghost you race
-    const trial = v.sub === 'trial', gm = this.ghostMode()
-    this.q('.s-rival').classList.toggle('off', trial && !gm)
+    const trial = v.sub === 'trial', gm = this.ghostMode(), pty = v.party !== 'none' && !!v.partyRivals
+    this.q('.s-rival').classList.toggle('off', trial && !gm && !pty)
     this.q('.s-rival').classList.toggle('ghost', gm)
-    if (gm) {
+    this.q('.s-rival').classList.toggle('pty', pty)
+    const note = pty ? (v.sub === 'duel' ? 'Head to head' : v.party === 'guest' ? 'Set by the host' : 'Set in party rules') : 'Against your ghost'
+    if (this.q('.k-rnote').textContent !== note) this.q('.k-rnote').textContent = note
+    if (pty) {
+      if (this.q('.k-rlab').textContent !== 'Rivals') this.q('.k-rlab').textContent = 'Rivals'
+      this.q('.k-rval').textContent = v.partyRivals!
+    } else if (gm) {
       const g = v.online!.ghost
       const lab = `Ghost<span class="gdrop"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4"/></svg></span>`
       if (this.q('.k-rlab').innerHTML !== lab) this.q('.k-rlab').innerHTML = lab
@@ -1088,7 +1100,7 @@ export class TitleMenu {
     const ut = this.utils()
     this.el.querySelectorAll<HTMLElement>('.k-util').forEach((u) => u.classList.toggle('f-util', st.row === 'band' && st.band === 'utils' && +u.dataset.u! === ut[st.util]))
     this.el.className = `m-${v?.mode ?? 'race'} r-${st.row}` + (this.narrow ? ' narrow' : '') + (st.kb ? ' kb' : '') + (st.sheet ? ` sheet-open state-${st.sheet}` : '') +
-      (v && v.party !== 'none' ? ' party' : '') + (v?.party === 'guest' ? ' guest' : '') + (v && v.mode !== 'race' && !v.how ? ' nohow' : '') + (v?.online ? ' online' : '')
+      (v && v.party !== 'none' ? ' party' : '') + (v && v.party !== 'none' && v.partyRivals ? ' prv' : '') + (v?.party === 'guest' ? ' guest' : '') + (v && v.mode !== 'race' && !v.how ? ' nohow' : '') + (v?.online ? ' online' : '')
     this.place(false)
     // (Again once a world card has finished growing: the ring and the hint go round its new size.)
     clearTimeout(this.placeT); this.placeT = window.setTimeout(() => this.place(false), 340)
