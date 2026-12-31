@@ -28,7 +28,9 @@ const online = await import(join(serverDir, '..', 'src', 'online.ts'))
 const toml = readFileSync(join(serverDir, 'wrangler.toml'), 'utf8')
 const prodId = /^database_id\s*=\s*"([^"]+)"/m.exec(toml)?.[1], previewId = /^preview_database_id\s*=\s*"([^"]+)"/m.exec(toml)?.[1]
 if (PREVIEW && (!previewId || previewId === prodId)) { console.error('DBU_D1=preview needs a preview_database_id (not the production id) in wrangler.toml'); process.exit(2) }
-const where = PREVIEW ? ['--remote', '--preview'] : ['--local']
+// (DBU_PERSIST=<dir>: a worker copy with its own local database — `wrangler dev --persist-to <dir>` — so a run of this suite
+//  leaves the seeded one alone.)
+const where = PREVIEW ? ['--remote', '--preview'] : ['--local', ...(process.env.DBU_PERSIST ? ['--persist-to', process.env.DBU_PERSIST] : [])]
 const d1 = (sql) => JSON.parse(execFileSync(join(serverDir, 'node_modules', '.bin', 'wrangler'), ['d1', 'execute', 'DB', ...where, '--json', '--command', sql], { cwd: serverDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }))
 
 let pass = 0, failN = 0, skipped = 0
@@ -254,6 +256,39 @@ console.log('replays: only real tapes of this run are kept')
   const bg = await req('GET', `/v1/ghosts/${big.data.runId}`)
   noteRows('ghost (64 KB)', bg)
   check(bg.status === 200 && Buffer.compare(Buffer.from(bg.data), Buffer.from(bytes)) === 0, 'the 64 KB ghost is served back byte for byte')
+}
+
+console.log('splits: only whole, ordered gate times of this course, none past the time')
+{
+  const course = 'magma', sub = 'trial', fl = floors[course].floorMs, K = floors[course].gates, tm = fl + 2500, age = tm + 5000
+  const n = K ?? 10, good = Array.from({ length: n }, (_, i) => (i === n - 1 ? tm : Math.round((tm * (i + 1)) / n)))
+  const fin = (splits, p = B, t = tm) => finish(p, forge(p.id, course, sub, age), t, undefined, splits === undefined ? {} : { splits })
+  const cases = [
+    ['a string', good.join(',')], ['an object', { length: good.length }], ['nested arrays', good.map((x) => [x])], ['digit strings', good.map(String)],
+    ['booleans', good.map(() => true)], ['30000 zeros (inside the body cap)', new Array(30000).fill(0)], ['K − 1', good.slice(0, -1)], ['K + 1', [...good, tm]],
+    ['a huge number', good.map((x, i) => (i === 2 ? 1e300 : x))], ['minus one first', [-1, ...good.slice(1)]], ['decreasing', [...good].reverse()],
+    ['one ms past the time', good.map((x, i) => (i === good.length - 1 ? tm + 1 : x))], ['a fraction', good.map((x, i) => (i === 1 ? x + 0.25 : x))], ['an empty array', []],
+  ]
+  for (const [what, v] of cases) {
+    const r = await fin(v)
+    check(r.status === 400 && code(r) === 'splits_invalid', `splits: ${what} → 400 splits_invalid`, `${r.status} ${code(r)}`)
+  }
+  const big = await req('POST', '/v1/runs/finish', { auth: B, raw: JSON.stringify({ runToken: forge(B.id, course, sub, age), timeMs: tm, splits: new Array(120000).fill(0) }), headers: { 'Content-Type': 'application/json' } })
+  check(big.status === 413 && code(big) === 'payload_too_large', '120000 splits (over the body cap) → 413', `${big.status} ${code(big)}`)
+  if (K) {
+    const ok = await fin(good)
+    const nul = await fin(null, C, tm + 400)
+    check(ok.status === 200 && nul.status === 200, `exactly the course's ${K} gates → 200; null → 200 (none)`, `${ok.status} ${code(ok)} ${nul.status}`)
+    // (The same board without splits, two runners on another course: as many rows read.)
+    const c2 = 'obsidian', f2 = floors[c2].floorMs
+    await finish(B, forge(B.id, c2, sub, f2 + 9000), f2 + 2500); await finish(C, forge(C.id, c2, sub, f2 + 9000), f2 + 2900)
+    await fresh()
+    const b = await req('GET', `/v1/boards/${course}?sub=${sub}&limit=20`), b0 = await req('GET', `/v1/boards/${c2}?sub=${sub}&limit=20`)
+    noteRows('board with splits (memo miss)', b); noteRows('board without splits (memo miss)', b0)
+    const eb = b.data.top.find((x) => x.player === B.id), ec = b.data.top.find((x) => x.player === C.id)
+    check(eb?.splits === good.join(',') && ec && !('splits' in ec), 'stored exactly as sent, and none for the run sent without', `${eb?.splits?.slice(0, 30)}`)
+    check(b.data.top.length === b0.data.top.length && b.rows === b0.rows, 'splits cost a board view no extra rows (the same board without them reads as many)', `rows ${b.rows} vs ${b0.rows} for ${b.data.top.length} entries`)
+  } else skip('splits stored', `floors.json has no gate count for ${course}`)
 }
 
 console.log('names: unicode, zero-width, very long, SQL-looking, filter bypasses')

@@ -38,8 +38,8 @@ Auth is `Authorization: Bearer <id>:<token>`. Errors are `{"error":{"code","mess
 | `GET /v1/players/me` | Returns who the token belongs to. |
 | `PATCH /v1/players/me` `{name}` | Renames the player. |
 | `POST /v1/runs/start` `{course, sub, ship}` | Returns `{runToken, expiresAt}`: HMAC-signed over player, course, format, ship, issue time and a nonce. Valid for 30 min. Call it at the countdown. |
-| `POST /v1/runs/finish` `{runToken, timeMs, replay?, meta?}` | Checks the run, stores it, updates the best and returns `{runId, rank, total, pb, improved, ghostKept}`. The same finish sent again (a retry after a lost response) gets the first one's result with `duplicate: true`; the token with another time gets 409 `token_used`. Never two runs. |
-| `GET /v1/boards/:course?sub=race&limit=10&around=<id>&span=2&since=<ms>` | Returns `{total, top[], me, around[]}`. `limit` is at most 20. `around[]` holds up to `span` (1-10, default 2) entries either side of that player. Ties rank by time, then who set it first, then player id. `since` (ms, at most 31 days back, floored to the minute) gives the board of bests set since then — each player's fastest run of the course and format created since, ranked the same way (the game's THIS WEEK); its entries' `runId` is that run. Cached for `BOARD_CACHE_S` seconds. |
+| `POST /v1/runs/finish` `{runToken, timeMs, replay?, meta?, splits?}` | Checks the run, stores it, updates the best and returns `{runId, rank, total, pb, improved, ghostKept}`. `splits`: the race clock (whole ms) at each of the course's gates, the start line to the finish (see below). The same finish sent again (a retry after a lost response) gets the first one's result with `duplicate: true`; the token with another time gets 409 `token_used`. Never two runs. |
+| `GET /v1/boards/:course?sub=race&limit=10&around=<id>&span=2&since=<ms>` | Returns `{total, top[], me, around[]}`. Each entry carries its run's `splits` (a comma list of ms) when it has them. `limit` is at most 20. `around[]` holds up to `span` (1-10, default 2) entries either side of that player. Ties rank by time, then who set it first, then player id. `since` (ms, at most 31 days back, floored to the minute) gives the board of bests set since then — each player's fastest run of the course and format created since, ranked the same way (the game's THIS WEEK); its entries' `runId` is that run. Cached for `BOARD_CACHE_S` seconds. |
 | `GET /v1/ghosts/:runId` | Returns the replay bytes. Decode them with `decodeReplay` in `src/online.ts`. Returns 404 if the replay wasn't kept. |
 | `GET /v1/players/:id/history?limit=20` | Returns the player's newest runs (at most 50) and personal bests. |
 | `GET /v1/places?sub=trial&player=<id>` | Every board of a format at a glance (the game's course index): `{sub, player, boards[], places}` — `boards` holds each course that has runners, with its `total` and its `record` (`{timeMs, player, name, tag, display}`); with `player`, `places` holds that player's `{course, timeMs, rank}` on each board they're on (null without `player`). A place far down a long board can come back `rank: null` with `ahead` (at least that many ahead): see the rows read below. Cached for `BOARD_CACHE_S` seconds. |
@@ -68,6 +68,16 @@ Bodies must be `application/json` (or none): a form or `text/plain` post, which 
 preflight, gets 415. Bodies are read only up to their cap, chunked or not.
 
 Runs within 2% of the floor get flag 1, and runs sent without a replay get flag 2. Both show up for moderators.
+
+Splits ("where you lose time", migration `0003_splits.sql`): a finish may carry `splits`, the race clock (whole ms,
+penalties in) as the run passed each of the course's gates, the start line first and the finish last. They must be
+exactly as many as the course has gates (`gates` in `src/floors.json`, measured from the game by `tools/gatecount.mjs`
+into `scripts/gates.json`, folded in by `node scripts/floors.mjs --gates-only`), whole, never decreasing, from 0 to no
+later than the run's time; anything else is 400 `splits_invalid`, and the game then sends the run without them. They are
+stored on the run row (a comma list, ~200 bytes) and returned on the board's entries from the run row the board already
+reads for its ghost flag, so they cost no extra rows read and no extra rows written. The game groups them into six
+sectors by gate count (`src/online.ts sectorTimes`): the board card's WHERE YOU LOSE TIME, the results' sectors against
+the ghost raced.
 
 ### Course floors (`src/floors.json`, `npm run floors`)
 
@@ -149,7 +159,10 @@ npx wrangler dev --local --port 8787 --var BOARD_CACHE_S:0
 node test/smoke.mjs                                  # in another terminal: every endpoint, rejections included
 ```
 
-`test/smoke.mjs` wipes the **local** database first and refuses to run against anything that isn't localhost. It forges
+`test/smoke.mjs` wipes the **local** database first and refuses to run against anything that isn't localhost. To keep a
+seeded database, run the suites against a second worker with its own: `npx wrangler dev --local --port 8788
+--persist-to <dir> …` (migrate it with `npx wrangler d1 migrations apply DB --local --persist-to <dir>`) and
+`DBU_API=http://127.0.0.1:8788 DBU_PERSIST=<dir> node test/smoke.mjs`. It forges
 aged run tokens with the local `RUN_SECRET`, so it can test finishes without waiting out real races. One real
 start→finish pair does wait about 15 s. It ends by printing the worker time per request, taken from the dev server's
 traces.
@@ -183,7 +196,10 @@ node scripts/seed-local.mjs        # wipes the LOCAL database, then ~230 players
 ```
 
 It only ever runs `wrangler d1 execute DB --local`. THE SPRINT gets boards in all three formats, FROSTLINE in time trial
-and grand prix, CALDERA in time trial. The time-trial boards carry real ghosts, `scripts/seed-tapes/<course>-<sub>-<ms>.dbu`:
+and grand prix, CALDERA in time trial. Every run gets splits: a ghost its tape's real ones (`scripts/seed-tapes/splits.json`,
+made by `node scripts/tapesplits.mjs`, which bakes each tape in the game on the online dev server), the rest the course's
+real split profile with a few percent of pace either way per sector, scaled to the run's time; a few bests keep none, and
+THE SPRINT's time-trial board has a tie. The time-trial boards carry real ghosts, `scripts/seed-tapes/<course>-<sub>-<ms>.dbu`:
 input tapes recorded from the game's autopilot (a few with seeded slow-downs), each on the runner whose time it is (the
 fastest is the record), so racing one plays out exactly that time. Tapes go stale when the physics changes; record new
 ones with the game's test hooks (`__g.autopilot`, `__g.fastSim`, `__g.inputs`) and pack them with

@@ -5,212 +5,254 @@
   "sprint": {
    "floorMs": 38830,
    "bestMs": 40033,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 35
   },
   "dry-river": {
    "floorMs": 25940,
    "bestMs": 26750,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 23
   },
   "drag": {
    "floorMs": 43630,
    "bestMs": 44983,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 11
   },
   "circuit": {
    "floorMs": 31120,
    "bestMs": 32083,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 45
   },
   "oval": {
    "floorMs": 50810,
    "bestMs": 52383,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 34
   },
   "canyon": {
    "floorMs": 21290,
    "bestMs": 21950,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 15
   },
   "icecave": {
    "floorMs": 25050,
    "bestMs": 25833,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 19
   },
   "magma": {
    "floorMs": 20870,
    "bestMs": 21517,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 15
   },
   "whitewater": {
    "floorMs": 20400,
    "bestMs": 21033,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 15
   },
   "frostline": {
    "floorMs": 42290,
    "bestMs": 43600,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 34
   },
   "icefall": {
    "floorMs": 36060,
    "bestMs": 37183,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 32
   },
   "caldera": {
    "floorMs": 38180,
    "bestMs": 39367,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 29
   },
   "faultline": {
    "floorMs": 28040,
    "bestMs": 28917,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 23
   },
   "greenway": {
    "floorMs": 37860,
    "bestMs": 39033,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 28
   },
   "riverrun": {
    "floorMs": 25460,
    "bestMs": 26250,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 20
   },
   "whiteout": {
    "floorMs": 26410,
    "bestMs": 27233,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 21
   },
   "obsidian": {
    "floorMs": 36050,
    "bestMs": 37167,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 26
   },
   "timberline": {
    "floorMs": 31730,
    "bestMs": 32717,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 25
   },
   "mistriver": {
    "floorMs": 24000,
    "bestMs": 24750,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 19
   },
   "understory": {
    "floorMs": 33690,
    "bestMs": 34733,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 29
   },
   "thunderhead": {
    "floorMs": 26020,
    "bestMs": 26833,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 22
   },
   "flashflood": {
    "floorMs": 28920,
    "bestMs": 29817,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 21
   },
   "lostcity": {
    "floorMs": 22730,
    "bestMs": 23433,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 18
   },
   "ejecta": {
    "floorMs": 25650,
    "bestMs": 26450,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 18
   },
   "balloons": {
    "floorMs": 18940,
    "bestMs": 19533,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 14
   },
   "giants": {
    "floorMs": 21420,
    "bestMs": 22083,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 15
   },
   "sulphur": {
    "floorMs": 19060,
    "bestMs": 19650,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 14
   },
   "cloudforest": {
    "floorMs": 22450,
    "bestMs": 23150,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 17
   },
   "reentry": {
    "floorMs": 55410,
    "bestMs": 57133,
-   "source": "ideal"
+   "source": "ideal",
+   "gates": 19
   },
   "aurora": {
    "floorMs": 115330,
    "bestMs": 118900,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 23
   },
   "blackice": {
    "floorMs": 20120,
    "bestMs": 20750,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 14
   },
   "crossing": {
    "floorMs": 24210,
    "bestMs": 24967,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 8
   },
   "avalanche": {
    "floorMs": 37790,
    "bestMs": 38967,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 23
   },
   "neon": {
    "floorMs": 23570,
    "bestMs": 24300,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 20
   },
   "scramble": {
    "floorMs": 31580,
    "bestMs": 32567,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 37
   },
   "lantern": {
    "floorMs": 16210,
    "bestMs": 16717,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 12
   },
   "mirror": {
    "floorMs": 21670,
    "bestMs": 22350,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 18
   },
   "rainline": {
    "floorMs": 46590,
    "bestMs": 48033,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 35
   },
   "skyway": {
    "floorMs": 56480,
    "bestMs": 58233,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 22
   },
   "bullet": {
    "floorMs": 21550,
    "bestMs": 22217,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 17
   },
   "senbon": {
    "floorMs": 14120,
    "bestMs": 14567,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 8
   },
   "lasttrain": {
    "floorMs": 26430,
    "bestMs": 27250,
-   "source": "rogue"
+   "source": "rogue",
+   "gates": 23
   }
  }
 }

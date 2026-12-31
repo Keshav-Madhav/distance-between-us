@@ -19,12 +19,18 @@
 // The board's paint swatch: the ship goes up as shipCode(model, body, trim) — 'VANGUARD_3_7', the model and its two
 // palette indices (the server stores it as the ship, 1-16 of A-Z 0-9 _ -); parseShip() reads it back.
 //
+// Splits ("where you lose time"): a finish carries the race clock (whole ms) at each of the course's gates, the start line
+// to the finish (main.ts gateRec); the board's entries carry their run's (a comma list: parseSplits). sectorTimes() groups
+// them into ~6 sectors by gate count alone — every board, any world's course, needs only the splits — the first sector
+// from GO, the last ending at the run's time, so a run's sectors add up to its time exactly.
+//
 // Nothing here throws: every call resolves to its result or to null (offline, refused, unreachable, timed out after
 // 9 s, a garbled reply); lastError() says why. Safe to call from the game loop without a try.
 
 export type Sub = 'race' | 'trial' | 'duel'
 export interface OnlinePlayer { id: string; name: string; tag: number; display: string; created?: number }
-export interface BoardEntry { rank: number; player: string; name: string; tag: number; display: string; timeMs: number; ship: string; at: number; runId: number; ghost: boolean }
+/** splits: the run's gate splits as the server keeps them (a comma list of ms: parseSplits), when it has them. */
+export interface BoardEntry { rank: number; player: string; name: string; tag: number; display: string; timeMs: number; ship: string; at: number; runId: number; ghost: boolean; splits?: string }
 export interface Board { course: string; sub: Sub; total: number; top: BoardEntry[]; me: BoardEntry | null; around: BoardEntry[] | null; since?: number }
 export interface RunTicket { runToken: string; expiresAt: number }
 /** duplicate: this run was already stored (a retried finish); the result is the stored run's. */
@@ -209,13 +215,15 @@ async function packTape(tape?: ReplayTape | null): Promise<string | undefined> {
   return undefined
 }
 const transient = (e: OnlineError) => e.code === 'network' || e.code === 'timeout' || e.code === 'bad_response' || e.status >= 500
-/** The finish request, sent once more after a network error or a 5xx; a replay the server refuses is dropped. Throws. */
-async function sendFinish(runToken: string, timeMs: number, replay: string | undefined, meta?: Meta, retry = true): Promise<FinishResult> {
-  const send = () => call<FinishResult>('POST', '/v1/runs/finish', { runToken, timeMs: Math.round(timeMs), replay, meta }, true)
+/** The finish request, sent once more after a network error or a 5xx; a replay or splits the server refuses are dropped.
+ *  Throws. */
+async function sendFinish(runToken: string, timeMs: number, replay: string | undefined, meta?: Meta, retry = true, splits?: number[]): Promise<FinishResult> {
+  const send = () => call<FinishResult>('POST', '/v1/runs/finish', { runToken, timeMs: Math.round(timeMs), replay, meta, splits }, true)
   let retried = !retry
   for (;;) {
     try { return await send() } catch (e) {
       if (!(e instanceof OnlineError)) throw e
+      if (splits !== undefined && e.code === 'splits_invalid') { splits = undefined; continue }
       if (replay !== undefined && (e.code === 'replay_invalid' || e.code === 'replay_too_large' || e.code === 'payload_too_large')) { replay = undefined; continue }
       if (retried && e.code === 'token_used') throw new OnlineError('already_submitted', 409, 'this run was already submitted')
       if (retried || !transient(e)) throw e
@@ -224,19 +232,26 @@ async function sendFinish(runToken: string, timeMs: number, replay: string | und
     }
   }
 }
-/** Call at the finish: the run's time (ms, as the game shows it, penalties in) and its input tape for the ghost.
- *  A finish lost to the network or a server error is sent once more; if the first one did arrive, the server answers
- *  the second with the first's result (duplicate: true). A replay the server refuses is dropped and the run sent
- *  without it. */
-export async function finishRun(runToken: string, timeMs: number, tape?: ReplayTape | null, meta?: Meta): Promise<FinishResult | null> {
+/** Call at the finish: the run's time (ms, as the game shows it, penalties in), its input tape for the ghost and its gate
+ *  splits (ms at each of the course's gates, the start line to the finish). A finish lost to the network or a server
+ *  error is sent once more; if the first one did arrive, the server answers the second with the first's result
+ *  (duplicate: true). A replay or splits the server refuses are dropped and the run sent without them. */
+export async function finishRun(runToken: string, timeMs: number, tape?: ReplayTape | null, meta?: Meta, splits?: number[] | null): Promise<FinishResult | null> {
   return safe(async () => {
     if (!api || !creds()) return null
-    return sendFinish(runToken, timeMs, await packTape(tape), meta)
+    return sendFinish(runToken, timeMs, await packTape(tape), meta, true, cleanSplits(splits, timeMs))
   })
+}
+/** Splits fit to send: whole ms, never decreasing, none past the time (undefined: none to send). */
+function cleanSplits(s: number[] | null | undefined, timeMs: number): number[] | undefined {
+  if (!s || s.length < 2 || s.length > 400) return undefined
+  const t = Math.round(timeMs), out = s.map((x) => Math.round(x))
+  for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i]) || out[i] < (i ? out[i - 1] : 0) || out[i] > t) return undefined
+  return out
 }
 
 // ── the queue of finishes the network ate ───────────────────────────────────────────────────────────────────────────
-interface Queued { runToken: string; exp: number; timeMs: number; replay?: string; meta?: Meta; course?: string; sub?: Sub; at: number }
+interface Queued { runToken: string; exp: number; timeMs: number; replay?: string; meta?: Meta; course?: string; sub?: Sub; at: number; splits?: number[] }
 const K_QUEUE = 'dbu-online-queue', QUEUE_MAX = 6
 function readQueue(): Queued[] {
   try { const q = JSON.parse(get(K_QUEUE) ?? '[]') as Queued[]; return Array.isArray(q) ? q.filter((x) => x && typeof x.runToken === 'string' && typeof x.timeMs === 'number') : [] } catch { return [] }
@@ -253,21 +268,22 @@ export function pending(course?: string, sub?: Sub): number { return readQueue()
 export function pendingTimes(course: string, sub: Sub): number[] { return readQueue().filter((x) => x.course === course && x.sub === sub).map((x) => x.timeMs) }
 /** A finish that must not be lost: sent as finishRun sends it, and kept in the queue if the network (or a 5xx) eats it
  *  (flushQueue sends it later, until its token expires). `ticket.expiresAt` bounds how long it is kept. */
-export async function submitRun(ticket: RunTicket, timeMs: number, tape?: ReplayTape | null, meta?: Meta & { course?: string; sub?: Sub }): Promise<Submitted> {
+export async function submitRun(ticket: RunTicket, timeMs: number, tape?: ReplayTape | null, meta?: Meta & { course?: string; sub?: Sub }, splits?: number[] | null): Promise<Submitted> {
   if (!api) return { refused: 'offline' }
   let replay: string | undefined
   try { replay = await packTape(tape) } catch { replay = undefined }
   const m: Meta | undefined = meta ? { rivals: meta.rivals, assist: meta.assist, engine: meta.engine, v: meta.v } : undefined
+  const sp = cleanSplits(splits, timeMs)
   try {
     if (!creds()) throw new OnlineError('no_player', 0, 'no online player on this browser')
-    const result = await sendFinish(ticket.runToken, timeMs, replay, m)
+    const result = await sendFinish(ticket.runToken, timeMs, replay, m, true, sp)
     lastErr = null
     return { result }
   } catch (e) {
     const err = e instanceof OnlineError ? e : new OnlineError('client', 0, e instanceof Error ? e.message : String(e))
     lastErr = err
     if (!transient(err) || Date.now() > ticket.expiresAt) return { refused: err.code }
-    writeQueue([...readQueue(), { runToken: ticket.runToken, exp: ticket.expiresAt, timeMs, replay, meta: m, course: meta?.course, sub: meta?.sub, at: Date.now() }])
+    writeQueue([...readQueue(), { runToken: ticket.runToken, exp: ticket.expiresAt, timeMs, replay, meta: m, course: meta?.course, sub: meta?.sub, at: Date.now(), splits: sp }])
     return { queued: true }
   }
 }
@@ -282,7 +298,7 @@ export function flushQueue(): Promise<FinishResult[]> {
     while (q.length) {
       const x = q[0]
       if (Date.now() > x.exp) { q = q.slice(1); writeQueue(q); continue }
-      try { done.push({ ...(await sendFinish(x.runToken, x.timeMs, x.replay, x.meta, false)) }); lastErr = null } catch (e) {
+      try { done.push({ ...(await sendFinish(x.runToken, x.timeMs, x.replay, x.meta, false, Array.isArray(x.splits) ? x.splits : undefined)) }); lastErr = null } catch (e) {
         const err = e instanceof OnlineError ? e : new OnlineError('client', 0, String(e))
         lastErr = err
         if (transient(err)) break
@@ -377,6 +393,40 @@ export function shipCode(model: string, body: number, trim: number): string {
   const m = model.replace(/[^A-Za-z0-9]/g, '').slice(0, 9).toUpperCase() || 'SHIP'
   return body >= 0 && trim >= 0 && body < 100 && trim < 100 ? `${m}_${Math.round(body)}_${Math.round(trim)}` : m
 }
+// ── splits and sectors ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A board entry's splits back as numbers (ms at each gate, the start line to the finish); null when it carries none or
+ *  they don't read as splits. */
+export function parseSplits(s: string | null | undefined): number[] | null {
+  if (typeof s !== 'string' || !/^\d{1,8}(,\d{1,8}){1,399}$/.test(s)) return null
+  const a = s.split(',').map(Number)
+  for (let i = 1; i < a.length; i++) if (a[i] < a[i - 1]) return null
+  return a
+}
+/** Sectors a run's splits fall into: six (fewer on a course with fewer than six gaps between gates). */
+export const SECTORS = 6
+/** A run's sector times (ms), from its splits: the course's gates in `n` runs of nearly equal gate counts (gates stand
+ *  about evenly along a course), sector 1 from GO (clock 0) to its last gate, the last sector to `timeMs` (the run's time:
+ *  its sectors add up to it exactly; without it, the finish split). Null without splits. */
+export function sectorTimes(splits: number[] | null | undefined, timeMs?: number, n = SECTORS): number[] | null {
+  if (!splits || splits.length < 2) return null
+  const K = splits.length, N = Math.max(1, Math.min(n, K - 1)), out: number[] = []
+  let at = 0
+  for (let j = 1; j <= N; j++) {
+    const end = j === N ? (timeMs ?? splits[K - 1]) : splits[Math.round((j * (K - 1)) / N)]
+    out.push(end - at)
+    at = end
+  }
+  return out
+}
+/** Your sector times against another run's (same course, same gates): per sector, yours minus theirs (ms) — + where you
+ *  lose time to them, − where you gain, as the race's split reads. Null unless both have them, gate for gate. */
+export function sectorDeltas(mine: number[] | null | undefined, myMs: number | undefined, theirs: number[] | null | undefined, theirMs: number | undefined): number[] | null {
+  if (!mine || !theirs || mine.length !== theirs.length) return null
+  const a = sectorTimes(mine, myMs), b = sectorTimes(theirs, theirMs)
+  return a && b && a.length === b.length ? a.map((x, i) => x - b[i]) : null
+}
+
 /** A board entry's ship back as its model and paint (−1 where it carries none). */
 export function parseShip(code: string): { model: string; body: number; trim: number } {
   const m = /^([A-Z0-9]+)(?:_(\d{1,2})_(\d{1,2}))?$/i.exec(code ?? '')

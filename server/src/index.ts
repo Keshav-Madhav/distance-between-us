@@ -31,7 +31,11 @@ interface Bindings {
 
 // (A Map, not the JSON object: FLOORS['constructor'] or ['__proto__'] were truthy, so a run on course 'constructor'
 //  was signed, and its floor — undefined — let any time through.)
-const FLOORS = new Map(Object.entries((floorsData as { courses: Record<string, { floorMs: number }> }).courses).map(([k, v]) => [k, v.floorMs]))
+const COURSES = Object.entries((floorsData as { courses: Record<string, { floorMs: number; gates?: number }> }).courses)
+const FLOORS = new Map(COURSES.map(([k, v]) => [k, v.floorMs]))
+/** Each course's gates, the start line and the finish included (the game's course.cps.length — tools/gatecount.mjs): the
+ *  number of splits a finish carries (readSplits). */
+const GATES = new Map(COURSES.filter(([, v]) => Number.isInteger(v.gates) && v.gates! >= 2).map(([k, v]) => [k, v.gates!]))
 const isCourse = (c: unknown): c is string => typeof c === 'string' && FLOORS.has(c)
 const SUBS = new Set(['race', 'trial', 'duel'])
 /** A run token lives this long (ms). */
@@ -48,8 +52,10 @@ const GRID_STEPS = 900
 /** A tape's JSON header, and the whole tape unpacked (also bounds the gunzip: ~15 min of steps). */
 const MAX_HEAD = 1024
 const MAX_TAPE = 512 * 1024
-/** Request bodies: the finish (base64 replay) and everything else. */
-const MAX_FINISH_BODY = Math.ceil(MAX_REPLAY / 3) * 4 + 4096
+/** A finish's gate splits: at most this many where the course's gate count isn't known (the longest course has 45). */
+const MAX_SPLITS = 400
+/** Request bodies: the finish (base64 replay, the splits) and everything else. */
+const MAX_FINISH_BODY = Math.ceil(MAX_REPLAY / 3) * 4 + 8192
 const MAX_BODY = 4096
 /** Boards: entries a request may ask for, and how many the in-isolate memo keeps per board. */
 const BOARD_MAX = 20
@@ -381,6 +387,24 @@ async function gunzip(b: Uint8Array, max: number): Promise<Uint8Array | null> {
     return out
   } catch { return null }
 }
+/** A finish's gate splits, as stored: the race clock (whole ms, penalties in) at each of the course's gates, the start line
+ *  first and the finish last, as a comma list ("1520,6480,…,89252"); null when none were sent. Refused (400
+ *  splits_invalid — the game then sends the run without them) unless they are exactly as many as the course has gates
+ *  (2 to MAX_SPLITS where floors.json doesn't know the count), whole ms, never decreasing, from 0 to no later than the
+ *  run's time. Their length is checked before any is read, so a huge array costs nothing. */
+function readSplits(v: unknown, course: string, timeMs: number): string | null {
+  if (v === undefined || v === null) return null
+  const bad = (why: string) => fail(400, 'splits_invalid', why)
+  if (!Array.isArray(v)) throw bad('splits must be an array of whole ms')
+  const want = GATES.get(course)
+  if (want !== undefined ? v.length !== want : v.length < 2 || v.length > MAX_SPLITS) throw bad(`splits must hold ${want ?? `2-${MAX_SPLITS}`} gate times`)
+  let prev = 0
+  for (const x of v) {
+    if (typeof x !== 'number' || !Number.isInteger(x) || x < prev || x > timeMs) throw bad('splits must be whole ms, never decreasing, none past the time')
+    prev = x
+  }
+  return v.join(',')
+}
 /** Small, optional run details for moderators (rivals level, steering assist, browser engine, client version). */
 function readMeta(v: unknown): string | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
@@ -425,6 +449,7 @@ async function finishRun(req: Request, env: Bindings, m: Metrics): Promise<Respo
   if (now - claim.t + GRACE_MS < timeMs) throw fail(422, 'time_implausible', 'less real time passed since the run started than the time claimed')
   // (After the rate counters: a stream of bad replays is limited like any other finish.)
   const replay = await readReplay(body.replay, course, sub, timeMs)
+  const splits = readSplits(body.splits, course, timeMs)
   const prevRow = r1[2].results[0] as { time_ms: number; run_id: number } | undefined
   const prev = prevRow?.time_ms ?? null
   const faster = (r1[3].results[0] as { n: number }).n
@@ -433,8 +458,8 @@ async function finishRun(req: Request, env: Bindings, m: Metrics): Promise<Respo
   const keep = !!replay && (better || inTop)
   const flags = (timeMs < floor * NEAR_FLOOR ? FLAG_NEAR_FLOOR : 0) | (replay ? 0 : FLAG_NO_REPLAY)
   const stmts = [
-    db.prepare('INSERT INTO runs (player, course, sub, ship, time_ms, created, replay, flags, meta, nonce) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id')
-      .bind(me.id, course, sub, claim.h, timeMs, now, keep && replay ? replay : null, flags, readMeta(body.meta), claim.n),
+    db.prepare('INSERT INTO runs (player, course, sub, ship, time_ms, created, replay, flags, meta, nonce, splits) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING id')
+      .bind(me.id, course, sub, claim.h, timeMs, now, keep && replay ? replay : null, flags, readMeta(body.meta), claim.n, splits),
     // The board's total: one more if this player wasn't on it, decided inside the batch (a transaction), so two first
     // finishes at once count once. (A recount here read the whole board on every newcomer's first finish.)
     db.prepare(`INSERT INTO boards (course, sub, total) SELECT ?1, ?2, 1 WHERE NOT EXISTS (SELECT 1 FROM pbs WHERE course = ?1 AND sub = ?2 AND player = ?3)
@@ -482,10 +507,11 @@ const boardRecount = (db: D1Database, course: string, sub: string) =>
   db.prepare('INSERT INTO boards (course, sub, total) SELECT ?1, ?2, COUNT(*) FROM pbs WHERE course = ?1 AND sub = ?2 ON CONFLICT (course, sub) DO UPDATE SET total = excluded.total').bind(course, sub)
 const recountAll = (db: D1Database) => [db.prepare('DELETE FROM boards'), db.prepare('INSERT INTO boards (course, sub, total) SELECT course, sub, COUNT(*) FROM pbs WHERE 1 GROUP BY course, sub')]
 
-const ENTRY = `SELECT p.player, p.time_ms, p.at, p.run_id, p.ship, pl.name, pl.tag, (r.replay IS NOT NULL) AS ghost
+// (The run's splits come from the run row the entry already joins for its ghost flag: no extra rows read.)
+const ENTRY = `SELECT p.player, p.time_ms, p.at, p.run_id, p.ship, pl.name, pl.tag, (r.replay IS NOT NULL) AS ghost, r.splits
   FROM pbs p JOIN players pl ON pl.id = p.player LEFT JOIN runs r ON r.id = p.run_id`
-interface EntryRow { player: string; time_ms: number; at: number; run_id: number; ship: string; name: string; tag: number; ghost: number; rank?: number }
-const entry = (r: EntryRow, rank: number) => ({ rank, player: r.player, name: r.name, tag: r.tag, display: display(r.name, r.tag), timeMs: r.time_ms, ship: r.ship, at: r.at, runId: r.run_id, ghost: !!r.ghost })
+interface EntryRow { player: string; time_ms: number; at: number; run_id: number; ship: string; name: string; tag: number; ghost: number; splits?: string | null; rank?: number }
+const entry = (r: EntryRow, rank: number) => ({ rank, player: r.player, name: r.name, tag: r.tag, display: display(r.name, r.tag), timeMs: r.time_ms, ship: r.ship, at: r.at, runId: r.run_id, ghost: !!r.ghost, ...(r.splits ? { splits: r.splits } : {}) })
 type Entry = ReturnType<typeof entry>
 const boardTtl = (env: Bindings) => Math.max(0, Math.floor(Number(env.BOARD_CACHE_S ?? 15)) || 0)
 
@@ -588,9 +614,9 @@ async function boardSince(course: string, sub: string, since: number, lim: numbe
   const db = env.DB, ttl = boardTtl(env), now = Date.now(), key = `${course}|${sub}|s${since}`
   let rows = ttl ? memoGet(sinceMemo, key, now) : undefined
   if (!rows) {
-    // (SQLite: with one MIN() the bare columns come from that row — its created, id and ship.)
-    const res = await db.prepare(`WITH w AS (SELECT player, MIN(time_ms) AS time_ms, created AS at, id AS run_id, ship FROM runs WHERE course = ?1 AND sub = ?2 AND created >= ?3 GROUP BY player)
-      SELECT w.player, w.time_ms, w.at, w.run_id, w.ship, pl.name, pl.tag, (SELECT r.replay IS NOT NULL FROM runs r WHERE r.id = w.run_id) AS ghost
+    // (SQLite: with one MIN() the bare columns come from that row — its created, id, ship and splits.)
+    const res = await db.prepare(`WITH w AS (SELECT player, MIN(time_ms) AS time_ms, created AS at, id AS run_id, ship, splits FROM runs WHERE course = ?1 AND sub = ?2 AND created >= ?3 GROUP BY player)
+      SELECT w.player, w.time_ms, w.at, w.run_id, w.ship, w.splits, pl.name, pl.tag, (SELECT r.replay IS NOT NULL FROM runs r WHERE r.id = w.run_id) AS ghost
       FROM w JOIN players pl ON pl.id = w.player WHERE pl.banned = 0 ORDER BY w.time_ms, w.at, w.player`).bind(course, sub, since).all()
     track(m, res)
     rows = (res.results as unknown as EntryRow[]).map((r, i) => entry(r, i + 1))

@@ -966,6 +966,31 @@ export class Craft {
     this.numMat.map = numberTexture(p.number, '#' + new THREE.Color(p.trim).getHexString())
     this.numMat.needsUpdate = true
     this.farColours()
+    this.reghost()
+  }
+
+  /** A see-through stand-in — a ghost (main.ts): every part drawn in its own transparent copy of its material at `alpha`.
+   *  The copies follow setModel and setPaint — refreshed from the ship's own materials, the same copy objects each time,
+   *  so a ghost changing ship or paint (an online ghost flies its runner's) builds no new shader programs. For good: a
+   *  ghost is never turned back into a ship. */
+  setGhost(alpha: number): void { this.ghostA = alpha; this.reghost() }
+  private ghostA = 0
+  /** The ship's own materials → their see-through copies, and back. */
+  private readonly ghostOf = new Map<THREE.Material, THREE.Material>()
+  private readonly ghostSrc = new WeakMap<THREE.Material, THREE.Material>()
+  private reghost(): void {
+    if (!this.ghostA) return
+    const done = new Set<THREE.Material>()
+    this.root.traverse((o) => {
+      const mesh = o as THREE.Mesh, m = mesh.material as THREE.Material | THREE.Material[] | undefined
+      if (!m || Array.isArray(m)) return
+      const src = this.ghostSrc.get(m) ?? m
+      let c = this.ghostOf.get(src)
+      if (!c) { c = src.clone(); this.ghostOf.set(src, c); this.ghostSrc.set(c, src) }
+      // (As the old per-mesh clones were made: the source's every setting, then see-through, writing no depth.)
+      if (!done.has(c)) { done.add(c); c.copy(src); c.transparent = true; c.opacity = this.ghostA; c.depthWrite = false; c.needsUpdate = true }
+      mesh.material = c
+    })
   }
 
   /** Build (or rebuild, swapping ship live) the shape: hull, numbers, low detail, flames. */
@@ -1016,6 +1041,7 @@ export class Craft {
       this.body.add(f)
       this.flames.push(f)
     }
+    this.reghost()
   }
 
   private numbers: THREE.Mesh[] = []

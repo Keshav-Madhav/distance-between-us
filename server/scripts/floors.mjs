@@ -12,6 +12,10 @@
 // approach the ROGUE time, never the IDEAL one alone. The 3% margin covers solver improvements and better human lines.
 // A course with none of these falls back to 0.6 × its MEDAL_H time; a course with neither fails the script (add it to
 // OVERRIDES below by hand). Re-run after the solver improves a course: `cd server && npm run floors`.
+// Each course also gets `gates`: its gate count, the start line and the finish included — how many splits a finish carries
+// (src/index.ts readSplits) — from scripts/gates.json, which the game itself measures (`COURSES=all node
+// tools/gatecount.mjs --json server/scripts/gates.json` against a dev server). Re-run both after a course's gates change;
+// `node scripts/floors.mjs --gates-only` folds in new gate counts and leaves every floor as it is.
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -47,6 +51,16 @@ function timeOf(file, needValid = false) {
   } catch { return null }
 }
 
+const gatesFile = join(here, 'gates.json')
+const GATES = existsSync(gatesFile) ? JSON.parse(readFileSync(gatesFile, 'utf8')).gates ?? {} : {}
+if (process.argv.includes('--gates-only')) {
+  const file = join(here, '..', 'src', 'floors.json'), cur = JSON.parse(readFileSync(file, 'utf8'))
+  for (const [id, c] of Object.entries(cur.courses)) if (Number.isInteger(GATES[id]) && GATES[id] >= 2) c.gates = GATES[id]
+  writeFileSync(file, JSON.stringify(cur, null, 1) + '\n')
+  const none = Object.keys(cur.courses).filter((id) => !cur.courses[id].gates)
+  console.log(`gates folded into floors.json${none.length ? `; none for: ${none.join(', ')}` : ''}`)
+  process.exit(0)
+}
 const solverDir = join(root, 'tools', 'optruns', 'solver', 'runs')
 const solverFiles = existsSync(solverDir) ? new Set(readdirSync(solverDir)) : new Set()
 const courses = {}
@@ -68,6 +82,9 @@ for (const id of ids) {
     courses[id] = { floorMs: Math.floor((MEDAL_H[id] * FALLBACK_K * 1000) / 10) * 10, bestMs: null, source: 'medal' }
   } else missing.push(id)
 }
+for (const [id, c] of Object.entries(courses)) if (Number.isInteger(GATES[id]) && GATES[id] >= 2) c.gates = GATES[id]
+const noGates = Object.keys(courses).filter((id) => !courses[id].gates)
+if (noGates.length) console.warn(`No gate count for: ${noGates.join(', ')} (their splits are checked loosely). Run tools/gatecount.mjs.`)
 if (missing.length) {
   console.error(`No optimal run or medal time for: ${missing.join(', ')}. Add them to OVERRIDES in scripts/floors.mjs.`)
   process.exit(1)

@@ -43,7 +43,7 @@ import { KINDS, Darts, type Kind } from './hunt/enemies'
 import { Sound } from './audio'
 import { TitleName, liftCraft } from './titlename'
 import { TitleMenu, type MenuActions, type MenuHow, type MenuView, type PaintKey } from './titlemenu'
-import { onlineEnabled, shipCode, type GhostReplay } from './online'
+import { onlineEnabled, parseShip, shipCode, type GhostReplay } from './online'
 import { OnlineUI, type Baked, type GhostInfo } from './onlineui'
 import { Input } from './input'
 import { Post } from './post'
@@ -2223,7 +2223,8 @@ const race = new Race(course, player, quietWhileBaking({
       sound.slowmo(1)
       resultsSoon()
       // (Online: the run posted with its tape — complete now: nothing is recorded past the line.)
-      if (OUI && !runIsReplay && !net) OUI.raceFinished(runId, r.finishTime, Float32Array.from(inputRec), { course: course.def.id, sub: subMode, rivals: String(race.aiBoost), assist: player.assist, engine: ENGINE, countdown: gridRec > 30, grid: race.gridLen, time: +r.finishTime.toFixed(3), md: medalOf(course.def, r.finishTime, race.aiBoost) })
+      // (Its gate splits too, the finish's taken now: recGates runs after the step this event fires in.)
+      if (OUI && !runIsReplay && !net) { recGates(); OUI.raceFinished(runId, r.finishTime, Float32Array.from(inputRec), { course: course.def.id, sub: subMode, rivals: String(race.aiBoost), assist: player.assist, engine: ENGINE, countdown: gridRec > 30, grid: race.gridLen, time: +r.finishTime.toFixed(3), md: medalOf(course.def, r.finishTime, race.aiBoost) }, splitsOf(gateRec, r.finishTime)) }
     } else queueMicrotask(() => pop(`${r.name} FINISHED P${placeOf(r)}${tiedOf(r) ? ' · TIE' : ''}`))
   },
   pad(r) {
@@ -3182,7 +3183,10 @@ const ghostP = new Player()
   const t = trails.add(40, new THREE.Color(0.5, 0.85, 1.3), true, 0.8)
   t.width = 0.4
   visuals.set(ghostP, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), sus: { y: 0, vy: 0, p: 0, vp: 0, lvy: 0, lsp: 0, air: false }, heading: 0, wasDead: false, wasHidden: false })
-  craft.root.traverse((o) => {
+  // (Online its ship and paint change — a board ghost flies its runner's: ghostLook — and Craft.setGhost keeps the
+  //  see-through copies through each change. Offline, as it always was.)
+  if (onlineEnabled()) craft.setGhost(0.3)
+  else craft.root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined
     if (!m || Array.isArray(m)) return
     // (Its own materials: the ship's are shared with your craft.)
@@ -3190,6 +3194,25 @@ const ghostP = new Player()
     ;(o as THREE.Mesh).material = c
   })
 }
+/** Online (src/onlineui.ts): the ghost dressed as the run it plays — `code` its runner's ship as the board keeps it
+ *  ('LANCE_3_7': model, body and trim palette indices; src/online.ts shipCode); null, or a model this build doesn't know,
+ *  your own ship and paint (your best's ghost). Only on a change: every ship's geometry is in memory from the boot (all
+ *  seven are primed for the fields), the see-through materials follow (Craft.setGhost), and the programs are warmed at
+ *  once, so the race's GO waits on nothing. No number on a runner's fins (theirs isn't kept). */
+let ghostLookKey = ''
+function ghostLook(code: string | null): void {
+  const sp = code ? parseShip(code) : null, m = sp ? (MODELS as readonly string[]).indexOf(sp.model) : -1
+  const paint: Paint = sp && m >= 0 ? { body: BODY_COLORS[sp.body] ?? BODY_COLORS[0], trim: TRIM_COLORS[sp.trim] ?? TRIM_COLORS[0], number: '' } : { ...myPaint }
+  const model = m >= 0 ? m : shipPick
+  const key = `${model}|${paint.body}|${paint.trim}|${paint.number}|${paint.livery ?? 0}|${paint.finish ?? 0}|${paint.flame ?? 0}`
+  if (key === ghostLookKey) return
+  ghostLookKey = key
+  const c = visuals.get(ghostP)!.craft
+  c.setModel(model); c.setPaint(paint)
+  const rt = renderer.getRenderTarget()
+  try { renderer.setRenderTarget(post.target); renderer.compile(c.root, camera, scene) } catch { /* drawn on first use */ } finally { renderer.setRenderTarget(rt) }
+}
+let ghostLookT = 0
 const ghostTag = document.createElement('div')
 ghostTag.className = 'tag'
 ghostTag.style.setProperty('--c', '#8fd8ff')
@@ -3470,6 +3493,9 @@ function endInstantReplay(): void {
   if (rp.overWas) $('#over').classList.remove('hide')
   input.consume()
 }
+/** Online, SAVE INPUTS is the replay screen's (the approved results card has R / B / Esc only): offered there when the
+ *  replay came from a race's results that offered it (a finished race, not buried, its inputs recorded), I its key. */
+const inputsOffered = (): boolean => !!OUI && mode === 'race' && rp.overWas && !($('#dl-inputs') as HTMLAnchorElement).hidden
 /** The bar at the foot of the replay: what it is, whom it follows, and its controls as buttons (the keys beside them). */
 function replayBar(): void {
   const who = rbufMode === 'race' ? (race.racers[rp.sub]?.name ?? '') : 'YOU'
@@ -3484,7 +3510,7 @@ function replayBar(): void {
   bar.innerHTML = `<div class="tl"><span class="fill"></span>${marks}<span class="head"></span></div><div class="ctl">`
     + `<div class="grp"><button data-r="back2"><span class="kc">←</span>BACK 2 S</button><button data-r="hold"><span class="kc">SPACE</span>${rp.hold ? 'PLAY' : 'PAUSE'}</button></div>`
     + `<div class="grp"><button data-r="cam"><span class="kc">C</span>CAMERA</button><button data-r="who"><span class="kc">TAB</span>NEXT SHIP</button></div>`
-    + `<div class="grp"><button data-r="save"${rp.rec ? ' class="rec"' : ''}><span class="kc">S</span>${rp.rec ? 'RECORDING' : 'SAVE CLIP'}</button><button data-r="back" class="pri"><span class="kc">T</span>BACK TO RACE</button></div></div>`
+    + `<div class="grp">${inputsOffered() ? '<button data-r="inputs" title="This run\'s inputs as a replay file"><span class="kc">I</span>SAVE INPUTS</button>' : ''}<button data-r="save"${rp.rec ? ' class="rec"' : ''}><span class="kc">S</span>${rp.rec ? 'RECORDING' : 'SAVE CLIP'}</button><button data-r="back" class="pri"><span class="kc">T</span>BACK TO RACE</button></div></div>`
   replayShotShown = rcam.kind
 }
 const SHOT_WORD: Record<string, string> = { chase: 'CHASE', low: 'LOW', side: 'SIDE', front: 'AHEAD', drone: 'DRONE', flyby: 'FLYBY', wide: 'WIDE', boom: 'ZOOM' }
@@ -3508,6 +3534,7 @@ function replayDo(what: string): void {
   else if (what === 'who') { rp.sub = (rp.sub + 1) % Math.max(1, rbufPs.length); rcam.cut(rcam.kind); replayBar() }
   else if (what === 'hold') { rp.hold = !rp.hold; replayBar() }
   else if (what === 'save') replaySave()
+  else if (what === 'inputs') { if (inputsOffered()) downloadRun() }
 }
 $('#replaybar').addEventListener('click', (e) => {
   const tl = (e.target as HTMLElement).closest('.tl') as HTMLElement | null
@@ -5621,15 +5648,15 @@ function bakeGhost(t: GhostReplay, stream = true): Baked | null {
   try {
     // (Without its browser: a replay from another engine warns that it may drift — not this unseen one.)
     startReplay({ ...r, engine: undefined })
-    const me = race.racers[0], gates: number[] = []
-    let passed = me.passed
+    const me = race.racers[0]
     for (let i = 0; i < 60 * 900 && !me.finished && replayIn; i++) {
       simStep()
       // (The world streams round the craft as it goes, as a race's frames stream it: its rocks and props are solid, and
       //  without them a tape split from its run within seconds. Every 15 steps, as fastSim: measured the same run.)
       if (stream && i % 15 === 0) world.update(player.pos, 0, undefined, player.vel)
-      if (me.passed !== passed) { passed = me.passed; gates[passed] = race.clock + me.penalty }
     }
+    // (Its clock at every gate, as your run's are kept — simStep's recGates: every gate, the finish its sub-tick time.)
+    const gates = gateRec.slice()
     const pose = me.finished ? validGhost(new Float32Array(ghostRec)) : null
     if (!pose) bakeErr = me.finished ? 'no recording' : `did not finish (${race.state}, ${Math.round(race.toGo(me))} m to go, ${replayAt} steps)`
     return pose ? { pose, gates, time: me.finishTime } : null
@@ -6542,6 +6569,24 @@ const GHOST_N = 6
 let ghostRec: number[] = []
 /** The run's inputs (3 floats a step, from the grid) — saved with your best; a replay feeds them back. */
 let inputRec: number[] = []
+/** Online (src/onlineui.ts): the race clock (s, penalties in) as each gate was passed — [k] at `passed` = k, [1] the start
+ *  line … [K] the finish (its own sub-tick time); a gate skipped in a step shares that step's time. Recorded the same way
+ *  for your run and for a ghost's bake (recGates, after each sim step), so the split under TIME, the splits posted
+ *  ("where you lose time") and the results' sectors are the same numbers. Not kept offline (no OUI). */
+let gateRec: number[] = []
+function recGates(): void {
+  if (!OUI) return
+  const me = race.racers[0]
+  for (let k = Math.max(1, gateRec.length); k <= me.passed; k++) gateRec[k] = k === race.K && me.finished ? me.finishTime : race.clock + me.penalty
+}
+/** A run's gate times (gateRec) as the splits it posts: whole ms at each gate, the start line to the finish — the finish
+ *  the run's time to the ms (the board's) — or null if a gate is missing. */
+function splitsOf(g: number[], timeS: number): number[] | null {
+  if (g.length !== race.K + 1) return null
+  const out: number[] = []
+  for (let k = 1; k <= race.K; k++) { const v = g[k]; if (typeof v !== 'number' || !Number.isFinite(v)) return null; out.push(k === race.K ? Math.round(timeS * 1000) : Math.round(v * 1000)) }
+  return out
+}
 let replayIn: Float32Array | null = null
 // ── replay files: save a finished run's inputs; load any run's inputs (yours, a friend's, an optimiser's)
 //    and watch it played back — the input display (bottom right) shows every press ──
@@ -6702,13 +6747,15 @@ function startRace(): void {
   // (A replay's inputs end with it: they were only cleared once used up, so restarting — or starting a new race
   //  — before then played the loaded file again from the top. Replays set their inputs after this.)
   replayIn = null; forced = null
-  ghostRec = []; ghostStep = 0; inputRec = []; gridRec = 0; replayAt = 0; runIsReplay = false
+  ghostRec = []; ghostStep = 0; inputRec = []; gateRec = []; gridRec = 0; replayAt = 0; runIsReplay = false
   ghostPlay = settings.ghost ? loadGhost() : null
   // Online, TIME TRIAL: the ghost picked off the board (baked before the start), raced in your best's place; the run gets
   // its token for the board (not a replay — set just after this returns — nor a party race, nor a ghost's bake).
   OUI?.raceEnd()
   const og = OUI && !baking && onlineGhost && onlineGhost.info.course === course.def.id && subMode === 'trial' ? onlineGhost : null
   if (og) ghostPlay = og.baked.pose
+  // (Online: the ghost in its runner's ship and paint — your best's in yours.)
+  if (OUI && !baking) ghostLook(og ? og.info.ship : null)
   if (OUI) { const span = ghostTag.querySelector('span'); if (span) span.textContent = og ? og.info.name.replace(/#\d{1,5}$/, '') : 'GHOST · BEST'; ghostTag.classList.toggle('og', !!og); document.body.classList.toggle('ogtt', subMode === 'trial') }
   if (OUI && !baking) { const id = runId, oui = OUI; queueMicrotask(() => { if (id === runId && !runIsReplay && mode === 'race' && !net) oui.raceStart(id, course.def.id, subMode, shipCode(MODELS[shipPick], Math.max(0, BODY_COLORS.indexOf(myPaint.body)), Math.max(0, TRIM_COLORS.indexOf(myPaint.trim))), og) }) }
   if (settings.line || settings.lineAhead) raceLine.load(course.def.id)
@@ -8687,7 +8734,7 @@ function simStep(): void {
   if (mode === 'race') {
     const me = race.racers[0]
     const auto = (autopilot || (spectate && me.finished) || (paused && !!net)) && !netWatching
-    if (race.isAir) { airSimStep(me, auto); return }
+    if (race.isAir) { airSimStep(me, auto); recGates(); return }
     if (auto) race.drive(me, STEP)
     // R after a crash (the repair): the keyboard's, or the recording's (bit 8) when replaying.
     let rq = !replayIn && repairReq, rb = !replayIn && backReq
@@ -8718,6 +8765,7 @@ function simStep(): void {
       ghostStep++
     }
     if (race.state !== 'grid') runTime += STEP
+    recGates()
   } else if (mode === 'hunt') {
     // A craft just lost: you watch it go down (nothing flies, nothing can hit you); the next craft when you call
     // it. (The autopilot — the tests — calls it as soon as it may.)
@@ -9654,7 +9702,14 @@ function frame(now: number): void {
     } else if (OUI && mode === 'title' && (pv = OUI.preview())) {
       // (Online, on the menu: the preview twin — placed once the title's camera has moved, below: placed here, a frame
       //  behind a camera flying at Mach 4, it sat on top of your craft.)
-    } else { v.craft.root.visible = false; OUI?.previewTag(null) }
+      // (In the ship and paint of the ghost it shows.)
+      ghostLook(pv.ship)
+    } else {
+      v.craft.root.visible = false; OUI?.previewTag(null)
+      // (On the menu, out of sight: dressed as the ghost TIME TRIAL will race — ready before START. A few times a second:
+      //  the choice reads the board and the picks.)
+      if (OUI && mode === 'title' && now - ghostLookT > 400) { ghostLookT = now; const w = OUI.menuGhostShip(); if (w !== undefined) ghostLook(w) }
+    }
   }
 
   contact.begin()
@@ -9818,6 +9873,9 @@ function frame(now: number): void {
       const cd = camera.position.distanceTo(renderPos), lift = renderPos.y - groundH(renderPos.x, renderPos.z)
       let d = _pvDir.y < -1e-3 ? (renderPos.y - camera.position.y) / _pvDir.y : cd * 2
       d = THREE.MathUtils.clamp(d, cd * (r ? 1.6 : 2.5), cd * (r ? 2.6 : 3.4))
+      // (In the frame, never bigger than fits it: a runner's ship — an ARROW side-on is ~11 m — filled a frame the card's
+      //  WHERE YOU LOSE TIME had made shorter, its tag on the caption.)
+      if (r) d = Math.max(d, (11 * H) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / (0.62 * Math.min(r[2], 1.7 * r[3])))
       gp.pos.copy(camera.position).addScaledVector(_pvDir, d)
       gp.pos.y = Math.max(gp.pos.y, groundH(gp.pos.x, gp.pos.z) + lift)
       gp.prev.copy(gp.pos); gp.heading = gp.prevHeading = heading; gp.bank = gp.prevBank = 0; gp.pitch = gp.prevPitch = 0
@@ -10545,7 +10603,9 @@ function frame(now: number): void {
   else fhud?.hide()
   if ((watchTick += realDt) > 0.2 || (!cine && watchShown)) { watchTick = 0; watchLine() }
   // (Not while caught: the word on the flash faded with it to a third — the critics.)
-  hud.style.opacity = cine && !document.body.classList.contains('buried') ? '0.3' : ''
+  // (Online: not under the replay opened from the results — SAVE INPUTS lives on its bar now, and at a third it was
+  //  'washed out'; the replay hides the race's HUD itself.)
+  hud.style.opacity = cine && !document.body.classList.contains('buried') && !(OUI && replayOn) ? '0.3' : ''
   // (The map and the controls card out of the finish shots: the side-on tracking shot put the craft's tail under the map.)
   document.body.classList.toggle('cine', cine)
   damageFlash = Math.max(0, damageFlash - realDt * 1.8)
@@ -11161,7 +11221,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
     // (The clock reads to the millisecond — new every frame, and the race panel repainted with it: at the HUD's
     //  text rate; the final time at once.)
     if (txt || me.finished) setText($('#r-time'), fmtLap(me.finished ? me.finishTime : race.clock + me.penalty))
-    OUI?.hud(me.passed, me.finished ? me.finishTime : race.clock + me.penalty, me.finished)
+    OUI?.hud(me.passed, me.finished ? me.finishTime : race.clock + me.penalty, me.finished, gateRec)
     const [tx, tz] = course.tangent(me.idx)
     const along = player.vel.x * tx + player.vel.z * tz
     wrongT = race.state === 'racing' && !player.crashing && player.ghost <= 0 && along < -0.3 * player.speed && player.speed > 100 ? wrongT + dt : 0
@@ -11857,13 +11917,15 @@ addEventListener('keydown', (e) => {
   if (replayOn) {
     // (Held T: the key's repeat began the replay and then left it.)
     if (e.repeat) { if (e.code === 'KeyT' || e.code === 'Space') e.preventDefault(); return }
-    const what = e.code === 'KeyT' || e.code === 'Escape' ? 'back' : e.code === 'ArrowLeft' ? 'back2' : e.code === 'KeyC' ? 'cam' : e.code === 'Tab' ? 'who' : e.code === 'Space' ? 'hold' : e.code === 'KeyS' ? 'save' : ''
+    const what = e.code === 'KeyT' || e.code === 'Escape' ? 'back' : e.code === 'ArrowLeft' ? 'back2' : e.code === 'KeyC' ? 'cam' : e.code === 'Tab' ? 'who' : e.code === 'Space' ? 'hold' : e.code === 'KeyS' ? 'save' : e.code === 'KeyI' && inputsOffered() ? 'inputs' : ''
     if (what) { e.preventDefault(); replayDo(what) }
     return
   }
   if (e.code === 'KeyT' && !e.repeat && (mode === 'race' || mode === 'free' || mode === 'hunt') && (overlay || !paused) && replayCan()) { instantReplay(); return }
   // (Online results: RACE the next ghost on Enter, C / M / B, N and the rename picker's keys — src/onlineui.ts.)
   if (OUI && overlay && mode === 'race' && !paused && !e.repeat && OUI.resultsKey(e.code)) { e.preventDefault(); return }
+  // (Online: SAVE INPUTS left the results card for the replay screen; its key, I, still saves them from the card.)
+  if (OUI && overlay && mode === 'race' && !paused && !e.repeat && e.code === 'KeyI' && !$('#over').classList.contains('hide') && !($('#dl-inputs') as HTMLAnchorElement).hidden) { e.preventDefault(); downloadRun(); return }
   // (The sharp skin's pause screen offers REPLAY · T: it resumes into it.)
   if (UI_K && e.code === 'KeyT' && !e.repeat && paused && !overlay && (mode === 'race' || mode === 'free' || mode === 'hunt') && !$('#pause').classList.contains('hide')) { $('#p-replay').click(); return }
   // (A pilot's dare: Y to race, N to let it go; N in a dash gives it up.)
@@ -13151,7 +13213,9 @@ const g = {
   get ghostP() { return ghostP },
   /** Tests: the next race's online ghost (src/onlineui.ts): its name, baked finish, gates. */
   /** Tests: a ghost's tape baked as an online ghost is (bakeGhost); then back to the menu. */
-  bakeTest: (t: GhostReplay, stream = true) => { const t0 = performance.now(); const b = bakeGhost(t, stream); const ms = Math.round(performance.now() - t0); const out = b ? { time: b.time, gates: b.gates.length, n: b.pose.length, ms } : { err: bakeErr, ms }; toTitle(); return out },
+  bakeTest: (t: GhostReplay, stream = true) => { const t0 = performance.now(); const b = bakeGhost(t, stream); const ms = Math.round(performance.now() - t0); const out = b ? { time: b.time, gates: b.gates.length, n: b.pose.length, ms, splits: splitsOf(b.gates, b.time) } : { err: bakeErr, ms }; toTitle(); return out },
+  /** Tests: this run's gate times (gateRec: s by gates passed) and as the splits it would post. */
+  gateRec: () => ({ gates: gateRec.slice(), K: race.K, splits: race.racers[0].finished ? splitsOf(gateRec, race.racers[0].finishTime) : null }),
   /** Tests: the online layer (src/onlineui.ts), or null in a build without one. */
   oui: () => OUI,
   get onlineGhost() { return onlineGhost ? { name: onlineGhost.info.name, runId: onlineGhost.info.runId, timeMs: onlineGhost.info.timeMs, baked: onlineGhost.baked.time, gates: onlineGhost.baked.gates.length } : null },

@@ -78,7 +78,9 @@ async function finish(p, token, timeMs, replay, extra = {}) {
 const toml = readFileSync(join(serverDir, 'wrangler.toml'), 'utf8')
 const prodId = /^database_id\s*=\s*"([^"]+)"/m.exec(toml)?.[1], previewId = /^preview_database_id\s*=\s*"([^"]+)"/m.exec(toml)?.[1]
 if (PREVIEW && (!previewId || previewId === prodId)) { console.error('DBU_D1=preview needs a preview_database_id (not the production id) in wrangler.toml'); process.exit(2) }
-const where = PREVIEW ? ['--remote', '--preview'] : ['--local']
+// (DBU_PERSIST=<dir>: a worker copy with its own local database — `wrangler dev --persist-to <dir>` — so a run of this suite
+//  leaves the seeded one alone.)
+const where = PREVIEW ? ['--remote', '--preview'] : ['--local', ...(process.env.DBU_PERSIST ? ['--persist-to', process.env.DBU_PERSIST] : [])]
 const d1 = (sql) => JSON.parse(execFileSync(join(serverDir, 'node_modules', '.bin', 'wrangler'), ['d1', 'execute', 'DB', ...where, '--json', '--command', sql], { cwd: serverDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
 if (!process.argv.includes('--keep')) {
   d1('DELETE FROM runs; DELETE FROM pbs; DELETE FROM boards; DELETE FROM achievements; DELETE FROM ratelimits; DELETE FROM players;')
@@ -280,6 +282,47 @@ console.log('boards: span, since (this week)')
   check((await req('GET', `/v1/boards/${COURSE}?since=${Date.now() - 40 * DAY}`)).status === 400, 'since over 31 days ago → 400')
   check((await req('GET', `/v1/boards/${COURSE}?since=yesterday`)).status === 400, 'since not a number → 400')
   d1(`UPDATE runs SET created = created + ${10 * DAY} WHERE (player = '${B.id}' AND course = '${COURSE}' AND sub = '${SUB}') OR id = ${A.pbRun}`)
+}
+
+console.log('splits: where you lose time (gate times with the finish, on the board\'s entries)')
+{
+  const course = 'circuit', sub = 'trial', fl = floors[course].floorMs, K = floors[course].gates ?? 12
+  // (Evenly spaced, or bunched toward the end: two runners' profiles; the last split is the run's time.)
+  const sp = (t, k = 1) => Array.from({ length: K }, (_, i) => (i === K - 1 ? t : Math.round(t * Math.pow((i + 1) / K, k))))
+  const S1 = await newPlayer('Splitter One'), S2 = await newPlayer('Splitter Two'), S3 = await newPlayer('Splitter Three')
+  const t1 = fl + 3000, t2 = fl + 4200, t3 = fl + 3600
+  const f1 = await finish(S1, forge(S1.id, course, sub, 120_000), t1, undefined, { splits: sp(t1) })
+  const f2 = await finish(S2, forge(S2.id, course, sub, 120_000), t2, undefined, { splits: sp(t2, 1.15) })
+  const f3 = await finish(S3, forge(S3.id, course, sub, 120_000), t3)
+  check(f1.status === 200 && f2.status === 200 && f3.status === 200, `finishes with ${K} gate splits (and one without) → 200`, `${f1.status} ${f2.status} ${f3.status} ${code(f1) ?? ''}`)
+  const b = await req('GET', `/v1/boards/${course}?sub=${sub}&limit=10&around=${S2.id}`)
+  const e1 = b.data.top?.find((x) => x.player === S1.id), e2 = b.data.top?.find((x) => x.player === S2.id), e3 = b.data.top?.find((x) => x.player === S3.id)
+  check(e1?.splits === sp(t1).join(',') && e2?.splits === sp(t2, 1.15).join(','), "board entries carry their run's splits, exactly as sent", `${e1?.splits?.slice(0, 40)}…`)
+  check(e3 && !('splits' in e3), 'an entry whose run sent none carries no splits key')
+  check(b.data.me?.splits === e2.splits && b.data.around?.find((x) => x.player === S1.id)?.splits === e1.splits, 'me and around carry them too')
+  const wk = await req('GET', `/v1/boards/${course}?sub=${sub}&since=${Date.now() - 86_400_000}&limit=5`)
+  check(wk.data.top?.find((x) => x.player === S1.id)?.splits === e1.splits, 'this week\'s board carries them (the week\'s run)')
+  const st1 = online.sectorTimes(online.parseSplits(e1.splits), e1.timeMs), st2 = online.sectorTimes(online.parseSplits(e2.splits), e2.timeMs)
+  const d = online.sectorDeltas(online.parseSplits(e1.splits), e1.timeMs, online.parseSplits(e2.splits), e2.timeMs)
+  check(st1.length === Math.min(6, K - 1) && st1.reduce((a, x) => a + x, 0) === t1 && d.reduce((a, x) => a + x, 0) === t1 - t2 && d.some((x) => x > 0) && d.some((x) => x < 0), 'sectors add up to the board time; the gaps add up to the gap — faster overall, slower in a sector', JSON.stringify(d))
+  const bad = [
+    ['one split too few', sp(t1).slice(1)], ['one too many', [...sp(t1), t1]], ['a split going back', (() => { const a = sp(t1); a[3] = a[2] - 1; return a })()],
+    ['a split past the time', (() => { const a = sp(t1); a[K - 1] = t1 + 1; return a })()], ['a negative split', (() => { const a = sp(t1); a[0] = -5; return a })()],
+    ['a fraction', (() => { const a = sp(t1); a[1] = a[1] + 0.5; return a })()], ['a string of them', sp(t1).join(',')], ['digits as strings', sp(t1).map(String)], ['an object', { 0: 1 }],
+  ]
+  for (const [what, v] of bad) {
+    const r = await finish(S3, forge(S3.id, course, sub, 120_000), t1, undefined, { splits: v })
+    check(r.status === 400 && code(r) === 'splits_invalid', `splits: ${what} → 400 splits_invalid`, `${r.status} ${code(r)}`)
+  }
+  // The client (src/online.ts): splits refused are dropped and the run posted without them; good ones post.
+  online.setApiBase(API)
+  online.forgetPlayer()
+  const w = await online.createPlayer('Split Wrapper')
+  const wb = await online.finishRun(forge(w.id, course, sub, 120_000), t3 - 100, null, undefined, [...sp(t3 - 100).slice(0, -2), t3 - 100])
+  const w1 = await online.finishRun(forge(w.id, course, sub, 120_000), t3 - 200, null, undefined, sp(t3 - 200))
+  const wbE = (await req('GET', `/v1/boards/${course}?sub=${sub}&limit=10`)).data.top.find((x) => x.player === w.id)
+  check(wb?.improved === true && w1?.improved === true && wbE?.splits === sp(t3 - 200).join(','), 'finishRun: refused splits dropped (the run still posts), good ones kept', `${JSON.stringify(wb)} ${wbE?.splits?.slice(0, 30)}`)
+  online.forgetPlayer()
 }
 
 console.log('places: every board of a format at a glance, and one player\'s place on each')

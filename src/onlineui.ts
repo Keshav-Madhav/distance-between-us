@@ -11,11 +11,15 @@
 //              YOURS; all time / this week (W). The course's name (or S, /) opens the index of every course of every world
 //              with its record and your place (GET /v1/places), typed to filter, picked to browse — no world loads until
 //              you race there. Esc or B back.
+//              The card: WHERE YOU LOSE TIME — your best against the focused runner sector by sector (online.ts
+//              sectorTimes), from the splits the board's entries carry; you focused, against the next ghost up.
 //   race     — the ghost is the run's own replay, downloaded and run through the sim before GO (main.ts bakeGhost), drawn
-//              by the game's ghost; a big split vs it at each gate under the TIME readout, an edge arrow when it's off-screen.
-//   results  — after a ghost: GHOST BEATEN (or GHOST WINS), one line, the ladder slice round your place, RACE <the next
-//              ghost up> on Enter. First finish ever: 'On the board as EMBER-41 · N Rename' (rename in place, a word picker).
-//              No network: 'SAVED · POSTS WHEN ONLINE' (the queue in online.ts), the next ghost from the cache.
+//              by the game's ghost in its runner's own ship and paint (main.ts ghostLook); a big split vs it at each gate
+//              under the TIME readout, an edge arrow when it's off-screen.
+//   results  — after a ghost: GHOST BEATEN (or GHOST WINS), one line, the sectors gained and lost against it (one row),
+//              the ladder slice round your place, RACE <the next ghost up> on Enter. First finish ever: 'On the board as
+//              EMBER-41 · N Rename' (rename in place, a word picker). No network: 'SAVED · POSTS WHEN ONLINE' (the queue in
+//              online.ts), the next ghost from the cache. SAVE INPUTS lives on the replay screen (main.ts replayBar; I).
 //   always   — every finished race posts (startRun at the countdown, finishRun at the line, queued when offline); the
 //              player is made on first use with a generated name; achievements are detected here, kept locally, reported,
 //              and told once on the menu (a quiet one-line toast — never mid-race).
@@ -24,8 +28,8 @@ import * as O from './online'
 import type { MenuOnline, MenuBoard, TitleMenu } from './titlemenu'
 
 export type Sub = O.Sub
-/** A ghost to race: a board entry's run. */
-export interface GhostInfo { runId: number; name: string; rank: number; timeMs: number; course: string; sub: Sub; ship: string; player: string }
+/** A ghost to race: a board entry's run (splits: its gate splits, as the board carried them). */
+export interface GhostInfo { runId: number; name: string; rank: number; timeMs: number; course: string; sub: Sub; ship: string; player: string; splits?: string }
 /** A baked ghost (main.ts bakeGhost): its recording for the game's ghost, the race clock at each gate, its finish. */
 export interface Baked { pose: Float32Array; gates: number[]; time: number }
 /** A course: its index in COURSES, id, name, length, its world's name (title case) and id (a picture: ./worlds/<wid>.jpg). */
@@ -115,6 +119,9 @@ const secs = (v: number, d = 3) => `${tn(v.toFixed(d))}&nbsp;<span class="u">s</
 const RENAME_KEYS = `<span class="kp" data-k="ARROWS" data-l="WORD"><span class="ks">${KK('←')}${KK('→')}</span>Word</span><span class="kp" data-k="D" data-l="NEW NAME">${KK('D')}New name</span>` +
   `<span class="kp" data-k="ENTER" data-l="KEEP">${KK('Enter')}Keep</span><span class="kp" data-k="ESC" data-l="CANCEL">${KK('Esc')}Cancel</span>`
 const SUBS: Sub[] = ['race', 'trial', 'duel']
+/** The card grows by this much (the 1600 × 900 menu's px) where it shows WHERE YOU LOSE TIME: its header, the bars, their
+ *  figures and labels (.gc-sec, 106 px with its margin) — the preview above it gives the room. */
+const SEC_H = 104
 type Tab = 'top' | 'near' | 'yours'
 /** This course's achievements (ids `<course>.<kind>`): kind, title, icon (20 × 20). */
 const ACH: [string, string, string][] = [
@@ -501,6 +508,38 @@ body.ui-k #over .btns.og .big { grid-column: 1 / -1; }
 body.ui-k #over .btns.og #b-again { display: none; }
 body.ui-k #over .btns #b-ghost em { font-size: 14px; font-weight: 600; letter-spacing: .08em; color: rgba(19,8,3,.7); margin-left: 10px; font-style: normal; }
 body.ui-k #over .btns #b-ghost[hidden] { display: none; }
+
+/* ═════ where you lose time: the board card's sector bars (your best against the runner: + red where you lose, − blue
+   where you gain — the race's split's colours) and the results' one row against the ghost raced ═════ */
+#tk .gc-sec { margin-top: 14px; }
+#tk .gc-sec .ob-ylab span:last-child { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+#tk .gc-sec .ob-ylab .vsn { font-weight: 600; letter-spacing: .1em; color: var(--gh); }
+#tk .secs { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 6px; margin-top: 8px; }
+#tk .secs > span { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+#tk .secs .ba { position: relative; width: 100%; height: 32px; }
+#tk .secs .ba::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; height: 1px; background: rgba(244,239,232,.22); }
+#tk .secs .ba i { position: absolute; left: 7px; right: 7px; }
+#tk .secs .lose .ba i { top: 17px; background: rgba(255,106,90,.85); }
+#tk .secs .gain .ba i { bottom: 16px; background: rgba(108,194,255,.85); }
+#tk .secs small { display: block; max-width: 100%; overflow: hidden; margin-top: 4px; font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 16px; text-align: center; color: var(--muted); white-space: nowrap; }
+#tk .secs .lose small { color: #ff8a7a; } #tk .secs .gain small { color: #8fd0ff; }
+#tk .secs em { margin-top: 1px; font-size: 11px; font-weight: 600; font-style: normal; letter-spacing: .1em; line-height: 13px; color: var(--faint); }
+#tk .gc-sec .none { display: flex; align-items: center; justify-content: center; height: 66px; margin-top: 8px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.1); font-size: 13px; color: var(--muted); text-align: center; padding: 0 14px; }
+body.ui-k #over .osec { display: flex; align-items: center; justify-content: center; margin-top: 8px; height: 30px; white-space: nowrap; }
+body.ui-k #over .osec .l { margin-right: 12px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--kmuted); }
+body.ui-k #over .osec .l .gn { color: #8fd8ff; }
+body.ui-k #over .osec .sc { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; box-shadow: inset 1px 0 0 rgba(244,239,232,.14); }
+body.ui-k #over .osec .sc:last-child { padding-right: 0; }
+body.ui-k #over .osec .sc i.br { position: relative; width: 4px; height: 18px; flex: none; }
+body.ui-k #over .osec .sc i.br::before { content: ""; position: absolute; left: -2px; right: -2px; top: 9px; height: 1px; background: rgba(244,239,232,.3); }
+body.ui-k #over .osec .sc i.br b { position: absolute; left: 0; right: 0; display: block; }
+body.ui-k #over .osec .lose i.br b { top: 10px; background: #ff6a5a; } body.ui-k #over .osec .gain i.br b { bottom: 9px; background: #6cc2ff; }
+body.ui-k #over .osec .sc em { font-size: 11px; font-weight: 600; font-style: normal; letter-spacing: .1em; color: var(--kfaint); }
+body.ui-k #over .osec .sc span { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--ksoft); }
+body.ui-k #over .osec .sc i.br { width: 3px; }
+body.ui-k #over .osec .lose span { color: #ff8a7a; } body.ui-k #over .osec .gain span { color: #8fd0ff; }
+/* (SAVE INPUTS is the replay screen's now — the approved results card has R / B / Esc only; I still saves them here.) */
+body.oui #over #dl-inputs { display: none !important; }
 `
 
 export class OnlineUI implements MenuBoard {
@@ -525,7 +564,8 @@ export class OnlineUI implements MenuBoard {
   private edge: HTMLElement
   /** This race: the game's run id, its ticket (or why there is none), the ghost raced, the finish's outcome. */
   private run: { id: number; course: string; sub: Sub; ticket: Promise<O.RunTicket | null> | null; ghost: GhostInfo | null; gates: number[] | null; ghostTime: number | null; prevRank: number | null; prevMs: number | null; created: boolean; meMs: number | null } | null = null
-  private last: { id: number; course: string; sub: Sub; timeMs: number; ghost: GhostInfo | null; outcome: Promise<O.Submitted>; done: O.Submitted | null; created: boolean; prevRank: number | null; prevMs: number | null; md: number; meMs: number | null } | null = null
+  /** The race just finished; splits: yours (ms at each gate), ghostSplits / ghostMs: the ghost's as it was raced (baked). */
+  private last: { id: number; course: string; sub: Sub; timeMs: number; ghost: GhostInfo | null; outcome: Promise<O.Submitted>; done: O.Submitted | null; created: boolean; prevRank: number | null; prevMs: number | null; md: number; meMs: number | null; splits: number[] | null; ghostSplits: number[] | null; ghostMs: number | null } | null = null
   private res: { ctx: ResultsCtx; next: GhostInfo | null; renaming: { w: number; n: number } | null; firstName: string | null; note?: string | null; lastB?: O.Board; refetch?: number } | null = null
   private noteT = 0
   private splitShown = -1
@@ -545,6 +585,8 @@ export class OnlineUI implements MenuBoard {
 
   constructor(private host: OnlineHost, private menu: TitleMenu) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st)
+    // (The online build: its results card hands SAVE INPUTS to the replay screen — CSS above.)
+    document.body.classList.add('oui')
     this.root = menu.el
     const add = (cls: string, html = '', tag = 'div') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; this.root.appendChild(e); return e }
     const dim = add('ob-dim')
@@ -628,7 +670,7 @@ export class OnlineUI implements MenuBoard {
     return [...m.values()].sort((a, c) => a.rank - c.rank)
   }
   private mine(b: O.Board | null): O.BoardEntry | null { return b?.me ?? (this.me ? b?.top.find((e) => e.player === this.me!.id) ?? null : null) }
-  private info(e: O.BoardEntry, course: string, sub: Sub): GhostInfo { return { runId: e.runId, name: e.display, rank: e.rank, timeMs: e.timeMs, course, sub, ship: e.ship, player: e.player } }
+  private info(e: O.BoardEntry, course: string, sub: Sub): GhostInfo { return { runId: e.runId, name: e.display, rank: e.rank, timeMs: e.timeMs, course, sub, ship: e.ship, player: e.player, ...(e.splits ? { splits: e.splits } : {}) } }
 
   // ── the ghost picked per course (TIME TRIAL): a run, or 'me' (your best's) ──
   private picks(): Record<string, GhostInfo | 'me'> { return store.get(K_PICKS, {}) }
@@ -816,39 +858,46 @@ export class OnlineUI implements MenuBoard {
     this.setPick(c, list[j])
     this.host.refresh()
   }
-  /** The menu's ghost preview (main.ts flies a twin of your craft there): in the board's frame, or ahead of you while GHOST
-   *  is focused; its tag's words. */
-  preview(): { where: 'frame' | 'menu'; label: string; rect?: [number, number, number, number] } | null {
+  /** The menu's ghost preview (main.ts flies the ghost's twin there, in its runner's ship — `ship`, the board's code; null:
+   *  your own ship, your best's ghost): in the board's frame, or ahead of you while GHOST is focused; its tag's words. */
+  preview(): { where: 'frame' | 'menu'; label: string; ship: string | null; rect?: [number, number, number, number] } | null {
     if (!this.host.onTitle()) return null
     if (this.menu.boardOpen) {
       // (Another world's course — or the index open, previewing a course — its picture and map fill the frame: no twin.)
       if (this.pk.open || !this.host.liveWorld(this.cur().i)) return null
-      const t = this.previewOf()
-      if (!t) return null
+      const t = this.previewTarget()
+      if (!t || !t.label) return null
       if (!this.frameRect) { const f = this.els.frame.getBoundingClientRect(); this.frameRect = [f.left, f.top, f.width, f.height] }
-      return { where: 'frame', label: t.label, rect: this.frameRect }
+      return { where: 'frame', label: t.label, ship: t.ship ?? null, rect: this.frameRect }
     }
     if (this.host.menuMode() !== 'race' || this.host.sub() !== 'trial' || !this.menu.ghostFocus) return null
     const g = this.chosen(this.host.picked().id)
     if (!g) return null
-    return { where: 'menu', label: g === 'me' ? 'Your best' : `${nm(g.name)} <small>#${g.rank}</small>` }
+    return { where: 'menu', label: g === 'me' ? 'Your best' : `${nm(g.name)} <small>#${g.rank}</small>`, ship: g === 'me' ? null : g.ship }
+  }
+  /** The ship the menu's TIME TRIAL ghost flies (its runner's: null your own; undefined no ghost): main.ts dresses the ghost
+   *  in it while you're on the menu, so GO has nothing left to load. */
+  menuGhostShip(): string | null | undefined {
+    if (this.host.menuMode() !== 'race' || this.host.sub() !== 'trial') return undefined
+    const g = this.chosen(this.host.picked().id)
+    return g === 'me' ? null : g ? g.ship : undefined
   }
   /** The board's preview: the ghost its RACE button would race — the focused runner's; you focused, the next one up from
-   *  you (or your best); offline, the one kept on this device — with its tag; or why there's none (null label). The frame
-   *  said YOUR BEST while the button raced TUNDRA-29, and flew nothing offline with a ghost kept. */
+   *  you (or your best); offline, the one kept on this device — with its tag and ship; or why there's none (null label).
+   *  The frame said YOUR BEST while the button raced TUNDRA-29, and flew nothing offline with a ghost kept. */
   private previewOf(): { label: string } | null { const t = this.previewTarget(); return t && t.label ? { label: t.label } : null }
-  private previewTarget(): { label: string; why?: string } | null {
+  private previewTarget(): { label: string; why?: string; ship?: string | null } | null {
     const c = this.cur(), { b, mine } = this.list(), tt = this.bd.sub === 'trial', here = c.id === this.host.here().id
-    const mineL = (): { label: string; why?: string } => (this.host.hasLocalGhost() && here ? { label: 'Your best' } : { label: '', why: 'No ghost of yours on this device' })
-    const ofG = (g: GhostInfo | 'me' | null) => (g === 'me' ? mineL() : g ? { label: `${nm(g.name)} <small>#${g.rank}</small>` } : { label: '', why: 'No ghost kept on this device' })
+    const mineL = (): { label: string; why?: string; ship?: string | null } => (this.host.hasLocalGhost() && here ? { label: 'Your best', ship: null } : { label: '', why: 'No ghost of yours on this device' })
+    const ofG = (g: GhostInfo | 'me' | null) => (g === 'me' ? mineL() : g ? { label: `${nm(g.name)} <small>#${g.rank}</small>`, ship: g.ship } : { label: '', why: 'No ghost kept on this device' })
     if (this.bd.tab === 'yours') return mineL()
     if (!b || this.staleAt(c.id, this.bd.sub, this.bd.week)) return tt ? ofG(this.chosen(c.id)) : null
     const e = this.focused()
     if (!e) return null
     if (e === 'me') return mineL()
-    if (mine && e.player === mine.player && tt) { const nx = this.nextAbove(b, e); return nx ? { label: `${nm(nx.display)} <small>#${nx.rank}</small>` } : mineL() }
+    if (mine && e.player === mine.player && tt) { const nx = this.nextAbove(b, e); return nx ? { label: `${nm(nx.display)} <small>#${nx.rank}</small>`, ship: nx.ship } : mineL() }
     if (!tt) return { label: '', why: 'Ghosts race in TIME TRIAL' }
-    return e.ghost ? { label: `${nm(e.display)} <small>#${e.rank}</small>` } : { label: '', why: 'No ghost kept for this run' }
+    return e.ghost ? { label: `${nm(e.display)} <small>#${e.rank}</small>`, ship: e.ship } : { label: '', why: 'No ghost kept for this run' }
   }
   /** G has a ghost to race: the one the preview shows. */
   private canRace(): boolean { return !!this.previewOf() }
@@ -859,6 +908,9 @@ export class OnlineUI implements MenuBoard {
     const t = board ? this.els.tag : this.els.ptag, o = board ? this.els.ptag : this.els.tag
     o.style.display = 'none'
     if (!at) { t.style.display = 'none'; return }
+    // (In the frame: the tag kept under the GHOST PREVIEW caption — its foot 88 px below the frame's top, the caption's
+    //  34 px, a gap, the chip and its pointer — on a short frame it sat on the caption.)
+    if (board && this.frameRect) at = [at[0], Math.max(at[1], this.frameRect[1] + 88 * s)]
     const chip = t.querySelector('.chip')!
     if (chip.innerHTML !== label) chip.innerHTML = label
     t.style.display = 'block'
@@ -905,7 +957,9 @@ export class OnlineUI implements MenuBoard {
     const c = this.cur(), lt = this.bd.tab !== 'yours' ? this.list() : null
     // (The index open: its preview card's rows — record, place, best, runners — need the tall card.)
     const short = !this.pk.open && (this.bd.tab === 'yours' || (!!lt && (!lt.b || !lt.rows.length || !!this.staleAt(c.id, this.bd.sub, this.bd.week))))
-    const bFB = short ? bBot - 16 - 236 : bBot - 16 - 336
+    // (WHERE YOU LOSE TIME, wherever this board can show it — you have splits on it — the card that much taller, the same
+    //  for every runner you step to: the frame never jumps as the focus moves.)
+    const bFB = (short ? bBot - 16 - 236 : bBot - 16 - 336) - (this.secView() ? SEC_H : 0)
     for (const [k, v] of Object.entries({ bTop, bBot, bLW, bFB, m })) tk.style.setProperty('--' + k, `${v}px`)
     // (The rows the table holds: 13 at 1600 × 900; at 1280 × 720 the 13th hung half under the keys line — there, rows a
     //  little shorter and as many as fit. Header 92, tabs 48, keys 46, column heads 32.)
@@ -914,6 +968,40 @@ export class OnlineUI implements MenuBoard {
   }
   /** Rows the board's table holds at this size. */
   private cap = 13
+  /** The card's WHERE YOU LOSE TIME (null: not on this board — the card keeps its height): your best's splits on this board
+   *  against the run the card is about — the focused runner's; you focused, the next one up (the next ghost in TIME TRIAL);
+   *  offline, the ghost kept on this device, while the best the card names is the kept board's. d: per sector, yours minus
+   *  theirs (ms) — null, with why, when that run has none; vs: the header's right side. Every number is the board's: the
+   *  sectors add up to the gap between the two board times. */
+  private secView(): { d: number[] | null; vs: string; why: string } | null {
+    if (this.pk.open || this.bd.tab === 'yours') return null
+    const c = this.cur(), sub = this.bd.sub, { b, mine } = this.list(), ms = O.parseSplits(mine?.splits)
+    if (!b || !mine || !ms) return null
+    if (this.staleAt(c.id, sub, this.bd.week)) {
+      if (sub !== 'trial' || this.bd.week || this.menuBest(c.id, sub).note !== 'kept board') return null
+      const g = this.chosen(c.id)
+      if (!g || g === 'me') return null
+      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(g.splits), g.timeMs), vs: `vs <span class="vsn">${nm(g.name)}</span>`, why: `No sector times for ${nm(g.name)}` }
+    }
+    const f = this.focused()
+    if (!f || f === 'me') return null
+    if (f.player === mine.player) {
+      const nx = sub === 'trial' ? this.nextAbove(b, f) : this.entries(b).filter((x) => x.rank < f.rank && x.player !== f.player).pop() ?? null
+      if (!nx) return { d: null, vs: '', why: f.rank === 1 ? 'You hold the record · nobody ahead to compare' : 'Nobody ahead with a ghost to compare' }
+      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(nx.splits), nx.timeMs), vs: `vs <span class="vsn">${nm(nx.display)}</span>`, why: `No sector times for ${nm(nx.display)}` }
+    }
+    return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(f.splits), f.timeMs), vs: 'per sector', why: 'No sector times for this run' }
+  }
+  /** The WHERE YOU LOSE TIME block's HTML (secView). */
+  private secHtml(v: { d: number[] | null; vs: string; why: string }): string {
+    const head = `<div class="ob-ylab"><span>Where you lose time</span><span>${v.vs}</span></div>`
+    if (!v.d) return `<div class="gc-sec">${head}<div class="none">${v.why}</div></div>`
+    const mx = Math.max(100, ...v.d.map(Math.abs))
+    return `<div class="gc-sec">${head}<div class="secs" style="--n:${v.d.length}">${v.d.map((x, k) => {
+      const cl = x > 0 ? 'lose' : x < 0 ? 'gain' : ''
+      return `<span class="${cl}"><span class="ba">${x ? `<i style="height:${Math.round((Math.abs(x) / mx) * 15) + 1}px"></i>` : ''}</span><small>${tn(x ? gapS(x / 1000) : '0.000')}</small><em>S${k + 1}</em></span>`
+    }).join('')}</div></div>`
+  }
   private list(): { b: O.Board | null; rows: O.BoardEntry[]; mine: O.BoardEntry | null } {
     // (THIS WEEK is TOP's and NEAR YOU's: YOURS is all your runs.)
     const c = this.cur(), b = this.boardOf(c.id, this.bd.sub, this.bd.week && this.bd.tab !== 'yours'), mine = this.mine(b)
@@ -1301,8 +1389,10 @@ export class OnlineUI implements MenuBoard {
       const bestV = off ? (mb.t !== null ? `${tn(this.host.fmt(mb.t))} <small>${esc(mb.note)}</small>` : lb !== null ? `${tn(this.host.fmt(lb))} <small>this device</small>` : 'No time yet') : pq.length ? `${tn(this.host.fmt(Math.min(...pq) / 1000))} <small>posting</small>` : 'No time yet'
       const ghostV = g === 'me' ? 'Your best <small>this device</small>' : g ? `<span class="gt2">${nm(g.name)}</span> <span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}` : 'None'
       const go = this.bd.week && !off ? '' : g ? `<button class="gc-go" data-go="cached"><span>Race ${g === 'me' ? 'your best' : nm(g.name)}</span>${K('G')}</button>` : `<button class="gc-go" data-go="race"><span>Race ${esc(c.name)}</span>${K('Enter')}</button>`
+      // (Offline: the sectors against the ghost kept here, from the board kept — only when both are on this device.)
+      const sv = off ? this.secView() : null
       box.innerHTML = `<div class="ob-ylab"><span>${off ? 'On this device' : 'You on this course'}</span><span>${SUB_NAME[sub]}</span></div>` +
-        `<div class="gc-rows tight"><div class="gc-row"><span>Your best</span><span class="v"><em>${bestV}</em></span></div>${tt && off ? `<div class="gc-row"><span>Ghost</span><span class="v"><em>${ghostV}</em></span></div>` : ''}</div>${go}`
+        `<div class="gc-rows tight"><div class="gc-row"><span>Your best</span><span class="v"><em>${bestV}</em></span></div>${tt && off ? `<div class="gc-row"><span>Ghost</span><span class="v"><em>${ghostV}</em></span></div>` : ''}</div>${sv ? this.secHtml(sv) : ''}${go}`
       this.fitNames(box)
       return
     }
@@ -1332,18 +1422,18 @@ export class OnlineUI implements MenuBoard {
       : !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '')
       : nx ? `<button class="gc-go" data-go="${esc(nx.player)}"><span>Race ${nm(nx.display)}</span>${K('G')}</button>`
       : here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : ''
-    const gh = tt && f.ghost
+    const gh = tt && f.ghost, sv = this.secView()
     box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : gh ? '' : 'ng'}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe || !gh ? `#${f.rank}` : `<span class="gk">#${f.rank}</span>`} of ${b?.total ?? 0}</span></div>` +
       `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gapsH}</div>` +
       `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em></span></div>` +
-      `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div>${next}</div>` + go
+      `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div>${next}</div>` + (sv ? this.secHtml(sv) : '') + go
     this.fitNames(box)
   }
   /** The runner just ahead of an entry with a ghost (the next one to race), from the board as known. */
   private nextAbove(b: O.Board | null, e: O.BoardEntry): O.BoardEntry | null { return this.entries(b).filter((x) => x.rank < e.rank && x.ghost && x.player !== e.player).pop() ?? null }
   /** One rule for a name too long for its place: smaller first, down to a floor, then the ellipsis. */
   private fitNames(root: HTMLElement): void {
-    for (const [sel, max, min] of [['.gc-name b', 20, 15], ['.gc-go > span:first-child', 18, 14], ['.gt2', 14, 12], ['.brow2 .nm b', 15, 12], ['.ttl b em', 24, 15], ['.cells2 > span:first-child b small', 13, 10.5]] as [string, number, number][]) {
+    for (const [sel, max, min] of [['.gc-name b', 20, 15], ['.gc-go > span:first-child', 18, 14], ['.gt2', 14, 12], ['.brow2 .nm b', 15, 12], ['.ttl b em', 24, 15], ['.cells2 > span:first-child b small', 13, 10.5], ['.secs small', 13, 10]] as [string, number, number][]) {
       for (const el of root.querySelectorAll<HTMLElement>(sel)) { el.style.fontSize = ''; let fs = max; while (el.scrollWidth > el.clientWidth && fs > min) { fs -= 0.5; el.style.fontSize = fs + 'px' } }
     }
   }
@@ -1545,8 +1635,9 @@ export class OnlineUI implements MenuBoard {
       return t
     })()
   }
-  /** The line crossed (not a replay): the finish posted with the run's tape — or kept for later — and what it unlocked. */
-  raceFinished(id: number, timeS: number, tape: Float32Array, info: O.ReplayInfo & { md: number; assist: number; rivals: string; engine: string }): void {
+  /** The line crossed (not a replay): the finish posted with the run's tape and its gate splits (ms at each gate, the start
+   *  line to the finish: main.ts gateRec) — or kept for later — and what it unlocked. */
+  raceFinished(id: number, timeS: number, tape: Float32Array, info: O.ReplayInfo & { md: number; assist: number; rivals: string; engine: string }, splits: number[] | null = null): void {
     const run = this.run
     if (!run || run.id !== id) return
     const timeMs = Math.round(timeS * 1000), course = run.course, sub = run.sub
@@ -1555,9 +1646,12 @@ export class OnlineUI implements MenuBoard {
     const outcome = (async (): Promise<O.Submitted> => {
       const ticket = run.ticket ? await run.ticket : null
       if (!ticket) return { refused: O.lastError()?.code ?? 'offline' }
-      return O.submitRun(ticket, timeMs, { ...info, steps: tape }, { rivals: info.rivals, assist: info.assist, engine: info.engine, v: 'web', course, sub })
+      return O.submitRun(ticket, timeMs, { ...info, steps: tape }, { rivals: info.rivals, assist: info.assist, engine: info.engine, v: 'web', course, sub }, splits)
     })()
-    const last = { id, course, sub, timeMs, ghost: run.ghost, outcome, done: null as O.Submitted | null, created: run.created, prevRank: run.prevRank, prevMs: run.prevMs, md: info.md, meMs: run.meMs }
+    // (The ghost as it was raced — its baked gates, the in-race split's — for the results' sectors against it.)
+    const ghostSplits = run.ghost ? gatesMs(run.gates) : null
+    const last = { id, course, sub, timeMs, ghost: run.ghost, outcome, done: null as O.Submitted | null, created: run.created, prevRank: run.prevRank, prevMs: run.prevMs, md: info.md, meMs: run.meMs,
+      splits, ghostSplits, ghostMs: run.ghostTime !== null ? Math.round(run.ghostTime * 1000) : null }
     this.last = last
     // the local record: time flown, ghosts beaten, unlocks
     const stats = store.get<Record<string, { beaten: number; flown: number }>>(K_STATS, {}), sk = `${course}|${sub}`
@@ -1618,8 +1712,10 @@ export class OnlineUI implements MenuBoard {
       this.sendAch()
     })
   }
-  /** Each HUD tick in a race: the split vs the ghost at each gate (under TIME), held till the next gate. */
-  hud(passed: number, clock: number, finished: boolean): void {
+  /** Each HUD tick in a race: the split vs the ghost at each gate (under TIME), held till the next gate — from your clock as
+   *  you passed it (`mine`, main.ts gateRec: the sim step's, as the ghost's own were baked), in whole ms as the splits
+   *  posted and the results' sectors: the three always agree. */
+  hud(passed: number, clock: number, finished: boolean, mine?: number[]): void {
     const run = this.run
     if (!run?.gates || !run.ghost) { if (this.split.classList.contains('on')) { this.split.classList.remove('on'); document.body.classList.remove('gsplit') } return }
     // (passed counts the start line too: the game's own GATE 4/32 chip was this strip's GATE 5, and crossing the start
@@ -1628,7 +1724,7 @@ export class OnlineUI implements MenuBoard {
     const gt = run.gates[passed]
     if (gt === undefined) return
     this.splitShown = passed
-    const d = clock - gt, el = this.split
+    const my = mine?.[passed], d = my !== undefined ? (Math.round(my * 1000) - Math.round(gt * 1000)) / 1000 : clock - gt, el = this.split
     this.lastD = d
     const race = document.getElementById('race')
     if (race) {
@@ -1692,6 +1788,7 @@ export class OnlineUI implements MenuBoard {
     if (go) { delete go.dataset.og; delete go.dataset.orig }
     document.getElementById('ogline')?.remove()
     document.getElementById('ogline2')?.remove()
+    document.getElementById('osec')?.remove()
     document.getElementById('ores')?.remove()
     document.getElementById('b-ghost')?.remove()
     const btns = over.querySelector('.btns')
@@ -1775,8 +1872,17 @@ export class OnlineUI implements MenuBoard {
       }
       return
     }
-    // TIME TRIAL: the headline, the ladder slice, RACE the next ghost
+    // TIME TRIAL: the headline, the sectors against the ghost, the ladder slice, RACE the next ghost
     over.classList.add('oghost')
+    // (Where you gained and lost on the ghost you raced, sector by sector: your splits against its as it was raced — the
+    //  in-race split's numbers; they add up to the gap at the line. Offline too: both are on this device.)
+    const sd = ghost && !R.renaming ? O.sectorDeltas(L.splits, L.timeMs, L.ghostSplits, L.ghostMs ?? undefined) : null
+    let srow = document.getElementById('osec')
+    if (!srow) { srow = document.createElement('div'); srow.id = 'osec'; srow.className = 'osec'; line2.after(srow) }
+    const mx = sd ? Math.max(100, ...sd.map(Math.abs)) : 1
+    const sh = sd && ghost ? `<span class="l">Sectors vs <span class="gn">${nm(ghost.name)}</span></span>` + sd.map((x, k) => `<span class="sc ${x > 0 ? 'lose' : x < 0 ? 'gain' : ''}"><i class="br">${x ? `<b style="height:${Math.round((Math.abs(x) / mx) * 8) + 1}px"></b>` : ''}</i><em>S${k + 1}</em><span>${tn(x ? gapS(x / 1000) : '0.000')}</span></span>`).join('') : ''
+    if (srow.innerHTML !== sh) srow.innerHTML = sh
+    srow.style.display = sh ? '' : 'none'
     if (ghost) document.getElementById('over-h')!.textContent = beat ? 'GHOST BEATEN' : 'GHOST WINS'
     else if (L.meMs !== null) document.getElementById('over-h')!.textContent = Math.round(L.timeMs) < L.meMs ? 'BEST BEATEN' : Math.round(L.timeMs) === L.meMs ? 'TIED WITH YOUR BEST' : 'YOUR BEST WINS'
     const me = this.mine(b)
@@ -1927,6 +2033,15 @@ function blockH(t: string, a: string, b2 = ''): string { return `<div class="bbl
 interface LadderRow { rk: number; name: string; t: number; player: string; me?: boolean; ghost?: boolean; tie?: boolean }
 /** What showResults tells the online layer about the card it just drew. */
 export interface ResultsCtx { id: number; replay: boolean }
+
+/** A course's gate times as the game keeps them (s, by gates passed: [1] the start line … [K] the finish — main.ts gateRec,
+ *  a baked ghost's gates) as splits: whole ms from the start line on; null with a gap or none. */
+function gatesMs(g: number[] | null | undefined): number[] | null {
+  if (!g || g.length < 3) return null
+  const out: number[] = []
+  for (let k = 1; k < g.length; k++) { const v = g[k]; if (typeof v !== 'number' || !Number.isFinite(v)) return null; out.push(Math.round(v * 1000)) }
+  return out
+}
 
 function b64enc(b: Uint8Array): string { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s) }
 function b64dec(s: string): Uint8Array { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u }
