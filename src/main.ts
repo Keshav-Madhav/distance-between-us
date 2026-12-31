@@ -12161,6 +12161,7 @@ if (tmenu && onlineEnabled()) {
     fmt: (t) => fmtLap(t),
     localBest: (id) => bestOf(id),
     hasLocalGhost: () => !!loadGhost(),
+    ghostOn: () => !!ghostPlay,
     awake: () => woken && !dormant && !sleeping,
     onTitle: () => mode === 'title' && !$('#title').classList.contains('hide'),
     palette: { body: BODY_COLORS, trim: TRIM_COLORS },
