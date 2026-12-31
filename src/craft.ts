@@ -262,7 +262,13 @@ function gridPatch(m: THREE.MeshStandardMaterial, u: IonU): void {
     vec3 ic = mix(uIonA, uIonB, smoothstep(uIonS.x, uIonS.y, ir));
     ic = mix(ic, uIonC, smoothstep(uIonS.z, uIonS.w, ir));
     ic = mix(ic, uIonC * uIonRim, smoothstep(uIonS2.x, uIonS2.y, ir));
-    totalEmissiveRadiance += ic * gridK; }`)
+    totalEmissiveRadiance += ic * gridK;
+    // (the core's heat on the bars round the spike's opening — hottest at its edge, gone ~15 cm out, the bars beyond left
+    //  dark: the opening read as 'a hard-edged disc, a keyhole'; a wider spill lit every bar into 'lit slats')
+    { float sr = ir * 0.55, rr = length(vGrP.xy - uIonG.xy);
+      vec3 sc = mix(uIonA, uIonB, smoothstep(uIonS.x, uIonS.y, sr));
+      sc = mix(sc, uIonC, smoothstep(uIonS.z, uIonS.w, sr));
+      totalEmissiveRadiance += sc * (1.0 - gridK) * 1.2 * exp(-pow(max(rr - 0.2, 0.0) / 0.08, 2.0)); } }`)
   }
 }
 
