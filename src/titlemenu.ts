@@ -1086,7 +1086,7 @@ export class TitleMenu {
     const R = st.kb && !st.sheet ? this.focusRect() : null
     if (R) { ring.style.transform = `translate(${R.x}px,${R.y}px)`; ring.style.width = R.w + 'px'; ring.style.height = R.h + 'px' }
     ring.classList.toggle('show', !!R)
-    const h = st.kb ? this.hintFor() : this.v.online && this.v.mode === 'race' && this.board ? `<span>${K('Tab')}Setup</span><span>${K('B')}Board</span><span>${QE}World</span>` : `<span>${K('Tab')}Change the setup</span><span>${QE}World</span>`
+    const h = st.kb ? this.hintFor() : this.v.online && this.v.mode === 'race' && this.board ? `<span>${K('Tab')}Change the setup</span><span>${K('B')}Board</span><span>${QE}World</span>` : `<span>${K('Tab')}Change the setup</span><span>${QE}World</span>`
     if (hin.innerHTML !== h) hin.innerHTML = h
     const f = st.focus
     hint.classList.toggle('down', !!R && (st.row === 'band' || (st.row === 'bot' && (f === 'format' || f === 'rival' || f === 'start'))))

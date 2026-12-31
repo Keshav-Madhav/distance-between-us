@@ -337,10 +337,12 @@ export async function unlockAchievements(ids: string[]): Promise<{ added: number
 
 // ── names and ships ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-const WORDS = ['EMBER', 'NOVA', 'SABLE', 'HALCYON', 'WISP', 'RIDGE', 'MOTH', 'ALDER', 'QUILL', 'TALON', 'LARK', 'ORCA', 'DUNE', 'PIKE', 'FENNEL', 'BRISK',
-  'JUNO', 'KITE', 'WREN', 'LUMEN', 'COMET', 'VESPER', 'CINDER', 'ONYX', 'RAVEN', 'HERON', 'FLINT', 'MARLIN', 'ASPEN', 'CEDAR', 'DRIFT', 'GALE', 'IRIS',
-  'JADE', 'KESTREL', 'LYNX', 'MESA', 'NIMBUS', 'OSPREY', 'PRISM', 'QUARTZ', 'RUNE', 'TUNDRA', 'UMBRA', 'VELA', 'WILLOW', 'ZEPHYR', 'AZURE', 'BLAZE',
-  'CORVID', 'DELTA', 'ECHO', 'FABLE', 'GLINT', 'INDIGO', 'JUNIPER', 'LOTUS', 'MIRAGE', 'NOMAD', 'SOLACE']
+// (None of the AI rivals' callsigns — src/race.ts ROSTER: a player FLINT-58 beside the rival FLINT in a grand prix's results
+//  read as one racer. tools/nametest.mjs checks the two lists stay apart.)
+const WORDS = ['EMBER', 'PERIDOT', 'TALUS', 'HALCYON', 'WISP', 'RIDGE', 'MOTH', 'ALDER', 'QUILL', 'TALON', 'LARK', 'ORCA', 'DUNE', 'PIKE', 'FENNEL', 'BRISK',
+  'JUNO', 'KITE', 'WREN', 'LUMEN', 'COMET', 'VESPER', 'CIRRUS', 'ONYX', 'RAVEN', 'HERON', 'BOREAL', 'MARLIN', 'ASPEN', 'CEDAR', 'DRIFT', 'GALE', 'IRIS',
+  'JADE', 'SPARROW', 'LYNX', 'MESA', 'NIMBUS', 'OSPREY', 'PRISM', 'QUARTZ', 'RUNE', 'TUNDRA', 'UMBRA', 'VELA', 'WILLOW', 'SIERRA', 'AZURE', 'BLAZE',
+  'CORVID', 'DELTA', 'HARBOR', 'FABLE', 'GLINT', 'INDIGO', 'JUNIPER', 'LOTUS', 'QUASAR', 'MERIDIAN', 'SOLACE']
 /** The words a generated name is made of (the rename picker steps through them). */
 export const NAME_WORDS: readonly string[] = WORDS
 /** A generated name — a word and a number, EMBER-41 — the server tags it if it's taken (EMBER-41#1234). */
