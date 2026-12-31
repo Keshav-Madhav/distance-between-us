@@ -121,7 +121,10 @@ const RENAME_KEYS = `<span class="kp" data-k="ARROWS" data-l="WORD"><span class=
 const SUBS: Sub[] = ['race', 'trial', 'duel']
 /** The card grows by this much (the 1600 × 900 menu's px) where it shows WHERE YOU LOSE TIME: its header, the bars, their
  *  figures and labels (.gc-sec, 106 px with its margin) — the preview above it gives the room. */
-const SEC_H = 104
+const SEC_H = 106
+/** The sector bars: their longest (px, either side of the line) and the gap that fills it — at least this (ms), more when a
+ *  sector is bigger: one scale for the strip, so small gaps look small. */
+const SEC_BAR = 21, SEC_SCALE = 1500
 type Tab = 'top' | 'near' | 'yours'
 /** This course's achievements (ids `<course>.<kind>`): kind, title, icon (20 × 20). */
 const ACH: [string, string, string][] = [
@@ -512,34 +515,52 @@ body.ui-k #over .btns #b-ghost[hidden] { display: none; }
 /* ═════ where you lose time: the board card's sector bars (your best against the runner: + red where you lose, − blue
    where you gain — the race's split's colours) and the results' one row against the ghost raced ═════ */
 #tk .gc-sec { margin-top: 14px; }
-#tk .gc-sec .ob-ylab span:last-child { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+#tk .gc-sec .ob-ylab { gap: 12px; } #tk .gc-sec .ob-ylab span:first-child { flex: none; }
+#tk .gc-sec .ob-ylab span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #tk .gc-sec .ob-ylab .vsn { font-weight: 600; letter-spacing: .1em; color: var(--gh); }
 #tk .secs { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 6px; margin-top: 8px; }
 #tk .secs > span { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-#tk .secs .ba { position: relative; width: 100%; height: 32px; }
-#tk .secs .ba::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; height: 1px; background: rgba(244,239,232,.22); }
+#tk .secs .ba { position: relative; width: 100%; height: 44px; }
+#tk .secs .ba::before { content: ""; position: absolute; left: 0; right: 0; top: 22px; height: 1px; background: rgba(244,239,232,.22); }
 #tk .secs .ba i { position: absolute; left: 7px; right: 7px; }
-#tk .secs .lose .ba i { top: 17px; background: rgba(255,106,90,.85); }
-#tk .secs .gain .ba i { bottom: 16px; background: rgba(108,194,255,.85); }
+#tk .secs .lose .ba i { top: 23px; background: rgba(255,106,90,.85); }
+#tk .secs .gain .ba i { bottom: 22px; background: rgba(108,194,255,.85); }
+#tk .sec-tot { display: flex; align-items: baseline; justify-content: space-between; margin-top: 6px; padding-top: 5px; height: 20px; box-shadow: inset 0 1px 0 rgba(244,239,232,.1); }
+#tk .sec-tot > span { font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+#tk .sec-tot b { display: flex; align-items: baseline; gap: 6px; font-size: 15px; font-weight: 700; color: var(--soft); }
+#tk .sec-tot b em { font-style: normal; } #tk .sec-tot b small { font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+#tk .sec-tot b.lose { color: #ff8a7a; } #tk .sec-tot b.gain { color: #8fd0ff; }
+#tk .gc-row .v small.set { font-size: 13px; font-weight: 500; letter-spacing: .02em; color: var(--muted); margin-left: 6px; }
 #tk .secs small { display: block; max-width: 100%; overflow: hidden; margin-top: 4px; font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 16px; text-align: center; color: var(--muted); white-space: nowrap; }
 #tk .secs .lose small { color: #ff8a7a; } #tk .secs .gain small { color: #8fd0ff; }
 #tk .secs em { margin-top: 1px; font-size: 11px; font-weight: 600; font-style: normal; letter-spacing: .1em; line-height: 13px; color: var(--faint); }
-#tk .gc-sec .none { display: flex; align-items: center; justify-content: center; height: 66px; margin-top: 8px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.1); font-size: 13px; color: var(--muted); text-align: center; padding: 0 14px; }
-body.ui-k #over .osec { display: flex; align-items: center; justify-content: center; margin-top: 8px; height: 30px; white-space: nowrap; }
-body.ui-k #over .osec .l { margin-right: 12px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--kmuted); }
-body.ui-k #over .osec .l .gn { color: #8fd8ff; }
-body.ui-k #over .osec .sc { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; box-shadow: inset 1px 0 0 rgba(244,239,232,.14); }
-body.ui-k #over .osec .sc:last-child { padding-right: 0; }
-body.ui-k #over .osec .sc i.br { position: relative; width: 4px; height: 18px; flex: none; }
-body.ui-k #over .osec .sc i.br::before { content: ""; position: absolute; left: -2px; right: -2px; top: 9px; height: 1px; background: rgba(244,239,232,.3); }
-body.ui-k #over .osec .sc i.br b { position: absolute; left: 0; right: 0; display: block; }
-body.ui-k #over .osec .lose i.br b { top: 10px; background: #ff6a5a; } body.ui-k #over .osec .gain i.br b { bottom: 9px; background: #6cc2ff; }
-body.ui-k #over .osec .sc em { font-size: 11px; font-weight: 600; font-style: normal; letter-spacing: .1em; color: var(--kfaint); }
+#tk .gc-sec .none { display: flex; align-items: center; justify-content: center; height: 100px; margin-top: 8px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.1); font-size: 13px; color: var(--muted); text-align: center; padding: 0 14px; }
+body.ui-k #over .osec { margin-top: 10px; white-space: nowrap; text-align: center; }
+body.ui-k #over .osec .oh { font-size: 12px; font-weight: 600; letter-spacing: .1em; line-height: 16px; text-transform: uppercase; color: var(--kmuted); }
+body.ui-k #over .osec .oh .gn { color: #8fd8ff; }
+body.ui-k #over .osec .or { display: inline-flex; align-items: center; height: 26px; margin-top: 4px; }
+body.ui-k #over .osec .sc { display: inline-flex; align-items: baseline; gap: 6px; padding: 0 10px; box-shadow: inset 1px 0 0 rgba(244,239,232,.14); }
+body.ui-k #over .osec .sc:first-child { box-shadow: none; padding-left: 0; }
+body.ui-k #over .osec .sc em { font-size: 11px; font-weight: 600; font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: var(--kfaint); }
 body.ui-k #over .osec .sc span { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--ksoft); }
-body.ui-k #over .osec .sc i.br { width: 3px; }
 body.ui-k #over .osec .lose span { color: #ff8a7a; } body.ui-k #over .osec .gain span { color: #8fd0ff; }
+body.ui-k #over .osec .sc.tot { margin-left: 4px; padding-left: 14px; padding-right: 0; box-shadow: inset 2px 0 0 rgba(244,239,232,.3); }
+body.ui-k #over .osec .sc.tot em { color: var(--kmuted); } body.ui-k #over .osec .sc.tot span { font-size: 15px; font-weight: 700; }
+body.ui-k #over .osec .sc.tot small { font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--kmuted); }
+body.ui-k #over .osec .sc.tot.lose small { color: #ff8a7a; } body.ui-k #over .osec .sc.tot.gain small { color: #8fd0ff; }
 /* (SAVE INPUTS is the replay screen's now — the approved results card has R / B / Esc only; I still saves them here.) */
 body.oui #over #dl-inputs { display: none !important; }
+/* the replay bar's SAVE INPUTS: an I that reads as a letter, not a bar (a slab-serif face, a wider cap), what the file is */
+#replaybar .kc.ki { min-width: 11px; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 10.5px; font-weight: 700; }
+#replaybar button .rh { margin-left: -2px; font-size: 10px; font-weight: 500; letter-spacing: .14em; color: rgba(244,239,232,.5); }
+/* saved: what went where, and how to play it (main.ts inputsToast) */
+#itoast { position: fixed; left: 50%; bottom: 40px; z-index: 40; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px; transform: translate(-50%, 8px);
+  background: rgba(13,12,21,.95); box-shadow: inset 0 0 0 1px rgba(244,239,232,.3); font: 600 13px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  color: rgba(244,239,232,.75); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; }
+#itoast.on { opacity: 1; transform: translate(-50%, 0); }
+#itoast b { color: #f4efe8; font-weight: 700; } #itoast i { font-style: normal; text-transform: none; letter-spacing: .02em; color: #8fd8ff; }
+#itoast small { font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: none; color: rgba(244,239,232,.6); }
+body.replay #itoast { bottom: calc(clamp(64px, 10vh, 96px) + 14px); }
 `
 
 export class OnlineUI implements MenuBoard {
@@ -959,7 +980,8 @@ export class OnlineUI implements MenuBoard {
     const short = !this.pk.open && (this.bd.tab === 'yours' || (!!lt && (!lt.b || !lt.rows.length || !!this.staleAt(c.id, this.bd.sub, this.bd.week))))
     // (WHERE YOU LOSE TIME, wherever this board can show it — you have splits on it — the card that much taller, the same
     //  for every runner you step to: the frame never jumps as the focus moves.)
-    const bFB = (short ? bBot - 16 - 236 : bBot - 16 - 336) - (this.secView() ? SEC_H : 0)
+    // (The short card — offline, what this device holds — needs a little more: its rows end lower.)
+    const bFB = (short ? bBot - 16 - 236 : bBot - 16 - 336) - (this.secView() ? SEC_H + (short ? 18 : 0) : 0)
     for (const [k, v] of Object.entries({ bTop, bBot, bLW, bFB, m })) tk.style.setProperty('--' + k, `${v}px`)
     // (The rows the table holds: 13 at 1600 × 900; at 1280 × 720 the 13th hung half under the keys line — there, rows a
     //  little shorter and as many as fit. Header 92, tabs 48, keys 46, column heads 32.)
@@ -981,26 +1003,30 @@ export class OnlineUI implements MenuBoard {
       if (sub !== 'trial' || this.bd.week || this.menuBest(c.id, sub).note !== 'kept board') return null
       const g = this.chosen(c.id)
       if (!g || g === 'me') return null
-      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(g.splits), g.timeMs), vs: `vs <span class="vsn">${nm(g.name)}</span>`, why: `No sector times for ${nm(g.name)}` }
+      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(g.splits), g.timeMs), vs: `Your best vs <span class="vsn">${nm(g.name)}</span>`, why: `No sector times for ${nm(g.name)}` }
     }
     const f = this.focused()
     if (!f || f === 'me') return null
     if (f.player === mine.player) {
       const nx = sub === 'trial' ? this.nextAbove(b, f) : this.entries(b).filter((x) => x.rank < f.rank && x.player !== f.player).pop() ?? null
-      if (!nx) return { d: null, vs: '', why: f.rank === 1 ? 'You hold the record · nobody ahead to compare' : 'Nobody ahead with a ghost to compare' }
-      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(nx.splits), nx.timeMs), vs: `vs <span class="vsn">${nm(nx.display)}</span>`, why: `No sector times for ${nm(nx.display)}` }
+      if (!nx) return { d: null, vs: 'Your best', why: f.rank === 1 ? 'You hold the record · nobody ahead to compare' : 'Nobody ahead with a ghost to compare' }
+      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(nx.splits), nx.timeMs), vs: `Your best vs <span class="vsn">${nm(nx.display)}</span>`, why: `No sector times for ${nm(nx.display)}` }
     }
-    return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(f.splits), f.timeMs), vs: 'per sector', why: 'No sector times for this run' }
+    return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(f.splits), f.timeMs), vs: `Your best vs <span class="vsn">${nm(f.display)}</span>`, why: 'No sector times for this run' }
   }
-  /** The WHERE YOU LOSE TIME block's HTML (secView). */
+  /** The sectors block's HTML (secView): titled by what it shows — where you lose time, or where you gain it when every
+   *  sector is a gain (over all-blue bars it said 'lose') — with the baseline named (YOUR BEST VS …: the results compare
+   *  this run), bars on one sensible scale (to the largest sector, at least SEC_SCALE: a 0.6 s card drew 0.6 s as long as
+   *  another drew 5 s) and the TOTAL they add up to — the gap to that runner, signed as every gap is: you minus them. */
   private secHtml(v: { d: number[] | null; vs: string; why: string }): string {
-    const head = `<div class="ob-ylab"><span>Where you lose time</span><span>${v.vs}</span></div>`
-    if (!v.d) return `<div class="gc-sec">${head}<div class="none">${v.why}</div></div>`
-    const mx = Math.max(100, ...v.d.map(Math.abs))
-    return `<div class="gc-sec">${head}<div class="secs" style="--n:${v.d.length}">${v.d.map((x, k) => {
-      const cl = x > 0 ? 'lose' : x < 0 ? 'gain' : ''
-      return `<span class="${cl}"><span class="ba">${x ? `<i style="height:${Math.round((Math.abs(x) / mx) * 15) + 1}px"></i>` : ''}</span><small>${tn(x ? gapS(x / 1000) : '0.000')}</small><em>S${k + 1}</em></span>`
-    }).join('')}</div></div>`
+    const d = v.d
+    const title = !d ? 'Sectors' : d.some((x) => x > 0) ? 'Where you lose time' : d.some((x) => x < 0) ? 'Where you gain time' : 'Sectors'
+    const head = `<div class="ob-ylab"><span>${title}</span><span>${v.vs}</span></div>`
+    if (!d) return `<div class="gc-sec">${head}<div class="none">${v.why}</div></div>`
+    const mx = Math.max(SEC_SCALE, ...d.map(Math.abs)), tot = d.reduce((acc, x) => acc + x, 0), cls = (x: number) => (x > 0 ? 'lose' : x < 0 ? 'gain' : '')
+    return `<div class="gc-sec">${head}<div class="secs" style="--n:${d.length}">${d.map((x, k) =>
+      `<span class="${cls(x)}"><span class="ba">${x ? `<i style="height:${Math.max(2, Math.round((Math.abs(x) / mx) * SEC_BAR))}px"></i>` : ''}</span><small>${tn(x ? gapS(x / 1000) : '0.000')}</small><em>S${k + 1}</em></span>`).join('')}</div>` +
+      `<div class="sec-tot"><span>Total</span><b class="${cls(tot)}"><em>${tn(tot ? gapS(tot / 1000) : '0.000')}</em><small>${tot > 0 ? 'behind' : tot < 0 ? 'ahead' : 'tied'}</small></b></div></div>`
   }
   private list(): { b: O.Board | null; rows: O.BoardEntry[]; mine: O.BoardEntry | null } {
     // (THIS WEEK is TOP's and NEAR YOU's: YOURS is all your runs.)
@@ -1098,7 +1124,7 @@ export class OnlineUI implements MenuBoard {
         this.bd.foc = (f ?? rows[0]).player
       }
       const [gold, silver, bronze] = this.host.medalTimes(c.id)
-      h = (stale ? noteH(`Offline · the board as of ${hhmm(stale)}, read only${O.pending(c.id, sub) ? ' · your saved time posts when you’re back' : ''}`) : '') + '<div class="bcols"><span>#</span><span>Runner</span><span>Ship</span><span>Time</span><span>Vs you</span><span>Set</span></div>'
+      h = (stale ? noteH(`Offline · the board as of ${hhmm(stale)}, read only${O.pending(c.id, sub) ? ' · your saved time posts when you’re back' : ''}`) : '') + '<div class="bcols"><span>#</span><span>Runner</span><span>Ship</span><span>Time</span><span>Your gap</span><span>Set</span></div>'
       let prev = 0
       for (const e of rows) {
         if (prev && e.rank > prev + 1) h += `<div class="bsep"><span>${tn(e.rank - prev - 1)} more</span></div>`
@@ -1113,7 +1139,7 @@ export class OnlineUI implements MenuBoard {
         let tr = e.rank; for (let j = ti; j > 0 && rows[j - 1].timeMs === e.timeMs && rows[j - 1].rank === rows[j].rank - 1; j--) tr = rows[j - 1].rank
         h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}${stale ? ' stale' : ''}${tt && e.ghost ? '' : ' ng'}" data-p="${esc(e.player)}"${stale ? ' disabled' : ''}><span class="rk">${tieUp || tieDn ? `=${tn(tr)}` : tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
           `<span class="shp">${this.swatch(sp)}${esc(sp.model)}</span><span class="tm">${md ? this.host.medalSvg(md, 13) : ''}<em>${tn(this.host.fmt(t))}</em></span>` +
-          `<span class="g1">${isMe || !mine ? '—' : tn(gapS((e.timeMs - mine.timeMs) / 1000))}</span>${tail}</button>`
+          `<span class="g1">${isMe || !mine ? '—' : tn(gapS((mine.timeMs - e.timeMs) / 1000))}</span>${tail}</button>`
       }
     }
     E.body.innerHTML = h
@@ -1349,8 +1375,8 @@ export class OnlineUI implements MenuBoard {
     //  DUEL board's NO TIME YET it said a time you don't have there.)
     const [gold, silver, bronze] = this.host.medalTimes(c.id), lb = offline ? this.host.localBest(c.id) : null
     const row = (md: number, name: string, t: number) => `<div class="brow2 info"><span class="rk">${this.host.medalSvg(md, 13)}</span><span class="nm"><b>${name}</b></span><span class="shp"></span>` +
-      `<span class="tm"><em>${tn(this.host.fmt(t))}</em></span><span class="g1">${lb === null ? '' : lb <= t ? 'Beaten' : tn(gapS(t - lb))}</span><span class="dt"></span></div>`
-    return `<div class="bcols"><span></span><span>${offline ? 'Medal times' : 'Medal times · the targets'}</span><span></span><span>Time</span><span>${lb === null ? '' : 'Vs your best'}</span><span></span></div>` +
+      `<span class="tm"><em>${tn(this.host.fmt(t))}</em></span><span class="g1">${lb === null ? '' : lb <= t ? 'Beaten' : tn(gapS(lb - t))}</span><span class="dt"></span></div>`
+    return `<div class="bcols"><span></span><span>${offline ? 'Medal times' : 'Medal times · the targets'}</span><span></span><span>Time</span><span>${lb === null ? '' : 'Your gap'}</span><span></span></div>` +
       row(3, 'Gold', gold) + row(2, 'Silver', silver) + row(1, 'Bronze', bronze) +
       (lb !== null ? `<div class="brow2 info mine"><span class="rk"></span><span class="nm"><b>Your best</b><span class="ob-flag">This device</span></span><span class="shp"></span><span class="tm"><em>${tn(this.host.fmt(lb))}</em></span><span class="g1">—</span><span class="dt"></span></div>` : '') +
       (this.bd.week ? '' : `<div class="bfirst">${offline ? 'Race it now: your time stays on this device' : 'Be the first'} · <span class="lk">${K('Enter')}Race ${esc(c.name)}</span></div>`)
@@ -1412,7 +1438,9 @@ export class OnlineUI implements MenuBoard {
     // (You focused: the next ghost up from you and RACE it — not ~200 px of nothing under SET; a runner without a ghost: the
     //  note right under its rows, not pinned to the card's foot.)
     const nx = isMe && tt ? this.nextAbove(b, f) : null
-    const next = isMe && tt ? `<div class="gc-row"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${nm(nx.display)}</span><em><span class="gk">#${nx.rank}</span> · ${secs((f.timeMs - nx.timeMs) / 1000)} faster</em>` : `<em>${f.rank === 1 ? 'Nobody: you hold the record' : 'Nobody ahead with a ghost'}</em>`}</span></div>` : ''
+    // (You focused, with the sectors against the next ghost up below — its name, gap and RACE there: no NEXT UP row too.)
+    const sv0 = this.secView()
+    const next = isMe && tt && !sv0?.d ? `<div class="gc-row"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${nm(nx.display)}</span><em><span class="gk">#${nx.rank}</span> · ${secs((f.timeMs - nx.timeMs) / 1000)} faster</em>` : `<em>${f.rank === 1 ? 'Nobody: you hold the record' : 'Nobody ahead with a ghost'}</em>`}</span></div>` : ''
     // (Yours, with a better run waiting to post: its time, marked so — every number above stays the board's.)
     const pq = isMe ? O.pendingTimes(c.id, sub).filter((x) => x < f.timeMs) : []
     const posting = pq.length ? ` · <b>${tn(this.host.fmt(Math.min(...pq) / 1000))}</b> posting` : ''
@@ -1422,11 +1450,12 @@ export class OnlineUI implements MenuBoard {
       : !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '')
       : nx ? `<button class="gc-go" data-go="${esc(nx.player)}"><span>Race ${nm(nx.display)}</span>${K('G')}</button>`
       : here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : ''
-    const gh = tt && f.ghost, sv = this.secView()
+    const gh = tt && f.ghost, sv = sv0
     box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : gh ? '' : 'ng'}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe || !gh ? `#${f.rank}` : `<span class="gk">#${f.rank}</span>`} of ${b?.total ?? 0}</span></div>` +
       `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gapsH}</div>` +
-      `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em></span></div>` +
-      `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div>${next}</div>` + (sv ? this.secHtml(sv) : '') + go
+      // (With the sectors below, the day it was set rides on the SHIP row: the room went to taller bars and their TOTAL.)
+      `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em>${sv ? `<small class="set">set ${day(f.at)}${this.bd.week ? ' · this week' : ''}</small>` : ''}</span></div>` +
+      (sv ? '' : `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div>`) + `${next}</div>` + (sv ? this.secHtml(sv) : '') + go
     this.fitNames(box)
   }
   /** The runner just ahead of an entry with a ghost (the next one to race), from the board as known. */
@@ -1879,8 +1908,12 @@ export class OnlineUI implements MenuBoard {
     const sd = ghost && !R.renaming ? O.sectorDeltas(L.splits, L.timeMs, L.ghostSplits, L.ghostMs ?? undefined) : null
     let srow = document.getElementById('osec')
     if (!srow) { srow = document.createElement('div'); srow.id = 'osec'; srow.className = 'osec'; line2.after(srow) }
-    const mx = sd ? Math.max(100, ...sd.map(Math.abs)) : 1
-    const sh = sd && ghost ? `<span class="l">Sectors vs <span class="gn">${nm(ghost.name)}</span></span>` + sd.map((x, k) => `<span class="sc ${x > 0 ? 'lose' : x < 0 ? 'gain' : ''}"><i class="br">${x ? `<b style="height:${Math.round((Math.abs(x) / mx) * 8) + 1}px"></b>` : ''}</i><em>S${k + 1}</em><span>${tn(x ? gapS(x / 1000) : '0.000')}</span></span>`).join('') : ''
+    // (THIS RUN — not your best, which the board card compares — named; each sector and their TOTAL signed as every gap
+    //  is, you minus the ghost: + red where you lost, − blue where you gained, the in-race split's colours.)
+    const cl = (x: number) => (x > 0 ? 'lose' : x < 0 ? 'gain' : ''), sv = (x: number) => tn(x ? gapS(x / 1000) : '0.000'), tot = sd ? sd.reduce((acc, x) => acc + x, 0) : 0
+    const sh = sd && ghost ? `<div class="oh">This run vs <span class="gn">${nm(ghost.name)}</span> · by sector</div><div class="or">` +
+      sd.map((x, k) => `<span class="sc ${cl(x)}"><em>S${k + 1}</em><span>${sv(x)}</span></span>`).join('') +
+      `<span class="sc tot ${cl(tot)}"><em>Total</em><span>${sv(tot)}</span><small>${tot > 0 ? 'behind' : tot < 0 ? 'ahead' : 'tied'}</small></span></div>` : ''
     if (srow.innerHTML !== sh) srow.innerHTML = sh
     srow.style.display = sh ? '' : 'none'
     if (ghost) document.getElementById('over-h')!.textContent = beat ? 'GHOST BEATEN' : 'GHOST WINS'
@@ -1897,11 +1930,11 @@ export class OnlineUI implements MenuBoard {
       // (Not a best: your place on the board with your best's time, and this run beside it, by how much — it never takes a
       //  place it didn't earn.)
       // (WR only for a time the board holds — a run that never posted isn't one — and in place of YOU: two chips at most.)
-      if (x.me) return `${R.renaming ? this.nameEditor(R.renaming) : nm(O.storedPlayer()?.display || 'You')}${x.rk === 1 && posted && !R.renaming ? '<span class="oflag wr">WR</span>' : '<span class="oflag you">You</span>'}${R.renaming ? '' : pb ? `<span class="oflag nb">${posted ? 'New best' : 'Best on this device'}</span>` : `<span class="oflag tr">This run ${tn(gapS((L.timeMs - x.t) / 1000))}</span>`}`
+      if (x.me) return `${R.renaming ? this.nameEditor(R.renaming) : nm(O.storedPlayer()?.display || 'You')}${x.rk === 1 && posted && !R.renaming ? '<span class="oflag wr">WR</span>' : '<span class="oflag you">You</span>'}${R.renaming ? '' : pb ? `<span class="oflag nb">${posted ? 'New best' : 'Best on this device'}</span>` : `<span class="oflag tr">${Math.round(L.timeMs) === Math.round(x.t) ? 'This run · same time' : `This run&nbsp;${tn(gapS((L.timeMs - x.t) / 1000))}`}</span>`}`
       return (x.ghost ? `<span class="gt">${nm(x.name)}</span><span class="oflag gh">Ghost</span>` : nm(x.name)) + (x.rk === 1 ? '<span class="oflag wr">WR</span>' : '')
     }
     // (Places that skip — 1, 2, then the ghost at 4 — get a ⋯ row between, as the board's 'N more'.)
-    const rows = ladder.map((x, i) => (i > 0 && x.rk - ladder[i - 1].rk > 1 ? '<tr class="gap"><td class="rk">⋯</td><td></td><td></td></tr>' : '') + `<tr class="${x.me ? 'me' : ''}"><td class="rk">${x.tie ? '=' : ''}${tn(x.rk)}</td><td>${nameCell(x)}</td><td class="tm">${x.me ? tn(this.host.fmt(x.t / 1000)) : tn(gapS((x.t - meT) / 1000))}</td></tr>`).join('')
+    const rows = ladder.map((x, i) => (i > 0 && x.rk - ladder[i - 1].rk > 1 ? '<tr class="gap"><td class="rk">⋯</td><td></td><td></td></tr>' : '') + `<tr class="${x.me ? 'me' : ''}"><td class="rk">${x.tie ? '=' : ''}${tn(x.rk)}</td><td>${nameCell(x)}</td><td class="tm">${x.me ? tn(this.host.fmt(x.t / 1000)) : tn(gapS((meT - x.t) / 1000))}</td></tr>`).join('')
     if (tbl.innerHTML !== rows) tbl.innerHTML = rows
     // (No board seen yet and nothing posted: no ladder — not an empty table's gap.)
     tbl.style.display = ladder.length ? '' : 'none'

@@ -756,6 +756,24 @@ function flameGeometry(radius: number, nozzles: [number, number][], nz: number, 
   return mergeGeometries(list)
 }
 
+/** A ghost's parts are drawn after every other translucent thing (its depth pre-pass first, then its body, then its
+ *  flames), so what's behind it shows through and its pre-pass hides nothing drawn after it. */
+const GHOST_ORDER = 20
+/** A ghost's flames at this share of their light (full, they bloomed in the board's preview). */
+const GHOST_FLAME = 0.45
+/** A ghost's fresnel rim (Craft.setGhost): a cool light at its silhouette, and a touch more opacity there, so every ship's
+ *  ghost reads as one — its hull keeps its own colour inside it. */
+function ghostRim(u: { uRimC: { value: THREE.Color }; uRimK: { value: number } }): (s: THREE.WebGLProgramParametersWithUniforms) => void {
+  return (s) => {
+    s.uniforms.uRimC = u.uRimC; s.uniforms.uRimK = u.uRimK
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uRimC;\nuniform float uRimK;')
+      .replace('#include <opaque_fragment>', `{ float rimF = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+        outgoingLight += uRimC * rimF * uRimK;
+        diffuseColor.a = clamp(diffuseColor.a + rimF * 0.3 * uRimK, 0.0, 1.0); }
+      #include <opaque_fragment>`)
+  }
+}
+
 export class Craft {
   readonly root = new THREE.Group()
   /** Banks and pitches; root carries position + heading. */
@@ -969,28 +987,88 @@ export class Craft {
     this.reghost()
   }
 
-  /** A see-through stand-in — a ghost (main.ts): every part drawn in its own transparent copy of its material at `alpha`.
-   *  The copies follow setModel and setPaint — refreshed from the ship's own materials, the same copy objects each time,
-   *  so a ghost changing ship or paint (an online ghost flies its runner's) builds no new shader programs. For good: a
-   *  ghost is never turned back into a ship. */
+  /** A see-through stand-in — a ghost (main.ts): one translucent body in its hull's own colours, a cool rim at its edges.
+   *  Every part gets its own copy of its material (the copies follow setModel and setPaint — refreshed from the ship's own
+   *  materials, the same copy objects each time, so a ghost changing ship or paint builds no new shader programs):
+   *  translucent at `alpha`, its sky reflections and clearcoat turned down (at a third of the light they washed every hull
+   *  lilac-white — a dark-red LANCE read pale violet: the critic), its glows and flames dimmed (they bloomed it opaque), and
+   *  a fresnel rim (ghostRim) that gives every ship the same ghost look. A depth pre-pass — the hull merged, depth only,
+   *  drawn just before it — keeps only its nearest surfaces: drawn without it every far side showed through and an ARROW
+   *  read as a pile of glass rings. It's drawn after everything else that's translucent, and casts no sun shadow. For
+   *  good: a ghost is never turned back into a ship. */
   setGhost(alpha: number): void { this.ghostA = alpha; this.reghost() }
+  /** The ghost faded (0…1) — near your own ship it fades out rather than poke through your hull (main.ts). */
+  setGhostFade(k: number): void {
+    if (!this.ghostA || Math.abs(k - this.ghostK) < 0.004) return
+    this.ghostK = k
+    for (const [c, base] of this.ghostBase) c.opacity = base * k
+    this.ghostU.uRimK.value = k
+    for (const f of this.ghostFlames) { f.c.uniforms.uCore.value.copy(f.core).multiplyScalar(GHOST_FLAME * k); f.c.uniforms.uEdge.value.copy(f.edge).multiplyScalar(GHOST_FLAME * k) }
+  }
   private ghostA = 0
-  /** The ship's own materials → their see-through copies, and back. */
+  private ghostK = 1
+  private readonly ghostU = { uRimC: { value: new THREE.Color(0.26, 0.6, 0.95) }, uRimK: { value: 1 } }
+  /** The ship's own materials → their see-through copies, and back; each copy's full opacity; the flames' own colours. */
   private readonly ghostOf = new Map<THREE.Material, THREE.Material>()
   private readonly ghostSrc = new WeakMap<THREE.Material, THREE.Material>()
+  private readonly ghostBase = new Map<THREE.Material, number>()
+  private ghostFlames: { c: THREE.ShaderMaterial; core: THREE.Color; edge: THREE.Color }[] = []
+  private ghostDepth: THREE.Mesh | null = null
   private reghost(): void {
     if (!this.ghostA) return
-    const done = new Set<THREE.Material>()
+    const done = new Set<THREE.Material>(), A = this.ghostA
+    this.ghostFlames = []
+    // The depth pre-pass: the merged hull (the sun-shadow proxy's geometry — the same vertices as the parts, so their
+    // nearest surfaces pass it exactly), depth only, just before the parts; the proxy itself off (no ghost shadow).
+    if (this.shadow) {
+      this.shadow.visible = false
+      if (!this.ghostDepth) {
+        this.ghostDepth = new THREE.Mesh(this.shadow.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true, side: THREE.DoubleSide }))
+        this.ghostDepth.renderOrder = GHOST_ORDER
+        this.body.add(this.ghostDepth)
+      } else this.ghostDepth.geometry = this.shadow.geometry
+    }
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh, m = mesh.material as THREE.Material | THREE.Material[] | undefined
-      if (!m || Array.isArray(m)) return
+      if (!m || Array.isArray(m) || o === this.ghostDepth || o === this.shadow) return
       const src = this.ghostSrc.get(m) ?? m
       let c = this.ghostOf.get(src)
-      if (!c) { c = src.clone(); this.ghostOf.set(src, c); this.ghostSrc.set(c, src) }
-      // (As the old per-mesh clones were made: the source's every setting, then see-through, writing no depth.)
-      if (!done.has(c)) { done.add(c); c.copy(src); c.transparent = true; c.opacity = this.ghostA; c.depthWrite = false; c.needsUpdate = true }
+      if (!c) {
+        c = src.clone(); this.ghostOf.set(src, c); this.ghostSrc.set(c, src)
+        // (The ship's own shader patches kept — its livery, seams, the world's light on it: a plain copy, lit by three's
+        //  defaults alone, read every hull bluish-white — then the rim on top.)
+        const sob = src.onBeforeCompile, key = src.customProgramCacheKey.bind(src), rim = (c as THREE.MeshStandardMaterial).isMeshStandardMaterial ? ghostRim(this.ghostU) : null
+        c.onBeforeCompile = (sh, r) => { sob.call(src, sh, r); rim?.(sh) }
+        c.customProgramCacheKey = () => `${key()}|ghost${rim ? '-rim' : ''}`
+      }
+      if (!done.has(c)) {
+        done.add(c); c.copy(src); c.transparent = true; c.depthWrite = false
+        let op = A
+        if ((c as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          const st = c as THREE.MeshPhysicalMaterial
+          st.envMapIntensity = (src as THREE.MeshStandardMaterial).envMapIntensity * 0.5
+          st.roughness = Math.max(st.roughness, 0.45); st.metalness = Math.min(st.metalness, 0.25)
+          if (st.isMeshPhysicalMaterial) { st.clearcoat = 0; st.iridescence = 0; st.sheen = 0; st.transmission = 0 }
+          if (src === this.mats.glass) op = A * 0.7
+        } else if ((c as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
+          // (Glows dimmed: at full HDR strength they bloomed through the translucency — HALO's ion core read solid.)
+          if (src !== this.numMat) (c as THREE.MeshBasicMaterial).color.multiplyScalar(0.5)
+        } else if ((c as THREE.ShaderMaterial).isShaderMaterial && (src === this.flameMat || src === this.innerMat)) {
+          const sh = c as THREE.ShaderMaterial, su = (src as THREE.ShaderMaterial).uniforms
+          // (Its live values — throttle, length, time — shared with the ship's own flames, which setFlames drives: a copy's
+          //  stayed as they were when it was made, a frozen burner plume that bloomed white in the board's preview. Its
+          //  colours are its own, dimmed.)
+          for (const k of Object.keys(su)) if (k !== 'uCore' && k !== 'uEdge' && k !== 'uTint' && k !== 'uTintA') sh.uniforms[k] = su[k]
+          this.ghostFlames.push({ c: sh, core: sh.uniforms.uCore.value.clone(), edge: sh.uniforms.uEdge.value.clone() })
+        }
+        this.ghostBase.set(c, op)
+        c.opacity = op * this.ghostK
+        c.needsUpdate = true
+      }
       mesh.material = c
+      mesh.renderOrder = this.flames.includes(mesh) ? GHOST_ORDER + 2 : GHOST_ORDER + 1
     })
+    for (const f of this.ghostFlames) { f.c.uniforms.uCore.value.copy(f.core).multiplyScalar(GHOST_FLAME * this.ghostK); f.c.uniforms.uEdge.value.copy(f.edge).multiplyScalar(GHOST_FLAME * this.ghostK) }
   }
 
   /** Build (or rebuild, swapping ship live) the shape: hull, numbers, low detail, flames. */

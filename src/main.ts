@@ -3176,6 +3176,10 @@ function pilotsDraw(dt: number): void {
 
 // Your best run's ghost (every race mode): its own craft in your ship, see-through, never simulated.
 const ghostP = new Player()
+/** The ghost's look: ?gfx=0 the old one (A/B), else Craft.setGhost at this opacity (its rim adds to it at the edges). */
+// (0.6: at 0.42 a hull mixed with the sand behind it — a dark-red LANCE still read pale pink; its far sides are hidden
+//  now, so more of it can show.)
+const GHOST_OLD = params.get('gfx') === '0', GHOST_ALPHA = 0.6
 {
   const craft = new Craft(env, { ...PAINTS[0] }, shipPick)
   craft.root.visible = false
@@ -3183,9 +3187,9 @@ const ghostP = new Player()
   const t = trails.add(40, new THREE.Color(0.5, 0.85, 1.3), true, 0.8)
   t.width = 0.4
   visuals.set(ghostP, { craft, trail: [t], vapour: [], lastDust: new THREE.Vector3(), sus: { y: 0, vy: 0, p: 0, vp: 0, lvy: 0, lsp: 0, air: false }, heading: 0, wasDead: false, wasHidden: false })
-  // (Online its ship and paint change — a board ghost flies its runner's: ghostLook — and Craft.setGhost keeps the
-  //  see-through copies through each change. Offline, as it always was.)
-  if (onlineEnabled()) craft.setGhost(0.3)
+  // (One translucent body in its hull's own colours with a cool rim, its nearest surfaces only, no shadow — Craft.setGhost;
+  //  online its ship and paint change too: ghostLook. ?gfx=0: the old look, every part a plain 0.3 copy, for A/B.)
+  if (!GHOST_OLD) craft.setGhost(GHOST_ALPHA)
   else craft.root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined
     if (!m || Array.isArray(m)) return
@@ -3510,7 +3514,7 @@ function replayBar(): void {
   bar.innerHTML = `<div class="tl"><span class="fill"></span>${marks}<span class="head"></span></div><div class="ctl">`
     + `<div class="grp"><button data-r="back2"><span class="kc">←</span>BACK 2 S</button><button data-r="hold"><span class="kc">SPACE</span>${rp.hold ? 'PLAY' : 'PAUSE'}</button></div>`
     + `<div class="grp"><button data-r="cam"><span class="kc">C</span>CAMERA</button><button data-r="who"><span class="kc">TAB</span>NEXT SHIP</button></div>`
-    + `<div class="grp">${inputsOffered() ? '<button data-r="inputs" title="This run\'s inputs as a replay file"><span class="kc">I</span>SAVE INPUTS</button>' : ''}<button data-r="save"${rp.rec ? ' class="rec"' : ''}><span class="kc">S</span>${rp.rec ? 'RECORDING' : 'SAVE CLIP'}</button><button data-r="back" class="pri"><span class="kc">T</span>BACK TO RACE</button></div></div>`
+    + `<div class="grp">${inputsOffered() ? '<button data-r="inputs" title="This run\'s inputs as a replay file: SETTINGS · REPLAY A RUN plays it"><span class="kc ki">I</span>SAVE INPUTS<span class="rh">· RUN FILE</span></button>' : ''}<button data-r="save"${rp.rec ? ' class="rec"' : ''}><span class="kc">S</span>${rp.rec ? 'RECORDING' : 'SAVE CLIP'}</button><button data-r="back" class="pri"><span class="kc">T</span>BACK TO RACE</button></div></div>`
   replayShotShown = rcam.kind
 }
 const SHOT_WORD: Record<string, string> = { chase: 'CHASE', low: 'LOW', side: 'SIDE', front: 'AHEAD', drone: 'DRONE', flyby: 'FLYBY', wide: 'WIDE', boom: 'ZOOM' }
@@ -3534,7 +3538,7 @@ function replayDo(what: string): void {
   else if (what === 'who') { rp.sub = (rp.sub + 1) % Math.max(1, rbufPs.length); rcam.cut(rcam.kind); replayBar() }
   else if (what === 'hold') { rp.hold = !rp.hold; replayBar() }
   else if (what === 'save') replaySave()
-  else if (what === 'inputs') { if (inputsOffered()) downloadRun() }
+  else if (what === 'inputs') { if (inputsOffered()) inputsToast(downloadRun()) }
 }
 $('#replaybar').addEventListener('click', (e) => {
   const tl = (e.target as HTMLElement).closest('.tl') as HTMLElement | null
@@ -6597,7 +6601,7 @@ let runIsReplay = false
 type ReplayFile = { game?: string; v?: number; course: string; sub?: 'race' | 'trial' | 'duel'; rivals?: string; assist?: number; engine?: string; countdown?: boolean; grid?: number; time?: number | null; steps: number[][] }
 /** The browser engine a run was recorded in: their maths differ in the last digits, so a run drifts in another. */
 const ENGINE = /Firefox\//.test(navigator.userAgent) ? 'firefox' : /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent) ? 'safari' : 'chromium'
-function downloadRun(): void {
+function downloadRun(): string {
   const steps: number[][] = []
   for (let i = 0; i + 2 < inputRec.length; i += 3) steps.push([inputRec[i], inputRec[i + 1], inputRec[i + 2]])
   const me = race.racers[0]
@@ -6607,6 +6611,16 @@ function downloadRun(): void {
   a.download = `dbu-${course.def.id}-${me.finished ? me.finishTime.toFixed(2).replace('.', '_') + 's' : 'run'}.json`
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  return a.download
+}
+/** Online: SAVE INPUTS said what it did — the file, and where it plays (it saved in silence: the critic). */
+let inputsToastT = 0
+function inputsToast(file: string): void {
+  let t = document.getElementById('itoast')
+  if (!t) { t = document.createElement('div'); t.id = 'itoast'; t.setAttribute('role', 'status'); document.body.appendChild(t) }
+  t.innerHTML = `<b>Inputs saved</b><i>${file.replace(/[<>&"']/g, '')}</i><small>Settings · Replay a run · Load file plays it</small>`
+  t.classList.add('on')
+  clearTimeout(inputsToastT); inputsToastT = window.setTimeout(() => t!.classList.remove('on'), 3600)
 }
 /** A short line under the LOAD FILE button (the settings screen is where the file was picked). */
 function replayNote(t: string): void { const b = $('#replayload'); b.textContent = t; setTimeout(() => { b.textContent = 'LOAD FILE' }, 2500) }
@@ -8537,6 +8551,21 @@ const nozzleW = new THREE.Vector3()
 const proj = new THREE.Vector3()
 /** The menu's ghost preview: the view's ray through its place on screen (src/onlineui.ts preview). */
 const _pvDir = new THREE.Vector3()
+/** The menu's ghost preview: the places it may stand (across the frame — or the view's left — in quarter-widths, and its
+ *  distance ×), the one it stands at, and a look at whether a rock hides it (pvBlocked). */
+const PV_SPOTS: [number, number][] = [[0, 1], [-0.22, 1], [0.22, 1], [0, 0.8], [-0.22, 0.8], [0.22, 0.8], [0, 1.25]]
+let pvSpot = 0, pvLook = 0
+const _pvTry = new THREE.Vector3(), _pvObs: import('./world').Obstacle[] = []
+/** Any rock within a few metres of the sight line from the camera to `at`, or of the ghost's own place there. */
+function pvBlocked(at: THREE.Vector3): boolean {
+  const c = camera.position, L = c.distanceTo(at), n = Math.max(4, Math.ceil(L / 5))
+  for (let i = 2; i <= n; i++) {
+    const t = i / n, x = c.x + (at.x - c.x) * t, y = c.y + (at.y - c.y) * t, z = c.z + (at.z - c.z) * t
+    const m = world.near(x, z, y, i === n ? 7 : 3, _pvObs)
+    for (let j = 0; j < m; j++) { const o = _pvObs[j]; if (Math.hypot(x - o.x, z - o.z) < o.cr + (i === n ? 7 : 3)) return true }
+  }
+  return false
+}
 const renderPos = new THREE.Vector3()
 let lastPlace = 0, posHold = 0
 let attractYaw = 0
@@ -9054,11 +9083,12 @@ function drawRacer(p: Player, alpha: number, dt: number, isMe: boolean): void {
   v.heading = heading
   craft.root.position.copy(tmp)
   craft.root.rotation.set(0, heading, 0)
-  // Its contact shadow on the ground (src/contact.ts) — not flying (HUNT, an air race) nor a wreck.
-  if (!flyingNow() && !p.crashing && !p.dead) contact.add(tmp.x, tmp.y, tmp.z, heading, p.ground)
+  // Its contact shadow on the ground (src/contact.ts) — not flying (HUNT, an air race) nor a wreck, nor a ghost (a dark
+  //  shadow under a see-through ship: the critic).
+  if (!flyingNow() && !p.crashing && !p.dead && (p !== ghostP || GHOST_OLD)) contact.add(tmp.x, tmp.y, tmp.z, heading, p.ground)
   // Another ship closer to the camera than you, within 40 m: screen-door faded (to a quarter) so it doesn't fill the
-  // view — not in the finish shots or the photo mode, where it's the subject.
-  if (!isMe) {
+  // view — not in the finish shots or the photo mode, where it's the subject. (Not the ghost: it fades by itself near you.)
+  if (!isMe && (p !== ghostP || GHOST_OLD)) {
     const dc = tmp.distanceTo(camera.position)
     const fade = dc < 40 && (mode === 'race' || mode === 'free') && !photo.on && !(mode === 'race' && spectate && race.racers[0].finished) && dc < myCraft.root.position.distanceTo(camera.position) - 2
     craft.setCut(fade ? 0.75 * (1 - THREE.MathUtils.smoothstep(dc, 14, 40)) : 0)
@@ -9695,7 +9725,10 @@ function frame(now: number): void {
       if (over > 0 && n > 1) { const z = (n - 1) * GHOST_N, y = (n - 2) * GHOST_N; gp.pos.x += (G[z] - G[y]) * over; gp.pos.y += (G[z + 1] - G[y + 1]) * over; gp.pos.z += (G[z + 2] - G[y + 2]) * over }
       gp.prevHeading = gp.heading; gp.heading = L(3); gp.prevBank = gp.bank; gp.bank = L(4); gp.prevPitch = gp.pitch; gp.pitch = L(5)
       const was = v.craft.root.visible
-      v.craft.root.visible = n > 1 && over < 90
+      // (Near your own ship it fades out — from 14 m in to gone at 4 m — rather than poke its hull through yours.)
+      const near = GHOST_OLD ? 1 : THREE.MathUtils.smoothstep(gp.pos.distanceTo(player.pos), 4, 14)
+      v.craft.setGhostFade(near)
+      v.craft.root.visible = n > 1 && over < 90 && near > 0.02
       // (Appearing: its trail and dust start where it is, not from wherever it was last — the world's origin.)
       if (v.craft.root.visible && !was) { v.lastDust.copy(gp.pos); for (const t of v.trail) t.reset() }
       if (v.craft.root.visible) drawRacer(gp, 1, dt, false)
@@ -9869,15 +9902,26 @@ function frame(now: number): void {
       // (On the menu further left and a little further off: at 17 % across it flew half behind the world's name — the twin and
       //  its tag under the R of RED MESA. Lower wasn't a way out: further off on the ground is higher on the screen.)
       const sx = r ? r[0] + r[2] * 0.5 : W * 0.115, sy = r ? r[1] + r[3] * 0.66 : H * 0.58
-      _pvDir.set((sx / W) * 2 - 1, -(sy / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize()
       const cd = camera.position.distanceTo(renderPos), lift = renderPos.y - groundH(renderPos.x, renderPos.z)
-      let d = _pvDir.y < -1e-3 ? (renderPos.y - camera.position.y) / _pvDir.y : cd * 2
-      d = THREE.MathUtils.clamp(d, cd * (r ? 1.6 : 2.5), cd * (r ? 2.6 : 3.4))
-      // (In the frame, never bigger than fits it: a runner's ship — an ARROW side-on is ~11 m — filled a frame the card's
-      //  WHERE YOU LOSE TIME had made shorter, its tag on the caption.)
-      if (r) d = Math.max(d, (11 * H) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / (0.62 * Math.min(r[2], 1.7 * r[3])))
-      gp.pos.copy(camera.position).addScaledVector(_pvDir, d)
-      gp.pos.y = Math.max(gp.pos.y, groundH(gp.pos.x, gp.pos.z) + lift)
+      const place = (k: number, out: THREE.Vector3): THREE.Vector3 => {
+        const [ox, ds] = PV_SPOTS[k]
+        _pvDir.set(((sx + ox * (r ? r[2] : W * 0.25)) / W) * 2 - 1, -(sy / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize()
+        let d = _pvDir.y < -1e-3 ? (renderPos.y - camera.position.y) / _pvDir.y : cd * 2
+        d = THREE.MathUtils.clamp(d, cd * (r ? 1.6 : 2.5), cd * (r ? 2.6 : 3.4))
+        // (In the frame, never bigger than fits it: a runner's ship — an ARROW side-on is ~11 m — filled a frame the card's
+        //  WHERE YOU LOSE TIME had made shorter, its tag on the caption.)
+        if (r) d = Math.max(d, (11 * H) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / (0.62 * Math.min(r[2], 1.7 * r[3])))
+        out.copy(camera.position).addScaledVector(_pvDir, d * ds)
+        out.y = Math.max(out.y, groundH(out.x, out.z) + lift)
+        return out
+      }
+      // (A rock between the camera and the ghost — RED MESA's hoodoos — hid it: the first clear place of a few in the frame,
+      //  kept while it stays clear, looked at a few times a second.)
+      if (++pvLook % 8 === 0 || pvLook === 1) {
+        if (pvBlocked(place(pvSpot, _pvTry))) for (let k = 0; k < PV_SPOTS.length; k++) if (k !== pvSpot && !pvBlocked(place(k, _pvTry))) { pvSpot = k; break }
+      }
+      place(pvSpot, gp.pos)
+      v.craft.setGhostFade(1)
       gp.prev.copy(gp.pos); gp.heading = gp.prevHeading = heading; gp.bank = gp.prevBank = 0; gp.pitch = gp.prevPitch = 0
       if (!v.craft.root.visible) v.lastDust.copy(gp.pos)
       v.craft.root.visible = true
@@ -11925,7 +11969,7 @@ addEventListener('keydown', (e) => {
   // (Online results: RACE the next ghost on Enter, C / M / B, N and the rename picker's keys — src/onlineui.ts.)
   if (OUI && overlay && mode === 'race' && !paused && !e.repeat && OUI.resultsKey(e.code)) { e.preventDefault(); return }
   // (Online: SAVE INPUTS left the results card for the replay screen; its key, I, still saves them from the card.)
-  if (OUI && overlay && mode === 'race' && !paused && !e.repeat && e.code === 'KeyI' && !$('#over').classList.contains('hide') && !($('#dl-inputs') as HTMLAnchorElement).hidden) { e.preventDefault(); downloadRun(); return }
+  if (OUI && overlay && mode === 'race' && !paused && !e.repeat && e.code === 'KeyI' && !$('#over').classList.contains('hide') && !($('#dl-inputs') as HTMLAnchorElement).hidden) { e.preventDefault(); inputsToast(downloadRun()); return }
   // (The sharp skin's pause screen offers REPLAY · T: it resumes into it.)
   if (UI_K && e.code === 'KeyT' && !e.repeat && paused && !overlay && (mode === 'race' || mode === 'free' || mode === 'hunt') && !$('#pause').classList.contains('hide')) { $('#p-replay').click(); return }
   // (A pilot's dare: Y to race, N to let it go; N in a dash gives it up.)
@@ -13214,6 +13258,17 @@ const g = {
   /** Tests: the next race's online ghost (src/onlineui.ts): its name, baked finish, gates. */
   /** Tests: a ghost's tape baked as an online ghost is (bakeGhost); then back to the menu. */
   bakeTest: (t: GhostReplay, stream = true) => { const t0 = performance.now(); const b = bakeGhost(t, stream); const ms = Math.round(performance.now() - t0); const out = b ? { time: b.time, gates: b.gates.length, n: b.pose.length, ms, splits: splitsOf(b.gates, b.time) } : { err: bakeErr, ms }; toTitle(); return out },
+  /** Tests (the ghost look's A/B, perf): the ghost drawn at your ship's place + `ahead` m along it and `right` m across,
+   *  flying as you do (call after the race is held still, then drawFrame). */
+  ghostAt: (ahead: number, right: number) => {
+    const g = ghostP, f = player.fwd, v = visuals.get(ghostP)!
+    g.pos.set(player.pos.x + f.x * ahead + f.z * right, player.pos.y, player.pos.z + f.z * ahead - f.x * right)
+    g.prev.copy(g.pos); g.heading = g.prevHeading = player.heading; g.bank = g.prevBank = 0; g.pitch = g.prevPitch = 0
+    v.craft.root.visible = true; v.craft.setGhostFade(1); drawRacer(g, 1, 0, false)
+    return { model: v.craft.model }
+  },
+  /** Tests: the ghost dressed as a board ship code ('LANCE_3_3'; null: yours) — as an online ghost is (ghostLook). */
+  ghostShip: (code: string | null) => ghostLook(code),
   /** Tests: this run's gate times (gateRec: s by gates passed) and as the splits it would post. */
   gateRec: () => ({ gates: gateRec.slice(), K: race.K, splits: race.racers[0].finished ? splitsOf(gateRec, race.racers[0].finishTime) : null }),
   /** Tests: the online layer (src/onlineui.ts), or null in a build without one. */
