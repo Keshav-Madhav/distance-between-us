@@ -27,6 +27,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          # The online layer (src/online.ts): the Cloudflare Worker in server/. A repo variable, not a secret — the
+          # address is public anyway (it's in the shipped JS). Unset → the game builds fully offline.
+          VITE_DBU_API: ${{ vars.VITE_DBU_API }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
