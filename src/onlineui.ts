@@ -56,6 +56,8 @@ export interface OnlineHost {
   /** Your best saved on this device (s), and whether its ghost is here. */
   localBest(id: string): number | null
   hasLocalGhost(): boolean
+  /** The results can save this run's inputs as a file (I). */
+  inputsSaveable?(): boolean
   /** This race shows a ghost (yours, or one off the board). */
   ghostOn(): boolean
   /** This world is the one on screen (pre-booted worlds behind it make no requests). */
@@ -124,7 +126,7 @@ const SUBS: Sub[] = ['race', 'trial', 'duel']
 const SEC_H = 106
 /** The sector bars: their longest (px, either side of the line) and the gap that fills it — at least this (ms), more when a
  *  sector is bigger: one scale for the strip, so small gaps look small. */
-const SEC_BAR = 21, SEC_SCALE = 1500
+const SEC_BAR = 37, SEC_SCALE = 1500
 type Tab = 'top' | 'near' | 'yours'
 /** This course's achievements (ids `<course>.<kind>`): kind, title, icon (20 × 20). */
 const ACH: [string, string, string][] = [
@@ -517,14 +519,15 @@ body.ui-k #over .btns #b-ghost[hidden] { display: none; }
 #tk .gc-sec { margin-top: 14px; }
 #tk .gc-sec .ob-ylab { gap: 12px; } #tk .gc-sec .ob-ylab span:first-child { flex: none; }
 #tk .gc-sec .ob-ylab span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#tk .gc-sec .ob-ylab .yb { font-style: normal; } #tk.narrow .gc-sec .ob-ylab .yb { display: none; }
 #tk .gc-sec .ob-ylab .vsn { font-weight: 600; letter-spacing: .1em; color: var(--gh); }
 #tk .secs { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 6px; margin-top: 8px; }
 #tk .secs > span { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-#tk .secs .ba { position: relative; width: 100%; height: 44px; }
-#tk .secs .ba::before { content: ""; position: absolute; left: 0; right: 0; top: 22px; height: 1px; background: rgba(244,239,232,.22); }
+#tk .secs .ba { position: relative; width: 100%; height: 76px; }
+#tk .secs .ba::before { content: ""; position: absolute; left: 0; right: 0; top: 38px; height: 1px; background: rgba(244,239,232,.22); }
 #tk .secs .ba i { position: absolute; left: 7px; right: 7px; }
-#tk .secs .lose .ba i { top: 23px; background: rgba(255,106,90,.85); }
-#tk .secs .gain .ba i { bottom: 22px; background: rgba(108,194,255,.85); }
+#tk .secs .lose .ba i { top: 39px; background: rgba(255,106,90,.85); }
+#tk .secs .gain .ba i { bottom: 38px; background: rgba(108,194,255,.85); }
 #tk .sec-tot { display: flex; align-items: baseline; justify-content: space-between; margin-top: 6px; padding-top: 5px; height: 20px; box-shadow: inset 0 1px 0 rgba(244,239,232,.1); }
 #tk .sec-tot > span { font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 #tk .sec-tot b { display: flex; align-items: baseline; gap: 6px; font-size: 15px; font-weight: 700; color: var(--soft); }
@@ -534,7 +537,7 @@ body.ui-k #over .btns #b-ghost[hidden] { display: none; }
 #tk .secs small { display: block; max-width: 100%; overflow: hidden; margin-top: 4px; font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 16px; text-align: center; color: var(--muted); white-space: nowrap; }
 #tk .secs .lose small { color: #ff8a7a; } #tk .secs .gain small { color: #8fd0ff; }
 #tk .secs em { margin-top: 1px; font-size: 11px; font-weight: 600; font-style: normal; letter-spacing: .1em; line-height: 13px; color: var(--faint); }
-#tk .gc-sec .none { display: flex; align-items: center; justify-content: center; height: 100px; margin-top: 8px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.1); font-size: 13px; color: var(--muted); text-align: center; padding: 0 14px; }
+#tk .gc-sec .none { display: flex; align-items: center; justify-content: center; height: 132px; margin-top: 8px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.1); font-size: 13px; color: var(--muted); text-align: center; padding: 0 14px; }
 body.ui-k #over .osec { margin-top: 10px; white-space: nowrap; text-align: center; }
 body.ui-k #over .osec .oh { font-size: 12px; font-weight: 600; letter-spacing: .1em; line-height: 16px; text-transform: uppercase; color: var(--kmuted); }
 body.ui-k #over .osec .oh .gn { color: #8fd8ff; }
@@ -552,6 +555,7 @@ body.ui-k #over .osec .sc.tot.lose small { color: #ff8a7a; } body.ui-k #over .os
 body.oui #over #dl-inputs { display: none !important; }
 /* the replay bar's SAVE INPUTS: an I that reads as a letter, not a bar (a slab-serif face, a wider cap), what the file is */
 #replaybar .kc.ki { min-width: 11px; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 10.5px; font-weight: 700; }
+body.oui #over .go .kp[data-k="I"] .kk { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-weight: 700; }
 #replaybar button .rh { margin-left: -2px; font-size: 10px; font-weight: 500; letter-spacing: .14em; color: rgba(244,239,232,.5); }
 /* saved: what went where, and how to play it (main.ts inputsToast) */
 #itoast { position: fixed; left: 50%; bottom: 40px; z-index: 40; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px; transform: translate(-50%, 8px);
@@ -690,6 +694,17 @@ export class OnlineUI implements MenuBoard {
     for (const e of [...b.top, ...(b.around ?? [])]) m.set(e.player, e)
     return [...m.values()].sort((a, c) => a.rank - c.rank)
   }
+  /** A place as every screen shows it: a time tied to the ms with the one before takes that one's place, marked = (the
+   *  server orders a tie by who set it first; the table said =17 beside a card and a header saying #18). */
+  private tie(b: O.Board | null, e: O.BoardEntry): { n: number; eq: boolean } {
+    const all = this.entries(b)
+    let i = all.findIndex((x) => x.player === e.player), n = e.rank, eq = false
+    if (i < 0) return { n, eq }
+    if (i < all.length - 1 && all[i + 1].timeMs === e.timeMs && all[i + 1].rank === e.rank + 1) eq = true
+    while (i > 0 && all[i - 1].timeMs === all[i].timeMs && all[i - 1].rank === all[i].rank - 1) { i--; n = all[i].rank; eq = true }
+    return { n, eq }
+  }
+  private rkS(b: O.Board | null, e: O.BoardEntry): string { const t = this.tie(b, e); return `${t.eq ? '=' : '#'}${t.n}` }
   private mine(b: O.Board | null): O.BoardEntry | null { return b?.me ?? (this.me ? b?.top.find((e) => e.player === this.me!.id) ?? null : null) }
   private info(e: O.BoardEntry, course: string, sub: Sub): GhostInfo { return { runId: e.runId, name: e.display, rank: e.rank, timeMs: e.timeMs, course, sub, ship: e.ship, player: e.player, ...(e.splits ? { splits: e.splits } : {}) } }
 
@@ -801,12 +816,13 @@ export class OnlineUI implements MenuBoard {
   /** Your place on a course + format's board as the menu shows it — YOUR PLACE and the LEADERBOARDS bar, one number: the
    *  board's; offline, the board kept from before, moved up past the times your best here beats (said so beside it) — and
    *  the best every gap on the screen is from (online the board's, offline the one the menu names). */
-  private placeRef(course: string, sub: Sub): { b: O.Board | null; mine: O.BoardEntry | null; off: boolean; mb: { t: number | null; note: string }; ref: number | null; place: { rank: number; total: number; offline?: boolean } | null } {
+  private placeRef(course: string, sub: Sub): { b: O.Board | null; mine: O.BoardEntry | null; off: boolean; mb: { t: number | null; note: string }; ref: number | null; place: { rank: number; total: number; eq?: boolean; offline?: boolean } | null } {
     const b = this.boardOf(course, sub), mine = this.mine(b)
     const off = this.failed(course, sub), mb = this.menuBest(course, sub)
     const ref = mine && (!off || mb.t === null || mb.t * 1000 >= mine.timeMs) ? mine.timeMs : off && mb.t !== null ? mb.t * 1000 : null
-    const rank = mine && ref !== null && ref < mine.timeMs ? mine.rank - this.entries(b).filter((x) => x.player !== mine.player && x.timeMs > ref && x.timeMs <= mine.timeMs).length : mine?.rank
-    const place = mine && b && rank ? { rank, total: b.total, ...(off ? { offline: true } : {}) } : null
+    const tied = mine && !(ref !== null && ref < mine.timeMs) ? this.tie(b, mine) : null
+    const rank = mine && ref !== null && ref < mine.timeMs ? mine.rank - this.entries(b).filter((x) => x.player !== mine.player && x.timeMs > ref && x.timeMs <= mine.timeMs).length : tied?.n ?? mine?.rank
+    const place = mine && b && rank ? { rank, total: b.total, ...(tied?.eq ? { eq: true } : {}), ...(off ? { offline: true } : {}) } : null
     return { b, mine, off, mb, ref, place }
   }
   /** The LEADERBOARDS bar's course: in RACE the menu's; in HUNT and FREE ROAM the one raced last (else the menu's world's). */
@@ -827,7 +843,7 @@ export class OnlineUI implements MenuBoard {
     const line = stale ? `${what} · offline · as of ${hhmm(this.offAt())}` : off ? `${what} · boards offline` : !b ? `${what} · loading` : rec ? `${what} · WR ${tn(this.host.fmt(rec.timeMs / 1000))}` : `${what} · no times yet`
     // (Ranks in plain figures, as YOUR PLACE: in the fixed digit cells #11 read '# 1 1'. Offline with nothing kept: a dash,
     //  the column kept.)
-    const chip = place ? `#${place.rank}<small>of ${place.total}</small>` : b && !off ? 'No time yet' : off ? '—' : ''
+    const chip = place ? `${place.eq ? '=' : '#'}${place.rank}<small>of ${place.total}</small>` : b && !off ? 'No time yet' : off ? '—' : ''
     return { name: c.name, line, chip, off: !!stale }
   }
   /** When the boards were last read (ms): offline, the bar and the index say 'as of' the same moment. */
@@ -859,7 +875,7 @@ export class OnlineUI implements MenuBoard {
     }
     // (Ranks in plain figures: in the fixed digit cells #11 read '# 1 1'.)
     // (Your best's line: its place and time — 'YOUR BEST / Your best · #52' said it twice.)
-    if (g === 'me') return { ghost: { name: 'Your best', sub: mine && place && ref !== null ? `<span class="gk">#${place.rank}</span> · ${tn(this.host.fmt(ref / 1000))}` : 'Saved on this device' }, place, bar }
+    if (g === 'me') return { ghost: { name: 'Your best', sub: mine && place && ref !== null ? `<span class="gk">${place.eq ? '=' : '#'}${place.rank}</span> · ${tn(this.host.fmt(ref / 1000))}` : 'Saved on this device' }, place, bar }
     // (A better run posting: the ghost's own time — no gap from the posted best beside a POSTING one.)
     const d = ref !== null && mb.note !== 'posting' ? (g.timeMs - ref) / 1000 : null
     // (N.NNN s faster — the seconds said, as on the board and the results.)
@@ -981,7 +997,7 @@ export class OnlineUI implements MenuBoard {
     // (WHERE YOU LOSE TIME, wherever this board can show it — you have splits on it — the card that much taller, the same
     //  for every runner you step to: the frame never jumps as the focus moves.)
     // (The short card — offline, what this device holds — needs a little more: its rows end lower.)
-    const bFB = (short ? bBot - 16 - 236 : bBot - 16 - 336) - (this.secView() ? SEC_H + (short ? 18 : 0) : 0)
+    const bFB = (short ? bBot - 16 - 236 : bBot - 16 - 336) - (this.secView() ? SEC_H + (short ? 50 : 0) : 0)
     for (const [k, v] of Object.entries({ bTop, bBot, bLW, bFB, m })) tk.style.setProperty('--' + k, `${v}px`)
     // (The rows the table holds: 13 at 1600 × 900; at 1280 × 720 the 13th hung half under the keys line — there, rows a
     //  little shorter and as many as fit. Header 92, tabs 48, keys 46, column heads 32.)
@@ -1003,16 +1019,16 @@ export class OnlineUI implements MenuBoard {
       if (sub !== 'trial' || this.bd.week || this.menuBest(c.id, sub).note !== 'kept board') return null
       const g = this.chosen(c.id)
       if (!g || g === 'me') return null
-      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(g.splits), g.timeMs), vs: `Your best vs <span class="vsn">${nm(g.name)}</span>`, why: `No sector times for ${nm(g.name)}` }
+      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(g.splits), g.timeMs), vs: `<i class="yb">Your best </i>vs <span class="vsn">${nm(g.name)}</span>`, why: `No sector times for ${nm(g.name)}` }
     }
     const f = this.focused()
     if (!f || f === 'me') return null
     if (f.player === mine.player) {
       const nx = sub === 'trial' ? this.nextAbove(b, f) : this.entries(b).filter((x) => x.rank < f.rank && x.player !== f.player).pop() ?? null
       if (!nx) return { d: null, vs: 'Your best', why: f.rank === 1 ? 'You hold the record · nobody ahead to compare' : 'Nobody ahead with a ghost to compare' }
-      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(nx.splits), nx.timeMs), vs: `Your best vs <span class="vsn">${nm(nx.display)}</span>`, why: `No sector times for ${nm(nx.display)}` }
+      return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(nx.splits), nx.timeMs), vs: `<i class="yb">Your best </i>vs <span class="vsn">${nm(nx.display)}</span>`, why: `No sector times for ${nm(nx.display)}` }
     }
-    return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(f.splits), f.timeMs), vs: `Your best vs <span class="vsn">${nm(f.display)}</span>`, why: 'No sector times for this run' }
+    return { d: O.sectorDeltas(ms, mine.timeMs, O.parseSplits(f.splits), f.timeMs), vs: `<i class="yb">Your best </i>vs <span class="vsn">${nm(f.display)}</span>`, why: 'No sector times for this run' }
   }
   /** The sectors block's HTML (secView): titled by what it shows — where you lose time, or where you gain it when every
    *  sector is a gain (over all-blue bars it said 'lose') — with the baseline named (YOUR BEST VS …: the results compare
@@ -1032,6 +1048,9 @@ export class OnlineUI implements MenuBoard {
     // (THIS WEEK is TOP's and NEAR YOU's: YOURS is all your runs.)
     const c = this.cur(), b = this.boardOf(c.id, this.bd.sub, this.bd.week && this.bd.tab !== 'yours'), mine = this.mine(b)
     const all = this.entries(b)
+    // (Offline, the 'board as of' line above the table takes a row's room: one row fewer — the keys line cut your own row
+    //  in half under it.)
+    const cap = this.cap - (b && this.bd.tab !== 'yours' && this.staleAt(c.id, this.bd.sub, this.bd.week) ? 1 : 0)
     let rows: O.BoardEntry[]
     if (this.bd.tab === 'near' && mine) {
       // (A full table round you, from the unbroken run of places you're in: near the top it showed you and six below, half
@@ -1040,11 +1059,11 @@ export class OnlineUI implements MenuBoard {
       let a = k, z = k
       while (a > 0 && all[a].rank - all[a - 1].rank <= 1) a--
       while (z < all.length - 1 && all[z + 1].rank - all[z].rank <= 1) z++
-      const n = this.cap, s = Math.max(a, Math.min(k - (n >> 1), z - n + 1))
+      const n = cap, s = Math.max(a, Math.min(k - (n >> 1), z - n + 1))
       rows = all.slice(s, Math.min(z + 1, s + n))
     }
     // (TOP: as many as the table holds — or, you further down, two fewer, the gap's line and you.)
-    else { const top = b?.top ?? [], n = this.cap; rows = mine && !top.slice(0, n).some((e) => e.player === mine.player) ? [...top.slice(0, n - 2), mine] : top.slice(0, n) }
+    else { const top = b?.top ?? [], n = cap; rows = mine && !top.slice(0, n).some((e) => e.player === mine.player) ? [...top.slice(0, n - 2), mine] : top.slice(0, n) }
     return { b, rows, mine }
   }
   /** The entry the card shows: the focused row, or on YOURS you. */
@@ -1063,7 +1082,7 @@ export class OnlineUI implements MenuBoard {
     if (this.bd.tab === 'near' && !mine) this.bd.tab = 'top'
     this.layout()
     const total = b?.total ?? 0
-    const pct = mine && total ? Math.max(1, Math.round((mine.rank / total) * 100)) : 0
+    const pct = mine && total ? Math.max(1, Math.round((this.tie(b, mine).n / total) * 100)) : 0
     const rec = b?.top[0]
     // (THIS WEEK: the week's best and your place in it, said so — they read as the record and your all-time place.)
     const wk = this.bd.week && this.bd.tab !== 'yours'
@@ -1077,7 +1096,7 @@ export class OnlineUI implements MenuBoard {
       `<span class="pager"><button class="k-arr l" data-cs="-1" aria-label="Previous course">${ARRL}</button><button class="k-arr r" data-cs="1" aria-label="Next course">${ARRR}</button></span>` +
       `<span class="cells2"><span><span>${wk ? "Week's best" : 'Record'}</span>${rec ? `<b><em>${tn(this.host.fmt(rec.timeMs / 1000))}</em><small>${nm(rec.display)}</small></b>` : `<b><small>${b ? 'No times yet' : '—'}</small></b>`}</span>` +
       // (Top n % only in the board's top half: last of 121 read 'TOP 100%'.)
-      `<span><span>${wk ? 'This week' : 'Your place'}</span>${mine ? `<b><em>#${mine.rank}</em><small>${pct <= 50 ? `top ${pct}%` : `of ${total}`}</small></b>` : `<b><small>${b ? 'No time yet' : '—'}</small></b>`}</span></span>` +
+      `<span><span>${wk ? 'This week' : 'Your place'}</span>${mine ? `<b><em>${this.rkS(b, mine)}</em><small>${pct <= 50 ? `top ${pct}%` : `of ${total}`}</small></b>` : `<b><small>${b ? 'No time yet' : '—'}</small></b>`}</span></span>` +
       `<span class="fsw k-scale">${SUBS.map((s) => `<button class="k-opt${s === sub ? ' on' : ''}" data-fm="${s}">${SUB_NAME[s]}</button>`).join('')}</span>`
     // (SULPHUR SPRINGS ran out of the title's room: smaller first, then the ellipsis.)
     this.fitNames(E.hd)
@@ -1135,9 +1154,9 @@ export class OnlineUI implements MenuBoard {
         const fl = (e.rank === 1 && (!wk || this.isRecord(c.id, sub, e)) ? '<span class="ob-flag wr">WR</span>' : '') + (isMe ? '<span class="ob-flag you">You</span>' : '')
         const tail = foc && tt && !isMe ? (e.ghost ? `<span class="gbtn">${K('G')}Race</span>` : '<span class="ng">No ghost</span>') : `<span class="dt">${day(e.at)}</span>`
         // (A time equal to its neighbour's: the same place, marked '=' — the server orders a tie by who set it first.)
-        const ti = rows.indexOf(e), tieUp = ti > 0 && rows[ti - 1].timeMs === e.timeMs && rows[ti - 1].rank === e.rank - 1, tieDn = ti < rows.length - 1 && rows[ti + 1].timeMs === e.timeMs && rows[ti + 1].rank === e.rank + 1
-        let tr = e.rank; for (let j = ti; j > 0 && rows[j - 1].timeMs === e.timeMs && rows[j - 1].rank === rows[j].rank - 1; j--) tr = rows[j - 1].rank
-        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}${stale ? ' stale' : ''}${tt && e.ghost ? '' : ' ng'}" data-p="${esc(e.player)}"${stale ? ' disabled' : ''}><span class="rk">${tieUp || tieDn ? `=${tn(tr)}` : tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
+        // (Ties read from the whole board known, not the rows shown: your row under 'N more' said 18 beside a header's =17.)
+        const tt0 = this.tie(b, e)
+        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}${stale ? ' stale' : ''}${tt && e.ghost ? '' : ' ng'}" data-p="${esc(e.player)}"${stale ? ' disabled' : ''}><span class="rk">${tt0.eq ? `=${tn(tt0.n)}` : tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
           `<span class="shp">${this.swatch(sp)}${esc(sp.model)}</span><span class="tm">${md ? this.host.medalSvg(md, 13) : ''}<em>${tn(this.host.fmt(t))}</em></span>` +
           `<span class="g1">${isMe || !mine ? '—' : tn(gapS((mine.timeMs - e.timeMs) / 1000))}</span>${tail}</button>`
       }
@@ -1451,7 +1470,7 @@ export class OnlineUI implements MenuBoard {
       : nx ? `<button class="gc-go" data-go="${esc(nx.player)}"><span>Race ${nm(nx.display)}</span>${K('G')}</button>`
       : here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : ''
     const gh = tt && f.ghost, sv = sv0
-    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : gh ? '' : 'ng'}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe || !gh ? `#${f.rank}` : `<span class="gk">#${f.rank}</span>`} of ${b?.total ?? 0}</span></div>` +
+    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : gh ? '' : 'ng'}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe || !gh ? this.rkS(b, f) : `<span class="gk">${this.rkS(b, f)}</span>`} of ${b?.total ?? 0}</span></div>` +
       `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gapsH}</div>` +
       // (With the sectors below, the day it was set rides on the SHIP row: the room went to taller bars and their TOTAL.)
       `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em>${sv ? `<small class="set">set ${day(f.at)}${this.bd.week ? ' · this week' : ''}</small>` : ''}</span></div>` +
@@ -1897,6 +1916,8 @@ export class OnlineUI implements MenuBoard {
           go.querySelector('.kp[data-k="R"]')?.remove()
           const esc0 = go.querySelector('.kp[data-k="ESC"]')
           if (esc0 && !go.querySelector('.kp[data-k="B"]')) esc0.insertAdjacentHTML('beforebegin', `<span class="kp" data-k="B" data-l="BOARD">${KK('B')}Board</span>`)
+          // (I saved the run's inputs here with nothing saying so: said in the line, the row has the room.)
+          if (esc0 && this.host.inputsSaveable?.() && !go.querySelector('.kp[data-k="I"]')) esc0.insertAdjacentHTML('beforebegin', `<span class="kp" data-k="I" data-l="SAVEINPUTS">${KK('I')}Save inputs</span>`)
         }
       }
       return
@@ -1958,7 +1979,7 @@ export class OnlineUI implements MenuBoard {
     if (!bm.querySelector('.kk')) bm.innerHTML = `${KK('M')}Menu`
     if (!go) return
     const goH = R.renaming ? RENAME_KEYS
-      : `<span class="kc">ENTER</span>${next ? `RACE ${esc(bare(next.name))}` : this.host.hasLocalGhost() ? 'RACE YOUR BEST' : 'RACE AGAIN'} <span class="kc">R</span>RACE AGAIN <span class="kc">B</span>BOARD <span class="kc">ESC</span>KEEP FLYING`
+      : `<span class="kc">ENTER</span>${next ? `RACE ${esc(bare(next.name))}` : this.host.hasLocalGhost() ? 'RACE YOUR BEST' : 'RACE AGAIN'} <span class="kc">R</span>RACE AGAIN <span class="kc">B</span>BOARD ${this.host.inputsSaveable?.() ? '<span class="kc">I</span>SAVE INPUTS ' : ''}<span class="kc">ESC</span>KEEP FLYING`
     if (go.dataset.og !== goH) { go.dataset.og = goH; go.innerHTML = goH }
   }
   /** The results' ladder: three rows round you (you first or last at the ends), the ghost you raced kept in view at the far

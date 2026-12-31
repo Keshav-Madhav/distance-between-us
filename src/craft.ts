@@ -1002,11 +1002,13 @@ export class Craft {
     if (!this.ghostA || Math.abs(k - this.ghostK) < 0.004) return
     this.ghostK = k
     for (const [c, base] of this.ghostBase) c.opacity = base * k
-    this.ghostU.uRimK.value = k
+    this.ghostU.uRimK.value = this.ghostRimB * k
     for (const f of this.ghostFlames) { f.c.uniforms.uCore.value.copy(f.core).multiplyScalar(GHOST_FLAME * k); f.c.uniforms.uEdge.value.copy(f.edge).multiplyScalar(GHOST_FLAME * k) }
   }
   private ghostA = 0
   private ghostK = 1
+  /** The rim's strength for this hull: less on a bright one (HALO's gold read white over the snow, lifted at every edge). */
+  private ghostRimB = 1
   private readonly ghostU = { uRimC: { value: new THREE.Color(0.26, 0.6, 0.95) }, uRimK: { value: 1 } }
   /** The ship's own materials → their see-through copies, and back; each copy's full opacity; the flames' own colours. */
   private readonly ghostOf = new Map<THREE.Material, THREE.Material>()
@@ -1018,6 +1020,8 @@ export class Craft {
     if (!this.ghostA) return
     const done = new Set<THREE.Material>(), A = this.ghostA
     this.ghostFlames = []
+    { const c = (this.mats.paint as THREE.MeshStandardMaterial).color, lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+      this.ghostRimB = 1 - 0.75 * THREE.MathUtils.smoothstep(lum, 0.12, 0.6); this.ghostU.uRimK.value = this.ghostRimB * this.ghostK }
     // The depth pre-pass: the merged hull (the sun-shadow proxy's geometry — the same vertices as the parts, so their
     // nearest surfaces pass it exactly), depth only, just before the parts; the proxy itself off (no ghost shadow).
     if (this.shadow) {
@@ -1050,6 +1054,11 @@ export class Craft {
           st.roughness = Math.max(st.roughness, 0.45); st.metalness = Math.min(st.metalness, 0.25)
           if (st.isMeshPhysicalMaterial) { st.clearcoat = 0; st.iridescence = 0; st.sheen = 0; st.transmission = 0 }
           if (src === this.mats.glass) op = A * 0.7
+          // (Its bare metal — pods, nozzles, frames — tinted toward the hull: seen through, silver mirrored the sky, and a
+          //  dark-red LANCE's engine pods read lilac-white beside its swatch.)
+          if (src === this.mats.metal || src === this.mats.steel || src === this.mats.carbon || src === this.mats.gun || src === this.mats.brass) {
+            st.color.lerp((this.mats.paint as THREE.MeshStandardMaterial).color, 0.5); st.envMapIntensity *= 0.6
+          }
         } else if ((c as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
           // (Glows dimmed: at full HDR strength they bloomed through the translucency — HALO's ion core read solid.)
           if (src !== this.numMat) (c as THREE.MeshBasicMaterial).color.multiplyScalar(0.5)

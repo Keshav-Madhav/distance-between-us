@@ -6608,7 +6608,9 @@ function downloadRun(): string {
   const file: ReplayFile = { game: 'dbu-inputs', v: 1, course: course.def.id, sub: subMode, rivals: String(race.aiBoost), assist: player.assist, engine: ENGINE, countdown: gridRec > 30, grid: race.gridLen, time: me.finished ? +me.finishTime.toFixed(3) : null, steps }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' }))
-  a.download = `dbu-${course.def.id}-${me.finished ? me.finishTime.toFixed(2).replace('.', '_') + 's' : 'run'}.json`
+  // (Online: the time as it reads — dbu-frostline-1m18.452s.json, not 78_45s.)
+  a.download = OUI ? `dbu-${course.def.id}-${me.finished ? `${Math.floor(me.finishTime / 60) ? `${Math.floor(me.finishTime / 60)}m` : ''}${(me.finishTime % 60).toFixed(3).padStart(6, '0')}s` : 'run'}.json`
+    : `dbu-${course.def.id}-${me.finished ? me.finishTime.toFixed(2).replace('.', '_') + 's' : 'run'}.json`
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 4000)
   return a.download
@@ -8554,7 +8556,7 @@ const _pvDir = new THREE.Vector3()
 /** The menu's ghost preview: the places it may stand (across the frame — or the view's left — in quarter-widths, and its
  *  distance ×), the one it stands at, and a look at whether a rock hides it (pvBlocked). */
 const PV_SPOTS: [number, number][] = [[0, 1], [-0.22, 1], [0.22, 1], [0, 0.8], [-0.22, 0.8], [0.22, 0.8], [0, 1.25]]
-let pvSpot = 0, pvLook = 0
+let pvSpot = 0, pvLook = 0, pvTurn = 0
 const _pvTry = new THREE.Vector3(), _pvObs: import('./world').Obstacle[] = []
 /** Any rock within a few metres of the sight line from the camera to `at`, or of the ghost's own place there. */
 function pvBlocked(at: THREE.Vector3): boolean {
@@ -9883,6 +9885,12 @@ function frame(now: number): void {
     // so the desert streams past at Mach 4.
     void attractYaw
     orbitYaw += orbitKey * realDt * 1.6
+    // (Online, the board open: the camera turns off the sun — its frame looked into it, washed out white, and the ghost in
+    //  it was lost under its label. Eased round, never more than ~80° from the sun behind the camera.)
+    if (OUI && tmenu?.boardOpen && SUN_DIR[1] > -0.05) {
+      const da = Math.atan2(Math.sin(heading + Math.PI + orbitYaw - Math.atan2(SUN_DIR[0], SUN_DIR[2])), Math.cos(heading + Math.PI + orbitYaw - Math.atan2(SUN_DIR[0], SUN_DIR[2])))
+      if (Math.abs(da) > 1.4) orbitYaw -= Math.sign(da) * Math.min(Math.abs(da) - 1.35, realDt * 1.8)
+    }
     orbitPitch = THREE.MathUtils.clamp(orbitPitch + orbitKeyP * realDt * 0.8, 0.02, 0.9)
     const r = 17
     const a = heading + Math.PI + orbitYaw
@@ -9922,7 +9930,15 @@ function frame(now: number): void {
       }
       place(pvSpot, gp.pos)
       v.craft.setGhostFade(1)
-      gp.prev.copy(gp.pos); gp.heading = gp.prevHeading = heading; gp.bank = gp.prevBank = 0; gp.pitch = gp.prevPitch = 0
+      // (Turned to show a flank — at least ~32° off the line you see it along, the least turn from your heading that gives
+      //  it: from straight behind, a LANCE was its grey engine pods and their plumes' rings, none of its red hull.)
+      {
+        const sh = Math.atan2(gp.pos.x - camera.position.x, gp.pos.z - camera.position.z), MIN = 0.56
+        const rel = Math.atan2(Math.sin(heading - sh), Math.cos(heading - sh))
+        const want = Math.abs(rel) >= MIN ? 0 : (rel >= 0 ? MIN : -MIN) - rel
+        pvTurn += (want - pvTurn) * Math.min(1, realDt * 4)
+      }
+      gp.prev.copy(gp.pos); gp.heading = gp.prevHeading = heading + pvTurn; gp.bank = gp.prevBank = -0.35 * pvTurn; gp.pitch = gp.prevPitch = 0
       if (!v.craft.root.visible) v.lastDust.copy(gp.pos)
       v.craft.root.visible = true
       for (const t of v.trail) t.reset()
@@ -10761,7 +10777,9 @@ function frame(now: number): void {
   //  close the screen was white.)
   // (GIANTS: under the roof the bloom down with the sun — what peeked through a gap bloomed over the whole frame.)
   // (The photo finish: about half — an engine's bloom hid the other's nose at the line: the critic, round 8.)
-  post.bloom.strength = (photo.on ? 0.55 : 1) * CFG.post.bloom * (1 - 0.45 * space.vac) * (1 - 0.35 * space.vac * SPACE_U.uSunView.value) * (system ? 1 - 0.95 * Math.min(1, sysCover * 8) : 1) * (GIANTS ? 0.45 + 0.55 * MOUND_U.uSunK.value : 1)
+  // (Online, the board open: the bloom at half — what shows of the world is its preview, and a bright sky bloomed over the
+  //  ghost in it.)
+  post.bloom.strength = (OUI && mode === 'title' && tmenu?.boardOpen ? 0.5 : 1) * (photo.on ? 0.55 : 1) * CFG.post.bloom * (1 - 0.45 * space.vac) * (1 - 0.35 * space.vac * SPACE_U.uSunView.value) * (system ? 1 - 0.95 * Math.min(1, sysCover * 8) : 1) * (GIANTS ? 0.45 + 0.55 * MOUND_U.uSunK.value : 1)
   world.ground.uCloudOff.value.copy((world.sky.material as THREE.ShaderMaterial).uniforms.uCloudOff.value)
   post.bloom.threshold = CFG.post.bloomThreshold
   const onGrid = mode === 'race' && race.state === 'grid'
@@ -11301,7 +11319,8 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
       const v = visuals.get(ghostP)!
       project(proj.set(ghostP.pos.x, ghostP.pos.y + 4, ghostP.pos.z))
       const dist = ghostP.pos.distanceTo(camera.position)
-      const on = v.craft.root.visible && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < 4000
+      // (Online: not over the GO either — the ghost's tag sat on its G at the start.)
+      const on = v.craft.root.visible && proj.z < 1 && Math.abs(proj.x) < 1 && Math.abs(proj.y) < 1 && dist > 25 && dist < 4000 && !(OUI && (race.state === 'grid' || countT > 0))
       ghostTag.style.display = on ? 'block' : 'none'
       if (on) moveTag(ghostTag, (proj.x * 0.5 + 0.5) * innerWidth, (-proj.y * 0.5 + 0.5) * innerHeight)
       // (Online: the ghost off the screen — behind you, beside — an arrow at the edge toward it, with its name.)
@@ -12272,6 +12291,7 @@ if (tmenu && onlineEnabled()) {
     fmt: (t) => fmtLap(t),
     localBest: (id) => bestOf(id),
     hasLocalGhost: () => !!loadGhost(),
+    inputsSaveable: () => !($('#dl-inputs') as HTMLAnchorElement).hidden,
     ghostOn: () => !!ghostPlay,
     awake: () => woken && !dormant && !sleeping,
     onTitle: () => mode === 'title' && !$('#title').classList.contains('hide'),
@@ -13267,6 +13287,8 @@ const g = {
     v.craft.root.visible = true; v.craft.setGhostFade(1); drawRacer(g, 1, 0, false)
     return { model: v.craft.model }
   },
+  /** Tests: the ghost's craft (its look's materials, its depth pre-pass). */
+  get ghostCraft() { return visuals.get(ghostP)!.craft },
   /** Tests: the ghost dressed as a board ship code ('LANCE_3_3'; null: yours) — as an online ghost is (ghostLook). */
   ghostShip: (code: string | null) => ghostLook(code),
   /** Tests: this run's gate times (gateRec: s by gates passed) and as the splits it would post. */
