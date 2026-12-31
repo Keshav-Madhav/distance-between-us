@@ -210,7 +210,7 @@ const CSS = /* css */ `
 #tk .bhd .ttl span { font-size: 14px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* (A fixed width: sized to each title, the ‹ › arrows jumped sideways as you flipped courses — the next click missed them.
     Its text 236 / 180 wide inside the 8 px each side of the index button's frame.) */
-#tk .bhd .ttl { width: 252px; }
+#tk .bhd .ttl { width: 236px; }
 #tk.narrow .bhd .ttl { width: 196px; }
 #tk .bhd .ttl .wn { font-style: normal; }
 /* (1280 × 720: the header ran out of room — the course's line slid under the ‹ › arrows and the title cut to THE SPRI…;
@@ -327,9 +327,14 @@ const CSS = /* css */ `
 /* (The world's name in the line whenever the course isn't the menu's world — at 1280 too, its km given up for it.) */
 #tk.narrow .bhd .ttl.ow .wn { display: inline; } #tk.narrow .bhd .ttl.ow .km { display: none; }
 /* (A 16-letter record holder pushed the format switch's DUEL out of the panel at 1280: the holder gives way, ellipsed.) */
-#tk .bhd .cells2 b small { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; } #tk.narrow .bhd .cells2 b small { max-width: 104px; }
+/* (Room for the record holder at every size — the title, gaps and cells a little tighter on wide screens, where it read
+    MERIDIA… against 1280's MERIDIAN-QU… — then smaller, then the ellipsis.) */
+#tk .bhd { gap: 14px; } #tk .bhd .cells2 > span { padding: 0 13px; } #tk .bhd .fsw .k-opt { --pl: 9px; --pr: 9px; padding: 0 9px; }
+#tk .bhd .cells2 b small { display: block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; } #tk.narrow .bhd .cells2 b small { max-width: 132px; }
+#tk .bhd .cells2 > span:last-child b small { text-transform: none; }
 #tk .bhd .cells2 { flex: 0 1 auto; min-width: 0; } #tk .bhd .cells2 > span:first-child { flex: 0 1 auto; min-width: 0; } #tk .bhd .cells2 > span:first-child b { min-width: 0; }
-#tk .bhd .cells2 b em { flex: none; } #tk .bhd .cells2 b small { flex: 0 1 auto; min-width: 28px; }
+#tk .bhd .cells2 b em { flex: none; } #tk .bhd .cells2 b small { flex: 0 1 auto; min-width: 0; } #tk .bhd .cells2 > span:first-child b small { min-width: 96px; }
+#tk .bhd .cells2 > span:last-child b small { display: inline; max-width: none; overflow: visible; }
 #tk .ob-pick { position: absolute; left: 0; right: 0; top: 92px; bottom: 0; z-index: 3; display: none; flex-direction: column; background: var(--panel); }
 #tk .ob-panel.picking .ob-pick { display: flex; }
 /* (Under the index the board's tabs, list and keys are hidden, not just covered: nothing there to hover, tab to or read.) */
@@ -365,8 +370,13 @@ const CSS = /* css */ `
 #tk .pk-row { position: relative; width: 100%; height: 36px; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); border-bottom: 1px solid rgba(244,239,232,.06); }
 #tk.narrow .pk-row { height: 34px; }
 #tk .pk-row:hover { background: rgba(244,239,232,.03); }
-#tk .pk-row.on { color: var(--text); background: rgba(244,239,232,.07); box-shadow: inset 0 1px 0 var(--hair), inset 0 -1px 0 var(--hair); }
-#tk .pk-row.on::before { content: ""; position: absolute; left: 0; top: 8px; width: 2px; height: 20px; background: var(--go); }
+/* (The board's own selection: its focus lines — the orange left tick means YOU there.) */
+#tk .pk-row.on { color: var(--text); background: rgba(143,216,255,.07); box-shadow: inset 0 1px 0 rgba(143,216,255,.3), inset 0 -1px 0 rgba(143,216,255,.3); }
+#tk .brow2.foc.ng:not(.me) .nm b, #tk .gc-name b.ng { color: var(--text); box-shadow: inset 0 0 0 1px rgba(244,239,232,.45); }
+/* (Rows below the fold fade out, not a row cut through its letters; the header's numbers step back while another course is
+    previewed.) */
+#tk .pk-list.more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+#tk .bhd .cells2 { transition: opacity .2s; } #tk .bhd .cells2.pv { opacity: .3; }
 #tk .pk-row .nm { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
 #tk .pk-row .nm b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 #tk .pk-row .rt { text-align: right; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--soft); white-space: nowrap; }
@@ -506,7 +516,9 @@ export class OnlineUI implements MenuBoard {
   private els: { dim: HTMLElement; frame: HTMLElement; tag: HTMLElement; card: HTMLElement; panel: HTMLElement; hd: HTMLElement; tabs: HTMLElement; filt: HTMLElement; body: HTMLElement; foot: HTMLElement; ptag: HTMLElement; toast: HTMLElement
     pkSch: HTMLElement; pkW: HTMLElement; pkList: HTMLElement; pkSb: HTMLElement; pkFoot: HTMLElement }
   /** The course index (the board header's course, dropped open): open, the query typed, the row selected (in the filtered list). */
-  private pk = { open: false, q: '', sel: 0 }
+  private pk = { open: false, q: '', sel: 0, cur: 0 }
+  /** The board just opened (from the menu or the index): its first focus lands on the ghost to race, up the board if need be. */
+  private fresh = false
   /** The index's data per format (GET /v1/places: every board's runners and record, your place on each), kept for offline. */
   private plc = new Map<Sub, { t: number; p: O.Places | null; busy: boolean; err?: boolean; at?: number }>()
   private split: HTMLElement
@@ -748,12 +760,21 @@ export class OnlineUI implements MenuBoard {
     const stale = this.staleAt(c.id, sub), rec = b?.top[0]
     // (HUNT and FREE ROAM: not the menu's course — which one, and where: 'SULPHUR SPRINGS' over RED MESA's menu said neither.)
     const away = this.host.menuMode() !== 'race', last = away && store.get<string | null>(K_LAST, null) === c.id
-    const what = away ? `${last ? 'Last raced · ' : ''}${esc(c.world)} · ${SUB_NAME[sub]}` : SUB_NAME[sub]
-    const line = stale ? `Offline · as of ${hhmm(stale)}` : off ? 'Boards offline' : !b ? `${what} · loading` : away ? what : rec ? `${what} · WR ${tn(this.host.fmt(rec.timeMs / 1000))}` : `${what} · no times yet`
+    const what = away ? `${last ? 'Last board' : esc(c.world)} · ${SUB_NAME[sub]}` : SUB_NAME[sub]
+    const line = stale ? `${what} · offline · as of ${hhmm(this.offAt())}` : off ? `${what} · boards offline` : !b ? `${what} · loading` : rec ? `${what} · WR ${tn(this.host.fmt(rec.timeMs / 1000))}` : `${what} · no times yet`
     // (Ranks in plain figures, as YOUR PLACE: in the fixed digit cells #11 read '# 1 1'. Offline with nothing kept: a dash,
     //  the column kept.)
-    const chip = place ? `#${place.rank}<small>of ${place.total}</small>` : b && !off ? 'No time' : off ? '—' : ''
+    const chip = place ? `#${place.rank}<small>of ${place.total}</small>` : b && !off ? 'No time yet' : off ? '—' : ''
     return { name: c.name, line, chip, off: !!stale }
+  }
+  /** When the boards were last read (ms): offline, the bar and the index say 'as of' the same moment. */
+  private offAt(): number {
+    let t = 0
+    for (const e of this.boards.values()) t = Math.max(t, e.at ?? 0)
+    for (const e of this.plc.values()) t = Math.max(t, e.at ?? 0)
+    for (const v of Object.values(store.get<Record<string, { t: number }>>(K_BCACHE, {}))) t = Math.max(t, v?.t ?? 0)
+    for (const v of Object.values(store.get<Record<string, { t: number }>>(K_PLACES, {}))) t = Math.max(t, v?.t ?? 0)
+    return t
   }
   /** What the bottom bar shows (titlemenu.ts MenuOnline): your place, in TIME TRIAL the ghost, and the LEADERBOARDS bar. */
   menuView(): MenuOnline | null {
@@ -862,7 +883,7 @@ export class OnlineUI implements MenuBoard {
     // (On the LEADERBOARDS bar's course: the menu's in RACE, the one raced last in HUNT and FREE ROAM.)
     const c = this.barCourse(), sub = this.host.sub()
     this.bd.i = c.i; this.bd.sub = sub; this.bd.week = false; this.bd.foc = ''; this.bd.kb = false
-    this.pk.open = false; this.pk.q = ''
+    this.pk.open = false; this.pk.q = ''; this.fresh = true
     // (Opened from TIME TRIAL: NEAR YOU when you have a place, the ghost you're on focused.)
     const b = this.boardOf(c.id, sub)
     this.bd.tab = this.mine(b) ? 'near' : 'top'
@@ -964,8 +985,19 @@ export class OnlineUI implements MenuBoard {
     else {
       // (NEAR YOU opens on the ghost the menu races, else the nearest runner above you who kept one — it opened on the row
       //  above you with no ghost, an empty card and no RACE, while the menu raced NOVA-63 — else the row above you.)
+      // (Just opened, in TIME TRIAL: on the ghost to race — the menu's, else the nearest runner above you with one; when NEAR
+      //  YOU doesn't reach it, TOP, which does. It landed on a runner with no ghost and no RACE.)
+      const me0 = mine
+      if (this.fresh && sub === 'trial' && me0 && !stale) {
+        this.fresh = false
+        const all = this.entries(b), ch = c.i === this.host.picked().i ? this.chosen(c.id) : null
+        const g = (ch && ch !== 'me' ? all.find((e) => e.player === ch.player && e.ghost) : undefined) ?? all.filter((e) => e.rank < me0.rank && e.ghost).pop()
+        if (g && !rows.some((e) => e.player === g.player) && (b?.top ?? []).slice(0, this.cap).some((e) => e.player === g.player)) { this.bd.tab = 'top'; ({ b, rows, mine } = this.list()) }
+        if (g && rows.some((e) => e.player === g.player)) this.bd.foc = g.player
+        E.tabs.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => o.classList.toggle('on', o.dataset.tab === this.bd.tab))
+      } else if (b && rows.length) this.fresh = false
       if (!rows.some((e) => e.player === this.bd.foc)) {
-        const k = mine ? rows.findIndex((e) => e.player === mine.player) : -1
+        const mn = mine, k = mn ? rows.findIndex((e) => e.player === mn.player) : -1
         let f: O.BoardEntry | undefined
         if (this.bd.tab === 'near' && k >= 0) {
           if (sub === 'trial') {
@@ -991,7 +1023,7 @@ export class OnlineUI implements MenuBoard {
         // (A time equal to its neighbour's: the same place, marked '=' — the server orders a tie by who set it first.)
         const ti = rows.indexOf(e), tieUp = ti > 0 && rows[ti - 1].timeMs === e.timeMs && rows[ti - 1].rank === e.rank - 1, tieDn = ti < rows.length - 1 && rows[ti + 1].timeMs === e.timeMs && rows[ti + 1].rank === e.rank + 1
         let tr = e.rank; for (let j = ti; j > 0 && rows[j - 1].timeMs === e.timeMs && rows[j - 1].rank === rows[j].rank - 1; j--) tr = rows[j - 1].rank
-        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}${stale ? ' stale' : ''}" data-p="${esc(e.player)}"${stale ? ' disabled' : ''}><span class="rk">${tieUp || tieDn ? `=${tn(tr)}` : tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
+        h += `<button class="brow2${isMe ? ' me' : ''}${foc ? ' foc' : ''}${stale ? ' stale' : ''}${tt && e.ghost ? '' : ' ng'}" data-p="${esc(e.player)}"${stale ? ' disabled' : ''}><span class="rk">${tieUp || tieDn ? `=${tn(tr)}` : tn(e.rank)}</span><span class="nm"><b>${nm(e.display)}</b>${fl}</span>` +
           `<span class="shp">${this.swatch(sp)}${esc(sp.model)}</span><span class="tm">${md ? this.host.medalSvg(md, 13) : ''}<em>${tn(this.host.fmt(t))}</em></span>` +
           `<span class="g1">${isMe || !mine ? '—' : tn(gapS((e.timeMs - mine.timeMs) / 1000))}</span>${tail}</button>`
       }
@@ -1073,7 +1105,7 @@ export class OnlineUI implements MenuBoard {
   /** The board's own course in the unfiltered index (where the selection starts). */
   private pickHome(): number { return Math.max(0, this.host.allCourses().findIndex((c) => c.i === this.bd.i)) }
   private pickOpen(): void {
-    this.pk = { open: true, q: '', sel: this.pickHome() }
+    this.pk = { open: true, q: '', sel: this.pickHome(), cur: 0 }
     this.render()
     // (The board's course in view, its world's heading above it, a third of the way down.)
     const L = this.els.pkList, on = L.querySelector<HTMLElement>('.pk-row.on')
@@ -1085,7 +1117,7 @@ export class OnlineUI implements MenuBoard {
   private pickChoose(c: HostCourse): void {
     this.pk.open = false; this.pk.q = ''
     if (c.i !== this.bd.i) {
-      this.bd.i = c.i; this.bd.foc = ''; this.bd.week = false
+      this.bd.i = c.i; this.bd.foc = ''; this.bd.week = false; this.fresh = true
       if (this.bd.tab !== 'yours') { const b = this.boardOf(c.id, this.bd.sub); this.bd.tab = this.mine(b) ? 'near' : 'top'; this.nearWhenReady = !b }
     }
     this.render()
@@ -1129,6 +1161,7 @@ export class OnlineUI implements MenuBoard {
   private pickSb(): void {
     const L = this.els.pkList, sb = this.els.pkSb, over = L.scrollHeight > L.clientHeight + 1
     sb.style.display = over && this.pk.open ? 'block' : 'none'
+    L.classList.toggle('more', over && L.scrollTop + L.clientHeight < L.scrollHeight - 2)
     if (!over) return
     const h = Math.max(28, (L.clientHeight * L.clientHeight) / L.scrollHeight), y = L.offsetTop + (L.clientHeight - h) * (L.scrollTop / (L.scrollHeight - L.clientHeight))
     sb.style.height = `${h.toFixed(1)}px`; sb.style.transform = `translateY(${y.toFixed(1)}px)`
@@ -1141,9 +1174,9 @@ export class OnlineUI implements MenuBoard {
     const { p: P, t: pt0, err, at } = this.placesOf(sub), pt = pt0 || at
     this.pk.sel = Math.max(0, Math.min(rows.length - 1, this.pk.sel))
     // the search line: the query (a caret, a placeholder while empty), how many courses, in which format — or offline
-    const note = err ? (P ? `<span class="pk-n off">Offline · as of ${hhmm(at)}</span>` : '<span class="pk-n off">Boards offline</span>')
+    const note = err ? (P ? `<span class="pk-n off">Offline · as of ${hhmm(this.offAt() || at)}</span>` : '<span class="pk-n">Boards offline</span>')
       : `<span class="pk-n"><b>${q ? `${rows.length} of ${all.length}` : all.length}</b> courses · ${SUB_NAME[sub]}</span>`
-    const sch = `<span class="pk-fld"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.4 10.4l4 4"/></svg><span class="pk-q">${esc(q)}<i class="car"></i>${q ? '' : '<span class="ph">Type a course or a world</span>'}</span></span>${note}`
+    const sch = `<span class="pk-fld"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.4 10.4l4 4"/></svg><span class="pk-q">${esc(q.slice(0, this.pk.cur))}<i class="car"></i>${esc(q.slice(this.pk.cur))}${q ? '' : '<span class="ph">Type a course or a world</span>'}</span></span>${note}`
     if (E.pkSch.innerHTML !== sch) E.pkSch.innerHTML = sch
     // the worlds: a chip each, the selected course's lit, those with no match dimmed
     const ws: HostCourse[] = []
@@ -1160,18 +1193,18 @@ export class OnlineUI implements MenuBoard {
         if (c.wid !== w) {
           w = c.wid
           const inW = all.filter((x) => x.wid === w), on = P ? inW.filter((x) => this.rowOf(x, sub, P, pt).me).length : 0, shown = rows.filter((x) => x.wid === w).length
-          h += `<div class="pk-grp"><i class="th" style="background-image:url(./worlds/${esc(w)}.jpg)"></i>${esc(c.world)}<span>${q ? `${shown} of ${inW.length}` : inW.length} course${inW.length === 1 ? '' : 's'}${P && !q ? ` · ${on ? `you're on ${on} board${on === 1 ? '' : 's'}` : 'on none yet'}` : ''}</span></div>`
+          h += `<div class="pk-grp"><i class="th" style="background-image:url(./worlds/${esc(w)}.jpg)"></i>${esc(c.world)}<span>${q ? `${shown} of ${inW.length}` : inW.length} course${inW.length === 1 ? '' : 's'}${P && !q ? ` · you're on ${on ? `${on} board${on === 1 ? '' : 's'}` : 'no boards yet'}` : ''}</span></div>`
         }
         const d = this.rowOf(c, sub, P, pt, err), on = k === this.pk.sel
         // (Nobody on it yet: a dash — 'NO TIMES YET' down most of a world read as clutter; the record yours: YOU beside it.)
         const rec = d.rec ? `<span class="rt">${tn(this.host.fmt(d.rec.t / 1000))}</span><span class="rh">${nm(d.rec.name)}${d.rec.you ? '<span class="ob-flag you">You</span>' : ''}</span>` : `<span class="rt">${d.known || err ? '<span class="dash">—</span>' : '<span class="wait">…</span>'}</span><span class="rh"></span>`
-        const pl = d.me?.dev ? '<span class="pl no">—</span>' : d.me ? `<span class="pl">#${d.me.rank ?? `${(d.me.ahead ?? 0) + 1}+`}<small>of ${d.total}</small></span>` : `<span class="pl no">${d.known && d.total ? 'No time' : ''}</span>`
+        const pl = d.me?.dev ? '<span class="pl no">—</span>' : d.me ? `<span class="pl">#${d.me.rank ?? `${(d.me.ahead ?? 0) + 1}+`}<small>of ${d.total}</small></span>` : `<span class="pl no">${d.known && d.total ? 'No time yet' : ''}</span>`
         h += `<button class="pk-row${on ? ' on' : ''}${d.known && !d.total ? ' empty' : ''}" data-pi="${c.i}" role="option" aria-selected="${on}"><span class="nm"><b>${esc(c.name)}</b>${c.i === this.bd.i ? '<span class="ob-flag">Viewing</span>' : ''}</span>${rec}${pl}<span class="bt">${d.me ? tn(this.host.fmt(d.me.t / 1000)) : ''}</span></button>`
       })
     }
     if (E.pkList.innerHTML !== h) E.pkList.innerHTML = h
     // (Nothing matching: no Course / World / Open to offer.)
-    const fh = rows.length ? `<span class="ty">Type to search</span><span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Course</span><span><span class="ks">${K(AR.l)}${K(AR.r)}</span>World</span><span>${K('Tab')}Format</span><span>${K('Enter')}Open</span><span class="rt">${K('Esc')}${q ? 'Clear' : 'Close'}</span>`
+    const fh = rows.length ? `<span class="ty">Type to search</span><span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Course</span><span><span class="ks">${K(AR.l)}${K(AR.r)}</span>${q ? 'Cursor' : 'World'}</span><span>${K('Tab')}Format</span><span>${K('Enter')}Open</span><span class="rt">${K('Esc')}${q ? 'Clear' : 'Close'}</span>`
       : `<span class="ty">Type to search · Backspace to change it</span><span class="rt">${K('Esc')}Clear</span>`
     if (E.pkFoot.innerHTML !== fh) E.pkFoot.innerHTML = fh
     this.pickScroll()
@@ -1180,7 +1213,8 @@ export class OnlineUI implements MenuBoard {
   /** While the index is open, the left column previews the highlighted course: its world's picture and track map in the
    *  frame; its record, your place, your best on the card (the board behind it — and its runner — out of the way). */
   private pickPreview(): void {
-    const E = this.els, c = this.pickRows()[this.pk.sel] ?? this.cur(), sub = this.bd.sub, box = E.card.firstElementChild as HTMLElement
+    const E = this.els, rows = this.pickRows(), c = rows[this.pk.sel] ?? this.cur(), sub = this.bd.sub, box = E.card.firstElementChild as HTMLElement
+    E.hd.querySelector('.cells2')?.classList.toggle('pv', c.i !== this.bd.i)
     const { p: P, t, err, at } = this.placesOf(sub), d = this.rowOf(c, sub, P, t || at, err)
     E.frame.classList.add('other'); E.frame.classList.remove('noghost')
     const ow = E.frame.querySelector<HTMLElement>('.ow')!, k = `${c.i}|pick`
@@ -1196,23 +1230,27 @@ export class OnlineUI implements MenuBoard {
     const h = `<div class="ob-ylab"><span>${esc(c.world)}${c.i === this.bd.i ? ' · viewing' : ''}</span><span>${SUB_NAME[sub]}</span></div><div class="pk-cn">${esc(c.name)}</div><div class="gc-rows">` +
       row('Record', d.rec ? `${tn(this.host.fmt(d.rec.t / 1000))}<small class="h">${nm(d.rec.name)}</small>` : d.known ? 'No times yet' : '—') +
       row('Your place', place) +
-      row('Your best', d.me ? `${tn(this.host.fmt(d.me.t / 1000))}${d.me.dev ? ' <small>this device</small>' : ''}` : '—') +
+      row('Your best', d.me ? `${tn(this.host.fmt(d.me.t / 1000))}${d.me.dev ? ' <small>this device</small>' : err ? ' <small>kept board</small>' : ''}` : '—') +
       row('Runners', d.known ? tn(d.total) : '—') +
-      `</div><div class="gc-note">${K('Enter')}Open its board</div>`
+      `</div>${rows.length ? `<div class="gc-note">${K('Enter')}Open its board</div>` : ''}`
     if (box.innerHTML !== h) box.innerHTML = h
   }
   /** A key while the index is open: letters and digits type, the rest move (true: taken — every key is). */
   private pickKey(k: string, shift: boolean, e?: KeyboardEvent): boolean {
     const rows = this.pickRows(), n = rows.length
-    if (k === 'Escape') { if (this.pk.q) { this.pk.q = ''; this.pk.sel = this.pickHome(); this.render() } else this.pickClose(); return true }
+    if (k === 'Escape') { if (this.pk.q) { this.pk.q = ''; this.pk.cur = 0; this.pk.sel = this.pickHome(); this.render() } else this.pickClose(); return true }
     if (k === 'ArrowUp' || k === 'ArrowDown') { if (n) { this.pk.sel = (this.pk.sel + n + (k === 'ArrowUp' ? -1 : 1)) % n; this.pickSelect(); this.pickScroll() } return true }
+    // (With text typed ← → move the caret through it, as in any field; with none they step through the worlds.)
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && this.pk.q) { this.pk.cur = Math.max(0, Math.min(this.pk.q.length, this.pk.cur + (k === 'ArrowLeft' ? -1 : 1))); this.renderPick(); return true }
     if (k === 'ArrowLeft' || k === 'ArrowRight') { this.pickWorld(k === 'ArrowLeft' ? -1 : 1); return true }
+    if (k === 'Home' || k === 'End') { this.pk.cur = k === 'Home' ? 0 : this.pk.q.length; this.renderPick(); return true }
+    if (k === 'Delete') { if (this.pk.cur < this.pk.q.length) { this.pk.q = this.pk.q.slice(0, this.pk.cur) + this.pk.q.slice(this.pk.cur + 1); this.pk.sel = this.pk.q ? 0 : this.pickHome(); this.render() } return true }
     if (k === 'Tab') { this.bd.sub = SUBS[(SUBS.indexOf(this.bd.sub) + (shift ? 2 : 1)) % 3]; this.render(); return true }
     if (k === 'Enter' || k === 'NumpadEnter') { const c = rows[this.pk.sel]; if (c) this.pickChoose(c); return true }
-    if (k === 'Backspace') { if (this.pk.q) { this.pk.q = this.pk.q.slice(0, -1); this.pk.sel = this.pk.q ? 0 : this.pickHome(); this.render() } return true }
+    if (k === 'Backspace') { if (this.pk.cur > 0) { this.pk.q = this.pk.q.slice(0, this.pk.cur - 1) + this.pk.q.slice(this.pk.cur); this.pk.cur--; this.pk.sel = this.pk.q ? 0 : this.pickHome(); this.render() } return true }
     const ch = e?.key ?? ''
     if (e && [...ch].length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && /^[\p{L}\p{N} '.\-]$/u.test(ch) && !(ch === ' ' && !this.pk.q) && this.pk.q.length < 20) {
-      this.pk.q += ch; this.pk.sel = 0; this.render()
+      this.pk.q = this.pk.q.slice(0, this.pk.cur) + ch + this.pk.q.slice(this.pk.cur); this.pk.cur++; this.pk.sel = 0; this.render()
     }
     return true
   }
@@ -1294,7 +1332,8 @@ export class OnlineUI implements MenuBoard {
       : !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '')
       : nx ? `<button class="gc-go" data-go="${esc(nx.player)}"><span>Race ${nm(nx.display)}</span>${K('G')}</button>`
       : here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : ''
-    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : ''}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe ? `#${f.rank}` : `<span class="gk">#${f.rank}</span>`} of ${b?.total ?? 0}</span></div>` +
+    const gh = tt && f.ghost
+    box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : gh ? '' : 'ng'}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe || !gh ? `#${f.rank}` : `<span class="gk">#${f.rank}</span>`} of ${b?.total ?? 0}</span></div>` +
       `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gapsH}</div>` +
       `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em></span></div>` +
       `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div>${next}</div>` + go
@@ -1304,7 +1343,7 @@ export class OnlineUI implements MenuBoard {
   private nextAbove(b: O.Board | null, e: O.BoardEntry): O.BoardEntry | null { return this.entries(b).filter((x) => x.rank < e.rank && x.ghost && x.player !== e.player).pop() ?? null }
   /** One rule for a name too long for its place: smaller first, down to a floor, then the ellipsis. */
   private fitNames(root: HTMLElement): void {
-    for (const [sel, max, min] of [['.gc-name b', 20, 15], ['.gc-go > span:first-child', 18, 14], ['.gt2', 14, 12], ['.brow2 .nm b', 15, 12], ['.ttl b em', 24, 15]] as [string, number, number][]) {
+    for (const [sel, max, min] of [['.gc-name b', 20, 15], ['.gc-go > span:first-child', 18, 14], ['.gt2', 14, 12], ['.brow2 .nm b', 15, 12], ['.ttl b em', 24, 15], ['.cells2 > span:first-child b small', 13, 10.5]] as [string, number, number][]) {
       for (const el of root.querySelectorAll<HTMLElement>(sel)) { el.style.fontSize = ''; let fs = max; while (el.scrollWidth > el.clientWidth && fs > min) { fs -= 0.5; el.style.fontSize = fs + 'px' } }
     }
   }

@@ -275,6 +275,8 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .k-boardbar::after { transition: background-color .15s; }
 #tk .k-boardbar:hover > .k-key, #tk.kb .k-boardbar.f-on > .k-key { color: var(--text); border-color: var(--text); }
 #tk.state-paint .k-boardbar { opacity: .35; }
+/* (Its focus ring in its own shape — the one chamfer, top-left — not START's two.) */
+#tk .k-ring.bb { clip-path: polygon(evenodd,10px 0,100% 0,100% 100%,0 100%,0 10px,10px 0,10.83px 2px,2px 10.83px,2px calc(100% - 2px),calc(100% - 2px) calc(100% - 2px),calc(100% - 2px) 2px,10.83px 2px); }
 /* (The course list, HUNT's how-it-plays and the world list reach over it: gone while they're open, as under the board.) */
 #tk.state-course .k-boardbar, #tk.state-how .k-boardbar, #tk.state-world .k-boardbar { opacity: 0; pointer-events: none; }
 
@@ -1150,6 +1152,7 @@ export class TitleMenu {
     const R = st.kb && !st.sheet ? this.focusRect() : null
     if (R) { ring.style.transform = `translate(${R.x}px,${R.y}px)`; ring.style.width = R.w + 'px'; ring.style.height = R.h + 'px' }
     ring.classList.toggle('show', !!R)
+    ring.classList.toggle('bb', st.row === 'ship' && st.ship === 'boards')
     // (Online, 'B Board' is on the LEADERBOARDS bar itself — its keycap — not a second time here.)
     const h = st.kb ? this.hintFor() : `<span>${K('Tab')}Change the setup</span><span>${QE}World</span>`
     if (hin.innerHTML !== h) hin.innerHTML = h
@@ -1168,7 +1171,7 @@ export class TitleMenu {
     else if (!R) { /* (a sheet: the hint is hidden) */ }
     else if (st.row === 'band' && st.band === 'utils') { hx = R.x + R.w - hw; hy = BAND_H - 1 } // hangs from the band, under the utilities
     else if (st.row === 'band') { hx = R.x; hy = R.y + R.h - 1 } // hangs below the chosen world
-    else if (st.row === 'ship' && st.ship === 'boards') { hx = R.x; hy = R.y - 34 + 1 } // sits on top of the boards bar, its left end
+    else if (st.row === 'ship' && st.ship === 'boards') { hx = R.x; hy = R.y - 34 - 6 } // above the boards bar's ring, 6 px clear, its left end
     else if (st.row === 'ship') { hx = R.x + R.w - hw; hy = R.y - 34 + 1 } // sits on top of the ship bar
     else if (f === 'mode' || f === 'course') { hx = R.x; hy = R.y - 34 + 1 } // the scene above is free
     else { hx = f === 'start' ? R.x + R.w - hw : R.x; hy = R.y + R.h - 1 } // format, rival, start: below, inside the strip
