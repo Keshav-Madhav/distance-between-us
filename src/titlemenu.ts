@@ -81,6 +81,9 @@ export interface MenuOnline {
   ghost: { name: string; sub: string; off?: boolean } | null
   /** Your place on this course and format's board; null: no time there yet. */
   place: { rank: number; total: number; offline?: boolean } | null
+  /** The LEADERBOARDS bar, bottom-left (every mode): the board B opens — its course, a line (format · record, or why
+   *  there's none), and your place there as a chip (HTML; '' hides the chip). off: the line says the boards are offline. */
+  bar?: { name: string; line: string; chip: string; off?: boolean } | null
 }
 /** The opened board (src/onlineui.ts draws it inside the menu): the menu routes keys to it while it is open. */
 export interface MenuBoard {
@@ -248,6 +251,32 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .k-sep { width: 1px; height: 34px; background: var(--hair); margin: 0 12px 0 10px; flex: none; }
 #tk .k-pstop { margin-left: auto; }
 #tk.narrow .k-sbody .k-arr { width: 20px; } #tk.narrow .k-paint .pn { display: none; }
+
+/* ───────── online: the LEADERBOARDS bar — the ship bar's mirror over the bottom bar's left end (its chamfer on the left
+   corner), one button: the board B opens, your place on it ───────── */
+#tk .k-boardbar { position: absolute; left: var(--m); top: calc(var(--botY) - ${SHIP_UP}px); width: var(--shipW); height: 56px; display: none; align-items: center; padding: 0 14px 0 18px; isolation: isolate; transition: opacity .25s; }
+#tk.online .k-boardbar { display: flex; }
+#tk .k-boardbar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--line); clip-path: polygon(10px 0,100% 0,100% 100%,0 100%,0 10px); transition: background-color .15s; }
+#tk .k-boardbar::after { content: ""; position: absolute; inset: 1px; z-index: -1; background: rgba(13,12,21,.95); clip-path: polygon(9.59px 0,100% 0,100% 100%,0 100%,0 9.59px); }
+#tk .k-boardbar > .k-lab { margin-right: 14px; }
+#tk .k-bmid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+#tk .k-bname { display: block; max-width: 100%; font-size: 19px; letter-spacing: .08em; line-height: 23px; text-align: left; }
+#tk .k-btag { display: block; max-width: 100%; margin-top: 1px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tk .k-btag.off { color: #e9a14a; }
+#tk .k-boardbar > .k-sep { margin: 0 14px 0 12px; }
+#tk .k-bplace { display: flex; flex-direction: column; justify-content: space-between; height: 36px; flex: none; margin-right: 14px; }
+#tk .k-bplace > span { font-size: 12px; font-weight: 600; letter-spacing: .09em; line-height: 14px; text-transform: uppercase; color: rgba(244,239,232,.58); white-space: nowrap; }
+#tk .k-bplace > b { display: flex; align-items: baseline; gap: 6px; height: 20px; font-size: 17px; font-weight: 600; color: var(--text); white-space: nowrap; }
+#tk .k-bplace > b small { font-size: 13px; font-weight: 500; color: var(--muted); }
+#tk .k-bplace > b.none { align-items: center; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+#tk .k-boardbar.noplace .k-bplace, #tk .k-boardbar.noplace > .k-sep { display: none; }
+#tk .k-boardbar > .k-key { transition: color .15s, border-color .15s; }
+#tk .k-boardbar:hover::before { background: rgba(244,239,232,.78); } #tk .k-boardbar:hover::after { background: rgba(26,24,37,.96); }
+#tk .k-boardbar::after { transition: background-color .15s; }
+#tk .k-boardbar:hover > .k-key, #tk.kb .k-boardbar.f-on > .k-key { color: var(--text); border-color: var(--text); }
+#tk.state-paint .k-boardbar { opacity: .35; }
+/* (The course list, HUNT's how-it-plays and the world list reach over it: gone while they're open, as under the board.) */
+#tk.state-course .k-boardbar, #tk.state-how .k-boardbar, #tk.state-world .k-boardbar { opacity: 0; pointer-events: none; }
 
 /* labels, rows, values */
 #tk .k-lab { height: 18px; display: flex; align-items: center; font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; transition: color .2s; }
@@ -518,7 +547,7 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .k-place::before { content: ""; position: absolute; left: -6px; right: -6px; top: -3px; bottom: -3px; box-shadow: inset 0 0 0 1px rgba(244,239,232,.18); opacity: 0; transition: opacity .16s; }
 #tk:not(.kb) .k-place:hover::before { opacity: 1; }
 #tk.state-course .k-place, #tk.state-how .k-place, #tk.state-paint .k-place { opacity: .3; }
-#tk.state-board .k-bot, #tk.state-board .k-vr, #tk.state-board .k-shipbar, #tk.state-board .k-place, #tk.state-board .k-hint, #tk.state-board .k-ring { visibility: hidden; }
+#tk.state-board .k-bot, #tk.state-board .k-vr, #tk.state-board .k-shipbar, #tk.state-board .k-boardbar, #tk.state-board .k-place, #tk.state-board .k-hint, #tk.state-board .k-ring { visibility: hidden; }
 #tk.state-board .k-railwrap, #tk.state-board .k-utils { opacity: .4; }
 #tk.state-board .k-mark { opacity: .3; }
 
@@ -562,7 +591,7 @@ export class TitleMenu {
   private v: MenuView | null = null
   /** Keyboard focus: its tier; in the bottom bar the stop (and the one it was on before ↑); in the band the worlds or
    *  the utilities (which one); in the ship bar the ship or PAINT. */
-  private st = { row: 'bot' as Row, focus: 'start' as Stop, lastBot: 'start' as Stop, band: 'world' as 'world' | 'utils', util: 0, ship: 'ship' as 'ship' | 'paint',
+  private st = { row: 'bot' as Row, focus: 'start' as Stop, lastBot: 'start' as Stop, band: 'world' as 'world' | 'utils', util: 0, ship: 'ship' as 'ship' | 'paint' | 'boards',
     sheet: null as Sheet, sel: 0, prow: 0, wsel: 0, kb: false }
   /** A world stepped to by Q / E or ← → on the band, not yet gone to (−1: none): it is gone to once the steps stop. */
   private wpend = -1
@@ -646,6 +675,7 @@ export class TitleMenu {
         <div class="k-stop s-keys"><div class="k-lab">Controls</div><div class="k-ctl"></div></div>
         <div class="k-stop s-start" data-stop="start"><button class="k-start" data-go="1"><span class="lbl"><span class="big">Start race</span><span class="sm"></span></span><span class="k-key">Enter</span></button></div>
       </footer>
+      <button class="k-boardbar k-ui" data-board="1" data-sstop="boards" aria-label="Leaderboards"><span class="k-lab">Boards</span><span class="k-bmid"><span class="k-val k-bname"></span><span class="k-btag"></span></span><span class="k-sep"></span><span class="k-bplace"><span>Your place</span><b></b></span><span class="k-key">B</span></button>
       <div class="k-shipbar k-ui">
         <span class="k-lab">Ship</span>
         <div class="k-sbody" data-sstop="ship">
@@ -766,11 +796,27 @@ export class TitleMenu {
       const h = pl ? `#${pl.rank} <small>of ${pl.total}</small><svg viewBox="0 0 6 10"><path d="M1 1l4 4-4 4"/></svg>` : 'No time'
       if (b.innerHTML !== h) b.innerHTML = h
       b.classList.toggle('none', !pl)
-      // (offline: the place from the board kept before, so OFFLINE where YOU stands)
-      const lab = this.q('.k-place > span'), lt = pl?.offline ? 'Offline' : 'You'
-      if (lab.textContent !== lt) lab.textContent = lt
+      // (offline: the place from the board kept before — YOU in amber, the LEADERBOARDS bar saying 'Offline · as of'; the word
+      //  OFFLINE itself ran into GHOST ▾ and RIVAL SKILL in the slot's label row)
+      const lab = this.q('.k-place > span')
+      if (lab.textContent !== 'You') lab.textContent = 'You'
       lab.classList.toggle('off', !!pl?.offline)
+      this.q('.k-place').setAttribute('aria-label', pl?.offline ? 'Your place on the board as kept (offline)' : 'Your place on the board')
       this.q('.k-place').classList.toggle('empty', !pl)
+    }
+    // the LEADERBOARDS bar (online, every mode)
+    const bar = this.barOn() ? v.online!.bar! : null
+    if (bar) {
+      const nm = this.q('.k-bname')
+      if (nm.textContent !== bar.name) { nm.textContent = bar.name; this.shrink(nm, 19, 15) }
+      const tg = this.q('.k-btag')
+      if (tg.innerHTML !== bar.line) { tg.innerHTML = bar.line; this.shrink(tg, 13, 11.5) }
+      tg.classList.toggle('off', !!bar.off)
+      const pb = this.q('.k-bplace > b'), ph = bar.chip || ''
+      if (pb.innerHTML !== ph) pb.innerHTML = ph
+      pb.classList.toggle('none', !/\d/.test(ph))
+      this.q('.k-boardbar').classList.toggle('noplace', !ph)
+      this.q('.k-boardbar').setAttribute('aria-label', `Leaderboards: ${bar.name}`)
     }
     // the mode's keys (HUNT, FREE ROAM): two lines, the first three on the first
     if (v.how) {
@@ -975,7 +1021,7 @@ export class TitleMenu {
   /** Long values shrink to their slot (down to a floor), so nothing runs under an arrow. */
   private fit(): void {
     const f = (sel: string, max: number, min: number) => this.shrink(this.q(sel), max, min)
-    f('.k-cname', 26, 19); f('.k-sname', 19, 16); f('.k-stag', 13, 12); f('.k-rval', 17, this.q('.s-rival').classList.contains('ghost') ? 12.5 : 15)
+    f('.k-cname', 26, 19); f('.k-sname', 19, 16); f('.k-stag', 13, 12); if (this.barOn()) f('.k-bname', 19, 15); f('.k-rval', 17, this.q('.s-rival').classList.contains('ghost') ? 12.5 : 15)
     // (START: a label too long beside its keycap gives the keycap's room up first, then shrinks.)
     const sb = this.q('.k-start'), big = this.q('.k-start .big')
     sb.classList.remove('long'); f('.k-start .big', 20, 17)
@@ -1016,6 +1062,10 @@ export class TitleMenu {
   // ───────────────────────── state ─────────────────────────
   /** Online, TIME TRIAL: the rival slot is the ghost you race. */
   private ghostMode(): boolean { const v = this.v; return !!v?.online && v.mode === 'race' && v.sub === 'trial' && v.party === 'none' }
+  /** Online and not in a party: the LEADERBOARDS bar is there (bottom-left, every mode). */
+  private barOn(): boolean { const v = this.v; return !!v?.online?.bar && v.party === 'none' && !!this.board }
+  /** The middle tier's stops, left to right: the boards bar (online), the ship, PAINT. */
+  private shipStops(): ('boards' | 'ship' | 'paint')[] { return this.barOn() ? ['boards', 'ship', 'paint'] : ['ship', 'paint'] }
   /** The bottom bar's stops, left to right. */
   private order(): Stop[] {
     const v = this.v
@@ -1060,7 +1110,11 @@ export class TitleMenu {
       if (st.band === 'utils') return `<span>${LR}${this.utils().length === 3 ? "Party, What's new, Settings" : "What's new, Settings"}</span><span>${K('Enter')}Open</span>`
       return `<span>${LR}Change world</span><span>${K(AR.d)}Ship</span><span>${K('Enter')}${this.wpend >= 0 ? 'Go there' : 'Race'}</span>`
     }
-    if (st.row === 'ship') return st.ship === 'ship' ? `<span>${LR}Change ship</span><span>${K(AR.u)}World</span><span>${K('Tab')}Paint</span>` : `<span>${K(AR.u)}Open paint</span><span>${K(AR.d)}Back</span><span>${K('Tab')}Ship</span>`
+    if (st.row === 'ship') {
+      const nx = this.shipStops()[(this.shipStops().indexOf(st.ship) + 1) % this.shipStops().length], NX: Record<string, string> = { ship: 'Ship', paint: 'Paint', boards: 'Boards' }
+      if (st.ship === 'boards') return `<span>${K('Enter')}Open the board</span><span>${K(AR.u)}World</span><span>${K('Tab')}${NX[nx]}</span>`
+      return st.ship === 'ship' ? `<span>${LR}Change ship</span><span>${K(AR.u)}World</span><span>${K('Tab')}${NX[nx]}</span>` : `<span>${K(AR.u)}Open paint</span><span>${K(AR.d)}Back</span><span>${K('Tab')}${NX[nx]}</span>`
+    }
     const o = this.order(), f = st.focus, race = v?.mode === 'race'
     const next = o[(o.indexOf(f) + 1) % o.length]
     const NAME: Record<Stop, string> = { mode: 'Mode', course: race ? 'Course' : 'How it plays', format: 'Format', rival: this.ghostMode() ? 'Ghost' : 'Rival skill', start: 'Start' }
@@ -1080,6 +1134,7 @@ export class TitleMenu {
       const el = this.q('.k-wcard.on'); if (!el) return null
       const t = this.rect(el); return { x: t.x - 6, y: t.y - 6, w: t.w + 12, h: t.h + 11 }
     }
+    if (st.row === 'ship' && st.ship === 'boards') { const t = this.rect(this.q('.k-boardbar')); return { x: t.x - 6, y: t.y - 6, w: t.w + 12, h: t.h + 12 } }
     if (st.row === 'ship') { const t = this.rect(this.q(st.ship === 'ship' ? '.k-sbody' : '.k-paint')); return { x: t.x - 8, y: t.y - 6, w: t.w + 16, h: t.h + 12 } }
     if (st.focus === 'start') { const b = this.rect(this.q('.k-start')); return { x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 } }
     const el = this.q(`.k-stop[data-stop="${st.focus}"]`); if (!el) return null
@@ -1095,7 +1150,8 @@ export class TitleMenu {
     const R = st.kb && !st.sheet ? this.focusRect() : null
     if (R) { ring.style.transform = `translate(${R.x}px,${R.y}px)`; ring.style.width = R.w + 'px'; ring.style.height = R.h + 'px' }
     ring.classList.toggle('show', !!R)
-    const h = st.kb ? this.hintFor() : this.v.online && this.v.mode === 'race' && this.board ? `<span>${K('Tab')}Change the setup</span><span>${K('B')}Board</span><span>${QE}World</span>` : `<span>${K('Tab')}Change the setup</span><span>${QE}World</span>`
+    // (Online, 'B Board' is on the LEADERBOARDS bar itself — its keycap — not a second time here.)
+    const h = st.kb ? this.hintFor() : `<span>${K('Tab')}Change the setup</span><span>${QE}World</span>`
     if (hin.innerHTML !== h) hin.innerHTML = h
     const f = st.focus
     hint.classList.toggle('down', !!R && (st.row === 'band' || (st.row === 'bot' && (f === 'format' || f === 'rival' || f === 'start'))))
@@ -1112,6 +1168,7 @@ export class TitleMenu {
     else if (!R) { /* (a sheet: the hint is hidden) */ }
     else if (st.row === 'band' && st.band === 'utils') { hx = R.x + R.w - hw; hy = BAND_H - 1 } // hangs from the band, under the utilities
     else if (st.row === 'band') { hx = R.x; hy = R.y + R.h - 1 } // hangs below the chosen world
+    else if (st.row === 'ship' && st.ship === 'boards') { hx = R.x; hy = R.y - 34 + 1 } // sits on top of the boards bar, its left end
     else if (st.row === 'ship') { hx = R.x + R.w - hw; hy = R.y - 34 + 1 } // sits on top of the ship bar
     else if (f === 'mode' || f === 'course') { hx = R.x; hy = R.y - 34 + 1 } // the scene above is free
     else { hx = f === 'start' ? R.x + R.w - hw : R.x; hy = R.y + R.h - 1 } // format, rival, start: below, inside the strip
@@ -1191,7 +1248,8 @@ export class TitleMenu {
     if (st.row === 'bot') st.lastBot = st.focus
     st.row = r
     if (r === 'band') st.band = 'world'
-    if (r === 'ship') st.ship = 'ship'
+    // (↑ from MODE or COURSE goes to the boards bar above them, from FORMAT, the GHOST and START to the ship bar.)
+    if (r === 'ship') st.ship = this.barOn() && (st.lastBot === 'mode' || st.lastBot === 'course') ? 'boards' : 'ship'
     if (r === 'bot') st.focus = this.order().includes(st.lastBot) ? st.lastBot : 'start'
     this.refresh()
   }
@@ -1200,7 +1258,8 @@ export class TitleMenu {
     if (s === 'course') { if (v.mode !== 'race' || v.party === 'guest') return; st.row = 'bot'; st.focus = 'course'; st.sel = Math.max(0, v.course) }
     if (s === 'paint') { st.row = 'ship'; st.ship = 'paint'; this.paint0 = { ...v.paint } }
     if (s === 'how') { if (!v.how) return; st.row = 'bot'; st.focus = 'course' }
-    if (s === 'board') { if (!this.board || !v.online || v.mode !== 'race' || v.party !== 'none') return; this.goWorld(); st.row = 'bot'; if (this.ghostMode()) st.focus = 'rival' }
+    // (Every mode: in HUNT and FREE ROAM it opens on the bar's course — onlineui.ts.)
+    if (s === 'board') { if (!this.board || !v.online || v.party !== 'none') return; this.goWorld(); if (st.row !== 'ship' || st.ship !== 'boards') { st.row = 'bot'; if (this.ghostMode()) st.focus = 'rival' } }
     // (Closing it goes back to the row it was opened from.)
     if (s === 'world') { if (v.party === 'guest') return; this.goWorld(); this.rowBefore = st.row; st.row = 'band'; st.band = 'world'; st.wsel = Math.max(0, v.worlds.findIndex((w) => w.id === v.world)) }
     st.sheet = s
@@ -1282,18 +1341,19 @@ export class TitleMenu {
     }
     if (st.sheet === 'board') {
       const r = this.board ? this.board.key(k, shift, e) : 'close'
-      if (r === 'close' || k === 'Escape' || (k === 'KeyB' && !r)) { pd(); this.closeSheet(); return true }
+      // (Esc is the board's to answer: with its course index open it clears the search, then closes the index.)
+      if (r === 'close' || (k === 'KeyB' && !r)) { pd(); this.closeSheet(); return true }
       if (r || DIRS.includes(k)) pd()
       // (The board is modal: nothing leaks to the game's own keys — H, the world's Q / E.)
       return true
     }
-    if (k === 'KeyB' && this.board && v.online && v.mode === 'race' && v.party === 'none' && !st.sheet) { this.openSheet('board'); return true }
+    if (k === 'KeyB' && this.board && v.online && v.party === 'none' && !st.sheet) { this.openSheet('board'); return true }
     if (k === 'KeyQ' || k === 'KeyE') { this.stepWorld(k === 'KeyQ' ? -1 : 1); return true }
     if (k === 'Tab') {
       pd()
       const d = shift ? -1 : 1
       if (st.row === 'bot') { const o = this.order(); st.focus = o[(o.indexOf(st.focus) + o.length + d) % o.length] }
-      else if (st.row === 'ship') st.ship = st.ship === 'ship' ? 'paint' : 'ship'
+      else if (st.row === 'ship') { const o = this.shipStops(); st.ship = o[(o.indexOf(st.ship) + o.length + d) % o.length] }
       else { this.goWorld(); st.band = st.band === 'world' ? 'utils' : 'world'; st.util = 0 }
       this.refresh(); return true
     }
@@ -1323,6 +1383,8 @@ export class TitleMenu {
     if (k === 'Enter') {
       pd()
       if (st.kb && st.row === 'band' && st.band === 'utils') { this.util(this.utils()[st.util]); return true }
+      // (The boards bar focused: Enter opens its board, as a click does.)
+      if (st.kb && st.row === 'ship' && st.ship === 'boards' && this.barOn()) { this.openSheet('board'); return true }
       // (A world stepped to and not yet gone to: Enter goes there — a race can't start in a world still to load.)
       if (this.wpend >= 0) { this.goWorld(); return true }
       // (Enter races from anywhere in the setup.)
@@ -1366,11 +1428,11 @@ export class TitleMenu {
     addEventListener('pointerdown', (e) => {
       this.setKb(false)
       const t = e.target as HTMLElement
-      if (this.st.sheet && !t.closest?.('#tk .k-sheet, #tk .k-bot, #tk .k-shipbar, #tk .k-railwrap, #tk .k-namehit, #tk .k-board, #tk .k-place')) this.closeSheet()
+      if (this.st.sheet && !t.closest?.('#tk .k-sheet, #tk .k-bot, #tk .k-shipbar, #tk .k-boardbar, #tk .k-railwrap, #tk .k-namehit, #tk .k-board, #tk .k-place')) this.closeSheet()
     })
     // (Hover parks the hidden focus, so a later key carries on from there.)
     el.querySelectorAll<HTMLElement>('.k-stop').forEach((s) => s.addEventListener('pointerenter', () => { if (this.st.kb || this.st.sheet || !s.dataset.stop) return; this.st.row = 'bot'; this.st.focus = s.dataset.stop as Stop }))
-    el.querySelectorAll<HTMLElement>('[data-sstop]').forEach((s) => s.addEventListener('pointerenter', () => { if (this.st.kb || this.st.sheet) return; if (this.st.row === 'bot') this.st.lastBot = this.st.focus; this.st.row = 'ship'; this.st.ship = s.dataset.sstop as 'ship' | 'paint' }))
+    el.querySelectorAll<HTMLElement>('[data-sstop]').forEach((s) => s.addEventListener('pointerenter', () => { if (this.st.kb || this.st.sheet) return; if (this.st.row === 'bot') this.st.lastBot = this.st.focus; this.st.row = 'ship'; this.st.ship = s.dataset.sstop as 'ship' | 'paint' | 'boards' }))
     // (Pointing at a world or a course boots it behind the menu — main.ts's own delay and rules: a click is then a
     //  cross-fade, not a load. A course pointed at in the list shows in the course slot.)
     let hov = ''

@@ -32,6 +32,14 @@ export interface FinishResult { runId: number; course: string; sub: Sub; timeMs:
 export interface HistoryRun { id: number; course: string; sub: Sub; ship: string; timeMs: number; created: number; ghost: boolean }
 export interface History { player: OnlinePlayer; runs: HistoryRun[]; pbs: { course: string; sub: Sub; timeMs: number; at: number; runId: number; ship: string }[] }
 export interface Achievement { id: string; at: number }
+/** GET /v1/places: every board of a format (with runners) — total and record — and one player's place on each of theirs
+ *  (rank null past what the server counts: `ahead` at least that many). places is null without a player. */
+export interface Places {
+  sub: Sub
+  player: string | null
+  boards: { course: string; total: number; record: { timeMs: number; player: string; name: string; tag: number; display: string } | null }[]
+  places: { course: string; timeMs: number; rank: number | null; ahead?: number }[] | null
+}
 /** What a replay carries besides its inputs (main.ts ReplayFile's fields). */
 export interface ReplayInfo { course: string; sub?: Sub; rivals?: string; assist?: number; engine?: string; countdown?: boolean; grid?: number; time?: number | null }
 /** A run's inputs to send: 3 numbers a step, flat (inputRec / a Float32Array) or as ReplayFile steps. */
@@ -298,6 +306,18 @@ export async function board(course: string, opts: { sub?: Sub; limit?: number; a
     if (around && opts.span) q.set('span', String(Math.max(1, Math.min(10, Math.round(opts.span)))))
     if (opts.since !== undefined) q.set('since', String(Math.max(0, Math.floor(opts.since))))
     return call<Board>('GET', `/v1/boards/${encodeURIComponent(course)}?${q}`)
+  })
+}
+/** Every board of a format at a glance (the course index): each course with runners — its total and record — and, with a
+ *  player (true = you), their place on each board they're on. A place far down a long board can come back null, with
+ *  `ahead` (at least that many ahead): the server counts only so far (server/README.md); the board itself says exactly. */
+export async function places(sub: Sub, player: boolean | string = true): Promise<Places | null> {
+  return safe(async () => {
+    if (!api) return null
+    const q = new URLSearchParams({ sub })
+    const id = player === true ? creds()?.id : player || undefined
+    if (id) q.set('player', id)
+    return call<Places>('GET', `/v1/places?${q}`)
   })
 }
 /** A run's ghost (kept for personal bests and each board's 50 fastest), decoded; null if offline or not kept. */

@@ -2,7 +2,7 @@
 // Adversarial test: hostile and edge-case input to every endpoint, and the board's bookkeeping under ties, bans,
 // deletions, concurrent finishes and the prune cron. Needs a dev server started with SHORT rate windows, a board memo
 // and the rows-read header (the suite reads the limits back from 429 messages and the TTL from Cache-Control):
-//   cd server && npx wrangler dev --local --port 8787 --var BOARD_CACHE_S:2 --var DEBUG_METRICS:1 \
+//   cd server && npx wrangler dev --local --port 8787 --var BOARD_CACHE_S:2 --var DEBUG_METRICS:1 --var PLACE_SCAN:8 \
 //     --var RATE_LIMITS:create=3/10,rename=3/10,finish=12/10,finishIp=1000/600,start=10/10,read=30/10
 //   node test/adversarial.mjs
 // Like smoke.mjs it wipes its database first: the local one, or with DBU_D1=preview the PREVIEW database behind
@@ -427,6 +427,51 @@ console.log('around-me: rank 1, last, no run, the top-20 edge, ties')
   check(p1.data.rank === 1 && p2.data.rank === 2 && tb.data.top.map((x) => x.player).join() === [A.id, B.id].join(), 'a time tie set later ranks second (finish rank and board agree)', `${p1.data.rank} ${p2.data.rank}`)
   const one = await req('GET', `/v1/boards/${course}?sub=${sub}&around=${B.id}`)
   check(one.data.me.rank === 2 && one.data.around.map((x) => x.rank).join() === '1,2', 'around the last of a 2-entry board → 1,2')
+}
+
+console.log('places (the course index): exact near either end, bounded reads, hostile params')
+{
+  // The seeded 25-runner duel board, ties included. With PLACE_SCAN 8 (this suite's config) a one-course player's place
+  // is counted 8 entries ahead, then 8 behind: exact for ranks 1-8 and 18-25, null (8+ ahead) in between.
+  await fresh()
+  const order = SEED.map((s) => s.id)
+  const at = async (i) => { const r = await req('GET', `/v1/places?sub=${BS}&player=${SEED[i].id}`); return { r, p: r.data.places?.find((x) => x.course === BC) } }
+  const mid = await at(12)
+  const scanned = mid.p?.rank === null
+  for (const i of [0, 3, 4, 6, 7, 10, 17, 18, 23, 24]) {
+    const { r, p } = await at(i)
+    noteRows('places (one course)', r)
+    const exact = !scanned || i < 8 || i >= 17
+    check(r.status === 200 && p && p.timeMs === SEED[i].t && (exact ? p.rank === i + 1 : p.rank === null && p.ahead === 8), `places: rank ${i + 1} of 25${exact ? '' : ' (past the count: null, 8+ ahead)'} → ${exact ? 'exact' : 'null'}`, JSON.stringify(p))
+  }
+  // (Right after another, so the format's records come from the memo: what's left is the player's own reads.)
+  const mid2 = await at(11)
+  noteRows('places (past the count, records memo)', mid2.r)
+  if (scanned) check(mid.p.ahead === 8 && (!TTL || mid2.r.rows <= 2 * 8 + 12), 'a place past the count reads about twice the scan plus a few rows', `rows ${mid.r.rows}, then ${mid2.r.rows}`)
+  else skip('places past the count', 'start the dev server with --var PLACE_SCAN:8')
+  const tieA = (await at(3)).p, tieB = (await at(4)).p
+  check(tieA.rank === 4 && tieB.rank === 5, 'an exact tie: ranks 4 and 5 in the board\'s own order (no shared rank)')
+  const rec = (await req('GET', `/v1/places?sub=${BS}`)).data.boards?.find((x) => x.course === BC)
+  check(rec?.total === 25 && rec.record?.player === order[0] && rec.record.timeMs === SEED[0].t, 'the record is the board\'s first (time, set first, id)', JSON.stringify(rec))
+  if (TTL) {
+    await fresh()
+    const m1 = await req('GET', `/v1/places?sub=${BS}&player=${SEED[2].id}`), m2 = await req('GET', `/v1/places?sub=${BS}&player=${SEED[2].id}`)
+    noteRows('places (memo miss)', m1); noteRows('places (memo hit)', m2)
+    if (PREVIEW && m2.rows !== 0) skip('places memo', `rows ${m1.rows} then ${m2.rows}: another isolate`)
+    else check(m1.rows > 0 && m2.rows === 0 && JSON.stringify(m1.data) === JSON.stringify(m2.data), 'a repeat within the TTL comes from the memo: 0 rows', `rows ${m1.rows} → ${m2.rows}`)
+  }
+  for (const bad of ['short', 'ABCDEFGHIJKL', '%27%20OR%201%3D1', 'a'.repeat(200), '..%2F..%2Fetc']) check((await req('GET', `/v1/places?sub=${BS}&player=${bad}`)).status === 400, `places player=${bad.slice(0, 16)} → 400`)
+  for (const bad of ['RACE', 'trial%3B', '', '%00']) check((await req('GET', `/v1/places?sub=${bad}`)).status === 400, `places sub=${JSON.stringify(bad)} → 400`)
+  const two = await req('GET', `/v1/places?sub=${BS}&player=${SEED[0].id}&player=${SEED[24].id}`)
+  check(two.status === 200 && two.data.player === SEED[0].id && two.data.places.length === 1, 'a repeated player param → the first only')
+  check((await req('DELETE', `/v1/places?sub=${BS}`)).status === 405 && (await req('GET', '/v1/places/extra')).status === 404, 'places: wrong method → 405, extra path → 404')
+  // A banned player has no places (their bests are off every board); unbanned, they're back.
+  const bp = SEED[10]
+  await req('POST', `/v1/players/${bp.id}/ban`, { admin: ADMIN })
+  const gone = await req('GET', `/v1/places?sub=${BS}&player=${bp.id}`), tot = gone.data.boards?.find((x) => x.course === BC)?.total
+  await req('POST', `/v1/players/${bp.id}/ban`, { admin: ADMIN, body: { banned: false } })
+  const back = (await req('GET', `/v1/places?sub=${BS}&player=${bp.id}`)).data.places?.find((x) => x.course === BC)
+  check(gone.data.places?.length === 0 && tot === 24 && back?.timeMs === bp.t, 'a banned player has no places and the total drops; unbanned, the place is back', `${gone.data.places?.length} ${tot} ${JSON.stringify(back)}`)
 }
 
 console.log('concurrent finishes for one player')

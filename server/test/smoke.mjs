@@ -282,6 +282,36 @@ console.log('boards: span, since (this week)')
   d1(`UPDATE runs SET created = created + ${10 * DAY} WHERE (player = '${B.id}' AND course = '${COURSE}' AND sub = '${SUB}') OR id = ${A.pbRun}`)
 }
 
+console.log('places: every board of a format at a glance, and one player\'s place on each')
+{
+  // C on a second board (oval, nobody else there) — C's places: oval #1 of 1, senbon #4 of 6.
+  const o = await finish(C, forge(C.id, 'oval', SUB, 90_000), floors.oval.floorMs + 4000)
+  check(o.status === 200 && o.data.rank === 1 && o.data.total === 1, 'a run on a second course', JSON.stringify(o.data))
+  const r = await req('GET', `/v1/places?sub=${SUB}&player=${C.id}`)
+  const sb = r.data.boards?.find((x) => x.course === COURSE), ob = r.data.boards?.find((x) => x.course === 'oval')
+  check(r.status === 200 && r.data.sub === SUB && r.data.player === C.id && sb?.total === 6 && ob?.total === 1, 'GET /v1/places → each board with runners and its total', JSON.stringify(r.data.boards))
+  check(sb?.record?.player === A.id && sb.record.timeMs === FLOOR + 150 && sb.record.display === 'RACER PRIME' && ob?.record?.player === C.id, "each board's record: the fastest, by name", JSON.stringify(sb?.record))
+  check(!r.data.boards.some((x) => x.course === 'skyway' || x.total === 0), 'boards nobody is on are left out')
+  const pl = r.data.places ?? []
+  check(pl.length === 2 && pl[0].course === 'oval' && pl[0].rank === 1 && pl[1].course === COURSE && pl[1].rank === 4 && pl[1].timeMs === 16000, "the player's place on each board they're on, with their time", JSON.stringify(pl))
+  const fRow = (await req('GET', `/v1/places?sub=${SUB}&player=${F.id}`)).data.places?.find((x) => x.course === COURSE)
+  check(fRow?.rank === 6, 'last on a board → #6', JSON.stringify(fRow))
+  const anon = await req('GET', `/v1/places?sub=${SUB}`)
+  check(anon.status === 200 && anon.data.places === null && anon.data.boards.length === r.data.boards.length, 'without a player → the boards only (places null)')
+  const none = await req('GET', `/v1/places?sub=duel&player=${C.id}`)
+  check(none.status === 200 && Array.isArray(none.data.places) && none.data.places.length === 0, 'a format they have no time in → no places')
+  const nobody = await req('GET', '/v1/places?sub=trial&player=aaaaaaaaaaaa')
+  check(nobody.status === 200 && nobody.data.places.length === 0, 'an unknown player → no places (no error)')
+  check((await req('GET', '/v1/places')).data.sub === 'race', 'default sub: race')
+  check((await req('GET', '/v1/places?sub=nope')).status === 400, 'unknown sub → 400')
+  check((await req('GET', '/v1/places?sub=race&player=../x')).status === 400, 'bad player id → 400')
+  check((await req('POST', '/v1/places?sub=race')).status === 405, 'POST → 405')
+  // A faster run moves the place at once (the finish forgets the format's index).
+  const up = await finish(C, forge(C.id, COURSE, SUB, 60_000), FLOOR + 480)
+  const r2 = await req('GET', `/v1/places?sub=${SUB}&player=${C.id}`)
+  check(up.data.rank === 2 && r2.data.places.find((x) => x.course === COURSE)?.rank === 2 && r2.data.places.find((x) => x.course === COURSE)?.timeMs === FLOOR + 480, 'after a faster run the place follows', JSON.stringify(r2.data.places))
+}
+
 console.log('ghosts')
 {
   // (A's first best, beaten since, is still among this course's 50 fastest replays: it stays.)
@@ -392,6 +422,9 @@ console.log('client module (src/online.ts) against the server')
   check(fr?.improved === true && fr.rank === 1 && fr.ghostKept === true, 'finishRun with a tape → result', JSON.stringify(fr))
   const bd = await online.board('canyon', { sub: 'trial', around: true })
   check(bd?.me?.player === id && bd.around?.length === 1 && bd.top[0].ghost, 'board(around: true)')
+  const pl = await online.places('trial')
+  check(pl?.player === id && pl.boards.some((x) => x.course === 'canyon' && x.total === 1 && x.record?.player === id) && pl.places?.length === 1 && pl.places[0].rank === 1, 'places(sub) → the boards, your place on each', JSON.stringify(pl?.places))
+  check((await online.places('trial', false))?.places === null, 'places(sub, false) → the boards only')
   const gh = await online.ghost(bd.top[0].runId)
   check(gh && gh.course === 'canyon' && gh.steps.length === 1600 && gh.sub === 'trial', 'ghost() → decoded replay')
   check((await online.history())?.runs.length === 1, 'history()')

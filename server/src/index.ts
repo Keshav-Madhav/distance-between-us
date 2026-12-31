@@ -24,6 +24,9 @@ interface Bindings {
   READ_RL?: RateLimit
   /** "1": responses carry X-DBU-Rows-Read (D1 rows read by the request) — for tests and measurements. */
   DEBUG_METRICS?: string
+  /** GET /v1/places: index entries one request may count to find a player's places (default PLACE_SCAN); tests set it low
+   *  to reach a place past the count. */
+  PLACE_SCAN?: string
 }
 
 // (A Map, not the JSON object: FLOORS['constructor'] or ['__proto__'] were truthy, so a run on course 'constructor'
@@ -57,6 +60,10 @@ const SPAN_MAX = 10
 const SINCE_MAX = 31 * 86_400_000
 /** In-isolate memos hold at most this many boards / around-views before starting over. */
 const MEMO_MAX = 500
+/** GET /v1/places: the index entries one request may count for a player's places (the runners ahead, then behind),
+ *  split evenly over the courses they're on, at most PLACE_EACH a course and side. */
+const PLACE_SCAN = 200
+const PLACE_EACH = 100
 /** Replays kept per course + format besides every personal best. */
 const GHOST_TOP = 50
 /** Runs under floor × this get flag 1 (worth a moderator's look). */
@@ -490,6 +497,11 @@ const boardMemo = new Map<string, Memo<{ total: number; top: Entry[] }>>()
 const aroundMemo = new Map<string, Memo<{ me: Entry | null; around: Entry[] | null }>>()
 /** `since` boards: every entry of the window's board (a week of one course + format is small). */
 const sinceMemo = new Map<string, Memo<Entry[]>>()
+/** GET /v1/places: every board's total and record per format (shared), and one player's places per format. */
+type Record1 = { timeMs: number; player: string; name: string; tag: number; display: string }
+const recordMemo = new Map<string, Memo<{ course: string; total: number; record: Record1 | null }[]>>()
+type Place = { course: string; timeMs: number; rank: number | null; ahead?: number }
+const placeMemo = new Map<string, Memo<Place[]>>()
 function memoGet<T>(map: Map<string, Memo<T>>, k: string, now: number): T | undefined {
   const e = map.get(k)
   if (e && e.exp > now) return e.v
@@ -502,8 +514,11 @@ function forgetBoard(course: string, sub: string): void {
   boardMemo.delete(k)
   for (const a of aroundMemo.keys()) if (a.startsWith(k + '|')) aroundMemo.delete(a)
   for (const a of sinceMemo.keys()) if (a.startsWith(k + '|')) sinceMemo.delete(a)
+  // (The format's index: the board's record may have moved, and so may the places of everyone on it.)
+  recordMemo.delete(sub)
+  for (const a of placeMemo.keys()) if (a.endsWith('|' + sub)) placeMemo.delete(a)
 }
-function forgetAll(): void { boardMemo.clear(); aroundMemo.clear(); sinceMemo.clear() }
+function forgetAll(): void { boardMemo.clear(); aroundMemo.clear(); sinceMemo.clear(); recordMemo.clear(); placeMemo.clear() }
 
 async function board(url: URL, course: string, env: Bindings, m: Metrics): Promise<Response> {
   if (!isCourse(course)) throw fail(404, 'course_unknown', 'unknown course')
@@ -599,6 +614,64 @@ async function cachedBoard(req: Request, url: URL, course: string, env: Bindings
   const res = await board(url, course, env, m)
   if (res.status === 200 && req.method === 'GET') ctx.waitUntil(caches.default.put(key, res.clone()))
   return res
+}
+
+/** Every board of a format at a glance (the game's course index): each course with runners — its total and its record —
+ *  and, with `player`, that player's place on each board they're on. Rows read: the records ~3 per board plus the boards
+ *  table (memoised per format and shared by everyone: 0 on a repeat); the player's bests (an index entry each, every
+ *  format); then per course they're on, the runners ahead of them counted through pbs_rank — at most PLACE_SCAN split
+ *  over their courses (≤ PLACE_EACH each) — and where that runs out, the runners behind, as many: a place is exact
+ *  within that many of either end of its board, else null with `ahead` (at least that many ahead). So a request reads
+ *  at most ~2 × PLACE_SCAN + its bests + the records, however many courses or runners. */
+async function places(url: URL, env: Bindings, m: Metrics): Promise<Response> {
+  const sub = url.searchParams.get('sub') ?? 'race'
+  if (!SUBS.has(sub)) throw fail(400, 'sub_unknown', 'sub must be race, trial or duel')
+  const player = url.searchParams.get('player')
+  if (player !== null && !ID_RE.test(player)) throw fail(400, 'bad_request', 'player must be a player id')
+  const db = env.DB, ttl = boardTtl(env), now = Date.now()
+  let boards = ttl ? memoGet(recordMemo, sub, now) : undefined
+  if (!boards) {
+    // (The record is the board's first in pbs_rank order — time, who set it first, the player id: one index entry.)
+    const res = await db.prepare(`SELECT b.course, b.total, p.time_ms, p.player, pl.name, pl.tag FROM boards b
+      LEFT JOIN pbs p ON p.course = b.course AND p.sub = b.sub AND p.player = (SELECT q.player FROM pbs q WHERE q.course = b.course AND q.sub = b.sub ORDER BY q.time_ms, q.at, q.player LIMIT 1)
+      LEFT JOIN players pl ON pl.id = p.player WHERE b.sub = ?1 AND b.total > 0 ORDER BY b.course`).bind(sub).all<{ course: string; total: number; time_ms: number | null; player: string | null; name: string | null; tag: number | null }>()
+    track(m, res)
+    boards = res.results.filter((r) => isCourse(r.course)).map((r) => ({
+      course: r.course, total: r.total,
+      record: r.player && r.time_ms !== null && r.name !== null ? { timeMs: r.time_ms, player: r.player, name: r.name, tag: r.tag ?? 0, display: display(r.name, r.tag ?? 0) } : null,
+    }))
+    if (ttl) memoPut(recordMemo, sub, boards, now + ttl * 1000)
+  }
+  let mine: Place[] | null = null
+  if (player) {
+    const pk = `${player}|${sub}`
+    mine = ttl ? memoGet(placeMemo, pk, now) ?? null : null
+    if (!mine) {
+      const pbs = await db.prepare('SELECT course, time_ms, at FROM pbs WHERE player = ?1 AND sub = ?2 ORDER BY course').bind(player, sub).all<{ course: string; time_ms: number; at: number }>()
+      track(m, pbs)
+      const rows = pbs.results.filter((r) => isCourse(r.course))
+      const scan = Math.max(1, Math.floor(Number(env.PLACE_SCAN ?? PLACE_SCAN)) || PLACE_SCAN)
+      const each = Math.max(1, Math.min(PLACE_EACH, Math.floor(scan / Math.max(1, rows.length))))
+      // (The board's total read beside each count, in the same batch: rank from the foot is total − those behind.)
+      const count = (dir: '<' | '>', list: typeof rows) => list.length ? db.batch(list.map((r) => db.prepare(`SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM pbs WHERE course = ?1 AND sub = ?2 AND (time_ms, at, player) ${dir} (?3, ?4, ?5) LIMIT ?6)) AS n,
+        ${dir === '>' ? '(SELECT total FROM boards WHERE course = ?1 AND sub = ?2)' : '0'} AS total`).bind(r.course, sub, r.time_ms, r.at, player, each))) : Promise.resolve([] as D1Result[])
+      const ahead = await count('<', rows)
+      track(m, ahead)
+      const n = ahead.map((r) => (r.results[0] as { n: number }).n)
+      // (Past the count ahead: from the other end — a newcomer's place near the foot of a long board is as exact.)
+      const far = rows.filter((_, i) => n[i] >= each)
+      const behind = await count('>', far)
+      track(m, behind)
+      const nb = new Map(far.map((r, i) => [r.course, behind[i].results[0] as { n: number; total: number | null }]))
+      mine = rows.map((r, i) => {
+        if (n[i] < each) return { course: r.course, timeMs: r.time_ms, rank: n[i] + 1 }
+        const b = nb.get(r.course)!
+        return b.n < each && b.total !== null ? { course: r.course, timeMs: r.time_ms, rank: b.total - b.n } : { course: r.course, timeMs: r.time_ms, rank: null, ahead: each }
+      })
+      if (ttl) memoPut(placeMemo, pk, mine, now + ttl * 1000)
+    }
+  }
+  return json({ sub, player, boards, places: mine }, 200, ttl ? `public, max-age=${ttl}` : 'no-store')
 }
 
 async function ghost(id: string, env: Bindings, m: Metrics): Promise<Response> {
@@ -738,6 +811,9 @@ async function route(req: Request, env: Bindings, ctx: ExecutionContext, mt: Met
       break
     case 'ghosts':
       if (p.length === 3) { if (m === 'GET') return ghost(p[2], env, mt); throw nope() }
+      break
+    case 'places':
+      if (p.length === 2) { if (m === 'GET') return places(url, env, mt); throw nope() }
       break
     case 'admin':
       if (p[2] === 'runs' && p.length === 3) { if (m === 'GET') { await requireAdmin(req, env); return adminRuns(url, env) } throw nope() }

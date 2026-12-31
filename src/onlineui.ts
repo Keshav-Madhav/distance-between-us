@@ -2,10 +2,15 @@
 // the build points at the boards' server (VITE_DBU_API, src/online.ts) — without it main.ts never makes one, and the game
 // looks and plays exactly as offline.
 //   menu     — TIME TRIAL's rival slot is the GHOST you race: a runner off the board, ← → one at a time (titlemenu.ts
-//              MenuOnline); YOUR PLACE under it (every format) opens the board; B opens it too.
+//              MenuOnline); YOUR PLACE under it (every format) opens the board; B opens it too. The LEADERBOARDS bar
+//              (bottom-left, the ship bar's mirror, every mode): the board B opens — in HUNT / FREE ROAM the course raced
+//              last — its format and record, your place; offline the board kept, 'as of' when.
 //   board    — the big view, drawn inside the menu (#tk): the chosen ghost through a frame onto the live world (main.ts
-//              flies its twin there) and its card; the course header (‹ › / Q E flip courses, the record, your place, the
-//              format); TOP / NEAR YOU / YOURS; all time / this week (W). Esc or B back.
+//              flies its twin there; another world's course: its picture and track map instead) and its card; the course
+//              header (‹ › / Q E flip courses through every world, the record, your place, the format); TOP / NEAR YOU /
+//              YOURS; all time / this week (W). The course's name (or S, /) opens the index of every course of every world
+//              with its record and your place (GET /v1/places), typed to filter, picked to browse — no world loads until
+//              you race there. Esc or B back.
 //   race     — the ghost is the run's own replay, downloaded and run through the sim before GO (main.ts bakeGhost), drawn
 //              by the game's ghost; a big split vs it at each gate under the TIME readout, an edge arrow when it's off-screen.
 //   results  — after a ghost: GHOST BEATEN (or GHOST WINS), one line, the ladder slice round your place, RACE <the next
@@ -23,13 +28,18 @@ export type Sub = O.Sub
 export interface GhostInfo { runId: number; name: string; rank: number; timeMs: number; course: string; sub: Sub; ship: string; player: string }
 /** A baked ghost (main.ts bakeGhost): its recording for the game's ghost, the race clock at each gate, its finish. */
 export interface Baked { pose: Float32Array; gates: number[]; time: number }
-export interface HostCourse { i: number; id: string; name: string; km: string; world: string }
+/** A course: its index in COURSES, id, name, length, its world's name (title case) and id (a picture: ./worlds/<wid>.jpg). */
+export interface HostCourse { i: number; id: string; name: string; km: string; world: string; wid: string }
 /** What main.ts lends the online layer: the game's own state and actions. */
 export interface OnlineHost {
-  /** The course this world runs; the menu's picked course; the courses of the picked world (the board's course flip). */
+  /** The course this world runs; the menu's picked course; the courses of the picked world; every race course of every
+   *  world, world by world (the board's course flip and its index). */
   here(): HostCourse
   picked(): HostCourse
   courses(): HostCourse[]
+  allCourses(): HostCourse[]
+  /** Course i's world is the one drawn behind the menu (the board's preview can fly its ghost there; else its map). */
+  liveWorld(i: number): boolean
   /** The menu's format and mode. */
   sub(): Sub
   menuMode(): 'race' | 'hunt' | 'free'
@@ -65,8 +75,8 @@ export interface OnlineHost {
   replay(): void
 }
 
-const K_BCACHE = 'dbu-online-bc', K_PICKS = 'dbu-online-picks', K_ACH = 'dbu-online-ach', K_ACHSENT = 'dbu-online-ach-sent', K_TOAST = 'dbu-online-toast', K_STATS = 'dbu-online-stats', K_NAMED = 'dbu-online-named', K_GCACHE = 'dbu-online-gc-'
-const BOARD_TTL = 20_000, HIST_TTL = 30_000, WEEK = 7 * 86_400_000
+const K_LAST = 'dbu-online-last', K_PLACES = 'dbu-online-places', K_BCACHE = 'dbu-online-bc', K_PICKS = 'dbu-online-picks', K_ACH = 'dbu-online-ach', K_ACHSENT = 'dbu-online-ach-sent', K_TOAST = 'dbu-online-toast', K_STATS = 'dbu-online-stats', K_NAMED = 'dbu-online-named', K_GCACHE = 'dbu-online-gc-'
+const BOARD_TTL = 20_000, HIST_TTL = 30_000, PLACES_TTL = 30_000, WEEK = 7 * 86_400_000
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v === null ? d : (JSON.parse(v) as T) } catch { return d } },
   set(k: string, v: unknown): void { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* full or blocked */ } },
@@ -198,9 +208,10 @@ const CSS = /* css */ `
 #tk .bhd .ttl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 #tk .bhd .ttl b { font-size: 24px; font-weight: 600; letter-spacing: .04em; line-height: 1; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 #tk .bhd .ttl span { font-size: 14px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* (A fixed width: sized to each title, the ‹ › arrows jumped sideways as you flipped courses — the next click missed them.) */
-#tk .bhd .ttl { width: 236px; }
-#tk.narrow .bhd .ttl { width: 180px; }
+/* (A fixed width: sized to each title, the ‹ › arrows jumped sideways as you flipped courses — the next click missed them.
+    Its text 236 / 180 wide inside the 8 px each side of the index button's frame.) */
+#tk .bhd .ttl { width: 252px; }
+#tk.narrow .bhd .ttl { width: 196px; }
 #tk .bhd .ttl .wn { font-style: normal; }
 /* (1280 × 720: the header ran out of room — the course's line slid under the ‹ › arrows and the title cut to THE SPRI…;
     tighter there, and the world's name, on the band above anyway, left out of the line.) */
@@ -305,6 +316,94 @@ const CSS = /* css */ `
 #tk .ach.lock { color: rgba(244,239,232,.3); } #tk .ach.lock::before { background: rgba(244,239,232,.18); }
 #tk .ach.new::after { content: ""; position: absolute; right: -2px; top: -2px; width: 6px; height: 6px; background: var(--go); }
 
+/* ═════ browsing: the header's course is a button — the index of every course of every world drops from it ═════ */
+#tk .bhd .ttl { position: relative; padding: 0 8px; margin-left: -8px; height: 62px; justify-content: center; cursor: pointer; transition: box-shadow .15s; }
+#tk .bhd .ttl:hover, #tk .ob-panel.picking .bhd .ttl { box-shadow: inset 0 0 0 1px rgba(244,239,232,.22); }
+#tk .bhd .ttl b { display: flex; align-items: center; gap: 9px; }
+#tk .bhd .ttl b em { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#tk .bhd .ttl b svg { width: 12px; height: 7px; flex: none; stroke: rgba(244,239,232,.7); fill: none; stroke-width: 1.8; stroke-linecap: square; margin-top: 2px; transition: transform .25s var(--ease); }
+#tk .bhd .ttl:hover b svg { stroke: var(--text); }
+#tk .ob-panel.picking .bhd .ttl b svg { transform: rotate(180deg); stroke: var(--text); }
+/* (The world's name in the line whenever the course isn't the menu's world — at 1280 too, its km given up for it.) */
+#tk.narrow .bhd .ttl.ow .wn { display: inline; } #tk.narrow .bhd .ttl.ow .km { display: none; }
+/* (A 16-letter record holder pushed the format switch's DUEL out of the panel at 1280: the holder gives way, ellipsed.) */
+#tk .bhd .cells2 b small { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; } #tk.narrow .bhd .cells2 b small { max-width: 104px; }
+#tk .bhd .cells2 { flex: 0 1 auto; min-width: 0; } #tk .bhd .cells2 > span:first-child { flex: 0 1 auto; min-width: 0; } #tk .bhd .cells2 > span:first-child b { min-width: 0; }
+#tk .bhd .cells2 b em { flex: none; } #tk .bhd .cells2 b small { flex: 0 1 auto; min-width: 28px; }
+#tk .ob-pick { position: absolute; left: 0; right: 0; top: 92px; bottom: 0; z-index: 3; display: none; flex-direction: column; background: var(--panel); }
+#tk .ob-panel.picking .ob-pick { display: flex; }
+/* (Under the index the board's tabs, list and keys are hidden, not just covered: nothing there to hover, tab to or read.) */
+#tk .ob-panel.picking .btabrow, #tk .ob-panel.picking .bbody, #tk .ob-panel.picking > .in > .k-foot { visibility: hidden; }
+#tk .pk-sch { display: flex; align-items: center; gap: 18px; height: 60px; padding: 0 24px; flex: none; }
+#tk .pk-fld { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; height: 38px; padding: 0 12px; background: rgba(244,239,232,.035); box-shadow: inset 0 0 0 1px rgba(244,239,232,.3); }
+#tk .pk-fld > svg { width: 15px; height: 15px; flex: none; stroke: var(--muted); fill: none; stroke-width: 1.6; stroke-linecap: square; }
+#tk .pk-q { display: flex; align-items: center; min-width: 0; height: 38px; font-size: 17px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text); white-space: pre; overflow: hidden; }
+#tk .pk-q .ph { font-size: 15px; font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--faint); white-space: nowrap; }
+#tk .pk-q .car { display: block; width: 2px; height: 20px; margin: 0 1px; flex: none; background: var(--go); animation: pkblink 1.06s steps(1) infinite; }
+@keyframes pkblink { 50% { opacity: 0; } }
+#tk .pk-n { flex: none; min-width: 176px; text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; }
+#tk .pk-n b { font-weight: 600; color: var(--soft); }
+#tk .pk-n.off { color: #e9a14a; }
+#tk .pk-w { display: flex; align-items: flex-end; height: 38px; padding: 0 24px; flex: none; --trk: 0px; box-shadow: inset 0 -1px 0 var(--hair); }
+#tk .pk-w::after { display: none; }
+#tk .pk-w .k-opt { --pl: 0px; --pr: 0px; height: 38px; display: flex; align-items: center; margin-right: 26px; font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: rgba(244,239,232,.55); white-space: nowrap; transition: color .15s, opacity .15s; }
+#tk.narrow .pk-w .k-opt { margin-right: 20px; }
+#tk .pk-w .k-opt:hover, #tk .pk-w .k-opt.on { color: var(--text); }
+#tk .pk-w .k-opt.none { opacity: .32; pointer-events: none; }
+#tk .pk-cols, #tk .pk-row { display: grid; grid-template-columns: minmax(0, 1fr) 112px 186px 156px 112px; align-items: center; padding: 0 32px; column-gap: 0; }
+#tk.narrow .pk-cols, #tk.narrow .pk-row { grid-template-columns: minmax(0, 1fr) 104px 164px 142px 104px; padding: 0 24px; }
+#tk .pk-cols { height: 32px; flex: none; font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid rgba(244,239,232,.08); }
+#tk .pk-cols span:nth-child(2), #tk .pk-cols span:nth-child(5) { text-align: right; }
+#tk .pk-cols span:nth-child(3) { padding-left: 16px; }
+#tk .pk-cols span:nth-child(4) { padding-left: 8px; }
+#tk .pk-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#tk .pk-list::-webkit-scrollbar { display: none; }
+#tk .pk-grp { display: flex; align-items: center; gap: 11px; height: 32px; padding: 0 32px; background: rgba(244,239,232,.03); border-bottom: 1px solid rgba(244,239,232,.07); font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--soft); white-space: nowrap; }
+#tk.narrow .pk-grp { padding: 0 24px; }
+#tk .pk-grp .th { width: 42px; height: 16px; flex: none; background-size: cover; background-position: 50% 60%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+#tk .pk-grp span { font-weight: 500; letter-spacing: .04em; text-transform: none; font-size: 13px; color: var(--faint); }
+#tk .pk-row { position: relative; width: 100%; height: 36px; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); border-bottom: 1px solid rgba(244,239,232,.06); }
+#tk.narrow .pk-row { height: 34px; }
+#tk .pk-row:hover { background: rgba(244,239,232,.03); }
+#tk .pk-row.on { color: var(--text); background: rgba(244,239,232,.07); box-shadow: inset 0 1px 0 var(--hair), inset 0 -1px 0 var(--hair); }
+#tk .pk-row.on::before { content: ""; position: absolute; left: 0; top: 8px; width: 2px; height: 20px; background: var(--go); }
+#tk .pk-row .nm { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
+#tk .pk-row .nm b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+#tk .pk-row .rt { text-align: right; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--soft); white-space: nowrap; }
+#tk .pk-row .rh { padding-left: 16px; font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tk .pk-row .pl { display: flex; align-items: baseline; gap: 6px; padding-left: 8px; white-space: nowrap; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text); }
+#tk .pk-row .pl small { font-size: 13px; font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--muted); }
+#tk .pk-row .pl.no { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--faint); }
+#tk .pk-row .bt { text-align: right; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--soft); white-space: nowrap; }
+#tk .pk-row .wait { color: var(--faint); letter-spacing: .1em; }
+#tk .pk-row.empty { color: var(--muted); } #tk .pk-row.empty.on { color: var(--text); }
+#tk .pk-row .dash { color: var(--faint); font-weight: 500; }
+#tk .pk-row .rh .ob-flag { margin-left: 8px; vertical-align: 1px; }
+#tk .pk-row.on .rt, #tk .pk-row.on .bt { color: var(--text); }
+#tk .pk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; min-height: 180px; padding-bottom: 24px; text-align: center; }
+#tk .pk-empty b { font-size: 18px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text); }
+#tk .pk-empty span { font-size: 14px; color: var(--muted); }
+#tk .pk-sb { position: absolute; right: 4px; top: 0; width: 2px; background: rgba(244,239,232,.3); pointer-events: none; display: none; }
+#tk .ob-pick .k-foot { flex: none; gap: 22px; padding: 0 24px; height: 46px; }
+#tk .ob-pick .k-foot .rt { margin-left: auto; }
+#tk .ob-pick .k-foot > span { display: flex; align-items: center; gap: 8px; } #tk .ob-pick .k-foot .ks { display: flex; gap: 3px; }
+#tk .ob-pick .k-foot .ty { color: var(--muted); }
+/* while the index is open the left column previews the highlighted course (not a runner of the board behind it) */
+#tk .pk-cn { margin-top: 12px; font-size: 26px; font-weight: 600; letter-spacing: .04em; line-height: 1.05; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tk .pk-cn + .gc-rows { margin-top: 14px; }
+#tk .gc-row .v small.h { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-left: 4px; overflow: hidden; text-overflow: ellipsis; }
+#tk .gc-note .k-key { margin-right: 8px; }
+/* another world's course: its picture and track map in the preview's frame (the world behind the menu isn't it) */
+#tk .ob-frame .ow { position: absolute; inset: 0; z-index: 1; display: none; background: #0d0c15; }
+#tk .ob-frame.other .ow { display: block; }
+#tk .ob-frame.other .cap, #tk .ob-frame.other .nog { display: none; }
+#tk .ob-frame .ow .pic { position: absolute; inset: 0; background-size: cover; background-position: 50% 58%; filter: saturate(.8) brightness(.5); }
+#tk .ob-frame .ow .grid { position: absolute; inset: 0; background-image: linear-gradient(rgba(244,239,232,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(244,239,232,.06) 1px,transparent 1px); background-size: 24px 24px; background-position: -1px -1px; }
+#tk .ob-frame .ow svg { position: absolute; left: 9%; top: 24%; width: 82%; height: 52%; overflow: visible; filter: drop-shadow(0 1px 6px rgba(0,0,0,.7)); }
+#tk .ob-frame .ow .ocap { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 8px; background: rgba(8,7,14,.72); font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--soft); white-space: nowrap; }
+#tk .ob-frame .ow .ocap b { font-weight: 700; color: var(--text); }
+#tk .ob-frame .ow .onote { position: absolute; left: 12px; right: 12px; bottom: 14px; font-size: 13px; color: var(--soft); text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+
 /* the preview ghost's tag on the menu (it flies ahead of your craft while GHOST is focused) */
 #tk .ob-ptag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: none; display: none; }
 #tk .ob-ptag .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: rgba(8,7,14,.78); box-shadow: inset 0 0 0 1px rgba(143,216,255,.28); font-size: 14px; font-weight: 700; letter-spacing: .14em; color: var(--gh); text-transform: uppercase; }
@@ -404,7 +503,12 @@ export class OnlineUI implements MenuBoard {
   /** The board's own state: course (COURSES index), format, tab, this week, the focused entry (player id or 'me'). */
   private bd = { i: -1, sub: 'trial' as Sub, tab: 'top' as Tab, week: false, foc: '' as string, kb: false }
   private root: HTMLElement
-  private els: { dim: HTMLElement; frame: HTMLElement; tag: HTMLElement; card: HTMLElement; panel: HTMLElement; hd: HTMLElement; tabs: HTMLElement; filt: HTMLElement; body: HTMLElement; foot: HTMLElement; ptag: HTMLElement; toast: HTMLElement }
+  private els: { dim: HTMLElement; frame: HTMLElement; tag: HTMLElement; card: HTMLElement; panel: HTMLElement; hd: HTMLElement; tabs: HTMLElement; filt: HTMLElement; body: HTMLElement; foot: HTMLElement; ptag: HTMLElement; toast: HTMLElement
+    pkSch: HTMLElement; pkW: HTMLElement; pkList: HTMLElement; pkSb: HTMLElement; pkFoot: HTMLElement }
+  /** The course index (the board header's course, dropped open): open, the query typed, the row selected (in the filtered list). */
+  private pk = { open: false, q: '', sel: 0 }
+  /** The index's data per format (GET /v1/places: every board's runners and record, your place on each), kept for offline. */
+  private plc = new Map<Sub, { t: number; p: O.Places | null; busy: boolean; err?: boolean; at?: number }>()
   private split: HTMLElement
   private edge: HTMLElement
   /** This race: the game's run id, its ticket (or why there is none), the ghost raced, the finish's outcome. */
@@ -432,15 +536,18 @@ export class OnlineUI implements MenuBoard {
     this.root = menu.el
     const add = (cls: string, html = '', tag = 'div') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; this.root.appendChild(e); return e }
     const dim = add('ob-dim')
-    const frame = add('ob-frame', '<div class="shade"></div><span class="cap"><i></i>Ghost preview</span><span class="nog"></span>')
+    const frame = add('ob-frame', '<div class="shade"></div><span class="cap"><i></i>Ghost preview</span><span class="nog"></span><div class="ow"><i class="pic"></i><i class="grid"></i><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid meet"></svg><span class="ocap"></span><span class="onote"></span></div>')
     const tag = add('ob-tag', '<span class="chip"></span><i></i>')
     const card = add('ob-card k-board k-ui', '<div class="in"></div>', 'section')
     const panel = add('ob-panel k-board k-ui', `<div class="in"><header class="bhd"></header><div class="btabrow"><div class="btabs k-scale" role="tablist">
       <button class="k-opt" data-tab="top" role="tab">Top</button><button class="k-opt" data-tab="near" role="tab">Near you</button><button class="k-opt" data-tab="yours" role="tab">Yours</button></div>
-      <div class="bfilt k-scale"><button class="k-opt" data-week="0">All time</button><button class="k-opt" data-week="1">This week</button></div></div><div class="bbody"></div><div class="k-foot"></div></div>`, 'section')
+      <div class="bfilt k-scale"><button class="k-opt" data-week="0">All time</button><button class="k-opt" data-week="1">This week</button></div></div><div class="bbody"></div><div class="k-foot"></div>
+      <div class="ob-pick" role="dialog" aria-label="All courses"><div class="pk-sch"></div><div class="pk-w k-scale"></div><div class="pk-cols"><span>Course</span><span>Record</span><span></span><span>Your place</span><span>Your best</span></div><div class="pk-list" role="listbox"></div><i class="pk-sb"></i><div class="k-foot"></div></div></div>`, 'section')
     const ptag = add('ob-ptag', '<span class="chip"></span><i></i>')
     const toast = add('ob-toast')
-    this.els = { dim, frame, tag, card, panel, hd: panel.querySelector('.bhd')!, tabs: panel.querySelector('.btabs')!, filt: panel.querySelector('.bfilt')!, body: panel.querySelector('.bbody')!, foot: panel.querySelector('.k-foot')!, ptag, toast }
+    const pick = panel.querySelector<HTMLElement>('.ob-pick')!
+    this.els = { dim, frame, tag, card, panel, hd: panel.querySelector('.bhd')!, tabs: panel.querySelector('.btabs')!, filt: panel.querySelector('.bfilt')!, body: panel.querySelector('.bbody')!, foot: panel.querySelector('.k-foot')!, ptag, toast,
+      pkSch: pick.querySelector('.pk-sch')!, pkW: pick.querySelector('.pk-w')!, pkList: pick.querySelector('.pk-list')!, pkSb: pick.querySelector('.pk-sb')!, pkFoot: pick.querySelector('.k-foot')! }
     this.wire()
     // the race: under the TIME readout, and the edge arrow (in the HUD layer)
     const hud = document.getElementById('hud') ?? document.body
@@ -604,7 +711,7 @@ export class OnlineUI implements MenuBoard {
     if (!e?.b || e.err) {
       // (offline: the better of this device's and the board kept — each said where it's from)
       const k = this.mine(e?.b ?? null)
-      return lb !== null && (!k || lb * 1000 <= k.timeMs) ? { t: lb, note: 'this device' } : k ? { t: k.timeMs / 1000, note: 'board as kept' } : { t: null, note: '' }
+      return lb !== null && (!k || lb * 1000 <= k.timeMs) ? { t: lb, note: 'this device' } : k ? { t: k.timeMs / 1000, note: 'kept board' } : { t: null, note: '' }
     }
     const m = this.mine(e.b), ob = m ? m.timeMs / 1000 : null, pq = O.pendingTimes(course, sub), pb = pq.length ? Math.min(...pq) / 1000 : null
     return pb !== null && (ob === null || pb < ob) ? { t: pb, note: 'posting' } : { t: ob, note: '' }
@@ -616,38 +723,65 @@ export class OnlineUI implements MenuBoard {
   private cachedNext(course: string): GhostInfo | null { return store.get<{ g: GhostInfo } | null>(K_GCACHE + course, null)?.g ?? null }
 
   // ───────────────────────── the menu ─────────────────────────
-  /** What the bottom bar shows (titlemenu.ts MenuOnline): your place, and in TIME TRIAL the ghost. */
-  menuView(): MenuOnline | null {
-    // (Lost finishes go up from the menu too: at most every 15 s.)
-    if (Date.now() - this.flushAt > 15_000) this.flush()
-    if (this.host.menuMode() !== 'race') return { ghost: null, place: null }
-    const c = this.host.picked(), sub = this.host.sub()
-    const b = this.boardOf(c.id, sub), mine = this.mine(b)
-    setDup(this.entries(b))
-    // (Offline, the place is the board kept from before — moved up past the times your best here beats — said so beside it;
-    //  every gap on the screen is from the best the menu shows: online the board's, offline the one it names.)
-    const off = this.failed(c.id, sub), mb = this.menuBest(c.id, sub)
+  /** Your place on a course + format's board as the menu shows it — YOUR PLACE and the LEADERBOARDS bar, one number: the
+   *  board's; offline, the board kept from before, moved up past the times your best here beats (said so beside it) — and
+   *  the best every gap on the screen is from (online the board's, offline the one the menu names). */
+  private placeRef(course: string, sub: Sub): { b: O.Board | null; mine: O.BoardEntry | null; off: boolean; mb: { t: number | null; note: string }; ref: number | null; place: { rank: number; total: number; offline?: boolean } | null } {
+    const b = this.boardOf(course, sub), mine = this.mine(b)
+    const off = this.failed(course, sub), mb = this.menuBest(course, sub)
     const ref = mine && (!off || mb.t === null || mb.t * 1000 >= mine.timeMs) ? mine.timeMs : off && mb.t !== null ? mb.t * 1000 : null
     const rank = mine && ref !== null && ref < mine.timeMs ? mine.rank - this.entries(b).filter((x) => x.player !== mine.player && x.timeMs > ref && x.timeMs <= mine.timeMs).length : mine?.rank
     const place = mine && b && rank ? { rank, total: b.total, ...(off ? { offline: true } : {}) } : null
+    return { b, mine, off, mb, ref, place }
+  }
+  /** The LEADERBOARDS bar's course: in RACE the menu's; in HUNT and FREE ROAM the one raced last (else the menu's world's). */
+  private barCourse(): HostCourse {
+    const all = this.host.allCourses(), p = this.host.picked()
+    if (this.host.menuMode() === 'race' && all.some((c) => c.i === p.i)) return p
+    const last = store.get<string | null>(K_LAST, null)
+    return all.find((c) => c.id === last) ?? all.find((c) => c.i === p.i) ?? all.find((c) => c.wid === p.wid) ?? all[0] ?? p
+  }
+  /** The LEADERBOARDS bar (bottom-left, every mode): the board B opens — its course; its format and record (or why there's
+   *  none: loading, nobody yet, offline 'as of' the board kept, or quietly 'Boards offline'); your place there. */
+  private barView(): NonNullable<MenuOnline['bar']> {
+    const c = this.barCourse(), sub = this.host.sub(), { b, off, place } = this.placeRef(c.id, sub)
+    const stale = this.staleAt(c.id, sub), rec = b?.top[0]
+    // (HUNT and FREE ROAM: not the menu's course — which one, and where: 'SULPHUR SPRINGS' over RED MESA's menu said neither.)
+    const away = this.host.menuMode() !== 'race', last = away && store.get<string | null>(K_LAST, null) === c.id
+    const what = away ? `${last ? 'Last raced · ' : ''}${esc(c.world)} · ${SUB_NAME[sub]}` : SUB_NAME[sub]
+    const line = stale ? `Offline · as of ${hhmm(stale)}` : off ? 'Boards offline' : !b ? `${what} · loading` : away ? what : rec ? `${what} · WR ${tn(this.host.fmt(rec.timeMs / 1000))}` : `${what} · no times yet`
+    // (Ranks in plain figures, as YOUR PLACE: in the fixed digit cells #11 read '# 1 1'. Offline with nothing kept: a dash,
+    //  the column kept.)
+    const chip = place ? `#${place.rank}<small>of ${place.total}</small>` : b && !off ? 'No time' : off ? '—' : ''
+    return { name: c.name, line, chip, off: !!stale }
+  }
+  /** What the bottom bar shows (titlemenu.ts MenuOnline): your place, in TIME TRIAL the ghost, and the LEADERBOARDS bar. */
+  menuView(): MenuOnline | null {
+    // (Lost finishes go up from the menu too: at most every 15 s.)
+    if (Date.now() - this.flushAt > 15_000) this.flush()
+    const bar = this.barView()
+    if (this.host.menuMode() !== 'race') return { ghost: null, place: null, bar }
+    const c = this.host.picked(), sub = this.host.sub()
+    const { b, mine, mb, ref, place } = this.placeRef(c.id, sub)
+    setDup(this.entries(b))
     this.showToast()
-    if (sub !== 'trial') return { ghost: null, place }
+    if (sub !== 'trial') return { ghost: null, place, bar }
     const g = this.chosen(c.id)
     if (!g) {
       // (Not 'Race to post a time' while the board is still on its way — a world just switched to read 'No ghost' with
       //  ghosts on its board — nor when it can't be reached, nor when it has times but kept no ghost.)
-      if (!b) return { ghost: this.failed(c.id, sub) ? { name: 'No ghost', sub: 'The board is offline', off: true } : { name: '—', sub: 'Loading the board', off: true }, place }
-      return { ghost: b.total ? { name: 'No ghost', sub: 'None kept here yet', off: true } : null, place }
+      if (!b) return { ghost: this.failed(c.id, sub) ? { name: 'No ghost', sub: 'The board is offline', off: true } : { name: '—', sub: 'Loading the board', off: true }, place, bar }
+      return { ghost: b.total ? { name: 'No ghost', sub: 'None kept here yet', off: true } : null, place, bar }
     }
     // (Ranks in plain figures: in the fixed digit cells #11 read '# 1 1'.)
     // (Your best's line: its place and time — 'YOUR BEST / Your best · #52' said it twice.)
-    if (g === 'me') return { ghost: { name: 'Your best', sub: mine && place && ref !== null ? `<span class="gk">#${place.rank}</span> · ${tn(this.host.fmt(ref / 1000))}` : 'Saved on this device' }, place }
+    if (g === 'me') return { ghost: { name: 'Your best', sub: mine && place && ref !== null ? `<span class="gk">#${place.rank}</span> · ${tn(this.host.fmt(ref / 1000))}` : 'Saved on this device' }, place, bar }
     // (A better run posting: the ghost's own time — no gap from the posted best beside a POSTING one.)
     const d = ref !== null && mb.note !== 'posting' ? (g.timeMs - ref) / 1000 : null
     // (N.NNN s faster — the seconds said, as on the board and the results.)
     const sub2 = g.rank === 1 ? (d !== null ? `Record · ${tn(Math.abs(d).toFixed(3))} s ${d < 0 ? 'faster' : 'slower'}` : `Record · ${tn(this.host.fmt(g.timeMs / 1000))}`)
       : d !== null ? `<span class="gk">#${g.rank}</span> · ${d === 0 ? 'your time, tied' : `${tn(Math.abs(d).toFixed(3))} s ${d < 0 ? 'faster' : 'slower'}`}` : `<span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}`
-    return { ghost: { name: g.name, sub: sub2 }, place }
+    return { ghost: { name: g.name, sub: sub2 }, place, bar }
   }
   /** ← → on GHOST: one runner at a time (+1 a faster one). */
   ghostStep(d: number): void {
@@ -664,14 +798,16 @@ export class OnlineUI implements MenuBoard {
   /** The menu's ghost preview (main.ts flies a twin of your craft there): in the board's frame, or ahead of you while GHOST
    *  is focused; its tag's words. */
   preview(): { where: 'frame' | 'menu'; label: string; rect?: [number, number, number, number] } | null {
-    if (!this.host.onTitle() || this.host.menuMode() !== 'race') return null
+    if (!this.host.onTitle()) return null
     if (this.menu.boardOpen) {
+      // (Another world's course — or the index open, previewing a course — its picture and map fill the frame: no twin.)
+      if (this.pk.open || !this.host.liveWorld(this.cur().i)) return null
       const t = this.previewOf()
       if (!t) return null
       if (!this.frameRect) { const f = this.els.frame.getBoundingClientRect(); this.frameRect = [f.left, f.top, f.width, f.height] }
       return { where: 'frame', label: t.label, rect: this.frameRect }
     }
-    if (this.host.sub() !== 'trial' || !this.menu.ghostFocus) return null
+    if (this.host.menuMode() !== 'race' || this.host.sub() !== 'trial' || !this.menu.ghostFocus) return null
     const g = this.chosen(this.host.picked().id)
     if (!g) return null
     return { where: 'menu', label: g === 'me' ? 'Your best' : `${nm(g.name)} <small>#${g.rank}</small>` }
@@ -723,8 +859,10 @@ export class OnlineUI implements MenuBoard {
 
   // ───────────────────────── the board ─────────────────────────
   open(): void {
-    const c = this.host.picked(), sub = this.host.sub()
+    // (On the LEADERBOARDS bar's course: the menu's in RACE, the one raced last in HUNT and FREE ROAM.)
+    const c = this.barCourse(), sub = this.host.sub()
     this.bd.i = c.i; this.bd.sub = sub; this.bd.week = false; this.bd.foc = ''; this.bd.kb = false
+    this.pk.open = false; this.pk.q = ''
     // (Opened from TIME TRIAL: NEAR YOU when you have a place, the ghost you're on focused.)
     const b = this.boardOf(c.id, sub)
     this.bd.tab = this.mine(b) ? 'near' : 'top'
@@ -733,8 +871,9 @@ export class OnlineUI implements MenuBoard {
     this.layout()
     this.render()
   }
-  close(): void { this.previewTag(null) }
-  private cur(): HostCourse { return this.host.courses().find((c) => c.i === this.bd.i) ?? this.host.picked() }
+  close(): void { this.previewTag(null); this.pk.open = false; this.pk.q = ''; this.renderPick() }
+  /** The board's course: any course of any world (the index browses them all). */
+  private cur(): HostCourse { return this.host.allCourses().find((c) => c.i === this.bd.i) ?? this.host.picked() }
   /** The board's size: the 1600 × 900 menu's px (main.ts's --kwl, --khl, the menu's --m). */
   private layout(): void {
     const tk = this.menu.el, cs = getComputedStyle(tk), title = getComputedStyle(document.getElementById('title')!)
@@ -743,7 +882,8 @@ export class OnlineUI implements MenuBoard {
     // (The card as tall as its fullest content — name, time, gaps, SHIP, SET, NEXT UP, RACE — the preview above it taller:
     //  a fixed 300 px preview left ~200 px of nothing under SET.)
     const c = this.cur(), lt = this.bd.tab !== 'yours' ? this.list() : null
-    const short = this.bd.tab === 'yours' || (!!lt && (!lt.b || !lt.rows.length || !!this.staleAt(c.id, this.bd.sub, this.bd.week)))
+    // (The index open: its preview card's rows — record, place, best, runners — need the tall card.)
+    const short = !this.pk.open && (this.bd.tab === 'yours' || (!!lt && (!lt.b || !lt.rows.length || !!this.staleAt(c.id, this.bd.sub, this.bd.week))))
     const bFB = short ? bBot - 16 - 236 : bBot - 16 - 336
     for (const [k, v] of Object.entries({ bTop, bBot, bLW, bFB, m })) tk.style.setProperty('--' + k, `${v}px`)
     // (The rows the table holds: 13 at 1600 × 900; at 1280 × 720 the 13th hung half under the keys line — there, rows a
@@ -797,12 +937,15 @@ export class OnlineUI implements MenuBoard {
     const stale = this.bd.tab === 'yours' ? 0 : this.staleAt(c.id, sub, wk)
     E.hd.innerHTML = `<span class="map"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid meet">${this.host.mapSvg(c.i)}</svg></span>` +
       // (Offline: said so, and no 'NO TIMES YET' for a board that wasn't read — it said 'loading' for good.)
-      `<span class="ttl"><b>${esc(c.name)}</b><span><i class="wn">${esc(c.world)} · </i>${tn(c.km)} km · ${stale ? 'board offline' : b ? (total ? `${tn(total)} runner${total === 1 ? '' : 's'}` : 'no runners yet') : this.failed(c.id, sub, wk) ? 'board offline' : 'loading'}</span></span>` +
+      // (The course is a button: the index of every course of every world drops from it — S or / too.)
+      `<button class="ttl${c.wid !== this.host.picked().wid ? ' ow' : ''}" data-pick="1" aria-haspopup="listbox" aria-expanded="${this.pk.open}" aria-label="${esc(c.name)}: all courses"><b><em>${esc(c.name)}</em><svg viewBox="0 0 12 7" aria-hidden="true"><path d="M1 1l5 5 5-5"/></svg></b><span><i class="wn">${esc(c.world)} · </i><i class="km">${tn(c.km)} km · </i>${stale ? 'board offline' : b ? (total ? `${tn(total)} runner${total === 1 ? '' : 's'}` : 'no runners yet') : this.failed(c.id, sub, wk) ? 'board offline' : 'loading'}</span></button>` +
       `<span class="pager"><button class="k-arr l" data-cs="-1" aria-label="Previous course">${ARRL}</button><button class="k-arr r" data-cs="1" aria-label="Next course">${ARRR}</button></span>` +
       `<span class="cells2"><span><span>${wk ? "Week's best" : 'Record'}</span>${rec ? `<b><em>${tn(this.host.fmt(rec.timeMs / 1000))}</em><small>${nm(rec.display)}</small></b>` : `<b><small>${b ? 'No times yet' : '—'}</small></b>`}</span>` +
       // (Top n % only in the board's top half: last of 121 read 'TOP 100%'.)
       `<span><span>${wk ? 'This week' : 'Your place'}</span>${mine ? `<b><em>#${mine.rank}</em><small>${pct <= 50 ? `top ${pct}%` : `of ${total}`}</small></b>` : `<b><small>${b ? 'No time yet' : '—'}</small></b>`}</span></span>` +
       `<span class="fsw k-scale">${SUBS.map((s) => `<button class="k-opt${s === sub ? ' on' : ''}" data-fm="${s}">${SUB_NAME[s]}</button>`).join('')}</span>`
+    // (SULPHUR SPRINGS ran out of the title's room: smaller first, then the ellipsis.)
+    this.fitNames(E.hd)
     E.tabs.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => { o.classList.toggle('on', o.dataset.tab === this.bd.tab); o.style.display = o.dataset.tab === 'near' && !mine ? 'none' : '' })
     E.filt.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => o.classList.toggle('on', (o.dataset.week === '1') === this.bd.week))
     // (Offline with no board: nothing to filter by week, and no record or place to show as '—'.)
@@ -858,14 +1001,220 @@ export class OnlineUI implements MenuBoard {
     //  kept no ghost: the frame says so, no twin flying in it.)
     const pt = this.previewTarget()
     E.frame.classList.toggle('noghost', !pt?.label)
+    // (Another world's course: not this world behind a frame — its picture, its track map, and where racing it takes you.)
+    const other = !this.host.liveWorld(c.i)
+    E.frame.classList.toggle('other', other)
+    if (other) {
+      const ow = E.frame.querySelector<HTMLElement>('.ow')!, k = `${c.i}|${this.bd.sub}`
+      if (ow.dataset.k !== k) {
+        ow.dataset.k = k
+        ow.querySelector<HTMLElement>('.pic')!.style.backgroundImage = `url(./worlds/${c.wid}.jpg)`
+        ow.querySelector('svg')!.innerHTML = this.host.mapSvg(c.i)
+        ow.querySelector('.ocap')!.innerHTML = `<b>${esc(c.world)}</b> · Course map`
+        ow.querySelector('.onote')!.textContent = `Racing it takes you to ${c.world}`
+      }
+    }
     const nog = E.frame.querySelector<HTMLElement>('.nog')!, nt = pt && !pt.label ? pt.why ?? '' : ''
     if (nog.textContent !== nt) nog.textContent = nt
     this.fitNames(E.body)
     this.renderCard(c, sub, mine, b)
+    // (Another world's frame says where racing it takes you — only with something to race: a RACE button, or GP / DUEL's Enter.)
+    if (other) E.frame.querySelector<HTMLElement>('.onote')!.style.visibility = !tt || E.card.querySelector('.gc-go') ? '' : 'hidden'
     E.foot.innerHTML = this.bd.tab === 'yours'
-      ? `${tt && c.id === this.host.here().id && this.host.hasLocalGhost() ? `<span>${K('G')}Race your best</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
+      ? `${tt && c.id === this.host.here().id && this.host.hasLocalGhost() ? `<span>${K('G')}Race your best</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('S')}All courses</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
       // (An empty board: no runner to step to, no ghost to race — Enter races the course.)
-      : `${rows.length && !stale ? `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt && this.canRace() ? `<span>${K('G')}Race the ghost</span>` : (!b || !rows.length || stale) && !this.bd.week ? `<span>${K('Enter')}Race</span>` : ''}${noB ? '' : `<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span>`}<span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
+      : `${rows.length && !stale ? `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt && this.canRace() ? `<span>${K('G')}Race the ghost</span>` : (!b || !rows.length || stale) && !this.bd.week ? `<span>${K('Enter')}Race</span>` : ''}${noB ? '' : `<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span>`}<span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('S')}All courses</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
+    this.renderPick()
+  }
+
+  // ───────────────────────── the course index ─────────────────────────
+  // The board header's course, dropped open: every course of every world, world by world, each with its record and your
+  // place in the board's format — the boards at a glance. Typing filters by course or world; ↑ ↓ and Enter pick; ← → jump
+  // a world; Tab the format; Esc clears, then closes. Picking shows that course's board here at once (no world loads).
+  /** The index's data for a format: GET /v1/places, fetched while the index is open (at most every 30 s), kept on this
+   *  device for when the network isn't there. */
+  private placesOf(sub: Sub): { p: O.Places | null; t: number; err: boolean; at: number } {
+    let e = this.plc.get(sub)
+    if (!e) { const c = store.get<Record<string, { t: number; p: O.Places }>>(K_PLACES, {})[sub]; e = { t: 0, p: c?.p ?? null, busy: false, at: c?.t }; this.plc.set(sub, e) }
+    // (Another player's — this browser's identity changed: not shown as yours.)
+    const who = this.me?.id ?? null
+    if (e.p?.player && e.p.player !== who) { e.p = null; e.t = 0 }
+    if (e.p && !e.p.player && who) e.t = 0
+    if (!e.busy && Date.now() - e.t > PLACES_TTL && this.host.awake()) {
+      const en = e
+      en.busy = true
+      void O.places(sub).then((p) => {
+        en.busy = false; en.t = Date.now(); en.err = !p
+        if (p) { en.p = p; en.at = en.t; const all = store.get<Record<string, { t: number; p: O.Places }>>(K_PLACES, {}); all[sub] = { t: en.t, p }; store.set(K_PLACES, all) }
+        if (this.menu.boardOpen && this.pk.open) this.render()
+      })
+    }
+    return { p: e.p, t: e.t, err: !!e.err, at: e.at ?? 0 }
+  }
+  /** A course's line in the index: its runners, record, your place and time — from its board as read this session when that
+   *  is newer than the index (the row and the board then say the same), else from the index. known: there is data. */
+  private rowOf(c: HostCourse, sub: Sub, P: O.Places | null, pt: number, off = false): { total: number; rec: { t: number; name: string; you: boolean } | null; me: { rank: number | null; ahead?: number; t: number; dev?: boolean } | null; known: boolean } {
+    const be = this.boards.get(this.bkey(c.id, sub, false)), you = (id: string) => !!this.me && id === this.me.id
+    if (be?.b && !be.err && be.t > pt) {
+      const b = be.b, m = this.mine(b), r0 = b.top[0]
+      return { total: b.total, rec: r0 ? { t: r0.timeMs, name: r0.display, you: you(r0.player) } : null, me: m ? { rank: m.rank, t: m.timeMs } : null, known: true }
+    }
+    // (Offline with nothing kept: your best on this device — the boards unread, not your times lost.)
+    if (!P) { const lb = off ? this.host.localBest(c.id) : null; return { total: 0, rec: null, me: lb !== null ? { rank: null, t: lb * 1000, dev: true } : null, known: false } }
+    const bd = P.boards.find((x) => x.course === c.id), pl = P.places?.find((x) => x.course === c.id), r0 = bd?.record
+    return { total: bd?.total ?? 0, rec: r0 ? { t: r0.timeMs, name: r0.display, you: you(r0.player) } : null, me: pl ? { rank: pl.rank, ahead: pl.ahead, t: pl.timeMs } : null, known: true }
+  }
+  /** The courses the query leaves, world by world (a course's name, with or without its THE, or its world's). */
+  private pickRows(): HostCourse[] {
+    const all = this.host.allCourses(), q = norm(this.pk.q)
+    if (!q) return all
+    return all.filter((c) => norm(c.name).includes(q) || norm(c.name.replace(/^THE\s+/i, '')).startsWith(q) || norm(c.world).includes(q))
+  }
+  /** The board's own course in the unfiltered index (where the selection starts). */
+  private pickHome(): number { return Math.max(0, this.host.allCourses().findIndex((c) => c.i === this.bd.i)) }
+  private pickOpen(): void {
+    this.pk = { open: true, q: '', sel: this.pickHome() }
+    this.render()
+    // (The board's course in view, its world's heading above it, a third of the way down.)
+    const L = this.els.pkList, on = L.querySelector<HTMLElement>('.pk-row.on')
+    if (on) { const g = on.previousElementSibling?.classList.contains('pk-grp') ? (on.previousElementSibling as HTMLElement) : on; L.scrollTop = Math.max(0, g.offsetTop - L.clientHeight / 4) }
+    this.pickSb()
+  }
+  private pickClose(): void { this.pk.open = false; this.pk.q = ''; this.render() }
+  /** A course picked from the index: its board, here — the tab NEAR YOU when you're on it (YOURS stays YOURS). */
+  private pickChoose(c: HostCourse): void {
+    this.pk.open = false; this.pk.q = ''
+    if (c.i !== this.bd.i) {
+      this.bd.i = c.i; this.bd.foc = ''; this.bd.week = false
+      if (this.bd.tab !== 'yours') { const b = this.boardOf(c.id, this.bd.sub); this.bd.tab = this.mine(b) ? 'near' : 'top'; this.nearWhenReady = !b }
+    }
+    this.render()
+  }
+  /** ← → in the index: the first course of the world before or after the selected one's (worlds with a match only). */
+  private pickWorld(d: number): void {
+    const rows = this.pickRows()
+    if (!rows.length) return
+    const ws = [...new Set(rows.map((c) => c.wid))], at = ws.indexOf(rows[this.pk.sel]?.wid ?? ws[0])
+    this.pickWorldTo(ws[(at + ws.length + d) % ws.length])
+  }
+  private pickWorldTo(wid: string): void {
+    const rows = this.pickRows(), k = rows.findIndex((c) => c.wid === wid)
+    if (k < 0) return
+    this.pk.sel = k
+    this.pickSelect()
+    // (The world's heading at the top of the list.)
+    const L = this.els.pkList, on = L.querySelectorAll<HTMLElement>('.pk-row')[k], g = on?.previousElementSibling as HTMLElement | null
+    if (on) L.scrollTop = Math.max(0, (g?.classList.contains('pk-grp') ? g : on).offsetTop)
+    this.pickSb()
+  }
+  /** The selection moved: classes only (a row rebuilt under the pointer would eat its click), the chips follow it. */
+  private pickSelect(): void {
+    const rows = this.pickRows()
+    this.els.pkList.querySelectorAll<HTMLElement>('.pk-row').forEach((r, k) => { r.classList.toggle('on', k === this.pk.sel); r.setAttribute('aria-selected', String(k === this.pk.sel)) })
+    const w = rows[this.pk.sel]?.wid
+    this.els.pkW.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => o.classList.toggle('on', o.dataset.pw === w))
+    this.pickPreview()
+  }
+  /** The selected row kept in view (its world's heading too when it's that world's first). */
+  private pickScroll(): void {
+    const L = this.els.pkList, on = L.querySelector<HTMLElement>('.pk-row.on')
+    if (on) {
+      const g = on.previousElementSibling as HTMLElement | null, top = (g?.classList.contains('pk-grp') ? g : on).offsetTop, bot = on.offsetTop + on.offsetHeight
+      if (top < L.scrollTop) L.scrollTop = top
+      else if (bot > L.scrollTop + L.clientHeight) L.scrollTop = bot - L.clientHeight
+    }
+    this.pickSb()
+  }
+  /** The list's slim scroll mark (the list has no scroll bar of its own). */
+  private pickSb(): void {
+    const L = this.els.pkList, sb = this.els.pkSb, over = L.scrollHeight > L.clientHeight + 1
+    sb.style.display = over && this.pk.open ? 'block' : 'none'
+    if (!over) return
+    const h = Math.max(28, (L.clientHeight * L.clientHeight) / L.scrollHeight), y = L.offsetTop + (L.clientHeight - h) * (L.scrollTop / (L.scrollHeight - L.clientHeight))
+    sb.style.height = `${h.toFixed(1)}px`; sb.style.transform = `translateY(${y.toFixed(1)}px)`
+  }
+  private renderPick(): void {
+    const E = this.els, open = this.pk.open && this.menu.boardOpen
+    E.panel.classList.toggle('picking', open)
+    if (!open) { E.pkSb.style.display = 'none'; return }
+    const sub = this.bd.sub, all = this.host.allCourses(), rows = this.pickRows(), q = this.pk.q
+    const { p: P, t: pt0, err, at } = this.placesOf(sub), pt = pt0 || at
+    this.pk.sel = Math.max(0, Math.min(rows.length - 1, this.pk.sel))
+    // the search line: the query (a caret, a placeholder while empty), how many courses, in which format — or offline
+    const note = err ? (P ? `<span class="pk-n off">Offline · as of ${hhmm(at)}</span>` : '<span class="pk-n off">Boards offline</span>')
+      : `<span class="pk-n"><b>${q ? `${rows.length} of ${all.length}` : all.length}</b> courses · ${SUB_NAME[sub]}</span>`
+    const sch = `<span class="pk-fld"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.4 10.4l4 4"/></svg><span class="pk-q">${esc(q)}<i class="car"></i>${q ? '' : '<span class="ph">Type a course or a world</span>'}</span></span>${note}`
+    if (E.pkSch.innerHTML !== sch) E.pkSch.innerHTML = sch
+    // the worlds: a chip each, the selected course's lit, those with no match dimmed
+    const ws: HostCourse[] = []
+    for (const c of all) if (!ws.some((w) => w.wid === c.wid)) ws.push(c)
+    const selW = rows[this.pk.sel]?.wid
+    const wh = ws.map((w) => `<button class="k-opt${w.wid === selW ? ' on' : ''}${rows.some((c) => c.wid === w.wid) ? '' : ' none'}" data-pw="${esc(w.wid)}">${esc(w.world)}</button>`).join('')
+    if (E.pkW.innerHTML !== wh) E.pkW.innerHTML = wh
+    // the list
+    let h = ''
+    if (!rows.length) h = `<div class="pk-empty"><b>No course or world called “${esc(q)}”</b><span>Backspace to change it · Esc to clear it</span></div>`
+    else {
+      let w = ''
+      rows.forEach((c, k) => {
+        if (c.wid !== w) {
+          w = c.wid
+          const inW = all.filter((x) => x.wid === w), on = P ? inW.filter((x) => this.rowOf(x, sub, P, pt).me).length : 0, shown = rows.filter((x) => x.wid === w).length
+          h += `<div class="pk-grp"><i class="th" style="background-image:url(./worlds/${esc(w)}.jpg)"></i>${esc(c.world)}<span>${q ? `${shown} of ${inW.length}` : inW.length} course${inW.length === 1 ? '' : 's'}${P && !q ? ` · ${on ? `you're on ${on} board${on === 1 ? '' : 's'}` : 'on none yet'}` : ''}</span></div>`
+        }
+        const d = this.rowOf(c, sub, P, pt, err), on = k === this.pk.sel
+        // (Nobody on it yet: a dash — 'NO TIMES YET' down most of a world read as clutter; the record yours: YOU beside it.)
+        const rec = d.rec ? `<span class="rt">${tn(this.host.fmt(d.rec.t / 1000))}</span><span class="rh">${nm(d.rec.name)}${d.rec.you ? '<span class="ob-flag you">You</span>' : ''}</span>` : `<span class="rt">${d.known || err ? '<span class="dash">—</span>' : '<span class="wait">…</span>'}</span><span class="rh"></span>`
+        const pl = d.me?.dev ? '<span class="pl no">—</span>' : d.me ? `<span class="pl">#${d.me.rank ?? `${(d.me.ahead ?? 0) + 1}+`}<small>of ${d.total}</small></span>` : `<span class="pl no">${d.known && d.total ? 'No time' : ''}</span>`
+        h += `<button class="pk-row${on ? ' on' : ''}${d.known && !d.total ? ' empty' : ''}" data-pi="${c.i}" role="option" aria-selected="${on}"><span class="nm"><b>${esc(c.name)}</b>${c.i === this.bd.i ? '<span class="ob-flag">Viewing</span>' : ''}</span>${rec}${pl}<span class="bt">${d.me ? tn(this.host.fmt(d.me.t / 1000)) : ''}</span></button>`
+      })
+    }
+    if (E.pkList.innerHTML !== h) E.pkList.innerHTML = h
+    // (Nothing matching: no Course / World / Open to offer.)
+    const fh = rows.length ? `<span class="ty">Type to search</span><span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Course</span><span><span class="ks">${K(AR.l)}${K(AR.r)}</span>World</span><span>${K('Tab')}Format</span><span>${K('Enter')}Open</span><span class="rt">${K('Esc')}${q ? 'Clear' : 'Close'}</span>`
+      : `<span class="ty">Type to search · Backspace to change it</span><span class="rt">${K('Esc')}Clear</span>`
+    if (E.pkFoot.innerHTML !== fh) E.pkFoot.innerHTML = fh
+    this.pickScroll()
+    this.pickPreview()
+  }
+  /** While the index is open, the left column previews the highlighted course: its world's picture and track map in the
+   *  frame; its record, your place, your best on the card (the board behind it — and its runner — out of the way). */
+  private pickPreview(): void {
+    const E = this.els, c = this.pickRows()[this.pk.sel] ?? this.cur(), sub = this.bd.sub, box = E.card.firstElementChild as HTMLElement
+    const { p: P, t, err, at } = this.placesOf(sub), d = this.rowOf(c, sub, P, t || at, err)
+    E.frame.classList.add('other'); E.frame.classList.remove('noghost')
+    const ow = E.frame.querySelector<HTMLElement>('.ow')!, k = `${c.i}|pick`
+    if (ow.dataset.k !== k) {
+      ow.dataset.k = k
+      ow.querySelector<HTMLElement>('.pic')!.style.backgroundImage = `url(./worlds/${c.wid}.jpg)`
+      ow.querySelector('svg')!.innerHTML = this.host.mapSvg(c.i)
+      ow.querySelector('.ocap')!.innerHTML = `<b>${esc(c.world)}</b> · Course map`
+    }
+    ow.querySelector<HTMLElement>('.onote')!.style.visibility = 'hidden'
+    const row = (l: string, v: string) => `<div class="gc-row"><span>${l}</span><span class="v"><em>${v}</em></span></div>`
+    const place = d.me?.dev ? '—' : d.me ? `#${d.me.rank ?? `${(d.me.ahead ?? 0) + 1}+`} <small>of ${d.total}</small>` : d.known && d.total ? 'No time yet' : '—'
+    const h = `<div class="ob-ylab"><span>${esc(c.world)}${c.i === this.bd.i ? ' · viewing' : ''}</span><span>${SUB_NAME[sub]}</span></div><div class="pk-cn">${esc(c.name)}</div><div class="gc-rows">` +
+      row('Record', d.rec ? `${tn(this.host.fmt(d.rec.t / 1000))}<small class="h">${nm(d.rec.name)}</small>` : d.known ? 'No times yet' : '—') +
+      row('Your place', place) +
+      row('Your best', d.me ? `${tn(this.host.fmt(d.me.t / 1000))}${d.me.dev ? ' <small>this device</small>' : ''}` : '—') +
+      row('Runners', d.known ? tn(d.total) : '—') +
+      `</div><div class="gc-note">${K('Enter')}Open its board</div>`
+    if (box.innerHTML !== h) box.innerHTML = h
+  }
+  /** A key while the index is open: letters and digits type, the rest move (true: taken — every key is). */
+  private pickKey(k: string, shift: boolean, e?: KeyboardEvent): boolean {
+    const rows = this.pickRows(), n = rows.length
+    if (k === 'Escape') { if (this.pk.q) { this.pk.q = ''; this.pk.sel = this.pickHome(); this.render() } else this.pickClose(); return true }
+    if (k === 'ArrowUp' || k === 'ArrowDown') { if (n) { this.pk.sel = (this.pk.sel + n + (k === 'ArrowUp' ? -1 : 1)) % n; this.pickSelect(); this.pickScroll() } return true }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') { this.pickWorld(k === 'ArrowLeft' ? -1 : 1); return true }
+    if (k === 'Tab') { this.bd.sub = SUBS[(SUBS.indexOf(this.bd.sub) + (shift ? 2 : 1)) % 3]; this.render(); return true }
+    if (k === 'Enter' || k === 'NumpadEnter') { const c = rows[this.pk.sel]; if (c) this.pickChoose(c); return true }
+    if (k === 'Backspace') { if (this.pk.q) { this.pk.q = this.pk.q.slice(0, -1); this.pk.sel = this.pk.q ? 0 : this.pickHome(); this.render() } return true }
+    const ch = e?.key ?? ''
+    if (e && [...ch].length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && /^[\p{L}\p{N} '.\-]$/u.test(ch) && !(ch === ' ' && !this.pk.q) && this.pk.q.length < 20) {
+      this.pk.q += ch; this.pk.sel = 0; this.render()
+    }
+    return true
   }
   /** The medal times on the list's grid — gold, silver, bronze — against your best on this device: for a board with nobody
    *  on it, and offline with none kept. */
@@ -909,7 +1258,9 @@ export class OnlineUI implements MenuBoard {
       if (!off && !empty) { box.innerHTML = '<div class="gc-gaps">Pick a runner on the board.</div>'; return }
       // (waiting to post: the queued run's own time for this format — not this device's any-format best)
       const lb = this.host.localBest(c.id), pq = O.pendingTimes(c.id, sub), g = tt && off ? this.chosen(c.id) : null
-      const bestV = off ? (lb !== null ? `${tn(this.host.fmt(lb))} <small>this device</small>` : 'No time yet') : pq.length ? `${tn(this.host.fmt(Math.min(...pq) / 1000))} <small>posting</small>` : 'No time yet'
+      // (offline: the better of this device's best and the board kept, as the menu's YOUR BEST says it)
+      const mb = this.menuBest(c.id, sub)
+      const bestV = off ? (mb.t !== null ? `${tn(this.host.fmt(mb.t))} <small>${esc(mb.note)}</small>` : lb !== null ? `${tn(this.host.fmt(lb))} <small>this device</small>` : 'No time yet') : pq.length ? `${tn(this.host.fmt(Math.min(...pq) / 1000))} <small>posting</small>` : 'No time yet'
       const ghostV = g === 'me' ? 'Your best <small>this device</small>' : g ? `<span class="gt2">${nm(g.name)}</span> <span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}` : 'None'
       const go = this.bd.week && !off ? '' : g ? `<button class="gc-go" data-go="cached"><span>Race ${g === 'me' ? 'your best' : nm(g.name)}</span>${K('G')}</button>` : `<button class="gc-go" data-go="race"><span>Race ${esc(c.name)}</span>${K('Enter')}</button>`
       box.innerHTML = `<div class="ob-ylab"><span>${off ? 'On this device' : 'You on this course'}</span><span>${SUB_NAME[sub]}</span></div>` +
@@ -953,7 +1304,7 @@ export class OnlineUI implements MenuBoard {
   private nextAbove(b: O.Board | null, e: O.BoardEntry): O.BoardEntry | null { return this.entries(b).filter((x) => x.rank < e.rank && x.ghost && x.player !== e.player).pop() ?? null }
   /** One rule for a name too long for its place: smaller first, down to a floor, then the ellipsis. */
   private fitNames(root: HTMLElement): void {
-    for (const [sel, max, min] of [['.gc-name b', 20, 15], ['.gc-go > span:first-child', 18, 14], ['.gt2', 14, 12], ['.brow2 .nm b', 15, 12]] as [string, number, number][]) {
+    for (const [sel, max, min] of [['.gc-name b', 20, 15], ['.gc-go > span:first-child', 18, 14], ['.gt2', 14, 12], ['.brow2 .nm b', 15, 12], ['.ttl b em', 24, 15]] as [string, number, number][]) {
       for (const el of root.querySelectorAll<HTMLElement>(sel)) { el.style.fontSize = ''; let fs = max; while (el.scrollWidth > el.clientWidth && fs > min) { fs -= 0.5; el.style.fontSize = fs + 'px' } }
     }
   }
@@ -1024,9 +1375,11 @@ export class OnlineUI implements MenuBoard {
   }
 
   /** A key while the board is open (titlemenu.ts routes them): true if taken, 'close' to close. */
-  key(k: string, shift: boolean): boolean | 'close' {
+  key(k: string, shift: boolean, e?: KeyboardEvent): boolean | 'close' {
+    if (this.pk.open) return this.pickKey(k, shift, e)
     const tabs: Tab[] = this.mine(this.list().b) ? ['top', 'near', 'yours'] : ['top', 'yours']
     if (k === 'Escape' || k === 'KeyB') return 'close'
+    if (k === 'KeyS' || k === 'Slash') { this.pickOpen(); return true }
     if (k === 'ArrowUp' || k === 'ArrowDown') {
       if (this.bd.tab === 'yours') return true
       const { rows } = this.list(), at = rows.findIndex((e) => e.player === this.bd.foc)
@@ -1041,9 +1394,10 @@ export class OnlineUI implements MenuBoard {
     if (k === 'KeyG' || k === 'Enter' || k === 'NumpadEnter') { this.go(k !== 'KeyG'); return true }
     return true
   }
+  /** Q / E: the previous or next course — on through the worlds, in the index's order. */
   private flip(d: number): void {
     this.nearWhenReady = false
-    const cs = this.host.courses()
+    const cs = this.host.allCourses()
     if (!cs.length) return
     const at = Math.max(0, cs.findIndex((c) => c.i === this.bd.i))
     this.bd.i = cs[(at + cs.length + d) % cs.length].i
@@ -1081,6 +1435,9 @@ export class OnlineUI implements MenuBoard {
     E.panel.addEventListener('click', (ev) => {
       const t = ev.target as HTMLElement, b = t.closest<HTMLElement>('button')
       if (!b) return
+      if (b.dataset.pick) { if (this.pk.open) this.pickClose(); else this.pickOpen(); return }
+      if (b.dataset.pi) { const c = this.host.allCourses().find((x) => x.i === +b.dataset.pi!); if (c) this.pickChoose(c); return }
+      if (b.dataset.pw) { this.pickWorldTo(b.dataset.pw); return }
       if (b.dataset.cs) { this.flip(+b.dataset.cs); return }
       if (b.dataset.fm) { this.bd.sub = b.dataset.fm as Sub; this.render(); return }
       if (b.dataset.tab) { this.bd.tab = b.dataset.tab as Tab; this.render(); return }
@@ -1092,12 +1449,17 @@ export class OnlineUI implements MenuBoard {
       }
     })
     E.panel.addEventListener('pointerover', (ev) => {
+      // (The index: the row under the pointer is the selection — classes only.)
+      const pr = (ev.target as HTMLElement).closest<HTMLElement>('.pk-row')
+      if (pr && this.pk.open && !this.root.classList.contains('kb')) { const k = [...E.pkList.querySelectorAll('.pk-row')].indexOf(pr); if (k >= 0 && k !== this.pk.sel) { this.pk.sel = k; this.pickSelect() } return }
       const r = (ev.target as HTMLElement).closest<HTMLElement>('.brow2')
       if (!r || r.dataset.p === this.bd.foc || this.root.classList.contains('kb')) return
       const e = this.list().rows.find((x) => x.player === r.dataset.p)
       if (e) this.focus(e)
     })
-    E.card.addEventListener('click', (ev) => { const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-go]'); if (b) this.go(false, b.dataset.go) })
+    // (The card steps back while the index is open: a click there closes the index, it races nothing.)
+    E.card.addEventListener('click', (ev) => { if (this.pk.open) { this.pickClose(); return } const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-go]'); if (b) this.go(false, b.dataset.go) })
+    E.pkList.addEventListener('scroll', () => this.pickSb(), { passive: true })
   }
 
   // ───────────────────────── the race ─────────────────────────
@@ -1106,7 +1468,10 @@ export class OnlineUI implements MenuBoard {
   beforeRace(go: () => void): void {
     const c = this.host.here()
     if (this.host.sub() !== 'trial' || this.host.menuMode() !== 'race') { this.host.setGhost(null); go(); return }
-    const g = this.chosen(c.id) ?? this.cachedNext(c.id)
+    // (Raced from the board on another world's course, this world booted for it hasn't read that board yet: the ghost picked
+    //  there is raced — its run id is all the download needs.)
+    const p = this.pickOf(c.id), known = !!this.boards.get(this.bkey(c.id, 'trial', false))?.b
+    const g = (!known && p && p !== 'me' ? p : null) ?? this.chosen(c.id) ?? this.cachedNext(c.id)
     if (!g || g === 'me') { this.host.setGhost(null); go(); return }
     // (START pressed again while its ghost downloads: one race, not two.)
     if (this.starting) return
@@ -1146,6 +1511,8 @@ export class OnlineUI implements MenuBoard {
     const run = this.run
     if (!run || run.id !== id) return
     const timeMs = Math.round(timeS * 1000), course = run.course, sub = run.sub
+    // (The LEADERBOARDS bar shows this course in HUNT and FREE ROAM: the one raced — finished — last.)
+    store.set(K_LAST, course)
     const outcome = (async (): Promise<O.Submitted> => {
       const ticket = run.ticket ? await run.ticket : null
       if (!ticket) return { refused: O.lastError()?.code ?? 'offline' }
@@ -1171,9 +1538,10 @@ export class OnlineUI implements MenuBoard {
       if ('result' in o) {
         if (o.result.total && o.result.rank / o.result.total <= 0.1 && o.result.total >= 10) this.unlock([`${course}.top10`])
         this.me = O.storedPlayer()
-        // the boards and your history are stale now
+        // the boards, the index and your history are stale now
         for (const w of [false, true]) this.boards.delete(this.bkey(course, sub, w))
         this.hist.t = 0
+        const pe = this.plc.get(sub); if (pe) pe.t = 0
         void this.fetchBoard(course, sub, false).then(() => this.resultsRefresh())
       } else this.resultsRefresh()
     })
@@ -1186,7 +1554,7 @@ export class OnlineUI implements MenuBoard {
     store.set(K_ACHSENT + '-new', [...store.get<string[]>(K_ACHSENT + '-new', []), ...fresh].slice(-20))
     const names = Object.fromEntries(ACH.map(([k, n]) => [k, n]))
     const toasts = store.get<string[]>(K_TOAST, [])
-    for (const id of fresh) { const [c, k] = id.split('.'); const cn = this.host.courses().find((x) => x.id === c)?.name ?? (c === this.host.here().id ? this.host.here().name : c.toUpperCase()); toasts.push(`<b>Unlocked</b>${esc(names[k] ?? k)} · ${esc(cn)}`) }
+    for (const id of fresh) { const [c, k] = id.split('.'); const cn = this.host.allCourses().find((x) => x.id === c)?.name ?? (c === this.host.here().id ? this.host.here().name : c.toUpperCase()); toasts.push(`<b>Unlocked</b>${esc(names[k] ?? k)} · ${esc(cn)}`) }
     store.set(K_TOAST, toasts.slice(-4))
     this.sendAch()
   }
@@ -1204,7 +1572,7 @@ export class OnlineUI implements MenuBoard {
     if (!this.host.awake() || !O.pending()) return
     void O.flushQueue().then((done) => {
       if (!done.length) return
-      for (const r of done) for (const w of [false, true]) this.boards.delete(this.bkey(r.course, r.sub, w))
+      for (const r of done) { for (const w of [false, true]) this.boards.delete(this.bkey(r.course, r.sub, w)); const pe = this.plc.get(r.sub); if (pe) pe.t = 0 }
       this.hist.t = 0
       if (this.last?.done && 'queued' in this.last.done) { const r = done.find((x) => x.course === this.last!.course && x.sub === this.last!.sub && x.timeMs === this.last!.timeMs); if (r) { this.last.done = { result: r }; void this.fetchBoard(r.course, r.sub, false).then(() => this.resultsRefresh()) } }
       this.changed()
@@ -1466,7 +1834,7 @@ export class OnlineUI implements MenuBoard {
         const name = O.makeName(O.NAME_WORDS[rn.w], rn.n)
         R.renaming = null
         void O.rename(name).then((p) => {
-          if (p) { R.firstName = p.display; this.me = O.storedPlayer(); for (const e of this.boards.values()) e.t = 0; this.hist.t = 0 }
+          if (p) { R.firstName = p.display; this.me = O.storedPlayer(); for (const e of this.boards.values()) e.t = 0; for (const e of this.plc.values()) e.t = 0; this.hist.t = 0 }
           // (A refused or lost rename went by in silence, the old name back as if nothing happened: it says so, a moment.)
           else {
             const code = O.lastError()?.code
@@ -1508,6 +1876,8 @@ export class OnlineUI implements MenuBoard {
   }
 }
 
+/** A name as the index's search reads it: capitals, letters and digits only ('the sprint' finds THE SPRINT). */
+function norm(s: string): string { return String(s).toUpperCase().replace(/[^\p{L}\p{N}]/gu, '') }
 /** A line across the list, on its grid: what this list is (offline, empty, read only). */
 function noteH(t: string): string { return `<div class="bnote">${t}</div>` }
 /** A time of day, 04:52. */

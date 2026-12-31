@@ -12147,12 +12147,17 @@ if (UI_K) tmenu = new TitleMenu(menuActions, {
 })
 // The online boards (src/onlineui.ts): only when the build has a server — without it nothing here is made, nothing asked.
 if (tmenu && onlineEnabled()) {
-  const hc = (d: CourseDef) => ({ i: COURSES.indexOf(d), id: d.id, name: d.name, km: String(lineKm(d)), world: (WORLDS.find((w) => w.id === menuWorldOf(d))?.name ?? '').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) })
+  const hc = (d: CourseDef) => ({ i: COURSES.indexOf(d), id: d.id, name: d.name, km: String(lineKm(d)), world: (WORLDS.find((w) => w.id === menuWorldOf(d))?.name ?? '').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()), wid: menuWorldOf(d) as string })
+  // (Every race course of every world, world by world as the band lists them: the board's flip and its index.)
+  let allRace: ReturnType<typeof hc>[] | null = null
   const tm = tmenu
   OUI = new OnlineUI({
     here: () => hc(course.def),
     picked: () => hc(COURSES[pickedCourse] ?? course.def),
     courses: () => COURSES.filter((d) => inMenuWorld(d, pickedWorld, 'race')).map(hc),
+    allCourses: () => (allRace ??= WORLDS.flatMap((w) => COURSES.filter((d) => inMenuWorld(d, w.id, 'race')).map(hc))),
+    // (The system — ORBIT's free roam — is no race's world: its races are flown over a planet.)
+    liveWorld: (i) => !!COURSES[i] && !IN_SYSTEM && menuWorldOf(COURSES[i]) === menuWorldOf(course.def),
     sub: () => subMode,
     menuMode: () => menuMode,
     mapSvg: (i) => { const d = COURSES[i]; return d ? tm.mapFor(i, gatesOf(d), d.laps ?? 1) : '' },
@@ -12170,7 +12175,11 @@ if (tmenu && onlineEnabled()) {
     start: () => startRace(),
     raceOn: (i, sub) => {
       if (subMode !== sub) menuActions.sub(sub)
+      // (From the board in HUNT or FREE ROAM, or on another world's course: RACE, that world — the world that boots reads
+      //  the mode at its wake, and would bake no ghost in FREE ROAM.)
       pickedCourse = i; menuMode = 'race'
+      try { sessionStorage.setItem('dbu-mode', 'race') } catch { /* blocked */ }
+      if (COURSES[i]) pickedWorld = menuWorldOf(COURSES[i])
       menuStart()
     },
     refresh: () => { if (mode === 'title') showCourse() },

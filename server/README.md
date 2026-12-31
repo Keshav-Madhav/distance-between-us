@@ -42,6 +42,7 @@ Auth is `Authorization: Bearer <id>:<token>`. Errors are `{"error":{"code","mess
 | `GET /v1/boards/:course?sub=race&limit=10&around=<id>&span=2&since=<ms>` | Returns `{total, top[], me, around[]}`. `limit` is at most 20. `around[]` holds up to `span` (1-10, default 2) entries either side of that player. Ties rank by time, then who set it first, then player id. `since` (ms, at most 31 days back, floored to the minute) gives the board of bests set since then — each player's fastest run of the course and format created since, ranked the same way (the game's THIS WEEK); its entries' `runId` is that run. Cached for `BOARD_CACHE_S` seconds. |
 | `GET /v1/ghosts/:runId` | Returns the replay bytes. Decode them with `decodeReplay` in `src/online.ts`. Returns 404 if the replay wasn't kept. |
 | `GET /v1/players/:id/history?limit=20` | Returns the player's newest runs (at most 50) and personal bests. |
+| `GET /v1/places?sub=trial&player=<id>` | Every board of a format at a glance (the game's course index): `{sub, player, boards[], places}` — `boards` holds each course that has runners, with its `total` and its `record` (`{timeMs, player, name, tag, display}`); with `player`, `places` holds that player's `{course, timeMs, rank}` on each board they're on (null without `player`). A place far down a long board can come back `rank: null` with `ahead` (at least that many ahead): see the rows read below. Cached for `BOARD_CACHE_S` seconds. |
 | `GET` / `POST /v1/players/me/achievements` `{ids:[]}` | Lists or records unlocks. These are client-reported and not verified. |
 | `DELETE /v1/runs/:id` (admin) | Deletes a run. If it was the player's best, their next best run takes its place. |
 | `POST /v1/players/:id/ban` (admin) `{banned?: false}` | Bans or unbans. A ban takes the player off every board and stops their ghosts being served. An unban rebuilds their bests. |
@@ -119,7 +120,13 @@ curl -s -X POST "$API/v1/players/<id>/ban" -H "X-Admin-Key: $KEY" -H 'Content-Ty
   7–11 rows (rate counters, the run and its index entries — `runs_board`, for the `since` boards, among them — the best when it improves), so about 10k finishes a day.
   Rows read, measured on real D1 (a 200-entry board): a board view 61 (20 entries × 3 + the total); with `around`
   for a player outside the top 20, 61 + one index entry per player ahead + ~20 (276 for the last of 200); a ghost 2;
-  a history 10–45; a finish ~60 + one index entry per player ahead of it (68 at rank 4, 258 at rank 201). Before
+  a history 10–45; a course index (`/v1/places`) ~3 per board with runners plus the boards table for the records (memoised per
+  format and shared by every player: 0 on a repeat), then the player's bests (an index entry each) and, per course they're
+  on, the runners ahead of them counted through the board's index — at most 200 entries in all (`PLACE_SCAN`, split over
+  their courses, ≤ 100 each) — and where that runs out, the runners behind, as many: a place is exact within that many of
+  either end of its board, else `rank: null` (the board itself says exactly). So an index view reads at most ~400 + its
+  bests + the records, however many courses or runners (a typical one, a few courses near the top: tens of rows); the
+  game asks for it only while the index is open, at most every 30 s; a finish ~60 + one index entry per player ahead of it (68 at rank 4, 258 at rank 201). Before
   2026-12-30 those were 368 for a board view (limit 50 + around), 485–726 for a finish (it re-counted the board and
   scanned every kept replay). Boards are memoised in each isolate for `BOARD_CACHE_S` (0 rows on a repeat), and public
   GETs are limited per IP (`read`, in memory, plus the `READ_RL` rate-limiting binding), so a flood of reads can't
@@ -153,7 +160,7 @@ reused tokens, look-alike and SQL-looking names, foreign origins, wrong admin ke
 the rows-read header, and prints the D1 rows read per request kind:
 
 ```sh
-npx wrangler dev --local --port 8787 --var BOARD_CACHE_S:2 --var DEBUG_METRICS:1 \
+npx wrangler dev --local --port 8787 --var BOARD_CACHE_S:2 --var DEBUG_METRICS:1 --var PLACE_SCAN:8 \
   --var RATE_LIMITS:create=3/10,rename=3/10,finish=12/10,finishIp=1000/600,start=10/10,read=30/10
 node test/adversarial.mjs
 ```
