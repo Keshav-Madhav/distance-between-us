@@ -166,7 +166,17 @@ const FCANT = 4   // the winglets' outward cant (the panel droops AN; they are t
   // (pass 3, the critic: the dark belly 'will merge with dark and night tracks' — a bright edge line along the chine, team-
   //  colour light, 2.8 cm, nose to where the strake meets the wing: VANGUARD's wing-edge strip, 'a clean chine stripe')
   const LW = [[0.014, 0], [0, 0.014], [-0.014, 0], [0, -0.014]]
-  part('chine_light', 'neon', sweepXY(LW, zs.filter((z) => z >= 0.3).map((z) => [xo(z) + 0.006, yc(z), z])), { mirror: true, smooth: 60 })
+  // (leftovers, the critic: it 'glows and stops dead at the strake' — it runs on: round the strake onto the wing's leading
+  //  edge and out to the winglet, whose glowing edge (tip_glow) takes it on up; blind: beat stopping and tapering out)
+  const chineAt = (z) => [xo(z) + 0.006, yc(z), z]
+  const zLE = (x) => WROOT[1] - (x - WROOT[0]) * (WROOT[1] - WTIP[1]) / (WTIP[0] - WROOT[0])
+  const le = []; for (let x = 1.0; x <= WTIP[0] - 0.03 + 1e-9; x += 0.05) le.push(fold([x, BY, zLE(x) + 0.012]))
+  le.push(fold([WTIP[0] - 0.01, BY, zLE(WTIP[0] - 0.01) + 0.012]))
+  // (the turn from the strake onto the wing's edge rounded: a quadratic from 45 cm ahead of it to 5 cm out along the edge,
+  //  its control point where the two lines cross — the critic saw 'a small kink' there)
+  const B0 = chineAt(0.45), B2 = [1.0, BY, zLE(1.0) + 0.012], B1 = [xLE(0.24) + 0.006, BY, 0.24 + 0.012], bz = []
+  for (let i = 1; i < 8; i++) { const t = i / 8, u = 1 - t; bz.push([0, 1, 2].map((k) => u * u * B0[k] + 2 * u * t * B1[k] + t * t * B2[k])) }
+  part('chine_light', 'neon', sweepXY(LW, [...le.reverse(), ...bz.reverse(), ...zs.filter((z) => z >= 0.45).map(chineAt)]), { mirror: true, smooth: 60 })
 }
 
 // ── Delta foreplanes ahead of the canopy, out of the chine: airfoils with leading edges in the belly colour.
@@ -255,23 +265,37 @@ const FCANT = 4   // the winglets' outward cant (the panel droops AN; they are t
   //  big cells, each a hex with a corner pointing out, round an opening just clear of the spike; 12 cm in front of the core
   //  and aft of the collar — depth, the white-hot collar showing through the cells' inner corners; craft.ts 'grid' fades
   //  it into the core's own glow as its cells shrink on screen.)
+  // (leftovers, the critic: the ring of twelve round the spike 'reads as a cog' — horizontal louvres instead: NS slots across
+  //  the bore, FS of their pitch open; the ones the spike's clearance circle (RC) crosses are cut round it (split in two, or
+  //  notched where they only graze it), and a round hole for the spike itself (RH). Blind: decisively over the cog — 'a
+  //  vent at every distance'. The core's heat on the bars round the spike: craft.ts gridPatch.)
   //  (Holes, not glowing lines: v7-v9's glowing rings and spokes read as 'a fan guard', thin bright lines as 'torn paper'.
   //   Its own dull dark material: gunmetal mirrored the sky — a pale grey plate with dim holes; carbon's weave read as a
   //   grey checker.)
   {
-    const A = (CORE + 0.03) * RX, B = (CORE + 0.03) * RY, rin = 0.26, rh = 0.105, ea = 0.52, eb = 0.4, N = 12
+    const A = (CORE + 0.03) * RX, B = (CORE + 0.03) * RY, NS = 6, FS = 0.6, M = 0.02, RC = 0.235, RH = 0.205, WEB = 0.03, n = 8
     const out = []; for (let i = 0; i < 72; i++) { const a = 2 * Math.PI * i / 72; out.push([A * Math.cos(a), BY + B * Math.sin(a)]) }
-    // the cells' centres evenly spaced by arc length round the ellipse (ea, eb), each turned to the ellipse's normal there
-    const E = (t) => [ea * Math.cos(t), eb * Math.sin(t)], arc = [0]
-    for (let i = 1; i <= 720; i++) { const p = E(2 * Math.PI * (i - 1) / 720), q = E(2 * Math.PI * i / 720); arc.push(arc[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1])) }
-    const holes = []
-    for (let k = 0; k < N; k++) {
-      const s = arc[720] * (k + 0.5) / N, i = arc.findIndex((v) => v >= s), t = 2 * Math.PI * i / 720, [cx, cy] = E(t)
-      const nrm = Math.atan2(ea * Math.sin(t), eb * Math.cos(t))
-      holes.push([...Array(6).keys()].map((j) => { const a = nrm + Math.PI / 3 * j; return [cx + rh * Math.cos(a), BY + cy + rh * Math.sin(a)] }))
+    const Bm = B - M, p = 2 * Bm / NS, xe = (y) => (A - M) * Math.sqrt(Math.max(0, 1 - (y / Bm) ** 2))
+    const yy = (a, b) => [...Array(n + 1).keys()].map((i) => a + (b - a) * i / n)
+    const slots = []
+    for (let k = 0; k < NS; k++) {
+      const c = -Bm + p * (k + 0.5), y0 = c - p * FS / 2, y1 = c + p * FS / 2
+      if (y0 < 0 && y1 > 0) throw new Error('a slot across the axis')
+      const near = Math.min(Math.abs(y0), Math.abs(y1)), far = Math.max(Math.abs(y0), Math.abs(y1))
+      const right = yy(y0, y1).map((y) => [xe(y), y]), left = yy(y1, y0).map((y) => [-xe(y), y])
+      if (near >= RC) { slots.push([...right, ...left]); continue }
+      if (RC > far - WEB) {   // split: the inner ends on the circle
+        const xc = (y) => Math.max(WEB, Math.sqrt(Math.max(0, RC * RC - y * y)))
+        slots.push([...right, ...yy(y1, y0).map((y) => [xc(y), y])], [...yy(y0, y1).map((y) => [-xc(y), y]), ...left])
+        continue
+      }
+      // notched: the edge nearer the axis bows round the circle
+      const sg = Math.sign(c), ye = sg > 0 ? y0 : y1, xs = Math.sqrt(RC * RC - ye * ye), arc = []
+      for (let i = 0; i <= 2 * n; i++) { const x = xs - 2 * xs * i / (2 * n); arc.push([x, sg * Math.sqrt(Math.max(0, RC * RC - x * x))]) }
+      slots.push(sg > 0 ? [...right, ...left, ...arc.reverse()] : [...right, ...arc, ...left])
     }
-    holes.push([...Array(36).keys()].map((k) => { const a = 2 * Math.PI * k / 36; return [rin * Math.cos(a), BY + rin * Math.sin(a)] }))
-    part('ion_grid', 'grid', `extrude2d([${out.map(P2).join(', ')}], ${f(zg - 0.15)}, ${f(zg - 0.122)}, holes=[${holes.map((h) => `[${h.map(P2).join(', ')}]`).join(',\n    ')}])`, { flat: true })
+    slots.push([...Array(48).keys()].map((k) => { const a = 2 * Math.PI * k / 48; return [RH * Math.cos(a), RH * Math.sin(a)] }))
+    part('ion_grid', 'grid', `extrude2d([${out.map(P2).join(', ')}], ${f(zg - 0.15)}, ${f(zg - 0.122)}, holes=[${slots.map((h) => `[${h.map(([x, y]) => P2([x, BY + y])).join(', ')}]`).join(',\n    ')}])`, { flat: true })
   }
   // (v10: the vanes gone — 'still the fan guard')
   // the intake: a dark lining just inside the lip and a spinner cone round the fuselage
