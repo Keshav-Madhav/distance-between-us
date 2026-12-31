@@ -26,6 +26,8 @@ export interface MenuCourse {
   km: string
   laps: number
   best: string | null
+  /** Online: where that best comes from when it isn't the board — 'posting', 'this device'. */
+  bestNote?: string
   /** The medal earned there (an SVG), or ''. */
   medal: string
   gold: string
@@ -78,7 +80,7 @@ export interface MenuOnline {
   /** TIME TRIAL: the ghost picked — its name and one line (place · gap); null: none to race yet. */
   ghost: { name: string; sub: string; off?: boolean } | null
   /** Your place on this course and format's board; null: no time there yet. */
-  place: { rank: number; total: number } | null
+  place: { rank: number; total: number; offline?: boolean } | null
 }
 /** The opened board (src/onlineui.ts draws it inside the menu): the menu routes keys to it while it is open. */
 export interface MenuBoard {
@@ -426,6 +428,7 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk .k-crow .nm { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
 #tk .k-crow .nm .t { overflow: hidden; text-overflow: ellipsis; }
 #tk .k-crow .best, #tk .k-crow .km { display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 15px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); white-space: nowrap; }
+#tk .k-crow .best .bn { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 #tk .k-crow .best.none { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 #tk .k-crow.on { color: var(--text); background: rgba(244,239,232,.06); box-shadow: inset 0 1px 0 var(--hair), inset 0 -1px 0 var(--hair); }
 #tk .k-crow.on::before { content: ""; position: absolute; left: 0; top: 11px; width: 2px; height: 20px; background: var(--go); }
@@ -507,6 +510,7 @@ body.ui-k #pt-card { left: 50%; top: calc(${BAND_H + 16}px * var(--ks)); }
 #tk.online.m-race .k-place { display: flex; }
 #tk.online.m-race .k-place.empty { display: none; }
 #tk .k-place > span { font-size: 12px; font-weight: 600; letter-spacing: .09em; line-height: 18px; text-transform: uppercase; color: rgba(244,239,232,.58); white-space: nowrap; }
+#tk .k-place > span.off { color: #e9a14a; }
 #tk .k-place > b { display: flex; align-items: baseline; gap: 4px; height: 18px; line-height: 18px; font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
 #tk .k-place > b small { display: none; }
 #tk .k-place > b.none { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
@@ -762,6 +766,10 @@ export class TitleMenu {
       const h = pl ? `#${pl.rank} <small>of ${pl.total}</small><svg viewBox="0 0 6 10"><path d="M1 1l4 4-4 4"/></svg>` : 'No time'
       if (b.innerHTML !== h) b.innerHTML = h
       b.classList.toggle('none', !pl)
+      // (offline: the place from the board kept before, so OFFLINE where YOU stands)
+      const lab = this.q('.k-place > span'), lt = pl?.offline ? 'Offline' : 'You'
+      if (lab.textContent !== lt) lab.textContent = lt
+      lab.classList.toggle('off', !!pl?.offline)
       this.q('.k-place').classList.toggle('empty', !pl)
     }
     // the mode's keys (HUNT, FREE ROAM): two lines, the first three on the first
@@ -811,7 +819,8 @@ export class TitleMenu {
       cells([
         ['Distance', `<em>${tn(c.km)}</em><small>km</small>`],
         ['Gates', `<em>${tn(c.gates)}</em>`],
-        ['Your best', c.best ? `${c.medal}<em>${tn(c.best)}</em>` : '<em>No time</em>', c.best ? '' : 'none'],
+        // (Online, a best that isn't the board's says so in its label: POSTING, THIS DEVICE.)
+        [c.bestNote ? esc(c.bestNote) : 'Your best', c.best ? `${c.medal}<em>${tn(c.best)}</em>` : '<em>No time</em>', c.best ? '' : 'none'],
         ['Gold target', `${MEDAL}<em>${tn(c.gold)}</em>`],
       ])
       const mk = 'c' + c.i
@@ -846,7 +855,7 @@ export class TitleMenu {
         this.keys.courses = ck
         this.q('.k-clist').innerHTML = v.courses.map((k, i) => `<button class="k-crow" data-c="${i}">` +
           `<span class="nm"><span class="t">${esc(k.name)}</span>${k.flag ? `<span class="k-flag">${esc(k.flag)}</span>` : ''}</span>` +
-          `<span class="best${k.best ? '' : ' none'}">${k.best ? `${k.medal}<span>${tn(k.best)}</span>` : 'No time'}</span><span class="km"><span>${tn(k.km)} km</span></span></button>`).join('')
+          `<span class="best${k.best ? '' : ' none'}">${k.best ? `${k.bestNote ? `<small class="bn">${esc(k.bestNote)}</small>` : ''}${k.medal}<span>${tn(k.best)}</span>` : 'No time'}</span><span class="km"><span>${tn(k.km)} km</span></span></button>`).join('')
       }
     }
     // how it plays

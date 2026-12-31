@@ -241,6 +241,8 @@ function writeQueue(q: Queued[]): void {
 }
 /** Finishes waiting to be sent (lost to the network), for this course and format if given. */
 export function pending(course?: string, sub?: Sub): number { return readQueue().filter((x) => (!course || x.course === course) && (!sub || x.sub === sub)).length }
+/** The times waiting to post for a course + format (ms). */
+export function pendingTimes(course: string, sub: Sub): number[] { return readQueue().filter((x) => x.course === course && x.sub === sub).map((x) => x.timeMs) }
 /** A finish that must not be lost: sent as finishRun sends it, and kept in the queue if the network (or a 5xx) eats it
  *  (flushQueue sends it later, until its token expires). `ticket.expiresAt` bounds how long it is kept. */
 export async function submitRun(ticket: RunTicket, timeMs: number, tape?: ReplayTape | null, meta?: Meta & { course?: string; sub?: Sub }): Promise<Submitted> {

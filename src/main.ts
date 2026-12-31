@@ -5090,12 +5090,12 @@ function menuView(): MenuView {
   const next = nextCourseId()
   const lobby = party?.lobby ?? null
   const courses = COURSES.map((d, i) => ({ d, i })).filter(({ d }) => inMenuWorld(d, pickedWorld, 'race')).map(({ d, i }) => {
-    // (Online: the better of this device's best and your best on the board for this format — run on another device or
-    //  browser, the menu still said this one's slower time.)
-    const lb = bestOf(d.id), ob = OUI?.onlineBest(d.id, subMode) ?? null, b = lb === null ? ob : ob === null ? lb : Math.min(lb, ob)
-    const m = earnedMedal(d, b), laps = d.laps ?? 1
+    // (Online: one source for every number beside it — the board's time for this format, a better one waiting to post
+    //  marked so, offline this device's marked so: src/onlineui.ts menuBest.)
+    const mb = OUI ? OUI.menuBest(d.id, subMode) : null, b = mb ? mb.t : bestOf(d.id)
+    const m = earnedMedal(d, mb?.note === 'posting' ? OUI?.onlineBest(d.id, subMode) ?? null : b), laps = d.laps ?? 1
     const flag = d.id === next ? 'Next up' : b === null && isNewCourse(d.id) && !worldAllNew(menuWorldOf(d)) ? 'New' : laps > 1 ? `${laps} laps` : ''
-    return { i, name: d.name, line: blurbLine(d) + '.', km: String(lineKm(d)), laps, best: b !== null ? fmtLap(b) : null, medal: m ? medalSvg(m, 14) : '', gold: fmtLap(medals(d, race.aiBoost)[0]), gates: gatesOf(d), racers: d.racers ?? 10, flag }
+    return { i, name: d.name, line: blurbLine(d) + '.', km: String(lineKm(d)), laps, best: b !== null ? fmtLap(b) : null, ...(mb?.note && b !== null ? { bestNote: mb.note } : {}), medal: m ? medalSvg(m, 14) : '', gold: fmtLap(medals(d, race.aiBoost)[0]), gates: gatesOf(d), racers: d.racers ?? 10, flag }
   })
   let how: MenuHow | null = null
   // (The course slot in HUNT and FREE ROAM: what it is, one line, its numbers — as a course's distance / gates / best.)
@@ -11225,7 +11225,7 @@ function updateHud(dt: number, slow: boolean, txt: boolean): void {
           }
           for (const el of [mini, standEl]) { const r = rectOf(el); if (r.width && ex + 46 > r.left - 8 && ex - 46 < r.right + 8 && ey + 24 > r.top - 8 && ey - 24 < r.bottom + 8) ey = r.bottom + 32 }
           ey = Math.min(innerHeight - 30, Math.max(30, ey))
-          OUI.edgeArrow({ x: ex, y: ey, angle: (Math.atan2(sy, sx) * 180) / Math.PI })
+          OUI.edgeArrow({ x: ex, y: ey, angle: (Math.atan2(sy, sx) * 180) / Math.PI, behind: proj.z > 1 })
         }
       }
     }

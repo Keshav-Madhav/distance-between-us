@@ -129,6 +129,8 @@ const CSS = /* css */ `
 #tk .ob-frame .cap { position: absolute; z-index: 2; left: 12px; top: 12px; display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 8px; background: rgba(8,7,14,.72); font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--soft); }
 #tk .ob-frame .cap i { width: 6px; height: 6px; background: var(--gh); box-shadow: 0 0 6px var(--gh); }
 #tk .ob-frame.noghost .cap { display: none; }
+/* (Darker with nothing in it: bright snow blew the frame out to white at 1600.) */
+#tk .ob-frame.noghost .shade { background: rgba(9,8,16,.42); }
 #tk .ob-tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); text-align: center; white-space: nowrap; pointer-events: none; display: none; z-index: 2; }
 #tk .ob-tag .chip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; background: rgba(8,7,14,.78); box-shadow: inset 0 0 0 1px rgba(143,216,255,.28); font-size: 14px; font-weight: 700; letter-spacing: .16em; color: var(--gh); text-transform: uppercase; }
 #tk .ob-tag .chip small { font-size: 14px; font-weight: 600; letter-spacing: .06em; color: var(--gh); }
@@ -354,6 +356,8 @@ body.ui-k #over .ogline .u, #tk .u { text-transform: none; }
 body.ui-k #over #ogline2 { margin-top: 4px; }
 body.ui-k #over .go .ks { display: inline-flex; gap: 3px; }
 body.ui-k #ores .oflag.nb { border-color: var(--kgo); color: var(--kgo); margin-left: 6px; }
+body.ui-k #ores .oflag.wr { padding: 0 5px; border: 0; background: #e9b949; color: #1a1205; font-weight: 700; }
+body.ui-k #ores tr.gap td { height: 18px; color: var(--kfaint); font-size: 13px; letter-spacing: .2em; border-bottom: 1px solid rgba(244,239,232,.08); }
 body.ui-k #ores .oflag.tr { margin-left: 6px; color: var(--kmuted); border-color: rgba(244,239,232,.22); letter-spacing: .06em; }
 /* (One card width in every online variant, as the design's 836.) */
 body.ui-k #over.oon .card { box-sizing: border-box; width: 836px; min-width: 0; padding-left: 40px; padding-right: 40px; }
@@ -404,6 +408,8 @@ export class OnlineUI implements MenuBoard {
   private res: { ctx: ResultsCtx; next: GhostInfo | null; renaming: { w: number; n: number } | null; firstName: string | null; note?: string | null; lastB?: O.Board; refetch?: number } | null = null
   private noteT = 0
   private splitShown = -1
+  /** The last gate's split (s; + the ghost ahead). */
+  private lastD = 0
   /** The split's name sized for this race. */
   private splitFit = false
   /** The edge arrow's width (its name chip's), measured when the name changes. */
@@ -534,11 +540,16 @@ export class OnlineUI implements MenuBoard {
     if (p && p !== 'me') { const hit = list.find((g) => g !== 'me' && g.player === p.player); if (hit) return hit; if (!list.length) return p }
     return this.nextUp(course, list)
   }
-  /** Offline, the one ghost on offer: the pick if it's the one kept on this device, else that one, else your best. */
+  /** Offline, the one ghost on offer: the one kept on this device while it's faster than your best — on the board kept, on
+   *  this device, this run's — else your best. (It offered RACE KARMA-3 #3 with you at #1 above it in the ladder.) */
   private offlineChosen(course: string): GhostInfo | 'me' | null {
-    const p = this.pickOf(course), kept = this.cachedNext(course), me = this.host.hasLocalGhost() && course === this.host.here().id
+    const p = this.pickOf(course), me = this.host.hasLocalGhost() && course === this.host.here().id
     if (p === 'me' && me) return 'me'
-    if (kept) return kept
+    const lb = this.host.localBest(course), mb = this.mine(this.boards.get(this.bkey(course, 'trial', false))?.b ?? null)
+    const run = this.last && this.last.course === course && this.last.sub === 'trial' ? this.last.timeMs : Infinity
+    const best = Math.min(lb !== null ? lb * 1000 : Infinity, mb?.timeMs ?? Infinity, run)
+    const kept = this.cachedNext(course)
+    if (kept && kept.timeMs < best) return kept
     return me ? 'me' : null
   }
   /** The next ghost up from your place (the runner just ahead with one), or with no time of yours the slowest offered. */
@@ -580,6 +591,19 @@ export class OnlineUI implements MenuBoard {
   }
   /** Your best on a course's board for a format (s), as last fetched; null if none known. */
   onlineBest(course: string, sub: Sub): number | null { const m = this.mine(this.boards.get(this.bkey(course, sub, false))?.b ?? null); return m ? m.timeMs / 1000 : null }
+  /** The menu's YOUR BEST, from the same source as the place and the ghost's gap beside it: the board's time; a better one
+   *  waiting to post, marked so (nothing is computed from it); offline — or the board not read yet — this device's best,
+   *  marked so. The menu said a local 1:17.250 beside YOU #4 and a gap worked out from the board's 1:21.500. */
+  menuBest(course: string, sub: Sub): { t: number | null; note: string } {
+    const e = this.boards.get(this.bkey(course, sub, false)), lb = this.host.localBest(course)
+    if (!e?.b || e.err) {
+      // (offline: the better of this device's and the board kept — each said where it's from)
+      const k = this.mine(e?.b ?? null)
+      return lb !== null && (!k || lb * 1000 <= k.timeMs) ? { t: lb, note: 'this device' } : k ? { t: k.timeMs / 1000, note: 'board as kept' } : { t: null, note: '' }
+    }
+    const m = this.mine(e.b), ob = m ? m.timeMs / 1000 : null, pq = O.pendingTimes(course, sub), pb = pq.length ? Math.min(...pq) / 1000 : null
+    return pb !== null && (ob === null || pb < ob) ? { t: pb, note: 'posting' } : { t: ob, note: '' }
+  }
   /** That board's last fetch failed (offline, the server down): it says so rather than 'loading'. */
   private failed(course: string, sub: Sub, week = false): boolean { return !!this.boards.get(this.bkey(course, sub, week))?.err }
   /** Offline with a board kept from before: shown dimmed, read only, 'as of' when it was read (ms; 0: not stale). */
@@ -595,7 +619,12 @@ export class OnlineUI implements MenuBoard {
     const c = this.host.picked(), sub = this.host.sub()
     const b = this.boardOf(c.id, sub), mine = this.mine(b)
     setDup(this.entries(b))
-    const place = mine && b ? { rank: mine.rank, total: b.total } : null
+    // (Offline, the place is the board kept from before — moved up past the times your best here beats — said so beside it;
+    //  every gap on the screen is from the best the menu shows: online the board's, offline the one it names.)
+    const off = this.failed(c.id, sub), mb = this.menuBest(c.id, sub)
+    const ref = mine && (!off || mb.t === null || mb.t * 1000 >= mine.timeMs) ? mine.timeMs : off && mb.t !== null ? mb.t * 1000 : null
+    const rank = mine && ref !== null && ref < mine.timeMs ? mine.rank - this.entries(b).filter((x) => x.player !== mine.player && x.timeMs > ref && x.timeMs <= mine.timeMs).length : mine?.rank
+    const place = mine && b && rank ? { rank, total: b.total, ...(off ? { offline: true } : {}) } : null
     this.showToast()
     if (sub !== 'trial') return { ghost: null, place }
     const g = this.chosen(c.id)
@@ -607,8 +636,8 @@ export class OnlineUI implements MenuBoard {
     }
     // (Ranks in plain figures: in the fixed digit cells #11 read '# 1 1'.)
     // (Your best's line: its place and time — 'YOUR BEST / Your best · #52' said it twice.)
-    if (g === 'me') return { ghost: { name: 'Your best', sub: mine ? `<span class="gk">#${mine.rank}</span> · ${tn(this.host.fmt(mine.timeMs / 1000))}` : 'Saved on this device' }, place }
-    const d = mine ? (g.timeMs - mine.timeMs) / 1000 : null
+    if (g === 'me') return { ghost: { name: 'Your best', sub: mine && place && ref !== null ? `<span class="gk">#${place.rank}</span> · ${tn(this.host.fmt(ref / 1000))}` : 'Saved on this device' }, place }
+    const d = ref !== null ? (g.timeMs - ref) / 1000 : null
     // (N.NNN s faster — the seconds said, as on the board and the results.)
     const sub2 = g.rank === 1 ? (d !== null ? `Record · ${tn(Math.abs(d).toFixed(3))} s ${d < 0 ? 'faster' : 'slower'}` : `Record · ${tn(this.host.fmt(g.timeMs / 1000))}`)
       : d !== null ? `<span class="gk">#${g.rank}</span> · ${d === 0 ? 'your time, tied' : `${tn(Math.abs(d).toFixed(3))} s ${d < 0 ? 'faster' : 'slower'}`}` : `<span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}`
@@ -769,7 +798,10 @@ export class OnlineUI implements MenuBoard {
       `<span class="fsw k-scale">${SUBS.map((s) => `<button class="k-opt${s === sub ? ' on' : ''}" data-fm="${s}">${SUB_NAME[s]}</button>`).join('')}</span>`
     E.tabs.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => { o.classList.toggle('on', o.dataset.tab === this.bd.tab); o.style.display = o.dataset.tab === 'near' && !mine ? 'none' : '' })
     E.filt.querySelectorAll<HTMLElement>('.k-opt').forEach((o) => o.classList.toggle('on', (o.dataset.week === '1') === this.bd.week))
-    E.filt.style.visibility = this.bd.tab === 'yours' ? 'hidden' : ''
+    // (Offline with no board: nothing to filter by week, and no record or place to show as '—'.)
+    const noB = !b && this.failed(c.id, sub, wk)
+    E.filt.style.visibility = this.bd.tab === 'yours' || noB ? 'hidden' : ''
+    E.hd.querySelector<HTMLElement>('.cells2')!.style.visibility = noB ? 'hidden' : ''
     let h = ''
     if (this.bd.tab === 'yours') h = this.yoursHtml(c, sub, mine, b)
     // (Offline with no board kept, or nobody on it: not one sentence in an empty panel — a line on the list's grid, then what
@@ -813,7 +845,7 @@ export class OnlineUI implements MenuBoard {
     E.foot.innerHTML = this.bd.tab === 'yours'
       ? `${tt && c.id === this.host.here().id && this.host.hasLocalGhost() ? `<span>${K('G')}Race your best</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
       // (An empty board: no runner to step to, no ghost to race — Enter races the course.)
-      : `${rows.length && !stale ? `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt && this.canRace() ? `<span>${K('G')}Race the ghost</span>` : (!b || !rows.length || stale) && !this.bd.week ? `<span>${K('Enter')}Race</span>` : ''}<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span><span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
+      : `${rows.length && !stale ? `<span><span class="ks">${K(AR.u)}${K(AR.d)}</span>Runner</span>` : ''}<span><span class="ks">${K(AR.l)}${K(AR.r)}</span>Tabs</span>${tt && this.canRace() ? `<span>${K('G')}Race the ghost</span>` : (!b || !rows.length || stale) && !this.bd.week ? `<span>${K('Enter')}Race</span>` : ''}${noB ? '' : `<span>${K('W')}${this.bd.week ? 'All time' : 'This week'}</span>`}<span><span class="ks">${K('Q')}${K('E')}</span>Course</span><span>${K('F')}Format</span><span class="rt">${K('Esc')}Back</span>`
   }
   /** The medal times on the list's grid — gold, silver, bronze — against your best on this device: for a board with nobody
    *  on it, and offline with none kept. */
@@ -855,9 +887,10 @@ export class OnlineUI implements MenuBoard {
       //  contradicted 'No time yet' above it.)
       const stale = !!b && !!this.staleAt(c.id, sub, this.bd.week), off = !b || stale, empty = !!b && !this.list().rows.length
       if (!off && !empty) { box.innerHTML = '<div class="gc-gaps">Pick a runner on the board.</div>'; return }
-      const lb = this.host.localBest(c.id), wait = O.pending(c.id, sub), g = tt && off ? this.chosen(c.id) : null
-      const bestV = off ? (lb !== null ? `${tn(this.host.fmt(lb))} <small>this device</small>` : 'No time yet') : wait && lb !== null ? `${tn(this.host.fmt(lb))} <small>waiting to post</small>` : 'No time yet'
-      const ghostV = g === 'me' ? 'Your best <small>this device</small>' : g ? `<span class="gt2">${nm(g.name)}</span> <span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}` : 'None kept on this device'
+      // (waiting to post: the queued run's own time for this format — not this device's any-format best)
+      const lb = this.host.localBest(c.id), pq = O.pendingTimes(c.id, sub), g = tt && off ? this.chosen(c.id) : null
+      const bestV = off ? (lb !== null ? `${tn(this.host.fmt(lb))} <small>this device</small>` : 'No time yet') : pq.length ? `${tn(this.host.fmt(Math.min(...pq) / 1000))} <small>posting</small>` : 'No time yet'
+      const ghostV = g === 'me' ? 'Your best <small>this device</small>' : g ? `<span class="gt2">${nm(g.name)}</span> <span class="gk">#${g.rank}</span> · ${tn(this.host.fmt(g.timeMs / 1000))}` : 'None'
       const go = this.bd.week && !off ? '' : g ? `<button class="gc-go" data-go="cached"><span>Race ${g === 'me' ? 'your best' : nm(g.name)}</span>${K('G')}</button>` : `<button class="gc-go" data-go="race"><span>Race ${esc(c.name)}</span>${K('Enter')}</button>`
       box.innerHTML = `<div class="ob-ylab"><span>${off ? 'On this device' : 'You on this course'}</span><span>${SUB_NAME[sub]}</span></div>` +
         `<div class="gc-rows tight"><div class="gc-row"><span>Your best</span><span class="v"><em>${bestV}</em></span></div>${tt && off ? `<div class="gc-row"><span>Ghost</span><span class="v"><em>${ghostV}</em></span></div>` : ''}</div>${go}`
@@ -881,12 +914,15 @@ export class OnlineUI implements MenuBoard {
     //  note right under its rows, not pinned to the card's foot.)
     const nx = isMe && tt ? this.nextAbove(b, f) : null
     const next = isMe && tt ? `<div class="gc-row"><span>Next up</span><span class="v">${nx ? `<span class="gt2">${nm(nx.display)}</span><em><span class="gk">#${nx.rank}</span> · ${secs((f.timeMs - nx.timeMs) / 1000)} faster</em>` : `<em>${f.rank === 1 ? 'Nobody: you hold the record' : 'Nobody ahead with a ghost'}</em>`}</span></div>` : ''
+    // (Yours, with a better run waiting to post: its time, marked so — every number above stays the board's.)
+    const pq = isMe ? O.pendingTimes(c.id, sub).filter((x) => x < f.timeMs) : []
+    const posting = pq.length ? ` · <b>${tn(this.host.fmt(Math.min(...pq) / 1000))}</b> posting` : ''
     const go = !tt ? '<div class="gc-note">Ghosts race in TIME TRIAL</div>'
-      : !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '<div class="gc-note">No ghost kept for this run</div>')
+      : !isMe ? (f.ghost ? `<button class="gc-go" data-go="${esc(f.player)}"><span>Race ${nm(f.display)}</span>${K('G')}</button>` : '')
       : nx ? `<button class="gc-go" data-go="${esc(nx.player)}"><span>Race ${nm(nx.display)}</span>${K('G')}</button>`
       : here && this.host.hasLocalGhost() ? `<button class="gc-go" data-go="me"><span>Race your best</span>${K('G')}</button>` : ''
     box.innerHTML = `<div class="gc-name"><b class="${isMe ? 'mine' : ''}">${nm(f.display)}</b>${isMe ? '<span class="ob-flag you">You</span>' : ''}<span class="rk">${isMe ? `#${f.rank}` : `<span class="gk">#${f.rank}</span>`} of ${b?.total ?? 0}</span></div>` +
-      `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gaps}</div>` +
+      `<div class="gc-time">${md ? this.host.medalSvg(md, 18) : ''}<em>${tn(this.host.fmt(t))}</em></div><div class="gc-gaps">${gaps}${posting}</div>` +
       `<div class="gc-rows"><div class="gc-row"><span>Ship</span><span class="v">${this.swatch(sp)}<em>${esc(sp.model.charAt(0) + sp.model.slice(1).toLowerCase())}</em></span></div>` +
       `<div class="gc-row"><span>Set</span><span class="v"><em>${day(f.at)}${this.bd.week ? ' · this week' : ''}</em></span></div>${next}</div>` + go
     this.fitNames(box)
@@ -908,8 +944,16 @@ export class OnlineUI implements MenuBoard {
       // (By run, not by date: three runs in an evening sat on one spot of a month-wide axis. The axis names the first, the
       //  middle and the last run — the time of day when they share a date.)
       const W = 1036, n = runs.length
-      const nx = mine ? this.entries(b).filter((e) => e.rank < mine.rank && e.ghost).pop() : null
-      const lo = Math.min(...runs.map((r) => r.timeMs), sub === 'trial' ? gold * 1000 : Infinity, nx?.timeMs ?? Infinity) - 600, hi = Math.max(...runs.map((r) => r.timeMs)) + 600
+      // (The next ghost's line only when it is ahead of your best here: off the scale it lay on your own line.)
+      const nx0 = mine ? this.entries(b).filter((e) => e.rank < mine.rank && e.ghost).pop() : null
+      const nx = nx0 && nx0.timeMs < Math.min(...runs.map((r) => r.timeMs)) ? nx0 : null
+      // (The scale is your runs and the next ghost: gold far off it — 60 s under one run — is pinned to the edge with an
+      //  arrow, not a line that squashed the ghost's onto your best.)
+      const core = [...runs.map((r) => r.timeMs), ...(nx ? [nx.timeMs] : [])], gms = gold * 1000
+      let lo = Math.min(...core) - 600, hi = Math.max(...core) + 600
+      if (hi - lo < 4000) { const m = (hi + lo) / 2; lo = m - 2000; hi = m + 2000 }
+      const span = hi - lo, goldOn = sub === 'trial' && gms >= lo - span && gms <= hi + span
+      if (goldOn) { lo = Math.min(lo, gms - 600); hi = Math.max(hi, gms + 600) }
       const X = (i: number) => 8 + (n > 1 ? i / (n - 1) : 0) * (W - 130), Y = (ms: number) => 8 + ((hi - ms) / (hi - lo)) * 112
       const T = (x: number, y: number, s: string, col: string, a = 'start', w = 600) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${col}" font-size="12" font-weight="${w}" letter-spacing="1" text-anchor="${a}">${esc(s)}</text>`
       let best = Infinity
@@ -917,9 +961,11 @@ export class OnlineUI implements MenuBoard {
       runs.forEach((r, i) => { if (r.timeMs < best) { best = r.timeMs; pbs.push([i, r.timeMs]) } })
       let path = `M${X(pbs[0][0]).toFixed(1)} ${Y(pbs[0][1]).toFixed(1)}`
       for (let i = 1; i < pbs.length; i++) path += ` H${X(pbs[i][0]).toFixed(1)} V${Y(pbs[i][1]).toFixed(1)}`
-      path += ` H${X(n - 1).toFixed(1)}`
+      // (one run: its line across, not a lone dot)
+      path += ` H${(n > 1 ? X(n - 1) : W - 122).toFixed(1)}`
       const lines: string[] = []
-      if (sub === 'trial') { const gy = Y(gold * 1000); lines.push(`<line x1="0" x2="${W - 120}" y1="${gy.toFixed(1)}" y2="${gy.toFixed(1)}" stroke="rgba(255,192,97,.6)" stroke-dasharray="4 4"/>`, T(W - 114, Math.min(136, Math.max(18, gy + 4)), `GOLD ${this.host.fmt(gold)}`, '#ffc061')) }
+      if (sub === 'trial' && !goldOn) lines.push(T(W - 114, gms < lo ? 124 : 18, `GOLD ${this.host.fmt(gold)} ${gms < lo ? '↓' : '↑'}`, '#ffc061'))
+      if (goldOn) { const gy = Y(gms); lines.push(`<line x1="0" x2="${W - 120}" y1="${gy.toFixed(1)}" y2="${gy.toFixed(1)}" stroke="rgba(255,192,97,.6)" stroke-dasharray="4 4"/>`, T(W - 114, Math.min(136, Math.max(18, gy + 4)), `GOLD ${this.host.fmt(gold)}`, '#ffc061')) }
       if (nx) { const ny = Y(nx.timeMs); lines.push(`<line x1="0" x2="${W - 120}" y1="${ny.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="rgba(143,216,255,.6)" stroke-dasharray="2 4"/>`, T(W - 114, Math.min(136, Math.max(18, ny + 4)), `${short(bare(nx.display), 9)} #${nx.rank}`, '#8fd8ff')) }
       const e = pbs[pbs.length - 1]
       const sameDay = (i: number, j: number) => day(runs[i].created) === day(runs[j].created)
@@ -929,10 +975,11 @@ export class OnlineUI implements MenuBoard {
         runs.map((r, i) => `<rect x="${(X(i) - 2).toFixed(1)}" y="${(Y(r.timeMs) - 2).toFixed(1)}" width="4" height="4" fill="rgba(244,239,232,.3)"/>`).join('') +
         `<path d="${path}" fill="none" stroke="#ff6a1a" stroke-width="2"/>` +
         pbs.map(([i, t]) => `<rect x="${(X(i) - 3).toFixed(1)}" y="${(Y(t) - 3).toFixed(1)}" width="6" height="6" fill="#0d0c15" stroke="#ff6a1a" stroke-width="1.5"/>`).join('') +
-        (n > 1 ? T(X(n - 1) - 8, Y(e[1]) - 10, this.host.fmt(e[1] / 1000), '#f4efe8', 'end') : T(X(0) + 10, Y(e[1]) - 10, this.host.fmt(e[1] / 1000), '#f4efe8')) +
+        // (under the point when it sits at the top: above, it ran into the heading)
+        (n > 1 ? T(X(n - 1) - 8, Y(e[1]) < 26 ? Y(e[1]) + 18 : Y(e[1]) - 10, this.host.fmt(e[1] / 1000), '#f4efe8', 'end') : T(X(0) + 10, Y(e[1]) < 26 ? Y(e[1]) + 18 : Y(e[1]) - 10, this.host.fmt(e[1] / 1000), '#f4efe8')) +
         ticks.map((i, k) => T(X(i), 139, lab(i, ticks), 'rgba(244,239,232,.5)', k === 0 ? 'start' : k === ticks.length - 1 ? 'end' : 'middle')).join('') +
         // (The first run's label above its line: on it, a long first stretch ran straight through the words.)
-        (pbs.length > 1 ? T(X(pbs[0][0]) + 10, Y(pbs[0][1]) - 7, `${this.host.fmt(pbs[0][1] / 1000)} · first run`, 'rgba(244,239,232,.6)', 'start', 500) : '') + '</svg>'
+        (pbs.length > 1 ? T(X(pbs[0][0]) + 10, Y(pbs[0][1]) < 24 ? Y(pbs[0][1]) + 16 : Y(pbs[0][1]) - 7, `${this.host.fmt(pbs[0][1] / 1000)} · first run`, 'rgba(244,239,232,.6)', 'start', 500) : '') + '</svg>'
     } else chart = `<div class="bempty" style="padding:24px 0 8px">${this.me ? (h ? 'No time yet. Race it to start your history here.' : this.hist.err ? 'Your runs show here when the board is back online.' : 'Loading your runs…') : 'No time yet. Race it to start your history here.'}</div>`
     const bestT = runs.length ? Math.min(...runs.map((r) => r.timeMs)) : 0
     const latest = [...runs].reverse().slice(0, 6)
@@ -1151,6 +1198,7 @@ export class OnlineUI implements MenuBoard {
     if (gt === undefined) return
     this.splitShown = passed
     const d = clock - gt, el = this.split
+    this.lastD = d
     const race = document.getElementById('race')
     if (race) {
       // (The warnings banner — MISSED GATE, WIDE OF THE GATE — hangs just under the strip: it steps below the split.)
@@ -1167,14 +1215,18 @@ export class OnlineUI implements MenuBoard {
     if (!this.splitFit) { this.splitFit = true; c.style.fontSize = ''; let fs = 12; while (c.scrollWidth > c.clientWidth && fs > 9.5) { fs -= 0.5; c.style.fontSize = fs + 'px' } }
   }
   /** The ghost off-screen: an arrow at the screen's edge toward it (CSS px), with its name; null: hidden. */
-  edgeArrow(at: { x: number; y: number; angle: number } | null): void {
+  edgeArrow(at: { x: number; y: number; angle: number; behind?: boolean } | null): void {
     const run = this.run
     if (!at || !run?.ghost) { if (this.edge.classList.contains('on')) this.edge.classList.remove('on'); return }
     const el = this.edge
     el.classList.add('on')
     const sp = el.lastElementChild as HTMLElement
     // (Its width measured once per name: centred 70 px from the edge, a long name's chip ran off the screen.)
-    if (sp.textContent !== bare(run.ghost.name)) { sp.textContent = bare(run.ghost.name); this.edgeW = el.offsetWidth }
+    // (and behind or ahead under its name: '>' at the right edge read as 'ahead' with the ghost behind you)
+    //  — by the last gate's split once there is one, else where the camera sees it)
+    const ahead = this.splitShown >= 2 ? this.lastD > 0 : !at.behind
+    const tx = `${bare(run.ghost.name)} · ${ahead ? 'AHEAD' : 'BEHIND'}`
+    if (sp.textContent !== tx) { sp.textContent = tx; this.edgeW = el.offsetWidth }
     const hw = this.edgeW / 2 + 10
     el.style.left = `${Math.max(hw, Math.min(innerWidth - hw, at.x)).toFixed(0)}px`; el.style.top = `${at.y.toFixed(0)}px`
     const svg = el.firstElementChild as SVGElement
@@ -1251,9 +1303,9 @@ export class OnlineUI implements MenuBoard {
     else if (posted) {
       // (Ranks in plain figures: in the fixed digit cells #1 read '# 1'.)
       const up = posted.improved && L.prevRank && L.prevRank > posted.rank ? `, up ${L.prevRank - posted.rank}` : ''
-      // (GRAND PRIX / DUEL: 'FIRST ON THE GP BOARD' when it's the only time there, else 'GP BOARD · #N OF M' — 'NOW #1 OF 1'
+      // (GRAND PRIX / DUEL: 'YOUR TIME OPENS THE GP BOARD' when it's the only time there, else 'GP BOARD · #N OF M' — 'NOW #1 OF 1'
       //  under '9TH PLACE' read as a second place.)
-      h = !tt && posted.total === 1 ? `First on the ${BOARD_NAME[L.sub]}`
+      h = !tt && posted.total === 1 ? `Your time opens the ${BOARD_NAME[L.sub]}`
         : !tt ? `${by}${posted.improved ? '' : 'your best stays&nbsp;'}<b>#${posted.rank}</b>&nbsp;of ${posted.total}${up}`
         : `${by}${posted.improved ? `${by ? 'now' : 'Now'}&nbsp;<b>#${posted.rank}</b>&nbsp;of ${posted.total}${up}` : `${by ? 'your' : 'Your'} best stays&nbsp;<b>#${posted.rank}</b>&nbsp;of ${posted.total}`}`
     } else if ('queued' in o) {
@@ -1306,10 +1358,11 @@ export class OnlineUI implements MenuBoard {
     const nameCell = (x: LadderRow) => {
       // (Not a best: your place on the board with your best's time, and this run beside it, by how much — it never takes a
       //  place it didn't earn.)
-      if (x.me) return `${R.renaming ? this.nameEditor(R.renaming) : nm(O.storedPlayer()?.display || 'You')}<span class="oflag you">You</span>${R.renaming ? '' : pb ? '<span class="oflag nb">New best</span>' : `<span class="oflag tr">This run ${tn(gapS((L.timeMs - x.t) / 1000))}</span>`}`
-      return x.ghost ? `<span class="gt">${nm(x.name)}</span><span class="oflag gh">Ghost</span>` : nm(x.name)
+      if (x.me) return `${R.renaming ? this.nameEditor(R.renaming) : nm(O.storedPlayer()?.display || 'You')}${x.rk === 1 && !R.renaming ? '<span class="oflag wr">WR</span>' : ''}<span class="oflag you">You</span>${R.renaming ? '' : pb ? '<span class="oflag nb">New best</span>' : `<span class="oflag tr">This run ${tn(gapS((L.timeMs - x.t) / 1000))}</span>`}`
+      return (x.ghost ? `<span class="gt">${nm(x.name)}</span><span class="oflag gh">Ghost</span>` : nm(x.name)) + (x.rk === 1 ? '<span class="oflag wr">WR</span>' : '')
     }
-    const rows = ladder.map((x) => `<tr class="${x.me ? 'me' : ''}"><td class="rk">${x.tie ? '=' : ''}${tn(x.rk)}</td><td>${nameCell(x)}</td><td class="tm">${x.me ? tn(this.host.fmt(x.t / 1000)) : tn(gapS((x.t - meT) / 1000))}</td></tr>`).join('')
+    // (Places that skip — 1, 2, then the ghost at 4 — get a ⋯ row between, as the board's 'N more'.)
+    const rows = ladder.map((x, i) => (i > 0 && x.rk - ladder[i - 1].rk > 1 ? '<tr class="gap"><td class="rk">⋯</td><td></td><td></td></tr>' : '') + `<tr class="${x.me ? 'me' : ''}"><td class="rk">${x.tie ? '=' : ''}${tn(x.rk)}</td><td>${nameCell(x)}</td><td class="tm">${x.me ? tn(this.host.fmt(x.t / 1000)) : tn(gapS((x.t - meT) / 1000))}</td></tr>`).join('')
     if (tbl.innerHTML !== rows) tbl.innerHTML = rows
     // (No board seen yet and nothing posted: no ladder — not an empty table's gap.)
     tbl.style.display = ladder.length ? '' : 'none'
